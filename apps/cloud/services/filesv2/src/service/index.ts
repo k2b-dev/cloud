@@ -123,6 +123,7 @@ import {
   storageCandidates,
   storageGrants,
   storagePermission,
+  storagePlace,
   storageTrashPath,
   transferTicket,
 } from "./machine-access";
@@ -131,8 +132,9 @@ import { createPdfOperation, FilesPdfError } from "./pdf";
 import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
-import { S3_ARCHIVE_TICKET, s3ArchiveLease, s3ArchiveTransfer } from "./s3-archive";
+import { ARCHIVE_LEASE_MS, S3_ARCHIVE_TICKET, s3ArchiveItems, s3ArchiveLease, s3ArchiveResponse, s3ArchiveTransfer } from "./s3-archive";
 import { newLocalRoot, resolveS3Nodes, S3_ROOT, s3FileLimit, storageLocationKey, storageServer } from "./s3-root";
+import { handleS3SessionRequest, s3SessionToken } from "./s3-sessions";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
 import { uploadStreamChunks } from "./stream-chunks";
@@ -222,7 +224,7 @@ export function createFilesService(
     connect: (config: Config, signal?: AbortSignal) => connectFilegate(config, undefined, signal),
   },
 ) {
-  const { provisionCandidate, provisionLocalCandidate, ...lifecycle } = createDirectoryLifecycle(deps);
+  const { provisionCandidate, provisionLocalCandidate, absentOnFilegate, ...lifecycle } = createDirectoryLifecycle(deps);
   const homes = createHomeProvisioning({
     identities: deps.identities,
     store: homeProvisioning,
@@ -536,6 +538,12 @@ export function createFilesService(
       machine: null,
     };
   }
+  /** S3 storage has no server address to compare, so a removed or changed Filegate leaves it reachable. */
+  const reachableStorage = (config: Config, binding: Binding, server: string | null) =>
+    server === storageServer(config, binding.root) &&
+    binding.area === "cloud" &&
+    (binding.root === config.cloud.root || binding.root === S3_ROOT) &&
+    binding.path === joinPath(config.cloud.prefix, config.cloud.homes, binding.identity_name);
   /** Granted storage and the actor's existing Cloud bindings, read together. */
   async function grantedStorage(
     actor: RequestActor,
@@ -548,26 +556,14 @@ export function createFilesService(
       if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return { candidates: [], own: [] };
       const { rows, own } = await lookupStorageCandidates(actor, lookupBaseIds, ownIdentityIds);
       const candidates = rows
-        .filter(
-          (row) =>
-            row.server_url === config.url &&
-            row.area === "cloud" &&
-            row.root === config.cloud.root &&
-            row.path === joinPath(config.cloud.prefix, config.cloud.homes, row.identity_name),
-        )
+        .filter((row) => reachableStorage(config, row, row.server_url))
         .map((row) => ({ ...row, name: row.identity_name, storage: row }));
       return { candidates, own };
     }
     const { rows, own } = await storageCandidates(actor, ownIdentityIds);
     const result: Candidate[] = [];
     for (const row of rows) {
-      if ((await machineStorage.server(row.id)) !== config.url) continue;
-      if (
-        row.area !== "cloud" ||
-        row.root !== config.cloud.root ||
-        row.path !== joinPath(config.cloud.prefix, config.cloud.homes, row.identity_name)
-      )
-        continue;
+      if (!reachableStorage(config, row, await machineStorage.server(row.id))) continue;
       result.push({ ...row, name: row.identity_name, storage: row, owner: (await machineOwner(row.id))! });
     }
     return { candidates: result, own };
@@ -638,7 +634,8 @@ export function createFilesService(
             await relative(path, session),
             {
               kind,
-              url: deps.connect(config).leaseTransportUrl(lease.url),
+              // An S3 lease is used by Cloud alone, as it is: `transfer` checks every request before it uses it.
+              url: root.s3 ? lease.url : deps.connect(config).leaseTransportUrl(lease.url),
             },
             lease.expires,
             shareId,
@@ -1729,6 +1726,36 @@ export function createFilesService(
     displayNames: deps.displayNames,
     shares,
   });
+  /** A ZIP of machine storage in S3. Its ticket names the entries, and Cloud checks each of them again when it is used. */
+  async function storageArchiveLease(actor: RequestActor, binding: Binding, paths: string[], shareId?: string): Promise<ArchiveDownload> {
+    const items = await s3ArchiveItems(binding, paths);
+    const expires = new Date(Date.now() + ARCHIVE_LEASE_MS).toISOString();
+    const ticket = await transferTicket(actor, binding, paths[0]!, { kind: "s3-archive", items }, expires, shareId);
+    return { url: `${await deps.publicOrigin()}${ticket}`, method: "POST", expires, manifest: "" };
+  }
+  /**
+   * The bytes behind a signed S3 address, which never leaves Cloud. The address signs GET alone, so HEAD reads the headers
+   * of a GET and drops its body. S3 stores document `If-Match` with a range and not `If-Range`: a changed file fails the
+   * condition and is then sent whole, as `If-Range` asks for.
+   */
+  async function s3Download(url: URL, request: Request): Promise<Response> {
+    const range = request.headers.get("range");
+    const condition = request.headers.get("if-range");
+    const read = (headers: Record<string, string>) => deps.transfer(url, { headers, signal: request.signal, redirect: "error" });
+    let response = await read(range ? { range, ...(condition ? { "if-match": condition } : {}) } : {});
+    if (response.status === 412) {
+      await response.body?.cancel();
+      response = await read({});
+    }
+    if (response.ok && request.method !== "HEAD") return response;
+    // A refusal of the store names its bucket and key; only the status and the range of the file are for the caller.
+    await response.body?.cancel();
+    if (!response.ok && response.status !== 416)
+      throw new FilesError(response.status === 404 ? "not_found" : "unavailable", response.status === 404 ? 404 : 503);
+    const headers = new Headers(response.headers);
+    if (response.status === 416) for (const key of ["content-type", "content-length", "content-disposition"]) headers.delete(key);
+    return new Response(null, { status: response.status, headers });
+  }
   const sharing = createSharingService<Awaited<ReturnType<typeof authorized>>>({
     authorized,
     readOnlyAuthorized: (actor, baseId, path) =>
@@ -1746,6 +1773,7 @@ export function createFilesService(
     shareAuthority: async (actor, current, path) => {
       if (current.inspection.candidate.storage) await checkStorage(actor, current.inspection.candidate.storage, path, "admin");
     },
+    storageArchive: (actor, binding, shareId, paths) => storageArchiveLease(actor, binding, paths, shareId),
     archiveTicket: async (actor, current, shareId, lease) => {
       const binding = current.inspection.candidate.storage;
       if (!binding) return lease.url;
@@ -2127,15 +2155,23 @@ export function createFilesService(
         throw new FilesError("forbidden", 403);
       if (input.area !== "cloud") throw new FilesError("identity_incomplete", 403);
       const config = await deps.readConfiguration();
-      const issue = issueFor(config, "cloud", { localLinuxEnabled: true, freeipaEnabled: false });
+      // The storage of an owner stays where it is; only a new one goes where new storage goes now.
+      const bound = await deps.bindings.rootOf("cloud", "users", owner.id);
+      const root = bound ?? (await newLocalRoot(config));
+      const issue = issueFor(config, "cloud", { localLinuxEnabled: true, freeipaEnabled: false }, root);
       if (issue) throw new FilesError(issue, 403);
-      const item = candidate(config, "cloud", "users", { id: owner.id, name: `machine-${owner.id}`, uid: null, gid: null });
+      const item = {
+        ...candidate(config, "cloud", "users", { id: owner.id, name: `machine-${owner.id}`, uid: null, gid: null }),
+        root,
+      };
+      const server = storageServer(config, root);
+      if (!bound && root === S3_ROOT) await absentOnFilegate(config, item.path);
       const claimed = await deps.bindings.claim(item);
       const binding = claimed.find((row) => sameBinding(row, item));
       if (!binding || claimed.some((row) => !sameBinding(row, item))) throw new FilesError("binding_conflict", 409);
-      await sql`INSERT INTO filesv2.machine_storage(base_id,owner_id,owner_kind,owner_name,server_url) VALUES(${binding.id}::uuid,${owner.id}::uuid,${owner.kind},${owner.name},${config.url}) ON CONFLICT DO NOTHING`;
+      await sql`INSERT INTO filesv2.machine_storage(base_id,owner_id,owner_kind,owner_name,server_url) VALUES(${binding.id}::uuid,${owner.id}::uuid,${owner.kind},${owner.name},${server}) ON CONFLICT DO NOTHING`;
       if ((await machineStorage.owner(binding.id)) !== owner.id) throw new FilesError("binding_conflict", 409);
-      if ((await machineStorage.server(binding.id)) !== config.url) throw new FilesError("configuration_changed", 409);
+      if ((await machineStorage.server(binding.id)) !== server) throw new FilesError("configuration_changed", 409);
       await provisionCandidate(config, item, (await context(call.actor)).self.user.id, owner.name);
       await audit.record({
         actor: filesAuditActor(call.actor),
@@ -2150,6 +2186,7 @@ export function createFilesService(
         baseId: storageBaseId(binding),
         owner: { id: owner.id, name: owner.name, kind: owner.kind },
         area: "cloud" as const,
+        ...storagePlace(binding),
         state: "active",
       };
     },
@@ -2217,12 +2254,22 @@ export function createFilesService(
           ? await writableParent(actor, storageBaseId(binding), ticket.path)
           : await authorized(actor, storageBaseId(binding), ticket.path);
       if (ticket.share_id) await sharing.authorizeTransfer(ticket.share_id, actor, ticket.path);
-      for (const path of payload.paths ?? []) {
+      const paths = payload.kind === "s3-archive" ? payload.items.map((item) => item.path) : (payload.paths ?? []);
+      for (const path of paths) {
         await authorized(actor, storageBaseId(binding), path);
         if (ticket.share_id) await sharing.authorizeTransfer(ticket.share_id, actor, path);
       }
+      if (payload.kind === "s3-archive") {
+        if (request.method !== "POST") throw new FilesError("forbidden", 403);
+        await request.body?.cancel();
+        return s3ArchiveResponse(
+          { bindingId: binding.id, basePath: binding.path, shareId: ticket.share_id ?? undefined, items: payload.items },
+          request.signal,
+        );
+      }
+      const s3 = binding.root === S3_ROOT;
       const config = await deps.readConfiguration();
-      if (new URL(payload.url).origin !== new URL(config.url).origin) throw new FilesError("configuration_changed", 409);
+      if (!s3 && new URL(payload.url).origin !== new URL(config.url).origin) throw new FilesError("configuration_changed", 409);
       const url = new URL(payload.url);
       const input = new URL(request.url);
       const allowedMethods = payload.kind === "upload" ? ["GET", "PUT", "DELETE"] : payload.kind === "archive" ? ["POST"] : ["GET", "HEAD"];
@@ -2245,7 +2292,16 @@ export function createFilesService(
         headers.set("content-type", "application/x-www-form-urlencoded");
       }
       void current;
-      const response = await deps.transfer(url, { method: request.method, headers, body, signal: request.signal, redirect: "error" });
+      const response = !s3
+        ? await deps.transfer(url, { method: request.method, headers, body, signal: request.signal, redirect: "error" })
+        : payload.kind === "upload"
+          ? await handleS3SessionRequest(
+              s3SessionToken(payload.url),
+              new Request(url, { method: request.method, headers, body, signal: request.signal }),
+              undefined,
+              { streamed: true },
+            )
+          : await s3Download(url, request);
       const safeHeaders = new Headers();
       for (const key of [
         "content-type",
@@ -2824,11 +2880,13 @@ export function createFilesService(
       const state = await context(actor);
       const paths = normalizeSelection(input.paths);
       const candidate = state.candidates.find((item) => `${item.area}:${item.kind}:${item.identity_id}` === input.baseId);
-      if (candidate?.root === S3_ROOT && !candidate.storage) {
+      if (candidate?.root === S3_ROOT) {
         const base = await authorizedBase(actor, input.baseId, state);
         const binding = base.inspection.binding;
         if (!binding) throw new FilesError("not_found", 404);
-        return s3ArchiveLease(await deps.publicOrigin(), actor, binding, paths);
+        if (!candidate.storage) return s3ArchiveLease(await deps.publicOrigin(), actor, binding, paths);
+        for (const path of paths) await authorizedPath(base, path);
+        return storageArchiveLease(actor, binding, paths);
       }
       let client = deps.connect(state.config);
       const items: { root: string; path: string; archivePath: string }[] = [];
@@ -3587,9 +3645,12 @@ export function createFilesService(
             current.root.writeSegment(sessionId, index, chunk, signal),
           );
         } else {
-          const transportUrl = current.inspection.candidate.storage
-            ? (await readTransferTicket(new URL(session.url).pathname.split("/").at(-1)!)).payload.url
-            : session.url;
+          let transportUrl = session.url;
+          if (current.inspection.candidate.storage) {
+            const { payload } = await readTransferTicket(new URL(session.url).pathname.split("/").at(-1)!);
+            if (payload.kind === "s3-archive") throw new FilesError("receipt_unknown", 409);
+            transportUrl = payload.url;
+          }
           const direct = deps
             .connect(current.state.config)
             .directSession({ url: transportUrl, expires: session.expires, operations: ["write"] });

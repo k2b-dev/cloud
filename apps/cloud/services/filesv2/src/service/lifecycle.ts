@@ -451,6 +451,15 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     if (await operations.retiredPath(root, path)) throw new FilesError("retired", 409);
     if (await operations.pending(root, path)) throw new FilesError("operation_pending", 409);
   }
+  /** Before new storage goes to S3: no claim, archive or pending work on the Filegate root has its path, and no directory. */
+  async function absentOnFilegate(config: Config, path: string) {
+    await freeOnBackend(config.cloud.root, path);
+    if (!config.url && !config.token) return;
+    if (!config.url || !config.token) throw new FilesError("not_configured", 503);
+    const legacy = deps.connect(config).root(config.cloud.root);
+    if ((await legacy.info()).name !== config.cloud.root) throw new FilesError("configuration_changed", 409);
+    if (await stat(legacy, path)) throw new FilesError("path_conflict", 409);
+  }
   /** Normal local creation preserves existing bindings and never adopts an unbound Filegate directory. */
   async function provisionLocalCandidate(
     config: Config,
@@ -484,13 +493,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         }
         return { result: await provisionCandidate(config, selected, actorId, actorName, call) };
       }
-      await freeOnBackend(config.cloud.root, base.path);
-      if (config.url || config.token) {
-        if (!config.url || !config.token) throw new FilesError("not_configured", 503);
-        const legacy = deps.connect(config).root(config.cloud.root);
-        if ((await legacy.info()).name !== config.cloud.root) throw new FilesError("configuration_changed", 409);
-        if (await stat(legacy, base.path)) throw new FilesError("path_conflict", 409);
-      }
+      await absentOnFilegate(config, base.path);
       return { result: await provisionCandidate(config, base, actorId, actorName, call) };
     });
     return "existing" in selected ? provisionCandidate(config, selected.existing, actorId, actorName, call) : selected.result;
@@ -787,6 +790,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
   return {
     provisionCandidate,
     provisionLocalCandidate,
+    absentOnFilegate,
     async provision(call: UserFilesCall, input: { area: Area; kind: BaseKind; identityId: string }) {
       const actor = call.actor;
       // An existing binding decides first; only storage that does not exist yet goes to the root for new storage.

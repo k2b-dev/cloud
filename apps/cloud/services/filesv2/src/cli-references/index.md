@@ -596,7 +596,8 @@ commands.
 
 Each new lease rechecks current access, including FreeIPA Unix permissions.
 Machine storage also rechecks account, credential and path grants on every
-transfer request and upload publication; already admitted streams may finish.
+transfer request and upload publication, on Filegate and on object storage;
+already admitted streams may finish. Its transfer URLs always point to Cloud.
 403 is denied; 404 is missing or no longer visible; `not_file` (400) rejects
 folders. `identity_changed` (409) requires refreshing access or identity state.
 After expiry or a failed transfer, request a fresh lease. If access is denied,

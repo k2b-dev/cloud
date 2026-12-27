@@ -16,4 +16,13 @@ export const StorageGrantInputSchema = z
   })
   .strict();
 export type MachineOwner = { id: string; name: string; kind: "standalone" | "agent" };
-export type MachineStorage = { id: string; baseId: string; owner: MachineOwner; area: "cloud" | "freeipa"; state: string };
+export type MachineStorage = {
+  id: string;
+  baseId: string;
+  owner: MachineOwner;
+  area: "cloud" | "freeipa";
+  /** Where the storage lives, as for people and groups: object storage or the Filegate root. */
+  backend: "filegate" | "s3";
+  path: string;
+  state: string;
+};

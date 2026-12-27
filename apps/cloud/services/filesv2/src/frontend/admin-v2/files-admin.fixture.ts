@@ -655,18 +655,23 @@ export const activityStates: Record<string, () => FilesAdminData> = {
   }),
 };
 
-const machine = (name: string, kind: "agent" | "standalone", state: string) => ({
-  id: crypto.randomUUID(),
-  baseId: crypto.randomUUID(),
-  owner: { id: crypto.randomUUID(), name, kind },
-  area: "cloud" as const,
-  state,
-});
+const machine = (name: string, kind: "agent" | "standalone", state: string, backend: "s3" | "filegate") => {
+  const id = crypto.randomUUID();
+  return {
+    id: crypto.randomUUID(),
+    baseId: crypto.randomUUID(),
+    owner: { id, name, kind },
+    area: "cloud" as const,
+    backend,
+    path: `homes/machine-${id}`,
+    state,
+  };
+};
 export const machineStorages = [
-  machine("Rechnungs-Agent", "agent", "active"),
-  machine("Scanner Empfang", "standalone", "active"),
-  machine("Backup-Prüfer", "agent", "pending"),
-  machine("Wetter-Import", "standalone", "active"),
+  machine("Rechnungs-Agent", "agent", "active", "s3"),
+  machine("Scanner Empfang", "standalone", "active", "filegate"),
+  machine("Backup-Prüfer", "agent", "pending", "s3"),
+  machine("Wetter-Import", "standalone", "active", "filegate"),
 ];
 export const machineStates: Record<string, () => FilesAdminData> = {
   maschinen: () => ({

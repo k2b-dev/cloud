@@ -55,6 +55,8 @@ export type SharingDependencies<T extends SharingAccess> = {
   executionFor(current: T): ExecutionIdentity | null;
   shareAuthority(actor: RequestActor, current: T, path: string): Promise<void>;
   guardShare(current: T, actor: RequestActor, shareId: string): T;
+  /** A ZIP of machine storage in S3, with a ticket that already is the caller's address. */
+  storageArchive?(actor: RequestActor, binding: Binding, shareId: string, paths: string[]): Promise<ArchiveDownload>;
   archiveTicket?(
     actor: RequestActor,
     current: T,
@@ -709,7 +711,11 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
     async publicShareArchive(token: string, access?: string, context?: ShareAccessContext): Promise<ArchiveDownload> {
       const { row, actor, binding, current } = await activeShare(token, "download", access);
       let lease: ArchiveDownload;
-      if (current.root.s3 && !current.inspection.summary.owner) {
+      if (current.root.s3 && current.inspection.summary.owner) {
+        if (!deps.storageArchive) throw new FilesError("unavailable", 503);
+        for (const relative of row.items) await deps.authorized(actor, baseId(binding), relative);
+        lease = await deps.storageArchive(actor, binding, row.id, row.items);
+      } else if (current.root.s3) {
         lease = await s3ArchiveLease(await deps.publicOrigin(), actor, binding, row.items, row.id);
       } else {
         for (const relative of row.items) await deps.authorized(actor, baseId(binding), relative);
@@ -724,7 +730,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       await recordShareAccess(row.id, "download", context);
       await shares.touch(row.id);
       return {
-        url: deps.archiveTicket ? await deps.archiveTicket(actor, current, row.id, lease) : lease.url,
+        url: deps.archiveTicket && !current.root.s3 ? await deps.archiveTicket(actor, current, row.id, lease) : lease.url,
         method: "POST",
         expires: lease.expires,
         manifest: lease.manifest,

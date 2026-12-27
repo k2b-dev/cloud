@@ -163,8 +163,8 @@ const messages: Record<string, [string, string]> = {
   ],
   overlapping_roots: ["Choose separate Filegate roots for Cloud and FreeIPA.", "Wähle getrennte Filegate-Roots für Cloud und FreeIPA."],
   not_configured: [
-    "The storage chosen for Files is not connected. Enter the Filegate URL and token, or connect object storage for local accounts.",
-    "Der für Dateien gewählte Speicher ist nicht verbunden. Trage Filegate-URL und Token ein oder verbinde für lokale Konten den Objektspeicher.",
+    "The storage chosen for Files is not connected. Enter the Filegate URL and token, or connect object storage for local accounts, groups, agents and service accounts.",
+    "Der für Dateien gewählte Speicher ist nicht verbunden. Trage Filegate-URL und Token ein oder verbinde für lokale Konten, Gruppen, Agenten und Dienstkonten den Objektspeicher.",
   ],
   editor_disabled: [
     "Document editing is not configured for this Cloud.",

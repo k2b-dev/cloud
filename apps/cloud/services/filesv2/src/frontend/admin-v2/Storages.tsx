@@ -92,8 +92,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const { denied, directories, archivePages, entryPages, machinePages } = createStoragePages(props, () => t().failed);
   const rows = () => directories()?.rows() ?? [];
   const rowKey = (row: InventoryEntry) => (row.backend ? `${row.name}/${row.backend}` : row.name);
-  const shownPath = (row: InventoryEntry) => (row.backend === "s3" ? `S3 · ${row.path}` : row.path);
-  const storageInfo = (row: InventoryEntry) => {
+  const shownPath = (row: Pick<InventoryEntry, "backend" | "path">) => (row.backend === "s3" ? `S3 · ${row.path}` : row.path);
+  const storageInfo = (row: Pick<InventoryEntry, "backend" | "area">) => {
     if (row.backend === "s3") return { root: "S3", owner: t().s3Ownership };
     if (row.backend === "filegate") return { root: result().configuration[row.area].root, owner: t().cloudOwnership };
     return { root: t().unknown, owner: t().unknown };
@@ -760,7 +760,16 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                               open={(storage) => ({ href: href({ after: storage.after, open: storage.id }) })}
                               phone={(storage) => ({
                                 mark: { icon: "robot", color: "#6d28d9" },
-                                lines: [t().storageOf({ owner: storage.owner.name }), machines.stateWord(storage.state)],
+                                lines: [
+                                  t().storageOf({ owner: storage.owner.name }),
+                                  <>
+                                    <span class="fa-mono">{shownPath(storage)}</span>
+                                    <Show when={storage.state !== "active"}>
+                                      {" "}
+                                      · <State tone="run">{machines.stateWord(storage.state)}</State>
+                                    </Show>
+                                  </>,
+                                ],
                               })}
                               columns={[
                                 {
@@ -768,6 +777,11 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                   rest: true,
                                   mark: () => ({ icon: "robot", color: "#6d28d9" }),
                                   cell: (storage) => t().storageOf({ owner: storage.owner.name }),
+                                },
+                                {
+                                  title: t().path,
+                                  width: { min: 120, default: 178 },
+                                  cell: (storage) => <code class="fa-muted">{shownPath(storage)}</code>,
                                 },
                                 {
                                   title: t().machineState,
@@ -800,6 +814,15 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                     </div>
                                   </div>
                                   <p class="fa-hint fa-small">{t().ownershipNoAccess}</p>
+                                </div>
+                                <div class="fa-dsec">
+                                  <Facts
+                                    fixedLabels
+                                    items={[
+                                      { label: t().root, value: storageInfo(storage()).root, mono: true },
+                                      { label: t().path, value: storage().path, mono: true, copy: storage().path },
+                                    ]}
+                                  />
                                 </div>
                                 <div class="fa-dsec">
                                   <h2>

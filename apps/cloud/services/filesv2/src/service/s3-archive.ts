@@ -7,7 +7,7 @@ import { readBoundedBody } from "../bounded-body";
 import { type ArchiveDownload, BATCH_LIMIT } from "../contracts";
 import type { Binding } from "../data/bases";
 import { FilesError } from "./errors";
-import { currentCredential, storageBaseId } from "./machine-access";
+import { ArchiveItems, currentCredential, storageBaseId } from "./machine-access";
 import { joinPath, userPath } from "./paths";
 import { checkedPath, S3_ROOT } from "./s3-root";
 
@@ -21,6 +21,7 @@ const CAPACITY = 4;
 let active = 0;
 
 const cipher = () => purposeSecretCipher("filesv2.s3-archive.v1");
+export const ARCHIVE_LEASE_MS = 300_000;
 const Claims = z.object({
   until: z.number(),
   userId: z.string(),
@@ -37,12 +38,10 @@ const Claims = z.object({
   bindingId: z.string(),
   basePath: z.string(),
   shareId: z.string().optional(),
-  items: z
-    .array(z.object({ path: z.string(), id: z.string() }))
-    .min(1)
-    .max(BATCH_LIMIT),
+  items: ArchiveItems,
 });
 type Claims = z.infer<typeof Claims>;
+type Selection = Pick<Claims, "bindingId" | "basePath" | "shareId" | "items">;
 
 // Portable ZIP paths, including on case-insensitive filesystems. Keep the original spelling in the archive.
 function nameKey(name: string) {
@@ -56,7 +55,24 @@ function nameKey(name: string) {
   return name.normalize("NFC").toLowerCase().toUpperCase();
 }
 
-/** Local homes and groups grant read access to the whole bound tree. Check all selected leaves together. */
+/** Check a selection and name its entries. The caller has authorized every path. */
+export async function s3ArchiveItems(binding: Binding, paths: string[]): Promise<ArchiveItems> {
+  if (binding.root !== S3_ROOT || binding.lifecycle !== "active") throw new FilesError("forbidden", 403);
+  if (!paths.length || paths.length > BATCH_LIMIT) throw new FilesError("invalid_selection");
+  const keys = paths.map((path) => `${nameKey(path)}/`).sort();
+  if (keys.some((key, index) => index > 0 && key.startsWith(keys[index - 1]!))) throw new FilesError("path_conflict", 409);
+  const targets = paths.map((path) => checkedPath(joinPath(binding.path, path), false));
+  const rows = await sql<{ path: string; id: string }[]>`
+    SELECT path, id FROM filesv2.s3_entries WHERE root = ${S3_ROOT} AND path = ANY(${sql.array(targets, "text")}::text[])`;
+  const ids = new Map(rows.map((row) => [row.path, row.id]));
+  return paths.map((path, index) => {
+    const id = ids.get(targets[index]!);
+    if (!id) throw new FilesError("not_found", 404);
+    return { path, id };
+  });
+}
+
+/** A ZIP for a person: local homes and groups grant read access to the whole bound tree, so its lease names no path. */
 export async function s3ArchiveLease(
   origin: string,
   actor: RequestActor,
@@ -65,20 +81,9 @@ export async function s3ArchiveLease(
   shareId?: string,
 ): Promise<ArchiveDownload> {
   const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
-  if (!user || binding.root !== S3_ROOT || binding.lifecycle !== "active") throw new FilesError("forbidden", 403);
-  if (!paths.length || paths.length > BATCH_LIMIT) throw new FilesError("invalid_selection");
-  const keys = paths.map((path) => `${nameKey(path)}/`).sort();
-  if (keys.some((key, index) => index > 0 && key.startsWith(keys[index - 1]!))) throw new FilesError("path_conflict", 409);
-  const targets = paths.map((path) => checkedPath(joinPath(binding.path, path), false));
-  const rows = await sql<{ path: string; id: string }[]>`
-    SELECT path, id FROM filesv2.s3_entries WHERE root = ${S3_ROOT} AND path = ANY(${sql.array(targets, "text")}::text[])`;
-  const ids = new Map(rows.map((row) => [row.path, row.id]));
-  const items = paths.map((path, index) => {
-    const id = ids.get(targets[index]!);
-    if (!id) throw new FilesError("not_found", 404);
-    return { path, id };
-  });
-  const until = Date.now() + 300_000;
+  if (!user) throw new FilesError("forbidden", 403);
+  const items = await s3ArchiveItems(binding, paths);
+  const until = Date.now() + ARCHIVE_LEASE_MS;
   const claims: Claims = {
     until,
     userId: user.id,
@@ -129,7 +134,7 @@ async function openArchive(request: Request) {
 type Row = { path: string; selected: string; directory: boolean; modified: Date; size: number | string; object_key: string | null };
 
 /** One snapshot of the selected entries and current revisions. No SQL transaction stays open while a client reads. */
-async function archiveEntries(claims: Claims) {
+async function archiveEntries(claims: Selection) {
   const selection = claims.items.map(({ id, path }) => ({ id, path: joinPath(claims.basePath, path) }));
   const rows = await sql<Row[]>`
     SELECT e.path, s.path AS selected, e.directory, e.modified, e.size, r.object_key
@@ -221,9 +226,7 @@ export async function s3ArchiveTransfer(
   authorize: (actor: RequestActor, claims: Claims) => Promise<void>,
 ) {
   const claims = await openArchive(request);
-  if (active >= CAPACITY) throw new FilesError("unavailable", 503);
-  active++;
-  try {
+  return s3ArchiveResponse(claims, request.signal, async () => {
     const user = await userById(claims.userId);
     if (!user) throw new FilesError("forbidden", 403);
     let actor: RequestActor = { kind: "user", user };
@@ -236,13 +239,22 @@ export async function s3ArchiveTransfer(
     }
     request.signal.throwIfAborted();
     await authorize(actor, claims);
-    request.signal.throwIfAborted();
-    const entries = await archiveEntries(claims);
-    request.signal.throwIfAborted();
+  });
+}
+
+/** The ZIP of one selection. `authorize` runs inside the capacity bound and before any entry is read. */
+export async function s3ArchiveResponse(selection: Selection, aborted: AbortSignal, authorize?: () => Promise<void>): Promise<Response> {
+  if (active >= CAPACITY) throw new FilesError("unavailable", 503);
+  active++;
+  try {
+    await authorize?.();
+    aborted.throwIfAborted();
+    const entries = await archiveEntries(selection);
+    aborted.throwIfAborted();
     const stop = new AbortController();
-    const signal = AbortSignal.any([request.signal, stop.signal]);
+    const signal = AbortSignal.any([aborted, stop.signal]);
     const length = predictLength(entries);
-    const pipe = archivePipe(claims.shareId, length);
+    const pipe = archivePipe(selection.shareId, length);
     const response = new Response(pipe.readable, {
       headers: {
         "Content-Type": "application/zip",

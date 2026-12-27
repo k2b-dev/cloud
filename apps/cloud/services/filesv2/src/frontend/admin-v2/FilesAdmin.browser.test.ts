@@ -168,6 +168,17 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   },
   maschinen: async (page) => {
     await page.getByRole("heading", { name: "Ablage von Rechnungs-Agent" }).waitFor({ state: "visible" });
+    await page.getByText("S3", { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  // The list names the store of each storage, as it does for people and groups.
+  "maschinen-liste": async (page) => {
+    for (const [name, place] of [
+      ["Rechnungs-Agent", "S3 · homes/machine-"],
+      ["Scanner Empfang", "homes/machine-"],
+    ] as const) {
+      const entry = page.locator("tr, li").filter({ hasText: name, visible: true });
+      expect(await entry.locator("code, .fa-mono").filter({ visible: true }).first().textContent()).toStartWith(place);
+    }
   },
   fehler: async (page) => {
     await page.getByText("Filegate ist gerade nicht erreichbar.").waitFor({ state: "visible" });

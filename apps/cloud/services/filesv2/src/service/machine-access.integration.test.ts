@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { type ProcessSync, redis, sql, startProcessSync } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { type AccessSubject, type AuthContext, auth, type RequestActor, type RequestAuthority, requireInvocation } from "@k2b/cloud/server";
@@ -6,11 +6,13 @@ import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import { accounts, coreSettings, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { invocationAuthorityFromRequest } from "@k2b/cloud/services/identity/invocation-authority";
 import { issueInvocationToken } from "@k2b/cloud/services/identity/issue-invocation";
-import { Filegate } from "@k2b/filegate";
+import * as settings from "@k2b/cloud/services/settings";
+import { Filegate, FilegateError } from "@k2b/filegate";
 import { Hono } from "hono";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { useTestAppRegistry } from "../../../../../../scripts/fixtures/app-registry";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { activityFilegate } from "../../test/activity-filegate";
@@ -19,7 +21,7 @@ import { assertPrivateDatabase } from "../../test/private-database";
 import api from "../api";
 import { filesCapabilities } from "../capabilities";
 import { app } from "../config";
-import type { DownloadLease, EntriesResult, EntryResult, OfficeEditorLaunch, TagPage } from "../contracts";
+import type { ConfigurationInput, DownloadLease, EntriesResult, EntryResult, OfficeEditorLaunch, TagPage } from "../contracts";
 import { entryRef } from "../data/references";
 import { uploads } from "../data/uploads";
 import { fileActions, fileQueries } from "../file-capabilities";
@@ -29,18 +31,34 @@ import { entryRefId } from "../resource-ref";
 import { filesService as service } from ".";
 import { verifyEditorToken } from "./collabora";
 import { FilesRoot } from "./filegate-facade";
-import { S3_ROOT } from "./s3-root";
+import { readFilePreview } from "./previews";
+import { S3_ROOT, S3RootClient } from "./s3-root";
+import { S3_SEGMENT_BYTES as SEGMENT } from "./s3-sessions";
 import { templateService } from "./templates";
 
 useTestAppRegistry(["filesv2"]);
 
-const suite = suiteFor("database", "nats", "valkey");
-suite("Files machine storage through actual API tokens", () => {
+const infrastructure = suiteFor("s3", "database", "nats", "valkey");
+/** Every rule of machine storage holds in both stores: the same tests run with a Filegate alone and with a bucket alone. */
+const suite = (name: string, define: (store: "filegate" | "s3") => void) => {
+  for (const store of ["filegate", "s3"] as const) infrastructure(`${name} (${store})`, () => define(store));
+};
+const BUCKET = {
+  "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
+  "storage.region": process.env.CLOUD_TEST_S3_REGION,
+  "storage.bucket": process.env.CLOUD_TEST_S3_BUCKET,
+  "storage.access_key_id": process.env.CLOUD_TEST_S3_ACCESS_KEY_ID,
+  "storage.secret_access_key": process.env.CLOUD_TEST_S3_SECRET_ACCESS_KEY,
+};
+suite("Files machine storage through actual API tokens", (store) => {
   let runtime: ProcessSync | undefined;
   let gateway: Awaited<ReturnType<typeof activityFilegate>> | undefined;
   let admin: Extract<RequestActor, { kind: "user" }>;
   let personalAccountId: string;
-  let client: Filegate;
+  let configuration: ConfigurationInput;
+  /** The store under test, read past Files to see what is really there. */
+  let stored: Pick<S3RootClient, "stat" | "list" | "remove" | "contentRaw" | "mkdir">;
+  const administrator = `files-machine-admin-${store}`;
   let office: ReturnType<typeof Bun.serve> | undefined;
   let oauthPrivateKey: CryptoKey;
   let oauthPublicKey: Awaited<ReturnType<typeof exportJWK>>;
@@ -123,7 +141,7 @@ suite("Files machine storage through actual API tokens", () => {
     const racingPath = new URL(racingUpload.url!).pathname.replace("/share/filesv2", "");
     expect((await publicRequest(`${racingPath}?segment=0`, { method: "PUT", body: "abc" })).status).toBe(200);
     const reservation = await uploads.getForShare(racingUpload.id, share.id);
-    if (!reservation?.filegate_session_id) throw new Error("Missing Filegate session receipt");
+    if (!reservation?.filegate_session_id) throw new Error("Missing session receipt");
     const sessionId = reservation.filegate_session_id;
     let inspected = 0;
     const entered = Promise.withResolvers<void>();
@@ -154,13 +172,33 @@ suite("Files machine storage through actual API tokens", () => {
       expect((await committing).error).toMatchObject({ status: 404 });
       expect((await uploads.getForShare(racingUpload.id, share.id))?.state).toBe("open");
       await expect(service.publicInboxCommit(racingToken, racingUpload.id)).rejects.toMatchObject({ status: 404 });
-      await expect(client.root("cloud").stat(`${directory}/revoked-publication.txt`)).rejects.toMatchObject({
+      await expect(stored.stat(`${directory}/revoked-publication.txt`)).rejects.toMatchObject({
         status: 404,
       });
     } finally {
       release.resolve();
       await committing;
       inspection.mockRestore();
+    }
+  }
+  /** The administrator's own storage, on the store under test; on a Filegate it needs a Linux identity. */
+  async function withPersonalStorage(run: (baseId: string) => Promise<void>) {
+    const { DEFAULT_LINUX_IDENTITY_CONFIGURATION } = await import("@k2b/cloud/contracts/posix");
+    const previousLinux = await coreSettings.get("linux.identity_config");
+    const groupId = crypto.randomUUID();
+    try {
+      await coreSettings.set(
+        "linux.identity_config",
+        JSON.stringify({ ...DEFAULT_LINUX_IDENTITY_CONFIGURATION, enabled: true, rangeStart: 200000, rangeEnd: 300000 }),
+      );
+      await sql`INSERT INTO auth.groups(id,cn,name,provider,gid_number) VALUES (${groupId}::uuid,'editor-scope-personal','editor-scope-personal','local',210001)`;
+      await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell) VALUES (${admin.user.id}::uuid,'local',210001,210001,${groupId}::uuid,${`/home/${administrator}`},'/bin/bash')`;
+      await service.provision(call(), { area: "cloud", kind: "users", identityId: admin.user.id });
+      await run(`cloud:users:${admin.user.id}`);
+    } finally {
+      await coreSettings.set("linux.identity_config", previousLinux ?? JSON.stringify(DEFAULT_LINUX_IDENTITY_CONFIGURATION));
+      await sql`DELETE FROM auth.user_posix WHERE user_id=${admin.user.id}::uuid`;
+      await sql`DELETE FROM auth.groups WHERE id=${groupId}::uuid`;
     }
   }
   beforeAll(async () => {
@@ -180,7 +218,7 @@ suite("Files machine storage through actual API tokens", () => {
     oauthPrivateKey = pair.privateKey;
     oauthPublicKey = await exportJWK(pair.publicKey);
     const adminId = crypto.randomUUID();
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin,display_name) VALUES(${adminId}::uuid,'files-machine-admin','local','user',true,'Fixture administrator')`;
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin,display_name) VALUES(${adminId}::uuid,${administrator},'local','user',true,'Fixture administrator')`;
     const user = await accounts.users.get({ id: adminId });
     if (!user) throw new Error("Missing administrator");
     admin = { kind: "user", user };
@@ -189,9 +227,16 @@ suite("Files machine storage through actual API tokens", () => {
     personalAccountId = personalAccount.data.id;
     await coreSettings.set("app.url", "http://files-machine.test");
     runtime = await startProcessSync({ application: "filesv2" });
-    gateway = await activityFilegate();
-    client = new Filegate({ baseUrl: gateway.url, token: gateway.token, transferBaseUrl: gateway.url });
-    await client.root("cloud").mkdir(prefix, { ownership: { dirMode: "0700" } });
+    // The other store has saved its own settings in this database.
+    await service.resetConfiguration(call());
+    if (store === "filegate") {
+      gateway = await activityFilegate();
+      stored = new Filegate({ baseUrl: gateway.url, token: gateway.token, transferBaseUrl: gateway.url }).root("cloud");
+      await stored.mkdir(prefix, { ownership: { dirMode: "0700" } });
+    } else {
+      for (const [key, value] of Object.entries(BUCKET)) await settings.set(key, value);
+      stored = new S3RootClient(S3_ROOT);
+    }
     office = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -204,9 +249,9 @@ suite("Files machine storage through actual API tokens", () => {
     });
     process.env.CLOUD_OAUTH_JWKS_ORIGIN = office.url.origin;
     process.env.CLOUD_IDENTITY_JWKS_ORIGIN = office.url.origin;
-    await service.saveConfiguration(call(), {
-      url: gateway.url,
-      token: gateway.token,
+    configuration = {
+      url: gateway?.url ?? "",
+      token: gateway?.token ?? "",
       activityRetentionDays: 365,
       cloud: {
         enabled: true,
@@ -228,14 +273,16 @@ suite("Files machine storage through actual API tokens", () => {
         autoCreate: false,
       },
       collabora: { url: "https://office.example.test", internalUrl: office.url.origin, wopiOrigin: "", documentFormat: "odf" },
-    });
+    };
+    await service.saveConfiguration(call(), configuration);
   }, 60000);
+  // A test that counts statements starts the platform again, and that forgets which application this is.
+  beforeEach(() => bindProcessApplicationId("filesv2"));
   afterAll(async () => {
-    if (client)
-      await client
-        .root("cloud")
-        .remove(prefix, true)
-        .catch(() => undefined);
+    // Both stores run in one database, and an account name is free only once.
+    await sql`DELETE FROM auth.service_accounts`;
+    if (gateway) await stored.remove(prefix, true).catch(() => undefined);
+    else for (const key of Object.keys(BUCKET)) await settings.remove(key);
     const rateKeys = await redis.send("KEYS", ["cloud:rate-limit:*:ip6:2001:db8:*"]);
     if (Array.isArray(rateKeys))
       for (const key of rateKeys)
@@ -470,147 +517,136 @@ suite("Files machine storage through actual API tokens", () => {
       principal: { type: "user", userId: admin.user.id },
       permission: "write",
     });
-    const { DEFAULT_LINUX_IDENTITY_CONFIGURATION } = await import("@k2b/cloud/contracts/posix");
-    const previousLinux = await coreSettings.get("linux.identity_config");
-    const groupId = crypto.randomUUID();
     try {
-      await coreSettings.set(
-        "linux.identity_config",
-        JSON.stringify({ ...DEFAULT_LINUX_IDENTITY_CONFIGURATION, enabled: true, rangeStart: 200000, rangeEnd: 300000 }),
-      );
-      await sql`INSERT INTO auth.groups(id,cn,name,provider,gid_number) VALUES (${groupId}::uuid,'editor-scope-personal','editor-scope-personal','local',210001)`;
-      await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell) VALUES (${admin.user.id}::uuid,'local',210001,210001,${groupId}::uuid,'/home/files-machine-admin','/bin/bash')`;
-      await service.provision(call(), { area: "cloud", kind: "users", identityId: admin.user.id });
-      for (const baseId of [`cloud:users:${admin.user.id}`, shared.baseId]) {
-        const document = await service.createDocument(call(), { baseId, path: `Scope-${crypto.randomUUID()}`, kind: "text" });
-        const path = document.entry.path;
-        const id = await entryRef(baseId, { path });
-        if (!id) throw new Error("Missing stable editor reference");
-        for (const transport of ["api", "ssr-api", "ssr-oauth"] as const) {
-          let editorToken: string;
-          if (transport === "api") {
-            const launch = await data<OfficeEditorLaunch>(await request(issued.data.token, `/bases/${baseId}/editor`, "POST", { path }));
-            editorToken = launch.token;
-          } else {
-            const response = await pages.request(`/app/filesv2?${new URLSearchParams({ base: baseId, view: "edit", file: path })}`, {
-              headers: { authorization: `Bearer ${transport === "ssr-api" ? issued.data.token : oauth}`, "x-real-ip": callerAddress() },
+      await withPersonalStorage(async (personalBase) => {
+        for (const baseId of [personalBase, shared.baseId]) {
+          const document = await service.createDocument(call(), { baseId, path: `Scope-${crypto.randomUUID()}`, kind: "text" });
+          const path = document.entry.path;
+          const id = await entryRef(baseId, { path });
+          if (!id) throw new Error("Missing stable editor reference");
+          for (const transport of ["api", "ssr-api", "ssr-oauth"] as const) {
+            let editorToken: string;
+            if (transport === "api") {
+              const launch = await data<OfficeEditorLaunch>(await request(issued.data.token, `/bases/${baseId}/editor`, "POST", { path }));
+              editorToken = launch.token;
+            } else {
+              const response = await pages.request(`/app/filesv2?${new URLSearchParams({ base: baseId, view: "edit", file: path })}`, {
+                headers: { authorization: `Bearer ${transport === "ssr-api" ? issued.data.token : oauth}`, "x-real-ip": callerAddress() },
+              });
+              expect(response.status).toBe(200);
+              const html = await response.text();
+              const found = [...html.matchAll(/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}/g)]
+                .map((match) => match[0])
+                .find((value) => verifyEditorToken(value)?.baseId === baseId);
+              if (!found) throw new Error("Missing rendered Office token");
+              editorToken = found;
+            }
+            const url = `/files/${id}?access_token=${encodeURIComponent(editorToken)}`;
+            const contents = `/files/${id}/contents?access_token=${encodeURIComponent(editorToken)}`;
+            const original = await wopiApi.request(contents);
+            expect(original.status).toBe(200);
+            const before = await original.arrayBuffer();
+            const saved = await wopiApi.request(contents, {
+              method: "POST",
+              headers: { "content-length": "7", "x-real-ip": callerAddress() },
+              body: "changed",
             });
-            expect(response.status).toBe(200);
-            const html = await response.text();
-            const found = [...html.matchAll(/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}/g)]
-              .map((match) => match[0])
-              .find((value) => verifyEditorToken(value)?.baseId === baseId);
-            if (!found) throw new Error("Missing rendered Office token");
-            editorToken = found;
+            expect({ transport, baseId, status: saved.status }).toMatchObject({ status: 403 });
+            expect((await (await wopiApi.request(url)).json()).UserCanWrite).toBe(false);
+            expect(Buffer.from(await (await wopiApi.request(contents)).arrayBuffer()).equals(Buffer.from(before))).toBe(true);
           }
-          const url = `/files/${id}?access_token=${encodeURIComponent(editorToken)}`;
-          const contents = `/files/${id}/contents?access_token=${encodeURIComponent(editorToken)}`;
-          const original = await wopiApi.request(contents);
-          expect(original.status).toBe(200);
-          const before = await original.arrayBuffer();
+          // Own-user read marks and reproducible previews must not change file authority or content.
+          const [binding] = await sql<
+            { id: string }[]
+          >`SELECT id FROM filesv2.bases WHERE area='cloud' AND kind='users' AND identity_id=${baseId.split(":").at(-1)!}`;
+          if (!binding) throw new Error("Missing bound storage");
+          const authorityState = () => sql`SELECT
+          (SELECT jsonb_agg(a ORDER BY a.id) FROM auth.access a WHERE a.user_id=${admin.user.id}::uuid) AS grants,
+          (SELECT jsonb_agg(jsonb_build_object('id',k.id,'scopes',k.scopes,'status',k.status,'expires_at',k.expires_at) ORDER BY k.id) FROM auth.service_account_credentials k WHERE k.service_account_id=${personalAccountId}::uuid) AS credentials,
+          (SELECT jsonb_agg(sh ORDER BY sh.id) FROM filesv2.shares sh WHERE sh.base_id=${binding.id}::uuid) AS decisions,
+          (SELECT jsonb_agg(r ORDER BY r.user_id,r.path) FROM filesv2.recent r WHERE r.user_id<>${admin.user.id}::uuid) AS other_receipts`;
+          await sql`DELETE FROM filesv2.recent WHERE user_id=${admin.user.id}::uuid`;
+          await sql`INSERT INTO filesv2.recent(user_id,base_id,path,name,directory,kind,marked_at)
+          SELECT ${admin.user.id}::uuid,${binding.id}::uuid,'old-'||n,'old-'||n,false,'opened','2026-01-01T00:00:00Z'::timestamptz FROM generate_series(1,30) n`;
+          const immutable = await authorityState();
+          const tickets = () => sql`SELECT digest,base_id,principal_id,principal_kind,delegated_user_id,credential_id,
+          oauth_client_id,credential_expires_at,scopes,path,permission,share_id,expires_at,
+          expires_at > now() AND expires_at <= now() + interval '60 seconds' AS bounded
+          FROM filesv2.transfer_tickets WHERE base_id=${binding.id}::uuid ORDER BY digest`;
+          const expected = [...(await tickets())];
+          const download = async () => {
+            const lease = await data<DownloadLease>(await request(issued.data.token, `/bases/${baseId}/download`, "POST", { path }));
+            const route = new URL(lease.url).pathname.replace("/share/filesv2", "");
+            const response = await (baseId === shared.baseId ? publicRequest(route) : fetch(lease.url));
+            expect(response.status).toBe(200);
+            const bytes = await response.arrayBuffer();
+            if (baseId === shared.baseId) {
+              const digest = new Bun.CryptoHasher("sha256").update(route.slice("/transfer/".length)).digest("hex");
+              expected.push({
+                digest,
+                base_id: binding.id,
+                principal_id: personalAccountId,
+                principal_kind: "service_account",
+                delegated_user_id: admin.user.id,
+                credential_id: issued.data.credential.id,
+                oauth_client_id: null,
+                credential_expires_at: null,
+                scopes: ["read"],
+                path,
+                permission: "read",
+                share_id: null,
+                expires_at: new Date(lease.expires),
+                bounded: true,
+              });
+              expected.sort((a, b) => a.digest.localeCompare(b.digest));
+              expect((await publicRequest(`${route}?segment=0`, { method: "PUT", body: "changed" })).status).toBe(403);
+              expect((await publicRequest(route, { method: "DELETE" })).status).toBe(403);
+            }
+            expect([...(await tickets())]).toEqual(expected);
+            return bytes;
+          };
+          const content = await download();
+          let history: { path: string }[] = [];
+          const deadline = AbortSignal.timeout(5000);
+          do {
+            deadline.throwIfAborted();
+            history = await sql<{ path: string }[]>`SELECT path FROM filesv2.recent WHERE user_id=${admin.user.id}::uuid`;
+            if (history.length === 30 && history.some((row) => row.path === path)) break;
+            await Bun.sleep(10);
+          } while (true);
+          const { setupPreviews, createPreviewsStore } = await import("@k2b/cloud/services/previews/store");
+          const { filePreviewSource } = await import("./previews");
+          await setupPreviews(sql);
+          const rootPath = baseId === shared.baseId ? `${prefix}/users/machine-${owner.data.id}` : `${prefix}/users/${administrator}`;
+          const node = await stored.stat(`${rootPath}/${path}`);
+          const source = filePreviewSource(document.base, path, node);
+          const cache = createPreviewsStore(sql, "filesv2");
+          await cache.put(source, "failed", {}, "EXTRACTION_FAILED");
+          const processIdentity = await import("../../../../../../scripts/fixtures/platform");
+          processIdentity.bindProcessApplicationId("filesv2");
+          try {
+            expect((await request(issued.data.token, `/bases/${baseId}/preview/retry`, "POST", { path })).status).toBe(200);
+            expect(await cache.find(source)).toBeNull();
+          } finally {
+            processIdentity.clearProcessApplicationId();
+          }
+          const after = await download();
+          expect(Buffer.from(content).equals(Buffer.from(after))).toBe(true);
+          expect(JSON.stringify(await authorityState()) === JSON.stringify(immutable)).toBe(true);
+          const control = await data<OfficeEditorLaunch>(await request(controlKey.data.token, `/bases/${baseId}/editor`, "POST", { path }));
+          expect(control.canWrite).toBe(true);
+          const contents = `/files/${id}/contents?access_token=${encodeURIComponent(control.token)}`;
           const saved = await wopiApi.request(contents, {
             method: "POST",
             headers: { "content-length": "7", "x-real-ip": callerAddress() },
             body: "changed",
           });
-          expect({ transport, baseId, status: saved.status }).toMatchObject({ status: 403 });
-          expect((await (await wopiApi.request(url)).json()).UserCanWrite).toBe(false);
-          expect(Buffer.from(await (await wopiApi.request(contents)).arrayBuffer()).equals(Buffer.from(before))).toBe(true);
+          expect(saved.status).toBe(200);
+          expect(await (await wopiApi.request(contents)).text()).toBe("changed");
         }
-        // Own-user read marks and reproducible previews must not change file authority or content.
-        const [binding] = await sql<
-          { id: string }[]
-        >`SELECT id FROM filesv2.bases WHERE area='cloud' AND kind='users' AND identity_id=${baseId.split(":").at(-1)!}`;
-        if (!binding) throw new Error("Missing bound storage");
-        const authorityState = () => sql`SELECT
-          (SELECT jsonb_agg(a ORDER BY a.id) FROM auth.access a WHERE a.user_id=${admin.user.id}::uuid) AS grants,
-          (SELECT jsonb_agg(jsonb_build_object('id',k.id,'scopes',k.scopes,'status',k.status,'expires_at',k.expires_at) ORDER BY k.id) FROM auth.service_account_credentials k WHERE k.service_account_id=${personalAccountId}::uuid) AS credentials,
-          (SELECT jsonb_agg(sh ORDER BY sh.id) FROM filesv2.shares sh WHERE sh.base_id=${binding.id}::uuid) AS decisions,
-          (SELECT jsonb_agg(r ORDER BY r.user_id,r.path) FROM filesv2.recent r WHERE r.user_id<>${admin.user.id}::uuid) AS other_receipts`;
-        await sql`DELETE FROM filesv2.recent WHERE user_id=${admin.user.id}::uuid`;
-        await sql`INSERT INTO filesv2.recent(user_id,base_id,path,name,directory,kind,marked_at)
-          SELECT ${admin.user.id}::uuid,${binding.id}::uuid,'old-'||n,'old-'||n,false,'opened','2026-01-01T00:00:00Z'::timestamptz FROM generate_series(1,30) n`;
-        const immutable = await authorityState();
-        const tickets = () => sql`SELECT digest,base_id,principal_id,principal_kind,delegated_user_id,credential_id,
-          oauth_client_id,credential_expires_at,scopes,path,permission,share_id,expires_at,
-          expires_at > now() AND expires_at <= now() + interval '60 seconds' AS bounded
-          FROM filesv2.transfer_tickets WHERE base_id=${binding.id}::uuid ORDER BY digest`;
-        const expected = [...(await tickets())];
-        const download = async () => {
-          const lease = await data<DownloadLease>(await request(issued.data.token, `/bases/${baseId}/download`, "POST", { path }));
-          const route = new URL(lease.url).pathname.replace("/share/filesv2", "");
-          const response = await (baseId === shared.baseId ? publicRequest(route) : fetch(lease.url));
-          expect(response.status).toBe(200);
-          const bytes = await response.arrayBuffer();
-          if (baseId === shared.baseId) {
-            const digest = new Bun.CryptoHasher("sha256").update(route.slice("/transfer/".length)).digest("hex");
-            expected.push({
-              digest,
-              base_id: binding.id,
-              principal_id: personalAccountId,
-              principal_kind: "service_account",
-              delegated_user_id: admin.user.id,
-              credential_id: issued.data.credential.id,
-              oauth_client_id: null,
-              credential_expires_at: null,
-              scopes: ["read"],
-              path,
-              permission: "read",
-              share_id: null,
-              expires_at: new Date(lease.expires),
-              bounded: true,
-            });
-            expected.sort((a, b) => a.digest.localeCompare(b.digest));
-            expect((await publicRequest(`${route}?segment=0`, { method: "PUT", body: "changed" })).status).toBe(403);
-            expect((await publicRequest(route, { method: "DELETE" })).status).toBe(403);
-          }
-          expect([...(await tickets())]).toEqual(expected);
-          return bytes;
-        };
-        const content = await download();
-        let history: { path: string }[] = [];
-        const deadline = AbortSignal.timeout(5000);
-        do {
-          deadline.throwIfAborted();
-          history = await sql<{ path: string }[]>`SELECT path FROM filesv2.recent WHERE user_id=${admin.user.id}::uuid`;
-          if (history.length === 30 && history.some((row) => row.path === path)) break;
-          await Bun.sleep(10);
-        } while (true);
-        const { setupPreviews, createPreviewsStore } = await import("@k2b/cloud/services/previews/store");
-        const { filePreviewSource } = await import("./previews");
-        await setupPreviews(sql);
-        const rootPath = baseId === shared.baseId ? `${prefix}/users/machine-${owner.data.id}` : `${prefix}/users/files-machine-admin`;
-        const node = await client.root("cloud").stat(`${rootPath}/${path}`);
-        const source = filePreviewSource(document.base, path, node);
-        const cache = createPreviewsStore(sql, "filesv2");
-        await cache.put(source, "failed", {}, "EXTRACTION_FAILED");
-        const processIdentity = await import("../../../../../../scripts/fixtures/platform");
-        processIdentity.bindProcessApplicationId("filesv2");
-        try {
-          expect((await request(issued.data.token, `/bases/${baseId}/preview/retry`, "POST", { path })).status).toBe(200);
-          expect(await cache.find(source)).toBeNull();
-        } finally {
-          processIdentity.clearProcessApplicationId();
-        }
-        const after = await download();
-        expect(Buffer.from(content).equals(Buffer.from(after))).toBe(true);
-        expect(JSON.stringify(await authorityState()) === JSON.stringify(immutable)).toBe(true);
-        const control = await data<OfficeEditorLaunch>(await request(controlKey.data.token, `/bases/${baseId}/editor`, "POST", { path }));
-        expect(control.canWrite).toBe(true);
-        const contents = `/files/${id}/contents?access_token=${encodeURIComponent(control.token)}`;
-        const saved = await wopiApi.request(contents, {
-          method: "POST",
-          headers: { "content-length": "7", "x-real-ip": callerAddress() },
-          body: "changed",
-        });
-        expect(saved.status).toBe(200);
-        expect(await (await wopiApi.request(contents)).text()).toBe("changed");
-      }
+      });
     } finally {
       for (const stop of stops) stop.mockRestore();
-      await coreSettings.set("linux.identity_config", previousLinux ?? JSON.stringify(DEFAULT_LINUX_IDENTITY_CONFIGURATION));
-      await sql`DELETE FROM auth.user_posix WHERE user_id=${admin.user.id}::uuid`;
-      await sql`DELETE FROM auth.groups WHERE id=${groupId}::uuid`;
       await service.revokeStorage(call(), shared.id, grant.id);
       await serviceAccountCredentials.revoke({ credentialId: issued.data.credential.id, actor: admin.user });
       await serviceAccountCredentials.revoke({ credentialId: controlKey.data.credential.id, actor: admin.user });
@@ -687,11 +723,11 @@ suite("Files machine storage through actual API tokens", () => {
       const writeToken = await token(account.id, ["write"]);
       const copyInput = { paths: ["note.txt"], targetBaseId: storage.baseId, folder: "" };
       const directory = `${prefix}/users/machine-${account.id}`;
-      const beforeCopy = await client.root("cloud").list(directory);
+      const beforeCopy = await stored.list(directory);
       const deniedCopy = await data<EntriesResult>(await request(writeToken.token, `${base}/copy`, "POST", copyInput));
       expect(deniedCopy.results).toEqual([{ path: "note.txt", ok: false, error: "forbidden" }]);
       expect(deniedCopy.entries).toEqual([]);
-      expect((await client.root("cloud").list(directory)).items.map((item) => item.path).sort()).toEqual(
+      expect((await stored.list(directory)).items.map((item) => item.path).sort()).toEqual(
         beforeCopy.items.map((item) => item.path).sort(),
       );
       // Parent write authority permits the intended same-folder conflict rename.
@@ -702,8 +738,8 @@ suite("Files machine storage through actual API tokens", () => {
       const sibling = copied.entries[0]!.path;
       expect(sibling).not.toBe("note.txt");
       expect(sibling.includes("/")).toBe(false);
-      expect(await (await client.root("cloud").contentRaw(`${directory}/${sibling}`)).text()).toBe("abc");
-      await client.root("cloud").remove(`${directory}/${sibling}`);
+      expect(await (await stored.contentRaw(`${directory}/${sibling}`)).text()).toBe("abc");
+      await stored.remove(`${directory}/${sibling}`);
       expect(parentWrite.id).toBe(readGrant.id);
       await service.revokeStorage(call(), storage.id, parentWrite.id);
       await service.revokeStorage(call(), storage.id, copyLeafWrite.id);
@@ -1015,11 +1051,11 @@ suite("Files machine storage through actual API tokens", () => {
         { count: number }[]
       >`SELECT count(*)::int AS count FROM filesv2.machine_storage WHERE owner_id=${owner.id}::uuid`;
       expect(absent!.count).toBe(0);
-      await expect(client.root("cloud").stat(`${prefix}/users/machine-${owner.id}`)).rejects.toMatchObject({ status: 404 });
+      await expect(stored.stat(`${prefix}/users/machine-${owner.id}`)).rejects.toMatchObject({ status: 404 });
       const storage = await data<{ id: string; baseId: string }>(
         await request(administrative, "/admin/machine-storage", "POST", storageInput),
       );
-      expect((await client.root("cloud").stat(`${prefix}/users/machine-${owner.id}`)).directory).toBe(true);
+      expect((await stored.stat(`${prefix}/users/machine-${owner.id}`)).directory).toBe(true);
       expect((await service.storageGrants(call(), storage.id)).items).toHaveLength(0);
       const grantsPath = `/admin/machine-storage/${storage.id}/grants`;
       for (const bearer of restricted) expect((await request(bearer, grantsPath, "POST", grantsInput)).status).toBe(403);
@@ -1201,4 +1237,389 @@ suite("Files machine storage through actual API tokens", () => {
       ).rejects.toMatchObject({ status: 403 });
     }, 60000);
   }
+  /** A machine account with its storage, one key and a full grant: what an administrator sets up. */
+  async function machine(name: string) {
+    const created = await serviceAccounts.createStandalone({ name, kind: "agent", createdBy: admin.user.id });
+    if (!created.ok) throw new Error(created.error.code);
+    const storage = await service.createMachineStorage(call(), { ownerId: created.data.id, area: "cloud" });
+    const principal = { type: "service_account" as const, serviceAccountId: created.data.id };
+    const grant = await service.grantStorage(call(), storage.id, { path: "", principal, permission: "admin" });
+    const credential = await token(created.data.id, ["admin"]);
+    const base = `/bases/${storage.baseId}`;
+    return {
+      account: created.data,
+      storage,
+      principal,
+      grant,
+      credential,
+      base,
+      directory: `${prefix}/users/machine-${created.data.id}`,
+      get: (path: string) => request(credential.token, `${base}${path}`),
+      post: (path: string, body: unknown) => request(credential.token, `${base}${path}`, "POST", body),
+    };
+  }
+  type Machine = Awaited<ReturnType<typeof machine>>;
+  /** The public route behind an address that a machine account got; it always belongs to Cloud. */
+  const route = (url: string | undefined) => {
+    const { origin, pathname } = new URL(url!);
+    expect(origin).toBe("http://files-machine.test");
+    expect(pathname).toStartWith("/share/filesv2/transfer/");
+    return pathname.replace("/share/filesv2", "");
+  };
+  async function put(agent: Machine, path: string, content: string, expectedRevision?: string): Promise<EntryResult> {
+    const opened = await data<{ id: string; url: string }>(
+      await agent.post("/uploads", {
+        idempotencyKey: Bun.randomUUIDv7(),
+        path,
+        size: Buffer.byteLength(content),
+        onConflict: expectedRevision ? "overwrite" : "error",
+        ...(expectedRevision ? { expectedRevision } : {}),
+      }),
+    );
+    expect((await publicRequest(`${route(opened.url)}?segment=0`, { method: "PUT", body: content })).status).toBe(200);
+    return data<EntryResult>(await agent.post(`/uploads/${opened.id}/commit`, {}));
+  }
+  const ENDINGS = {
+    "a withdrawn permission": (agent: Machine) => service.revokeStorage(call(), agent.storage.id, agent.grant.id),
+    "a blocked account": (agent: Machine) => sql`UPDATE auth.service_accounts SET status='disabled' WHERE id=${agent.account.id}::uuid`,
+    "a revoked key": (agent: Machine) =>
+      serviceAccountCredentials.revoke({ credentialId: agent.credential.credential.id, actor: admin.user }),
+    "an expired credential": (agent: Machine) =>
+      sql`UPDATE auth.service_account_credentials SET expires_at='2000-01-01T00:00:00Z' WHERE id=${agent.credential.credential.id}::uuid`,
+  };
+  for (const [reason, end] of Object.entries(ENDINGS)) {
+    test(`${reason} ends an upload that continues, a download with ranges, a ZIP and a preview at once`, async () => {
+      const agent = await machine(`Ending ${reason}`);
+      const content = "0123456789";
+      const { entry } = await put(agent, "note.txt", content);
+      // Two segments: the first one arrives before the access ends.
+      const size = SEGMENT + 3;
+      const upload = await data<{ id: string; url: string; chunkSize: number }>(
+        await agent.post("/uploads", { idempotencyKey: Bun.randomUUIDv7(), path: "large.bin", size, onConflict: "error" }),
+      );
+      expect(upload.chunkSize).toBe(SEGMENT);
+      const uploading = route(upload.url);
+      expect((await publicRequest(`${uploading}?segment=0`, { method: "PUT", body: new Uint8Array(SEGMENT) })).status).toBe(200);
+      expect(await data<{ received: number }>(await publicRequest(uploading))).toMatchObject({ received: SEGMENT });
+      const download = route((await data<DownloadLease>(await agent.post("/download", { path: "note.txt" }))).url);
+      const range = (start: number, last: number, headers = {}) =>
+        publicRequest(download, { headers: { range: `bytes=${start}-${last}`, ...headers } });
+      const part = await range(0, 3);
+      expect([part.status, part.headers.get("content-range"), await part.text()]).toEqual([206, "bytes 0-3/10", "0123"]);
+      const archive = async () => route((await data<{ url: string }>(await agent.post("/archive", { paths: ["note.txt"] }))).url);
+      const unzip = (path: string) => publicRequest(path, { method: "POST", body: new URLSearchParams({ manifest: "" }) });
+      const zipped = await unzip(await archive());
+      expect(zipped.status).toBe(200);
+      expect(Buffer.from(await zipped.arrayBuffer()).includes(content)).toBe(true);
+      const waiting = await archive();
+      const preview = `/preview?${new URLSearchParams({ path: "note.txt", rev: entry.revision ?? "none", size: "large" })}`;
+      const { previews } = await import("@k2b/cloud/services");
+      // The picture is the file itself: only the drawing is left out, not the way to its bytes.
+      const drawing = spyOn(previews, "read").mockImplementation(async (source, _size, options) => {
+        const body = await (await readFilePreview(source, options?.signal ?? new AbortController().signal)).blob();
+        return { state: "ready", body, type: "text/plain", bytes: body.size };
+      });
+      try {
+        expect(await (await agent.get(preview)).text()).toBe(content);
+        drawing.mockClear();
+        await end(agent);
+        await denied(await publicRequest(`${uploading}?segment=1`, { method: "PUT", body: "end" }));
+        await denied(await publicRequest(uploading));
+        await denied(await publicRequest(uploading, { method: "DELETE" }));
+        await denied(await agent.post(`/uploads/${upload.id}/lease`, {}));
+        await denied(await agent.post(`/uploads/${upload.id}/commit`, {}));
+        await denied(await range(4, 9));
+        await denied(await publicRequest(download, { method: "HEAD" }));
+        await denied(await agent.post("/download", { path: "note.txt" }));
+        await denied(await unzip(waiting));
+        await denied(await agent.post("/archive", { paths: ["note.txt"] }));
+        await denied(await agent.get(preview));
+        expect(drawing).not.toHaveBeenCalled();
+      } finally {
+        drawing.mockRestore();
+      }
+      await expect(stored.stat(`${agent.directory}/large.bin`)).rejects.toMatchObject({ status: 404 });
+    }, 60000);
+  }
+  test("a download keeps ranges, conditions and HEAD, and names no address of the store", async () => {
+    const agent = await machine("Ranges");
+    await put(agent, "Grüße.txt", "0123456789");
+    const lease = await data<DownloadLease>(await agent.post("/download", { path: "Grüße.txt" }));
+    const path = route(lease.url);
+    const whole = await publicRequest(path);
+    expect([whole.status, whole.headers.get("content-length"), await whole.text()]).toEqual([200, "10", "0123456789"]);
+    expect(whole.headers.get("content-disposition")).toContain("attachment");
+    expect(whole.headers.get("cache-control")).toContain("no-store");
+    const etag = whole.headers.get("etag")!;
+    expect(etag).toBeTruthy();
+    const head = await publicRequest(path, { method: "HEAD" });
+    expect([head.status, head.headers.get("content-length"), await head.text()]).toEqual([200, "10", ""]);
+    const read = async (headers: Record<string, string>) => {
+      const response = await publicRequest(path, { headers });
+      return [response.status, response.headers.get("content-range"), response.ok ? await response.text() : null];
+    };
+    expect(await read({ range: "bytes=7-" })).toEqual([206, "bytes 7-9/10", "789"]);
+    expect(await read({ range: "bytes=-2" })).toEqual([206, "bytes 8-9/10", "89"]);
+    expect(await read({ range: "bytes=2-3", "if-range": etag })).toEqual([206, "bytes 2-3/10", "23"]);
+    // The file behind an earlier part has changed: the whole file is sent, never a part of another one.
+    expect(await read({ range: "bytes=2-3", "if-range": '"another"' })).toEqual([200, null, "0123456789"]);
+    expect((await read({ range: "bytes=20-30" }))[0]).toBe(416);
+    // The ticket opens this one file for reading, and nothing else.
+    for (const method of ["PUT", "POST", "DELETE"]) expect((await publicRequest(path, { method })).status).toBe(403);
+  });
+  test("a grant on a path ends at its folder for every operation, name, identity and version", async () => {
+    const agent = await machine("Boundaries");
+    for (const path of ["open", "open/inner", "open-other", "closed"]) await data(await agent.post("/directories", { path }));
+    const texts = {
+      "open/needle.txt": "open one",
+      "open/inner/needle.txt": "open two",
+      "open-other/needle.txt": "beside",
+      "closed/needle.txt": "secret",
+    };
+    const entries = new Map<string, EntryResult>();
+    for (const [path, content] of Object.entries(texts)) entries.set(path, await put(agent, path, content));
+    const secret = entries.get("closed/needle.txt")!.entry;
+    // A version of a file outside the grant, and an entry outside it in the trash.
+    await put(agent, "closed/needle.txt", "secret 2", secret.revision!);
+    const [version] = await data<{ id: string }[]>(await agent.get("/versions?path=closed/needle.txt"));
+    expect(version).toBeDefined();
+    await put(agent, "closed/gone.txt", "gone");
+    const removed = await data<{ results: { ok: boolean; entry?: { id: string } }[] }>(
+      await agent.post("/delete", { paths: ["closed/gone.txt"] }),
+    );
+    const trashed = removed.results[0]!.entry!.id;
+    const secretRef = (await entryRef(agent.storage.baseId, secret))!;
+    const secretFolder = (await entryRef(agent.storage.baseId, { path: "closed" }))!;
+    const rootRef = (await entryRef(agent.storage.baseId, { path: "" }))!;
+    const context = await capabilityContext(agent.credential.token);
+    await service.revokeStorage(call(), agent.storage.id, agent.grant.id);
+    const grant = await service.grantStorage(call(), agent.storage.id, { path: "open", principal: agent.principal, permission: "admin" });
+    const names = async (response: Response) => (await data<{ items: { path: string }[] }>(response)).items.map((item) => item.path).sort();
+
+    expect(await names(await agent.get("/entries?path=open"))).toEqual(["open/inner", "open/needle.txt"]);
+    for (const path of ["", "closed", "open-other"]) await denied(await agent.get(`/entries?path=${path}`));
+    const found = await agent.get("/search?q=needle&path=open");
+    const text = await found.clone().text();
+    expect(await names(found)).toEqual(["open/inner/needle.txt", "open/needle.txt"]);
+    expect(text).not.toContain("closed");
+    expect(text).not.toContain("open-other");
+    for (const path of ["", "closed", "open-other"]) await denied(await agent.get(`/search?q=needle&path=${path}`));
+
+    const outside = "closed/needle.txt";
+    for (const [path, body] of [
+      ["/download", { path: outside }],
+      ["/archive", { paths: ["open", outside] }],
+      ["/archive", { paths: ["closed"] }],
+      ["/versions/download", { path: outside, id: version!.id }],
+      ["/versions/restore", { path: outside, id: version!.id }],
+      ["/versions/restore-as", { path: outside, id: version!.id, name: "copy.txt" }],
+      // The version belongs to another file than the one the grant covers.
+      ["/versions/download", { path: "open/needle.txt", id: version!.id }],
+      ["/versions/restore", { path: "open/needle.txt", id: version!.id }],
+      ["/versions/restore-as", { path: "open/needle.txt", id: version!.id, name: "copy.txt" }],
+      ["/rename", { path: outside, name: "renamed.txt" }],
+      ["/directories", { path: "closed/new" }],
+      ["/directories", { path: "open-other/new" }],
+      ["/editor", { path: outside }],
+      ["/shares", { kind: "download", title: "Outside", paths: [outside], expiresIn: "1d" }],
+      ["/shares", { kind: "inbox", title: "Outside", folder: "closed", expiresIn: "1d" }],
+      [`/trash/${trashed}/restore`, {}],
+      ["/uploads", { idempotencyKey: Bun.randomUUIDv7(), path: "closed/new.txt", size: 3, onConflict: "error" }],
+    ] as const) {
+      const response = await agent.post(path, body);
+      expect({ path, body, refused: [403, 404].includes(response.status) ? true : response.status }).toEqual({ path, body, refused: true });
+    }
+    await denied(await agent.get(`/versions?path=${outside}`));
+    await denied(await agent.get(`/preview?${new URLSearchParams({ path: outside, rev: "x", size: "large" })}`));
+    for (const ref of [secretRef, secretFolder]) {
+      await denied(await request(agent.credential.token, `/entries/${encodeURIComponent(ref)}`));
+      await denied(await request(agent.credential.token, `/entries/${encodeURIComponent(ref)}/image?rev=x`));
+    }
+    // The file chooser and the search of other applications know the entry by its identity.
+    for (const parent of [rootRef, secretFolder]) {
+      const chosen = await Promise.resolve(fileQueries["provider.list"].run({ parent, limit: 50 }, context)).catch(() => null);
+      expect(chosen?.ok ?? false).toBe(false);
+    }
+    const reading = await Promise.resolve(fileQueries["content.read"].run({ id: secretRef }, context)).catch(() => null);
+    expect(reading?.ok ?? false).toBe(false);
+    const looked = await filesCapabilities.queries["entry.search"].run(
+      { query: "ignored", tags: [], limit: 5, refs: [{ type: "filesv2.entry", id: secretRef }] },
+      context,
+    );
+    expect(looked.ok && looked.data.data).toEqual([]);
+
+    const batch = async (path: string, body: unknown) =>
+      (await data<{ results: { ok: boolean }[] }>(await agent.post(path, body))).results.map((result) => result.ok);
+    expect(await batch("/copy", { paths: [outside, "open-other"], folder: "open", targetBaseId: agent.storage.baseId })).toEqual([
+      false,
+      false,
+    ]);
+    expect(await batch("/move", { paths: [outside, "open-other"], folder: "open" })).toEqual([false, false]);
+    expect(await batch("/delete", { paths: [outside, "open-other"] })).toEqual([false, false]);
+    await denied(await agent.post("/copy", { paths: ["open/needle.txt"], folder: "closed", targetBaseId: agent.storage.baseId }));
+    await denied(await agent.post("/move", { paths: ["open/needle.txt"], folder: "closed" }));
+    expect(await batch("/copy", { paths: ["open/inner"], folder: "open", targetBaseId: agent.storage.baseId })).toEqual([true]);
+    expect(await batch("/delete", { paths: ["open/needle.txt"] })).toEqual([true]);
+    const bin = await agent.get("/trash");
+    const binText = await bin.clone().text();
+    expect((await data<{ entries: { original: string }[] }>(bin)).entries.map((item) => item.original)).toEqual(["open/needle.txt"]);
+    expect(binText).not.toContain("gone.txt");
+
+    // Nothing outside the grant has changed.
+    expect((await stored.list(`${agent.directory}/closed`)).items.map((item) => item.path)).toEqual([`${agent.directory}/${outside}`]);
+    expect(await (await stored.contentRaw(`${agent.directory}/${outside}`)).text()).toBe("secret 2");
+    expect((await stored.list(`${agent.directory}/open-other`)).items).toHaveLength(1);
+    await service.revokeStorage(call(), agent.storage.id, grant.id);
+  }, 60000);
+  test("copies between machine storage and the storage of a person check both sides", async () => {
+    const agent = await machine("Both sides");
+    for (const path of ["shared", "private"]) await data(await agent.post("/directories", { path }));
+    await put(agent, "shared/a.txt", "shared");
+    await put(agent, "private/b.txt", "private");
+    await withPersonalStorage(async (own) => {
+      const person = call();
+      const user = { type: "user" as const, userId: admin.user.id };
+      await service.mkdir(person, { baseId: own, path: "mine" });
+      const copy = async (from: string, path: string, to: string, folder: string) => {
+        try {
+          const { results } = await service.copy(person, { baseId: from, paths: [path], targetBaseId: to, folder });
+          return results[0]!.ok ? "copied" : "refused";
+        } catch (error) {
+          expect(error).toMatchObject({ status: expect.any(Number) });
+          return "refused";
+        }
+      };
+      const base = agent.storage.baseId;
+      expect(await copy(base, "shared/a.txt", own, "")).toBe("refused");
+      const read = await service.grantStorage(call(), agent.storage.id, { path: "shared", principal: user, permission: "read" });
+      expect(await copy(base, "shared/a.txt", own, "")).toBe("copied");
+      expect(await copy(base, "private/b.txt", own, "")).toBe("refused");
+      expect(await copy(own, "mine", base, "shared")).toBe("refused");
+      const write = await service.grantStorage(call(), agent.storage.id, { path: "shared", principal: user, permission: "write" });
+      expect(write.id).toBe(read.id);
+      expect(await copy(own, "mine", base, "shared")).toBe("copied");
+      expect(await copy(own, "mine", base, "private")).toBe("refused");
+      expect(await copy(own, "mine", base, "")).toBe("refused");
+      // The machine account has no way into the storage of the person, neither as a source nor as a target.
+      await denied(await agent.post("/copy", { paths: ["shared/a.txt"], targetBaseId: own, folder: "" }));
+      const taken = await data<EntriesResult>(
+        await request(agent.credential.token, `/bases/${own}/copy`, "POST", { paths: ["mine"], targetBaseId: base, folder: "" }),
+      );
+      expect(taken.results).toEqual([expect.objectContaining({ ok: false })]);
+      expect((await stored.list(agent.directory)).items.map((item) => item.path.split("/").at(-1)).sort()).toEqual(["private", "shared"]);
+      await denied(await request(agent.credential.token, `/bases/${own}/entries`));
+      // A copy stays what it was when the permission on its source ends.
+      await service.revokeStorage(call(), agent.storage.id, write.id);
+      expect(await copy(base, "shared/a.txt", own, "mine")).toBe("refused");
+      expect((await service.entry(person, { baseId: own, path: "a.txt" })).entry.size).toBe(6);
+    });
+  }, 60000);
+  test("two requests at once create one storage, and the next try finishes an interrupted one", async () => {
+    const owner = async (name: string) => {
+      const created = await serviceAccounts.createStandalone({ name, kind: "standalone", createdBy: admin.user.id });
+      if (!created.ok) throw new Error(created.error.code);
+      return created.data;
+    };
+    const create = (ownerId: string) => service.createMachineStorage(call(), { ownerId, area: "cloud" });
+    const counted = async (ownerId: string) =>
+      (await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM filesv2.bases WHERE identity_id=${ownerId}::uuid`)[0]!.count;
+    const parallel = await owner("Parallel creation");
+    // Creation runs one step at a time for each store: a second request may have to come again, and then finds the same storage.
+    const created = await Promise.allSettled([create(parallel.id), create(parallel.id)]);
+    const storage = await create(parallel.id);
+    expect(created.some((result) => result.status === "fulfilled")).toBe(true);
+    for (const result of created)
+      if (result.status === "fulfilled") expect(result.value).toEqual(storage);
+      else expect(result.reason).toMatchObject({ code: "operation_busy", status: 409 });
+    expect(await counted(parallel.id)).toBe(1);
+    expect(storage).toMatchObject({ backend: store, path: `${prefix}/users/machine-${parallel.id}`, state: "active" });
+
+    const interrupted = await owner("Interrupted creation");
+    const target = `${prefix}/users/machine-${interrupted.id}`;
+    const mkdir = FilesRoot.prototype.mkdir;
+    const refusal = spyOn(FilesRoot.prototype, "mkdir").mockImplementation(function (this: FilesRoot, ...args) {
+      if (args[0] === target) throw new FilegateError(403, "forbidden", "The store refuses the storage.");
+      return mkdir.apply(this, args);
+    });
+    try {
+      await expect(create(interrupted.id)).rejects.toBeDefined();
+    } finally {
+      refusal.mockRestore();
+    }
+    const listed = async () => (await service.machineStorage(call())).items.find((item) => item.owner.id === interrupted.id);
+    expect((await listed())?.state ?? "absent").not.toBe("active");
+    const finished = await create(interrupted.id);
+    expect(finished.state).toBe("active");
+    expect(await counted(interrupted.id)).toBe(1);
+    expect(await listed()).toEqual(finished);
+    expect((await stored.stat(target)).directory).toBe(true);
+  }, 60000);
+  if (store === "filegate")
+    test("existing machine storage stays on the file server beside a new one in object storage", async () => {
+      const older = await machine("On the file server");
+      await put(older, "old.txt", "old");
+      for (const [key, value] of Object.entries(BUCKET)) await settings.set(key, value);
+      try {
+        await service.saveConfiguration(call(), { ...configuration, cloud: { ...configuration.cloud, newStorage: "s3" } });
+        const newer = await machine("In object storage");
+        await put(newer, "new.txt", "new");
+        expect([older.storage.backend, newer.storage.backend]).toEqual(["filegate", "s3"]);
+        expect(await service.createMachineStorage(call(), { ownerId: older.account.id, area: "cloud" })).toEqual(older.storage);
+        const listed = (await service.machineStorage(call())).items;
+        for (const agent of [older, newer]) expect(listed.find((item) => item.id === agent.storage.id)).toEqual(agent.storage);
+        const read = async (agent: Machine, path: string) =>
+          (await publicRequest(route((await data<DownloadLease>(await agent.post("/download", { path }))).url))).text();
+        expect(await read(older, "old.txt")).toBe("old");
+        expect(await read(newer, "new.txt")).toBe("new");
+        // One account that may use both still copies only inside one store.
+        await service.grantStorage(call(), newer.storage.id, { path: "", principal: older.principal, permission: "write" });
+        const across = await older.post("/copy", { paths: ["old.txt"], targetBaseId: newer.storage.baseId, folder: "" });
+        expect(await across.text()).toContain("different_storage");
+
+        // Object storage does not notice that the address of the file server changes or goes away.
+        const uploading = await data<{ id: string; url: string }>(
+          await newer.post("/uploads", { idempotencyKey: Bun.randomUUIDv7(), path: "later.txt", size: 5, onConflict: "error" }),
+        );
+        await service.resetConfiguration(call());
+        await service.saveConfiguration(call(), {
+          ...configuration,
+          url: "",
+          token: "",
+          cloud: { ...configuration.cloud, newStorage: "s3" },
+        });
+        expect((await publicRequest(`${route(uploading.url)}?segment=0`, { method: "PUT", body: "later" })).status).toBe(200);
+        await data(await newer.post(`/uploads/${uploading.id}/commit`, {}));
+        expect(await read(newer, "later.txt")).toBe("later");
+        expect(await service.createMachineStorage(call(), { ownerId: newer.account.id, area: "cloud" })).toEqual(newer.storage);
+        await denied(await older.get("/entries"));
+      } finally {
+        await service.saveConfiguration(call(), configuration);
+        for (const key of Object.keys(BUCKET)) await settings.remove(key);
+      }
+      expect((await older.get("/entries")).status).toBe(200);
+    }, 60000);
+  else
+    test("without a bucket the refusal names what is missing, and an unreachable one leaves nothing half made", async () => {
+      const created = await serviceAccounts.createStandalone({ name: "No bucket yet", kind: "agent", createdBy: admin.user.id });
+      if (!created.ok) throw new Error(created.error.code);
+      const input = { ownerId: created.data.id, area: "cloud" as const };
+      const listed = async () => (await service.machineStorage(call())).items.filter((item) => item.owner.id === created.data.id);
+      const { errorMessage } = await import("../api/messages");
+      try {
+        await settings.remove("storage.bucket");
+        await expect(service.createMachineStorage(call(), input)).rejects.toMatchObject({ code: "not_configured" });
+        expect(errorMessage("not_configured", "en")).toContain("object storage");
+        expect(await listed()).toEqual([]);
+        await settings.set("storage.bucket", BUCKET["storage.bucket"]);
+        await settings.set("storage.endpoint", "http://127.0.0.1:9");
+        // Only the database knows the empty storage, so it is complete although the bucket does not answer.
+        const storage = await service.createMachineStorage(call(), input);
+        expect(await listed()).toEqual([storage]);
+        expect(storage.state).toBe("active");
+      } finally {
+        for (const [key, value] of Object.entries(BUCKET)) await settings.set(key, value);
+      }
+      const agent = await machine("Bucket is back");
+      await put(agent, "back.txt", "back");
+    }, 60000);
 });

@@ -286,10 +286,16 @@ export async function writeS3Segment(
 }
 
 /** One segment from the upload link, read whole before it goes to S3. */
-async function receiveSegment(row: SessionRow, index: number, request: Request, objects: S3Objects): Promise<SessionStatus> {
+async function receiveSegment(
+  row: SessionRow,
+  index: number,
+  request: Request,
+  objects: S3Objects,
+  streamed: boolean,
+): Promise<SessionStatus> {
   const expected = expectedSegment(row, index);
   const declared = request.headers.get("content-length");
-  if (declared === null || !/^\d+$/.test(declared) || Number(declared) !== expected)
+  if (!(streamed && declared === null) && (!/^\d+$/.test(declared ?? "") || Number(declared) !== expected))
     throw fail(400, "invalid_argument", `Segment ${index} must hold ${expected} bytes.`);
   if (bufferedBytes + expected > SEGMENT_BUFFER_BYTES) throw fail(503, "busy", "Upload capacity is busy.");
   bufferedBytes += expected;
@@ -316,11 +322,20 @@ async function receiveSegment(row: SessionRow, index: number, request: Request, 
   }
 }
 
+/** The sealed lease in a session URL. */
+export const s3SessionToken = (url: string) => new URL(url).pathname.split("/").at(-1) ?? "";
+
 /**
  * The session URL a browser holds. Its sealed lease is the only credential: no Cloud session, no cookie. GET answers the
  * status or a page of received segments, PUT stores one segment, DELETE ends the session when the lease allows it.
+ * `streamed` also takes a segment without a declared length, as Filegate does; its bytes are counted either way.
  */
-export async function handleS3SessionRequest(token: string, request: Request, objects: S3Objects = storage): Promise<Response> {
+export async function handleS3SessionRequest(
+  token: string,
+  request: Request,
+  objects: S3Objects = storage,
+  { streamed = false } = {},
+): Promise<Response> {
   const claims = openLease(token);
   if (!claims) return errorResponse(fail(401, "invalid_capability", "Upload link is invalid."));
   if (claims.until <= Date.now()) return errorResponse(fail(401, "expired_capability", "Upload link has expired."));
@@ -342,7 +357,7 @@ export async function handleS3SessionRequest(token: string, request: Request, ob
     if (request.method === "PUT") {
       const index = url.searchParams.get("segment");
       if (index === null || !/^\d{1,5}$/.test(index)) throw fail(400, "invalid_argument", "Invalid segment.");
-      return Response.json(await receiveSegment(row, Number(index), request, objects));
+      return Response.json(await receiveSegment(row, Number(index), request, objects, streamed));
     }
     if (request.method === "DELETE") {
       if (!claims.abort) throw fail(403, "forbidden", "This upload link cannot end the upload.");

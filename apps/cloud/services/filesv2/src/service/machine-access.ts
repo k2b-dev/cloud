@@ -28,11 +28,13 @@ import {
   toPgUuidArray,
 } from "@k2b/cloud/services";
 import { z } from "zod";
+import { BATCH_LIMIT } from "../contracts";
 import type { Binding } from "../data/bases";
 import { machineStorage } from "../data/machine-storage";
 import type { MachineOwner, MachineStorage } from "../machine-contracts";
 import { FilesError } from "./errors";
 import { relativePath } from "./paths";
+import { S3_ROOT } from "./s3-root";
 
 const requestIds = new WeakMap<RequestActor, string>();
 /** Each transport call gets its own actor object, so concurrent requests cannot share audit context. */
@@ -299,6 +301,11 @@ export async function machineOwner(baseId: string): Promise<MachineOwner | null>
   const account = await serviceAccounts.get({ id: owner.owner_id });
   return { id: owner.owner_id, name: account?.name ?? owner.owner_name, kind: owner.owner_kind };
 }
+/** Where a machine storage lives, as the inventory of people and groups names it. */
+export const storagePlace = (binding: Pick<Binding, "root" | "path">): Pick<MachineStorage, "backend" | "path"> => ({
+  backend: binding.root === S3_ROOT ? "s3" : "filegate",
+  path: binding.path,
+});
 export async function listMachineStorage(after?: string): Promise<{ items: MachineStorage[]; next: string | null }> {
   const rows = await sql<
     (Binding & { provisioned: boolean })[]
@@ -311,6 +318,7 @@ export async function listMachineStorage(after?: string): Promise<{ items: Machi
         baseId: storageBaseId(row),
         owner: (await machineOwner(row.id))!,
         area: row.area,
+        ...storagePlace(row),
         state: row.lifecycle === "active" && !row.provisioned ? "provisioning" : row.lifecycle,
       })),
     ),
@@ -416,7 +424,26 @@ export async function revokeStorage(actor: RequestActor, baseId: string, accessI
   });
 }
 
-export type TransferPayload = { url: string; kind: "download" | "upload" | "archive"; manifest?: string; paths?: string[] };
+/** The entries of a ZIP from S3 by path and identity: an entry that takes the path of another later is not in it. */
+export const ArchiveItems = z
+  .array(z.object({ path: z.string(), id: z.string() }))
+  .min(1)
+  .max(BATCH_LIMIT);
+export type ArchiveItems = z.infer<typeof ArchiveItems>;
+/**
+ * What a ticket stands for. `url` is the lease of the store, a signed S3 address or an S3 upload session; it works without
+ * Cloud, so it never leaves Cloud. A ZIP from S3 has no lease: Cloud makes it from the selected entries.
+ */
+const TransferPayload = z.union([
+  z.object({
+    url: z.string().url(),
+    kind: z.enum(["download", "upload", "archive"]),
+    manifest: z.string().optional(),
+    paths: z.array(z.string()).max(100).optional(),
+  }),
+  z.object({ kind: z.literal("s3-archive"), items: ArchiveItems }),
+]);
+export type TransferPayload = z.infer<typeof TransferPayload>;
 type Ticket = {
   base_id: string;
   principal_id: string;
@@ -481,13 +508,5 @@ export async function readTransferTicket(token: string) {
   }
   const payload: unknown = await secrets.decrypt(ticket.payload);
   // Encrypted, application-generated values only; never accept a caller-selected upstream URL.
-  const parsed = z
-    .object({
-      url: z.string().url(),
-      kind: z.enum(["download", "upload", "archive"]),
-      manifest: z.string().optional(),
-      paths: z.array(z.string()).max(100).optional(),
-    })
-    .parse(payload);
-  return { ticket, actor, payload: parsed };
+  return { ticket, actor, payload: TransferPayload.parse(payload) };
 }

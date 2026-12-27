@@ -5,7 +5,7 @@ section: Identity and access
 order: 354
 description: Give agents and standalone service accounts independent storage and explicit path permissions.
 tags: [identity, files, service-accounts, authorization]
-updated: 2026-10-23
+updated: 2026-12-27
 ---
 
 # Files machine storage
@@ -20,11 +20,21 @@ file or folder path.
 ## Create storage and grant access
 
 In **Administration → Files → Storages → Machines**, select **Machine storage**,
-choose an agent or standalone service account, then select **Create storage**. Files creates a
-separate directory under the configured Cloud homes location using its existing
-Filegate service identity. Machine storage and its human grantees do not require
-local Linux identity provisioning. It neither allocates a Unix UID nor uses the
-machine account creator's Unix identity.
+choose an agent or standalone service account, then select **Create storage**.
+Files creates it where new storage of people and groups goes: in Filegate or in
+the default bucket. See
+[Files storage for local accounts](/en/docs/operations/object-store#files-storage-for-local-accounts).
+An installation that has only a bucket needs no Filegate. In Filegate, the
+storage is a separate directory under the configured Cloud homes location, and
+Files uses its existing service identity there.
+
+Machine storage and its human grantees do not require local Linux identity
+provisioning in either store. Files allocates no Unix UID and does not use the
+Unix identity of the person who created the machine account.
+
+An account has one storage. It stays where it was created, also after an
+administrator changes where new storage goes. The list shows the store and the
+path of each storage: a storage in the bucket has `S3` in front of its path.
 
 Open the storage row and add a named principal. An empty **Relative path** grants
 access to the whole storage. A nonempty path includes that folder and its
@@ -53,7 +63,8 @@ Administrative OAuth clients need the `admin` scope to create storage or change 
 
 The administration API lives under `/api/filesv2/admin/machine-storage`:
 
-- `GET /` lists a page; pass the returned `next` as `after`.
+- `GET /` lists a page; pass the returned `next` as `after`. Each item names its
+  `backend` (`filegate` or `s3`) and its `path`.
 - `POST /` accepts `ownerId` and `area: "cloud"`, and creates no grant.
 - `GET /:id/grants` lists a page of the binding's named path grants; pass `next` as `after` to continue.
   `accounts=code` lists only Code service accounts and `accounts=other` everyone
@@ -81,12 +92,14 @@ upload segment, session status or renewal request checks the account and its
 current storage grant. Upload publication checks them again. Disabling an
 account or removing its grant denies the next request, including requests made
 with an already issued transfer URL. A revoked public link also denies its
-issued transfer URLs.
+issued transfer URLs. This is the same in both stores: Cloud never gives a
+machine account a signed address of the bucket, because such an address would
+work until it expires.
 
 A request already admitted can finish. Transfer expiry controls admission;
-it does not interrupt a response already streaming. Filegate continues to enforce
-path confinement, file and archive limits, session deadlines and segment sizes.
-Cancellation of the client request cancels the upstream transfer.
+it does not interrupt a response already streaming. The store of the storage sets
+the file and archive limits, session deadlines and segment sizes. Cancellation of
+the client request cancels the upstream transfer.
 
 Public links owned by machines resolve that machine's current authority.
 They do not use the person who created the machine account. A public link needs
@@ -95,10 +108,14 @@ permission its operation needs.
 
 ## Recover from unavailable storage
 
-If provisioning fails, check the Filegate connection and retry **Create storage**
-with the same owner. Files resumes its existing directory operation rather than
-assigning the path to another account. A changed gateway or storage location
-requires the operator to restore or reconcile that binding before access resumes.
+If provisioning fails, check the connection to the store and retry **Create
+storage** with the same owner. Files continues the operation that it started and
+does not assign the path to another account. The retry stays in the store of the
+first try. Without Filegate and without a bucket, Files answers `not_configured`.
+
+A changed Filegate address or storage location requires the operator to restore
+or reconcile the bindings in Filegate before access resumes. Storage in the
+bucket does not depend on the Filegate address.
 
 FreeIPA storage requires an independently provisioned machine Unix identity
 and explicit Unix rights. Cloud currently has no supported machine Unix

@@ -5,7 +5,7 @@ section: Work
 order: 152
 description: Use the Files CLI, integrate capabilities and upload events, and administer storage safely.
 tags: [files, automation, cli, capabilities, filegate]
-updated: 2026-12-21
+updated: 2026-12-27
 ---
 
 # Automate Files
@@ -340,8 +340,8 @@ for the rules and the size limit.
 
 FreeIPA storage always uses Filegate and needs enabled FreeIPA and valid POSIX
 identities. Nested group membership is considered in both areas. Machine storage
-uses Filegate with independent ownership and explicit grants, without local Unix
-provisioning; see [machine storage](/en/docs/identity/files-machine-storage).
+goes to the same store as new local storage, with independent ownership and
+explicit grants and without local Unix provisioning; see [machine storage](/en/docs/identity/files-machine-storage).
 
 ### Check root capabilities and transfers
 

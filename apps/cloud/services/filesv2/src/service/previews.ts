@@ -8,6 +8,7 @@ import { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import { connectFilegate } from "./filegate-facade";
 import { joinPath, userPath } from "./paths";
+import { storageServer } from "./s3-root";
 
 export function filePreviewSource(base: Pick<BaseSummary, "id" | "stableIds">, path: string, node: Node): PreviewSource {
   if (node.directory) throw new FilesError("preview_unsupported", 404);
@@ -45,7 +46,7 @@ export async function readFilePreview(source: Pick<PreviewSource, "key" | "revis
     WHERE base.area=${match[1]} AND base.kind=${match[2]} AND base.identity_id=${match[3]}::uuid AND base.lifecycle='active'`;
   if (!binding) throw new PreviewSourceChanged();
   const config = await readConfiguration();
-  if (binding.server_url && binding.server_url !== config.url) throw new PreviewSourceChanged();
+  if (binding.server_url && binding.server_url !== storageServer(config, binding.root)) throw new PreviewSourceChanged();
   const client = connectFilegate(config, undefined, signal);
   const root = client.root(binding.root);
   const target = joinPath(binding.path, path);

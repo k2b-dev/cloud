@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-23
+updated: 2026-12-27
 ---
 
 # Object store operations
@@ -17,9 +17,9 @@ configuration. Existing Grids, Notebooks, and Spaces storage does not move.
 
 ## Files storage for local accounts
 
-Files can keep the storage of local accounts and groups in the default bucket.
-It uses the connection, keys, and limits on this page. FreeIPA storage and
-machine storage always need Filegate.
+Files can keep the storage of local accounts, groups, agents, and service accounts
+in the default bucket. It uses the connection, keys, and limits on this page.
+FreeIPA storage always needs Filegate.
 
 | Filegate | Default bucket | A new local account or group gets |
 | --- | --- | --- |
@@ -27,6 +27,11 @@ machine storage always need Filegate.
 | Connected | Connected | A Filegate directory, until you choose object storage |
 | Not connected | Connected | Storage in the bucket. No Linux identity is needed. |
 | Not connected | Not connected | Nothing. Files reports `not_configured`. |
+
+[Machine storage](/en/docs/identity/files-machine-storage) goes to the same store.
+An administrator creates it, and it needs no Linux identity in either store.
+Agents and service accounts always transfer through Cloud and never get a signed
+address of the bucket.
 
 An installation that has both keeps its behavior at an upgrade. To send new
 storage to the bucket, open the Files administration, select **Settings**, and
@@ -78,8 +83,9 @@ without Filegate:
 
 ### Limits of a mixed installation
 
-- A person cannot copy files between storage in the bucket and storage on
-  Filegate. Files says so; the person downloads the file and uploads it again.
+- Files cannot be copied between storage in the bucket and storage on Filegate,
+  also not by an agent or a service account. Files says so; download the file and
+  upload it again.
 - Creating, archiving, restoring, and deleting storage in the bucket runs one
   step at a time for the whole bucket. A second administrator action at the same
   moment is refused with `operation_busy` and can be repeated.
