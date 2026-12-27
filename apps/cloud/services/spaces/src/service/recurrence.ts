@@ -61,7 +61,6 @@ export type SplitRecurringEvent = {
   previousRrule: string;
   previousExdate: string[];
   nextRrule: string;
-  nextExdate: string[];
 };
 
 export class CalendarReadLimitError extends Error {}
@@ -435,55 +434,118 @@ export const endRecurrenceBefore = (
   };
 };
 
-/**
- * Where dates of a series go when its events from `from` on move to start at `nextStart`: the n-th date of the series
- * becomes the n-th date of the moved one. Moving them by the distance of the start would miss the event across a clock
- * change or into a month of another length, and an excluded date would return. A date beside the events, as another
- * zone or an earlier move leaves it, keeps its place between the same two events: on an event it would hide that one
- * or meet the date that belongs there.
- */
-export const movedSeriesDates = (params: {
+type SeriesMove = {
   event: RecurringEvent;
+  /** The rule of the moved series, when it changes as well. */
+  nextRrule?: string;
+  /** The event that moves to `nextStart`; the later ones follow it. */
   from: string | Date;
   nextStart: string | Date;
-  dates: string[];
-  dateConfig?: DateContext;
-}): Map<string, string> => {
-  if (params.dates.length === 0) return new Map();
-  const series = withRule(params.event, unboundedRule(params.event.recurrence!.rrule));
-  const from = toDate(params.from).getTime();
-  const nextStart = toDate(params.nextStart);
-  const last = Math.max(...params.dates.map((date) => toDate(date).getTime()));
+};
+
+/** Which of a series' dates one zone calculates, and where the move takes them there. `last` is the latest date asked for. */
+const movedPlaces = (move: SeriesMove, last: number, dateConfig: DateContext) => {
+  const { rrule } = move.event.recurrence!;
+  const series = withRule(move.event, unboundedRule(rrule));
+  const from = toDate(move.from).getTime();
+  const nextStart = toDate(move.nextStart);
   // One more than the dates need, for the distance to the event after the last one.
-  const known = startsBefore(series, new Date(last + HALF_DAY), params.dateConfig).length;
-  const starts = startsBefore(series, FAR, params.dateConfig, known + 1).map((start) => start.getTime());
+  const known = startsBefore(series, new Date(last + HALF_DAY), dateConfig).length;
+  const starts = startsBefore(series, FAR, dateConfig, known + 1).map((start) => start.getTime());
   const first = starts.findIndex((start) => start > from - HALF_DAY);
   const next = startsBefore(
-    // An event without a length would not count as one at the start of its range.
-    { ...series, start: nextStart, end: new Date(nextStart.getTime() + 1), recurrence: { ...series.recurrence!, dtstart: nextStart } },
+    {
+      ...series,
+      start: nextStart,
+      // An event without a length would not count as one at the start of its range.
+      end: new Date(nextStart.getTime() + 1),
+      recurrence: { rrule: unboundedRule(move.nextRrule ?? rrule), dtstart: nextStart },
+    },
     FAR,
-    params.dateConfig,
+    dateConfig,
     known + 1,
   ).map((start) => start.getTime());
-  const place = (time: number): number => {
-    const ordinal = starts.findLastIndex((start) => start - HALF_DAY < time);
-    const [start, following] = [starts[ordinal], starts[ordinal + 1]];
-    const [target, followingTarget] = [next[ordinal - first], next[ordinal - first + 1]];
-    if (first < 0 || start === undefined || target === undefined) return time + nextStart.getTime() - from;
-    const beside = time - start;
-    if (beside < HALF_DAY || following === undefined || followingTarget === undefined) return target + beside;
-    // Days after the event: a shorter month must not carry the date onto the next one.
-    return target + Math.round((beside * (followingTarget - target)) / (following - start));
+  const exact = new Set(starts);
+  return {
+    has: (time: number): boolean => exact.has(time),
+    place: (time: number): number => {
+      const ordinal = starts.findLastIndex((start) => start - HALF_DAY < time);
+      const [start, following] = [starts[ordinal], starts[ordinal + 1]];
+      const [target, followingTarget] = [next[ordinal - first], next[ordinal - first + 1]];
+      if (first < 0 || start === undefined || target === undefined) return time + nextStart.getTime() - from;
+      const beside = time - start;
+      if (beside < HALF_DAY || following === undefined || followingTarget === undefined) return target + beside;
+      // Days after the event: a shorter month must not carry the date onto the next one.
+      return target + Math.round((beside * (followingTarget - target)) / (following - start));
+    },
   };
-  return new Map(params.dates.map((date) => [date, toIso(new Date(place(toDate(date).getTime())))]));
+};
+
+/**
+ * Where dates of a series go when it moves: the n-th date of the series becomes the n-th date of the moved one. Moving
+ * them by the distance of the start would miss the event across a clock change or into a month of another length, and
+ * an excluded date would return. The end of the moved series does not count: a date behind it goes where that event
+ * would be. A date beside the events keeps its place between the same two events: on an event it would hide that one or
+ * meet the date that belongs there.
+ *
+ * Zones calculate the same event at different instants during a part of the year. `zones` names the one that decides
+ * first, the installation's, and the one of the person who moves the series. A date moves as the zones calculate it
+ * that have it; an excluded date that both have, and that they place apart afterwards, stays excluded in both.
+ */
+export const movedSeriesDates = (
+  params: SeriesMove & {
+    excluded: string[];
+    /** The dates of events that were changed on their own. No two of them, and no excluded date, may meet. */
+    changed?: string[];
+    commented?: string[];
+    zones: [DateContext, ...DateContext[]];
+  },
+): { exdate: string[]; moved: Map<string, string> } => {
+  const { excluded, changed = [], commented = [] } = params;
+  const moved = new Map<string, string>();
+  const times = [...excluded, ...changed, ...commented].map((date) => toDate(date).getTime());
+  if (times.length === 0) return { exdate: [], moved };
+  const last = Math.max(...times);
+  const zones = params.zones.filter((zone, index, all) => all.findIndex((other) => other.timeZone === zone.timeZone) === index);
+  const places = zones.map((zone) => movedPlaces(params, last, zone));
+  const main = places[0]!;
+  const targets = (date: string): number[] => {
+    const time = toDate(date).getTime();
+    const having = places.filter((zone) => zone.has(time));
+    return [...new Set((having.length > 0 ? having : [main]).map((zone) => zone.place(time)))];
+  };
+
+  const taken = new Set<number>();
+  const elsewhere: number[] = [];
+  const decides = (date: string) => Number(main.has(toDate(date).getTime()));
+  for (const date of [...changed].sort((one, other) => decides(other) - decides(one))) {
+    const [target, ...others] = targets(date);
+    // Two zones can each have changed the same event. Where they agree again, the second one stays beside it.
+    let place = taken.has(target!) ? main.place(toDate(date).getTime()) : target!;
+    while (taken.has(place)) place += 1;
+    taken.add(place);
+    moved.set(date, toIso(new Date(place)));
+    // The other zone would show the event at its old time beside the changed one.
+    elsewhere.push(...others);
+  }
+  const left = excluded.map((date) =>
+    moved.has(date) ? [toDate(moved.get(date)!).getTime()] : targets(date).filter((time) => !taken.has(time)),
+  );
+  const exdate = new Set([
+    ...left.flatMap((dates) => dates.slice(0, 1)),
+    ...left.flatMap((dates) => dates.slice(1)),
+    ...elsewhere.filter((time) => !taken.has(time)),
+  ]);
+  for (const date of commented) if (!moved.has(date)) moved.set(date, toIso(new Date(targets(date)[0]!)));
+  return { exdate: [...exdate].map((time) => toIso(new Date(time))), moved };
 };
 
 /**
  * Splits a recurring event immediately before one generated occurrence.
  *
- * The old series keeps preceding exceptions. The new series keeps and shifts
- * future exceptions, COUNT's remaining cardinality, and an absolute UNTIL
- * boundary. A bounded ordinal lookup rejects stale or crafted occurrence ids.
+ * The old series keeps preceding exceptions. The new series keeps COUNT's
+ * remaining cardinality and shifts an absolute UNTIL boundary; `movedSeriesDates`
+ * moves its exceptions. A bounded ordinal lookup rejects stale or crafted occurrence ids.
  */
 export const splitRecurringEvent = (params: {
   event: RecurringEvent;
@@ -531,22 +593,13 @@ export const splitRecurringEvent = (params: {
     ...shiftedUntilPart(rule, shiftMilliseconds),
     ...(remainingCount === undefined ? [] : [`COUNT=${remainingCount}`]),
   ].join(";");
-  const exdates = (params.event.recurrence.exdate ?? []).map(sameInstantKey);
 
   const previous = endRecurrenceBefore(params.event, occurrence.recurrenceId, params.dateConfig);
-  const nextDates = movedSeriesDates({
-    event: params.event,
-    from: occurrence.recurrenceId,
-    nextStart,
-    dates: exdates.filter((value) => value >= occurrence.recurrenceId),
-    dateConfig: params.dateConfig,
-  });
 
   return {
     isFirstOccurrence: ordinal === 0,
     previousRrule: previous.rrule,
     previousExdate: previous.exdate,
     nextRrule,
-    nextExdate: [...nextDates.values()],
   };
 };

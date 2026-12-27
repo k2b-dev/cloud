@@ -276,6 +276,17 @@ clears or changes `recurringEventId` does the same as a deletion for the old
 series. An update cannot give a changed event another `recurrenceId`; move it
 with `startsAt` and `endsAt`.
 
+### Move a series
+
+Send a new `startsAt` and `endsAt` for the series, and `recurrence` only when the
+rule changes. The server moves deleted dates, changed events, and comments: the
+n-th event of the series becomes the n-th event of the moved one.
+
+Leave out `recurrence.exdate`, and the deleted dates move along. The same holds
+when you send the stored dates as you read them, or all of them moved as far as
+the start. Any other list replaces the stored one as it is. An empty list brings
+all deleted events back.
+
 ### Calendar invitations
 
 Use `spaces.calendar-invitation.preview` before importing a Mail invitation.

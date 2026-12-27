@@ -3485,7 +3485,7 @@ export const spacesCapabilities = defineCapabilities({
                     allDay,
                     dateConfig,
                   }) ?? t.customRecurrence
-                }${input.recurrence.exdate.length > 0 ? ` · ${t.excludedDates({ count: input.recurrence.exdate.length })}` : ""}`;
+                }${input.recurrence.exdate?.length ? ` · ${t.excludedDates({ count: input.recurrence.exdate.length })}` : ""}`;
         return ok({
           message: t.reviewUpdateEvent({ title: resolved.data.item.title }),
           details: [

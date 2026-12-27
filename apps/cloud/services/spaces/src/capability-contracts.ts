@@ -279,6 +279,14 @@ const RecurrenceDataSchema = z
   })
   .strict();
 
+const RecurrenceUpdateSchema = RecurrenceDataSchema.extend({
+  exdate: z
+    .array(TimestampSchema)
+    .max(1000)
+    .optional()
+    .describe("Excluded recurrence timestamps. Left out or sent as stored, they move along with the start of the series."),
+});
+
 export const EventDataSchema = z
   .object({
     kind: z.literal("event"),
@@ -565,7 +573,7 @@ const EventFieldsInputShape = {
   startsAt: TimestampSchema.optional().describe("Replacement event start; provide together with endsAt."),
   endsAt: TimestampSchema.optional().describe("Replacement event end; provide together with startsAt."),
   allDay: z.boolean().optional().describe("Whether the event uses all-day presentation."),
-  recurrence: RecurrenceDataSchema.nullable().optional().describe("Optional recurrence series; null removes recurrence."),
+  recurrence: RecurrenceUpdateSchema.nullable().optional().describe("Optional recurrence series; null removes recurrence."),
 };
 
 const validTimeRange = (value: { startsAt?: string; endsAt?: string }) =>
