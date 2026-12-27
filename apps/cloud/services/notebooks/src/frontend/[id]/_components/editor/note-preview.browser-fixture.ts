@@ -21,6 +21,12 @@ const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
 const { Canvas, Pane, Workspace } = await import("@k2b/ui/v2");
 
 /**
+ * WebKit paints no frame of a page with less than 200 characters while a script is still missing. The real page has more
+ * in its bars, and a short note alone has not. Nobody sees this text, and it takes no room.
+ */
+const ENOUGH_TEXT = `<p aria-hidden="true" style="position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)">${"The names of the other notes. ".repeat(12)}</p>`;
+
+/**
  * The place of a note on its real page: Cloud's app bar, the notebook's sidebar and, while they are open, the details
  * (NoteWorkspace.tsx, NoteDetails.tsx).
  */
@@ -551,7 +557,7 @@ export const startNoteServer = async () => {
         const html = `<!doctype html><html lang="en"><head>
         <meta charset="utf-8">${cookie}<meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${v2}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;gap:8px;box-sizing:border-box;height:100dvh;padding:8px}#bar{width:48px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0}@media(max-width:600px){#layout{padding:0}#bar{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="bar"></nav><main id="main" style="container:k2b-app-area / inline-size">${notePageHtml(surface, details)}</main></div><script type="module" src="/editor.js"></script></body></html>`;
+        </head><body class="k2b-ui" style="margin:0">${ENOUGH_TEXT}<div id="layout" class="k2-ui"><nav id="bar"></nav><main id="main" style="container:k2b-app-area / inline-size">${notePageHtml(surface, details)}</main></div><script type="module" src="/editor.js"></script></body></html>`;
         const headers = { "content-type": "text/html; charset=utf-8" };
         if (!url.searchParams.has("late")) return new Response(html, { headers });
         // the server would end a response that sends nothing for ten seconds
