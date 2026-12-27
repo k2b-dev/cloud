@@ -528,7 +528,8 @@ const changedPages = async (
   /** pdf.js shows no label of a file with a wrong value, and a notice names this value. */
   const wrong = files.map((_, index) =>
     result.notices.some(
-      (notice) => notice.code === "document_entry_removed" && (notice.document ?? 0) === index && /^PageLabels\.(S|St)$/.test(notice.entry),
+      (notice) =>
+        notice.code === "document_entry_removed" && (notice.document ?? 0) === index && /^PageLabels\.(S|St|Nums)$/.test(notice.entry),
     ),
   );
   const listed = labels.some(Boolean) || wrong.includes(true);

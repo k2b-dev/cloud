@@ -198,7 +198,11 @@ const readLabels = (pairs: readonly (readonly [PDFObject, PDFObject | undefined]
       style: STYLES.has(style) ? style : undefined,
       prefix,
       number: right ? number : 1,
-      wrong: [...(right ? [] : ["PageLabels.St"]), ...(STYLES.has(style) ? [] : ["PageLabels.S"])],
+      wrong: [
+        ...(found && !(found instanceof PDFDict) ? ["PageLabels.Nums"] : []),
+        ...(right ? [] : ["PageLabels.St"]),
+        ...(STYLES.has(style) ? [] : ["PageLabels.S"]),
+      ],
     };
     return label;
   });

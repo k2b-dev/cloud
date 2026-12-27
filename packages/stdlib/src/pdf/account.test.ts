@@ -320,6 +320,7 @@ describe("one list for all files", () => {
       ["0 << /S /D /St 1.5 >>", ["1", "2"], "PageLabels.St"],
       ["0 << /S /D /St -3 >>", ["1", "2"], "PageLabels.St"],
       ["0 << /S /Words /P (p) >>", ["p", "p"], "PageLabels.S"],
+      ["0 ()", ["", ""], "PageLabels.Nums"],
     ] as const)
       for (const last of [true, false]) {
         const files = last ? [good, labelled(list)] : [labelled(list), good];

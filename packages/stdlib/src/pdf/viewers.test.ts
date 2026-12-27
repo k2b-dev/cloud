@@ -37,6 +37,7 @@ describe("page labels with a value that no label can have", () => {
     ["0 << /S /D /St /Two >>", ["1", "2"], "PageLabels.St"],
     ["0 << /S /D /St 99999999999 >>", ["1", "2"], "PageLabels.St"],
     ["0 << /S /Words /P (p) >> 1 << /S /r /St 4 >>", ["p", "iv"], "PageLabels.S"],
+    ["0 () 1 << /S /D >>", ["", "1"], "PageLabels.Nums"],
   ] as const)
     test(list, async () => {
       const { rotated, reversed } = await changed(labelled(list));
@@ -45,9 +46,6 @@ describe("page labels with a value that no label can have", () => {
       for (const { notices } of [rotated, reversed])
         expect(notices).toMatchObject(lost ? [{ code: "document_entry_removed", entry: lost }] : []);
     });
-  test("a label that is no dictionary is damage", async () => {
-    expect(await pdf.rotatePages(labelled("0 (one)"), { degrees: 90 })).toMatchObject({ error: { code: "DAMAGED" } });
-  });
 });
 
 describe("the list of layers", () => {
