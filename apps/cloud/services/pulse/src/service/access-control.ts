@@ -1,11 +1,13 @@
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, RequestActor, User } from "@k2b/cloud/contracts";
 import {
+  type AccessPrincipalColumns,
   type AccessSubject,
   type Authorized,
   actorCredentialScopeCeiling,
   authorizedId,
   buildAccessPrincipalCondition,
+  buildAccessPrincipalPermission,
   createPermissionContext,
   defineFactLoader,
   defineRule,
@@ -97,6 +99,18 @@ const visibilityFor = ({ actor, accessSubject }: RequestAuthority) => {
 };
 export const readableScopeFilter = (scope: AccessScope) => (canRequestPermission(scope, "read") ? visibilityFor(scope.authority) : null);
 
+/** Whether a joined `auth.access a` row applies to the subject, and the level it gives. */
+export const grantOf = (subject: AccessSubject) => {
+  const columns: Required<AccessPrincipalColumns> = {
+    userId: sql`a.user_id`,
+    groupId: sql`a.group_id`,
+    serviceAccountId: sql`a.service_account_id`,
+    authenticatedOnly: sql`a.authenticated_only`,
+    permission: sql`a.permission`,
+  };
+  return { matches: buildAccessPrincipalCondition({ subject, columns }), level: buildAccessPrincipalPermission({ subject, columns }) };
+};
+
 // Pulse binds a credential to the public short ID while grants belong to the UUID.
 const baseGrants = defineFactLoader<string, PermissionLevel>({
   name: "pulse.base",
@@ -105,23 +119,15 @@ const baseGrants = defineFactLoader<string, PermissionLevel>({
     const visibility = visibilityFor(authority);
     if (!visibility) return new Map();
     const bound = visibility.boundBaseShortId;
-    const principalMatch = buildAccessPrincipalCondition({
-      subject: visibility.subject,
-      columns: {
-        userId: sql`a.user_id`,
-        groupId: sql`a.group_id`,
-        serviceAccountId: sql`a.service_account_id`,
-        authenticatedOnly: sql`a.authenticated_only`,
-      },
-    });
+    const { matches, level } = grantOf(visibility.subject);
     const rows = await db<{ base_id: string; permission: PermissionLevel }[]>`
-      SELECT ba.base_id,MAX(a.permission)::text AS permission
+      SELECT ba.base_id,MAX(${level})::text AS permission
       FROM pulse.base_access ba
       JOIN pulse.bases b ON b.id=ba.base_id
       JOIN auth.access a ON a.id=ba.access_id
       WHERE ba.base_id=ANY(${toPgUuidArray([...ids])}::uuid[])
         AND (${bound}::text IS NULL OR b.short_id=${bound})
-        AND ${principalMatch}
+        AND ${matches}
       GROUP BY ba.base_id`;
     return new Map(rows.map((row) => [row.base_id, row.permission]));
   },
@@ -153,15 +159,7 @@ export const listBaseIdsVisibleTo = async (
   const visibility = readableScopeFilter(scope);
   if (!visibility || (params.deleting && !canRequestPermission(scope, "admin"))) return [];
 
-  const principalMatch = buildAccessPrincipalCondition({
-    subject: visibility.subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+  const { matches, level } = grantOf(visibility.subject);
   const query = params.query?.trim() || null;
   const pattern = query ? `%${query.replace(/([\\%_])/g, "\\$1")}%` : null;
   const limit = params.limit === undefined ? null : Math.min(1_000, Math.max(1, params.limit));
@@ -173,10 +171,10 @@ export const listBaseIdsVisibleTo = async (
       FROM pulse.base_access ba
       JOIN auth.access a ON a.id = ba.access_id
       JOIN pulse.bases b ON b.id = ba.base_id
-      WHERE ${principalMatch}
+      WHERE ${matches}
         AND a.permission <> 'none'
         AND (${visibility.boundBaseShortId}::text IS NULL OR b.short_id = ${visibility.boundBaseShortId})
-        AND ${params.deleting ? sql`b.deletion_started_at IS NOT NULL AND a.permission = 'admin'` : sql`b.deletion_started_at IS NULL`}
+        AND ${params.deleting ? sql`b.deletion_started_at IS NOT NULL AND ${level} = 'admin'` : sql`b.deletion_started_at IS NULL`}
         AND (${pattern}::text IS NULL OR b.name ILIKE ${pattern} ESCAPE '\\' OR b.description ILIKE ${pattern} ESCAPE '\\')
     ) visible
     ORDER BY visible.updated_at DESC, visible.name ASC, visible.id ASC
@@ -209,16 +207,8 @@ export const requireBaseWritable = async (baseId: string, db: typeof sql = sql):
 
 /** A shared store outage remains relevant while any active base is administered. */
 export const hasBaseAdminRecipient = async (userId: string, baseId?: string): Promise<boolean> => {
-  const principalMatch = buildAccessPrincipalCondition({
-    subject: { type: "user", userId },
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+  const { matches } = grantOf({ type: "user", userId });
   const rows = await sql`SELECT 1 FROM pulse.base_access ba JOIN pulse.bases b ON b.id=ba.base_id JOIN auth.access a ON a.id=ba.access_id
-    WHERE (${baseId ?? null}::uuid IS NULL AND b.deletion_started_at IS NULL OR b.id=${baseId ?? null}::uuid) AND a.permission='admin' AND ${principalMatch} LIMIT 1`;
+    WHERE (${baseId ?? null}::uuid IS NULL AND b.deletion_started_at IS NULL OR b.id=${baseId ?? null}::uuid) AND a.permission='admin' AND ${matches} LIMIT 1`;
   return rows.length > 0;
 };

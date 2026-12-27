@@ -713,6 +713,7 @@ const mapManualReadableAccessCondition = (subject: AccessSubject) => {
       groupId: sql`a.group_id`,
       serviceAccountId: sql`a.service_account_id`,
       authenticatedOnly: sql`a.authenticated_only`,
+      permission: sql`a.permission`,
     },
   });
 

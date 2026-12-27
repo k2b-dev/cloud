@@ -13,7 +13,14 @@ import {
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
-import { buildSpacePrincipalCondition, grantSpaceAccess, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
+import {
+  buildSpacePermission,
+  buildSpacePrincipalCondition,
+  grantSpaceAccess,
+  mayReadAcrossSpaces,
+  SPACE_RESOURCE_TYPE,
+  SPACES_APP_ID,
+} from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { listVirtual as listVirtualColumns } from "./columns";
@@ -131,13 +138,14 @@ export const list = async (params: {
 }): Promise<Space[]> => {
   if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return [];
   const principalMatch = buildSpacePrincipalCondition(params.subject);
+  const level = buildSpacePermission(params.subject);
   const bindingMatch =
     params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const permissionMatch =
     params.requiredLevel === "admin"
-      ? sql`a.permission = 'admin'::auth.permission_level`
+      ? sql`${level} = 'admin'::auth.permission_level`
       : params.requiredLevel === "write"
-        ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
+        ? sql`${level} IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission <> 'none'::auth.permission_level`;
   const query = params.query?.trim();
   const pattern = query ? `%${escapeLikePattern(query)}%` : null;
@@ -173,13 +181,14 @@ export const listPage = async (params: {
   if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return { items: [], page, perPage, total: 0, hasNext: false };
 
   const principalMatch = buildSpacePrincipalCondition(params.subject);
+  const level = buildSpacePermission(params.subject);
   const bindingMatch =
     params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const permissionMatch =
     params.requiredLevel === "admin"
-      ? sql`a.permission = 'admin'::auth.permission_level`
+      ? sql`${level} = 'admin'::auth.permission_level`
       : params.requiredLevel === "write"
-        ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
+        ? sql`${level} IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission <> 'none'::auth.permission_level`;
   const query = params.query?.trim();
   const pattern = query ? `%${escapeLikePattern(query)}%` : null;
@@ -205,7 +214,7 @@ export const listPage = async (params: {
       s.ical_token,
       s.created_at,
       s.updated_at,
-      MAX(CASE a.permission
+      MAX(CASE ${level}
         WHEN 'admin'::auth.permission_level THEN 3
         WHEN 'write'::auth.permission_level THEN 2
         ELSE 1

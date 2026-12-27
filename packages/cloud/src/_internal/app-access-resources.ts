@@ -172,12 +172,12 @@ const resolveResourceAccess = async (
   try {
     const adapters = localAdapters.get(appId);
     if (adapters) {
-      const bound =
-        authority.actor.kind === "service_account" && authority.actor.serviceAccount.kind === "resource_bound"
-          ? authority.actor.serviceAccount
-          : null;
+      // The account of an object of this app asks only for its own type. The account of another app's object has no
+      // place here and counts only through what was shared with it, like an account of the organization.
+      const account = authority.actor.kind === "service_account" ? authority.actor.serviceAccount : null;
+      const ownType = account?.appId === appId ? account.resourceType : null;
       for (const name of rule.adapters) {
-        if (bound && bound.resourceType !== name) continue;
+        if (ownType !== null && ownType !== name) continue;
         signal.throwIfAborted();
         const adapter = adapters[name];
         if (!adapter) throw new Error("Resource adapter declaration changed");

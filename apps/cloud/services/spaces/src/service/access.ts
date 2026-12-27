@@ -2,9 +2,11 @@ import { sql } from "@k2b/cloud";
 import type { ResourcePrincipal } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
+  type AccessPrincipalColumns,
   type AccessSubject,
   authorizedId,
   buildAccessPrincipalCondition,
+  buildAccessPrincipalPermission,
   type CodeAccountDisplayContext,
   codeAccountPresenter,
   createAccess,
@@ -106,17 +108,22 @@ const authorizeAccessMutation = async (spaceId: string, caller: SpaceAccessCalle
   return access.ok ? authorizedId(access.data, spaceRule, "admin") : null;
 };
 
-/** Canonical principal predicate for joined `auth.access a` rows. */
-export const buildSpacePrincipalCondition = (subject: AccessSubject) =>
-  buildAccessPrincipalCondition({
-    subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+const accessRow = (): Required<AccessPrincipalColumns> => ({
+  userId: sql`a.user_id`,
+  groupId: sql`a.group_id`,
+  serviceAccountId: sql`a.service_account_id`,
+  authenticatedOnly: sql`a.authenticated_only`,
+  permission: sql`a.permission`,
+});
+
+/**
+ * Canonical principal predicate for joined `auth.access a` rows. A query that needs more than read takes the level from
+ * `buildSpacePermission()`, never from the row.
+ */
+export const buildSpacePrincipalCondition = (subject: AccessSubject) => buildAccessPrincipalCondition({ subject, columns: accessRow() });
+
+/** The level that a matching `auth.access a` row gives the subject. */
+export const buildSpacePermission = (subject: AccessSubject) => buildAccessPrincipalPermission({ subject, columns: accessRow() });
 
 /**
  * Reads across Spaces. Users are limited only by their grants. A
