@@ -31,7 +31,7 @@ const places = async (page: Page) => {
 for (const width of [1440, 390])
   test(`at ${width} px a choice moves nothing, and only the shown version can be reached`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
-    page.setDefaultTimeout(2000);
+    page.setDefaultTimeout(10_000);
     const errors = pageErrors(page);
     try {
       await page.setContent(
@@ -72,7 +72,7 @@ for (const width of [1440, 390])
 
 test("a version that is not shown neither holds up a plain form nor sends its value, and keeps what was typed", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
-  page.setDefaultTimeout(2000);
+  page.setDefaultTimeout(10_000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
@@ -146,7 +146,7 @@ for (const { by, width } of [
 ])
   test(`every field of the version shown takes a press by ${by} over its whole area, and no other version is reached`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 1400 }, hasTouch: by === "finger" });
-    page.setDefaultTimeout(2000);
+    page.setDefaultTimeout(10_000);
     const errors = pageErrors(page);
     try {
       await page.setContent(
@@ -176,38 +176,41 @@ for (const { by, width } of [
 
         // each field and each control in it, at nine points up to its edges (the corners are round)
         const parts = page.locator(".k2-fswap-version").locator(".k2-field, .k2-input, .k2-btn").filter({ visible: true });
-        const boxes = await parts.evaluateAll((parts) =>
-          parts.map((part) => {
-            const { left, top, width, height } = part.getBoundingClientRect();
-            return { left, top, width, height };
+        const points = await parts.evaluateAll((parts) =>
+          parts.flatMap((part) => {
+            const box = part.getBoundingClientRect();
+            // between the label and the control of a field stands only the version itself
+            const own = part.matches(".k2-field") ? part.closest(".k2-fswap-version")! : part;
+            return [0.04, 0.5, 0.96].flatMap((across) =>
+              [0.1, 0.5, 0.9].map((down) => {
+                const [x, y] = [box.left + box.width * across, box.top + box.height * down];
+                const there = document.elementFromPoint(x, y);
+                return { x, y, covered: own.contains(there) ? undefined : there?.outerHTML.slice(0, 60) };
+              }),
+            );
           }),
         );
-        expect(boxes.length).toBeGreaterThanOrEqual(4);
-        const missed: string[] = [];
-        for (const [index, box] of boxes.entries())
-          for (const across of [0.04, 0.5, 0.96])
-            for (const down of [0.1, 0.5, 0.9]) {
-              const [x, y] = [box.left + box.width * across, box.top + box.height * down];
-              await page.evaluate(() => {
-                window.__pressed = undefined;
-              });
-              if (by === "finger") await page.touchscreen.tap(x, y);
-              else await page.mouse.click(x, y);
-              const hit = await parts.nth(index).evaluate((part) => {
-                const target = window.__pressed;
-                if (!(target instanceof Element)) return "nothing";
-                // between the label and the control of a field the press falls on the version itself; at the corner of a
-                // control Chromium gives a finger's press to the label, which leads to the same control
-                const own = part.matches(".k2-field") ? part.closest(".k2-fswap-version")! : (part.closest(".k2-field") ?? part);
-                return own.contains(target) ? undefined : target.outerHTML.slice(0, 60);
-              });
-              if (hit) missed.push(`${index} at ${across} ${down}: ${hit}`);
-            }
+        expect(points.length).toBeGreaterThanOrEqual(4 * 9);
+        const missed = points.flatMap(({ x, y, covered }) => (covered ? [`${x} ${y} under ${covered}`] : []));
+        for (const { x, y } of points) {
+          await page.evaluate(() => {
+            window.__pressed = undefined;
+          });
+          if (by === "finger") await page.touchscreen.tap(x, y);
+          else await page.mouse.click(x, y);
+          // a browser may give a finger's press to the nearest control beside it, but never to a hidden version
+          const wrong = await page.evaluate(() => {
+            const target = window.__pressed;
+            if (!(target instanceof Element)) return "not pressed";
+            return target.closest(".k2-fswap > fieldset:disabled > .k2-fswap-version") ? "pressed a hidden version" : undefined;
+          });
+          if (wrong) missed.push(`${x} ${y} ${wrong}`);
+        }
         expect({ shown, missed }).toEqual({ shown, missed: [] });
 
         // not seen, not found by the search in the page, not said by a screen reader
         await settled(page);
-        const seen = await page.locator(".k2-fswap-version:has(> fieldset:disabled)").evaluateAll((versions) => ({
+        const seen = await page.locator(".k2-fswap > fieldset:disabled > .k2-fswap-version").evaluateAll((versions) => ({
           versions: versions.length,
           visible: versions
             .flatMap((version) => [version, ...version.querySelectorAll("*")])

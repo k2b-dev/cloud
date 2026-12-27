@@ -9700,14 +9700,14 @@
   width: 100%;
   zoom: var(--k2-pic-zoom);
 }
-.k2-ui .k2-tile-button:has(.k2-tile-button-picture) .k2-tile-button-copy {
+.k2-ui .k2-tile-button .k2-tile-button-picture ~ .k2-tile-button-copy {
   flex: 1 1 0;
   padding: 12px 14px 14px;
 }
-.k2-ui .k2-tile-button:has(.k2-tile-button-picture) .k2-tile-button-title {
+.k2-ui .k2-tile-button-picture ~ .k2-tile-button-copy > .k2-tile-button-title {
   font-weight: 600;
 }
-.k2-ui .k2-tile-button:has(.k2-tile-button-picture) > .k2-mark {
+.k2-ui .k2-tile-button .k2-tile-button-picture ~ .k2-mark {
   margin: 12px 14px 0 -4px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -10869,24 +10869,23 @@
   row-gap: 12px;
   min-width: 0;
 }
+/* the group around each version takes a hidden one out of the form and draws nothing itself */
+.k2-ui .k2-fswap > fieldset {
+  display: contents;
+}
 /* A version that does not show is hidden as a whole, its own box too: the versions lie on each other, so that box would
    take every press meant for the one shown. Hidden, nothing in it is reached by a pointer, by Tab, by the search in the
    page or by a screen reader, also no part that shows itself whatever stands around it (the chosen stars of a rating). */
-.k2-ui .k2-fswap-version:has(> fieldset:disabled),
-.k2-ui .k2-fswap-version:has(> fieldset:disabled) * {
+.k2-ui .k2-fswap > fieldset:disabled * {
   visibility: hidden !important;
 }
-/* the group that takes a hidden version out of the form draws nothing: its fields stand in the version itself */
-.k2-ui .k2-fswap-version > fieldset {
-  display: contents;
-}
-.k2-ui .k2-fswap-version > fieldset > .k2-frow {
+.k2-ui .k2-fswap-version > .k2-frow {
   padding: 0;
 }
 /* as a cell of a row, each version's field stands on the row's lines: labels, controls and hints */
 .k2-ui .k2-frow > .k2-fswap,
-.k2-ui .k2-frow > .k2-fswap > .k2-fswap-version,
-.k2-ui .k2-frow > .k2-fswap > .k2-fswap-version > fieldset > .k2-field {
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version,
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version > .k2-field {
   grid-row: 1 / -1;
   grid-template-rows: subgrid;
   row-gap: 4px;
@@ -16259,7 +16258,7 @@
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: 48px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status:not([data-empty=""])) {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar {
   flex-wrap: wrap;
   row-gap: 8px;
 }
@@ -21759,7 +21758,7 @@
     grid-row: auto;
     grid-template-rows: none;
   }
-  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > .k2-fswap-version > fieldset > .k2-field {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > fieldset > .k2-fswap-version > .k2-field {
     grid-row: auto;
     grid-template-rows: minmax(20px, auto) auto auto;
   }
