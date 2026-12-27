@@ -82,6 +82,9 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
     const [mailbox] = await tx<{ id: string }[]>`
       SELECT id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid AND deleted_at IS NULL FOR UPDATE
     `;
+    // A statement of its own: a statement that waits for this lock goes on with the new request, but with the account of
+    // the key that asked before.
+    await tx`SELECT command_id FROM mail.command_undo_requests WHERE command_id = ${commandId}::uuid FOR UPDATE`;
     const [original] = await tx<UndoOriginal[]>`
       SELECT c.id, c.mailbox_id, c.kind, c.state, c.target, c.actor_kind, c.actor_id, c.delegated_user_id,
         c.initiator_actor_kind, c.initiator_actor_id, c.access_subject_kind, c.access_subject_id,
@@ -96,7 +99,6 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
       LEFT JOIN auth.service_account_credentials requester ON requester.id = request.credential_id
       LEFT JOIN mail.remote_message_refs ref ON ref.id = (c.target ->> 'remoteMessageRefId')::uuid
       WHERE request.command_id = ${commandId}::uuid
-      FOR UPDATE OF request
     `;
     if (!original || original.outcome !== null) return null;
     const finish = async (outcome: "reversed" | "not_applied" | "unavailable", inverseId: string | null = null) => {
@@ -182,6 +184,8 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
       // Command preparation hashes the absent precondition too; JSON storage omits it.
       expectedRemoteState: undefined,
     };
+    // Without the account of the key nobody can be checked. That is no answer for the next request, so it is not stored.
+    if (original.credential_id && !original.requester_account_id) return pending();
     // Who asks for Undo moves the message back, and is checked with the own account and the own key.
     const actorId = original.requester_account_id ?? original.actor_id;
     const requester = { ...original, actor_id: actorId, initiator_actor_id: actorId, kind: "move", target };

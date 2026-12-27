@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { createSql, sql } from "@k2b/cloud";
 import { accounts, audit, encryptSecret, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { signedInLimit } from "../../../../../../scripts/fixtures/personal-api-keys";
@@ -543,6 +543,62 @@ suite("mail conversation action undo", () => {
       });
     }
   }
+
+  test("two requests for the same Undo at the same moment move the message back once, whoever asks", async () => {
+    const [first, second, third] = [await signInWithKey(userId), await signInWithKey(userId), await signInWithKey(userId)];
+    const pairs: Record<string, [MailRequestContext, MailRequestContext, MailRequestContext]> = {
+      "the browser twice": [context, context, context],
+      "the key of the move twice": [first, first, first],
+      "another key twice": [first, second, second],
+      "the key of the move, then another key": [first, first, second],
+      "another key, then the key of the move": [first, second, first],
+      "two other keys": [first, second, third],
+    };
+    // A client of another process, with a pool of its own.
+    const other = createSql({ max: 1 });
+    try {
+      for (const [who, [mover, asks, asksNext]] of Object.entries(pairs)) {
+        const row = await fixture("confirmed", inboxId, 1, mover);
+        await destinationCopy(row);
+        await sql.begin((tx) => recordUndoRequests(tx, [row.commandId], asks));
+        // The next request is stored, but not committed, while the move back already waits for it.
+        let finished: Promise<unknown> | undefined;
+        await other.begin(async (tx) => {
+          const [session] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          await recordUndoRequests(tx, [row.commandId], asksNext);
+          finished = finishUndoRequests({ commandIds: [row.commandId] });
+          for (let tries = 0; ; tries++) {
+            const [waiting] = await sql`SELECT 1 FROM pg_stat_activity WHERE ${session!.pid}::int = ANY(pg_blocking_pids(pid))`;
+            if (waiting) break;
+            if (tries === 500) throw new Error("The move back did not wait for the request");
+            await Bun.sleep(10);
+          }
+        });
+        await finished;
+        const inverses = await inverseCommands(row);
+        expect(inverses, who).toHaveLength(1);
+        expect(await undoRecords(row), who).toEqual([{ outcome: "reversed", inverse_command_id: inverses[0]!.id }]);
+        expect((await snapshot(inverses[0]!.id))!.credential_id, who).toBe(
+          asksNext.actor.kind === "service_account" ? (asksNext.actor.credentialId ?? null) : null,
+        );
+        for (const asker of [asks, asksNext])
+          expect(await undo(row, [row.commandId], asker), who).toMatchObject({ ok: true, data: { commands: [{ outcome: "reversed" }] } });
+      }
+    } finally {
+      await other.close();
+    }
+  });
+
+  test("an Undo whose key is not found moves nothing and does not block the next request", async () => {
+    const [first, second] = [await signInWithKey(userId), await signInWithKey(userId)];
+    const row = await fixture("confirmed", inboxId, 1, first);
+    await destinationCopy(row);
+    const unknown = { ...second, actor: { ...second.actor, credentialId: crypto.randomUUID() } };
+    expect(await undo(row, [row.commandId], unknown)).toMatchObject({ ok: true, data: { commands: [{ outcome: "pending" }] } });
+    expect(await inverseCommands(row)).toEqual([]);
+    expect(await undo(row, [row.commandId], second)).toMatchObject({ ok: true, data: { commands: [{ outcome: "reversed" }] } });
+    expect(await inverseCommands(row)).toHaveLength(1);
+  });
 
   test("a waiting Undo stops when the key that asked for it ends, expires or belongs to somebody else", async () => {
     await sql`UPDATE auth.access SET permission = 'write' WHERE user_id = ${readerId}::uuid
