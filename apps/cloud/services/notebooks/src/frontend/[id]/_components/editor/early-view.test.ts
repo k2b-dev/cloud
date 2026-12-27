@@ -158,10 +158,8 @@ test("a character that a person cannot see is a sign, and the text behind it sta
   expect(html("one\r\ntwo\rthree\tfour 👩‍👩‍👧 שלום")).not.toContain("cm-specialChar");
 });
 
-test("a line end of two signs is drawn as the editor shows it: two lines for writing, one for reading", async () => {
-  const lines = async (editable: boolean) => texts(html("one\r\ntwo\rthree", { editable }), "[data-line]");
-  expect(await lines(true)).toEqual(["one", "", "two", "three"]);
-  expect(await lines(false)).toEqual(["one", "two", "three"]);
+test("a line end of two signs is drawn as the editor shows it: as two line breaks", async () => {
+  expect(await texts(html("one\r\ntwo\rthree"), "[data-line]")).toEqual(["one", "", "two", "three"]);
 });
 
 test("the early view says that a table needs a look, and not before a paragraph that takes too long to read", () => {

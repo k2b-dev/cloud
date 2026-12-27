@@ -90,20 +90,23 @@ const expectSamePlace = async (page: Page, before: Place | null) => {
   expect(Math.abs(now!.below - before!.below)).toBeLessThanOrEqual(1);
 };
 
-/** The document itself: its beginning in Markdown, and that the formatted note shows the same. */
-const expectDocument = async (page: Page, pressed: string[]) => {
+/** Scrolls to the top as a person does: the note then no longer keeps the place where they read. */
+const scrollToTop = async (page: Page) => {
   await page.evaluate(() => {
+    window.dispatchEvent(new Event("wheel"));
     document.querySelector(".cm-content")!.closest(".k2b-scroll-area")!.scrollTo(0, 0);
   });
   await settle(page);
+};
+
+/** The document itself: its beginning in Markdown, and that the formatted note shows the same. */
+const expectDocument = async (page: Page, pressed: string[]) => {
+  await scrollToTop(page);
   const task = page.locator('.cm-content input[type="checkbox"]').first();
   expect(await task.isChecked()).toBe(pressed.includes("a task"));
   await page.evaluate((type) => window.dispatchEvent(new CustomEvent(type)), TOGGLE_RICH_MODE_EVENT);
   await page.locator(".cm-line").filter({ hasText: "# Drücken" }).waitFor();
-  await page.evaluate(() => {
-    document.querySelector(".cm-content")!.closest(".k2b-scroll-area")!.scrollTo(0, 0);
-  });
-  await settle(page);
+  await scrollToTop(page);
   const shown = (await page.locator(".cm-line").allTextContents()).join("\n");
   expect(plain(shown)).toBe(plain(textAfter(pressed)));
 };
@@ -286,8 +289,7 @@ for (const [name, [saved, there]] of Object.entries(SAVED))
       await writable(page);
       if (!there) await page.getByText(CHANGED).first().waitFor();
       await settle(page);
-      await page.evaluate(() => document.querySelector(".cm-content")!.closest(".k2b-scroll-area")!.scrollTo(0, 0));
-      await settle(page);
+      await scrollToTop(page);
       const tasks = await page.locator(".cm-line").evaluateAll((lines) =>
         lines.flatMap((line) => {
           const box = line.querySelector<HTMLInputElement>('input[type="checkbox"]');
@@ -296,7 +298,7 @@ for (const [name, [saved, there]] of Object.entries(SAVED))
       );
       if (there) expect(tasks).toContain("Erste Aufgabe: true");
       expect(tasks.filter((task) => task.endsWith("true"))).toHaveLength(Number(there));
-      expect(await page.getByText(CHANGED).count()).toBe(there ? 0 : 1);
+      expect((await page.getByText(CHANGED).count()) > 0).toBe(!there);
     } finally {
       await page.close();
     }

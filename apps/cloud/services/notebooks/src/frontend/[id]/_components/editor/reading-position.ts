@@ -114,7 +114,8 @@ export const drawFirstScreen = (view: EditorView) => {
 export const drawnAt = <T>(view: EditorView, scroller: HTMLElement, pos: number, act: () => T): T => {
   const back = keepReadingPosition(view, scroller);
   const { scrollTop } = scroller;
-  const { length } = view.state.doc;
+  const before = view.state.doc;
+  const { length } = before;
   // The rows on the way have estimated heights, so the first scroll may miss.
   for (let pass = 0; pass < 3; pass++) {
     const { top } = view.lineBlockAt(pos);
@@ -127,13 +128,32 @@ export const drawnAt = <T>(view: EditorView, scroller: HTMLElement, pos: number,
   } finally {
     scroller.scrollTop = scrollTop;
     drawFirstScreen(view);
-    back((from) => (from > pos ? from + view.state.doc.length - length : from));
+    const { doc } = view.state;
+    const longer = doc.length - length;
+    const place = () => back((from) => (from > pos ? from + longer : from));
+    place();
     drawFirstScreen(view);
+    if (doc !== before) keepWhileSettling(view, place);
   }
 };
 
 /** How long the rows above may still settle after the editor came, such as a heading that gets its fold arrow. */
 const SETTLING_MS = 3000;
+
+/** A change draws blocks such as the contents anew a little later. `place` runs with each, until the person does something. */
+const keepWhileSettling = (view: EditorView, place: () => void) => {
+  const { doc } = view.state;
+  const over = new AbortController();
+  const settling = new ResizeObserver(() => {
+    if (!view.dom.isConnected || view.state.doc !== doc) over.abort();
+    else place();
+  });
+  over.signal.addEventListener("abort", () => settling.disconnect());
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"])
+    window.addEventListener(type, () => over.abort(), { capture: true, passive: true, signal: over.signal });
+  settling.observe(view.contentDOM);
+  setTimeout(() => over.abort(), SETTLING_MS);
+};
 
 /**
  * Scrolls the editor so the given line sits at the port's top edge as it did in the preview, before the next paint. It

@@ -123,8 +123,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
 
   /** A change waits, and the page's code does not guard it yet. */
   const unguarded = () => !input.guarded && input.presses.some((press) => press.changes);
-  /** The press that has not acted yet. */
-  let down: { action: NonNullable<ReturnType<typeof actionOf>>; x: number; y: number; time: number; finger: boolean } | null = null;
+  /** The press that has not acted yet. A mouse always clicks; the click of a finger or a key may stay away. */
+  let down: { action: NonNullable<ReturnType<typeof actionOf>>; x: number; y: number; time: number; mouse: boolean } | null = null;
   /** The last press acted without its click, which may still come. */
   let acted = false;
   /** Ends a press that lasts unusually long, so that the editor comes in any case. */
@@ -137,7 +137,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
   };
   /**
    * The click does what was pressed. None comes when the pressed element was drawn anew in between. A finger's tap on an
-   * element without a listener of its own may end without a click too, or with one beside the element.
+   * element without a listener of its own may end without a click too, or with one beside the element, and so does a key
+   * once the element has lost the focus.
    */
   const finish = (pressed: NonNullable<typeof down>, complete: boolean, waited: boolean) => {
     // Its click came, or the next press began.
@@ -145,7 +146,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     const drawnAnew = !pressed.action.element.isConnected;
     if (!drawnAnew && !waited) return void setTimeout(() => finish(pressed, complete, true), 300);
     down = null;
-    if (complete && (drawnAnew || pressed.finger)) {
+    if (complete && (drawnAnew || !pressed.mouse)) {
       act(pressed.action);
       // Set last: following a link is a click as well.
       acted = true;
@@ -168,10 +169,9 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       input.held = true;
       limit = setTimeout(giveUp, 10_000);
       input.selected = null;
-      const finger = event.pointerType !== "mouse";
       // The browser may move a tap to an element near the finger; what stands exactly under it comes first.
       const action = actionOf(document.elementFromPoint(event.clientX, event.clientY)) ?? actionOf(event.target);
-      if (action) down = { action, x: event.clientX, y: event.clientY, time: event.timeStamp, finger };
+      if (action) down = { action, x: event.clientX, y: event.clientY, time: event.timeStamp, mouse: event.pointerType === "mouse" };
     },
     true,
   );
@@ -204,7 +204,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         if (!pressed) return release();
         const near = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
         // A finger that stays longer does not press.
-        finish(pressed, near && (!pressed.finger || event.timeStamp - pressed.time < 500), false);
+        finish(pressed, near && (pressed.mouse || event.timeStamp - pressed.time < 500), false);
       });
     },
     true,
@@ -219,7 +219,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       giveUp();
       input.held = true;
       limit = setTimeout(giveUp, 10_000);
-      down = { action, x: 0, y: 0, time: event.timeStamp, finger: false };
+      down = { action, x: 0, y: 0, time: event.timeStamp, mouse: false };
     },
     true,
   );
@@ -534,19 +534,21 @@ export const followEarlyPresses = (options: {
     doing = false;
   };
   /** Gives the focus back to where the person has it. */
-  const keepFocus = (act: () => boolean): boolean => {
+  const keepFocus = (view: EditorView, act: () => boolean): boolean => {
     const before = document.activeElement;
     const done = act();
     const after = document.activeElement;
     if (after !== before && before instanceof HTMLElement && before.isConnected) {
       if (before === document.body && after instanceof HTMLElement) after.blur();
-      before.focus({ preventScroll: true });
+      // The editor's own way: WebKit scrolls to the caret in a text that gets the focus, whatever it is asked.
+      if (before === view.contentDOM) view.focus();
+      else before.focus({ preventScroll: true });
     }
     return done;
   };
   /** Presses in a row that the person does not see: what they read, their caret and their focus stay. */
   const pressFar = (view: EditorView, press: Press, act: () => boolean): boolean =>
-    keepFocus(() => {
+    keepFocus(view, () => {
       caret = view.state.selection;
       const done = options.drawnAt(view, lineNow(view, press).line.from, act);
       if (!caret.eq(view.state.selection)) view.dispatch({ selection: caret });
@@ -576,7 +578,7 @@ export const followEarlyPresses = (options: {
     if (!onScreen(view, rowNow(view, press))) return pressFar(view, press, act);
     // In the text the caret goes where it was pressed; a field beside it keeps what the person types.
     const { activeElement } = document;
-    return activeElement === document.body || view.dom.contains(activeElement) ? act() : keepFocus(act);
+    return activeElement === document.body || view.dom.contains(activeElement) ? act() : keepFocus(view, act);
   };
   const replay = async () => {
     const input = window.notebookEarlyInput;
@@ -614,7 +616,7 @@ export const followEarlyPresses = (options: {
    * The press that began while the document was still opening. It may open, or a row be drawn anew, before the button, the
    * finger or the key goes up. A change is then done from here and nowhere else, so that it happens once.
    */
-  let under: { press: Press; element: Element; x: number; y: number; time: number; finger: boolean } | null = null;
+  let under: { press: Press; element: Element; x: number; y: number; time: number; mouse: boolean } | null = null;
   /** The last press was done without its click, which may still come. */
   let acted = false;
   const giveUp = () => {
@@ -639,15 +641,15 @@ export const followEarlyPresses = (options: {
     const press = pressIn(view, options.noteId, element, changes(element));
     if (!press) return;
     kept.set(press, placeNow(view, press));
-    const [x, y, finger] = key ? [0, 0, false] : [event.clientX, event.clientY, event.pointerType !== "mouse"];
-    under = { press, element, x, y, time: event.timeStamp, finger };
+    const [x, y, mouse] = key ? [0, 0, false] : [event.clientX, event.clientY, event.pointerType === "mouse"];
+    under = { press, element, x, y, time: event.timeStamp, mouse };
   };
-  /** Its click comes right after the release, for a finger a little later, or not at all once the row was drawn anew. */
+  /** Its click comes right after the release, for a finger a little later, or not at all as in the early view. */
   const finish = (pressed: NonNullable<typeof under>, complete: boolean, waited: boolean) => {
     if (under !== pressed || stopped) return;
     const drawnAnew = !pressed.element.isConnected;
     if (!drawnAnew && !waited) return void setTimeout(() => finish(pressed, complete, true), 300);
-    if (!complete || !(drawnAnew || (pressed.finger && pressed.press.changes))) return giveUp();
+    if (!complete || !(drawnAnew || (!pressed.mouse && pressed.press.changes))) return giveUp();
     under = null;
     acted = true;
     keep(pressed.press);
@@ -660,7 +662,7 @@ export const followEarlyPresses = (options: {
       if (event.key !== " ") return;
     } else {
       const near = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
-      complete = near && (!pressed.finger || event.timeStamp - pressed.time < 500);
+      complete = near && (pressed.mouse || event.timeStamp - pressed.time < 500);
     }
     setTimeout(() => finish(pressed, complete, false));
   };
