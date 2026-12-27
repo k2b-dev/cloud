@@ -1352,6 +1352,7 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
       await open("long.pdf", bytes);
       await tiles(page).first().waitFor();
       await page.mouse.move(width / 2, 500);
+      await settled(page);
       const last = page.getByRole("option", { name: "Page 200: page 200 of long.pdf" });
       // with the wheel to the end: the last page stands in the view
       const end = () =>
