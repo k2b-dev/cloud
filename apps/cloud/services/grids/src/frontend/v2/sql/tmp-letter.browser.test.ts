@@ -7,7 +7,7 @@ import { sqlConsoleFixture } from "../_fixtures/sql";
 import { buildV2Browser, openV2, origin, startV2Browser, stopV2Browser, v2BuildMs, wide } from "../v2.browser-fixture";
 beforeAll(buildV2Browser, v2BuildMs); beforeAll(() => startV2Browser(), launchHookMs); afterAll(stopV2Browser);
 test("letter", async () => {
-  const only = ["main", "now", "noHas"];
+  const only = ["main", "tags only", "now", "noHas"];
   const { context, tab } = await openV2(wide, `/app/grids/${WERKSTATT_BASE.id}/-/sql?worst`, async (tab) => {
     await tab.route(`${origin}/api/grids/bases/**`, (r) => r.fulfill({ json: { items: [], total: 0, next: null } }));
   }, { title: "SQL-Konsole", headTitle: "page" });

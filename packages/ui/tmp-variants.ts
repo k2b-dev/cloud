@@ -18,12 +18,16 @@ export const wrapperHas = (has: any) => compoundBefore(has);
 const thru = (a: any) => /solid-/.test(String(a));
 const args = (has: any, pred: (a: any) => boolean) => { const left = has.nodes.filter((a: any) => !pred(a)); if (!left.length) return true; has.nodes = left; };
 export const IN = ":where(solid-island>*,solid-client>*)";
-export const old = (c: string) => c.replace(/:where\(:not\(solid-island\s*>\s*\*\):not\(solid-client\s*>\s*\*\)\s*,\s*solid-island(.*?)\s*>\s*\*\s*,\s*solid-client\1\s*>\s*\*\)/g, ":where(:not(:where(solid-island,solid-client)>*),:where(solid-island,solid-client)$1>*)").replace(/:where\(solid-island\s*>\s*(\*|(?::first-child)?(?::last-child)?)\s*,\s*solid-client\s*>\s*\1\)/g, (_, place: string) => (place === "*" ? "" : place.replace(/:(first|last)-child/g, ":where(:$1-child)")));
+export const ungate = (css: string) => { const root = postcss.parse(css); root.walkRules((r) => { if (!r.selector.includes("):has(")) return; const list = sp().astSync(r.selector);
+  list.walkPseudos((p: any) => { if (p.value !== ":is") return; const sels = p.nodes.map((n: any) => n.nodes); if (!sels.every((n: any[]) => n.every((x) => x.value === ":has") && n.length <= 2) || !sels.some((n: any[]) => n.length === 2)) return;
+    const args = sels.flatMap((n: any[]) => n.at(-1).nodes.map((a: any) => String(a).trim())); p.replaceWith(sp().astSync(`:has(${args.join(",")})`).nodes[0]!.nodes[0]!); }); r.selector = String(list); }); return root.toString(); };
+export const old = (c: string) => ungate(c).replace(/:where\(:not\(solid-island\s*>\s*\*\):not\(solid-client\s*>\s*\*\)\s*,\s*solid-island(.*?)\s*>\s*\*\s*,\s*solid-client\1\s*>\s*\*\)/g, ":where(:not(:where(solid-island,solid-client)>*),:where(solid-island,solid-client)$1>*)").replace(/:where\(solid-island\s*>\s*(\*|(?::first-child)?(?::last-child)?)\s*,\s*solid-client\s*>\s*\1\)/g, (_, place: string) => (place === "*" ? "" : place.replace(/:(first|last)-child/g, ":where(:$1-child)")));
 export const after = (p: any): string[] => { const out: string[] = []; let node = p; while (node.parent && node.parent.type !== "root") { const c = node.parent; if (c.type === "selector") out.push(...c.nodes.slice(c.nodes.indexOf(node) + 1).filter((n: any) => n.type === "combinator").map((n: any) => n.value.trim() || " ")); node = c; } return out; };
 const drop = (pred: (a: string) => boolean) => (c: string) => edit(c, (h) => args(h, (a) => pred(String(a).trim())));
 const unkeyedArg = (a: string) => { const last = sp().astSync(a).nodes[0]!.nodes; let i = last.length; while (i > 0 && last[i - 1]!.type !== "combinator") i--; return !last.slice(i).some((n: any) => ["class", "id", "tag", "attribute"].includes(n.type)); };
 export const V: Record<string, (css: string) => string> = {
   now: (c) => c,
+  "tags only": ungate,
   main: old,
   noHas: (c) => edit(c, () => true),
   dropW: (c) => edit(c, (h) => wrapperHas(h)),

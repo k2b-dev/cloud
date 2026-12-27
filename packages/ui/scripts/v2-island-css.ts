@@ -86,7 +86,7 @@ const PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-let
 
 /**
  * `internal`: the comment before the rule begins `one primitive:`, so its `+` relates two parts of one primitive.
- * `placesInHas`: how places in a wrapper are asked inside `:has()`.
+ * `shipped`: `:has()` in the form that costs WebKit least (`TAGGED`, `besideWrappers`).
  */
 type Context = {
   inHas: boolean;
@@ -94,8 +94,9 @@ type Context = {
   internal: boolean;
   rule: string;
   parts: ReadonlySet<string>;
-  placesInHas: Places;
+  shipped: boolean;
 };
+const placesInHas = (context: Context): Places => (context.shipped ? TAGGED : PLACES);
 /** `part`: the compound names an inner part of a primitive (`parts`), which no wrapper ever holds. */
 type Compound = { body: string; hasSubjects: string[]; pseudoElement: string; hasHas: boolean; part: boolean };
 type Relation = " " | ">" | "+" | "~";
@@ -121,6 +122,26 @@ const namesSomething = (selector: Selector): boolean => {
   });
 };
 
+/**
+ * A `:has()` that asks its ways through wrappers beside the anchor only when a wrapper stands there. For `:has(+ .b)`
+ * WebKit walks all later siblings of the anchor, for a way into a wrapper everything in them too, once per argument:
+ * the rows of a long list paid for it with the square of their number. Every such way starts with a wrapper, so one
+ * cheap question first saves the others. The wrappers stand in `:where()`, so the selector keeps its weight.
+ */
+const besideWrappers = (alternatives: string[]): string => {
+  const has = (list: string[]) => (list.length ? [`:has(${list.join(",")})`] : []);
+  const behind = (relation: "+" | "~") =>
+    alternatives.filter((way) => way.startsWith(`${relation}${WRAPPER}`) || way.startsWith(`${relation}${EMPTY}`));
+  const [next, later] = [behind("+"), behind("~")];
+  const rest = alternatives.filter((way) => !next.includes(way) && !later.includes(way));
+  const ways = [
+    ...has(rest),
+    ...has(next).map((ways) => `:has(+${WRAPPER})${ways}`),
+    ...has(later).map((ways) => `:has(~${WRAPPER})${ways}`),
+  ];
+  return ways.length === 1 ? ways[0]! : `:is(${ways.join(",")})`;
+};
+
 // A plain list of classes has the same specificity as each member. Do not split mixed lists or :where().
 const classChoices = (node: Node | undefined) =>
   node?.type === "pseudo" &&
@@ -144,7 +165,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
       (node.nodes[0] as Selector).nodes.every((inner) => inner.type !== "combinator") &&
       (node.nodes[0] as Selector).nodes.some(names));
   const part = nodes.some(names);
-  const inWrapper = (place: string) => (part ? "" : (context.inHas ? context.placesInHas : PLACES).around(place));
+  const inWrapper = (place: string) => (part ? "" : (context.inHas ? placesInHas(context) : PLACES).around(place));
   for (const node of nodes) {
     if (node.type === "comment") continue;
     if (pseudoElement) {
@@ -199,7 +220,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
         // change inside it, on every page (cloud's shell-restyle test). A rule that must see past the wrapper says
         // "the last but popovers" with `:nth-last-child(1 of S)` instead of `:not(:has(~ :not(S)))`.
         for (const argument of node.nodes) alternatives.push(...relativeAlternatives(argument, inner));
-        body += `:has(${alternatives.join(",")})`;
+        body += context.shipped ? besideWrappers(alternatives) : `:has(${alternatives.join(",")})`;
         continue;
       }
       body += String(node).trim();
@@ -314,7 +335,7 @@ const run = (compounds: Compound[], relations: Relation[], context: Context, lea
         chain += entered && !leaves ? `${relation}${WRAPPER}>` : relation;
       }
       // a side that leaves its wrapper stands in the wrapper's own `:has()`
-      const places = context.inHas || leaves ? context.placesInHas : PLACES;
+      const places = context.inHas || leaves ? placesInHas(context) : PLACES;
       const first = before === "+" && entered ? places.of(":first-child") : "";
       const last = after === "+" && leaves ? places.of(":last-child") : "";
       chain += leaves
@@ -392,9 +413,9 @@ const paths = (parsed: Parsed, context: Context): string[] => {
 
 /**
  * v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none, and
- * inside `:has()` a place in a wrapper names the wrapper's tag.
+ * `:has()` stands in the form that costs WebKit least.
  */
-export const shippedV2Css = (css: string, parts = v2Parts()): string => transparentIslands(css, parts, TAGGED);
+export const shippedV2Css = (css: string, parts = v2Parts()): string => transparentIslands(css, parts, true);
 
 /**
  * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then as written
@@ -416,7 +437,7 @@ export const shippedV2Sheet = (uiRoot: string): string =>
   }).join("\n");
 
 /** A list of selectors as whole selectors that also hold through one island wrapper (see `ruleSelectors`). */
-const throughIslands = (list: string, parts: ReadonlySet<string>, placesInHas: Places): string =>
+const throughIslands = (list: string, parts: ReadonlySet<string>, shipped: boolean): string =>
   selectorParser()
     .astSync(list)
     .nodes.flatMap((selector) => {
@@ -427,7 +448,7 @@ const throughIslands = (list: string, parts: ReadonlySet<string>, placesInHas: P
         internal: false,
         rule: text,
         parts,
-        placesInHas,
+        shipped,
       });
     })
     .join(", ");
@@ -436,11 +457,11 @@ const throughIslands = (list: string, parts: ReadonlySet<string>, placesInHas: P
  * The prelude of `@scope (roots) to (limits)` with its roots and limits through island wrappers, as a rule's selector:
  * a bar whose root crosses a wrapper (`.k2-scroll > solid-island > .k2-unsaved`) still starts its scope.
  */
-const scopePrelude = (params: string, parts: ReadonlySet<string>, placesInHas: Places): string => {
+const scopePrelude = (params: string, parts: ReadonlySet<string>, shipped: boolean): string => {
   const { roots, limits } = scopeLists(params);
   return [
-    roots === undefined ? "" : `(${throughIslands(roots, parts, placesInHas)})`,
-    limits === undefined ? "" : `to (${throughIslands(limits, parts, placesInHas)})`,
+    roots === undefined ? "" : `(${throughIslands(roots, parts, shipped)})`,
+    limits === undefined ? "" : `to (${throughIslands(limits, parts, shipped)})`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -495,12 +516,12 @@ export const scopeLists = (params: string): { roots?: string; limits?: string } 
 
 /**
  * `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none.
- * `placesInHas` changes what a browser pays and never what matches; `shippedV2Css` is the sheet as it ships.
+ * `shipped` changes what a browser pays and never what matches; `shippedV2Css` is the sheet as it ships.
  */
-export const transparentIslands = (css: string, parts: ReadonlySet<string> = new Set(), placesInHas = PLACES): string => {
+export const transparentIslands = (css: string, parts: ReadonlySet<string> = new Set(), shipped = false): string => {
   const root = postcss.parse(css);
   root.walkAtRules("scope", (scope) => {
-    scope.params = scopePrelude(scope.params, parts, placesInHas);
+    scope.params = scopePrelude(scope.params, parts, shipped);
   });
   root.walkRules((rule) => {
     if (rule.parent?.type === "atrule" && /keyframes$/i.test((rule.parent as postcss.AtRule).name)) return;
@@ -510,7 +531,7 @@ export const transparentIslands = (css: string, parts: ReadonlySet<string> = new
     rule.selector = selectors.nodes
       .flatMap((selector) => {
         const text = String(selector).trim();
-        return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal, rule: text, parts, placesInHas });
+        return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal, rule: text, parts, shipped });
       })
       .join(",\n");
   });

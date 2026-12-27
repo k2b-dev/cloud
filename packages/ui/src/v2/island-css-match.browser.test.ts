@@ -8,8 +8,8 @@ import { shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
 import { v2Parts } from "../../scripts/v2-parts";
 import { launchBrowser, launchHookMs } from "../../test/browser";
 
-// Inside `:has()` the shipped sheet asks for a place in a wrapper by the wrapper's tag, so that WebKit asks it only for
-// an element that stands in one (`TAGGED` in scripts/v2-island-css.ts, #7048). That may change what a page costs, never what a rule matches. So this
+// The shipped sheet writes `:has()` in a form that WebKit asks less often (`TAGGED` and `besideWrappers` in
+// scripts/v2-island-css.ts, #7048). That may change what a page costs, never what a rule matches. So this
 // builds many trees out of the rules' own selectors, puts wrappers around and between their elements at random (none,
 // one, several in a row, empty, with only a space, one in another, first, last), and asks the browser for every rule
 // that ships in another form whether both forms match the same elements. The seed is fixed: every run asks the same.
