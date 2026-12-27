@@ -92,13 +92,10 @@ const MOVEMENTS: Record<string, (page: Page) => Promise<unknown>> = {
   "another step": (page) => press(page, '.k2-tcal-step[data-step="3weeks"]'),
   "rolling by hand": (page) => page.evaluate(() => document.querySelector(".k2-tcal-band")!.scrollBy({ top: 300, behavior: "smooth" })),
   "the pulled slider": async (page) => {
-    const middle = async (selector: string) => {
-      const { x, y, width, height } = (await page.locator(selector).boundingBox())!;
-      return [x + width / 2, y + height / 2] as const;
-    };
-    await page.mouse.move(...(await middle('.k2-tcal-step[aria-checked="true"]')));
+    await page.locator('.k2-tcal-step[aria-checked="true"]').hover();
     await page.mouse.down();
-    await page.mouse.move(...(await middle('.k2-tcal-step[data-step="3weeks"]')), { steps: 3 });
+    // The slider holds the pointer from now on, so no other element hears of it.
+    await page.locator('.k2-tcal-step[data-step="3weeks"]').hover({ force: true });
   },
   "an open card": (page) => page.locator('.k2-tcal-week[data-week="2027-03-15"] [data-entry]').first().click(),
 };
