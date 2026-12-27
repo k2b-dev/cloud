@@ -87,7 +87,7 @@ suite("mail folder checks", () => {
         else await redis.set(`mail:sync-recent:${id}`, "1");
     };
     const settled = async (mailbox: CheckedMailbox): Promise<boolean> =>
-      (await redis.get(`mail:folder-check:{${mailbox.resourceId}}:job`)) === null;
+      (await redis.send("HGET", [`mail:folder-check:{${mailbox.resourceId}}:job`, "ended"])) !== "0";
 
     // The guard of #7077: what a quiet mailbox costs the broker does not grow with its folders.
     test("quiet folders cost the broker a few entries per mailbox, not per folder", async () => {
@@ -111,6 +111,30 @@ suite("mail folder checks", () => {
       expect(written).toBeGreaterThan(0);
       expect(written, "broker entries for one round of two quiet mailboxes").toBeLessThanOrEqual(2 * 10);
     });
+
+    // The broker keeps an entry for every job key it has ever seen, so a key per round adds up.
+    test("the broker holds as much after 30 rounds as after 10", async () => {
+      const mailbox = await server.connect("rounds", { folders: 2 });
+      await onlyDue(mailbox);
+      const held = async (): Promise<Record<string, string>> => {
+        const streams: Record<string, string> = {};
+        for await (const { config, state } of (await jetstreamManager(nats)).streams.list())
+          if (config.metadata?.["sync.namespace"] === process.env.SYNC_NAMESPACE)
+            streams[config.name] = `${state.messages} entries, ${state.num_subjects ?? 0} subjects`;
+        return streams;
+      };
+      let after10: Record<string, string> = {};
+      for (let round = 1; round <= 30; round += 1) {
+        await submitDueFolderSyncs(EVERY_FOLDER);
+        await waitFor(async () => server.checked(mailbox).length === 2 * round && (await settled(mailbox)), `round ${round}`);
+        if (round % 10 !== 0) continue;
+        // fixed wait: the broker confirms the end of the job shortly after its last look.
+        await Bun.sleep(300);
+        if (round === 10) after10 = await held();
+        else expect(await held(), `after round ${round}`).toEqual(after10);
+      }
+      expect(Object.keys(after10).length).toBeGreaterThan(0);
+    }, 60_000);
 
     test("new mail in a folder no push connection watches arrives with the next round", async () => {
       const mailbox = await server.connect("unwatched", { folders: 6 });

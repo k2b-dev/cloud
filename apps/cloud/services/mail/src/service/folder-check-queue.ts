@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { redis } from "@k2b/cloud";
 
 // The folders of a remote mailbox that the scheduler found due and its check job has not looked at
@@ -11,9 +10,15 @@ import { redis } from "@k2b/cloud";
 // - `due`: the folders in the order they became due, every Inbox first.
 // - `taken`: the folder the job works on. A process that stops leaves it here, and the next job of
 //   the mailbox starts with it. A folder that becomes due again meanwhile joins `due` as usual.
-// - `job`: the id of the job that answers for the folders. A job ends by removing it, in the same
-//   step in which it finds nothing left. A folder added before that step keeps the job going, and
-//   one added after it gets a new id and thus a new job, so none falls between the two.
+// - `job`: the id of the job that answers for the folders, and whether that job ended. A job ends in
+//   the same step in which it finds nothing left. A folder added before that step keeps the job
+//   going, and one added after it gets the other id and thus a new job, so none falls between the two.
+//
+// There are two ids, taken in turn, because the id is part of the job's key: the broker holds the
+// key of a job for a moment after its last look, so the next job needs another one, and it keeps an
+// entry for every key it has ever seen, so a new id each time would fill it up. When a job has
+// still not ended at the broker once the one after it has, such as after a crash, the next job
+// joins it, and the folders wait until it runs again or for the scheduler's next round.
 
 const QUEUE_TTL_MS = 10 * 60_000;
 
@@ -24,18 +29,22 @@ const queueKeys = (remoteResourceId: string) =>
     `mail:folder-check:{${remoteResourceId}}:job`,
   ] as const;
 
-// KEYS: due, job. ARGV: time to live, new job id, then per folder "1" for an Inbox or "0", and its
-// id. A folder that is already due keeps its place. Returns the id of the job that answers for them.
+// KEYS: due, job. ARGV: time to live, then per folder "1" for an Inbox or "0", and its id. A folder
+// that is already due keeps its place. Returns the id of the job that answers for them.
 const addScript = `
   local time = redis.call("TIME")
   local at = (tonumber(time[1]) * 1000000) + tonumber(time[2])
-  for index = 3, #ARGV, 2 do
+  for index = 2, #ARGV, 2 do
     redis.call("ZADD", KEYS[1], "NX", ARGV[index] == "1" and 0 or at + index, ARGV[index + 1])
   end
   redis.call("PEXPIRE", KEYS[1], ARGV[1])
-  redis.call("SET", KEYS[2], ARGV[2], "NX")
+  local job = redis.call("HGET", KEYS[2], "id")
+  if not job or redis.call("HGET", KEYS[2], "ended") == "1" then
+    job = job == "a" and "b" or "a"
+    redis.call("HSET", KEYS[2], "id", job, "ended", "0")
+  end
   redis.call("PEXPIRE", KEYS[2], ARGV[1])
-  return redis.call("GET", KEYS[2])
+  return job
 `;
 
 // KEYS: due, taken. ARGV: time to live, "1" to take only an Inbox.
@@ -66,7 +75,7 @@ const dropScript = `
 // KEYS: due, taken, job. ARGV: job id. Returns 1 when nothing is left and the job may end.
 const closeScript = `
   if redis.call("EXISTS", KEYS[1], KEYS[2]) > 0 then return 0 end
-  if redis.call("GET", KEYS[3]) == ARGV[1] then redis.call("DEL", KEYS[3]) end
+  if redis.call("HGET", KEYS[3], "id") == ARGV[1] then redis.call("HSET", KEYS[3], "ended", "1") end
   return 1
 `;
 
@@ -84,7 +93,6 @@ export const addDueFolders = async (remoteResourceId: string, folders: ReadonlyA
       due,
       job,
       String(QUEUE_TTL_MS),
-      randomUUID(),
       ...folders.flatMap((folder) => [folder.inbox ? "1" : "0", folder.id]),
     ]),
   );
