@@ -332,6 +332,7 @@ for (const step of STEPS) {
           await pages.open(scene({ step, opens, events: linked(shopEvents()) }), SIZE, async (page) => {
             await costs(page).click();
             const button = shownWindow(page).locator(".k2-tcal-window-foot").getByText("Öffnen");
+            await settled(page);
             const before = await button.boundingBox();
             await pressAcrossRebuild(page, button, async () => {
               await setEvents(page, linked(events));
@@ -364,6 +365,7 @@ test('"Retry" counts, wherever new events move it before the button is let go', 
       const retry = shownWindow(page).getByRole("button", { name: "Erneut" });
       const needs = () => page.evaluate(() => window.calendarPage.needs.length);
       const before = await needs();
+      await settled(page);
       const { y } = (await retry.boundingBox())!;
       await pressAcrossRebuild(page, retry, async () => {
         // the list is as high as it gets, so it has to get lower for the button to move
@@ -393,6 +395,7 @@ test('"Retry" counts, wherever new events move it before the button is let go', 
     // In the head another month has a longer name.
     await pages.open(scene({ step, load, date: "2027-05-12" }), SIZE, async (page) => {
       const retry = page.locator(".k2-tcal-heading").getByRole("button", { name: "Erneut" });
+      await settled(page);
       const { x } = (await retry.boundingBox())!;
       let before = 0;
       await pressAcrossRebuild(page, retry, async () => {
