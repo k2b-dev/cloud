@@ -78,11 +78,16 @@ export const watchPages = (page: Page, selector: string) =>
 
 export const watchedPages = (page: Page) => page.evaluate(() => (window as unknown as { endWatch: () => Watched }).endWatch());
 
-/** Resolves once this state is drawn: its text can stand on a page before the page itself. */
+/**
+ * Resolves once this state is drawn and nothing else shows: its text can stand on a page before the page itself, and the
+ * placeholder of a first opening stays for its shortest time over the drawn pages.
+ */
 export const stateShows = (page: Page, selector: string, state: number) =>
   page.waitForFunction(
     ([selector, mark]) => {
-      const area = document.querySelector(`${selector} .k2-lightbox-content[data-state=ready] .k2-lightbox-pdf`);
+      const area = document.querySelector(
+        `${selector} .k2-lightbox-content[data-state=ready]:not(:has(.k2-lightbox-notice)) .k2-lightbox-pdf`,
+      );
       const view = area?.getBoundingClientRect();
       if (!area || !view) return false;
       const inView = [...area.querySelectorAll("[data-pdf-page]")].filter((sheet) => {

@@ -153,6 +153,7 @@ afterAll(async () => {
 
 const EMBEDDED = "dialog.k2-lightbox[data-inline]";
 const WHOLE = "dialog.k2-lightbox[open]";
+const CLOCK = Date.UTC(2026, 0, 5, 9);
 type Options = { embedded?: boolean; width?: number; dark?: boolean; clock?: boolean; motion?: boolean };
 const open = async ({ embedded = false, width = 1440, dark = false, clock = false, motion = false }: Options = {}) => {
   const phone = width < 600;
@@ -164,7 +165,7 @@ const open = async ({ embedded = false, width = 1440, dark = false, clock = fals
   });
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
-  if (clock) await page.clock.install();
+  if (clock) await page.clock.install({ time: CLOCK });
   // every address and every worker the page holds, counted from its first line on
   await page.addInitScript(() => {
     const live: Harness["live"] = { addresses: new Set(), workers: 0 };
@@ -392,7 +393,7 @@ describe("a newer state of the shown file", () => {
     try {
       await give(page, 1);
       await stateShows(page, root, 1);
-      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
+      await page.clock.pauseAt(CLOCK + 3_600_000);
       const sheet = () => page.locator('[data-pdf-page="0"]').boundingBox();
       const before = await sheet();
       await give(page, 2, { hold: "listens" });

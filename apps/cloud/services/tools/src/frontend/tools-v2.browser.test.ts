@@ -658,7 +658,9 @@ test("a PDF that is created again keeps page, place and scale, in the preview an
     await kept(large, 3, 5);
     const downloaded = page.waitForEvent("download");
     await page.locator(large).getByRole("button", { name: "Herunterladen", exact: true }).click();
-    expect(readFileSync(await (await downloaded).path()).includes("V03")).toBe(true);
+    const parts: Uint8Array[] = [];
+    for await (const part of await (await downloaded).createReadStream()) parts.push(part);
+    expect(Buffer.concat(parts).includes("V03")).toBe(true);
   } finally {
     answer.resolve();
     await page.close();

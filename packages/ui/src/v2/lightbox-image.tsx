@@ -40,7 +40,7 @@ export const LightboxImage = (props: {
   let area!: HTMLDivElement;
   let stack!: HTMLDivElement;
   let sheet!: HTMLDivElement;
-  /** The drawn picture. A newer one takes its place once it is loaded, together with its size. */
+  /** The picture on the sheet. A newer one takes its place once it is loaded, together with its size. */
   const [image, setImage] = createSignal<HTMLImageElement>();
   let drawnState: unknown;
 
@@ -111,8 +111,8 @@ export const LightboxImage = (props: {
       () => [props.state, props.src] as const,
       ([state, src]) => {
         // a newer state that still loaded gave way to the shown one
-        if (image() && state === drawnState) return;
-        const next = new Image();
+        if (natural() && state === drawnState) return;
+        const next = document.createElement("img");
         let left = false;
         onCleanup(() => {
           left = true;
@@ -122,7 +122,7 @@ export const LightboxImage = (props: {
         next.decoding = "sync";
         next.onload = () => {
           if (left) return;
-          const newer = image() !== undefined;
+          const newer = natural() !== undefined;
           drawnState = state;
           batch(() => {
             setImage(next);
@@ -139,6 +139,7 @@ export const LightboxImage = (props: {
           if (!left) props.onError();
         };
         next.src = src;
+        if (!natural()) setImage(next);
       },
     ),
   );

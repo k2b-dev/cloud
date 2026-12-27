@@ -8,7 +8,8 @@ import { createSmallViewer } from "./small-viewer";
  * `window.answer` lets a held state load, `window.refuse` makes it fail. `stateOf: null` leaves the identity out.
  */
 type Options = { pages?: number; stateOf?: string | null; hold?: boolean };
-/** The loads the test holds back: the small and the large view each load a state. */
+/** The loads the test holds back: the small and the large view each load a state. A released state loads at once from then on. */
+const released = new Set<number>();
 const held = new Map<number, { answer: () => void; refuse: () => void }[]>();
 const item = (state: number, { pages = 6, stateOf = "draft:1", hold = false }: Options = {}): LightboxItem => ({
   name: "Draft.pdf",
@@ -16,7 +17,7 @@ const item = (state: number, { pages = 6, stateOf = "draft:1", hold = false }: O
   downloadUrl: `/download?state=${state}`,
   src: (signal) => {
     const address = `/state.pdf?state=${state}&pages=${pages}`;
-    if (!hold) return Promise.resolve(address);
+    if (!hold || released.has(state)) return Promise.resolve(address);
     return new Promise((resolve, reject) => {
       held.set(state, [...(held.get(state) ?? []), { answer: () => resolve(address), refuse: () => reject(new Error("offline")) }]);
       signal.addEventListener("abort", () => reject(signal.reason));
@@ -26,7 +27,10 @@ const item = (state: number, { pages = 6, stateOf = "draft:1", hold = false }: O
 const [shown, setShown] = createSignal<LightboxItem>();
 Object.assign(window, {
   give: (state: number, options?: Options) => setShown(item(state, options)),
-  answer: (state: number) => held.get(state)?.forEach((load) => load.answer()),
+  answer: (state: number) => {
+    released.add(state);
+    held.get(state)?.forEach((load) => load.answer());
+  },
   refuse: (state: number) => held.get(state)?.forEach((load) => load.refuse()),
 });
 const Pane = () => {
