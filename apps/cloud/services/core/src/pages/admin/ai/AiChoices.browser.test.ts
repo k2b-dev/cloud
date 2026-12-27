@@ -192,13 +192,13 @@ const tested = [
   {
     answer: { status: "unreachable", message: "" },
     at: "address",
-    en: "This address does not answer.",
+    en: "No answer received.",
     de: "Diese Adresse antwortet nicht.",
   },
   {
     answer: { status: "error", message: "baseUrl: Invalid URL" },
     at: "address",
-    en: "The address is not complete.",
+    en: "Incomplete address.",
     de: "Die Adresse ist nicht vollständig.",
   },
   {
@@ -229,6 +229,7 @@ for (const size of sizes) {
         await dialog.getByRole("button", { name: /^(Change|Ändern)$/ }).click();
       }
       await dialog.getByRole("radio").first().click();
+      await toTop(dialog);
       const places = await dialogPlaces(dialog);
       for (const value of ["private", "hosted", "restricted"]) {
         await boundary(dialog, value).check();
@@ -248,9 +249,12 @@ for (const size of sizes) {
       const key = dialog.locator('input[type="password"]').first();
       const entries = async () => [await name.inputValue(), await address.inputValue(), await key.inputValue()];
       const filled = ["House server", "https://ki.example.org/v1", "fictional-key"];
+      // WebKit scrolls a field that takes the focus further into view
+      await toTop(dialog);
       const places = await dialogPlaces(dialog);
       for (const [at, field] of [name, address, key].entries()) {
         await field.fill(filled[at]!);
+        await toTop(dialog);
         expect(await dialogPlaces(dialog)).toEqual(places);
       }
       const status = dialog.getByRole("status");
@@ -303,7 +307,7 @@ for (const size of sizes) {
         json(route, { message: "Internal server error" }, 500),
       );
       await save(dialog).click();
-      await status.getByText(/The provider was created|Anbieter angelegt/).waitFor();
+      await status.getByText(/The provider was created|Angelegt, Zugangsdaten/).waitFor();
       await kept("key");
       await keepsLook();
     });
