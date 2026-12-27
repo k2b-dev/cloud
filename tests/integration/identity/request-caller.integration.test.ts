@@ -424,6 +424,8 @@ suiteFor(
       await follow({ bearer: (await keyOf("person", scopes)).token });
       expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
       expect(limitAt(seen.second!, SECOND)).toEqual(noLimit);
+      // An OAuth program without a scope loses the administrator role on the way, a key without scopes does not.
+      for (const step of [seen.direct, seen.first, seen.second]) expect(step?.caller.person?.roles).toContain("admin");
     }
     const { credential, token } = await keyOf("organization", null);
     const start = await follow({ bearer: token });
