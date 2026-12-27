@@ -363,9 +363,11 @@ export const filesAdminMessages = i18n.define({
         "The saved numbers cannot be read, so no version is removed at the moment. Enter new numbers, or leave the fields empty to keep what is saved.",
       versionsChangedShort: "The numbers of the versions have changed.",
       versionsChanged:
-        "Somebody changed the numbers of the versions meanwhile, so this save did not go through. The page now shows the new numbers with your changes. Check them, then save again.",
+        "Somebody changed the numbers of the versions meanwhile. The page now shows what is saved, with your open changes. Check the numbers, then save.",
       versionsChangedSaved:
-        "Somebody changed the numbers of the versions meanwhile. The page now shows what is saved. What you entered is part of it, so there is nothing left to save.",
+        "Somebody changed the numbers of the versions meanwhile. The page now shows what is saved. There is nothing left to save.",
+      noAnswer: "No answer came.",
+      saveUnsure: "Files did not confirm the save, so it is not certain that everything is saved. Save once more.",
       versionsLower: "Once you save, Files removes the versions that no longer fit, also of files that nobody edits.",
       versionsBucket: ({ days }: { days: number }) =>
         `Removed versions leave the bucket only after ${days === 1 ? "1 day" : `${days} days`}, as set under “Keep deleted objects (days)”.`,
@@ -727,9 +729,11 @@ export const filesAdminMessages = i18n.define({
         "Die gespeicherten Zahlen sind nicht lesbar, deshalb wird zurzeit keine Version entfernt. Gib neue Zahlen ein, oder lass die Felder leer, um die gespeicherten zu behalten.",
       versionsChangedShort: "Die Zahlen der Versionen haben sich geändert.",
       versionsChanged:
-        "Jemand hat die Zahlen der Versionen inzwischen geändert, deshalb ging dieses Speichern nicht durch. Die Seite zeigt jetzt die neuen Zahlen mit deinen Änderungen. Prüfe sie, dann speichere noch einmal.",
+        "Jemand hat die Zahlen der Versionen inzwischen geändert. Die Seite zeigt jetzt, was gespeichert ist, und deine offenen Änderungen. Prüfe die Zahlen, dann speichere.",
       versionsChangedSaved:
-        "Jemand hat die Zahlen der Versionen inzwischen geändert. Die Seite zeigt jetzt, was gespeichert ist. Deine Eingaben gehören dazu, du musst nichts mehr speichern.",
+        "Jemand hat die Zahlen der Versionen inzwischen geändert. Die Seite zeigt jetzt, was gespeichert ist. Es ist nichts mehr zu speichern.",
+      noAnswer: "Es kam keine Antwort.",
+      saveUnsure: "Dateien hat das Speichern nicht bestätigt, deshalb ist nicht sicher, ob alles gespeichert ist. Speichere noch einmal.",
       versionsLower: "Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen, auch von Dateien, die niemand bearbeitet.",
       versionsBucket: ({ days }) =>
         `Entfernte Versionen verlassen den Bucket erst nach ${days === 1 ? "1 Tag" : `${days} Tagen`}, wie unter „Gelöschte Objekte aufbewahren (Tage)“ eingestellt.`,

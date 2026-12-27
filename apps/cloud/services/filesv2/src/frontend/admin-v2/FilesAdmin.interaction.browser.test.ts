@@ -1450,7 +1450,7 @@ test.each([1440, 390])(
       expect(await lower.count()).toBe(0);
       await page.getByRole("button", { name: "Speichern" }).click();
       // The bar cuts long sentences off, so the notice stands in the group, and the page goes there.
-      const notice = group.getByText("Die Seite zeigt jetzt die neuen Zahlen mit deinen Änderungen", { exact: false });
+      const notice = group.getByText("Prüfe die Zahlen, dann speichere.", { exact: false });
       await notice.waitFor();
       await page.getByText("Die Zahlen der Versionen haben sich geändert.", { exact: false }).waitFor();
       await settled(page);
@@ -1484,71 +1484,266 @@ test.each([1440, 390])(
   60_000,
 );
 
-/** The settings page against a server that has other numbers by now, as the route of the real server answers. */
-const openWithSavedNumbers = async (start: VersionRetention | null) => {
-  const page = await open("einstellungen");
-  const server = { saved: start, loseAnswer: false };
+type Saved = { versions: VersionRetention | null; collabora: string };
+/** The settings page against a server that keeps what is saved, and refuses numbers made from others as the real one does. */
+const openWithServer = async (lang: "de" | "en") => {
+  sent = [];
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(`${server.url.href}?state=einstellungen&lang=${lang}`);
+  await settled(page);
+  const saved: Saved = { versions: { last: 10, days: 30, weeks: 0, months: 12 }, collabora: configuration.collabora.url };
+  /** What happens to the next save: `before` it and `after` it somebody else may save, and its answer may get lost. */
+  const next: {
+    before?: Partial<VersionRetention>;
+    after?: Partial<VersionRetention>;
+    fate?: "lost" | "never arrived";
+    readFails?: boolean;
+  } = {};
+  const others = (change?: Partial<VersionRetention>) => {
+    if (change && saved.versions) saved.versions = { ...saved.versions, ...change };
+  };
   await page.route("**/api/filesv2/admin/configuration", async (route) => {
-    const { versions, versionsBefore } = route.request().postDataJSON();
-    if (versions && !Bun.deepEquals(versions, server.saved) && !Bun.deepEquals(versionsBefore, server.saved))
-      return route.fulfill({ status: 409, json: { code: "versions_changed", message: "Lies die Einstellungen neu." } });
-    if (versions) server.saved = versions;
-    return server.loseAnswer ? route.abort() : route.fulfill({ json: { saved: true } });
+    const { versions, versionsBefore, collabora } = route.request().postDataJSON();
+    others(next.before);
+    if (next.fate === "never arrived") return route.abort();
+    if (versions && !Bun.deepEquals(versions, saved.versions) && !Bun.deepEquals(versionsBefore, saved.versions))
+      return route.fulfill({ status: 409, json: { code: "versions_changed", message: "The server's own sentence." } });
+    if (versions) saved.versions = versions;
+    saved.collabora = collabora.url;
+    others(next.after);
+    return next.fate === "lost" ? route.abort() : route.fulfill({ json: { saved: true } });
   });
   await page.route("**/api/filesv2/admin?*", (route) =>
-    route.fulfill({ json: { ...settingsStates.einstellungen!(), configuration: { ...configuration, versions: server.saved } } }),
+    next.readFails
+      ? route.abort()
+      : route.fulfill({
+          json: {
+            ...settingsStates.einstellungen!(),
+            configuration: { ...configuration, versions: saved.versions, collabora: { ...configuration.collabora, url: saved.collabora } },
+          },
+        }),
   );
-  const group = page.getByRole("region", { name: "Versionen", exact: true });
-  return {
-    page,
-    server,
-    group,
-    number: (name: string) => group.getByRole("spinbutton", { name, exact: true }),
-    /** The buttons of the bar: none of them may be missing where the page asks to save, or be there where it does not. */
-    saveButtons: page.getByRole("button", { name: /^(Speichern|Erneut versuchen)$/ }),
-    again: group.getByText("dann speichere noch einmal", { exact: false }),
-    nothingLeft: group.getByText("du musst nichts mehr speichern", { exact: false }),
-  };
+  return { page, saved, next };
 };
+const settingsWords = {
+  de: {
+    group: "Versionen",
+    fields: { last: "Letzte Versionen", days: "Tage", weeks: "Wochen", months: "Monate" },
+    address: "Adresse",
+    save: "Speichern",
+    retry: "Erneut versuchen",
+    open: "Prüfe die Zahlen, dann speichere.",
+    done: "Es ist nichts mehr zu speichern.",
+    lower: "Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen",
+    changed: "Nicht gespeichert: Die Zahlen der Versionen haben sich geändert.",
+    noAnswer: "Nicht gespeichert: Es kam keine Antwort.",
+    unsure: "Speichere noch einmal.",
+    server: "Nicht gespeichert: The server's own sentence.",
+  },
+  en: {
+    group: "Versions",
+    fields: { last: "Last versions", days: "Days", weeks: "Weeks", months: "Months" },
+    address: "Address",
+    save: "Save",
+    retry: "Try again",
+    open: "Check the numbers, then save.",
+    done: "There is nothing left to save.",
+    lower: "Once you save, Files removes the versions that no longer fit",
+    changed: "Not saved: The numbers of the versions have changed.",
+    noAnswer: "Not saved: No answer came.",
+    unsure: "Save once more.",
+    server: "Not saved: The server's own sentence.",
+  },
+} as const;
+
+/**
+ * The person types 20 last versions (10 were saved, with 30 days and 12 months). Every row says what somebody else saves
+ * and what happens to the save, then what the page says and which button the bar has. `reload` is a save like any other:
+ * the page says "Saved" and reads itself again.
+ */
+const other = { same: { last: 20 }, another: { days: 365 }, both: { last: 20, days: 365 }, against: { last: 50 } };
+type Row = {
+  what: string;
+  before?: Partial<VersionRetention>;
+  after?: Partial<VersionRetention>;
+  fate?: "lost" | "never arrived";
+  readFails?: boolean;
+  /** Typed besides the 20 last versions. */
+  also?: "weeks" | "address" | "token";
+  notice?: "open" | "done";
+  button?: "save" | "retry";
+  /** What the bar or a toast says about the save. */
+  says?: "changed" | "noAnswer" | "unsure" | "server";
+  lower?: true;
+  reload?: true;
+};
+const afterSave: Row[] = [
+  // Refused, or not refused because the numbers are the saved ones.
+  { what: "same number, nothing left", before: other.same, reload: true },
+  { what: "same number, a number left", before: other.same, also: "weeks", notice: "open", button: "retry", says: "changed" },
+  { what: "another number, the own one left", before: other.another, notice: "open", button: "retry", says: "changed" },
+  { what: "the own number changed otherwise", before: other.against, notice: "open", button: "retry", says: "changed", lower: true },
+  { what: "both, nothing left", before: other.both, notice: "done" },
+  { what: "both, a number left", before: other.both, also: "weeks", notice: "open", button: "retry", says: "changed" },
+  { what: "both, another field left", before: other.both, also: "address", notice: "open", button: "retry", says: "changed" },
+  { what: "refused, and the new numbers cannot be read", before: other.another, readFails: true, button: "retry", says: "server" },
+  // The save arrived and its answer got lost.
+  { what: "lost, nobody else", fate: "lost", reload: true },
+  { what: "lost, another field too", fate: "lost", also: "address", reload: true },
+  { what: "lost, same number", fate: "lost", after: other.same, reload: true },
+  { what: "lost, same number, a token left", fate: "lost", after: other.same, also: "token", button: "save", says: "unsure" },
+  { what: "lost, another number", fate: "lost", after: other.another, notice: "done" },
+  {
+    what: "lost, another number, a token left",
+    fate: "lost",
+    after: other.another,
+    also: "token",
+    notice: "open",
+    button: "save",
+    says: "unsure",
+  },
+  {
+    what: "lost, the own number changed otherwise",
+    fate: "lost",
+    after: other.against,
+    notice: "open",
+    button: "retry",
+    says: "noAnswer",
+    lower: true,
+  },
+  { what: "lost, both", fate: "lost", after: other.both, notice: "done" },
+  { what: "lost, both, a token left", fate: "lost", after: other.both, also: "token", notice: "open", button: "save", says: "unsure" },
+  { what: "lost, and what is saved cannot be read", fate: "lost", readFails: true, button: "save", says: "unsure" },
+  // The save never arrived.
+  { what: "never arrived, nobody else", fate: "never arrived", button: "retry", says: "noAnswer" },
+  { what: "never arrived, same number", fate: "never arrived", before: other.same, reload: true },
+  {
+    what: "never arrived, same number, a number left",
+    fate: "never arrived",
+    before: other.same,
+    also: "weeks",
+    button: "retry",
+    says: "noAnswer",
+  },
+  {
+    what: "never arrived, another number",
+    fate: "never arrived",
+    before: other.another,
+    notice: "open",
+    button: "retry",
+    says: "noAnswer",
+  },
+  { what: "never arrived, both", fate: "never arrived", before: other.both, notice: "done" },
+  {
+    what: "never arrived, both, another field left",
+    fate: "never arrived",
+    before: other.both,
+    also: "address",
+    notice: "open",
+    button: "retry",
+    says: "noAnswer",
+  },
+];
+
+test.each(["de", "en"] as const)(
+  "after a save that was refused or got no answer, sentence and buttons fit what is saved and what is open (%s)",
+  async (lang) => {
+    const words = settingsWords[lang];
+    for (const row of afterSave) {
+      const { page, saved, next } = await openWithServer(lang);
+      try {
+        Object.assign(next, { before: row.before, after: row.after, fate: row.fate, readFails: row.readFails });
+        const group = page.getByRole("region", { name: words.group, exact: true });
+        const number = (field: keyof VersionRetention) => group.getByRole("spinbutton", { name: words.fields[field], exact: true });
+        const address = page.getByRole("textbox", { name: words.address }).last();
+        const button = (name: string) => page.getByRole("button", { name, exact: true });
+        await number("last").fill("20");
+        if (row.also === "weeks") await number("weeks").fill("4");
+        if (row.also === "address") await address.fill("https://office.example.org/");
+        if (row.also === "token") await page.getByLabel("Token").fill("secret-token");
+        if (row.reload) {
+          await Promise.all([page.waitForEvent("domcontentloaded"), button(words.save).click()]);
+          expect({ what: row.what, last: saved.versions?.last }).toEqual({ what: row.what, last: 20 });
+          continue;
+        }
+        await button(words.save).click();
+        // The outcome shows as the words of the bar or a toast, or as the notice when no bar is left.
+        await page
+          .getByText(row.says ? words[row.says] : words[row.notice!], { exact: false })
+          .first()
+          .waitFor();
+        if (!row.button) await button(words.save).waitFor({ state: "hidden" });
+        await settled(page);
+        const count = (text: string) => page.getByText(text, { exact: false }).count();
+        const shown = {
+          what: row.what,
+          open: await group.getByText(words.open, { exact: false }).count(),
+          done: await group.getByText(words.done, { exact: false }).count(),
+          lower: await group.getByText(words.lower, { exact: false }).count(),
+          save: await button(words.save).count(),
+          retry: await button(words.retry).count(),
+          nothingSaved: (await count(words.changed)) + (await count(words.noAnswer)) + (await count(words.server)) > 0,
+        };
+        expect(shown).toEqual({
+          what: row.what,
+          open: row.notice === "open" ? 1 : 0,
+          done: row.notice === "done" ? 1 : 0,
+          lower: row.lower ? 1 : 0,
+          save: row.button === "save" ? 1 : 0,
+          retry: row.button === "retry" ? 1 : 0,
+          nothingSaved: row.says !== undefined && row.says !== "unsure",
+        });
+        // What was typed is still there, over what is saved.
+        expect(await number("last").inputValue()).toBe("20");
+        if (row.also === "weeks") expect(await number("weeks").inputValue()).toBe("4");
+        if (row.also === "address") expect(await address.inputValue()).toBe("https://office.example.org/");
+        if (!row.readFails) expect(await number("days").inputValue()).toBe(String(saved.versions?.days));
+        // The button that is offered works: the next save arrives, and everything typed is saved.
+        if (!row.button) continue;
+        Object.assign(next, { before: undefined, after: undefined, fate: undefined, readFails: undefined });
+        if (row.says === "server") {
+          await button(words.retry).click();
+          await group.getByText(words.open, { exact: false }).waitFor();
+        }
+        await Promise.all([page.waitForEvent("domcontentloaded"), button(row.button === "save" ? words.save : words.retry).click()]);
+        expect({ what: row.what, ...saved.versions }).toMatchObject({ what: row.what, last: 20, weeks: row.also === "weeks" ? 4 : 0 });
+        if (row.before?.days ?? row.after?.days) expect(saved.versions?.days).toBe(365);
+      } finally {
+        await page.close();
+      }
+    }
+  },
+  180_000,
+);
 
 test.each([1440, 390])(
-  "after a refused save with nothing left to save the page says so and does not ask to save again (%s)",
+  "with nothing left to save the notice says so, and it follows the next change and its discard (%s)",
   async (width) => {
-    // Somebody else saved the number typed here, and another one.
-    const { page, server, group, number, saveButtons, again, nothingLeft } = await openWithSavedNumbers({
-      last: 20,
-      days: 365,
-      weeks: 0,
-      months: 12,
-    });
+    const { page, next } = await openWithServer("de");
     try {
+      const words = settingsWords.de;
       await page.setViewportSize({ width, height: 900 });
-      await number("Letzte Versionen").fill("20");
-      await saveButtons.click();
-      await nothingLeft.waitFor();
-      await saveButtons.waitFor({ state: "hidden" });
+      next.before = other.both;
+      const group = page.getByRole("region", { name: words.group, exact: true });
+      const save = page.getByRole("button", { name: words.save, exact: true });
+      const done = group.getByText(words.done, { exact: false });
+      const open = group.getByText(words.open, { exact: false });
+      await group.getByRole("spinbutton", { name: words.fields.last, exact: true }).fill("20");
+      await save.click();
+      await done.waitFor();
+      await save.waitFor({ state: "hidden" });
       await settled(page);
-      expect(await number("Letzte Versionen").inputValue()).toBe("20");
-      expect(await number("Tage").inputValue()).toBe("365");
-      expect(await again.count()).toBe(0);
-      expect(await inView(nothingLeft)).toBe(true);
+      expect(await inView(done)).toBe(true);
       await shot(page, "version-numbers-already-saved", width);
-
-      // The next change is a new one: the notice goes, and the bar does not speak of a failure.
-      await number("Wochen").fill("4");
-      await page.getByRole("button", { name: "Speichern", exact: true }).waitFor();
-      expect(await nothingLeft.count()).toBe(0);
-      expect(await page.getByRole("alert").count()).toBe(0);
-
-      // With a change left it asks to save again, beside the button; without one the request goes with the bar.
-      server.saved = { last: 20, days: 100, weeks: 0, months: 12 };
-      await saveButtons.click();
-      await again.waitFor();
-      expect(await page.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+      // The next change is a new one: the bar offers to save it and speaks of no failure, and the notice agrees.
+      await group.getByRole("spinbutton", { name: words.fields.weeks, exact: true }).fill("4");
+      await save.waitFor();
+      await open.waitFor();
+      expect([await done.count(), await page.getByText("Nicht gespeichert:", { exact: false }).count()]).toEqual([0, 0]);
       await page.getByRole("button", { name: "Verwerfen" }).click();
-      await saveButtons.waitFor({ state: "hidden" });
-      expect(await again.count()).toBe(0);
-      expect(await group.getByRole("status").textContent()).toContain("aus jedem der letzten 100 Tage");
+      await save.waitFor({ state: "hidden" });
+      await done.waitFor();
+      expect(await open.count()).toBe(0);
     } finally {
       await page.close();
     }
@@ -1556,41 +1751,20 @@ test.each([1440, 390])(
   60_000,
 );
 
-test("a save whose answer got lost is not asked for again once somebody else has saved more", async () => {
-  const { page, server, number, saveButtons, again, nothingLeft } = await openWithSavedNumbers({
-    last: 10,
-    days: 30,
-    weeks: 0,
-    months: 12,
-  });
-  try {
-    server.loseAnswer = true;
-    await number("Letzte Versionen").fill("5");
-    await saveButtons.click();
-    const retry = page.getByRole("button", { name: "Erneut versuchen" });
-    await retry.waitFor();
-    server.loseAnswer = false;
-    server.saved = { last: 5, days: 365, weeks: 0, months: 12 };
-    await retry.click();
-    await nothingLeft.waitFor();
-    await saveButtons.waitFor({ state: "hidden" });
-    expect(await again.count()).toBe(0);
-    expect(await number("Tage").inputValue()).toBe("365");
-  } finally {
-    await page.close();
-  }
-}, 60_000);
-
 test("a save refused because the numbers cannot be read any more does not claim to show new ones", async () => {
-  const { page, group, number, saveButtons, again } = await openWithSavedNumbers(null);
+  const { page, saved } = await openWithServer("de");
   try {
-    await number("Letzte Versionen").fill("20");
-    await saveButtons.click();
+    const words = settingsWords.de;
+    saved.versions = null;
+    const group = page.getByRole("region", { name: words.group, exact: true });
+    const last = group.getByRole("spinbutton", { name: words.fields.last, exact: true });
+    await last.fill("20");
+    await page.getByRole("button", { name: words.save, exact: true }).click();
     await group.getByText("Die gespeicherten Zahlen sind nicht lesbar", { exact: false }).waitFor();
-    expect(await again.count()).toBe(0);
-    expect(await number("Letzte Versionen").inputValue()).toBe("20");
-    expect(await number("Tage").inputValue()).toBe("");
-    expect(await page.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+    expect(await group.getByText(words.open, { exact: false }).count()).toBe(0);
+    expect(await last.inputValue()).toBe("20");
+    expect(await group.getByRole("spinbutton", { name: words.fields.days, exact: true }).inputValue()).toBe("");
+    expect(await page.getByRole("button", { name: words.retry }).count()).toBe(1);
   } finally {
     await page.close();
   }

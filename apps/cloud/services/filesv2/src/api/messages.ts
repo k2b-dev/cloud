@@ -168,8 +168,8 @@ const messages: Record<string, [string, string]> = {
     `Versionen, Monate: Gib eine ganze Zahl von ${limits.months.min} bis ${limits.months.max} ein.`,
   ],
   versions_changed: [
-    "Somebody changed the numbers of the versions meanwhile, so nothing was saved. Read the settings again before you save.",
-    "Jemand hat die Zahlen der Versionen inzwischen geändert, deshalb wurde nichts gespeichert. Lies die Einstellungen neu, bevor du speicherst.",
+    "Somebody changed the numbers of the versions meanwhile, so this request saved nothing. Read the settings again before you save.",
+    "Jemand hat die Zahlen der Versionen inzwischen geändert, deshalb hat diese Anfrage nichts gespeichert. Lies die Einstellungen neu, bevor du speicherst.",
   ],
   root_target_required: [
     "Use the storage-root entry ref from bases.list as the target and put the folder in path.",

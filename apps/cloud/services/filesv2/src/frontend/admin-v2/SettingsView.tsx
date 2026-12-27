@@ -15,7 +15,7 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { batch, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import {
   type AdminResult,
@@ -82,6 +82,30 @@ const draftOf = (configuration: PublicConfiguration): Draft => ({
   token: "",
 });
 
+/** Numbers as they are saved: "020" is 20. What cannot be saved stays as typed. */
+const tidy = (draft: Draft): Draft => {
+  const versions = typedVersions(draft.versions);
+  const days = Number(draft.activityRetentionDays);
+  return {
+    ...draft,
+    activityRetentionDays: draft.activityRetentionDays.trim() === "" || Number.isNaN(days) ? draft.activityRetentionDays : String(days),
+    versions: versions ? versionInputs(versions) : draft.versions,
+  };
+};
+/** One level of values: what is saved now, with those that were typed over the ones the page showed. */
+const typedOver = <T extends object>(saved: T, shown: T, typed: T): T => {
+  const merged = { ...saved };
+  for (const key in typed) if (typed[key] !== shown[key]) merged[key] = typed[key];
+  return merged;
+};
+const withTyped = (saved: Draft, shown: Draft, typed: Draft): Draft => ({
+  ...typedOver(saved, shown, typed),
+  cloud: typedOver(saved.cloud, shown.cloud, typed.cloud),
+  freeipa: typedOver(saved.freeipa, shown.freeipa, typed.freeipa),
+  collabora: typedOver(saved.collabora, shown.collabora, typed.collabora),
+  versions: typedOver(saved.versions, shown.versions, typed.versions),
+});
+
 /**
  * Einstellungen: rows with the name and one hint on the left and the control at a fixed width on the right, in the
  * sections Filegate (with its connection state), Cloud storages, FreeIPA storages, Collabora Online, Versions and
@@ -113,38 +137,72 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     const saved = typedVersions(draft.stored().versions);
     return next !== null && (!saved || VERSION_RETENTION_FIELDS.some((field) => next[field] < saved[field]));
   };
-  /** What a refused save left: changes to save again, or none, because what was typed here is already saved. */
-  const [versionsChanged, setVersionsChanged] = createSignal<"open" | "saved">();
-  createEffect(() => {
-    // Each notice speaks about one state of the form and goes with it.
-    if (versionsChanged() === (draft.dirty() ? "saved" : "open")) setVersionsChanged(undefined);
-  });
-  const versionsChangedText = () =>
-    versionsChanged() === "saved"
-      ? t().versionsChangedSaved
-      : untouched(draft.stored().versions)
-        ? t().versionsUnreadable
-        : t().versionsChanged;
+  /**
+   * Whether somebody else changed the numbers since this page was read. The notice about it and the bar both follow from
+   * `draft`, what is saved against what is typed, so the notice asks to save exactly while the bar offers it.
+   */
+  const [othersChanged, setOthersChanged] = createSignal(false);
+  const notice = (): { text: string; open: boolean } | null => {
+    if (!othersChanged() || versionsKept()) return null;
+    if (!draft.dirty()) return { text: t().versionsChangedSaved, open: false };
+    return { text: untouched(draft.stored().versions) ? t().versionsUnreadable : t().versionsChanged, open: true };
+  };
   let rule: HTMLDivElement | undefined;
   /**
-   * Somebody saved other numbers after this page was read. It takes them over and keeps only what was typed here, so
-   * the sentence and the warning speak about the numbers that a save would really replace.
+   * After a save that did not simply succeed the page reads what is saved now and keeps only what was typed here. A
+   * number that is saved already, by this page or by somebody else, is then no change any more.
    */
-  const takeOverVersions = async () => {
-    const result = await read<AdminResult>(
+  const takeOver = async (refused: boolean) => {
+    const { configuration } = await read<AdminResult>(
       await apiClient.admin.$get({ query: { view: "settings", includeEntries: "false" } }),
       t().failed,
     );
     const shown = draft.stored();
-    const typed = value().versions;
-    const current = versionInputs(result.configuration.versions);
-    const merged = { ...current };
-    for (const field of VERSION_RETENTION_FIELDS) if (typed[field] !== shown.versions[field]) merged[field] = typed[field];
-    draft.set("versions", merged);
-    draft.saved({ ...shown, versions: current }, shown);
-    // The bar has no room for the whole sentence. It stands beside the rule and its warning, where the next look belongs.
-    setVersionsChanged(draft.dirty() ? "open" : "saved");
-    rule?.scrollIntoView({ block: "center" });
+    const typed = tidy(value());
+    const saved = configuration.unreadable ? { ...shown, versions: versionInputs(null) } : draftOf(configuration);
+    const merged = withTyped(saved, shown, typed);
+    const others = VERSION_RETENTION_FIELDS.some(
+      (field) => saved.versions[field] !== shown.versions[field] && saved.versions[field] !== typed.versions[field],
+    );
+    batch(() => {
+      draft.saved(saved);
+      draft.set("url", merged.url);
+      draft.set("cloud", merged.cloud);
+      draft.set("freeipa", merged.freeipa);
+      draft.set("collabora", merged.collabora);
+      draft.set("activityRetentionDays", merged.activityRetentionDays);
+      draft.set("versions", merged.versions);
+      draft.set("token", merged.token);
+      if (refused || others) setOthersChanged(true);
+    });
+    // The bar has no room for a whole sentence, so the notice stands beside the rule and its warning. The page goes there
+    // in the next frame: a bar that leaves gives the focus back to its field first, and that scrolls too.
+    requestAnimationFrame(() => {
+      if (notice()) rule?.scrollIntoView({ block: "center" });
+    });
+    return refused || others;
+  };
+  /**
+   * What the page does after a save that was refused because of the numbers, or whose outcome is not known, decided from
+   * what is saved now and what is still open. `error` is what came back, for the bar if something is certainly not saved.
+   */
+  const settle = async (refused: boolean, error: Error): Promise<Draft | false> => {
+    const others = await takeOver(refused).catch(() => null);
+    if (others !== null && !draft.dirty()) {
+      // Everything typed here is saved. Only the numbers of somebody else need a word.
+      if (!others) savedNow();
+      return draft.stored();
+    }
+    // Refused, the request saved nothing. Without an answer that is certain only once the page could read what is
+    // saved, and never for a token, which is not shown.
+    if (refused) throw others === null ? error : new Error(t().versionsChangedShort);
+    if (others !== null && value().token === "") throw error;
+    toast(t().saveUnsure, { status: "bad" });
+    return false;
+  };
+  const savedNow = () => {
+    toast(t().saved2, { status: "ok" });
+    refreshCurrentPath();
   };
   const save = async (next: Draft) => {
     const days = Number(next.activityRetentionDays);
@@ -160,20 +218,19 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     }
     const { token, versions: inputs, ...stored } = { ...next, activityRetentionDays: days };
     const numbers = versions ? { versions, versionsBefore: typedVersions(shown) } : {};
+    let answered = false;
     try {
-      await read(await apiClient.admin.configuration.$put({ json: { ...stored, ...numbers, ...(token ? { token } : {}) } }), t().failed);
+      const response = await apiClient.admin.configuration.$put({ json: { ...stored, ...numbers, ...(token ? { token } : {}) } });
+      answered = true;
+      await read(response, t().failed);
     } catch (error) {
-      if (!(error instanceof AdminActionError) || error.code !== "versions_changed") throw error;
-      // Without the new numbers the server's own sentence stands: read the settings again.
-      await takeOverVersions().catch(() => {
-        throw error;
-      });
-      // With nothing left to save the bar goes, so there is no failure to keep for the next change.
-      if (!draft.dirty()) return draft.stored();
-      throw new Error(t().versionsChangedShort);
+      if (error instanceof AdminActionError && error.code === "versions_changed") return settle(true, error);
+      // A refusal in the server's words saved nothing. Anything else may have come after the save.
+      if (error instanceof AdminActionError && error.code && error.code !== "unavailable") throw error;
+      return settle(false, answered && error instanceof Error ? error : new Error(t().noAnswer));
     }
-    toast(t().saved2, { status: "ok" });
-    refreshCurrentPath();
+    setOthersChanged(false);
+    savedNow();
     // the token is never shown again: the form goes back to empty
     return { ...stored, activityRetentionDays: String(days), versions: versions ? versionInputs(versions) : inputs, token: "" };
   };
@@ -570,10 +627,12 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                 }}
               </For>
               <div class="fa-rule" role="status" ref={rule}>
-                <Show when={versionsChanged()}>
-                  <p class={versionsChanged() === "open" ? "fa-rule-warn" : undefined}>
-                    <Icon name={versionsChanged() === "open" ? "alert-triangle" : "info-circle"} /> {versionsChangedText()}
-                  </p>
+                <Show when={notice()}>
+                  {(said) => (
+                    <p class={said().open ? "fa-rule-warn" : undefined}>
+                      <Icon name={said().open ? "alert-triangle" : "info-circle"} /> {said().text}
+                    </p>
+                  )}
                 </Show>
                 <Show when={versions()} fallback={<p>{versionsKept() ? t().versionsUnreadable : t().versionsNoRule}</p>}>
                   {(rule) => <p>{versionRuleSentences(locale(), rule())}</p>}
