@@ -158,61 +158,92 @@
   }
 }
 
-/* ---- The slider: always equally wide, with a white face that glides under the words ---- */
+/* ---- The slider: always equally wide, with a white face that glides under the words. It is no SegmentedControl, but it
+   looks like one: colors, corners, gap, weight and shadow are the shared `--k2-seg-*` (src/styles/segmented-tokens.css). */
 .k2-ui .k2-tcal-slider {
   position: relative;
   flex: none;
   display: flex;
   box-sizing: border-box;
   height: 30px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--k2-secondary);
+  padding: var(--k2-seg-gap);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
   touch-action: none;
 }
 .k2-ui .k2-tcal-step {
   position: relative;
-  height: 26px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: var(--k2-seg-value-radius);
   text-align: center;
   white-space: nowrap;
-  color: var(--k2-muted);
+  font-weight: var(--k2-seg-weight);
+  color: var(--k2-seg-ink);
+  transition: color var(--k2-seg-change);
+  isolation: isolate;
+}
+/* The tint under the pointer. The steps touch, so that no click falls between them, and the tint leaves the gap free. */
+.k2-ui .k2-tcal-step::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 var(--k2-seg-gap);
+  border-radius: var(--k2-seg-value-radius);
+  transition: background-color var(--k2-seg-change);
+}
+/* While the face is dragged, the step that was pressed for it stays quiet. */
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):hover {
+    color: var(--k2-seg-chosen-ink);
+  }
+  .k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):hover::after {
+    background: var(--k2-seg-hover);
+  }
+}
+.k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):active {
+  color: var(--k2-seg-chosen-ink);
+}
+.k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):active::after {
+  background: var(--k2-seg-press);
 }
 .k2-ui .k2-tcal-step[aria-checked="true"] {
-  font-weight: 500;
-  color: var(--k2-text);
+  color: var(--k2-seg-chosen-ink);
 }
-/* The room of the stronger word is there from the start, so nothing moves when it is chosen. */
-.k2-ui .k2-tcal-step:not([data-point]) > span::after {
-  content: attr(data-word);
-  display: block;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  font-weight: 500;
+.k2-ui .k2-tcal-step:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+  outline-offset: 0;
 }
 .k2-ui .k2-tcal-face {
   position: absolute;
-  inset: 2px 0 auto;
-  height: 26px;
-  /* shadow-tokens: allow the shadow of a shape that is cut out, as light as the one of a chosen step below */
-  filter: drop-shadow(0 1px 1px #0f172a24);
+  inset: var(--k2-seg-gap) 0;
+  /* the boxes of the shadow reach over the edge of the slider, and the head must not count that as its width */
+  contain: layout;
 }
-.k2-ui .k2-tcal-face > i {
+/* The face, and after it the two halves of its shadow. */
+.k2-ui .k2-tcal-face i {
   position: absolute;
   inset: 0;
+  transition:
+    clip-path 0.16s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+.k2-ui .k2-tcal-face > i {
   visibility: hidden;
-  background: var(--k2-surface);
-  transition: clip-path 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+.k2-ui .k2-tcal-face > i:first-child {
+  background: var(--k2-seg-chosen);
+}
+.k2-ui .k2-tcal-face > i > i {
+  border-radius: var(--k2-seg-value-radius);
+  box-shadow: var(--k2-seg-shadow);
 }
 .k2-ui .k2-tcal-slider[data-placed]:not([data-listed]) > .k2-tcal-face > i {
   visibility: visible;
 }
 .k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[aria-checked="true"] {
-  background: var(--k2-surface);
-  /* shadow-tokens: allow the slider's face lies on its track, far flatter than an island */
-  box-shadow: 0 1px 2px #0f172a24;
+  background: var(--k2-seg-chosen);
+  box-shadow: var(--k2-seg-shadow);
 }
 .k2-ui .k2-tcal-points {
   position: relative;
@@ -224,10 +255,9 @@
 /* As wide as the widest word with the other points beside it, whichever of them is chosen. */
 .k2-ui .k2-tcal-points-room {
   display: grid;
-  height: 26px;
   overflow: hidden;
   visibility: hidden;
-  font-weight: 500;
+  font-weight: var(--k2-seg-weight);
   white-space: nowrap;
 }
 .k2-ui .k2-tcal-points-room > span {
@@ -235,7 +265,7 @@
 }
 .k2-ui .k2-tcal-step[data-point] {
   position: absolute;
-  top: 0;
+  inset-block: 0;
   padding: 0;
 }
 .k2-ui .k2-tcal-step[data-point] > span {
@@ -255,7 +285,7 @@
   height: 4px;
   margin: -2px;
   border-radius: 50%;
-  background: var(--k2-n400);
+  background: currentColor;
   outline: 1px solid transparent;
   transition: outline-color 0.12s;
 }
@@ -263,22 +293,20 @@
   opacity: 0;
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-tcal-step:hover {
-    color: var(--k2-text);
-  }
   .k2-ui .k2-tcal-step[data-point]:hover::before {
-    background: var(--k2-text);
-    outline-color: var(--k2-text);
+    outline-color: currentColor;
   }
 }
-.k2-ui .k2-tcal-slider[data-dragging] > .k2-tcal-face > i {
+/* The colors change at once as well: a fade for every step that the face passes would cost each frame of a drag. */
+.k2-ui .k2-tcal-slider[data-dragging] :is(.k2-tcal-face i, .k2-tcal-step),
+.k2-ui .k2-tcal-slider[data-dragging] .k2-tcal-step::after {
   transition: none;
 }
 .k2-ui .k2-tcal-slider[data-dragging],
 .k2-ui .k2-tcal-slider[data-dragging] * {
   cursor: grabbing;
 }
-.k2-ui .k2-tcal-slider[data-still] > .k2-tcal-face > i {
+.k2-ui .k2-tcal-slider[data-still] > .k2-tcal-face i {
   transition: none;
 }
 /* A point is too small for a finger: every step is a word there, and without room for all of them the words that the
@@ -286,9 +314,6 @@
 @media (pointer: coarse) {
   .k2-ui .k2-tcal-slider {
     height: 44px;
-  }
-  .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
-    height: 40px;
   }
   .k2-ui .k2-tcal-nav > button,
   .k2-ui .k2-tcal-list-button {
@@ -338,11 +363,9 @@
     display: none;
   }
   .k2-ui .k2-tcal[data-step="day"] .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-step="week"] {
-    background: var(--k2-surface);
-    font-weight: 500;
-    color: var(--k2-text);
-    /* shadow-tokens: allow the slider's face, as above */
-    box-shadow: 0 1px 2px #0f172a24;
+    background: var(--k2-seg-chosen);
+    color: var(--k2-seg-chosen-ink);
+    box-shadow: var(--k2-seg-shadow);
   }
 }
 
@@ -392,21 +415,16 @@
   .k2-ui .k2-tcal-slider[data-alone] {
     display: none;
   }
-  .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
-    height: 30px;
-  }
   .k2-ui .k2-tcal-step {
     flex: 1 1 0;
     padding: 0;
   }
   .k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-narrow-checked] {
-    background: var(--k2-surface);
-    font-weight: 500;
-    color: var(--k2-text);
-    /* shadow-tokens: allow the slider's face, as above */
-    box-shadow: 0 1px 2px #0f172a24;
+    background: var(--k2-seg-chosen);
+    color: var(--k2-seg-chosen-ink);
+    box-shadow: var(--k2-seg-shadow);
   }
-  .k2-ui .k2-tcal-face > i {
+  .k2-ui .k2-tcal-face i {
     transition: none;
   }
   .k2-ui .k2-tcal-list-button {
@@ -425,7 +443,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui .k2-tcal-slider :is(.k2-tcal-face > i, .k2-tcal-step::before, .k2-tcal-step > span) {
+  .k2-ui .k2-tcal-slider :is(.k2-tcal-face i, .k2-tcal-step, .k2-tcal-step[data-point][aria-checked] > span),
+  .k2-ui .k2-tcal-step[data-point]::before,
+  .k2-ui .k2-tcal-step::after {
     transition: none;
   }
 }

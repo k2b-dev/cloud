@@ -10,6 +10,7 @@ import {
   resolveTableFocus,
   type SharedTextInverseRequest,
   type TableActionIntent,
+  TableActionRejectedError,
   type TableFocusWitness,
 } from "@k2b/cloud/browser/shared-text";
 import { encoding } from "@k2b/stdlib";
@@ -117,7 +118,8 @@ type Outcome =
   | { kind: "applied"; focus: TableFocusWitness | null }
   | { kind: "unchanged" }
   | { kind: "accepted"; message: string | null; focus: TableFocusWitness | null }
-  | { kind: "rejected"; message: string | null }
+  /** `target`: the table no longer has what the action needs. Every other reason may pass. */
+  | { kind: "rejected"; message: string | null; target?: boolean }
   | { kind: "unknown"; message: string | null };
 
 /** Reads the documented responses; anything else with a 5xx status may have been published. */
@@ -132,7 +134,7 @@ const outcomeOf = async (response: TableActionResponse): Promise<Outcome> => {
   if (response.ok) return record.changed === false ? { kind: "unchanged" } : { kind: "applied", focus: readFocus(record.focus) };
   const message = typeof record.message === "string" && record.message ? record.message : null;
   if (record.accepted === true) return { kind: "accepted", message, focus: readFocus(record.focus) };
-  if (record.accepted === false) return { kind: "rejected", message };
+  if (record.accepted === false) return { kind: "rejected", message, target: record.code === "table_target_rejected" };
   if (record.accepted === null) return { kind: "unknown", message };
   // Validation, access and routing failures happen before the action runs.
   return response.status < 500 ? { kind: "rejected", message } : { kind: "unknown", message };
@@ -174,6 +176,7 @@ export const createNotebookTableStructure = (options: {
     if (outcome.kind === "rejected" || outcome.kind === "unchanged") {
       const message = "message" in outcome ? outcome.message : null;
       options.notify(message ?? options.fallback());
+      if (outcome.kind === "rejected" && outcome.target) throw new TableActionRejectedError();
       throw new Error(message ?? "The structural history target is unavailable");
     }
     if (outcome.kind === "unknown") {

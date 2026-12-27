@@ -1,6 +1,7 @@
-import { createSignal, onMount } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
+import { SegmentedControl } from "../src/v2/segmented";
 import type { Calendar } from "../src/v2/time-calendar/calendar";
 import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
@@ -48,6 +49,8 @@ export type CalendarScene = {
   answers?: number;
   /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
   manual?: boolean;
+  /** Shows a `SegmentedControl` above the calendar, to compare the slider with. */
+  segmented?: boolean;
 };
 
 /** What the page heard from the calendar, and how a test changes what it gives. */
@@ -93,6 +96,12 @@ const spied = (entry: ViewEntry): ViewEntry => ({
 });
 const trial = trialViews.map(spied);
 const real = views.map(spied);
+
+const segments = [
+  { value: "rows", label: "Zeilen" },
+  { value: "cards", label: "Karten" },
+  { value: "board", label: "Tafel" },
+];
 
 export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const { scene } = props;
@@ -151,6 +160,9 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const own = <T,>(value: T) => value;
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
+      <Show when={scene.segmented}>
+        <SegmentedControl label="Ansicht" value="cards" options={segments} />
+      </Show>
       <TimeCalendarFrame
         clock={clock}
         views={scene.views === "real" ? real : trial}
