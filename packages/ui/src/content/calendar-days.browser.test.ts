@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { browserName, launchBrowser, settled } from "../../test/browser";
+import { scrolledAfterOneFrameDrag } from "../../test/one-frame-drag";
 import type { CalendarCommand, CalendarEvent } from "./Calendar";
 import { GESTURE_GAP_MS } from "./calendar-day-scroll";
 
@@ -242,7 +243,7 @@ const open = async (context: BrowserContextOptions, options: Options = {}): Prom
   await page.setContent(
     `<!doctype html><html lang="en"><head><title>Calendar days</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>` +
       "<style>html, body { margin: 0 } #host { height: calc(100vh - 44px); display: flex; flex-direction: column } #host > * { flex: 1 } #tray { margin: 0; padding: 0 16px } #tray li { height: 44px; display: flex; align-items: center }</style></head>" +
-      `<body class="k2b-ui"><ul id="tray"><li data-calendar-drag-source><a href="#task">Write report</a></li></ul><div id="host"></div><script>window.fixtureOptions = ${JSON.stringify(options)}</script><script>${script}</script></body></html>`,
+      `<body class="k2b-ui"><ul id="tray"><li data-calendar-drag-source><a href="#task" draggable="false">Write report</a></li></ul><div id="host"></div><script>window.fixtureOptions = ${JSON.stringify(options)}</script><script>${script}</script></body></html>`,
   );
   await page.waitForSelector(options.view === "week" ? "[data-calendar-column]" : "[data-calendar-group]");
   await page.waitForFunction(() => (window as unknown as Fixture).visible.length > 0);
@@ -1717,6 +1718,85 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       await page.close();
     }
   }, 30_000);
+
+  // #6727: a busy machine delivers a whole quick drag between two frames, which left the view still at the edge.
+  test("the day view scrolls on when an all-day entry reaches either edge before the first frame", async () => {
+    const page = await open(desktop, {
+      movable: true,
+      events: [{ id: "trip", title: "Trip", start: "2026-10-09", end: "2026-10-10", allDay: true, colorHex: "#22c55e" }],
+    });
+    try {
+      const chip = page.locator('[data-calendar-keys="2026-10-09"] .k2b-calendar-days__all-day [data-calendar-event]');
+      const area = (await page.locator(DAYS).boundingBox())!;
+      for (const edge of ["top", "bottom"] as const) {
+        await chip.evaluate((element) => element.scrollIntoView({ block: "center" }));
+        await settled(page);
+        const box = (await chip.boundingBox())!;
+        const scrolled = await scrolledAfterOneFrameDrag(page, DAYS, async () => {
+          await page.mouse.move(box.x + 10, box.y + box.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(box.x + 10, edge === "top" ? area.y + 4 : area.y + area.height - 4, { steps: 8 });
+        });
+        if (edge === "top") expect(scrolled).toBeLessThan(-30);
+        else expect(scrolled).toBeGreaterThan(30);
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  // The list lies above the calendar, so the task comes in over the top edge.
+  for (const view of ["day", "week"] as const)
+    for (const pointerType of ["mouse", "touch"] as const)
+      test(`a task dragged into the ${view} view by ${pointerType} before the first frame scrolls only after it was well inside`, async () => {
+        const page = await open(pointerType === "touch" ? phone : desktop, { view });
+        const scroller = view === "day" ? DAYS : WEEK;
+        // Playwright drives touch only as a whole tap, so a finger's drag consists of synthetic events.
+        const finger = (type: string, x: number, y: number) =>
+          page.evaluate(
+            ({ type, x, y }) => {
+              const target = type === "pointerdown" ? document.querySelector("#tray a")! : window;
+              const init = { pointerType: "touch", pointerId: 7, isPrimary: true, bubbles: true, cancelable: true };
+              target.dispatchEvent(new PointerEvent(type, { ...init, clientX: x, clientY: y }));
+            },
+            { type, x, y },
+          );
+        try {
+          const task = (await page.locator("#tray a").boundingBox())!;
+          const area = (await page.locator(scroller).boundingBox())!;
+          const from = { x: task.x + task.width / 2, y: task.y + task.height / 2 };
+          const x = area.x + area.width / 2;
+          for (const inside of [false, true]) {
+            await page.locator(scroller).evaluate((element) => {
+              element.scrollTop = (element.scrollHeight - element.clientHeight) / 2;
+            });
+            await settled(page);
+            if (pointerType === "touch") {
+              await finger("pointerdown", from.x, from.y);
+              await page.locator('#tray li[data-lifted="true"]').waitFor();
+            } else {
+              await page.mouse.move(from.x, from.y);
+              await page.mouse.down();
+            }
+            const move = (x: number, y: number) => (pointerType === "touch" ? finger("pointermove", x, y) : page.mouse.move(x, y));
+            const scrolled = await scrolledAfterOneFrameDrag(page, scroller, async () => {
+              await move(x, area.y + 20);
+              if (inside) await move(x, area.y + area.height / 2);
+              await move(x, inside ? area.y + area.height - 4 : area.y + 8);
+            });
+            expect(await page.locator(".k2b-calendar-token").count()).toBe(1);
+            if (inside) expect(scrolled).toBeGreaterThan(30);
+            else expect(scrolled).toBe(0);
+            await page.keyboard.press("Escape");
+            if (pointerType === "touch") await finger("pointerup", x, area.y);
+            else await page.mouse.up();
+          }
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
 
   // #922: Alt (Option) held when the entry is let go copies it; the entry keeps its place while the ghost shows the copy.
   test("the day view copies an entry dragged with Alt, an hour or a day away, and leaves the entry where it is", async () => {
