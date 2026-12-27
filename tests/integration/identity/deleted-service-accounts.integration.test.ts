@@ -2,14 +2,13 @@
 // an account and its person are deleted at the same moment.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createSql, sql } from "@k2b/cloud";
-import { resolveHistoryActors } from "@k2b/cloud/server";
-import { audit } from "@k2b/cloud/services";
-import { historyActorLabel } from "@k2b/cloud/shared";
 import { SQL } from "bun";
-import { bindPlatformClients, redis } from "../../../../../../../packages/cloud/src/runtime/clients";
-import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
-import { migrate } from "./deleted-service-accounts";
+import { migrate } from "../../../apps/cloud/services/core/src/migrate/core/deleted-service-accounts";
+import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
+import { resolveHistoryActors } from "../../../packages/cloud/src/server";
+import { audit } from "../../../packages/cloud/src/services";
+import { historyActorLabel } from "../../../packages/cloud/src/shared";
+import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
 databaseSuite()("the names of deleted service accounts", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
