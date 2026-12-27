@@ -44,9 +44,13 @@ import { browserName, launchBrowser, launchHookMs, settled } from "../../test/br
 const limit = browserName === "webkit" ? 6 : 3;
 //
 // Single insertions (#7048): a redraw in one go hides what each new element costs, because WebKit asks a rule once per
-// change. Before #7048 the shipped sheet asked for places in a wrapper that WebKit could file under no tag or class, so
-// a letter in the SQL console held the page for 0.7 s while the redraw above stayed within its limit.
-const insertLimit = browserName === "webkit" ? 4.5 : 3;
+// change. Before #7048 a letter in the SQL console held the page for a second while the redraw above stayed within its
+// limit. The ratios of 40 rows put in one by one, on 27.12.2026 on CI runners and on the test VM:
+//   WebKit    before 6.2–7.9 / 7.1–7.9   named places in `:has()` 1.7–1.9 / 1.2–2.2
+//   Chromium  before – / 2.5–2.6         named places in `:has()` 2.4–2.5 / 2.2–2.5
+// 4.5 is more than twice what WebKit needs now and well below the lowest from before. Chromium never paid for it: its
+// limit only catches a sheet clearly costlier than today's.
+const insertLimit = browserName === "webkit" ? 4.5 : 4;
 
 const plain = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const shipped = shippedV2Css(plain);
