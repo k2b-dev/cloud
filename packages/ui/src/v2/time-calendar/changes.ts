@@ -60,7 +60,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     if (event) return isTold(change, event);
     // The application gives a new event an id of its own, and a list asks for its day anew each time it opens.
     if (change.from === "new") return events() !== change.given;
-    return change.from === "events" || calendar.lentEntry(id) === undefined;
+    return change.from === "events" || !calendar.lent().has(id);
   };
   const draw = () => {
     if (latest.size === 0 && untrack(calendar.changed).size === 0) return;
@@ -74,7 +74,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     }
     calendar.setChanged(shown);
   };
-  createEffect(on([() => calendar.props.events, calendar.window], draw, { defer: true }));
+  createEffect(on([() => calendar.props.events, calendar.window, calendar.lent], draw, { defer: true }));
 
   /** Back to the change before this one, unless that one was refused as well. */
   const goBack = (id: string, change: Change) => {
@@ -90,7 +90,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     const { id } = next;
     const event = find(events(), id);
     const before = latest.get(id);
-    const lent = calendar.lentEntry(id)?.event;
+    const lent = untrack(calendar.lent).get(id)?.event;
     const shown = untrack(calendar.index).get(id)?.event ?? lent ?? event;
     const values = valuesOf(next);
     const was = shown && valuesOf(shown);

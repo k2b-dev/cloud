@@ -849,6 +849,119 @@ test('"+n more" lists the whole day, and says inside when the rest loads or does
   });
 }, 30_000);
 
+for (const name of ["deleted", "moved away", "moved here", "renamed"] as const) {
+  test(`the open list of a day follows an event, also when the rest of the day was loaded: ${name}`, async () => {
+    const key = "2027-03-10";
+    const costs = shopEvents().find(({ id }) => id === "costs")!;
+    const others = shopEvents().filter(({ id }) => id !== "costs");
+    // so many early on the day that not all of them fit
+    const crowd = Array.from({ length: 9 }, (_, at) => ({
+      id: `c${at}`,
+      title: `Früh ${at}`,
+      start: `${key}T0${at}:00`,
+      end: `${key}T0${at}:30`,
+    }));
+    const away = { ...costs, start: "2027-03-18T09:30", end: "2027-03-18T11:00" };
+    const words = "Kalkulation für den Herbst";
+    // what the calendar gets while the list is open, and the titles of the event in the list before and after that
+    const { before, after, titles } = {
+      deleted: { before: costs, after: [], titles: [[words], []] },
+      "moved away": { before: costs, after: [away], titles: [[words], []] },
+      "moved here": { before: away, after: [costs], titles: [[], [words]] },
+      renamed: { before: costs, after: [{ ...costs, title: "Kalkulation neu" }], titles: [[words], ["Kalkulation neu"]] },
+    }[name];
+    for (const step of ["month", "3weeks"] as const) {
+      for (const loaded of [false, true]) {
+        const kept = [...others, ...(loaded ? crowd.slice(0, 3) : crowd)];
+        const omitted = loaded ? { [key]: 6 } : undefined;
+        await pages.open(scene({ step, events: [...kept, before], omitted, opens: true }), WIDE, async (page) => {
+          const list = shownWindow(page);
+          const rows = () => list.locator("[data-entry]").evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.entry!));
+          const titled = () => list.locator('[data-entry="costs"] .k2-tcal-title').allInnerTexts();
+          await day(page, key).locator(".k2-tcal-more").click();
+          if (loaded) {
+            // the whole day, as the server knows it
+            const whole = [...others, ...crowd, before].filter(({ start }) => String(start).startsWith(key));
+            await page.waitForFunction(() => window.calendarPage.days.length === 1);
+            await page.evaluate((events) => window.calendarPage.days[0]!.answer(events), whole);
+            await list.locator('[data-entry="c8"]').waitFor();
+          }
+          const was = await rows();
+          expect({ step, loaded, titles: await titled() }).toEqual({ step, loaded, titles: titles[0]! });
+          const focus = was.includes("costs") ? "costs" : "c8";
+          await list.locator(`[data-entry="${focus}"]`).focus();
+          await page.evaluate((events) => window.calendarPage.setEvents(events), [...kept, ...after]);
+          await settled(page);
+          expect({ step, loaded, titles: await titled() }).toEqual({ step, loaded, titles: titles[1]! });
+          // everything else stays, and a focused row that goes gives the focus to the next one
+          const rest = (ids: string[]) => ids.filter((id) => id !== "costs");
+          expect({ step, loaded, rest: rest(await rows()) }).toEqual({ step, loaded, rest: rest(was) });
+          const next = titles[1]!.length > 0 ? focus : was[was.indexOf("costs") + 1]!;
+          expect({ step, loaded, focus: await focused(page) }).toEqual({ step, loaded, focus: next });
+          await page.keyboard.press("Escape");
+          expect({ step, loaded, open: await list.count() }).toEqual({ step, loaded, open: 0 });
+        });
+      }
+    }
+  }, 30_000);
+}
+
+test("the open list asks for its day again when the number of omitted events changes", async () => {
+  const key = "2027-03-10";
+  const known = shopEvents();
+  const extra = ["a", "b", "c"].map((id, at) => ({ id, title: `Weiterer ${id}`, kind: "task" as const, start: `${key}T1${at + 1}:00` }));
+  const start = { events: known, omitted: { [key]: 3 }, checks: true, opens: true };
+  const whole = known.filter(({ start }) => String(start).startsWith(key));
+  await pages.open(scene(start), WIDE, async (page) => {
+    const list = shownWindow(page);
+    const shown = (id: string) => list.locator(`[data-entry="${id}"]`).count();
+    const answer = async (call: number, events: TimeCalendarEvent[]) => {
+      await page.waitForFunction((call) => window.calendarPage.days.length > call, call);
+      await page.evaluate(([call, events]) => window.calendarPage.days[call]!.answer(events), [call, events] as const);
+      await settled(page);
+    };
+    const give = (omitted: Record<string, number> | undefined, events?: TimeCalendarEvent[]) =>
+      page.evaluate(
+        ([omitted, events]) => {
+          if (events) window.calendarPage.setEvents(events);
+          window.calendarPage.setOmitted(omitted ?? undefined);
+        },
+        [omitted ?? null, events] as const,
+      );
+    await day(page, key).locator(".k2-tcal-more").click();
+    await answer(0, [...whole, ...extra]);
+    expect([await shown("a"), await shown("b"), await shown("c")]).toEqual([1, 1, 1]);
+    // One of the rest is checked off, and then someone deletes it.
+    await list.locator('[data-check="b"]').click();
+    await page.evaluate(() => window.calendarPage.checks[0]!.answer());
+    await settled(page);
+    expect(await list.locator('[data-entry="b"][data-done]').count()).toBe(1);
+    await list.locator('[data-entry="b"]').focus();
+    await give({ [key]: 2 });
+    await list.getByRole("status").waitFor();
+    // what stood there stays until the answer comes
+    expect([await shown("a"), await shown("costs"), await focused(page)]).toEqual([1, 1, "b"]);
+    await answer(1, [...whole, extra[0]!, extra[2]!]);
+    expect([await shown("a"), await shown("b"), await shown("c"), await focused(page)]).toEqual([1, 0, 1, "c"]);
+    // The application counts one of its own events to the rest: it is gone until the answer has it.
+    const fewer = known.filter(({ id }) => id !== "costs");
+    await give({ [key]: 3 }, fewer);
+    await answer(2, [...whole, extra[0]!, extra[2]!]);
+    expect([await shown("costs"), await shown("a"), await shown("c")]).toEqual([1, 1, 1]);
+    // A ring that is refused takes nothing away.
+    await list.locator('[data-check="a"]').click();
+    await page.evaluate(() => window.calendarPage.checks[1]!.answer(false));
+    await settled(page);
+    expect([await shown("a"), await list.locator('[data-entry="a"][data-done]').count()]).toEqual([1, 0]);
+    // Nothing is left out any more, so the calendar knows the whole day and asks for nothing.
+    await give(undefined, [...known, extra[0]!]);
+    await settled(page);
+    expect([await shown("costs"), await shown("a"), await shown("c")]).toEqual([1, 1, 0]);
+    expect(await page.evaluate(() => window.calendarPage.days.length)).toBe(3);
+    expect(await list.locator('[role="status"], [role="alert"]').count()).toBe(0);
+  });
+}, 30_000);
+
 test("the wheel scrolls the list of a full day and a long title in the card, and never the weeks behind them", async () => {
   const dayWith = (key: string, count: number): TimeCalendarEvent[] =>
     Array.from({ length: count }, (_, at) => ({

@@ -13,7 +13,7 @@ const closest = (target: EventTarget | null, name: string): HTMLElement | undefi
  * its day, a week opens, and a free day is chosen. Elements only say in `data-*` what they are.
  */
 export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveChange) => {
-  const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lentEntry(id);
+  const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lent().get(id);
   // An entry over several weeks also stands in the pages beside the one in front.
   const find = (id: string) => {
     const name = `[data-entry="${CSS.escape(id)}"]`;
