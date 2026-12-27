@@ -1,5 +1,5 @@
 import { historyActivity } from "@k2b/cloud/history/v2";
-import { resolveHistoryActors } from "@k2b/cloud/server";
+import { type HistoryViewer, resolveHistoryActors } from "@k2b/cloud/server";
 import { type HistoryActorNames, historyActorLabel } from "@k2b/cloud/shared";
 import { Digest } from "@k2b/ui/v2";
 
@@ -14,10 +14,7 @@ type StoredChange = {
 type NamedChange = { id: string; text: string; at: string; actor: HistoryActorNames | null };
 
 // On the server, after your application decided that this viewer may read the history.
-export const nameChanges = async (
-  changes: StoredChange[],
-  viewer: { locale: string; canManageTarget: boolean },
-): Promise<NamedChange[]> => {
+export const nameChanges = async (changes: StoredChange[], viewer: HistoryViewer): Promise<NamedChange[]> => {
   const actors = await resolveHistoryActors(
     changes.map(({ accountKind, accountId, personId }) => ({ account: { kind: accountKind, id: accountId }, personId })),
     viewer,

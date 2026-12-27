@@ -1067,7 +1067,7 @@ async function policyAccounts(
   if (!changes.some((change) => change.accountId)) return changes.map(() => null);
   const named = await resolveHistoryActors(
     changes.map(({ accountId, personId }) => (accountId ? { account: { kind: "service_account", id: accountId }, personId } : {})),
-    { cloudAdmin: true, locale: context.locale },
+    { locale: context.locale },
   );
   return named.map((actor) => actor && historyActorLabel(actor, context.locale));
 }

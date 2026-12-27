@@ -4,16 +4,19 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
+import { auditActors } from "../../../apps/cloud/services/accounts/src/frontend/audit/actors";
 import { appRegistry } from "../../../packages/cloud/src/_internal/registry";
 import { type CapabilityDispatchParams, dispatchCapability } from "../../../packages/cloud/src/api/capabilities";
 import { createIdentityChildInvocationRoutes } from "../../../packages/cloud/src/api/identity-child-invocation";
+import type { CloudCliContext } from "../../../packages/cloud/src/cli";
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
+import { createAppEventTestHarness } from "../../../packages/cloud/src/events/testing";
 import { createSql, sql } from "../../../packages/cloud/src/runtime/clients";
 import { withoutRequestSql, withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
 import {
   type AuthContext,
   auth,
-  type CodeAccountDisplayContext,
+  type HistoryViewer,
   type RequestAuthority,
   requireInvocation,
   resolveDisplayNames,
@@ -34,12 +37,17 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
   afterAll(() => database.drop());
 }
 await import("../../../scripts/fixtures/authorization-preload");
+const { default: accountsApi } = await import("../../../apps/cloud/services/accounts/src/api");
+const { default: accountsCli } = await import("../../../apps/cloud/services/accounts/src/cli");
+const { default: chatApi } = await import("../../../apps/cloud/services/chat/src/api");
+const { chatCapabilities } = await import("../../../apps/cloud/services/chat/src/capabilities");
+const { migrate: migrateChat } = await import("../../../apps/cloud/services/chat/src/migrate");
 
 const FIRST = "historyone";
 const SECOND = "historytwo";
 const schemaHash = "a".repeat(64);
-const ADMIN = { cloudAdmin: true };
-const MANAGER = { canManageTarget: true };
+const BOX = { type: `${FIRST}.box`, id: "secret-box" };
+const MANAGER: HistoryViewer = { managedObject: BOX };
 
 suiteFor(
   "database",
@@ -95,9 +103,9 @@ suiteFor(
     expect(more).toEqual([]);
     return found!;
   };
-  const read = async (action: string, context: CodeAccountDisplayContext = ADMIN) => {
+  const read = async (action: string, viewer: HistoryViewer = {}) => {
     const { actor } = await entry(action);
-    const [named] = await resolveHistoryActors([{ account: actor.account, personId: actor.userId }], { locale: "en", ...context });
+    const [named] = await resolveHistoryActors([{ account: actor.account, personId: actor.userId }], { locale: "en", ...viewer });
     return named ? historyActorLabel(named, "en") : null;
   };
   const write = (action: string, actor?: AuditActor | null) => audit.record({ action, outcome: "allowed", actor });
@@ -228,7 +236,6 @@ suiteFor(
     for (const action of await follow("personal", headers)) {
       expect((await entry(action)).actor).toMatchObject({ userId: anna, account: { kind: "service_account", id: accountId } });
       expect(await read(action)).toBe("Anna Berger via Backup script");
-      expect(await read(action, {})).toBe("Anna Berger via Backup script");
     }
     // The account is in the metadata of the sign-in and nowhere else.
     const signIn = (await entries("service_account_credential.authenticate")).find(
@@ -263,12 +270,11 @@ suiteFor(
       for (const action of await follow(name.replace(" ", ""), { authorization: `Bearer ${token}` }, steps && [...steps])) {
         expect((await entry(action)).actor).toMatchObject({ userId: null, account: { kind: "service_account", id } });
         expect(await read(action)).toBe(name);
-        expect(await read(action, {})).toBe(name);
       }
   });
 
   test("Code of an object: its title only for somebody who manages the object, in no other way", async () => {
-    const id = await createAccount("code", `code:${FIRST}.box:secret-box`, "Salaries 2026");
+    const id = await createAccount("code", `code:${BOX.type}:${BOX.id}`, "Salaries 2026");
     const created = await mandates.create({
       authority: { kind: "admin", userId: anna },
       subject: { type: "service_account", id },
@@ -292,12 +298,135 @@ suiteFor(
       expect(found.actor).toMatchObject({ userId: null, account: { kind: "service_account", id } });
       expect(JSON.stringify(found)).not.toContain("Salaries");
       expect(await read(action, MANAGER)).toBe("Code of Salaries 2026");
-      expect(await read(action, ADMIN)).toBe("Code of a resource");
-      expect(await read(action, { ...ADMIN, permission: "write" })).toBe("Code of a resource");
+      expect(await read(action)).toBe("Code of a resource");
       // A search must not tell whether the title was guessed right.
       expect((await audit.list({ filter: { action, search: "Salaries" } })).items).toEqual([]);
       expect((await audit.list({ filter: { action, serviceAccountId: id } })).items).toHaveLength(1);
     }
+  });
+
+  test("Code of two objects in one history: only the title of the object that the viewer manages", async () => {
+    const codeOf = (name: string, title: string) => createAccount("code", `code:${name}`, title);
+    const made = [
+      await codeOf(`${BOX.type}:${BOX.id}`, "Own box"),
+      // The same id in another application, and another object of the same type.
+      await codeOf(`${SECOND}.box:${BOX.id}`, "Salaries 2026"),
+      await codeOf(`${BOX.type}:other-box`, "Board minutes"),
+      await codeOf(`app:${FIRST}`, "Stored name"),
+    ].map((id) => ({ account: { kind: "service_account" as const, id } }));
+    const labels = async (viewer: HistoryViewer) =>
+      (await resolveHistoryActors(made, { locale: "en", ...viewer })).map((named) => named && historyActorLabel(named, "en"));
+    const general = "Code of a resource";
+    expect(await labels(MANAGER)).toEqual(["Code of Own box", general, general, `Code of ${FIRST}`]);
+    expect(await labels({ managedObject: { type: `${SECOND}.box`, id: BOX.id } })).toEqual([
+      general,
+      "Code of Salaries 2026",
+      general,
+      `Code of ${FIRST}`,
+    ]);
+    expect(await labels({})).toEqual([general, general, general, `Code of ${FIRST}`]);
+  });
+
+  test("the audit log names the person of a key, whatever the application wrote into `uid`", async () => {
+    createAppEventTestHarness("chat", chatCapabilities);
+    await migrateChat();
+    const ada = await createPerson("Ada Admin");
+    const mara = await createPerson("Mara Lind");
+    await sql`UPDATE auth.users SET admin = true WHERE id = ${ada}::uuid`;
+    await sql`UPDATE auth.users SET uid = 'mara.lind' WHERE id = ${mara}::uuid`;
+    const { accountId, headers } = await keyOf(mara);
+    const provider = "service_account";
+    const forms: Record<string, AuditActor> = {
+      "sign-in-name": { userId: mara, uid: "mara.lind", provider: "local" },
+      dash: { uid: `service-account:${accountId}`, provider },
+      underscore: { userId: mara, uid: `service_account:${accountId}` },
+      "bare-id": { uid: accountId, provider },
+      name: { uid: "Backup script", provider },
+      "name-alone": { uid: "Backup script" },
+    };
+    const written = Object.keys(forms).map((form) => `test.history.uid.${form}`);
+    work = async () => {
+      for (const [form, actor] of Object.entries(forms)) await write(`test.history.uid.${form}`, actor);
+      return null;
+    };
+    expect((await get(headers)).status).toBe(200);
+    const chats = new Hono<AuthContext>().route("/", chatApi);
+    const chat = async (path: string, method: string, body: unknown) => {
+      const request = new Request(`http://chat.test/conversations${path}`, {
+        method,
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const response = await served(chats, request);
+      expect(response.ok).toBe(true);
+      return response.json();
+    };
+    const created = z.object({ conversation: z.object({ id: z.string() }) }).parse(await chat("", "POST", { name: "Garden", members: [] }));
+    await chat(`/${created.conversation.id}`, "PATCH", { name: "Balcony" });
+    const expected = [...written, "chat.conversation.create", "chat.conversation.update"].sort();
+
+    const admin = await browserOf(ada);
+    const accounts = new Hono().route("/api/accounts", accountsApi);
+    const ask = async (path: string) => {
+      const response = await accounts.request(`http://accounts.test${path}`, { headers: { ...admin, "accept-language": "en" } });
+      expect(response.status).toBe(200);
+      return response;
+    };
+    const printed = async (flags: CloudCliContext["flags"]) => {
+      const tables: Record<string, unknown>[][] = [];
+      const unused = () => {
+        throw new Error("The command does not need this");
+      };
+      await accountsCli.run({
+        args: ["audit", "list"],
+        flags,
+        options: { profile: "test", server: "http://accounts.test", token: "token", output: "text" },
+        getDefault: async () => undefined,
+        setDefault: async () => undefined,
+        createApiClient: unused,
+        fetch: (path) => ask(path),
+        readJson: (response) => response.json(),
+        print: unused,
+        write: unused,
+        error: unused,
+        json: unused,
+        jsonLine: unused,
+        table: (rows) => void tables.push(rows),
+      });
+      return tables.flat();
+    };
+    const EventsSchema = z.object({ events: z.array(z.object({ action: z.string(), actor: z.object({ label: z.string().optional() }) })) });
+    const isOurs = ({ action }: { action: string }) => expected.includes(action);
+    const everywhere = async (filter: { search: string } | { actor: string }) => {
+      const { items } = await audit.list({ filter, pagination: { page: 1, perPage: 100 } });
+      const shown = await auditActors(items, "en");
+      const { events } = EventsSchema.parse(
+        await (await ask(`/api/accounts/audit?${new URLSearchParams({ ...filter, per_page: "100" })}`)).json(),
+      );
+      const rows = await printed(filter);
+      const sorted = (labels: [string, unknown][]) => Object.fromEntries(labels.sort(([a], [b]) => a.localeCompare(b)));
+      return [
+        sorted(
+          items.filter(isOurs).map((event) => {
+            const named = shown.get(event.id);
+            return [event.action, named && historyActorLabel(named, "en")];
+          }),
+        ),
+        sorted(events.filter(isOurs).map(({ action, actor }) => [action, actor.label])),
+        sorted(rows.map(({ action, actor }): [string, unknown] => [String(action), actor]).filter(([action]) => expected.includes(action))),
+      ];
+    };
+    const all = (label: string) => Object.fromEntries(expected.map((action) => [action, label]));
+    // The search and the filter by the sign-in name find every one of them.
+    for (const filter of [{ search: "mara.lind" }, { actor: "mara.lind" }, { actor: mara }])
+      for (const labels of await everywhere(filter)) expect(labels).toEqual(all("mara.lind via Backup script"));
+
+    // The person goes and takes the names of the keys along, also where an application wrote such a name into `uid`.
+    await sql`DELETE FROM auth.users WHERE id = ${mara}::uuid`;
+    for (const labels of await everywhere({ actor: mara })) expect(labels).toEqual(all("Unknown person"));
+    expect((await audit.list({ filter: { search: "Backup script" }, pagination: { page: 1, perPage: 100 } })).items.filter(isOurs)).toEqual(
+      [],
+    );
   });
 
   test("an entry that names somebody else stays as it was written", async () => {
@@ -452,8 +581,8 @@ suiteFor(
       const ids = { account: { kind: "service_account" as const, id } };
       await remove();
       expect(await serviceAccounts.get({ id })).toBeNull();
-      for (const context of [ADMIN, MANAGER, {}]) {
-        const [named] = await resolveHistoryActors([ids], { locale: "en", ...context });
+      for (const viewer of [{}, { managedObject: { type: `${FIRST}.box`, id: "b_1" } }]) {
+        const [named] = await resolveHistoryActors([ids], { locale: "en", ...viewer });
         expect(historyActorLabel(named!, "en")).toBe(name);
       }
       // Whoever grants a right still finds nothing.

@@ -239,6 +239,13 @@ const actingAccount = (entry: AuditRecordParams) => {
   return uid === account.id || uid.endsWith(`:${account.id}`) || account.names.includes(uid) ? account : null;
 };
 
+/** An entry stores ids. Where a writer calls the account by its name, the id takes its place, because the name goes with its person. */
+const actorUid = (entry: AuditRecordParams, account: ReturnType<typeof actingAccount>) => {
+  const uid = asString(entry.actor?.uid);
+  const isAccountName = account?.kind === "service_account" && !entry.actor?.userId && uid !== null && account.names.includes(uid);
+  return isAccountName ? account.id : uid;
+};
+
 /** Write a caller-bounded set of events atomically, with the same sanitization as a single event. */
 const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sql): Promise<void> => {
   if (!params.length) return;
@@ -248,7 +255,7 @@ const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sq
       action: entry.action,
       outcome: entry.outcome,
       actor_user_id: asString(entry.actor?.userId) ?? account?.personId ?? null,
-      actor_uid: asString(entry.actor?.uid),
+      actor_uid: actorUid(entry, account),
       actor_provider: asString(entry.actor?.provider),
       actor_account_kind: account?.kind ?? null,
       actor_account_id: account?.id ?? null,
@@ -363,6 +370,15 @@ const accountsNamed = (pattern: string) => sql`
   UNION ALL
   SELECT id FROM auth.deleted_service_accounts WHERE kind <> 'code' AND name ILIKE ${pattern} ESCAPE '\\'`;
 
+/**
+ * Entries that a service account made with the rights of a person whose sign-in name matches. `actor_uid` does not help
+ * there, because applications often write the account into it.
+ */
+const madeForPersonNamed = (pattern: string) => sql`(
+  actor_account_kind = 'service_account'
+  AND actor_user_id IN (SELECT id FROM auth.users WHERE uid ILIKE ${pattern} ESCAPE '\\')
+)`;
+
 const buildWhere = (filter: AuditListFilter = {}) => {
   const conditions: SQL.Query<unknown>[] = [sql`TRUE`];
   const search = filter.search?.trim();
@@ -378,6 +394,7 @@ const buildWhere = (filter: AuditListFilter = {}) => {
       OR COALESCE(actor_user_id::text, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(actor_uid, '') ILIKE ${pattern} ESCAPE '\\'
       OR actor_account_id IN (${accountsNamed(pattern)})
+      OR ${madeForPersonNamed(pattern)}
       OR COALESCE(target_label, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(target_id, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(reason, '') ILIKE ${pattern} ESCAPE '\\'
@@ -388,7 +405,11 @@ const buildWhere = (filter: AuditListFilter = {}) => {
 
   if (actor) {
     const pattern = `%${escapeLikePattern(actor)}%`;
-    conditions.push(sql`(actor_user_id::text = ${actor} OR COALESCE(actor_uid, '') ILIKE ${pattern} ESCAPE '\\')`);
+    conditions.push(sql`(
+      actor_user_id::text = ${actor}
+      OR COALESCE(actor_uid, '') ILIKE ${pattern} ESCAPE '\\'
+      OR ${madeForPersonNamed(pattern)}
+    )`);
   }
   if (target) {
     const pattern = `%${escapeLikePattern(target)}%`;

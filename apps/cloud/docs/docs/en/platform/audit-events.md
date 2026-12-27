@@ -83,8 +83,12 @@ An entry has no `actor.account` when:
 - it was written before Cloud recorded accounts. Cloud does not fill in old entries,
   and they look as before
 
-The log then reads "anna · via Backup script". Search finds the name of an account and
-its entries, also after the account was deleted. It does not find the title of an
+The log then reads "anna · via Backup script". The sign-in name comes from the stored
+id of the person, not from `actor.uid`, because applications often write the account
+there. If the person is gone, the entry reads "Unknown person".
+
+Search finds the entries of an account by its name, also after the account was deleted,
+and by the sign-in name of the person whose rights it used. It does not find the title of an
 object that owns Code, because it would tell somebody who may not see the title whether
 they guessed it. `cld accounts audit list` and the API give the same sentence as
 `actor.label`. To show accounts in a history of your own, see

@@ -48,7 +48,7 @@ export const loadAudit = async (
     auditActors(eventsPage?.items ?? [], locale),
     // A deleted account still has entries to filter, so it is named as a history names it.
     serviceAccountId && UUID.test(serviceAccountId)
-      ? resolveHistoryActors([{ account: { kind: "service_account", id: serviceAccountId } }], { cloudAdmin: true, locale })
+      ? resolveHistoryActors([{ account: { kind: "service_account", id: serviceAccountId } }], { locale })
       : [],
     resolveDisplayNames([
       ...[...new Set([...unnamed, ...(actor && UUID.test(actor) ? [actor] : []), ...(target && UUID.test(target) ? [target] : [])])].map(

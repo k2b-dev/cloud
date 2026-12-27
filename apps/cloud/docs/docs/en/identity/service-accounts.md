@@ -122,12 +122,12 @@ you show the history:
 
 ```tsx
 import { historyActivity } from "@k2b/cloud/history/v2";
-import { resolveHistoryActors } from "@k2b/cloud/server";
+import { type HistoryViewer, resolveHistoryActors } from "@k2b/cloud/server";
 import { type HistoryActorNames, historyActorLabel } from "@k2b/cloud/shared";
 import { Digest } from "@k2b/ui/v2";
 
 // On the server, after your application decided that this viewer may read the history.
-export const nameChanges = async (changes: StoredChange[], viewer: { locale: string; canManageTarget: boolean }) => {
+export const nameChanges = async (changes: StoredChange[], viewer: HistoryViewer) => {
   const actors = await resolveHistoryActors(
     changes.map(({ accountKind, accountId, personId }) => ({ account: { kind: accountKind, id: accountId }, personId })),
     viewer,
@@ -160,10 +160,22 @@ export const madeBy = (actor: HistoryActorNames, locale: string) => historyActor
 however long the list is. It answers in the order of the entries, with null for an
 entry that names nobody. An entry that has only a `personId` shows that person.
 
-Set `canManageTarget` only when your application has checked that the viewer manages
-the object of this history. The title of an object that owns Code then appears, as in
-"Code of Orders". Everybody else reads its type, such as "Code of a mailbox".
-Never search or export such a title by another way.
+The title of an object that owns Code is only for people who manage that object. When
+your application has checked that the viewer manages the object of this history, name
+the object in `managedObject`, as a
+[resource reference](/en/docs/platform/resource-references) with its type and id:
+
+```ts
+const viewer = { locale, managedObject: manages ? { type: "inventory.item", id: item.id } : undefined };
+```
+
+Code of this item then reads "Code of Orders". Code of any other object can appear in
+the same history, because an item can be shared with it. It keeps the general label,
+such as "Code of a mailbox". Never search or export such a title by another way.
+
+The name of an account appears in every history and stays after the account is deleted.
+Never put the title of an object into it. An account at an object carries the name of
+its key.
 
 `HistoryActor` shows the same outside a list, with the picture, and
 `HistoryActorName` without it. A screen reader reads the person and the account as

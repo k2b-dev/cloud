@@ -1,10 +1,11 @@
+import type { CloudResourceRef } from "../../contracts/capabilities";
 import type { ServiceAccountAccess } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { HistoryAccount, HistoryActorNames } from "../../shared/history-actor";
 import { namedUsers } from "./access-display";
-import { type CodeAccountDisplayContext, codeAccountPresenter } from "./code-account-display";
+import { codeAccountOwner, codeAccountPresenter } from "./code-account-display";
 
 /** What a history stores about who did something: ids, never a name. */
 export type HistoryActorIds = {
@@ -12,6 +13,18 @@ export type HistoryActorIds = {
   account?: { kind: "person" | "service_account"; id: string } | null;
   /** The person whose rights applied, if there is one. */
   personId?: string | null;
+};
+
+/** For whom the names are. */
+export type HistoryViewer = {
+  locale?: string;
+  /**
+   * The object that this viewer manages, once your application has checked it. Only Code of exactly this object shows
+   * the title. A history can hold Code of several objects, so one answer for the whole list does not exist.
+   */
+  managedObject?: CloudResourceRef;
+  /** Calls people by their sign-in name, as the audit log does. */
+  signInNames?: boolean;
 };
 
 const known = <T>(values: Iterable<T | null | undefined>) => [
@@ -54,13 +67,12 @@ const namedAccounts = async (ids: readonly string[]): Promise<Map<string, NamedA
  * nobody, such as work of Cloud itself, gives null. However long the list is, it takes one query for the service
  * accounts and one for the people.
  *
- * A deleted service account keeps its name. The title of an object that owns Code appears only when `context` says that
- * the viewer manages this object, as in `resolveDisplayNames`. Show the result with `HistoryActorName` or
- * `historyActorLabel`.
+ * A deleted service account keeps its name. The title of an object that owns Code appears only when `viewer` names this
+ * object as the managed one. Show the result with `HistoryActorName` or `historyActorLabel`.
  */
 export const resolveHistoryActors = async (
   entries: readonly HistoryActorIds[],
-  context: CodeAccountDisplayContext = {},
+  viewer: HistoryViewer = {},
 ): Promise<(HistoryActorNames | null)[]> => {
   const accountId = (entry: HistoryActorIds) => (entry.account?.kind === "service_account" ? entry.account.id : null);
   const accounts = await namedAccounts(known(entries.map(accountId)));
@@ -72,11 +84,18 @@ export const resolveHistoryActors = async (
   };
   const people = await namedUsers(known(entries.map(personId)));
 
-  const presentCode = codeAccountPresenter(context);
+  const { locale, managedObject } = viewer;
+  const presentCode = codeAccountPresenter({ locale });
+  const presentManagedCode = codeAccountPresenter({ locale, canManageTarget: true });
+  const isManaged = (name: string) => {
+    const owner = codeAccountOwner(name);
+    return owner?.kind === "resource" && owner.ref.type === managedObject?.type && owner.ref.id === managedObject.id;
+  };
   const shown = new Map<string, HistoryAccount>();
   for (const id of known(entries.map(accountId))) {
     const account = accounts.get(id);
-    const name = account?.kind === "code" ? (await presentCode(account)).displayName : account?.name;
+    const name =
+      account?.kind === "code" ? (await (isManaged(account.name) ? presentManagedCode : presentCode)(account)).displayName : account?.name;
     shown.set(id, {
       id,
       ...(name ? { name } : {}),
@@ -89,7 +108,11 @@ export const resolveHistoryActors = async (
     const id = personId(entry);
     const user = id ? people.get(id) : undefined;
     const person = id
-      ? { id, ...(user ? { name: user.displayName } : {}), ...(user?.avatarHash ? { avatarHash: user.avatarHash } : {}) }
+      ? {
+          id,
+          ...(user ? { name: viewer.signInNames ? user.signInName : user.displayName } : {}),
+          ...(user?.avatarHash ? { avatarHash: user.avatarHash } : {}),
+        }
       : null;
     // The names of a deleted person's accounts left together with the person.
     const account = person && !user ? null : (shown.get(accountId(entry) ?? "") ?? null);

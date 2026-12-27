@@ -77,7 +77,6 @@ const permissionFromScopes = (scopes: readonly string[]): PermissionLevel => {
 // Call this from the application's serialized resource lifecycle.
 export const provisionItemServiceAccount = async (input: {
   itemId: string;
-  itemName: string;
   actor: User;
   ensureServiceAccountAccess(serviceAccountId: string, permission: PermissionLevel): Promise<Result<void>>;
 }) => {
@@ -89,7 +88,7 @@ export const provisionItemServiceAccount = async (input: {
   const serviceAccount = existing
     ? ok(existing)
     : await serviceAccounts.createResourceBound({
-        name: `${input.itemName} API access`,
+        name: "Item API keys",
         appId: "inventory",
         resourceType: "item",
         resourceId: input.itemId,

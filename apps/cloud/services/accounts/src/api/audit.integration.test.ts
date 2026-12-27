@@ -49,6 +49,7 @@ suite("Accounts audit", () => {
   });
   test("an entry that a service account made says so in one sentence, and an entry from before has the fields it always had", async () => {
     const adminId = await person("Admin Example", true);
+    const [{ uid } = { uid: "" }] = await sql<{ uid: string }[]>`SELECT uid FROM auth.users WHERE id = ${adminId}::uuid`;
     const action = `test.audit.account.${crypto.randomUUID().slice(0, 8)}`;
     const [account] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
@@ -72,9 +73,9 @@ suite("Accounts audit", () => {
     const [old, own, made] = await read("en");
     expect(old).toEqual(before);
     expect(own).toEqual({ ...before, account: { kind: "person", id: adminId } });
-    const byKey = { ...before, account: { kind: "service_account", id: account!.id }, label: "anna via Backup script" };
+    const byKey = { ...before, account: { kind: "service_account", id: account!.id }, label: `${uid} via Backup script` };
     expect(made).toEqual(byKey);
-    expect((await read("de"))[2]).toEqual({ ...byKey, label: "anna über Backup script" });
+    expect((await read("de"))[2]).toEqual({ ...byKey, label: `${uid} über Backup script` });
     // The key is gone, its entry still says which one it was.
     await sql`DELETE FROM auth.service_accounts WHERE id = ${account!.id}::uuid`;
     expect((await read("en"))[2]).toEqual(byKey);
