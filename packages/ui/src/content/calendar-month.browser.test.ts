@@ -354,12 +354,14 @@ describe(`continuous month in ${browserName}`, () => {
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
       expect(await marksOnceOver(page)).toEqual([pulse]);
+      await settled(page);
       await scrollRow(page, "2026-11-09");
       await page.locator("body").click({ position: { x: 1, y: 1 } });
       await page.keyboard.press("h");
       await atWeek(page, "2026-09-28");
       expect(await marksOnceOver(page, 2)).toEqual([pulse, pulse]);
       await page.emulateMedia({ reducedMotion: "reduce" });
+      await settled(page);
       await scrollRow(page, "2026-11-09");
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
