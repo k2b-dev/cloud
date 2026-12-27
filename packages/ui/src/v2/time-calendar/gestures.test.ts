@@ -6,7 +6,7 @@ import { bandSteps } from "./measures";
 import { createRolls } from "./rolls";
 import { SCALE, type ScaleStep } from "./steps";
 import { beginsStroke, createSwipe, freshStroke } from "./swipe";
-import { createWheel, type WheelStep } from "./wheel";
+import { createWheel, type WheelCover, type WheelStep } from "./wheel";
 import { createZoom, placeOfWeeks, restingStep, type Stretch } from "./zoom";
 
 /** Numbers in a fixed order that look random: the same on every run. */
@@ -262,7 +262,7 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
     locked: () => locked,
   });
   let time = 1000;
-  const send = (after: number, step: Partial<WheelStep>, covered = false) => {
+  const send = (after: number, step: Partial<WheelStep>, cover?: WheelCover) => {
     time += after;
     let prevented = false;
     const event = {
@@ -279,7 +279,7 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
         prevented = true;
       },
     };
-    listen(event, covered);
+    listen(event, cover);
     return prevented;
   };
   return { calls, send, lock: () => (locked = true) };
@@ -347,19 +347,28 @@ test("a pinch never reaches the page, and typed text keeps the zoom and the page
   expect(steps).toEqual([40, 30]);
 });
 
-test("over a small window on the picture, swiping and zooming go to the picture and nothing scrolls", () => {
+test("over a small window on the picture, swiping and zooming go to the picture, and only the window scrolls", () => {
+  const cover = { scrolls: false };
   const steps: number[] = [];
   const swipe = { step: (along: number) => steps.push(along) > 1, drop: () => {}, holding: () => false };
   const hours = wheel(() => ({ pages: { axis: "x", swipe } }));
-  expect(hours.send(200, { deltaX: 30 }, true)).toBe(true);
-  expect(hours.send(200, { deltaY: 100, wheelDeltaY: -120, shiftKey: true }, true)).toBe(true);
-  expect(hours.send(200, { deltaY: -7.5, ctrlKey: true }, true)).toBe(true);
+  expect(hours.send(200, { deltaX: 30 }, cover)).toBe(true);
+  expect(hours.send(200, { deltaY: 100, wheelDeltaY: -120, shiftKey: true }, cover)).toBe(true);
+  expect(hours.send(200, { deltaY: -7.5, ctrlKey: true }, cover)).toBe(true);
   expect([steps, hours.calls]).toEqual([[30], ["page 1", "zoom 1.11"]]);
   const band = wheel(() => ({ tallRows: () => true }));
-  expect(band.send(200, { deltaY: 100, wheelDeltaY: -120 }, true)).toBe(true);
+  expect(band.send(200, { deltaY: 100, wheelDeltaY: -120 }, cover)).toBe(true);
   const year = wheel(() => ({ pages: { axis: "y", swipe } }));
-  expect(year.send(200, { deltaY: 40 }, true)).toBe(true);
-  expect([steps, band.calls]).toEqual([[30], []]);
+  expect(year.send(200, { deltaY: 40 }, cover)).toBe(true);
+  // What is longer than its place in the window scrolls there, and sideways nothing does.
+  const list = { scrolls: true };
+  for (const view of [hours, band, year]) {
+    expect(view.send(200, { deltaY: 100, wheelDeltaY: -120 }, list)).toBe(false);
+    expect(view.send(200, { deltaY: 100, wheelDeltaY: -120, shiftKey: true }, list)).toBe(true);
+    expect(view.send(200, { deltaY: -7.5, ctrlKey: true }, list)).toBe(true);
+  }
+  expect(steps).toEqual([30]);
+  expect(band.calls).toEqual(["zoom 1.11"]);
 });
 
 /** A calendar of 700 px whose views only remember their size. */

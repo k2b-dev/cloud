@@ -24,6 +24,9 @@ export type WheelUse = {
 const isNotch = (mode: number, delta: number, wheelDelta: number | undefined): boolean =>
   mode === 1 || (!!wheelDelta && wheelDelta % 120 === 0 && Math.abs(Math.abs(wheelDelta) - 3 * Math.abs(delta)) > 1);
 
+/** A small window lies on the picture below the pointer. `scrolls`: what the pointer is on there has more than it shows. */
+export type WheelCover = { readonly scrolls: boolean };
+
 const PAUSE = 140;
 /** The least time between two notches that each turn a page or a row. */
 const PAGE_NOTCH = 110;
@@ -41,7 +44,7 @@ export const createWheel = (options: {
   height: () => number;
   /** Text was typed that must not get lost: nothing zooms, and only pages side by side still move. */
   locked: () => boolean;
-}): ((event: WheelStep, covered?: boolean) => void) => {
+}): ((event: WheelStep, cover?: WheelCover) => void) => {
   let last = Number.NEGATIVE_INFINITY;
   let lastNotch = Number.NEGATIVE_INFINITY;
   let notches = false;
@@ -52,8 +55,8 @@ export const createWheel = (options: {
     lastNotch = time;
     run();
   };
-  // `covered`: the pointer is over a small window that lies on the picture. Nothing scrolls up or down from there.
-  return (event, covered = false) => {
+  // Over a small window up and down belong to what scrolls inside it, and never reach the picture below.
+  return (event, cover) => {
     // The browser reports a pinch as a wheel with Ctrl. The page itself must never zoom from here.
     if (event.ctrlKey) {
       event.preventDefault();
@@ -80,8 +83,8 @@ export const createWheel = (options: {
     // Another view opened while a trackpad still rolls out: the rest was meant for the one before and turns nothing here.
     if (pages && pages.swipe !== swipe && !begins) pages.swipe.drop(before);
     swipe = pages?.swipe;
-    if (covered || (pages?.axis === "y" && options.locked())) {
-      event.preventDefault();
+    if (cover || (pages?.axis === "y" && options.locked())) {
+      if (!cover?.scrolls || !y) event.preventDefault();
       if (pages?.axis !== "x") return;
     }
     if (pages) {

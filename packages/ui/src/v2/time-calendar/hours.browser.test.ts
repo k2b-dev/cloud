@@ -697,7 +697,7 @@ test.skipIf(browserName === "webkit")(
       // Each touch says when it was meant to come: on a busy machine a quick swipe would arrive as a slow one, and the
       // browser rightly takes back a slow one of less than half a page.
       const swipe = async (way: number, ms: number) => {
-        const [begin, moves] = [Date.now(), Math.round(ms / 12)];
+        const [begin, moves] = [Date.now(), Math.round(ms / 12)]; // real clock: the browser measures the speed of a touch by these time stamps
         const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: number) =>
           cdp.send("Input.dispatchTouchEvent", {
             type,

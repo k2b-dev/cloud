@@ -610,32 +610,6 @@ use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
   in its own container the calendar lists the month's events by day,
   including today when empty. Use `empty` for an empty today or agenda.
 
-### TimeCalendar
-
-Use `TimeCalendar` from `@k2b/ui/v2` in a `Pane` for planning a day, a week
-with its hours, 2, 3 or 4 weeks and the month: people zoom with two fingers,
-the slider or `+` and `-`. For a plain month use [`Calendar`](#calendar).
-It fills the height of its place. Required: `events`, `timeZone`, `now` (the
-server's clock) and `place` (`{ step, date }`).
-
-- Write `onPlaceChange(place, { history })` into the address with that
-  `history` (`push` or `replace`). A changed `place` moves the calendar.
-- `hourHeight` in that place is the height of an hour that the person chose.
-  Keep it per device, not in the address, and pass it back in `place`.
-- An event has `id`, `title`, `start` and an exclusive `end`. Give it an
-  `href`; the first of its `lines` is the place. A click shows a small card,
-  and "Open" calls `onOpen(event)` or follows `href`. `card={false}` opens at
-  once. `open` is the open event's ID.
-- `load` names the loaded, loading and failed days, and `onNeed(range,
-  signal)` asks for more. `omitted` counts what the first page left out per
-  day, and `loadDay(date, signal)` returns that whole day.
-- `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
-  rejected one takes the ring back and shows the error, `false` takes it back
-  in silence. A saved change stays until `events` shows it.
-- Creating, moving, copying, changing the length, the menus and the commands
-  follow: `onCreate`, `onMove`, `onCopy`, `onResize`, `eventMenu`, `freeMenu`,
-  `onCommandsChange` and `controller` do nothing yet.
-
 ### Canvas
 
 The only place for own drawing and own CSS (a map, a chart). `label`
@@ -1563,6 +1537,9 @@ height and line. Only the shown words are there for assistive technology.
 ### TileButton
 
 Use one tile for an action, destination or choice. The parent owns layout.
+Tiles may stand one below the other directly in a section, a dialog, its form or
+a popover: they keep the text edge there, as a field does. Put them in
+`Inline wrap` to share a line.
 Give it a `label`, optional `description` and either `icon` or `visual`.
 Destinations use `href`, optionally `onNavigate` and `current`. Actions
 use `onClick` and may expose `pressed`.
@@ -2538,6 +2515,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
   others leave; a `status` stands on a line of its own above them, short or
   long, so its coming or going leaves every button its size and place.
+  Buttons that do not fit side by side stand below each other in their
+  order, the main one last, and a label longer than a line wraps in its
+  button, so write each label in full. In a sheet too low for them the foot
+  scrolls, so the field in use keeps its room.
   The buttons stand as far from the right and the bottom as the title from
   the left (20 px, 16 px on the phone); `foot={null}` leaves no empty bar.
   Fields that Enter should send may stand in one `<form>` directly in the

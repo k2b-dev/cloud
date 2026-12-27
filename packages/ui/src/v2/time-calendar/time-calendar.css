@@ -16,6 +16,10 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+/* The first picture also has to know its height. Later the calendar measures itself. */
+.k2-ui .k2-tcal:not([data-measured]) {
+  container-type: size;
+}
 /* The buttons of the calendar itself. A part of v2 in it, such as a `Button`, keeps its own look. */
 .k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)) {
   margin: 0;
@@ -117,8 +121,8 @@
   font-weight: 500;
   color: var(--k2-text);
 }
-/* Today is in the picture: quiet, but there. */
-.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here] {
+/* Today is in the picture: quiet, but there. Until the width is known it can be so in the wide or the narrow one alone. */
+.k2-ui .k2-tcal-nav > .k2-tcal-today:is([data-here=""], [data-here="wide"]) {
   background: none;
   color: var(--k2-subtle);
 }
@@ -315,7 +319,12 @@
     }
   }
 }
-/* A slider with one step is none. The browser takes it away once it knows the width, so it must not show before that. */
+/* A slider with one step is none. The browser takes it away once it knows the size, so it must not show before that. */
+@container k2-tcal (height < 484px) {
+  .k2-ui .k2-tcal:not([data-measured]) :is(.k2-tcal-points, .k2-tcal-slider[data-alone-low]) {
+    display: none;
+  }
+}
 @container k2-tcal (width < 720px) {
   .k2-ui :is(.k2-tcal-points, .k2-tcal-slider[data-alone="720"]) {
     display: none;
@@ -330,6 +339,8 @@
   }
   .k2-ui .k2-tcal[data-step="day"] .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-step="week"] {
     background: var(--k2-surface);
+    font-weight: 500;
+    color: var(--k2-text);
     /* shadow-tokens: allow the slider's face, as above */
     box-shadow: 0 1px 2px #0f172a24;
   }
@@ -362,6 +373,14 @@
   .k2-ui .k2-tcal-nav > button {
     height: 34px;
   }
+  .k2-ui .k2-tcal-nav > .k2-tcal-today[data-here="narrow"] {
+    background: none;
+    color: var(--k2-subtle);
+  }
+  .k2-ui .k2-tcal-nav > .k2-tcal-today[data-here="wide"] {
+    background: var(--k2-secondary);
+    color: var(--k2-text);
+  }
   .k2-ui .k2-tcal-nav > .k2-tcal-arrow {
     width: 34px;
     min-width: 34px;
@@ -379,6 +398,13 @@
   .k2-ui .k2-tcal-step {
     flex: 1 1 0;
     padding: 0;
+  }
+  .k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-narrow-checked] {
+    background: var(--k2-surface);
+    font-weight: 500;
+    color: var(--k2-text);
+    /* shadow-tokens: allow the slider's face, as above */
+    box-shadow: 0 1px 2px #0f172a24;
   }
   .k2-ui .k2-tcal-face > i {
     transition: none;
@@ -870,6 +896,11 @@
 @container k2-tcal-weeks (height < 348px) {
   .k2-ui .k2-tcal-weeks[data-first][data-weeks="month"] > * {
     --shown: 3;
+  }
+}
+@container k2-tcal-weeks (height < 268px) {
+  .k2-ui .k2-tcal-weeks[data-first][data-weeks="month"] > * {
+    --shown: 2;
   }
 }
 .k2-ui .k2-tcal-weeks[data-first] > .k2-tcal-weekdays {
@@ -1439,6 +1470,7 @@
   max-height: 126px;
   margin: 0 0 6px;
   overflow: auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   font-size: 15px;
   line-height: 21px;

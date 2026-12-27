@@ -9,7 +9,10 @@ import { entryMessages } from "./entry-messages";
 import { eventTone, toneStyle } from "./tones";
 
 /** The one small window that lies on the picture. */
-export type SmallWindow =
+export type SmallWindow = {
+  /** Where it was pressed. The window opens there when what it belongs to has left the picture before the button was let go. */
+  readonly pressed?: DOMRect;
+} & (
   | {
       readonly kind: "card";
       readonly entry: Entry;
@@ -20,7 +23,8 @@ export type SmallWindow =
       /** Stands beside its entry instead of below it. */
       readonly beside?: boolean;
     }
-  | { readonly kind: "day"; readonly day: Day; readonly anchor: () => DOMRect | undefined };
+  | { readonly kind: "day"; readonly day: Day; readonly anchor: () => DOMRect | undefined }
+);
 
 /** Room to the edge of the page, and between a window and what it belongs to. */
 const EDGE = 8;
@@ -64,9 +68,9 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     onCleanup(standAbove(root, () => root.matches(":popover-open")));
     let placed = false;
     const place = () => {
-      const anchor = props.shown.anchor();
+      const anchor = props.shown.anchor() ?? (placed ? undefined : props.shown.pressed);
       // What it belongs to rolled so far away that it is not drawn any more: the window stays where it was.
-      if (!anchor) return placed ? undefined : calendar.closeWindow();
+      if (!anchor) return placed ? undefined : calendar.closeWindow(true);
       placed = true;
       const at = placeOf(props.shown, anchor, { width: root.offsetWidth, height: root.offsetHeight });
       root.style.left = `${at.left}px`;
@@ -199,9 +203,6 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   onMount(() => {
     load();
     surface().addEventListener("keydown", keys);
-    list.addEventListener("focusin", ({ target }) => {
-      focused = (target as HTMLElement).dataset.entry;
-    });
   });
   onCleanup(() => request?.abort());
   const retry = () => {
@@ -226,19 +227,6 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   calendar.lendEntries((id) => entries().find((entry) => entry.id === id));
   onCleanup(() => calendar.lendEntries(undefined));
   const ids = createMemo(() => entries().map((entry) => entry.id));
-  // New entries can take the focused one out for a moment and put it back at its place, and the browser forgets the focus.
-  let focused: string | undefined;
-  createEffect(
-    on(
-      ids,
-      () => {
-        if (document.activeElement !== document.body) return;
-        const same = [...list.querySelectorAll<HTMLElement>("[data-entry]")].find((one) => one.dataset.entry === focused);
-        (same ?? surface()).focus({ preventScroll: true });
-      },
-      { defer: true },
-    ),
-  );
   const title = () => calendar.words().date(day, { weekday: "long", year: false });
   const missing = () => !calendar.isLoaded(day);
   const keys = (event: KeyboardEvent) => {
@@ -294,23 +282,22 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
 /** Draws the small window of the calendar, whichever view is in the picture. */
 export const SmallWindows = () => {
   const calendar = useCalendar();
+  // The focus goes back, unless someone has taken it out of the window already, such as to the slider.
+  const close = () => calendar.closeWindow(!!document.activeElement?.closest(".k2-tcal-window"));
   // Another picture or another step: what it belonged to is gone.
-  createEffect(on([calendar.picture, calendar.step], () => calendar.closeWindow(), { defer: true }));
+  createEffect(on([calendar.picture, calendar.step], close, { defer: true }));
   // One that opened while the picture still rolls goes along; a new movement closes it.
   createEffect(() => {
-    if (calendar.window()) onCleanup(calendar.closeOnRoll(() => calendar.closeWindow()));
+    if (calendar.window()) onCleanup(calendar.closeOnRoll(close));
   });
   // An entry that new data took away takes its card along. One from the list of a day was never in the calendar.
+  // Not deferred: `on` would then not know at the first change what stood there before.
   createEffect(
-    on(
-      calendar.index,
-      (index, before) => {
-        const shown = untrack(calendar.window);
-        if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) calendar.closeWindow(true);
-        else calendar.placeWindow();
-      },
-      { defer: true },
-    ),
+    on(calendar.index, (index, before) => {
+      const shown = untrack(calendar.window);
+      if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) calendar.closeWindow(true);
+      else calendar.placeWindow();
+    }),
   );
   return (
     <Show when={calendar.window()} keyed>

@@ -4,6 +4,7 @@ import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
+import { keepFocus } from "./focus";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
 import { Head } from "./head";
 import { watchKeys } from "./keys";
@@ -14,11 +15,19 @@ import type { ScaleStep } from "./steps";
 import type { TimeCalendarProps } from "./types";
 import type { ViewEntry, ViewHandle } from "./view";
 import { views } from "./views";
-import { createWheel, type WheelStep } from "./wheel";
+import { createWheel, type WheelCover, type WheelStep } from "./wheel";
 import { createZoom, placeOfWeeks } from "./zoom";
 
 /** Safari reports two fingers on a trackpad with events of its own. */
 type PinchEvent = UIEvent & { readonly scale: number; readonly clientX: number; readonly clientY: number };
+
+/** Something from `target` up to `window` holds more than it shows, and scrolls up and down. */
+const scrollsWithin = (window: HTMLElement, target: EventTarget | null): boolean => {
+  for (let part = target instanceof Element ? target : null; part && window.contains(part); part = part.parentElement) {
+    if (part.scrollHeight > part.clientHeight && /auto|scroll/.test(getComputedStyle(part).overflowY)) return true;
+  }
+  return false;
+};
 
 /** A calendar from one day to a year, in one picture that stretches, rolls and swipes. */
 export const TimeCalendar = (props: TimeCalendarProps) => <TimeCalendarFrame {...props} views={views} />;
@@ -39,6 +48,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
     const touch = matchMedia("(pointer: coarse)");
     /** The calendar was hidden since its views last found their place. */
     let missed = false;
+    let focus: ReturnType<typeof keepFocus> | undefined;
     const measure = () => {
       const [width, height] = [root.clientWidth, root.clientHeight];
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
@@ -50,6 +60,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       if (!missed) return;
       missed = false;
       calendar.appear();
+      focus?.appear();
     };
     const watch = new ResizeObserver(measure);
     // Also true for the moment in which it shows already and Safari reports scrolling, but no view has its place back.
@@ -106,7 +117,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       event.preventDefault();
       zoom.end();
     };
-    const listen = (element: HTMLElement, covered: boolean) => {
+    const listen = (element: HTMLElement, coverOf?: (event: Event) => WheelCover) => {
       const stop = new AbortController();
       const on = (type: string, run: (event: Event) => void) =>
         element.addEventListener(
@@ -118,18 +129,20 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
           },
           { passive: false, signal: stop.signal },
         );
-      on("wheel", (event) => wheel(event as WheelEvent & WheelStep, covered));
+      on("wheel", (event) => wheel(event as WheelEvent & WheelStep, coverOf?.(event)));
       on("gesturestart", pinchStart);
       on("gesturechange", pinch);
       on("gestureend", pinchEnd);
       return () => stop.abort();
     };
-    listen(area, false);
-    calendar.cover = (window) => listen(window, true);
+    listen(area);
+    calendar.cover = (window) => listen(window, ({ target }) => ({ scrolls: scrollsWithin(window, target) }));
     const clicks = watchClicks(root, calendar, save);
     const unwatchKeys = watchKeys(root, calendar, clicks);
+    focus = keepFocus(root, calendar, clicks);
     onCleanup(() => {
       unwatchKeys();
+      focus?.dispose();
       clicks.dispose();
       watch.disconnect();
       touch.removeEventListener("change", measure);

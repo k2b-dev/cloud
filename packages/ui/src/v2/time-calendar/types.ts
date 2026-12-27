@@ -90,7 +90,7 @@ export type TimeCalendarPlaceChange = {
 
 /**
  * The state of loading for some days. Days that no entry names were not asked for yet. Days that are asked for again after
- * a failure become `loading` in place of `failed`: whoever still names them as failed says that they failed again.
+ * a failure need `loading`, which counts before `failed`: whoever only names them as failed says that they failed again.
  */
 export type TimeCalendarLoad = TimeCalendarRange & { state: "loaded" | "loading" | "failed" };
 
@@ -152,10 +152,10 @@ export type TimeCalendarProps = {
   /**
    * Entries of the loaded days, in any order. A new array with the same contents draws nothing again.
    *
-   * Every change needs a new object for its event, also when only one of its lists changed. An event that is changed in
-   * place, as a store of Solid does, keeps its old title and time in the picture: looking for such a change would cost
-   * more than a frame with some thousand events. From a store, pass copies:
-   * `events={store.events.map((event) => ({ ...event }))}`.
+   * Every change needs a new object for its event, and a new list or `Date` where one of those changed. An event that is
+   * changed in place, as a store of Solid does, keeps its old title and time in the picture: looking for such a change
+   * would cost more than a frame with some thousand events. From a store, pass copies, also of the lists and objects in an
+   * event that you use: `events={store.events.map((event) => ({ ...event, lines: [...(event.lines ?? [])] }))}`.
    */
   events: readonly TimeCalendarEvent[];
 
@@ -189,7 +189,8 @@ export type TimeCalendarProps = {
   load?: readonly TimeCalendarLoad[];
   /**
    * Asks for days that are not loaded, once the picture rests, and again when the person presses "Retry". The signal
-   * aborts when the person has moved on. The answer arrives through `events` and `load`.
+   * aborts when the person has moved on. The answer arrives through `events` and `load`. Each call names days that are not
+   * on their way yet. Where some between them are, it calls once for the days before and once for those after.
    */
   onNeed?: (range: TimeCalendarRange, signal: AbortSignal) => void;
   /** Entries per day that the first picture left out of `events`; "+n more" counts them. */

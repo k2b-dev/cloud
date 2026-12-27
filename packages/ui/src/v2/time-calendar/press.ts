@@ -129,7 +129,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     if (carried) return carried.drop(at, { alt: event.altKey });
     if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
     // Asked of the document, because a finger's events keep the element where it was set down. Only for the very same one
-    // every browser sends a click: Safari sends none when a word in the entry moved away and the entry itself lies there.
+    // every browser sends a click: none comes when a word in the entry was drawn again and the entry itself lies there, and
+    // Safari sends none either when that word only moved away.
     if (document.elementFromPoint(at.x, at.y) === target) return;
     swallow = true;
     pressed.on.click();

@@ -156,6 +156,14 @@ test("the first picture of the server stands where the browser goes on, at every
   const scenes = [
     { step: "month", width: 1440, height: 900 },
     { step: "month", width: 760, height: 560 },
+    // Both sides of the height at which the steps between week and month go, and lower.
+    { step: "month", width: 1126, height: 484 },
+    { step: "month", width: 1126, height: 483 },
+    { step: "month", width: 1126, height: 400 },
+    { step: "month", width: 1126, height: 310 },
+    { step: "month", width: 760, height: 480 },
+    { step: "month", width: 390, height: 480 },
+    { step: "month", width: 1024, height: 480, touch: true },
     // On both sides of every width at which the head or the rows change, because nothing may move or go away.
     { step: "month", width: 390, height: 844 },
     { step: "month", width: 559, height: 820 },
@@ -208,6 +216,42 @@ test("the first picture of the server stands where the browser goes on, at every
       },
     );
   }
+}, 60_000);
+
+test("nothing in the head moves when the browser takes over, at any height", async () => {
+  /** Every part that shows, with its words and its place. The chosen step of the slider gets a face of its own later. */
+  const head = () =>
+    [
+      ...document.querySelectorAll<HTMLElement>(".k2-tcal-head, .k2-tcal-head :is(h2, small, button, .k2-tcal-slider, .k2-tcal-nav)"),
+    ].flatMap((element) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      if (!width || !height) return [];
+      const name = element.className || element.localName;
+      return [`${name} ${element.innerText.replace(/\s+/g, " ")} ${[left, top, width, height].map(Math.round).join(" ")}`];
+    });
+  const wrong: unknown[] = [];
+  for (const locale of ["de", "en"]) {
+    for (const width of [390, 744, 1126, 1440]) {
+      for (const height of [300, 480, 484, 900]) {
+        let server: string[] = [];
+        await pages.open(
+          scene({ locale }),
+          { width, height },
+          async (page) => {
+            const browser = await page.evaluate(head);
+            if (JSON.stringify(browser) !== JSON.stringify(server)) wrong.push({ locale, width, height, server, browser });
+          },
+          {
+            early: async (page) => {
+              server = await page.evaluate(head);
+            },
+          },
+        );
+        expect(server.length).toBeGreaterThan(4);
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
 }, 60_000);
 
 test("what a day shows and what it counts are always all of it, for the server and at every height", async () => {
@@ -804,6 +848,155 @@ test('"+n more" lists the whole day, and says inside when the rest loads or does
     ]);
   });
 }, 30_000);
+
+test("the wheel scrolls the list of a full day and a long title in the card, and never the weeks behind them", async () => {
+  const dayWith = (key: string, count: number): TimeCalendarEvent[] =>
+    Array.from({ length: count }, (_, at) => ({
+      id: `${key} ${at}`,
+      title: `Termin ${at + 1}`,
+      start: `${key}T09:${String(at).padStart(2, "0")}`,
+      end: `${key}T10:00`,
+    }));
+  const long = { id: "long", title: "Ein sehr langer Name ".repeat(24), start: "2027-03-10T09:00", end: "2027-03-10T10:00" };
+  const events = [...dayWith("2027-03-17", 40), ...dayWith("2027-03-23", 14), ...dayWith("2027-03-02", 8), long];
+  await pages.open(scene({ events }), { width: 1200, height: 820 }, async (page) => {
+    const weeks = await top(page);
+    const list = ".k2-tcal-window-list";
+    const room = (part: string) =>
+      page.locator(`.k2-tcal-window ${part}`).evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
+    const turn = async (part: string, times: number, way: number) => {
+      await hoverInPlace(page.locator(`.k2-tcal-window ${part}`));
+      for (let step = 0; step < times; step++) await page.mouse.wheel(0, way);
+    };
+    /** The browser scrolls when it finds the time, so this waits until the part has got there. */
+    const reaches = (part: string, where: "beyond its start" | "end" | "start") =>
+      page.waitForFunction(
+        ({ part, where }) => {
+          const { scrollTop, scrollHeight, clientHeight } = document.querySelector(`.k2-tcal-window ${part}`)!;
+          if (where === "end") return scrollHeight - clientHeight - scrollTop < 1;
+          return where === "start" ? scrollTop === 0 : scrollTop > 19;
+        },
+        { part, where },
+      );
+    /** The window is still there, and the weeks have not moved once everything has come to rest. */
+    const stays = async (kind: "card" | "day") => {
+      await rested(page);
+      expect([await shownWindow(page).getAttribute("data-kind"), await top(page)]).toEqual([kind, weeks]);
+    };
+    for (const [times, way] of [
+      [1, 120],
+      [4, 30],
+    ] as const) {
+      for (const [key, least] of [
+        ["2027-03-17", 700],
+        ["2027-03-23", 20],
+      ] as const) {
+        await day(page, key).locator(".k2-tcal-more").click();
+        expect(await room(list)).toBeGreaterThan(least);
+        await turn(list, times, way);
+        await reaches(list, "beyond its start");
+        await turn(list, times * 10, way);
+        await reaches(list, "end");
+        // at its ends the weeks behind it do not go on instead
+        await turn(list, times * 3, way);
+        await stays("day");
+        await turn(list, times * 13, -way);
+        await reaches(list, "start");
+        await turn(list, times * 3, -way);
+        await stays("day");
+        await page.keyboard.press("Escape");
+      }
+      await entry(page, "long").click();
+      await turn("h4", times, way);
+      await reaches("h4", "beyond its start");
+      // neither a line of the card nor a short list has something to scroll
+      await turn("> p", times * 3, way);
+      await stays("card");
+      await page.keyboard.press("Escape");
+      await day(page, "2027-03-02").locator(".k2-tcal-more").click();
+      await turn(list, times * 3, way);
+      await stays("day");
+      await page.keyboard.press("Escape");
+    }
+  });
+}, 90_000);
+
+test("the open card follows its event at every change, also at the first one since the page opened and while hidden", async () => {
+  const without = shopEvents().filter(({ id }) => id !== "costs");
+  const costs = shopEvents().find(({ id }) => id === "costs")!;
+  const changes = {
+    deleted: without,
+    moved: [...without, { ...costs, start: "2027-03-18T09:30", end: "2027-03-18T11:00" }],
+    changed: [...without, { ...costs, title: "Kalkulation neu" }],
+  };
+  const words = {
+    deleted: undefined,
+    moved: ["Kalkulation für den Herbst", "Do, 18. März 2027, 09:30–11:00"],
+    changed: ["Kalkulation neu", "Mi, 10. März 2027, 09:30–11:00"],
+  };
+  for (const step of ["month", "3weeks"] as const) {
+    for (const what of ["deleted", "moved", "changed"] as const) {
+      const places: unknown[] = [];
+      for (const [earlier, hidden] of [
+        [0, false],
+        [1, false],
+        [0, true],
+      ] as const) {
+        await pages.open(scene({ step, opens: true }), WIDE, async (page) => {
+          if (earlier) await page.evaluate((next) => window.calendarPage.setEvents(next), shopEvents());
+          await entry(page, "costs").click();
+          expect(await shownWindow(page).count()).toBe(1);
+          const show = (shown: boolean) =>
+            page.evaluate((shown) => {
+              document.querySelector<HTMLElement>("#root")!.style.display = shown ? "" : "none";
+            }, shown);
+          if (hidden) await show(false);
+          await settled(page);
+          await page.evaluate((next) => window.calendarPage.setEvents(next), changes[what]);
+          await settled(page);
+          if (hidden) await show(true);
+          await settled(page);
+          const card = await page.evaluate(() => {
+            const card = document.querySelector<HTMLElement>(".k2-tcal-window");
+            if (!card) return undefined;
+            const { left, top } = card.getBoundingClientRect();
+            return { words: card.innerText.split("\n").filter(Boolean).slice(0, 2), at: [left, top].map(Math.round) };
+          });
+          expect([step, what, earlier, hidden, card?.words]).toEqual([step, what, earlier, hidden, words[what]]);
+          places.push(card?.at);
+          // the focus does not get lost with the card
+          const held = await page.evaluate(() => document.activeElement?.closest(".k2-tcal-area, .k2-tcal-window") !== null);
+          expect([step, what, earlier, hidden, held]).toEqual([step, what, earlier, hidden, true]);
+        });
+      }
+      // beside its event in the same place, whatever came before
+      expect([step, what, new Set(places.map((place) => JSON.stringify(place))).size]).toEqual([step, what, 1]);
+    }
+  }
+}, 90_000);
+
+test("the points of the slider glide from where they stood, also at the first change of the step", async () => {
+  await pages.open(scene({ step: "4weeks" }), WIDE, async (page) => {
+    await page.evaluate(() => {
+      const ways: string[] = [];
+      Reflect.set(window, "ways", ways);
+      const { animate } = Element.prototype;
+      Element.prototype.animate = function (this: HTMLElement, frames, options) {
+        if (this.matches(".k2-tcal-step")) ways.push(`${this.dataset.step} ${JSON.stringify(frames)}`);
+        return animate.call(this, frames, options);
+      };
+    });
+    const change = async (to: string) => {
+      await page.locator(`.k2-tcal-step[data-step="${to}"]`).click();
+      await rested(page);
+      return page.evaluate(() => (Reflect.get(window, "ways") as string[]).splice(0));
+    };
+    const first = await change("2weeks");
+    await change("4weeks");
+    expect(first).toEqual(await change("2weeks"));
+    expect(first.length).toBeGreaterThan(0);
+  });
+}, 20_000);
 
 test("the ring of a task answers at once, goes back when saving fails, and never opens the task", async () => {
   await pages.open(scene({ events: signEvents(), checks: true, opens: true }), WIDE, async (page) => {

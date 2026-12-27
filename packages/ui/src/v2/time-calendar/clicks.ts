@@ -1,6 +1,6 @@
 import type { Calendar } from "./calendar";
 import type { SaveChange } from "./changes";
-import { dayOfKey, keyOfDay } from "./days";
+import { clamp, dayOfKey, keyOfDay } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
 import { watchPress } from "./press";
@@ -26,6 +26,11 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   const dayCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"]`) ?? undefined;
   const focusCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"][tabindex]`) ?? undefined;
   const anyDay = () => root.querySelector<HTMLElement>('.k2-tcal-area [data-day][tabindex="0"]') ?? undefined;
+  /** Where the focus goes for an entry or a day: the entry, "+n more" of its day, the day, or the day where Tab stops. */
+  const nearest = (id: string | undefined, key: string | undefined) =>
+    (id === undefined ? undefined : find(id)) ??
+    (key === undefined ? undefined : (root.querySelector<HTMLElement>(`.k2-tcal-area [data-more="${key}"]`) ?? focusCell(key))) ??
+    anyDay();
 
   /** What was pressed went away with its picture. The focus goes on to the chosen day, so that the keys still work. */
   const refocus = () => {
@@ -40,12 +45,12 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     void save({ ...entry.event, done }, async () => onCheck(entry.event, done));
   };
   /** True when the calendar does it itself, instead of the browser following the link. */
-  const open = (id: string, element: HTMLElement, x?: number): boolean => {
+  const open = (id: string, element: HTMLElement, x?: number, pressed?: DOMRect): boolean => {
     const entry = entryOf(id);
     if (!entry) return true;
     if (calendar.props.card === false) {
       if (entry.event.busy) return true;
-      calendar.closeWindow();
+      calendar.closeWindow(true);
       if (!calendar.props.onOpen) return entry.event.href === undefined;
       calendar.props.onOpen(entry.event);
       return true;
@@ -58,33 +63,43 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     }
     const beside = element.dataset.look === "block";
     const now = () => (element.isConnected ? element : find(id));
+    // New events can push it behind "+n more" between pressing and letting go. Its card then stands at its day.
+    const day = keyOfDay(clamp(calendar.from(), entry.first, entry.until));
     calendar.openWindow(
-      { kind: "card", entry, anchor: () => now()?.getBoundingClientRect(), beside, ...(x !== undefined && { x }) },
-      () => now() ?? anyDay(),
+      {
+        kind: "card",
+        entry,
+        anchor: () => (now() ?? dayCell(day))?.getBoundingClientRect(),
+        pressed,
+        beside,
+        ...(x !== undefined && { x }),
+      },
+      () => now() ?? nearest(undefined, day),
     );
     return true;
   };
-  const listDay = (key: string, back?: HTMLElement) => {
-    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect() }, () =>
-      back?.isConnected ? back : (focusCell(key) ?? anyDay()),
+  const listDay = (key: string, back?: HTMLElement, pressed?: DOMRect) => {
+    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect(), pressed }, () =>
+      back?.isConnected ? back : nearest(undefined, key),
     );
   };
 
+  type Meant = { element: HTMLElement; run: (x?: number, pressed?: DOMRect) => boolean };
   /** The element that a click on `target` means, and what the click does. True when the browser has nothing left to do. */
-  const meant = (target: EventTarget | null): { element: HTMLElement; run: (x?: number) => boolean } | undefined => {
-    const does = (element: HTMLElement, run: () => void) => ({
+  const meant = (target: EventTarget | null): Meant | undefined => {
+    const does = (element: HTMLElement, run: (pressed?: DOMRect) => void): Meant => ({
       element,
-      run: () => {
-        run();
+      run: (_x, pressed) => {
+        run(pressed);
         return true;
       },
     });
     const ring = closest(target, "check");
     if (ring) return does(ring, () => check(ring.dataset.check!));
     const entry = closest(target, "entry");
-    if (entry) return { element: entry, run: (x) => open(entry.dataset.entry!, entry, x) };
+    if (entry) return { element: entry, run: (x, pressed) => open(entry.dataset.entry!, entry, x, pressed) };
     const more = closest(target, "more");
-    if (more) return does(more, () => listDay(more.dataset.more!, more));
+    if (more) return does(more, (pressed) => listDay(more.dataset.more!, more, pressed));
     const week = closest(target, "open-week");
     if (week) {
       return does(week, () => {
@@ -108,11 +123,12 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     const what = meant(event.target);
     if (!what) return undefined;
     const { element, run } = what;
+    const pressed = element.getBoundingClientRect();
     return {
       on: {
         element,
         click: () => {
-          if (!run(event.clientX)) (element.isConnected ? element : find(element.dataset.entry!))?.click();
+          if (!run(event.clientX, pressed)) (element.isConnected ? element : find(element.dataset.entry!))?.click();
         },
       },
     };
@@ -143,8 +159,7 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     listDay: (key: string) => listDay(key, focusCell(key)),
     entryOf,
     find,
-    anyDay,
-    refocus,
+    nearest,
     keyOf: keyOfDay,
     dispose() {
       press.dispose();

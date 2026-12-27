@@ -1,4 +1,3 @@
-import { createEffect, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
 import { addMonths, clamp, type Day, dayOfKey, startOfWeek } from "./days";
@@ -135,7 +134,6 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     const cell = calendar.view() === "weeks" && event.target.closest<HTMLElement>(".k2-tcal-area [data-day]");
     run();
     if (cell && calendar.view() === "weeks") follow(cell, event.target);
-    clicks.refocus();
   };
   /** The focus goes to the day that a key chose, because the week it stands in can leave the band now. */
   const follow = (cell: HTMLElement, target: HTMLElement) => {
@@ -153,32 +151,11 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     else event.target.click();
     return true;
   };
-  // An entry that new data puts on another day is another element there. The focus goes along.
-  let focused: string | undefined;
-  const entered = (event: FocusEvent) => {
-    focused = event.target instanceof HTMLElement && event.target.closest(".k2-tcal-area") ? event.target.dataset.entry : undefined;
-  };
-  const gone = (event: FocusEvent) => {
-    if (event.relatedTarget || !document.hasFocus()) focused = undefined;
-  };
-  createEffect(
-    on(
-      calendar.index,
-      () => {
-        if (focused !== undefined && document.activeElement === document.body) clicks.find(focused)?.focus({ preventScroll: true });
-      },
-      { defer: true },
-    ),
-  );
-  root.addEventListener("focusin", entered);
-  root.addEventListener("focusout", gone);
   root.addEventListener("keydown", down);
   root.addEventListener("pointermove", moved);
   root.addEventListener("pointerleave", left);
   root.addEventListener("pointerdown", pressed, true);
   return () => {
-    root.removeEventListener("focusin", entered);
-    root.removeEventListener("focusout", gone);
     root.removeEventListener("keydown", down);
     root.removeEventListener("pointermove", moved);
     root.removeEventListener("pointerleave", left);

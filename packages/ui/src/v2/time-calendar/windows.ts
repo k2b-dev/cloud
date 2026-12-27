@@ -7,7 +7,7 @@ export type CalendarWindows = {
   readonly window: Accessor<SmallWindow | undefined>;
   /** Shows a window instead of the one that is there. The focus goes into it and comes back to where it was. */
   openWindow: (shown: SmallWindow, back?: () => HTMLElement | undefined) => void;
-  /** Closes it; `back` gives the focus back, which a click elsewhere does not want. */
+  /** Closes it; `back` gives the focus back. Only a click elsewhere does not want that. */
   closeWindow: (back?: boolean) => void;
   /** Puts it beside what it belongs to again, because that moved. */
   placeWindow: () => void;
@@ -38,7 +38,11 @@ export const createWindows = (opening: () => void): CalendarWindows => {
     closeWindow(back = false) {
       if (!shown()) return;
       setShown(undefined);
-      if (back) goBack?.()?.focus({ preventScroll: true });
+      if (!back) return;
+      const [there, find] = [goBack?.(), goBack];
+      if (there) return there.focus({ preventScroll: true });
+      // Another picture is only being built.
+      queueMicrotask(() => !shown() && find?.()?.focus({ preventScroll: true }));
     },
     placeWindow: () => place?.(),
     followWindow: (next) => {
