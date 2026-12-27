@@ -1,14 +1,21 @@
 // biome-ignore assist/source/organizeImports: Resolve test targets before any runtime imports.
+import { APP_KEY_FIXTURES } from "../../../../../../../scripts/fixtures/app-key-fixtures";
 import { requireInfraUrl, suiteFor, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { redis, sql } from "@k2b/cloud";
 import { CODE_FILE_LIMITS, type CodeFilePieces } from "@k2b/cloud/code";
-import type { RunnerJobLease, RunnerLeaseProof } from "@k2b/cloud/code/runner";
+import type { AppKey } from "@k2b/cloud/app-key";
+import { signAppProof } from "@k2b/cloud/app-proof";
+import { signCodeRunToken } from "@k2b/cloud/code/run-token";
+import { RUNNER_PATHS, type RunnerJobLease, type RunnerLeaseProof } from "@k2b/cloud/code/runner";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { generateKeyPair } from "jose";
+import { appKeys } from "@k2b/cloud/services/app-keys";
 import { registerSettings, toLegacySettingDefs } from "@k2b/cloud/services/settings/defaults";
 import { reconcileCodeJobs, completeCodeJob } from "../runner-jobs";
+import { reconcileCodeRuns } from "../scheduling";
 import { createCodeRunnerRoutes } from "../runner-routes";
 import { openCodeOutput } from "../output";
 import { CODE_SETTINGS } from "../settings";
@@ -21,11 +28,13 @@ import { testIdentity } from "./test-identity";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
+const ADMIN = "33333333-3333-4333-8333-333333333333";
 const CHUNK = 64 * 1024;
 const key = (owner: string) => `code:generated-pieces:v1:${owner}`;
 
 suiteFor("database", "valkey")("files that a script writes in pieces", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  let runner: AppKey;
   const used = new Set<string>();
   const children = new Set<Bun.Subprocess>();
   const router = createCodeRunnerRoutes();
@@ -69,6 +78,15 @@ suiteFor("database", "valkey")("files that a script writes in pieces", () => {
   beforeAll(async () => {
     database = await useMigratedDatabase("code_file_pieces");
     registerSettings(toLegacySettingDefs(CODE_SETTINGS));
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${ADMIN}::uuid,'pieces-admin','local','user',true)`;
+    const enrolled = await appKeys.register({
+      actor: { id: ADMIN, uid: "pieces-admin", provider: "local", roles: ["admin"] },
+      appId: "runner",
+      publicKey: APP_KEY_FIXTURES[0]!.publicKey,
+    });
+    if (!enrolled.ok) throw new Error(enrolled.error.message);
+    const { installationId, keyId } = enrolled.data;
+    runner = { appId: "runner", seed: APP_KEY_FIXTURES[0]!.seed, installationId, keyId };
   }, 60_000);
   afterEach(async () => {
     for (const child of children) {
@@ -82,6 +100,7 @@ suiteFor("database", "valkey")("files that a script writes in pieces", () => {
     }
     used.clear();
     await sql`DELETE FROM code.jobs`;
+    await sql`DELETE FROM code.runs`;
   });
   afterAll(async () => {
     await database.drop();
@@ -330,25 +349,179 @@ suiteFor("database", "valkey")("files that a script writes in pieces", () => {
     expect(heap).toBeLessThan(16 * 1024 * 1024);
   }, 60_000);
 
-  test("a run that starts again begins with nothing, and its older attempt can no longer write", async () => {
+  /** A lasting run whose attempts begin like those of the dispatcher. The complete route and the recovery are the real ones. */
+  async function lastingRun() {
     const id = crypto.randomUUID();
+    const codeId = `c_${id.slice(0, 8)}`;
     used.add(id);
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${OWNER}::uuid,'pieces-owner','local','user') ON CONFLICT DO NOTHING`;
-    const [code] = await sql<{ id: string }[]>`INSERT INTO code.codes(id,owner_kind,owner_user_id,title)
-      SELECT 'c_pieces','person',id,'Pieces' FROM auth.users WHERE id=${OWNER}::uuid RETURNING id`;
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,state) VALUES(${codeId},'person',${OWNER}::uuid,'Pieces','active')`;
     const [version] = await sql<{ id: string }[]>`INSERT INTO code.versions
       (code_id,number,source_files,bundle,source_hash,bundle_hash,source_bytes,bundle_bytes,created_by)
-      VALUES(${code!.id},1,'{}'::jsonb,'fixture',${"a".repeat(64)},${"b".repeat(64)},2,7,${OWNER}::uuid) RETURNING id`;
-    await sql`INSERT INTO code.runs(id,code_id,version_id,trigger,entrypoint,payload_bytes,calls_limit,state,generation)
-      VALUES(${id}::uuid,${code!.id},${version!.id}::uuid,'manual','run',32768,200,'running',1)`;
+      VALUES(${codeId},1,'{}'::jsonb,'fixture',${"a".repeat(64)},${"b".repeat(64)},2,7,${OWNER}::uuid) RETURNING id`;
+    await sql`UPDATE code.codes SET active_version_id=${version!.id}::uuid WHERE id=${codeId}`;
+    await sql`INSERT INTO code.runs(id,code_id,version_id,trigger,entrypoint,payload_bytes,calls_limit,state,deadline_at)
+      VALUES(${id}::uuid,${codeId},${version!.id}::uuid,'manual','run',32768,200,'queued',clock_timestamp()+interval '1 minute')`;
+    const { privateKey, publicKey } = await generateKeyPair("RS256");
+    const issuer = "https://cloud.example";
+    const router = createCodeRunnerRoutes({ token: { issuer, key: async () => publicKey } });
     const attempt = async (generation: number) => {
-      const proof: RunnerLeaseProof = { runId: id, generation, token: `token-${generation}` };
       const until = Date.now() + 60_000;
-      await openCodeOutput({ ...proof, codeId: code!.id, deadlineAt: until, leaseExpiresAt: until }, 32768);
+      await sql`UPDATE code.runs SET state='running',outcome=NULL,generation=${generation},started_at=clock_timestamp(),
+        lease_expires_at=clock_timestamp()+interval '1 minute' WHERE id=${id}::uuid`;
+      const token = await signCodeRunToken(
+        {
+          codeId,
+          versionId: version!.id,
+          entrypoint: "run",
+          runId: id,
+          generation,
+          mandateId: OTHER,
+          mandateRevision: 1,
+          bundleHash: "b".repeat(64),
+        },
+        { issuer, deadlineAt: until, signer: { kid: OTHER, key: privateKey, signUntil: new Date(until) } },
+      );
+      const proof: RunnerLeaseProof = { runId: id, generation, token };
+      await openCodeOutput({ ...proof, codeId, deadlineAt: until, leaseExpiresAt: until }, 32768);
       return {
         step: (step: Parameters<typeof receiveFilePieces>[0]["step"]) => receiveFilePieces({ proof, step }),
+        /** The runner reports the end of this attempt. */
+        complete: async (outcome: "failed" | "succeeded") => {
+          const body = JSON.stringify({ ...proof, outcome });
+          const signature = await signAppProof(runner, {
+            method: "POST",
+            path: RUNNER_PATHS.complete,
+            body: new TextEncoder().encode(body),
+          });
+          const response = await router.request(`http://core.test${RUNNER_PATHS.complete}`, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${signature}` },
+            body,
+          });
+          expect(response.status).toBe(204);
+        },
       };
     };
+    const state = async () =>
+      (await sql<{ state: string; outcome: string | null }[]>`SELECT state,outcome FROM code.runs WHERE id=${id}::uuid`)[0]!;
+    return { id, attempt, state };
+  }
+  const budget = async (owner: string) => {
+    const [count, bytes] = await redis.hmget(runBudgetKey(owner), ["count", "bytes"]);
+    return { files: Number(count ?? 0), bytes: Number(bytes ?? 0) };
+  };
+  const openFile = async (attempt: Pick<Awaited<ReturnType<Awaited<ReturnType<typeof lastingRun>>["attempt"]>>, "step">) => {
+    const answer = await attempt.step({
+      op: "open",
+      capability: "core.file.text.from-pieces.v1",
+      input: { name: "a.txt", mediaType: "text/plain" },
+    });
+    if (!answer.ok || typeof answer.data !== "object" || !answer.data || !("id" in answer.data)) throw new Error(JSON.stringify(answer));
+    return String(answer.data.id);
+  };
+
+  /** The recovery of a Core that comes after a crash: the lease of the attempt is over, and nobody reported its end. */
+  const crash = (id: string) => sql`UPDATE code.runs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=${id}::uuid`;
+  test.each([
+    [
+      "the runner reports the failure",
+      async (_id: string, attempt: { complete: (outcome: "failed") => Promise<void> }) => attempt.complete("failed"),
+    ],
+    [
+      "the recovery finds the lost attempt",
+      async (id: string) => {
+        await crash(id);
+        await reconcileCodeRuns();
+        await sweepFilePieces();
+      },
+    ],
+    [
+      "the end is reported and swept several times at once",
+      async (id: string, attempt: { complete: (outcome: "failed") => Promise<void> }) => {
+        await Promise.all([attempt.complete("failed"), sweepFilePieces(), sweepFilePieces()]);
+        await Promise.all([sweepFilePieces(), filePieces.end(id, 1), filePieces.end(id, 1)]);
+      },
+    ],
+    // The next attempt opens its first file before the sweep, or after the store has dropped the record on its own.
+    [
+      "nothing ran in between",
+      async (id: string) => {
+        await crash(id);
+        await reconcileCodeRuns();
+      },
+    ],
+    [
+      "the record of the attempt had expired",
+      async (id: string) => {
+        await crash(id);
+        await reconcileCodeRuns();
+        await redis.del(key(id));
+      },
+    ],
+  ])("a run that starts again can write the same files each time: %s", async (_name, end) => {
+    const { id, attempt, state } = await lastingRun();
+    // One file arrived at once. It is no part of an attempt's pieces and keeps counting, as before.
+    await redis.send("HSET", [runBudgetKey(id), "count", "1", "bytes", "5"]);
+    const files = 40;
+    for (const generation of [1, 2, 3]) {
+      const current = await attempt(generation);
+      for (let index = 0; index < files; index++) {
+        const file = await openFile(current);
+        expect(await current.step({ op: "append", id: file, piece: 0, chunk: "eHg=" })).toMatchObject({ ok: true });
+        // Finished and unfinished files count alike.
+        if (index % 2) expect(await current.step({ op: "finish", id: file, pieces: 1, bytes: 2 })).toMatchObject({ ok: true });
+      }
+      expect(await budget(id)).toEqual({ files: files + 1, bytes: files * 2 + 5 });
+      await end(id, current);
+      expect((await state()).state).toBe(generation < 3 ? "queued" : "failed");
+    }
+    await sweepFilePieces();
+    expect(await budget(id)).toEqual({ files: 1, bytes: 5 });
+    expect(await filePieces.owners()).not.toContain(id);
+  });
+
+  test("a cancelled run gives its room back once, and files of a running attempt keep counting", async () => {
+    const { id, attempt } = await lastingRun();
+    const current = await attempt(1);
+    const file = await openFile(current);
+    await current.step({ op: "append", id: file, piece: 0, chunk: "eHg=" });
+    await current.step({ op: "finish", id: file, pieces: 1, bytes: 2 });
+    await sweepFilePieces();
+    expect(await budget(id)).toEqual({ files: 1, bytes: 2 });
+    await sql`UPDATE code.runs SET state='cancelled',ended_at=clock_timestamp(),lease_expires_at=NULL WHERE id=${id}::uuid`;
+    await Promise.all([sweepFilePieces(), sweepFilePieces(), sweepFilePieces()]);
+    expect(await budget(id)).toEqual({ files: 0, bytes: 0 });
+  });
+
+  test("two files written while the sweep runs reach exactly the limit of 250 MiB", async () => {
+    const { id, attempt } = await lastingRun();
+    // Files that arrived at once leave room for four pieces, and the first attempt takes three of them.
+    await redis.send("HSET", [runBudgetKey(id), "count", "1", "bytes", String(CODE_FILE_LIMITS.totalBytes - 4 * CHUNK)]);
+    const chunk = Buffer.alloc(CHUNK).toString("base64");
+    const first = await attempt(1);
+    const old = await openFile(first);
+    for (let piece = 0; piece < 3; piece++) expect((await first.step({ op: "append", id: old, piece, chunk })).ok).toBe(true);
+    await crash(id);
+    await reconcileCodeRuns();
+    const second = await attempt(2);
+    let writing = true;
+    const sweeping = (async () => {
+      while (writing) await sweepFilePieces();
+    })();
+    const write = async () => {
+      const file = await openFile(second);
+      for (let piece = 0; ; piece++) if (!(await second.step({ op: "append", id: file, piece, chunk })).ok) return piece;
+    };
+    const written = await Promise.all([write(), write()]);
+    writing = false;
+    await sweeping;
+    expect(written[0]! + written[1]!).toBe(4);
+    expect(await budget(id)).toEqual({ files: 3, bytes: CODE_FILE_LIMITS.totalBytes });
+  });
+
+  test("a run that starts again begins with nothing, and its older attempt can no longer write", async () => {
+    const { id, attempt } = await lastingRun();
     const open: CodeFilePieces = {
       op: "open",
       capability: "core.file.text.from-pieces.v1",
@@ -370,7 +543,6 @@ suiteFor("database", "valkey")("files that a script writes in pieces", () => {
       code: "CODE_FILE_PIECES_CLOSED",
     });
 
-    await sql`UPDATE code.runs SET generation=2 WHERE id=${id}::uuid`;
     const second = await attempt(2);
     await sweepFilePieces();
     expect(await redis.exists(key(id))).toBeFalsy();

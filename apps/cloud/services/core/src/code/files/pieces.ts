@@ -34,26 +34,33 @@ end
 local function held(generation, credential)
   return redis.call('HGET', key, 'generation') == generation and redis.call('HGET', key, 'credential') == credential
 end`;
-// A newer attempt starts from nothing: what the older one wrote is gone and no longer counts.
-const OPEN = `${SHARED}
+// The budget itself knows the share of the attempt that writes now, so the share goes back exactly once, also when the
+// record of that attempt is already gone. Files that arrived at once are not part of it.
+const RELEASE = `
 local budget = KEYS[2]
+local function release(last)
+  local attempt = tonumber(redis.call('HGET', budget, 'attempt') or '0')
+  if attempt == 0 or attempt > last then return end
+  redis.call('HINCRBY', budget, 'count', -tonumber(redis.call('HGET', budget, 'attempt_count')))
+  redis.call('HINCRBY', budget, 'bytes', -tonumber(redis.call('HGET', budget, 'attempt_bytes')))
+  redis.call('HDEL', budget, 'attempt', 'attempt_count', 'attempt_bytes')
+end`;
+// A newer attempt starts from nothing: what the older one wrote is gone and no longer counts.
+const OPEN = `${SHARED}${RELEASE}
 local generation, credential, file = ARGV[1], ARGV[2], ARGV[3]
 local current = tonumber(redis.call('HGET', key, 'generation') or '0')
 if current > tonumber(generation) or (current == tonumber(generation) and not held(generation, credential)) then return 'closed' end
-if current > 0 and current < tonumber(generation) then
-  if redis.call('EXISTS', budget) == 1 then
-    redis.call('HINCRBY', budget, 'count', -tonumber(redis.call('HGET', key, 'files') or '0'))
-    redis.call('HINCRBY', budget, 'bytes', -tonumber(redis.call('HGET', key, 'bytes') or '0'))
-  end
-  redis.call('UNLINK', key)
-end
+if current < tonumber(generation) then redis.call('UNLINK', key) end
+release(tonumber(generation) - 1)
 if tonumber(redis.call('HGET', budget, 'count') or '0') >= tonumber(ARGV[4]) then return 'run_files' end
 if tonumber(redis.call('HGET', budget, 'bytes') or '0') >= tonumber(ARGV[5]) then return 'run_bytes' end
 redis.call('HINCRBY', budget, 'count', 1)
+redis.call('HSET', budget, 'attempt', generation)
+redis.call('HINCRBY', budget, 'attempt_count', 1)
+redis.call('HINCRBY', budget, 'attempt_bytes', 0)
 redis.call('EXPIRE', budget, ARGV[6])
 redis.call('HSET', key, 'generation', generation, 'credential', credential, 'deadline', ARGV[7], 'locale', ARGV[9],
   file .. ':state', 'writing', file .. ':pieces', 0, file .. ':bytes', 0)
-redis.call('HINCRBY', key, 'files', 1)
 redis.call('HINCRBY', key, 'writing', 1)
 redis.call('PEXPIREAT', key, ARGV[8])
 redis.call('SADD', KEYS[3], ARGV[10])
@@ -67,8 +74,8 @@ if tonumber(redis.call('HGET', KEYS[2], 'bytes') or '0') + size > tonumber(ARGV[
 redis.call('HSET', key, file .. ':' .. ARGV[4], ARGV[6])
 redis.call('HINCRBY', key, file .. ':pieces', 1)
 redis.call('HINCRBY', key, file .. ':bytes', size)
-redis.call('HINCRBY', key, 'bytes', size)
 redis.call('HINCRBY', KEYS[2], 'bytes', size)
+if redis.call('HGET', KEYS[2], 'attempt') == ARGV[1] then redis.call('HINCRBY', KEYS[2], 'attempt_bytes', size) end
 redis.call('EXPIRE', KEYS[2], ARGV[9])
 return 'ok'`;
 const FINISH = `${SHARED}
@@ -93,11 +100,12 @@ if piece then redis.call('HDEL', KEYS[1], ARGV[1]) end
 return piece`;
 const DROP = `${SHARED}
 return drop(ARGV[1])`;
-const END = `
+const END = `${RELEASE}
+release(tonumber(ARGV[1]))
 local generation = redis.call('HGET', KEYS[1], 'generation')
 if generation and tonumber(generation) > tonumber(ARGV[1]) then return 0 end
 redis.call('UNLINK', KEYS[1])
-redis.call('SREM', KEYS[2], ARGV[2])
+redis.call('SREM', KEYS[3], ARGV[2])
 return 1`;
 
 const outcome = z.enum(["ok", "closed", "file_bytes", "run_bytes", "run_files"]);
@@ -217,9 +225,9 @@ export function createFilePieceStore(dependencies: Sealing) {
     async owners() {
       return z.array(z.uuid()).parse(await send("SMEMBERS", [OWNERS]));
     },
-    /** End an attempt and everything it stored; a newer attempt of the same run keeps its files. */
+    /** End an attempt: what it stored is gone and no longer counts. A newer attempt of the same run keeps its files. */
     async end(owner: string, generation: number) {
-      await run(END, [ownerKey(owner), OWNERS], [generation, owner]);
+      await run(END, [ownerKey(owner), runBudgetKey(owner), OWNERS], [generation, owner]);
     },
   };
 }

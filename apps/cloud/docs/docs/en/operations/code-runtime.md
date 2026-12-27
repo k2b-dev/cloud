@@ -416,7 +416,8 @@ about 2.7 times that space in Valkey, like the other generated files. Pieces are
 not calls. `core.code.calls_per_run` and `core.code.payload_bytes` do not apply
 to them, and they are not in the call log.
 
-Core removes the pieces of a run when it ends. If Core was stopped in the
-middle, the recovery that runs every five seconds removes the pieces of runs
-that Postgres no longer lists as running. It never removes a file of a running
-one. Without any Core, Valkey drops them one minute after the time limit of the run.
+Core removes the pieces of a run when an attempt ends, and they no longer count
+towards the limits of the next attempt. If Core was stopped in the middle, the
+recovery that runs every five seconds removes the pieces of runs that Postgres
+no longer lists as running. It never removes a file of a running one. Without
+any Core, Valkey drops them one minute after the time limit of the run.
