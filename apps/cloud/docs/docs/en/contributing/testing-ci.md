@@ -80,12 +80,13 @@ these three cases:
   nothing. A job in which something is red never counts, however slow the machine
   was.
 
-  The comment must prove that the machine was slow. A slow step that the change
-  cannot affect, such as the download of the repository, proves it. A slow step
-  that runs code, tests or checks of the repository does not prove it alone. The
-  comment must then also show that the machine was slow, for example with other
-  steps of the same job that the change cannot affect and that took many times as
-  long. Otherwise look for a hang in the change first.
+  The comment must prove that the machine was slow, and that this is why the job
+  ran into its limit. Only steps that the change cannot affect count, such as the
+  download of the repository. A step that runs code, tests or checks of the
+  repository does not count, because the change may have made it slow or made it
+  hang. Take the usual time of the whole job and add the time that the counted
+  steps lost. The sum must be more than the limit of the job. Otherwise look for
+  a hang in the change first.
 
 In all three cases, start the job again once, on the same commit. Putting the
 pull request into the merge queue again after such a run is this one start; there
