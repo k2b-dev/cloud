@@ -556,7 +556,8 @@ with an input that extends both schemas.
 
 A window that shows files with pictures and a list of places can use four
 more things from your application. All four are optional. A provider without
-them stays valid and works as before.
+them stays valid and works as before. The file chooser of this release shows
+your folders. It does not show recent files, pictures, or short lines yet.
 
 | Part | Where you declare it | Without it |
 | --- | --- | --- |
