@@ -4,7 +4,6 @@
 apps/cloud/services/assistant/src/frontend/AssistantWorkspace.approvals.behavior.test.tsx | 1
 apps/cloud/services/assistant/src/frontend/assistant-live.behavior.test.tsx | 1
 packages/cloud/src/ai/client/controller.behavior.test.ts | 2
-packages/cloud/src/ai/openai-api-slots.integration.test.ts | 1
 packages/cloud/src/ai/openai-api.test.ts | 1
 packages/cloud/src/ai/routes.integration.test.ts | 1
 packages/cloud/src/ai/stream.integration.test.ts | 1
