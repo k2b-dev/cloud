@@ -127,13 +127,16 @@ test("the time does not go on in a hidden calendar, and is right in the first fr
         root.style.display = "none";
         await frame();
         await frame();
-        const watch = new MutationObserver(() => {});
+        let changes = 0;
+        const watch = new MutationObserver((records) => {
+          changes += records.length;
+        });
         watch.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
         for (let turn = 0; turn < 3; turn++) {
           run();
           await frame();
         }
-        const changes = watch.takeRecords().length;
+        watch.disconnect();
         root.style.display = "";
         await frame();
         await frame();

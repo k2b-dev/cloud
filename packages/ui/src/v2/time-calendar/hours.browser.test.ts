@@ -919,6 +919,7 @@ test("the keys go on in the hours after a swipe, a pull at the times, and a clic
     expect(await focused()).toBe("2027-03-10 hour");
     // and the row for whole days, where nothing stands
     await costs.focus();
+    await settled(page);
     const free = (await front(page, '.k2-tcal-whole-day[data-day="2027-03-08"]').boundingBox())!;
     await page.mouse.click(free.x + free.width / 2, free.y + free.height - 3);
     expect(await focused()).toMatch(/hour$/);
