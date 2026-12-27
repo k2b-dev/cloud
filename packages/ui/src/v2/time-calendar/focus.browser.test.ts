@@ -49,21 +49,27 @@ const works = async (page: Page) => {
   await page.keyboard.press("j");
   return (await from()) > before;
 };
-/** Waits until the weeks have not moved for a while. A band that stretches or straightens itself is not there yet. */
-const rested = async (page: Page) => {
+/**
+ * Waits until the weeks have not moved for a while. A band that stretches or straightens itself is not there yet, and after
+ * a gesture it stands still for up to 0.8 seconds before it does.
+ */
+const rested = async (page: Page, cause: string) => {
   // settled: this is the wait itself
-  await page.evaluate(async () => {
-    const at = () => {
-      const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
-      return `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
-    };
-    for (let [before, since, end] = [at(), performance.now(), performance.now() + 8000]; performance.now() < end; ) {
-      await new Promise((done) => setTimeout(done, 50));
-      if (at() !== before) [before, since] = [at(), performance.now()];
-      else if (performance.now() - since > 900 && before.endsWith("undefined")) return;
-    }
-    throw new Error(`the weeks never came to rest: ${at()}`);
-  });
+  await page.evaluate(
+    async (still) => {
+      const at = () => {
+        const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+        return `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
+      };
+      for (let [before, since, end] = [at(), performance.now(), performance.now() + 8000]; performance.now() < end; ) {
+        await new Promise((done) => setTimeout(done, 50));
+        if (at() !== before) [before, since] = [at(), performance.now()];
+        else if (performance.now() - since > still && before.endsWith("undefined")) return;
+      }
+      throw new Error(`the weeks never came to rest: ${at()}`);
+    },
+    /wheel|pinch/.test(cause) ? 900 : 250,
+  );
   await settled(page);
 };
 type At = { x: number; y: number };
@@ -190,7 +196,7 @@ for (const step of STEPS) {
             await run(page);
             const seen = [await focused(page)];
             if (kind === "motion") {
-              await rested(page);
+              await rested(page, cause);
               seen.push(await focused(page));
             }
             if (WHERE[name] && seen[0] !== WHERE[name]) wrong.push(`${name}: ${seen[0]} instead of ${WHERE[name]}`);
@@ -251,7 +257,7 @@ for (const step of STEPS) {
           const right = (gone as readonly string[]).includes(cause) ? "" : done;
           const seen = [await does(page)];
           if (cause in MOTION) {
-            await rested(page);
+            await rested(page, cause);
             seen.push(await does(page));
           }
           if (seen.some((what) => what !== right)) wrong.push(`${name}: ${JSON.stringify(seen)} instead of ${JSON.stringify(right)}`);
