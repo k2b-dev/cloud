@@ -433,6 +433,25 @@ for (const size of sizes) {
         .filter({ visible: true })
         .first();
       const end = () => page.locator("main .k2-sec").last().getByRole("textbox").last();
+      // a test that fails says so, not that saving failed
+      await page.route("**/api/admin/core/ai/providers/*/test", (route) => json(route, { message: refusal.message }, 500));
+      for (const [query, item] of [
+        ["sec=providers&p=cortecs&pane=conn", /^(Test connection|Verbindung testen)$/],
+        ["sec=providers&p=cortecs&m=gpt-oss-120b", /^(Test|Testen)$/],
+      ] as const) {
+        await goto(query, size, lang);
+        await page
+          .locator(".k2-pane[data-detail]")
+          .last()
+          .getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ })
+          .first()
+          .click();
+        await page.getByRole("menuitem", { name: item }).click();
+        const untested = page.getByRole("alert").getByText(/^(The connection test failed\.|Verbindungstest fehlgeschlagen\.)/);
+        await untested.waitFor();
+        expect(await inSight(untested)).toBe(true);
+        expect(await page.getByText(/and more|^(Could not save|Speichern fehlgeschlagen)/).count()).toBe(0);
+      }
       await goto("sec=providers&p=cortecs&pane=conn", size, lang);
       await addRow(page.locator("main .k2-sec").last());
       await fillRows(page.locator("main"), [["bad name", "demo"]]);
@@ -442,7 +461,7 @@ for (const size of sizes) {
       const error = page.getByRole("alert").getByText(says.name);
       await error.waitFor();
       expect(await inSight(error)).toBe(true);
-      expect(fixture.requests.filter((request) => request.method !== "GET")).toEqual([]);
+      expect(fixture.requests.filter((request) => request.method !== "GET" && !request.path.endsWith("/test"))).toEqual([]);
       // a failure stands at the top of the page, the last step was made at its end
       await fillRows(page.locator("main"), [["X-Demo", "demo"]]);
       await end().scrollIntoViewIfNeeded();

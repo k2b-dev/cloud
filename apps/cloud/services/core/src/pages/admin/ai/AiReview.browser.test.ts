@@ -103,7 +103,8 @@ test("a refused model test preserves the draft and reports the failure in the de
   const name = page.getByRole("textbox", { name: /^Display name/ });
   await name.fill("Keep my draft");
   await moreActions("Test");
-  await main().locator('[data-k2-part="Notice"]').getByText("The provider test is unavailable.", { exact: true }).waitFor();
+  await main().locator('[data-k2-part="Notice"]').getByText("The connection test failed. Try again.", { exact: true }).waitFor();
+  expect(await page.getByText("The provider test is unavailable.").count()).toBe(0);
   expect(await name.inputValue()).toBe("Keep my draft");
   expect(new URL(page.url()).searchParams.get("m")).toBe("gpt-oss-120b");
   expect(errors).toEqual([]);

@@ -124,7 +124,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
         return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(failure instanceof Error ? failure.message : t().loadFailed);
+        setError(t().testFailed);
         throw failure;
       }
     },
@@ -253,8 +253,8 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
       </Show>
       <Show when={error()}>
         <div ref={failedNotice}>
-          <Notice tone="bad" title={t().saveFailed}>
-            {error() === t().saveFailed ? undefined : error()}
+          <Notice tone="bad" title={error() === t().testFailed ? t().testFailed : t().saveFailed}>
+            {error() === t().saveFailed || error() === t().testFailed ? undefined : error()}
           </Notice>
         </div>
       </Show>

@@ -315,7 +315,7 @@ export default function ModelDetail(props: {
         );
         return reloadAiArea();
       } catch (failure) {
-        if (!abortSignal.aborted) setError(failure instanceof Error ? failure.message : t().loadFailed);
+        if (!abortSignal.aborted) setError(t().testFailed);
         throw failure;
       }
     },
@@ -500,8 +500,8 @@ export default function ModelDetail(props: {
       </Show>
       <Show when={error()}>
         <div ref={failedNotice}>
-          <Notice tone="bad" title={t().saveFailed}>
-            {error()}
+          <Notice tone="bad" title={error() === t().testFailed ? t().testFailed : t().saveFailed}>
+            {error() === t().testFailed ? undefined : error()}
           </Notice>
         </div>
       </Show>
