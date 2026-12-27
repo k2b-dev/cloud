@@ -258,8 +258,7 @@ const DialogRoot = (incoming: DialogProps) => {
       const focused = document.activeElement;
       if (!(focused instanceof HTMLElement) || focused === content || !content.contains(focused)) return undefined;
       // an error under the field in use is read with it, also when it comes together with words in the foot
-      const field = focused.closest<HTMLElement>(".k2-field");
-      return field?.querySelector(":scope > .k2-field-message[data-error]") ? field : focused;
+      return focused.closest<HTMLElement>(".k2-field:has(> .k2-field-message[data-error])") ?? focused;
     };
     // the dialog at rest, as its content and its styles size it: read again whenever they change its size, while no
     // status change is kept (this only reads)
@@ -377,7 +376,7 @@ const DialogRoot = (incoming: DialogProps) => {
       <div class="k2-slot" data-slot="foot" ref={keepBox}>
         <div class="k2-bar">
           <DialogAside>{props.footStart}</DialogAside>
-          <DialogStatus placed={"status" in props}>{props.status}</DialogStatus>
+          <DialogStatus empty={"status" in props ? "placed" : ""}>{props.status}</DialogStatus>
           <DialogButtons>{props.foot}</DialogButtons>
         </div>
       </div>
@@ -411,19 +410,15 @@ const DialogAside = (props: { children: JSX.Element }) => {
  * nodes, which a hydrating browser then looks for) and would outlive the dialog's closing.
  */
 const DialogStatus = (props: {
-  /** The dialog has a `status`, though it may be empty: the sheet keeps the place of its words from the start. */
-  placed: boolean;
+  /** `placed` when the dialog has a `status`, though it may be empty: the sheet keeps the place of its words from the start. */
+  empty: "placed" | "";
   children: JSX.Element;
 }) => {
   const status = resolveChildren(() => props.children);
   return (
     // the live region stands from the dialog's opening on, empty and unseen without words, so a screen reader already
     // follows it when its first words come (a failed save) and announces them; only its words change
-    <div
-      class="k2-bar-start k2-dialog-status"
-      role="status"
-      data-empty={status() === undefined ? (props.placed ? "placed" : "") : undefined}
-    >
+    <div class="k2-bar-start k2-dialog-status" role="status" data-empty={status() === undefined ? props.empty : undefined}>
       {status()}
     </div>
   );

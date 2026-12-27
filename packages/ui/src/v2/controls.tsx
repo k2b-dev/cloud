@@ -346,7 +346,7 @@ const FieldFrame = (frame: {
   );
   const was = frame.was;
   // A group of choices is named by its label line; one control is labelled by it.
-  return grouped ? (
+  return grouped || named ? (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: only labelled fields carry a group role and its accessible name.
     <div
       class="k2-field"
@@ -356,32 +356,12 @@ const FieldFrame = (frame: {
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
-      role={hasLabel() ? "group" : undefined}
-      aria-labelledby={hasLabel() ? label : undefined}
-    >
-      <Show when={hasLabel()}>
-        <span class="k2-field-label" id={label} title={labelText()}>
-          {labelLine()}
-        </span>
-      </Show>
-      {deed}
-      {content}
-      {was}
-      {messageLine}
-    </div>
-  ) : named ? (
-    <div
-      class="k2-field"
-      data-k2-part={part}
-      data-setting={setting}
-      data-compact={frame.setting && props.compact ? "" : undefined}
-      data-action={hasLabel() && props.action ? "" : undefined}
-      data-unlabelled={hasLabel() ? undefined : ""}
-      data-was={props.was ? "" : undefined}
+      role={grouped && hasLabel() ? "group" : undefined}
+      aria-labelledby={grouped && hasLabel() ? label : undefined}
     >
       <Show when={hasLabel()}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
-        <span class="k2-field-label" id={label} title={labelText()} onClick={() => named?.()}>
+        <span class="k2-field-label" id={label} title={labelText()} onClick={() => grouped || named?.()}>
           {labelLine()}
         </span>
       </Show>
