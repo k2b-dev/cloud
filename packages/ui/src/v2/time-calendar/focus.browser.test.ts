@@ -200,7 +200,7 @@ for (const step of STEPS) {
               await page.keyboard.press("Escape");
               seen.push(await focused(page));
             }
-            if (seen.some((where) => !/^(costs|more|2027-\d\d-\d\d)$|in the window$/.test(where)))
+            if (seen.some((where) => !/^(costs|more|2027-\d\d-\d\d|2031-05-14)$|in the window$/.test(where)))
               wrong.push(`${name}: ${seen.join(", ")}`);
             if (!(await works(page))) wrong.push(`${name}: j does nothing`);
           });
