@@ -484,6 +484,11 @@ test("swiping over the small card turns the page below it", async () => {
     await rested(page);
     expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
     expect(await card.count()).toBe(0);
+    // the event that had it lies in the week before now, and no key opens it from there
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await card.count()).toBe(0);
+    expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.day)).toBe("2027-03-17");
   });
 }, 20_000);
 

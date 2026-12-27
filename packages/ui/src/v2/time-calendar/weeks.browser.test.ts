@@ -1,20 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import type axeCore from "axe-core";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
-import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
+import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
 import type { TimeCalendarEvent } from "./types";
-
-declare global {
-  interface Window {
-    axe?: typeof axeCore;
-  }
-}
-const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 
 let pages: CalendarPages;
 beforeAll(async () => {
@@ -1646,26 +1637,11 @@ test("nothing sticks out of its days or lies on something else, at every width a
 
 test("the band, the small card and the list of a day pass axe, light and dark", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true, opens: true }), WIDE, async (page) => {
-    await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
       // A window that still fades in has pale words.
       await settled(page);
-      const found = await page.evaluate(async () => {
-        const result = await window.axe!.run(document.querySelector("#root")!, {
-          elementRef: true,
-          // It wants the words in the order they stand on the screen. A name here begins with the title and ends with the time.
-          rules: { "label-content-name-mismatch": { enabled: false } },
-          resultTypes: ["violations"],
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-        });
-        // The rows are 20 px high and 22 px apart by design, and everything in them is in the list of the day as well.
-        const meant = ".k2-tcal-band .k2-tcal-entry, .k2-tcal-more";
-        return result.violations.flatMap(({ id, nodes }) =>
-          nodes
-            .filter(({ element }) => !(id === "target-size" && element?.matches(meant)))
-            .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
-        );
-      });
+      // The rows are 20 px high and 22 px apart by design, and everything in them is in the list of the day as well.
+      const found = await axeFaults(page, ".k2-tcal-band .k2-tcal-entry, .k2-tcal-more");
       expect({ state, found }).toEqual({ state, found: [] });
     };
     for (const theme of ["light", "dark"]) {
