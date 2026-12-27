@@ -3,7 +3,7 @@
  * waits: the press is kept with its place and done in the editor's row, which has the same elements. A selection moves
  * along in the same way. A change pressed in an editor that cannot be written in yet waits here as well.
  */
-import type { EditorSelection, Transaction } from "@codemirror/state";
+import type { ChangeSet, EditorSelection, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { onCleanup } from "solid-js";
 import { plainLines, sameLine } from "./same-line";
@@ -458,6 +458,15 @@ const LOST: Kept = {
   addsRow: false,
   lost: true,
 };
+/** Whether a change deletes a line whole or beyond one of its ends. */
+const cutsLine = (changes: ChangeSet, { from, to }: Kept): boolean => {
+  let cuts = false;
+  changes.iterChangedRanges((start, end) => {
+    if (start < end && start <= to && end >= from)
+      cuts ||= (start <= from && end >= to) || (start < from && end > from) || (start < to && end > to);
+  }, true);
+  return cuts;
+};
 /** Changes come first, then the choice of a tag, then everything else as it was pressed. */
 const stepOf = ([press, place]: [Press, Kept]) => (place.opens ? 1 : press.changes ? 0 : 2);
 /**
@@ -842,6 +851,11 @@ export const followEarlyPresses = (options: {
       const { changes, newDoc: after } = tr;
       for (const place of kept.values()) {
         if (place.lost) continue;
+        // Someone took the line away or wrote it anew. An equal one may stand there now, but not the one that was pressed.
+        if (!compared && !doing && cutsLine(changes, place)) {
+          place.lost = true;
+          continue;
+        }
         const says = (line: number) => saysAt(after, line, place.lines);
         // Text put in right above or below may have parted the line from one of its ends.
         const ends = [changes.mapPos(place.from, 1), changes.mapPos(place.to, -1)].map((pos) => after.lineAt(pos).number);

@@ -366,6 +366,8 @@ export const serverState = {
   routeStateDown: false,
   /** The other note of the notebook. */
   agendaMarkdown: "# Agenda\n\n",
+  /** Another person changes the open note, whose editor has connected. */
+  someoneEdits: (_change: (text: Y.Text) => void) => {},
   /** Sends what stands behind the note in the page's HTML; with `late` the server holds it back until then. */
   sendRest: () => {},
 };
@@ -639,14 +641,26 @@ export const startNoteServer = async () => {
     },
     websocket: {
       open(socket) {
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, Buffer.from(serverState.snapshot, "base64"));
+        const push = (payload: string) =>
+          socket.send(
+            JSON.stringify({
+              type: notebooksYjs.wsType.syncPush,
+              payload: {
+                noteId: serverState.openedId,
+                historyIncomplete: false,
+                updates: [{ cursor: null, payload, originPeerId: null, restoreRevision: "0" }],
+              },
+            }),
+          );
+        serverState.someoneEdits = (change) => {
+          const before = Y.encodeStateVector(doc);
+          change(doc.getText("codemirror"));
+          push(Buffer.from(Y.encodeStateAsUpdate(doc, before)).toString("base64"));
+        };
         // The first edit connects; the server sends the note's state before it is ready, as the real one does.
-        const updates = [{ cursor: null, payload: serverState.snapshot, originPeerId: null, restoreRevision: "0" }];
-        socket.send(
-          JSON.stringify({
-            type: notebooksYjs.wsType.syncPush,
-            payload: { noteId: serverState.openedId, historyIncomplete: false, updates },
-          }),
-        );
+        push(serverState.snapshot);
         socket.send(
           JSON.stringify({
             type: notebooksYjs.wsType.replayReady,

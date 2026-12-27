@@ -647,6 +647,56 @@ test("a press on a drawn block is not lost when the server brings another drawin
   }
 }, 30_000);
 
+const TAGS = "#open #home";
+const TAG_LINES = [
+  "# Plan",
+  "",
+  "- [ ] Zelt",
+  "",
+  TAGS,
+  TAGS,
+  "",
+  ...Array.from({ length: 80 }, (_, index) => `Absatz ${index + 1} im Text.\n`),
+].join("\n");
+/** What another person does with two equal lines while a press on "+ Tag" of the first one waits for its row. */
+const BESIDE_EQUALS: Record<string, { change: (text: { delete: (at: number, length: number) => void }) => void; there: boolean }> = {
+  "the pressed line goes": { change: (text) => text.delete(TAG_LINES.indexOf(TAGS), TAGS.length + 1), there: false },
+  "a stretch goes that begins in the pressed line": {
+    change: (text) => text.delete(TAG_LINES.indexOf(TAGS) + 5, TAGS.length + 1),
+    there: false,
+  },
+  "the line below goes": { change: (text) => text.delete(TAG_LINES.indexOf(TAGS) + TAGS.length, TAGS.length + 1), there: true },
+};
+for (const [what, { change, there }] of Object.entries(BESIDE_EQUALS))
+  test(`the choice of one more tag never opens at an equal line beside its own: ${what}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(10_000);
+    try {
+      serverState.given = TAG_LINES;
+      const { preview, takeOver } = await openEarly(page, "given&page");
+      // The task makes the editor connect, as any change does.
+      await preview.locator('input[type="checkbox"]').first().click();
+      await preview.locator(".cm-tag-add").first().click();
+      await preview.locator(".k2b-scroll-area").evaluate((port) => {
+        port.scrollTop = 1500;
+      });
+      await takeOver();
+      await writable(page);
+      await settle(page);
+      serverState.someoneEdits(change);
+      if (!there) await page.getByText("Not carried out").first().waitFor();
+      await settle(page);
+      await scrollToTop(page);
+      if (there) await page.locator(".nb-tag-picker").waitFor();
+      await settle(page);
+      expect(await page.locator(".cm-line").filter({ hasText: "#open" }).count()).toBe(1);
+      expect(await page.locator(".nb-tag-picker").count()).toBe(Number(there));
+      expect((await page.getByText("Not carried out").count()) > 0).toBe(!there);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
 for (const [what, goesOn] of [
   ["the person scrolls back", false],
   ["the person does something else first", true],
