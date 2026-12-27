@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-16
+updated: 2026-12-27
 ---
 
 # Resource authorization
@@ -376,7 +376,8 @@ result, including any floor.
 
 User and user-delegated actors use their user grants. Standalone, agent and
 resource-bound accounts are capped by their credential scopes. Code invocations
-use their verified mandate and exact account grants; Code accounts have no credentials.
+use their verified mandate, exact account grants and public grants up to `read`;
+Code accounts have no credentials.
 Standalone, agent and Code accounts have no resource binding; resource-bound
 accounts must match the application, resource type and exact resource ID.
 Use the context's `app` option for application-qualified scopes.

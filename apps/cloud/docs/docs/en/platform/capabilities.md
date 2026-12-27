@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-12
+updated: 2026-12-27
 ---
 
 # App capabilities
@@ -362,9 +362,11 @@ and limits are described in
 A Code service account receives ordinary View or Edit shares through the
 target's normal share dialog. No Code adapter or Code declaration is required
 for the target. Keep the same permission-aware domain services for API,
-capability and background calls. Each call checks the account's current direct
-grants. Code receives neither Manage nor inherited group, signed-in or public
-rights. See [Code with access](/en/docs/identity/authorization#code-with-access)
+capability and background calls. Each call checks the account's current
+grants. Its own grants count, and a public grant lets Code read, also when the
+grant allows more. Grants to groups or to all signed-in people give Code
+nothing, and it never receives Manage. See
+[Code with access](/en/docs/identity/authorization#code-with-access)
 for the shared editor, exact handle lookup and transactional manager checks.
 
 `access.readable` remains independent: it supplies app-to-app reader checks.

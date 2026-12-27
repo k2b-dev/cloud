@@ -14,8 +14,9 @@ handle or a setting that names a resource grants nothing.
 A service account has no sign-in, no API key and a copyable **handle** such
 as `code-7k2q9m4xwt`, shown on the Code page. A resource's manager gives it
 access with **Add service account** in that resource's share dialog,
-**View** or **Edit**. Groups, "all signed-in people" and public links give a
-service account nothing; **Manage** is refused. The share survives new
+**View** or **Edit**. Groups and "all signed-in people" give a service account
+nothing; **Manage** is refused. It can read what is public without a share, but
+never change it, also when the public share allows more. The share survives new
 versions and pauses and changes only through normal sharing.
 
 Tell the person after submitting which resources the service account needs

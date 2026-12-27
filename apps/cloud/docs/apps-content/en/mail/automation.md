@@ -5,7 +5,7 @@ section: Work
 order: 112
 description: Test incoming-mail rules with feat/code, use the Mail CLI, and integrate drafts and attachments through capabilities.
 tags: [mail, automation, code, cli, capabilities]
-updated: 2026-12-13
+updated: 2026-12-27
 ---
 
 # Automate Mail
@@ -25,8 +25,9 @@ version. For a local TypeScript project, follow
 
 You need mailbox **Manage** access and **Code editor** rights to set up its Code.
 Grant the Code account **View** or **Edit** separately, using its exact handle
-in the mailbox sharing dialog. Code inherits no group or public access and
-cannot become a mailbox manager. Revocation applies at the next access check.
+in the mailbox sharing dialog. Code inherits no group access and
+cannot become a mailbox manager. A mailbox cannot be public. Revocation applies
+at the next access check.
 
 ### File noise and keep important mail visible
 

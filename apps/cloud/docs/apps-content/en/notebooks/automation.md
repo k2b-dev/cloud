@@ -5,7 +5,7 @@ section: Work
 order: 122
 description: Use the CLI and capabilities to edit notes safely, react to discussions, and configure integrations.
 tags: [notebooks, automation, cli, capabilities, code]
-updated: 2026-12-21
+updated: 2026-12-27
 ---
 
 # Automate Notebooks
@@ -104,8 +104,10 @@ rule, other writers get `NOTE_DELETE_ADMIN_ONLY` or `NOTE_LOCK_ADMIN_ONLY`
 (403). Ask a manager rather than removing the note's content as a workaround.
 
 Personal Code runs as its person. Resource Code service accounts need a direct
-share by their Code handle, with View or Edit; activation grants nothing and
-Code accounts cannot receive Manage. See [Code with access](/en/docs/identity/authorization#code-with-access).
+share by their Code handle, with View or Edit. They can read a public notebook
+without a share, but never change it. Activation grants nothing, and Code
+accounts cannot receive Manage. See
+[Code with access](/en/docs/identity/authorization#code-with-access).
 Page comments also require a user-backed identity: do not assume resource Code
 can create them merely because it has Edit.
 
