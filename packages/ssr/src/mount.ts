@@ -60,6 +60,15 @@ export const islandOf = (owner: Owner): HTMLElement | undefined => {
 };
 
 /**
+ * The first props comment before the first element: whitespace or another comment in front of it (hand-written or
+ * reformatted markup) does not hide it. By node type: a minimal DOM may define no Comment global.
+ */
+const propsComment = (element: HTMLElement): ChildNode | undefined => {
+  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling)
+    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) return node;
+};
+
+/**
  * The wrapper's serialized props. The server writes them as the comment `<!--ssr-props:{…}-->`, the wrapper's first
  * child; it leaves the markup before each render, and the text last read stays readable for Try again and a mount
  * after disposal.
@@ -67,14 +76,10 @@ export const islandOf = (owner: Owner): HTMLElement | undefined => {
 const propsText = (element: HTMLElement): string | undefined => {
   const islands = registry();
   islands.props ??= new WeakMap();
-  // The first props comment before the first element: whitespace or another comment in front of it (hand-written or
-  // reformatted markup) does not hide it. By node type: a minimal DOM may define no Comment global.
-  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling) {
-    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) {
-      islands.props.set(element, node.nodeValue.slice(PROPS_COMMENT.length));
-      node.remove();
-      break;
-    }
+  const text = serverProps(element);
+  if (text !== undefined) {
+    islands.props.set(element, text);
+    propsComment(element)?.remove();
   }
   return islands.props.get(element);
 };
@@ -83,10 +88,7 @@ const propsText = (element: HTMLElement): string | undefined => {
 export const mountedProps = (element: HTMLElement): string | undefined => registry().props?.get(element);
 
 /** Internal navigation API: the props of server markup that has not mounted, without taking its comment. */
-export const serverProps = (element: HTMLElement): string | undefined => {
-  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling)
-    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) return node.nodeValue.slice(PROPS_COMMENT.length);
-};
+export const serverProps = (element: HTMLElement): string | undefined => propsComment(element)?.nodeValue?.slice(PROPS_COMMENT.length);
 
 const MISSING_PROPS =
   "[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a proxy or optimizer strip HTML comments from the page?";
@@ -151,7 +153,7 @@ const mountElement = <Props extends object>(
       const active = document.activeElement;
       const server = [...all];
       const focused = active ? server.indexOf(active) : -1;
-      let areas: Element[] = [];
+      let kept: ((target: Element | null) => boolean)[] = [];
       const typed = captureTypedFields(element);
       element.innerHTML = "";
       const dispose = render(() => {
@@ -163,12 +165,12 @@ const mountElement = <Props extends object>(
         }
         // The first effect: the markup is there, and what the component scrolls itself comes after it and stays.
         createEffect(() => {
-          areas = places.map(([before, top, left]) => {
+          kept = places.map(([before, top, left]) => {
             const area = all[server.indexOf(before)] ?? before;
-            // The browser may draw other elements than the server. Squares, since some areas count below zero.
-            if (area.className === before.className && (area.scrollTop ** 2 < top ** 2 || area.scrollLeft ** 2 < left ** 2))
+            // The browser may draw other elements than the server.
+            if (area.className === before.className && Math.hypot(area.scrollTop, area.scrollLeft) < Math.hypot(top, left))
               area.scrollTo({ top, left, behavior: "instant" });
-            return area;
+            return (target) => area.contains(target) && Math.hypot(area.scrollTop - top, area.scrollLeft - left) < 2;
           });
         });
         return createComponent(ErrorBoundary, {
@@ -201,12 +203,7 @@ const mountElement = <Props extends object>(
           // Take the nodes before any event, since the collection is live.
           const node = all[focused];
           const typedFocus = restoreTypedFields(element, typed);
-          const inPlace = areas.every((area, index) => {
-            const [, top, left] = places[index]!;
-            return (
-              area.contains(typedFocus?.field ?? node ?? null) && Math.abs(area.scrollTop - top) + Math.abs(area.scrollLeft - left) < 2
-            );
-          });
+          const inPlace = kept.every((holds) => holds(typedFocus?.field ?? node ?? null));
           if (typedFocus) focusTypedField(typedFocus, inPlace);
           else if (node instanceof HTMLElement) restoreFocus(node, restoreHeading(active, node) || inPlace);
         };

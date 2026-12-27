@@ -29,8 +29,8 @@ export const composingField = (): Element | undefined => {
 };
 
 export const composingIn = (root: Element): boolean => {
-  const target = (globalThis as { [COMPOSING]?: unknown })[COMPOSING];
-  return target instanceof Node && root.contains(target);
+  const field = composingField();
+  return !!field && root.contains(field);
 };
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
@@ -70,7 +70,7 @@ export const captureTypedFields = (root: Element): Carried[] => {
   const carried: Carried[] = [];
   for (const [key, list] of textFields(root))
     list.forEach((field, index) => {
-      if (!typed.has(field) || field.value === field.defaultValue) return;
+      if (!typedField(field)) return;
       carried.push({
         key,
         index,
