@@ -157,7 +157,7 @@ a `status` for HTTP. There is never a partial result.
 | `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
-| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field would be lost, and no notice can name it |
 | `TOO_LARGE` | 413 | The file or its unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The file has more pages than `maxPages` |
 | `INVALID_INPUT` | 400 | The call names no page, a page that does not exist or an impossible rotation |

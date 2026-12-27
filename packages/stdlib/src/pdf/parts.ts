@@ -14,7 +14,7 @@ import type { PdfFieldInfo, PdfNotice } from "./contracts";
 import { allPages, type Copier, pageOf, placesOf } from "./copy";
 import { decisionOf } from "./entries";
 import { pageOfTag } from "./files";
-import { ByName, isText, name, type Pace, partsOf, perSource, type Source, type SourcePage } from "./source";
+import { ByName, isText, name, type Pace, partsOf, perSource, Refusal, type Source, type SourcePage } from "./source";
 
 /** The parts of a document that lie beside its pages. Each function writes its part of the result. */
 
@@ -88,7 +88,11 @@ const annotationsOf = (source: Source, pages: readonly SourcePage[]) =>
  * All fields with their full names. A field without a name has an empty one. What lies below a field comes before it.
  * `listed` are those that the form lists.
  */
-const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<{ nodes: Field[]; listed: PDFObject[] }> => {
+const fieldsOf = async (
+  source: Source,
+  pages: readonly SourcePage[],
+  pace: Pace,
+): Promise<{ nodes: Field[]; listed: PDFObject[]; dropped: boolean }> => {
   const annotations = annotationsOf(source, pages);
   const places = await levelsOf(source, annotations, pace);
   // A place on a page may name a level above it that does not list the place. Readers still show it as part of it.
@@ -140,7 +144,12 @@ const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace
   for (const value of new Set(annotations.flatMap((value) => places.get(value) ?? []))) await walk(value);
   // In damaged files, levels can lead only to each other. Readers still show their places as fields.
   if (nodes.length === 0 && visited.size > 0) nodes.push({ name: "", kind: "other", signed: false });
-  return { nodes, listed };
+  // A field that the form lists below another one comes along with it. If that one does not know it, it would be gone.
+  const dropped = inForm.some((value) => {
+    const dict = source.dict(value);
+    return dict !== undefined && !visited.has(dict) && !allPages(source, pages).has(value);
+  });
+  return { nodes, listed, dropped };
 };
 
 /** The fields that `inspect` tells. */
@@ -149,7 +158,8 @@ export const listFields = async (source: Source, pages: readonly SourcePage[], p
 /** The form with all its fields. */
 export const writeForm = async (copier: Copier, out: PDFContext, notify: Notify, pace: Pace): Promise<PDFDict | undefined> => {
   const { source } = copier;
-  const { nodes, listed } = await fieldsOf(source, copier.all, pace);
+  const { nodes, listed, dropped } = await fieldsOf(source, copier.all, pace);
+  if (dropped) throw new Refusal("UNSUPPORTED", "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.");
   const from = formOf(source);
   let signed = ((source.number(from?.get(name("SigFlags"))) ?? 0) & 1) === 1;
   for (const field of nodes) {
@@ -412,11 +422,14 @@ const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
   const entries = source.tree(source.catalog.get(name("PageLabels")), "Nums");
   /** Entries of labels that the result does not take over. */
   const lost = new Set<string>();
-  // Viewers do not look at a key that is no position of a page.
-  const ranges = entries
-    .flatMap(([key, value]) => {
-      const from = key instanceof PDFNumber ? key.asNumber() : -1;
-      if (!Number.isInteger(from) || from < 0 || from >= pages.length) return [];
+  // Viewers do not look at a key that is no position of a page, nor at an entry that a later one replaces.
+  const places = new Map<number, PDFObject>();
+  for (const [key, value] of entries) {
+    const from = key instanceof PDFNumber ? key.asNumber() : -1;
+    if (Number.isInteger(from) && from >= 0 && from < pages.length) places.set(from, value);
+  }
+  const ranges = [...places]
+    .map(([from, value]) => {
       const [found, dict] = [source.get(value), source.dict(value)];
       const [style, prefix, start] = ["S", "P", "St"].map((key) => source.get(dict?.get(name(key))));
       if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
@@ -426,7 +439,7 @@ const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
       const counts = Number.isInteger(first) && first > 0 && first <= LARGEST;
       if (!counts) lost.add("PageLabels.St");
       if (style && !STYLES.has(style)) lost.add("PageLabels.S");
-      return [{ from, style: style && STYLES.has(style) ? style : undefined, prefix, first: counts ? first : 1 }];
+      return { from, style: style && STYLES.has(style) ? style : undefined, prefix, first: counts ? first : 1 };
     })
     .sort((a, b) => a.from - b.from);
   let position = -1;

@@ -70,6 +70,16 @@ export const readPoppler = async (bytes: Uint8Array, { annotations = true } = {}
   };
 };
 
+/** The number that Poppler shows for each page. It writes it into the comments of PostScript. */
+export const popplerLabels = async (bytes: Uint8Array) =>
+  [...(await text(["pdftops", "-", "-"], bytes)).matchAll(/^%%Page: (.*) \d+$/gm)].map((match) => match[1]!.replace(/^\((.*)\)$/, "$1"));
+
+/** Only the pictures of the pages. */
+export const drawPoppler = async (bytes: Uint8Array) => pictures(await run(["pdftoppm", "-r", "48", "-cropbox", "-"], bytes));
+
+/** Whether the tools for `popplerLabels` and `drawPoppler` are there. */
+export const hasPoppler = prefix.length > 0 || ["pdftops", "pdftoppm"].every((tool) => Bun.which(tool));
+
 /** Turns a picture clockwise. */
 export const turned = ({ width, height, pixels }: Picture, degrees: number): Picture => {
   if (degrees === 0) return { width, height, pixels };
