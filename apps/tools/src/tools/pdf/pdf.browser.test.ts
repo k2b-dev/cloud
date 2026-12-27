@@ -102,6 +102,9 @@ const order = (page: Page) =>
 const drawn = (page: Page, count: number) =>
   page.waitForFunction((count) => document.querySelectorAll(".pdf-grid img").length >= count, count, { timeout: 30_000 });
 
+/** As the shortcut itself decides between the two keys. */
+const undoKey = async (page: Page) => ((await page.evaluate(() => /mac/i.test(navigator.userAgent))) ? "Meta+z" : "Control+z");
+
 const save = async (page: Page) => {
   await page.getByRole("button", { name: "Save PDF" }).last().click();
   const dialog = page.getByRole("dialog", { name: "Save PDF" });
@@ -165,7 +168,7 @@ const drop = (page: Page, files: { name: string; type?: string; bytes?: Uint8Arr
 /**
  * Counts in the page what stays open for pictures: workers, documents in them (as pdf.js asks its reader to open and to
  * end them) and addresses of pictures, and the most workers and documents there ever were at once. `breakNext` hands
- * the next document to pdf.js damaged.
+ * that many next documents to pdf.js damaged.
  */
 const counted = () => {
   const running = new Map<Worker, number>();
@@ -189,8 +192,10 @@ const counted = () => {
       if (action === "GetDocRequest") {
         running.set(this, (running.get(this) ?? 0) + 1);
         count();
-        if (Reflect.get(globalThis, "breakNext")) {
-          Reflect.set(globalThis, "breakNext", false);
+        Reflect.set(globalThis, "opened", Number(Reflect.get(globalThis, "opened") ?? 0) + 1);
+        const broken = Number(Reflect.get(globalThis, "breakNext") ?? 0);
+        if (broken > 0) {
+          Reflect.set(globalThis, "breakNext", broken - 1);
           Reflect.set(Reflect.get(message as object, "data"), "data", new Uint8Array([1, 2, 3]));
         }
       }
@@ -232,6 +237,58 @@ const comesTo = (page: Page, expected: Partial<Resources>) =>
 /** What an open file holds: the two workers of its pictures, one document in them and a picture of each page. */
 const oneFile = (pages: number): Resources => ({ workers: 2, documents: 1, pictures: pages });
 const nothing: Resources = { workers: 0, documents: 0, pictures: 0 };
+/** The document with this number was handed to pdf.js, so the page is waiting for a drawing in it. */
+const openedNumber = (page: Page, number: number) =>
+  page.waitForFunction((number) => Reflect.get(globalThis, "opened") === number, number, { timeout: 10_000 });
+/** Two workers for the pictures of the open file and one that reads the next. */
+const MOST_WORKERS = 3;
+const loadAgain = (page: Page) => page.getByRole("button", { name: "Load previews again" });
+
+/**
+ * A page that the test can put behind another tab. Playwright keeps every page visible, in Chromium and in WebKit, so this
+ * replaces what the browser changes then: `document.hidden`, its event, and the frames, which wait until the page is back.
+ * The time is Playwright's clock; with `still` it moves only when the test says so.
+ */
+const tab = async (page: Page, { still = false } = {}) => {
+  await page.clock.install();
+  await page.evaluate(() => {
+    const native = Reflect.get(globalThis, "__pwClock").builtins as Pick<Window, "requestAnimationFrame" | "cancelAnimationFrame">;
+    const { requestAnimationFrame: frame, cancelAnimationFrame: cancel } = native;
+    const held = new Map<number, FrameRequestCallback>();
+    let hidden = false;
+    let last = 0;
+    globalThis.requestAnimationFrame = (callback) => {
+      if (!hidden) return frame(callback);
+      held.set(--last, callback);
+      return last;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      if (!held.delete(id)) cancel(id);
+    };
+    Object.defineProperty(document, "hidden", { get: () => hidden });
+    Object.defineProperty(document, "visibilityState", { get: () => (hidden ? "hidden" : "visible") });
+    Reflect.set(globalThis, "setHidden", (next: boolean) => {
+      hidden = next;
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      if (hidden) return;
+      for (const callback of held.values()) frame(callback);
+      held.clear();
+    });
+  });
+  const goOn = async () => {
+    if (!still) await page.clock.resume();
+  };
+  if (still) await page.clock.pauseAt(Date.now() + 60_000);
+  await goOn();
+  const set = (hidden: boolean) => page.evaluate((hidden) => Reflect.get(globalThis, "setHidden")(hidden), hidden);
+  return {
+    hide: () => set(true),
+    show: () => set(false),
+    pass: (seconds: number) => page.clock.runFor(seconds * 1000).then(goOn),
+    /** The clock goes on in one step, as after a sleep or on a phone whose screen was off. */
+    jump: (seconds: number) => page.clock.fastForward(seconds * 1000).then(goOn),
+  };
+};
 
 test("pages are chosen, moved, turned and taken back, and the saved PDF has them so", async () => {
   await visit({}, async ({ page, open, loaded }) => {
@@ -304,8 +361,7 @@ test("a changed arrangement is asked about before the page is left through a lin
 test("the undo key takes back a step on the pages, and typing in the name of the new PDF", async () => {
   await visit({}, async ({ page, open }) => {
     await openLetters(page, open);
-    // as the shortcut itself decides between the two keys
-    const key = `${await page.evaluate(() => (/mac/i.test(navigator.userAgent) ? "Meta" : "Control"))}+z`;
+    const key = await undoKey(page);
     await tile(page, "Page 1: page 1 of a.pdf").focus();
     await page.keyboard.press("Alt+ArrowRight");
     expect(await order(page)).toBe("a2 a1 a3 a4 a5");
@@ -359,7 +415,7 @@ test("while another PDF is read the open one can be changed, and nothing is lost
     await release();
     await question.waitFor();
     // behind the question the undo key changes nothing
-    await page.keyboard.press(`${await page.evaluate(() => (/mac/i.test(navigator.userAgent) ? "Meta" : "Control"))}+z`);
+    await page.keyboard.press(await undoKey(page));
     await question.getByRole("button", { name: "Cancel" }).click();
     await question.waitFor({ state: "hidden" });
     // the change is still there, and so is the step before it
@@ -693,6 +749,245 @@ test("a file that is closed while its page takes forever to paint lets the next 
   });
 }, 90_000);
 
+test("time behind another tab does not count as painting, and the pictures come when the person is back", async () => {
+  await visit({ init: counted }, async ({ page, open }) => {
+    const { hide, show, pass, jump } = await tab(page, { still: true });
+    await hide();
+    await openLetters(page, open);
+    await openedNumber(page, 1);
+    await pass(19);
+    await comesTo(page, { workers: 2, documents: 1, pictures: 0 });
+    // no worker stays for ever behind another tab
+    await pass(2);
+    await comesTo(page, nothing);
+    await pass(300);
+    expect(await page.getByText("No preview").count()).toBe(0);
+    await show();
+    await drawn(page, 5);
+    await comesTo(page, oneFile(5));
+    expect(await loadAgain(page).count()).toBe(0);
+
+    // the same on a phone whose screen was off: the clock goes on in one step
+    await hide();
+    await open("b.pdf", await fixtures.words(["B1", "B2"]));
+    await openedNumber(page, 3);
+    await jump(600);
+    await jump(600);
+    await comesTo(page, { workers: 2, documents: 1 });
+    await show();
+    await tile(page, "Page 2: page 2 of b.pdf").locator("img").waitFor();
+    expect(await page.getByText("No preview").count()).toBe(0);
+    expect(await most(page)).toEqual({ workers: MOST_WORKERS, documents: 1 });
+  });
+}, 90_000);
+
+test("a painting worker that does not connect in time is replaced, and the pictures come", async () => {
+  // pdf.js gives it 5 s, also while the page sleeps
+  const init = () => {
+    let first = true;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, options?: unknown) {
+      if (first && typeof message === "object" && message !== null && Reflect.get(message, "action") === "Connect") {
+        first = false;
+        Reflect.set(globalThis, "unconnected", true);
+        return;
+      }
+      Reflect.apply(post, this, [message, options]);
+    };
+  };
+  await visit({ init: counted }, async ({ page, open }) => {
+    await page.evaluate(init);
+    const { jump } = await tab(page, { still: true });
+    await openLetters(page, open);
+    await page.waitForFunction(() => Reflect.get(globalThis, "unconnected") === true);
+    await jump(600);
+    await drawn(page, 5);
+    await openedNumber(page, 2);
+    await comesTo(page, oneFile(5));
+    expect(await page.getByText("No preview").count()).toBe(0);
+    expect((await most(page)).documents).toBe(1);
+  });
+}, 90_000);
+
+test("a drawing made to cause harm ends after its time in view, however often the page was hidden", async () => {
+  const bytes = await fixtures.endlessDrawing();
+  await visit({ init: counted }, async ({ page, open }) => {
+    const { hide, show, pass, jump } = await tab(page, { still: true });
+    await open("harm.pdf", bytes);
+    const harm = tile(page, "Page 1: page 1 of harm.pdf");
+    await openedNumber(page, 1);
+    // a jump of the clock is one second
+    await jump(600);
+    await pass(7);
+    await hide();
+    await pass(10);
+    await show();
+    await pass(8);
+    // away for so long that the workers end; the time before still counts
+    await hide();
+    await pass(21);
+    await comesTo(page, nothing);
+    await pass(300);
+    await show();
+    await openedNumber(page, 2);
+    await pass(3);
+    expect(await harm.getByText("No preview").count()).toBe(0);
+    await comesTo(page, { workers: 2, documents: 1 });
+    await pass(1);
+    await harm.getByText("No preview").waitFor();
+    await pass(1);
+    await comesTo(page, nothing);
+    // nothing starts by itself, only when the person asks, and then with the same limit
+    await hide();
+    await pass(60);
+    await show();
+    await pass(60);
+    await comesTo(page, nothing);
+    await loadAgain(page).click();
+    await openedNumber(page, 3);
+    await pass(20);
+    await harm.getByText("No preview").waitFor();
+    await pass(1);
+    await comesTo(page, nothing);
+    expect(await most(page)).toEqual({ workers: 2, documents: 1 });
+  });
+}, 120_000);
+
+test("a page that takes too long does not take the pictures of the others", async () => {
+  const one = await fixtures.endlessDrawing({ pages: 1, plain: 3 });
+  const two = await fixtures.endlessDrawing({ pages: 3, plain: 2 });
+  await visit({ init: counted }, async ({ page, open }) => {
+    const { pass } = await tab(page, { still: true });
+    const missing = () => page.locator(".pdf-tile").filter({ hasText: "No preview" }).count();
+    await open("one.pdf", one);
+    await openedNumber(page, 1);
+    await pass(20);
+    await drawn(page, 3);
+    expect(await missing()).toBe(1);
+    await comesTo(page, oneFile(3));
+    // the second such page ends the drawing of a file, so it does not go on for every page
+    await open("two.pdf", two);
+    await openedNumber(page, 3);
+    await pass(20);
+    await openedNumber(page, 4);
+    await pass(20);
+    await tile(page, "Page 5: page 5 of two.pdf").getByText("No preview").waitFor();
+    expect(await missing()).toBe(5);
+    await pass(1);
+    await comesTo(page, nothing);
+    // asked again, the pages that did not take too long come first
+    await loadAgain(page).click();
+    await openedNumber(page, 5);
+    await pass(20);
+    await drawn(page, 2);
+    expect(await most(page)).toEqual({ workers: MOST_WORKERS, documents: 1 });
+  });
+}, 120_000);
+
+test("loading the previews again keeps the order, the turns, the selection, the steps back and the place", async () => {
+  await visit({ viewport: { width: 390, height: 500 }, hasTouch: true, init: counted }, async ({ page, open }) => {
+    await page.evaluate(() => Reflect.set(globalThis, "breakNext", 2));
+    await openLetters(page, open);
+    await loadAgain(page).waitFor();
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    await page.keyboard.press("r");
+    const moved = tile(page, "Page 2: page 1 of a.pdf");
+    await moved.click();
+    await tile(page, "Page 5: page 5 of a.pdf").scrollIntoViewIfNeeded();
+    await settled(page);
+    await fingerSized(page, "with the button that loads the previews again");
+    await tile(page, "Page 5: page 5 of a.pdf").scrollIntoViewIfNeeded();
+    await settled(page);
+    expect((await measureV2Layout(page)).problems).toEqual([]);
+    const top = async () => Math.round((await moved.boundingBox())!.y);
+    const before = await top();
+    await loadAgain(page).click();
+    await drawn(page, 5);
+    await settled(page);
+    expect(await top()).toBe(before);
+    expect(await loadAgain(page).count()).toBe(0);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("option");
+    expect(await order(page)).toBe("a2 a1 a3 a4 a5");
+    expect(await moved.getAttribute("aria-selected")).toBe("true");
+    expect(await moved.locator("img").evaluate((image) => image.style.transform)).toBe("rotate(90deg)");
+    const key = await undoKey(page);
+    for (let step = 0; step < 2; step++) await page.keyboard.press(key);
+    expect(await order(page)).toBe("a1 a2 a3 a4 a5");
+  });
+}, 90_000);
+
+test("the page can be hidden at every moment: opening, scrolling, saving, another file and cancel", async () => {
+  // the reading of a file waits until the test lets it go on
+  const init = () => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      await Reflect.get(globalThis, "readOn");
+      return read.call(this);
+    };
+  };
+  const hold = (page: Page) =>
+    page.evaluate(() => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      Reflect.set(globalThis, "readOn", promise);
+      Reflect.set(globalThis, "goOn", resolve);
+    });
+  const goOn = (page: Page) => page.evaluate(() => Reflect.get(globalThis, "goOn")());
+  await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, init: counted }, async ({ page, open }) => {
+    await page.evaluate(init);
+    const { hide, show, pass, jump } = await tab(page);
+    const away = async () => {
+      await hide();
+      await pass(60);
+      await jump(600);
+      await show();
+    };
+    // while the file is read
+    await hold(page);
+    await open("long.pdf", await fixtures.pictures(60));
+    await page.getByText("Reading the file").waitFor();
+    await away();
+    await goOn(page);
+    // as soon as the pages stand, and again while their pictures come
+    await tiles(page).first().waitFor();
+    await away();
+    await drawn(page, 1);
+    await away();
+    // right after a scroll to pages without a picture
+    await tiles(page).first().focus();
+    await page.keyboard.press("End");
+    await tile(page, "Page 60: page 60 of long.pdf").waitFor();
+    await away();
+    await tile(page, "Page 60: page 60 of long.pdf").locator("img").waitFor({ timeout: 30_000 });
+    await page.keyboard.press("r");
+    // while the PDF is made, and with the save dialog open
+    await page.getByRole("button", { name: "Save PDF" }).last().click();
+    await away();
+    await page.getByRole("dialog", { name: "Save PDF" }).getByRole("textbox", { name: "Name of the new PDF" }).waitFor();
+    await away();
+    expect((await readBack((await download(page)).bytes)).pages.length).toBe(60);
+    // while another file is read, cancelled and read again
+    await hold(page);
+    await open("b.pdf", await letters());
+    await page.getByRole("button", { name: "Cancel" }).waitFor();
+    await away();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await goOn(page);
+    expect(await tile(page, "Page 60: page 60 of long.pdf").count()).toBe(1);
+    await hold(page);
+    await open("b.pdf", await letters());
+    await hide();
+    await goOn(page);
+    await tile(page, "Page 5: page 5 of b.pdf").waitFor();
+    await pass(60);
+    await show();
+    await drawn(page, 5);
+    expect(await page.getByText("No preview").count()).toBe(0);
+    await comesTo(page, oneFile(5));
+    expect(await most(page)).toEqual({ workers: MOST_WORKERS, documents: 1 });
+  });
+}, 180_000);
+
 test("200 pages with pictures on a phone: only the pages near the view are drawn and kept", async () => {
   const bytes = await fixtures.pictures(200);
   await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, init: counted }, async ({ page, open }) => {
@@ -758,9 +1053,6 @@ test("200 pages with pictures on a phone: only the pages near the view are drawn
   });
 }, 180_000);
 
-/** Two workers for the pictures of the open file and one that reads the next. */
-const MOST_WORKERS = 3;
-
 test("many PDFs opened one after another, also quickly, never have more than three workers", async () => {
   const chosen: { name: string; bytes: Uint8Array }[] = [];
   for (let number = 1; number <= 30; number++)
@@ -821,11 +1113,20 @@ test("another file, a cancel, an error and a save leave nothing open", async () 
     await open("c.pdf", await fixtures.words(["C1"]));
     await tile(page, "Page 1: page 1 of c.pdf").waitFor();
     await comesTo(page, oneFile(1));
-    // a file that pdf.js cannot open
-    await page.evaluate(() => Reflect.set(globalThis, "breakNext", true));
+    // pdf.js cannot open the file: it tries once more by itself, and then only when it is told to
+    await page.evaluate(() => Reflect.set(globalThis, "breakNext", 1));
     await open("d.pdf", await fixtures.words(["D1"]));
-    await tile(page, "Page 1: page 1 of d.pdf").getByText("No preview").waitFor({ timeout: 30_000 });
+    await tile(page, "Page 1: page 1 of d.pdf").locator("img").waitFor();
+    await comesTo(page, oneFile(1));
+    await page.evaluate(() => Reflect.set(globalThis, "breakNext", 2));
+    await open("e.pdf", await fixtures.words(["E1"]));
+    await tile(page, "Page 1: page 1 of e.pdf").getByText("No preview").waitFor({ timeout: 30_000 });
     await comesTo(page, nothing);
+    await loadAgain(page).click();
+    await tile(page, "Page 1: page 1 of e.pdf").locator("img").waitFor();
+    await comesTo(page, oneFile(1));
+    const { workers, documents } = await most(page);
+    expect({ workers, documents }).toEqual({ workers: MOST_WORKERS, documents: 1 });
   });
 }, 120_000);
 

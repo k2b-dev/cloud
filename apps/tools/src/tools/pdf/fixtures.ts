@@ -224,7 +224,7 @@ export async function scanned() {
  * A page that is quick to read and takes minutes to paint: one stroked path of very many wide curves. The numbers come
  * from a fixed seed, so the file is the same every time.
  */
-export async function endlessDrawing(curves = 300_000) {
+export async function endlessDrawing({ curves = 300_000, pages = 1, plain = 0 } = {}) {
   let seed = 1;
   const next = () => {
     seed = (seed * 48271) % 2147483647;
@@ -232,8 +232,9 @@ export async function endlessDrawing(curves = 300_000) {
   };
   const path = Array.from({ length: curves }, () => `${next()} ${next()} ${next()} ${next()} ${next()} ${next()} c`);
   const doc = await PDFDocument.create({ updateMetadata: false });
-  const page = doc.addPage([600, 600]);
-  page.node.addContentStream(doc.context.register(doc.context.flateStream(`20 w 0 0 m\n${path.join("\n")}\nS`)));
+  const drawing = doc.context.register(doc.context.flateStream(`20 w 0 0 m\n${path.join("\n")}\nS`));
+  for (let page = 0; page < pages; page++) doc.addPage([600, 600]).node.addContentStream(drawing);
+  for (let page = 0; page < plain; page++) doc.addPage([600, 600]).drawRectangle({ x: 100, y: 100, width: 400, height: 80 });
   return doc.save();
 }
 

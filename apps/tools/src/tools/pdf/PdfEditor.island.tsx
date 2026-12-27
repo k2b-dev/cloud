@@ -108,6 +108,15 @@ export default function PdfEditor(props: { site: Site }) {
     previews?.show(next);
   };
 
+  const missesPictures = () => noPictures() || [...pictures().values()].some((picture) => "failed" in picture);
+  const drawAgain = () => {
+    // the button goes with the click, so the focus moves on to the pages
+    document.querySelector<HTMLElement>('.pdf-grid [tabindex="0"]')?.focus({ preventScroll: true });
+    const file = opened();
+    if (previews) previews.again();
+    else if (file) void drawPictures(file);
+  };
+
   const [asking, setAsking] = createSignal(false);
   const ask = async (question: Parameters<typeof Dialog.confirm>[0]) => {
     setAsking(true);
@@ -368,6 +377,13 @@ export default function PdfEditor(props: { site: Site }) {
                 checked: chosen() === 0 ? false : chosen() === pages().length ? true : "mixed",
                 onChange: (checked) => (checked ? selection.all() : selection.clear()),
               }}
+              filters={
+                missesPictures() && (
+                  <Button icon="refresh" onClick={drawAgain}>
+                    {t().drawAgain}
+                  </Button>
+                )
+              }
             />
           )
         }

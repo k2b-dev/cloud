@@ -36,6 +36,7 @@ export const pdfMessages = i18n.define({
       toEnd: "Move to the end",
       selectAll: "Select all pages",
       noPicture: "No preview",
+      drawAgain: "Load previews again",
       moved: ({ count, position }: { count: number; position: number }) =>
         i18n.plural(count, "en", {
           one: `${count} page moved to position ${position}`,
@@ -94,6 +95,7 @@ export const pdfMessages = i18n.define({
       toEnd: "Ans Ende",
       selectAll: "Alle Seiten auswählen",
       noPicture: "Keine Vorschau",
+      drawAgain: "Vorschauen neu laden",
       moved: ({ count, position }) =>
         i18n.plural(count, "de", {
           one: `${count} Seite an Stelle ${position} verschoben`,
