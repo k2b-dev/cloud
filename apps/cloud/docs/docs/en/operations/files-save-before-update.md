@@ -212,6 +212,8 @@ At the end the script prints `not-saved.txt`:
 1. **The command ends without an error**, and its last line is "The save is
    complete." In a script, check that the exit code is 0. With any other exit
    code the save is incomplete.
+   Neither tells you about the entries under
+   [What the command cannot see](#what-the-command-cannot-see).
 2. **`list.jsonl` exists.** It appears only at the end. A folder without it holds
    an interrupted save.
 3. **`not-saved.txt` is empty** or names only an area that you do not use, and
