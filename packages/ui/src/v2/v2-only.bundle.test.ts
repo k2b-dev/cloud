@@ -543,6 +543,7 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
   expect(sum(frame)).toBeLessThanOrEqual(lightboxFrameBudget);
   for (const modules of [shell, frame]) {
     expect(modules["v2/lightbox-table.tsx"]).toBeUndefined();
+    expect(modules["v2/lightbox-text.tsx"]).toBeUndefined();
     expect(modules["v2/lightbox-print.ts"]).toBeUndefined();
     const outside = Object.keys(modules).filter((module) => !module.startsWith("v2/") && !module.startsWith("intl/"));
     expect(outside.filter((module) => !frameHelpers.includes(module))).toEqual([]);

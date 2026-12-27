@@ -1061,6 +1061,7 @@ const LightboxStage = (props: {
   const placeholder = createDelayedLoading(() => state() === "loading");
   createEffect(() => props.onState(state()));
   const [table, setTable] = createSignal<typeof import("./lightbox-table")>();
+  const [text, setText] = createSignal<typeof import("./lightbox-text")>();
   /** The PDF for the browser's own viewer: it draws what is too large here and asks for the password of a protected one. */
   const [original, setOriginal] = createSignal<{ url: string; why: "too-large" | "protected" }>();
   const [Pdf, setPdf] = createSignal<PdfView | null>(null);
@@ -1079,17 +1080,9 @@ const LightboxStage = (props: {
   let shown: Load | undefined;
   /** The newest load while it is not shown: it is under way, or it failed. */
   let next: Load | undefined;
-  /** How far down a text was read as its shown state left. */
-  let read = 0;
-  /** The words of a newer text take the place of the old ones right after `drawn`; WebKit then starts at the first line. */
-  const keepReading = () => {
-    const stage = content.parentElement!;
-    const words = new MutationObserver(() => stage.scrollTo(0, read));
-    words.observe(content, { childList: true, characterData: true, subtree: true });
-    requestAnimationFrame(() => words.disconnect());
-  };
+  /** How far down a text was read, for its newer states. */
+  const reading = { top: 0 };
   const settle = (load: Load, end: StageState, before: Load | undefined) => {
-    if (before) read = content.parentElement!.scrollTop;
     const held = content.closest("dialog")?.contains(document.activeElement);
     batch(() => {
       props.onShown(load.item);
@@ -1100,7 +1093,6 @@ const LightboxStage = (props: {
     if (before !== load) before?.stop.abort();
     // a failure takes the pages and the tools away, but not the keys
     if (held && document.activeElement === document.body) content.parentElement?.focus({ preventScroll: true });
-    if (props.kind === "text" && end === "ready" && read) keepReading();
     props.onSettled?.(end === "ready" ? load.item : undefined);
   };
   const failed = () => {
@@ -1214,6 +1206,7 @@ const LightboxStage = (props: {
             settled((loaded: LightboxRenderers) => setViews(() => loaded)),
             fail,
           );
+          import("./lightbox-text").then(settled(setText), fail);
         }
         if (props.kind === "pdf" || props.kind === "office")
           loadPdfView().then(
@@ -1369,33 +1362,18 @@ const LightboxStage = (props: {
               />
             )}
           </Match>
-          <Match when={props.kind === "text" && views()}>
-            {(loaded) => {
-              const FileView = loaded().FileView;
-              const load = () => given()!;
-              return (
-                <article class="k2-lightbox-text" style={{ "--k2-lightbox-scale": String(props.zoom()) }}>
-                  <FileView
-                    variant="plain"
-                    file={load().item.file ?? { path: load().item.name }}
-                    revision={load()}
-                    load={() => {
-                      const { item, stop } = load();
-                      return item.load!(stop.signal).then(
-                        (content) => {
-                          if (!stop.signal.aborted) drawn();
-                          return content;
-                        },
-                        (error: unknown) => {
-                          if (!stop.signal.aborted) failed();
-                          throw error;
-                        },
-                      );
-                    }}
-                  />
-                </article>
-              );
-            }}
+          <Match when={props.kind === "text" && text() && views()}>
+            {(loaded) => (
+              <Dynamic
+                component={text()!.default}
+                view={loaded().FileView}
+                load={given()!}
+                scale={props.zoom()}
+                reading={reading}
+                onReady={drawn}
+                onError={failed}
+              />
+            )}
           </Match>
           <Match when={props.kind === "none"}>
             <div class="k2-lightbox-notice">
