@@ -44,6 +44,8 @@ export const chatMessages = i18n.define({
       mutedUntil: ({ time, level }: { time: string; level: string }) => `Off until ${time}. Then “${level}” applies again.`,
       mutedForever: "Stays off until you change it.",
       notificationsNotSaved: ({ level }: { level: string }) => `Not saved. “${level}” still applies.`,
+      notificationsRefused: ({ reason }: { reason: string }) => `Not saved. ${reason}`,
+      notificationsUnclear: "It is not certain that this was saved.",
       notificationsSaving: "Saving",
       notificationsBlocked:
         "Your browser blocks notifications for Cloud. Allow them in the browser's site settings. The level applies on your other devices.",
@@ -574,6 +576,8 @@ export const chatMessages = i18n.define({
       mutedUntil: ({ time, level }: { time: string; level: string }) => `Aus bis ${time}. Danach gilt wieder „${level}“.`,
       mutedForever: "Bleibt aus, bis du es änderst.",
       notificationsNotSaved: ({ level }: { level: string }) => `Nicht gespeichert. Es gilt weiter „${level}“.`,
+      notificationsRefused: ({ reason }: { reason: string }) => `Nicht gespeichert. ${reason}`,
+      notificationsUnclear: "Es ist nicht sicher, ob die Auswahl gespeichert wurde.",
       notificationsSaving: "Wird gespeichert",
       notificationsBlocked:
         "Dein Browser blockiert Benachrichtigungen für Cloud. Gib sie in den Website-Einstellungen des Browsers frei. Auf deinen anderen Geräten gilt die Stufe.",

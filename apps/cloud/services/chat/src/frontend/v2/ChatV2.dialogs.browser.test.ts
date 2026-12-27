@@ -644,8 +644,32 @@ for (const [width, height] of [
       expect(await dialog.getByRole("radio", { name: "Mentions only" }).isChecked()).toBe(true);
       expect(await dialogPlaces(dialog)).toEqual(before);
       await shoot(page, `34-notifications-failed-light-${width}`);
-      await dialog.getByRole("button", { name: "Try again", exact: true }).click();
-      await dialog.getByRole("status").getByText("Not saved.").waitFor({ state: "detached" });
+      const again = dialog.getByRole("button", { name: "Try again", exact: true });
+      // every other answer to a save: the server's own reason, or that it is not known what became of the choice
+      const refusals = [
+        [400, "Invalid input."],
+        [403, "Only members of this chat can change this."],
+        [404, "Not found"],
+      ] as const;
+      await page.route("**/api/chat/conversations/*/notifications", async (route) => {
+        const refusal = answers.shift();
+        if (refusal === "lost") await route.abort();
+        else if (refusal) await route.fulfill({ status: refusal[0], json: { message: refusal[1] } });
+        else await route.fallback();
+      });
+      const answers: ("lost" | (typeof refusals)[number])[] = [];
+      for (const refusal of refusals) {
+        answers.push(refusal);
+        await again.click();
+        await dialog.getByRole("status").getByText(`Not saved. ${refusal[1]}`).waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+      }
+      answers.push("lost");
+      await again.click();
+      await dialog.getByRole("status").getByText("It is not certain that this was saved.").waitFor();
+      expect(await dialogPlaces(dialog)).toEqual(before);
+      await again.click();
+      await again.waitFor({ state: "detached" });
       expect(writes()).toEqual([{ level: "mentions" }, { level: "mentions" }]);
       expect(await dialogPlaces(dialog)).toEqual(before);
       expect(errors).toEqual([]);

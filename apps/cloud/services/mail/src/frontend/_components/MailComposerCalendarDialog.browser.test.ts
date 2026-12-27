@@ -282,6 +282,41 @@ for (const view of views) {
   }, 60_000);
 }
 
+// The dialog says the server's reason for each step, whatever it is, and keeps what was typed.
+test("every refusal of an event and of its invitation says the server's reason", async () => {
+  let refusal: { path: string; status: number; message: string } | undefined;
+  const { dialog, errors, close } = await open(views[0]!, {
+    answer: async (route, path) => {
+      if (route.request().method() === "GET" || !refusal || !path.endsWith(refusal.path)) return false;
+      await route.fulfill({ status: refusal.status, json: { message: refusal.message } });
+      return true;
+    },
+  });
+  try {
+    await dialog.getByText("Abstimmung Messestand").first().waitFor();
+    await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+    await dialog.getByRole("textbox", { name: "Titel" }).fill("Aufbau");
+    const attach = dialog.getByRole("button", { name: "An die Mail hängen" });
+    // the event first; once it is made, the invitation
+    for (const path of ["/calendar-events", "/calendar-invitation"])
+      for (const status of [400, 403, 404, 409, 500]) {
+        const message = `Grund ${status} für ${path.slice(1)}`;
+        refusal = { path, status, message };
+        await attach.click();
+        await dialog.getByRole("status").getByText(message).waitFor();
+        expect(await dialog.getByText("Der Termin steht schon im Space.").filter({ visible: true }).count()).toBe(
+          path === "/calendar-invitation" ? 1 : 0,
+        );
+      }
+    refusal = undefined;
+    await attach.click();
+    await dialog.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 test("the way back keeps a new event's words, a Space without events says so, and a small window keeps the buttons", async () => {
   const { page, dialog, calls, errors, close } = await open(views[1]!);
   try {

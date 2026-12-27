@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { NotificationsSchema, NotificationUpdateSchema } from "../service/contracts";
 import { type Conversation, useChatMessages } from "./chat-dialog";
 import { untilLabel } from "./chat-format";
+import { ChatRequestError } from "./chat-store";
 
 type Notifications = z.infer<typeof NotificationsSchema>;
 type Level = Notifications["level"];
@@ -33,6 +34,7 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
   const locale = useLocale();
   const [pending, setPending] = createSignal<Level | null>(null);
   const [failed, setFailed] = createSignal<Update | null>(null);
+  const [failure, setFailure] = createSignal<unknown>();
   const [muteFor, setMuteFor] = createSignal<MuteFor | null>(
     props.notifications.level === "none" && !props.notifications.until ? "forever" : null,
   );
@@ -61,8 +63,9 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
     queue = queue.then(async () => {
       try {
         await props.save(input);
-      } catch {
+      } catch (error) {
         if (mine === latest) {
+          setFailure(error);
           setFailed(input);
           // The duration returns with the level, so the chips agree with what still applies.
           if (revertMuteFor !== undefined) setMuteFor(revertMuteFor);
@@ -122,8 +125,17 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
     const time = mutedTime();
     return time ? t().mutedUntil({ time, level: label(props.notifications.defaultLevel) }) : t().mutedForever;
   };
+  /** Why the last save failed, as far as it is known: the server's reason, what still applies, or that no answer came. */
+  const failureText = () => {
+    const error = failure();
+    if (!(error instanceof ChatRequestError)) return t().notificationsUnclear;
+    return error.status < 500
+      ? t().notificationsRefused({ reason: error.message })
+      : t().notificationsNotSaved({ level: label(props.notifications.level) });
+  };
   return {
     t,
+    failureText,
     value,
     chosen,
     chosenFor,

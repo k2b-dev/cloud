@@ -45,7 +45,7 @@ const RUNNING = "running";
 /**
  * What notifies the reader in this chat: three cards that say what each does and, for "Off", how long it lasts. A
  * choice saves at once, so "Done" only closes. A mute that runs keeps its end until another duration is chosen. A
- * failed save keeps the choice, says what still applies and tries again from the foot.
+ * failed save keeps the choice, says why or what still applies, and tries again from the foot.
  */
 function NotificationsDialogV2(props: {
   open: boolean;
@@ -69,7 +69,7 @@ function NotificationsDialogV2(props: {
     if (failed)
       return (
         <Inline>
-          <Text tone="bad">{t().notificationsNotSaved({ level: choice.label(props.settings.notifications.level) })}</Text>
+          <Text tone="bad">{choice.failureText()}</Text>
           <Button variant="text" onClick={() => choice.save(failed)}>
             {t().retry}
           </Button>
@@ -131,7 +131,7 @@ function NotificationsDialogV2(props: {
           on: (
             <>
               <Text weight="strong">{t().quietHoursTitle}</Text>
-              <Text>{t().quietHoursLead}</Text>
+              <Text muted>{t().quietHoursLead}</Text>
               <Inline>
                 <Button variant="text" icon="settings" href={NOTIFICATION_SETTINGS_HREF} flush>
                   {t().notificationsSettingsLink}
@@ -180,7 +180,7 @@ function NotificationsV2(props: ChatNotificationSettingsProps & { title: string 
       <Show when={!open() && choice.failed()}>
         {(input) => (
           <Notice tone="bad" actions={[{ label: t().retry, onClick: () => choice.save(input()) }]}>
-            {t().notificationsNotSaved({ level: choice.label(level()) })}
+            {choice.failureText()}
           </Notice>
         )}
       </Show>
