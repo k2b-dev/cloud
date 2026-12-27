@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss from "postcss";
-import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
+import selectorParser, { type Node, type Pseudo, type Selector } from "postcss-selector-parser";
 import { v2Parts } from "./v2-parts";
 
 // An island (`<solid-island>`, `<solid-client>` from @k2b/ssr) is a `display: contents` wrapper: boxes ignore it, but
@@ -59,7 +59,8 @@ import { v2Parts } from "./v2-parts";
 // fails the build;
 // `:nth-*` is allowed on placeholders (`.k2-skel`), which never sit in an island.
 
-const WRAPPER = ":where(solid-island,solid-client)";
+const WRAPPERS = ["solid-island", "solid-client"];
+const WRAPPER = `:where(${WRAPPERS})`;
 const NOT_WRAPPER = ":where(:not(solid-island):not(solid-client))";
 const EMPTY = ":where(solid-island:empty,solid-client:empty)";
 // A structural pseudo-class that skips empty wrappers. `:nth-child(1 of S)` weighs one pseudo-class plus S, and S is
@@ -395,20 +396,79 @@ const paths = (parsed: Parsed, context: Context): string[] => {
   );
 };
 
+/** The pseudo-class whose argument holds `node`. */
+const pseudoAround = (node: Node): Pseudo => (node.parent as Selector).parent as Pseudo;
+/** The nodes between two combinators around `node`. */
+const compoundAround = (node: Node): Node[] => {
+  const { nodes } = node.parent as Selector;
+  const at = nodes.indexOf(node as Selector["nodes"][number]);
+  const end = nodes.findIndex((each, index) => index > at && each.type === "combinator");
+  return nodes.slice(nodes.findLastIndex((each, index) => index < at && each.type === "combinator") + 1, end < 0 ? undefined : end);
+};
 /**
- * Two selectors that match nothing and keep WebKit's look up to date. When an element comes or goes, WebKit asks
+ * What names the element that `node` asks: a class, attribute or tag beside it, the classes of an `:is()` there, or what
+ * names the compound around. Nothing does in `:has(> :last-child)`, which the check `v2-unkeyed-has` reports.
+ */
+const namesAround = (node: Node): string[] => {
+  const beside = compoundAround(node);
+  for (const type of ["class", "attribute", "tag"]) {
+    const name = beside.find((each) => each.type === type);
+    if (name) return [String(name).trim()];
+  }
+  const choices = beside.filter((each) => each !== node).flatMap((each) => classChoices(each) || []);
+  if (choices.length) return choices.map((choice) => String(choice).trim());
+  const around = pseudoAround(node);
+  return around.value === ":has" ? ["*"] : namesAround(around);
+};
+
+/**
+ * A rule that matches nothing and keeps WebKit's look up to date. When an element comes or goes, WebKit asks
  * `.a:has(> .b:last-child)` again for the neighbour that was or becomes last, but only below a parent it has marked as
  * "my children ask for the last place". `:has()` sets that mark while WebKit styles the anchor, and WebKit clears it when
  * it goes on to the children, so the anchor kept an outdated look, also with v2.css as written. A selector that asks the
  * children themselves sets the mark again each time, whether it matches or not.
+ *
+ * It asks only the elements that a `:has()` of the sheet asks for a place. The browser styles an element it has asked
+ * again, with everything in it, when something comes or goes beside it: with `:last-child` asked of every element, a
+ * menu beside a whole app restyled the app. So each selector names its element first and asks the place after that, and
+ * `:not(*)` ends it. In `:where()` WebKit keeps the order, outside of it a place comes before all other pseudo-classes.
  */
-export const PLACE_MARKS = ".k2-ui :first-child:not(*),.k2-ui :last-child:not(*){color:inherit}";
+export const placeMarks = (css: string): string => {
+  const marks = new Set<string>();
+  const inside = WRAPPERS.map((tag) => `${tag}>*`).join(",");
+  postcss.parse(css).walkRules((rule) => {
+    if (!rule.selector.includes(":has(") || !rule.selector.includes("-child")) return;
+    selectorParser((root) =>
+      root.walkPseudos((has) => {
+        if (has.value !== ":has") return;
+        has.walkPseudos((asked) => {
+          if (!STRUCTURAL.has(asked.value)) return;
+          const { nodes } = asked.parent as Selector;
+          const compound = compoundAround(asked);
+          const before = nodes.slice(0, nodes.indexOf(compound[0] as Selector["nodes"][number])).map((node) => String(node).trim());
+          const wrapper = WRAPPERS.find((tag) => String(compound[0]).trim() === tag);
+          const inWrapper = before.length === 2 && WRAPPERS.includes(before[0]!) && before[1] === ">";
+          // the place of a wrapper is asked for the element it holds, around which this selector stands
+          for (const name of namesAround(wrapper ? pseudoAround(asked) : asked))
+            for (const place of asked.value === ":only-child" ? [":first-child", ":last-child"] : [asked.value])
+              if (wrapper) marks.add(`:not(*)>${wrapper}${place}>${name}`);
+              else if (inWrapper) marks.add(`${name}:where(${inside}):where(${place}):where(:not(*))`);
+              else marks.add(`${name}${place}:not(*)`);
+        });
+      }),
+    ).processSync(rule.selector);
+  });
+  return marks.size ? `${[...marks].sort().join(",")}{color:inherit}` : "";
+};
 
 /**
  * v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none,
- * `:has()` stands in the form that costs WebKit least, and `PLACE_MARKS` ends the sheet.
+ * `:has()` stands in the form that costs WebKit least, and `placeMarks` ends the sheet.
  */
-export const shippedV2Css = (css: string, parts = v2Parts()): string => `${transparentIslands(css, parts, true)}\n${PLACE_MARKS}\n`;
+export const shippedV2Css = (css: string, parts = v2Parts()): string => {
+  const sheet = transparentIslands(css, parts, true);
+  return `${sheet}\n${placeMarks(sheet)}\n`;
+};
 
 /**
  * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then as written

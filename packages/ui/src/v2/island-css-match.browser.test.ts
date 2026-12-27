@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions } from "playwright";
 import postcss from "postcss";
 import selectorParser, { type Selector, type Node as SelectorNode } from "postcss-selector-parser";
-import { PLACE_MARKS, shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
+import { placeMarks, shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
 import { v2Parts } from "../../scripts/v2-parts";
 import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 
@@ -177,7 +177,7 @@ const open = async (options: BrowserContextOptions = { viewport: { width: 1440, 
 type Harness = { build: (tree: Tree | string) => Element };
 
 test("the form that ships matches the same elements as the form the model describes, in random trees with wrappers", async () => {
-  // the last rule only keeps WebKit up to date and matches nothing (`PLACE_MARKS`)
+  // the last rule only keeps WebKit up to date and matches nothing (`placeMarks`)
   expect(shipped.length).toBe(model.length + 1);
   expect(pairs.length).toBeGreaterThan(20);
   const page = await open();
@@ -211,7 +211,7 @@ test("the form that ships matches the same elements as the form the model descri
 // A match on a tree that stands still says nothing about a page that changes: a browser asks a rule again only where it
 // knows that a change can matter. So the tests below change a page and compare it after each change with a fresh copy
 // of itself in another document, which the browser has to read anew. They use the whole shipped sheet, because in
-// WebKit one rule can keep another up to date (`PLACE_MARKS` in scripts/v2-island-css.ts).
+// WebKit one rule can keep another up to date (`placeMarks` in scripts/v2-island-css.ts).
 const changedAt = model.flatMap((selector, index) => (selector === shipped[index] ? [] : [index]));
 /** A shipped sheet; each rule in another form than the model's also says where it applies, with `everywhere` on every width. */
 const marked = (css: string, everywhere: boolean) => {
@@ -460,13 +460,17 @@ test("random pages stay up to date through random changes at an end", async () =
 // The pages are drawn from the rules, so a new rule draws others. This shows that they still find what they are for:
 // without either half of the last rule, WebKit keeps an old look on one of them. When this fails after an update of
 // WebKit, it no longer needs that half.
-test.skipIf(browserName !== "webkit").each([
-  [":first-child", ".k2-ui :last-child:not(*){color:inherit}"],
-  [":last-child", ".k2-ui :first-child:not(*){color:inherit}"],
-])(
-  "without the mark for %s, one of the same random pages shows an old look in WebKit",
-  async (_, left) => {
-    expect(await outdatedPage(shippedV2Css(source).replace(PLACE_MARKS, left))).toBeDefined();
+test.skipIf(browserName !== "webkit").each([":first-child", ":last-child"])(
+  "without the marks for %s, one of the same random pages shows an old look in WebKit",
+  async (place) => {
+    const sheet = postcss.parse(shippedV2Css(source));
+    const last = sheet.last as postcss.Rule;
+    expect(String(last)).toBe(placeMarks(shippedV2Css(source)));
+    const all = selectorParser().astSync(last.selector).nodes.map(String);
+    const left = all.filter((selector) => !selector.includes(place));
+    expect(left.length).toBeLessThan(all.length);
+    last.selector = left.join(",");
+    expect(await outdatedPage(String(sheet))).toBeDefined();
   },
   120_000,
 );

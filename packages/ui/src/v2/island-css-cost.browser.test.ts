@@ -267,6 +267,52 @@ test("a page that takes in rows one by one styles them with the shipped v2.css i
   expect({ browser: browserName, ratio: Math.round(ratio * 100) / 100, within: ratio <= insertLimit }).toMatchObject({ within: true });
 }, 180_000);
 
+// The rule that keeps WebKit up to date (`placeMarks`) asks elements for their place, and a browser styles an element it
+// has asked again, with everything in it, when something comes or goes beside it. Asked of every element, a menu that
+// opens beside a whole app restyled the app: a second in WebKit for 1000 rows (#7048).
+test.each(["div", "solid-island"])(
+  "something that comes and goes beside an app in a %s leaves the look of the app alone",
+  async (holder) => {
+    const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      const list = Array.from({ length: ROWS }, (_, i) => appRow(i)).join("");
+      await tab.setContent(
+        page(
+          shipped,
+          `<${holder}><div class="k2-ws" data-k2-workspace=""><div class="k2-ws-main"><div class="k2-list">${list}</div></div></div></${holder}>`,
+        ),
+      );
+      // settled: the changes and the style and layout they cause are what is timed
+      const { whole, beside } = await tab.evaluate(() => {
+        const app = document.body.firstElementChild!;
+        const time = (change: () => void) => {
+          void document.body.offsetHeight;
+          const start = performance.now();
+          change();
+          void document.body.offsetHeight;
+          void getComputedStyle(app).color;
+          return performance.now() - start;
+        };
+        const whole = Array.from({ length: 3 }, () => {
+          app.remove();
+          return time(() => document.body.append(app));
+        });
+        const menu = document.createElement("div");
+        const changes = [() => document.body.append(menu), () => menu.remove(), () => document.body.prepend(menu), () => menu.remove()];
+        const passes = Array.from({ length: 5 }, () => changes.map(time));
+        // the slowest of the four changes, each at its best
+        const beside = Math.max(...changes.map((_, change) => Math.min(...passes.map((pass) => pass[change]!))));
+        return { whole: Math.min(...whole), beside };
+      });
+      console.log(`island-css beside an app ${browserName}, ${holder}: ${beside.toFixed(1)} ms, the whole app ${whole.toFixed(1)} ms`);
+      expect({ whole, beside, alone: beside < whole / 5 }).toMatchObject({ alone: true });
+    } finally {
+      await tab.close();
+    }
+  },
+  60_000,
+);
+
 // A list of whole selectors drops the whole rule when one of them does not parse, where `:is()` forgave it: the
 // shipped sheet keeps every rule the plain one has.
 test("the browser keeps every rule of the shipped sheet that it keeps of the plain one", async () => {
@@ -291,6 +337,6 @@ test("the browser keeps every rule of the shipped sheet that it keeps of the pla
   };
   const kept = await count(plain);
   expect(kept).toBeGreaterThan(500);
-  // and the rule that keeps WebKit up to date (`PLACE_MARKS`)
+  // and the rule that keeps WebKit up to date (`placeMarks`)
   expect(await count(shipped)).toBe(kept + 1);
 }, 60_000);

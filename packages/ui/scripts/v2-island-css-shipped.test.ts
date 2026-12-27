@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
-import { PLACE_MARKS, shippedV2Css, transparentIslands } from "./v2-island-css";
+import { placeMarks, shippedV2Css, transparentIslands } from "./v2-island-css";
 import { v2Parts } from "./v2-parts";
 import { selectorNodes } from "./v2-unkeyed-has";
 
@@ -12,7 +12,8 @@ const none = new Set<string>();
 const source = readFileSync(resolve(import.meta.dir, "../src/v2/v2.css"), "utf8");
 const shipped = shippedV2Css(source);
 /** The shipped sheet without the marks at its end, which the model does not have. */
-const rules = shipped.replace(PLACE_MARKS, "");
+const marks = placeMarks(shipped);
+const rules = shipped.replace(marks, "");
 
 test("in the shipped sheet, a place in a wrapper names the wrapper's tag and the element's class inside :has()", () => {
   expect(shippedV2Css(".a + .c{x:1}", none)).toContain(`${W}:has(>.a:where(solid-island>.a:last-child,solid-client>.a:last-child))+.c`);
@@ -65,14 +66,32 @@ test("inside :has(), no place of the shipped sheet stands on a wrapper without i
   expect([...found]).toEqual([]);
 }, 30_000);
 
-test("the marks that keep WebKit up to date end the shipped sheet and stay when Bun minifies it", async () => {
-  expect(shipped.trimEnd()).toEndWith(PLACE_MARKS);
+test("the marks that keep WebKit up to date name each element that a :has() asks for a place, where it stands", () => {
+  const of = (css: string) => placeMarks(shippedV2Css(css, none));
+  const held = (place: string) => `:not(*)>solid-client${place}>.b,:not(*)>solid-island${place}>.b`;
+  expect(of(".a:has(> .b:last-child){x:1}")).toBe(`.b:last-child:not(*),${held(":last-child")}{color:inherit}`);
+  expect(of(".a:has(> .b:not(:first-child)){x:1}")).toContain(".b:first-child:not(*)");
+  expect(of(".a:has(> :is(.b, .c):only-child){x:1}")).toContain(".c:first-child:not(*),.c:last-child:not(*)");
+  // only in a wrapper does `.a + .c` ask `.a` for a place, and there the wrapper is asked first
+  expect(of(".a + .c{x:1}")).toBe(".a:where(solid-island>*,solid-client>*):where(:last-child):where(:not(*)){color:inherit}");
+  expect(of(".a:last-child{x:1} .a:has(.b){x:1}")).toBe("");
+  // without a name every element is asked: dear, and right
+  expect(of(".a:has(> :last-child){x:1}")).toContain("*:last-child:not(*)");
+});
+
+test("the marks end the shipped sheet and stay when Bun minifies it", async () => {
+  expect(shipped.trimEnd()).toEndWith(marks);
   const folder = mkdtempSync(join(tmpdir(), "v2-place-marks-"));
   try {
     const entry = join(folder, "marks.css");
-    writeFileSync(entry, PLACE_MARKS);
+    writeFileSync(entry, marks);
     const build = await Bun.build({ entrypoints: [entry], minify: true });
-    expect((await build.outputs[0]!.text()).trim()).toBe(PLACE_MARKS);
+    // it writes them as several rules, and an attribute's value without quotes
+    const selectors = (css: string) =>
+      selectorNodes(css).flatMap((node) =>
+        node.type === "rule" ? selectorParser().astSync(node.selector.replaceAll('"', "")).nodes.map(String) : [],
+      );
+    expect(selectors(await build.outputs[0]!.text()).sort()).toEqual(selectors(marks).sort());
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
