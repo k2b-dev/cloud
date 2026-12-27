@@ -178,12 +178,12 @@ const findClosest = (target: string, options: string[], maxDistance = 2): string
 // =============================================================================
 
 /** A value on its way through a formula. `cell` says that a text is what a
- *  table cell holds, so its number is read as its column writes numbers; the
- *  header has row -1. `exact` marks a number that somebody typed. */
+ *  table cell or a title holds, so its number is read as its column writes
+ *  numbers; the header has row -1. `exact` marks a number that somebody typed. */
 type Value = {
   kind: "ok";
   value: EvalValue;
-  cell?: { row: number; col: number };
+  cell?: Cell & { rows: string[][] };
   exact?: true;
   reading?: Resolved;
   instant?: null;
@@ -210,18 +210,18 @@ type Resolved =
  * their column, then of the table. Without such a number the point is a
  * decimal point, as formulas themselves write it, and the comma stays open.
  */
-const resolve = (v: Value, ctx: EvalContext): Resolved => {
+const resolve = (v: Value): Resolved => {
   // A cell is read by many formulas; its number is worked out once.
-  v.reading ??= readValue(v, ctx);
+  v.reading ??= readValue(v);
   return v.reading;
 };
 
-const readValue = (v: Value, ctx: EvalContext): Resolved => {
+const readValue = (v: Value): Resolved => {
   if (typeof v.value === "number") return Number.isNaN(v.value) ? { kind: "text" } : { kind: "number", value: v.value, whole: true };
   if (typeof v.value === "boolean") return { kind: "number", value: v.value ? 1 : 0, whole: true };
   const reading = readNumber(v.value);
   if (reading.kind !== "either") return reading;
-  const mark = v.cell ? decimalMarkFor(ctx.rows, v.cell.col) : undefined;
+  const mark = v.cell ? decimalMarkFor(v.cell.rows, v.cell.col) : undefined;
   if (mark === "both" || (mark === undefined && v.value.includes(","))) return reading;
   return { kind: "number", value: mark === "comma" ? reading.comma : reading.point, whole: reading.whole };
 };
@@ -249,7 +249,7 @@ const unreadError = (v: Value, ctx: EvalContext, reading: Resolved): EvalError =
 /** The number in a value, null for text without one. A number that cannot
  *  be read for certain is an error that names its cell, never a guess. */
 const numberOf = (v: Value, ctx: EvalContext): number | null | EvalError => {
-  const reading = resolve(v, ctx);
+  const reading = resolve(v);
   if (reading.kind === "text") return null;
   return reading.kind === "number" ? reading.value : unreadError(v, ctx, reading);
 };
@@ -264,8 +264,8 @@ const withoutRest = (n: number, v: Value, decimals = SHOWN_DECIMALS): number => 
   return v.exact || typeof v.value === "string" ? rounded : Number(rounded.toFixed(decimals));
 };
 
-const isTruthy = (v: Value, ctx: EvalContext): boolean => {
-  const reading = resolve(v, ctx);
+const isTruthy = (v: Value): boolean => {
+  const reading = resolve(v);
   if (reading.kind === "number" && reading.whole) return reading.value !== 0;
   return toString(v.value).length > 0 && !(typeof v.value === "number");
 };
@@ -335,8 +335,8 @@ const isEqual = (l: Value, r: Value, ctx: EvalContext): boolean | EvalError => {
   const rd = instantOf(r);
   if (ld !== null && rd !== null) return ld === rd;
   if (ld !== null || rd !== null) return false;
-  const ln = resolve(l, ctx);
-  const rn = resolve(r, ctx);
+  const ln = resolve(l);
+  const rn = resolve(r);
   if (ln.kind === "text" || ln.kind === "unreadable" || rn.kind === "text" || rn.kind === "unreadable") return false;
   if (!ln.whole && !rn.whole) return false;
   const values = (n: typeof ln) => (n.kind === "number" ? [n.value] : [n.point, n.comma]);
@@ -391,8 +391,7 @@ class TableResults {
   private readonly width: number;
   private readonly parsed = new Map<string, ParsedFormula | SyntaxError>();
   private readonly plain = new Map<number, Value>();
-  private readonly titleValues = new Map<number, Value>();
-  /** The header as a first row, so that a number in it follows the same numbers as a cell. */
+  /** The table with its header as the first row: what decides how a number in a title is meant. */
   private withHeader?: string[][];
   private readonly settled = new Map<number, Evaluated>();
   private readonly settledColumns = new Set<number>();
@@ -434,14 +433,14 @@ class TableResults {
     return meaningOf(node, this.titles, this.headers.length);
   }
 
-  /** The result of the cell, as another formula reads it. */
+  /** The result of the cell, as another formula reads it. The title of a column has row -1 and is never a formula. */
   cell(row: number, col: number): Evaluated {
-    const text = this.rows[row]?.[col] ?? "";
+    const text = (row < 0 ? this.headers[col] : this.rows[row]?.[col]) ?? "";
     const key = this.key(row, col);
-    if (!text.startsWith("=")) {
+    if (row < 0 || !text.startsWith("=")) {
       let value = this.plain.get(key);
       if (!value) {
-        value = this.typed(text, row, col, this.rows);
+        value = this.typed(text, row, col);
         this.plain.set(key, value);
       }
       return value;
@@ -480,18 +479,24 @@ class TableResults {
    *  formulas write it; anything else, such as `89,40` or the ISO date
    *  `2026-10-12` that DATEDIFF needs intact, stays text. Calculations read
    *  the number in that text. */
-  private typed(cell: string, row: number, col: number, rows: string[][]): Value {
+  private typed(cell: string, row: number, col: number): Value {
     const text = cell.trim();
-    const value: Value = { kind: "ok", value: cell, cell: { row, col } };
+    const rows = row < 0 ? this.gridWithHeader() : this.rows;
+    const value: Value = { kind: "ok", value: cell, cell: { row, col, rows } };
     if (!PLAIN_NUMBER.test(text)) return value;
     // `1.234` stays text where the table writes thousands with a point.
     if (
       POINT_OR_THOUSANDS.test(text) &&
       decimalMarkFor(rows, col) !== undefined &&
-      numberOf(value, { ...this.contextOf(row, col), rows }) !== Number(text)
+      numberOf(value, this.contextOf(row, col)) !== Number(text)
     )
       return value;
     return { kind: "ok", value: Number(text), exact: true };
+  }
+
+  private gridWithHeader(): string[][] {
+    this.withHeader ??= [this.headers, ...this.rows];
+    return this.withHeader;
   }
 
   private contextOf(row: number, col: number): EvalContext {
@@ -565,16 +570,7 @@ class TableResults {
 
   /** The value of a place that `area` returned: the title in the header row, or a cell. */
   at(row: number, col: number): Evaluated {
-    if (row > 0) return this.cell(row - 1, col);
-    let title = this.titleValues.get(col);
-    if (!title) {
-      this.withHeader ??= [this.headers, ...this.rows];
-      title = this.typed(this.headers[col] ?? "", -1, col, this.withHeader);
-      // Whoever reads the number later knows only the rows below the header.
-      resolve(title, { ...this.contextOf(-1, col), rows: this.withHeader });
-      this.titleValues.set(col, title);
-    }
-    return title;
+    return this.cell(row - 1, col);
   }
 
   // -- The order of calculation -----------------------------------------------
@@ -1096,7 +1092,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     for (const v of col.values) {
       const text = toString(v.value);
       if (text.trim().length === 0) continue;
-      const reading = resolve(v, state.ctx);
+      const reading = resolve(v);
       seen.add(reading.kind === "number" && reading.whole ? String(reading.value) : text);
     }
     return ok(seen.size);
@@ -1227,7 +1223,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (args.length !== 3) return argCountError("IF", "3 arguments (condition, then, else)", args.length);
     const cond = state.evaluate(args[0]!);
     if (cond.kind === "error") return cond;
-    return isTruthy(cond, state.ctx) ? state.evaluate(args[1]!) : state.evaluate(args[2]!);
+    return isTruthy(cond) ? state.evaluate(args[1]!) : state.evaluate(args[2]!);
   },
   IFEMPTY: (args, state) => {
     if (args.length !== 2) return argCountError("IFEMPTY", "2 arguments (value, fallback)", args.length);
@@ -1252,7 +1248,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     for (let pair = 0; pair + 1 < args.length; pair += 2) {
       const cond = state.evaluate(args[pair]!);
       if (cond.kind === "error") return cond;
-      if (isTruthy(cond, state.ctx)) return state.evaluate(args[pair + 1]!);
+      if (isTruthy(cond)) return state.evaluate(args[pair + 1]!);
     }
     // A last argument without a partner is the value for every other case.
     return args.length % 2 === 1 ? state.evaluate(args.at(-1)!) : ok("");
@@ -1275,7 +1271,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     for (const a of args) {
       const v = state.evaluate(a);
       if (v.kind === "error") return v;
-      if (!isTruthy(v, state.ctx)) return ok(0);
+      if (!isTruthy(v)) return ok(0);
     }
     return ok(1);
   },
@@ -1284,7 +1280,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     for (const a of args) {
       const v = state.evaluate(a);
       if (v.kind === "error") return v;
-      if (isTruthy(v, state.ctx)) return ok(1);
+      if (isTruthy(v)) return ok(1);
     }
     return ok(0);
   },
@@ -1292,7 +1288,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (args.length !== 1) return argCountError("NOT", "1 argument", args.length);
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
-    return ok(isTruthy(v, state.ctx) ? 0 : 1);
+    return ok(isTruthy(v) ? 0 : 1);
   },
   CONTAINS: (args, state) => {
     if (args.length !== 2) return argCountError("CONTAINS", "2 arguments (haystack, needle)", args.length);

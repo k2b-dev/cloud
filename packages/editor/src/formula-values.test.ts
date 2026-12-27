@@ -277,6 +277,84 @@ describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
   });
 });
 
+/** What a person reads in each text, in a table that writes decimals like the prices below it. */
+const TITLES: [text: string, german: number | "text" | "unreadable", english: number | "text" | "unreadable"][] = [
+  ["1.000", 1000, 1],
+  ["1,000", 1, 1000],
+  ["1.5", 1.5, 1.5],
+  ["1,5", 1.5, 1.5],
+  ["10.000", 10000, 10],
+  ["10,000", 10, 10000],
+  ["1.234,50", 1234.5, 1234.5],
+  ["1,234.50", 1234.5, 1234.5],
+  ["100", 100, 100],
+  ["1.000 €", 1000, 1],
+  ["1,000 €", 1, 1000],
+  ["€ 1.5", 1.5, 1.5],
+  ["1,5 kg", 1.5, 1.5],
+  ["10.000 kg", 10000, 10],
+  ["10,000 kg", 10, 10000],
+  ["1.000 pieces", 1000, 1],
+  ["1,000 pieces", 1, 1000],
+  ["from 1.000", "text", "text"],
+  ["Price 2026", "text", "text"],
+  ["1.000 to 2.000", "unreadable", "unreadable"],
+  ["2026-10-12", "unreadable", "unreadable"],
+];
+
+describe.each([
+  ["German", "2,50", 1],
+  ["English", "2.50", 2],
+] as const)("a number in the header of a %s table", (_, price, language) => {
+  test.each(TITLES)("%s", (...title) => {
+    const [text] = title;
+    const reads = title[language];
+    // The same text once as the title of column B and once in the first row below another header.
+    for (const table of [
+      { headers: ["Amount", text, "7", "Result"], rows: [["Price", price, price, ""]], top: 1 },
+      {
+        headers: ["A", "B", "C", "D"],
+        rows: [
+          ["Amount", text, "7", ""],
+          ["Price", price, price, ""],
+        ],
+        top: 2,
+      },
+    ]) {
+      const { top, headers, rows } = table;
+      const outcome = (source: string) => {
+        const result = evaluateFormula(`=${source}`, { headers, rows, currentRow: rows.length - 1, currentCol: 3 });
+        return result.kind === "ok" ? result.value : result.code;
+      };
+      const number = (value: (read: number) => number) => (typeof reads === "number" ? value(reads) : "NON_NUMERIC");
+      // A function over many cells skips text and shows a number that it cannot read.
+      const many = (value: (read: number) => number) => (reads === "text" ? value(0) : number(value));
+      const cell = `B${top}`;
+      expect({
+        top,
+        product: outcome(`${cell} * 2`),
+        power: outcome(`${cell} ^ 2`),
+        up: outcome(`ROUNDUP(${cell})`),
+        trimmed: outcome(`TRIM(${cell}) * 2`),
+        passedOn: outcome(`IFS(1, ${cell}) * 2`),
+        across: outcome(`SUM(A${top}:C${top})`),
+        down: outcome(`SUM(B${top}:B${top + 1})`),
+        same: outcome(`${cell} = ${typeof reads === "number" ? reads : `"${text}"`}`),
+      }).toEqual({
+        top,
+        product: number((read) => read * 2),
+        power: number((read) => read ** 2),
+        up: number(Math.ceil),
+        trimmed: number((read) => read * 2),
+        passedOn: number((read) => read * 2),
+        across: many((read) => read + 7),
+        down: many((read) => read + 2.5),
+        same: 1,
+      });
+    }
+  });
+});
+
 /** 1.1 * 3 is 3.3000000000000003 for a computer and 3.3 for a person. Every amount here is known in whole cents. */
 describe("the rest that binary calculation leaves", () => {
   const cents = (amount: number) => (amount / 100).toFixed(2);
