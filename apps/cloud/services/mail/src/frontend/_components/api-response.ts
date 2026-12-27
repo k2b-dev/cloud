@@ -8,6 +8,23 @@ export const readApiError = async (response: Pick<Response, "json">, fallback: s
   return fallback;
 };
 
+/** Gateway answers to a request it never passed on: nothing happened in Mail. */
+const NEVER_SENT: unknown[] = ["maintenance", "gateway_resource_exhausted"];
+
+/**
+ * Whether nobody knows if Mail did what `response` was asked for. Mail's own answers carry a `message`; the gateway
+ * answers without one when it got none from Mail (`upstream_timeout`, `upstream_connection_closed`, `app_unavailable`),
+ * and by then Mail may have done it.
+ */
+export const isUnanswered = async (response: { status: number; clone: () => Pick<Response, "json"> }): Promise<boolean> => {
+  if (response.status < 500) return false;
+  const body: { message?: unknown; code?: unknown } | null = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return typeof body?.message !== "string" && !NEVER_SENT.includes(body?.code);
+};
+
 /** A failed Mail API call that keeps the server's stable error code for callers that react to it. */
 export class MailApiError extends Error {
   readonly code: string | null;

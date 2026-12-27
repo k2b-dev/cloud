@@ -284,11 +284,13 @@ for (const view of views) {
 
 // The dialog says the server's reason for each step, whatever it is, and keeps what was typed.
 test("every refusal of an event and of its invitation says the server's reason", async () => {
-  let refusal: { path: string; status: number; message: string } | undefined;
+  let refusal: { path: string; status: number; message?: string; code?: string } | undefined;
   const { dialog, errors, close } = await open(views[0]!, {
     answer: async (route, path) => {
       if (route.request().method() === "GET" || !refusal || !path.endsWith(refusal.path)) return false;
-      await route.fulfill({ status: refusal.status, json: { message: refusal.message } });
+      const { path: _, ...json } = refusal;
+      if (refusal.status === 0) await route.abort();
+      else await route.fulfill({ status: refusal.status, json });
       return true;
     },
   });
@@ -298,7 +300,23 @@ test("every refusal of an event and of its invitation says the server's reason",
     await dialog.getByRole("textbox", { name: "Titel" }).fill("Aufbau");
     const attach = dialog.getByRole("button", { name: "An die Mail hängen" });
     // the event first; once it is made, the invitation
-    for (const path of ["/calendar-events", "/calendar-invitation"])
+    for (const path of ["/calendar-events", "/calendar-invitation"]) {
+      const [unclear, failed] =
+        path === "/calendar-events"
+          ? ["Es ist nicht sicher, ob der Termin angelegt wurde.", "Der Termin konnte nicht erstellt werden"]
+          : ["Es ist nicht sicher, ob die Einladung angehängt wurde.", "Die Einladung konnte nicht angehängt werden"];
+      // without an answer of Mail nobody knows whether it happened, unless the gateway never asked
+      for (const [status, code, says] of [
+        [504, "upstream_timeout", unclear],
+        [503, "maintenance", failed],
+        [503, "upstream_connection_closed", unclear],
+        [503, "gateway_resource_exhausted", failed],
+        [503, "app_unavailable", unclear],
+      ] as const) {
+        refusal = { path, status, code };
+        await attach.click();
+        await dialog.getByRole("status").getByText(says).waitFor();
+      }
       for (const status of [400, 403, 404, 409, 500]) {
         const message = `Grund ${status} für ${path.slice(1)}`;
         refusal = { path, status, message };
@@ -308,6 +326,10 @@ test("every refusal of an event and of its invitation says the server's reason",
           path === "/calendar-invitation" ? 1 : 0,
         );
       }
+      refusal = { path, status: 0 };
+      await attach.click();
+      await dialog.getByRole("status").getByText(unclear).waitFor();
+    }
     refusal = undefined;
     await attach.click();
     await dialog.waitFor({ state: "detached" });

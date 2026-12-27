@@ -19,7 +19,7 @@ import { createEffect, createMemo, createSignal, type JSX, onCleanup, Show } fro
 import { apiClient } from "../../api/client";
 import type { CalendarEvent } from "../../app-integration-contracts";
 import type { MailDraft } from "../../contracts";
-import { readApiError } from "./api-response";
+import { isUnanswered, readApiError } from "./api-response";
 import { mailComposerMessages } from "./mail-composer-messages";
 
 const TITLE_MAX = 200;
@@ -111,10 +111,10 @@ function MailComposerCalendarDialog(props: {
   ) => {
     const content = JSON.stringify(json);
     if (eventRequest?.content !== content) eventRequest = { content, id: crypto.randomUUID() };
-    const response = await apiClient.mailboxes[":mailboxId"]["calendar-events"].$post(
-      { param: { mailboxId: props.mailboxId }, json },
-      { headers: { "X-Request-Id": eventRequest.id }, init: { signal } },
-    );
+    const response = await apiClient.mailboxes[":mailboxId"]["calendar-events"]
+      .$post({ param: { mailboxId: props.mailboxId }, json }, { headers: { "X-Request-Id": eventRequest.id }, init: { signal } })
+      .catch(() => undefined);
+    if (!response || (await isUnanswered(response))) throw new Error(t().eventCreateUnclear);
     if (!response.ok) throw new Error(await readApiError(response, t().eventCreateFailed));
     return response.json();
   };
@@ -132,10 +132,13 @@ function MailComposerCalendarDialog(props: {
         itemId = event.id;
       }
       if (invitation?.itemId !== itemId) invitation = { itemId, key: crypto.randomUUID() };
-      const response = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"]["calendar-invitation"].$post(
-        { param: { mailboxId: props.mailboxId, draftId: props.draftId }, json: { itemId, idempotencyKey: invitation.key } },
-        { init: { signal: abortSignal } },
-      );
+      const response = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"]["calendar-invitation"]
+        .$post(
+          { param: { mailboxId: props.mailboxId, draftId: props.draftId }, json: { itemId, idempotencyKey: invitation.key } },
+          { init: { signal: abortSignal } },
+        )
+        .catch(() => undefined);
+      if (!response || (await isUnanswered(response))) throw new Error(t().invitationAttachUnclear);
       if (response.ok) return response.json();
       const message = await readApiError(response, t().invitationAttachFailed);
       throw response.status === 409 ? new InvitationConflict(message) : new Error(message);
