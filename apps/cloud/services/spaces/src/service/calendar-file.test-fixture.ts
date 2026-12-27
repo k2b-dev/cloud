@@ -66,7 +66,11 @@ export const feedEvent = (shortId: string, event: FixtureEvent, overrides: Parti
 export const feedText = (timeZone: string, items: FeedItem[]): Promise<string> =>
   createICalContent({ space: fixtureSpace, items, baseUrl: "https://cloud.test", appName: "Cloud", dateConfig: { timeZone } });
 
-export const invitationText = (timeZone: string, event: FixtureEvent, method: "request" | "cancel" = "request"): string => {
+export const invitationText = (
+  timeZone: string,
+  event: FixtureEvent,
+  overrides: Partial<Parameters<typeof buildEventInvitation>[0]> = {},
+): string => {
   const item: SpaceItem = {
     id: "22222222-2222-2222-2222-222222222222",
     spaceId: fixtureSpace.id,
@@ -98,10 +102,11 @@ export const invitationText = (timeZone: string, event: FixtureEvent, method: "r
     item,
     uid: "event1@spaces.cloud",
     sequence: 2,
-    method,
+    method: "request",
     organizer: { name: "Alex", address: "alex@example.com" },
     attendees: [{ name: "Sam", address: "sam@example.com" }],
     timeZone,
+    ...overrides,
   });
 };
 

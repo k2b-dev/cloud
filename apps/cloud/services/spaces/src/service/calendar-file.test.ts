@@ -10,7 +10,7 @@ import {
   readEvents,
   spacesEvents,
 } from "./calendar-file.test-fixture";
-import { buildCalendarResponse } from "./calendar-invitations";
+import { buildCalendarResponse, parseCalendarInvitation } from "./calendar-invitations";
 
 beforeEach(() => setSystemTime(new Date("2026-10-24T12:00:00Z")));
 afterEach(() => setSystemTime());
@@ -48,14 +48,14 @@ describe("the subscribed calendar", () => {
       "DTEND;VALUE=DATE:20270211",
       "DTSTART;TZID=Europe/Berlin:20260601T090000",
       "DTEND;TZID=Europe/Berlin:20260601T100000",
-      "RRULE:FREQ=WEEKLY;UNTIL=20270630T215959Z;BYDAY=MO,WE;WKST=SU",
+      "RRULE:FREQ=WEEKLY;UNTIL=20270630T215959Z;BYDAY=MO,WE",
       "EXDATE;TZID=Europe/Berlin:20260608T090000,20261102T090000",
       "DTSTART;TZID=Europe/Berlin:20261109T110000",
       "DTEND;TZID=Europe/Berlin:20261109T120000",
       "RECURRENCE-ID;TZID=Europe/Berlin:20261109T090000",
       "DTSTART;VALUE=DATE:20260602",
       "DTEND;VALUE=DATE:20260603",
-      "RRULE:FREQ=WEEKLY;UNTIL=20270630;WKST=SU",
+      "RRULE:FREQ=WEEKLY;UNTIL=20270630",
       "EXDATE;VALUE=DATE:20260616,20261103",
       "DTSTART;VALUE=DATE:20261112",
       "DTEND;VALUE=DATE:20261113",
@@ -117,7 +117,7 @@ describe("an invitation", () => {
     expect(times(file)).toEqual([
       "DTSTART;TZID=Europe/Berlin:20261005T090000",
       "DTEND;TZID=Europe/Berlin:20261005T100000",
-      "RRULE:FREQ=WEEKLY;WKST=SU",
+      "RRULE:FREQ=WEEKLY",
     ]);
     const starts = readEvents(file, "2026-10-19", "2027-04-06").map((event) => event.slice(0, 16));
     expect(starts.slice(0, 2)).toEqual(["2026-10-19T07:00", "2026-10-26T08:00"]);
@@ -131,9 +131,35 @@ describe("an invitation", () => {
     expect(times(file)).toEqual([
       "DTSTART;TZID=Europe/Berlin:20261006T003000",
       "DTEND;TZID=Europe/Berlin:20261006T013000",
-      "RRULE:FREQ=WEEKLY;BYDAY=TU;WKST=SU",
+      "RRULE:FREQ=WEEKLY;BYDAY=TU",
     ]);
     expect(readEvents(file, "2026-10-01", "2026-11-04")).toEqual(spacesEvents(BERLIN, early, "2026-10-01", "2026-11-04"));
+  });
+
+  // An earlier version refuses to import a rule with any other part, so none may be added here.
+  test.each([
+    ["FREQ=DAILY;COUNT=5", "FREQ=DAILY;COUNT=5"],
+    ["FREQ=WEEKLY", "FREQ=WEEKLY"],
+    ["FREQ=WEEKLY;BYDAY=SU,MO,WE", "FREQ=WEEKLY;BYDAY=SU,MO,WE"],
+    ["FREQ=WEEKLY;BYDAY=MO;UNTIL=20270630T215959Z", "FREQ=WEEKLY;UNTIL=20270630T215959Z;BYDAY=MO"],
+    ["FREQ=MONTHLY;COUNT=3", "FREQ=MONTHLY;COUNT=3"],
+    ["FREQ=YEARLY", "FREQ=YEARLY"],
+    ["FREQ=WEEKLY;INTERVAL=2", "FREQ=WEEKLY;INTERVAL=2"],
+    ["FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SA", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SA"],
+    // Only here the first day of the week changes the dates.
+    ["FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO", "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO;WKST=SU"],
+  ])("writes the rule %s as %s", (rrule, written) => {
+    expect(lines(invitationText(BERLIN, { ...weekly, rrule }), "RRULE")).toEqual([`RRULE:${written}`]);
+  });
+
+  test("shows every set of weekdays in every second week as Spaces does", () => {
+    const names = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+    for (let set = 1; set < 128; set += 1) {
+      const byDay = names.filter((_, day) => set & (1 << day)).join(",");
+      const event = { ...weekly, rrule: `FREQ=WEEKLY;INTERVAL=2;BYDAY=${byDay};COUNT=20` };
+      const events = readEvents(invitationText(BERLIN, event), "2026-10-01", "2028");
+      expect({ byDay, events }).toEqual({ byDay, events: spacesEvents(BERLIN, event, "2026-10-01", "2028") });
+    }
   });
 
   test("names the days of an all-day event as Spaces shows them", () => {
@@ -158,13 +184,15 @@ describe("an invitation", () => {
 
   test("a cancellation names the same event at the same times", () => {
     const event = { ...weekly, exdate: ["2026-10-19T07:00:00Z"] };
-    const [request, cancel] = [invitationText(BERLIN, event), invitationText(BERLIN, event, "cancel")];
+    const [request, cancel] = [invitationText(BERLIN, event), invitationText(BERLIN, event, { method: "cancel" })];
     expect(lines(cancel, "METHOD", "STATUS")).toEqual(["METHOD:CANCEL", "STATUS:CANCELLED"]);
     expect(times(cancel)).toEqual(times(request));
     expect(lines(cancel, "UID", "SEQUENCE")).toEqual(["UID:event1@spaces.cloud", "SEQUENCE:2"]);
   });
 
   test("names the person who invites and the people invited", () => {
+    const attendees = [{ name: 'Sam "Bear" O^Neil; Planning: Team, Ltd.', address: "sam@example.com" }];
+    expect(parseCalendarInvitation(invitationText(BERLIN, weekly, { attendees }))).toMatchObject({ ok: true, data: { attendees } });
     const file = invitationText(BERLIN, weekly);
     expect(lines(file, "ORGANIZER", "ATTENDEE")).toEqual([
       "ORGANIZER;CN=Alex:mailto:alex@example.com",
@@ -262,7 +290,16 @@ describe.each([BERLIN, "America/New_York", "Australia/Sydney", "UTC"])("read bac
     const expected = spacesEvents(timeZone, event, from, to);
     expect(expected.length).toBeGreaterThan(0);
     expect(readEvents(await feedText(timeZone, [feedEvent("event1", event)]), from, to)).toEqual(expected);
-    expect(readEvents(invitationText(timeZone, event), from, to)).toEqual(expected);
+    const invitation = invitationText(timeZone, event);
+    expect(readEvents(invitation, from, to)).toEqual(expected);
+
+    // A guest who uses Cloud gets the same events. The import does not read deleted dates, and keeps days in UTC.
+    const imported = parseCalendarInvitation(invitation);
+    if (!imported.ok) throw new Error(imported.error.message);
+    const read = { ...imported.data, rrule: imported.data.recurrenceRule ?? undefined };
+    expect(spacesEvents(read.allDay ? "UTC" : timeZone, read, from, to)).toEqual(
+      spacesEvents(timeZone, { ...event, exdate: undefined }, from, to),
+    );
   });
 
   test("a changed event takes the place of the original one", async () => {

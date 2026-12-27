@@ -35,6 +35,7 @@ import {
   listInvitationMailboxes,
   type MailIntegrationRequest,
 } from "./mail-integration";
+import { withoutWeekStart } from "./recurrence";
 
 type ParsedProperty = { name: string; params: Record<string, string>; value: string };
 type SqlExecutor = typeof sql;
@@ -72,15 +73,20 @@ const unfold = (source: string): string[] =>
 const parseProperty = (line: string): ParsedProperty | null => {
   let quoted = false;
   let separator = -1;
+  let partStart = 0;
+  const parts: string[] = [];
   for (let index = 0; index < line.length; index += 1) {
     if (line[index] === '"') quoted = !quoted;
-    if (line[index] === ":" && !quoted) {
+    if (quoted || (line[index] !== ";" && line[index] !== ":")) continue;
+    parts.push(line.slice(partStart, index));
+    partStart = index + 1;
+    if (line[index] === ":") {
       separator = index;
       break;
     }
   }
   if (separator < 1) return null;
-  const [rawName, ...rawParams] = line.slice(0, separator).split(";");
+  const [rawName, ...rawParams] = parts;
   const name = rawName?.trim().toUpperCase();
   if (!name) return null;
   const params: Record<string, string> = {};
@@ -98,13 +104,17 @@ const parseProperty = (line: string): ParsedProperty | null => {
 const decodeText = (value: string): string =>
   value.replace(/\\n/giu, "\n").replace(/\\,/gu, ",").replace(/\\;/gu, ";").replace(/\\\\/gu, "\\").trim();
 
+/** A parameter writes a quote, a line break and `^` in its own way (RFC 6868). */
+const decodeParameter = (value: string): string =>
+  value.replace(/\^(['n^])/gu, (_, sign: string) => (sign === "'" ? '"' : sign === "n" ? "\n" : "^"));
+
 const addressFromProperty = (property: ParsedProperty): CalendarAddress | null => {
   const address = property.value
     .replace(/^mailto:/iu, "")
     .trim()
     .toLowerCase();
   if (!address) return null;
-  return { name: property.params.CN ? decodeText(property.params.CN) : null, address };
+  return { name: property.params.CN ? decodeParameter(decodeText(property.params.CN)) : null, address };
 };
 
 const partStat = (value: string | undefined): CalendarAttendee["participationStatus"] => {
@@ -206,6 +216,10 @@ export const parseCalendarInvitation = (source: string): Result<CalendarInvitati
           : null;
       })
       .filter((value): value is CalendarAttendee => Boolean(value));
+    const recurrenceRule = decodeText(first("RRULE")?.value ?? "").slice(0, 4096);
+    // The rule counts its days from the date as the file writes it.
+    const [, year, month, day] = /^(\d{4})(\d{2})(\d{2})/u.exec(startProperty.value.trim())!;
+    const startDay = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDay();
     const rawUrl = decodeText(first("URL")?.value ?? "");
     const method = methodValue(calendarProperties.find((property) => property.name === "METHOD")?.value);
     if (method === "unknown") return fail(err.badInput("Calendar METHOD is missing or unsupported"));
@@ -228,7 +242,7 @@ export const parseCalendarInvitation = (source: string): Result<CalendarInvitati
       startsAt: start.iso,
       endsAt: end.iso,
       allDay: start.allDay,
-      recurrenceRule: decodeText(first("RRULE")?.value ?? "").slice(0, 4096) || null,
+      recurrenceRule: recurrenceRule ? withoutWeekStart(recurrenceRule, startDay) : null,
       organizer: organizerProperty ? addressFromProperty(organizerProperty) : null,
       attendees,
     });

@@ -1,7 +1,7 @@
 import { dates } from "@k2b/stdlib";
 import ICAL from "ical.js";
 import { allDayRange } from "./all-day";
-import { expandRecurringEvents, parseRecurrenceRule } from "./recurrence";
+import { expandRecurringEvents, parseRecurrenceRule, weekStartMatters } from "./recurrence";
 
 /**
  * The calendar files (iCalendar, RFC 5545) that Spaces writes: the subscribed calendar, invitations and answers.
@@ -66,7 +66,10 @@ const firstOccurrence = (start: Date, rrule: string, timeZone: string): Date | n
   return first ? new Date(first.start) : null;
 };
 
-/** The rule as Spaces calculates it: weeks begin on Sunday, and the end counts to the time or, for all day, the day. */
+/**
+ * The rule as Spaces calculates it. The end counts to the time or, for all day, the day. Weeks begin on Sunday, and on
+ * Monday in a file that does not say so. It says so only where that matters: earlier versions refuse to import the part.
+ */
 const ruleProperty = (rrule: string, first: Date, allDay: boolean, timeZone: string): ICAL.Property => {
   const rule = parseRecurrenceRule(rrule);
   let until: string | undefined;
@@ -88,7 +91,7 @@ const ruleProperty = (rrule: string, first: Date, allDay: boolean, timeZone: str
     ...(until ? { until } : {}),
     // `getDay` numbers start at Sunday.
     ...(rule.byDay ? { byday: rule.byDay.map((day) => WEEKDAYS[(day + 6) % 7]) } : {}),
-    ...(rule.freq === "WEEKLY" ? { wkst: "SU" } : {}),
+    ...(weekStartMatters(rule, rule.byDay ?? [], 1) ? { wkst: "SU" } : {}),
   });
   return property;
 };

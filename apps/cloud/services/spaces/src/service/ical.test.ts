@@ -126,7 +126,7 @@ describe("createICalContent", () => {
       dateConfig: { timeZone: "Europe/Berlin", locale: "en", firstDayOfWeek: 1 },
     });
 
-    expect(content).toContain("RRULE:FREQ=WEEKLY;COUNT=4;INTERVAL=2;BYDAY=MO,WE;WKST=SU\r\n");
+    expect(content).toContain("RRULE:FREQ=WEEKLY;COUNT=4;INTERVAL=2;BYDAY=MO,WE\r\n");
     expect(content).toContain("EXDATE;TZID=Europe/Berlin:20260615T090000\r\n");
     expect(content).toContain("UID:event1@spaces.cloud");
     expect(content).toContain("RECURRENCE-ID;TZID=Europe/Berlin:20260603T090000\r\n");
