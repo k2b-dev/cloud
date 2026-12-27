@@ -163,7 +163,8 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     expect(await basisOf(id)).toBe(own);
     expect((await updateAccess({ id, permission: "admin" })).ok).toBe(false);
     expect((await updateAccess({ id, permission: "write" })).ok).toBe(true);
-    expect(await getAccess({ id })).toMatchObject({ permission: "write", atRest: false });
+    const active = await getAccess({ id });
+    expect([active?.permission, active?.atRest]).toEqual(["write", undefined]);
   });
 
   test("their own share comes before one of a group, and that before one for all signed-in people", async () => {
@@ -252,7 +253,8 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     expect(await getAccess({ id })).toMatchObject({ permission: "write", atRest: true });
     await change.back(at);
     expect(await levelOf(thing, account, name)).toBe("write");
-    expect(await getAccess({ id })).toMatchObject({ permission: "write", atRest: false });
+    const active = await getAccess({ id });
+    expect([active?.permission, active?.atRest]).toEqual(["write", undefined]);
   });
 
   test("with two ways to manage, only the one that is the basis decides", async () => {
@@ -537,12 +539,10 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     let resting = 0;
     const check = async () => {
       const pairs = accounts.flatMap((account) => things.map((thing) => ({ account, thing })));
-      const levels = await getEffectivePermissions({
-        resources: pairs.map(({ account, thing }) => ({ subject: subjectOf(account.id), accessIds: thing.ids })),
-      });
-      const owners = await getEffectivePermissions({
-        resources: pairs.map(({ account, thing }) => ({ subject: { type: "user", userId: account.person }, accessIds: thing.ids })),
-      });
+      const subjects = accounts.flatMap((account): AccessSubject[] => [subjectOf(account.id), { type: "user", userId: account.person }]);
+      const answers = await Promise.all(things.map((thing) => getEffectivePermissions({ accessIds: thing.ids, subjects })));
+      const levels = pairs.map(({ account, thing }) => answers[things.indexOf(thing)]?.[accounts.indexOf(account) * 2] ?? "admin");
+      const owners = pairs.map(({ account, thing }) => answers[things.indexOf(thing)]?.[accounts.indexOf(account) * 2 + 1]);
       for (const [index, level] of levels.entries()) {
         expect(level).not.toBe("admin");
         if (level === "none") continue;

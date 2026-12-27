@@ -134,11 +134,11 @@ const share = async (key: string, target: { userId?: string; groupId?: string })
   things.set(key, [...(things.get(key) ?? []), id]);
   return id;
 };
-const addTo = async (key: string, serviceAccountId: string) => {
+const addTo = async (key: string, serviceAccountId: string, permission: "read" | "write" = "write") => {
   const ids = things.get(key) ?? [];
   const granted = await createAccess({
     principal: { type: "service_account", serviceAccountId },
-    permission: "write",
+    permission,
     resourceAccessIds: ids,
   });
   if (!granted.ok) throw new Error(granted.error.message);
@@ -364,7 +364,7 @@ suiteFor(
 
     // An app with a list: the person manages the list and adds the account.
     const manages = await share("own-list", { userId: person });
-    await addTo("own-list", ofPerson.id);
+    await addTo("own-list", ofPerson.id, "read");
     for (const id of things.get("own-list") ?? [])
       await sql`INSERT INTO auth.app_access (app_id, access_id) VALUES (${apps.list.id}, ${id}::uuid)`;
     expect(await enters(ofPerson)).toContain("list");
