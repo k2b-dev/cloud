@@ -10,6 +10,7 @@ import type { ViewHandle } from "./view";
 
 // It reaches a Solid module, which only the preload of the behavior tests can compile.
 const { createCalendar, measureCalendar } = await import("./calendar");
+const { asPhone } = await import("./phone-first");
 
 let dom: DomTestHarness;
 let dispose = () => {};
@@ -25,7 +26,8 @@ afterEach(async () => {
 const calendarAt = (
   place: TimeCalendarPlace,
   options: Partial<TimeCalendarProps> = {},
-  width = 1200,
+  /** Its width, or its whole size; without one it is a server's, which knows none. */
+  room: number | { width: number; height: number } | undefined = 1200,
   copies?: () => TimeCalendarEvent[],
 ) => {
   const clock = manualClock();
@@ -38,7 +40,12 @@ const calendarAt = (
   const [events, setEvents] = createSignal<readonly TimeCalendarEvent[]>(options.events ?? []);
   // Like a signal that an application sets again after it changed its own `Date` in place.
   const [now, setNow] = createSignal<Date | string>("2027-03-10T09:24:00Z", { equals: false });
-  const [inputs, setInputs] = createSignal<Pick<Partial<TimeCalendarProps>, "timeZone" | "steps" | "times" | "weekStart">>({});
+  const [inputs, setInputs] = createSignal<Pick<Partial<TimeCalendarProps>, "timeZone" | "steps" | "times" | "weekStart">>({
+    timeZone: options.timeZone,
+    steps: options.steps,
+    times: options.times,
+    weekStart: options.weekStart,
+  });
   let calendar!: Calendar;
   createRoot((end) => {
     dispose = end;
@@ -89,8 +96,9 @@ const calendarAt = (
     hidden = hides;
     if (!hides) calendar.appear();
   };
-  const resize = (to: number) => measureCalendar(calendar, { width: to, height: 784, head: 56 }, () => 56);
-  resize(width);
+  const resize = (to: number, height = 784) => measureCalendar(calendar, { width: to, height, head: 56 }, () => 56);
+  if (typeof room === "number") resize(room);
+  else if (room.width) resize(room.width, room.height);
   clock.run(200);
   return {
     calendar,
@@ -227,6 +235,73 @@ test("a place given back with what the application remembers moves nothing, in n
       }
     }
   }
+});
+
+test("the place that was told last opens the same picture again, also where another step stands in for the chosen one", () => {
+  let seed = 61;
+  const random = (below: number) => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return Math.floor((seed / 2_147_483_648) * below);
+  };
+  const all = ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const;
+  const rooms = [
+    { width: 390, height: 844 },
+    { width: 600, height: 820 },
+    { width: 700, height: 900 },
+    { width: 844, height: 390 },
+    { width: 1126, height: 820 },
+  ];
+  const offers: Partial<TimeCalendarProps>[] = [
+    {},
+    { weekStart: 0 },
+    { times: false },
+    { steps: ["3weeks", "year"] },
+    { steps: ["day", "2weeks", "month"] },
+  ];
+  const pictureOf = ({ calendar }: { calendar: Calendar }) => {
+    const { from, to } = calendar.visible();
+    return { view: calendar.view(), step: calendar.step(), day: keyOfDay(calendar.day()), from: keyOfDay(from), to: keyOfDay(to) };
+  };
+  let insteadOfChosen = 0;
+  for (let series = 0; series < 1500; series++) {
+    const room = rooms[series % rooms.length]!;
+    const offer = offers[random(offers.length)]!;
+    let told: TimeCalendarPlace = { step: all[random(all.length)]!, date: keyOfDay(dayOfKey("2027-01-01") + random(400)) };
+    const page = calendarAt(told, { ...offer, onPlaceChange: (place) => (told = place) }, room);
+    const { calendar, clock } = page;
+    for (let deed = random(6); deed >= 0; deed--) {
+      const choice = random(10);
+      if (choice < 3) calendar.turn(random(2) ? 1 : -1);
+      else if (choice < 6 && ["weeks", "phone"].includes(calendar.view())) calendar.roll(random(41) - 20);
+      else if (choice < 8) calendar.choose(calendar.from() + random(calendar.visible().to - calendar.from()));
+      else if (choice < 9) calendar.open(all[random(all.length)]!);
+      else page.setPlace({ step: all[random(all.length)]!, date: keyOfDay(calendar.day()), from: keyOfDay(calendar.from()) });
+      clock.run(random(2) ? 50 : 300);
+      // An application gives a place from outside itself, so it knows it.
+      if (choice === 9) told = { step: calendar.chosen(), date: page.day(), from: page.first() };
+    }
+    clock.run(1000);
+    const [before, chosen, wide] = [pictureOf(page), calendar.chosen(), room.width >= 560];
+    if (chosen !== before.step) insteadOfChosen++;
+    dispose();
+    const again = { series, told, ...pictureOf(calendarAt(told, offer, room)) };
+    dispose();
+    expect(again).toEqual({ series, told, ...before });
+    if (wide) continue;
+    // A phone's picture from the server, which knows no size, is that one as well.
+    const { calendar: unmeasured } = calendarAt(told, offer, { width: 0, height: 0 });
+    expect({ series, told, ...pictureOf({ calendar: asPhone(unmeasured) }) }).toEqual({ series, told, ...before });
+    dispose();
+  }
+  expect(insteadOfChosen).toBeGreaterThan(200);
+});
+
+test("a calendar that was moved before anyone knew its size stays where it was moved to", () => {
+  const place = { step: "3weeks", date: "2027-03-10", from: "2027-06-14" } as const;
+  const { calendar, resize, first, day } = calendarAt(place, {}, { width: 0, height: 0 });
+  calendar.goTo(dayOfKey("2027-09-22"));
+  resize(390);
+  expect([first(), day(), calendar.step()]).toEqual(["2027-08-30", "2027-09-22", "month"]);
 });
 
 test("a height or a time that is new moves the hours at once, and waits for them in another step", () => {

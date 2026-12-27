@@ -161,6 +161,65 @@ test("the server draws the days the browser goes on with, wherever the address s
   }
 }, 180_000);
 
+test("a new page with the place that was told last shows what stood there, also when the chosen step had no room", async () => {
+  /** Nothing but what the person sees: the first day and the title. */
+  const seen = () => {
+    const shows = (element: Element) => element.getBoundingClientRect().width > 0;
+    return {
+      first: [...document.querySelectorAll("[data-from], [data-plain]")]
+        .filter(shows)
+        .map((element) => element.getAttribute("data-from") ?? element.textContent),
+      title: [...document.querySelectorAll<HTMLElement>(".k2-tcal-heading h2")].filter(shows).map((element) => element.innerText),
+    };
+  };
+  const sizes = [
+    { width: 390, height: 844 },
+    { width: 700, height: 900 },
+    { width: 844, height: 390 },
+    { width: 1440, height: 900 },
+  ];
+  const cases = sizes.flatMap((size) => SCALE.map((step) => ({ step, size })));
+  const comeBack = async ({ step, size }: (typeof cases)[number]) => {
+    const start = { step, date: "2027-03-10" };
+    const rolled = {
+      told: start as typeof start & { from?: string },
+      before: { first: [""], title: [""] } as ReturnType<typeof seen>,
+      room: true,
+    };
+    await pages.open(start, size, async (page) => {
+      await page.evaluate(() => {
+        const calendar = window.calendarPage.calendar!;
+        if (["weeks", "phone"].includes(calendar.view())) calendar.roll(15);
+        else calendar.turn(2);
+      });
+      await page.waitForFunction(() => window.calendarPage.places.length > 0);
+      await rested(page);
+      const [place, room] = await page.evaluate(() => {
+        const { places, calendar } = window.calendarPage;
+        return [places.at(-1)![0], calendar!.step() === calendar!.chosen()] as const;
+      });
+      Object.assign(rolled, { told: { step, date: place.date, from: place.from }, before: await page.evaluate(seen), room });
+    });
+    const { told, before, room } = rolled;
+    const at = { step, ...size };
+    expect({ ...at, first: before.first }).toEqual({ ...at, first: [told.from ?? before.first[0]!] });
+    let server = before;
+    await pages.open(told, size, async (page) => expect({ ...at, ...(await page.evaluate(seen)) }).toEqual({ ...at, ...before }), {
+      early: async (page) => {
+        server = await page.evaluate(seen);
+      },
+    });
+    // From 560 px on only the browser learns that a step has no room, a title is too long, or a low page shows fewer weeks
+    // of a month. The first day is the same.
+    const knows = size.width < 560 || (room && size.width >= 760 && size.height > 390);
+    expect({ ...at, server: knows ? server : server.first }).toEqual({ ...at, server: knows ? before : before.first });
+  };
+  const work = async () => {
+    for (let next = cases.shift(); next; next = cases.shift()) await comeBack(next);
+  };
+  await Promise.all([work(), work(), work(), work()]);
+}, 120_000);
+
 test("every step of the slider can be clicked, moves nothing beside it and says what is in the picture", async () => {
   await pages.open({ step: "month" }, wide, async (page) => {
     const places = () =>

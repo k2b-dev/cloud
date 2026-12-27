@@ -303,8 +303,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   /* ---- Where it stands ---- */
   const standOf = (place: TimeCalendarPlace) => {
     const day = readDay(place.date) ?? today();
-    const from = readDay(place.from);
-    return { day, from: from === undefined ? firstDayFor(lens(), day) : properFirst(lens(), from) };
+    return { day, from: openingFirst(lens(), day, readDay(place.from)) };
   };
   const start = untrack(() => standOf(first));
   const [from, setFrom] = createSignal(start.from);
@@ -603,10 +602,12 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
       const old = size();
       if (old && old.width === next.width && old.height === next.height && old.head === next.head && old.touch === next.touch) return;
       const [oldLens, wasFirst] = [lens(), old === undefined];
+      const opened = standOf(given);
+      // Nobody has moved it yet, so the place itself says where it opens, now that the picture is known.
+      const opens = wasFirst && opened.from === from() && opened.day === day();
       batch(() => {
         setSizeSignal(next);
-        if (!wasFirst) setFrom(refitted(oldLens));
-        else setFrom(openingFirst(lens(), oldLens, stand(), readDay(given.from) !== undefined));
+        setFrom(opens ? standOf(given).from : refitted(oldLens));
       });
       // Where it opens is no change to tell the application about.
       if (wasFirst) told = { place: placeNow(), from: from() };
