@@ -1161,6 +1161,30 @@ test("a ring in the open list stands until an answer that was asked for after it
   }
 }, 40_000);
 
+test("the card of a task that only the list of its day has stays open when its ring is saved or refused", async () => {
+  const { key, kept, wholeWith } = cutDay;
+  const task: TimeCalendarEvent = { id: "task", title: "Rest", kind: "task", start: `${key}T20:00` };
+  for (const step of ["month", "3weeks"] as const) {
+    for (const saved of [true, false]) {
+      await pages.open(scene({ step, events: kept, omitted: { [key]: 6 }, checks: true, opens: true }), WIDE, async (page) => {
+        const shown = shownWindow(page);
+        await day(page, key).locator(".k2-tcal-more").click();
+        await answerDay(page, 0, wholeWith(task));
+        await shown.locator('[data-check="task"]').click();
+        await shown.locator('[data-entry="task"]').click();
+        await page.evaluate((saved) => window.calendarPage.checks[0]!.answer(saved ? undefined : false), saved);
+        await settled(page);
+        expect({ step, saved, kind: await shown.getAttribute("data-kind"), title: await shown.locator("h4").innerText() }).toEqual({
+          step,
+          saved,
+          kind: "card",
+          title: "Rest",
+        });
+      });
+    }
+  }
+}, 20_000);
+
 /**
  * Many people change a day while its list is open. The server knows the truth, the application hears of it in pieces, and
  * answers come late, in any order or not at all. Runs in the page.
