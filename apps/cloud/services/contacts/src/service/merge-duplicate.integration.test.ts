@@ -6,7 +6,15 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { createBookContext } from "../permissions.test-fixture";
 import { type BookCaller, contactsService } from ".";
-import type { Contact, CreateContactInput } from "./types";
+import type {
+  Contact,
+  ContactAddressInput,
+  ContactBankAccountInput,
+  ContactEmailInput,
+  ContactPhoneInput,
+  ContactWebsiteInput,
+  CreateContactInput,
+} from "./types";
 
 // What a merge keeps, field by field. The dialog that asks which entry stays says exactly this in its words
 // (`whatMergingDoesText`), so a change here has to change them too.
@@ -37,11 +45,92 @@ const ones = {
   preferredLanguage: ["de", "en"],
   source: ["Messe", "Import"],
   memo: ["Vormittags erreichbar", "Muster schicken"],
-} as const satisfies Partial<Record<keyof CreateContactInput, readonly [string, string]>>;
+} as const satisfies Record<Exclude<keyof CreateContactInput, NotSingle>, readonly [string, string]>;
 const names = Object.keys(ones) as (keyof typeof ones)[];
 const singles = (index: 0 | 1): Partial<Record<keyof typeof ones, string>> =>
   Object.fromEntries(names.map((name) => [name, ones[name][index]]));
 const singlesOf = (contact: Contact) => Object.fromEntries(names.map((name) => [name, contact[name]]));
+
+/** Every value of a contact that is no single one of its own: lists, tags, the parent and the photo have tests of their own. */
+type NotSingle = "emails" | "phones" | "addresses" | "websites" | "bankAccounts" | "tagIds" | "parentContactId" | "photo";
+
+const found = (lat: number): NonNullable<ContactAddressInput["location"]> => ({
+  point: { lat, lon: 9.99 },
+  provenance: {
+    provider: "geoapify",
+    attribution: { text: "Geoapify · OpenStreetMap", links: ["https://www.geoapify.com/", "https://www.openstreetmap.org/copyright"] },
+    computedAt: "2026-10-01T10:00:00.000Z",
+  },
+});
+
+type Entry<T, What extends keyof T> = {
+  what: Required<Pick<T, What>>;
+  details: readonly [Required<Omit<T, What>>, Required<Omit<T, What>>];
+};
+
+/**
+ * One entry of every list with everything it can hold, once as the contact that stays has it and once as the other one.
+ * `what` says which entry it is and is the same in both. `Required` makes the type check fail for a new detail that is
+ * missing here, and with it here the tests below fail until the merge knows it.
+ */
+const entries = {
+  emails: {
+    what: { email: "malin@fjordstudio.example" },
+    details: [{ label: "Büro" }, { label: "Privat" }],
+  },
+  phones: {
+    what: { phone: "+49 30 23125 000" },
+    details: [{ label: "Zentrale" }, { label: "Durchwahl" }],
+  },
+  websites: {
+    what: { url: "https://fjordstudio.example" },
+    details: [{ label: "Studio" }, { label: "Portfolio" }],
+  },
+  addresses: {
+    what: { line1: "Fleetstraße 18", line2: "Hof 2", postalCode: "20457", city: "Hamburg", countryCode: "DE" },
+    details: [
+      { label: "Studio", recipientName: "Malin Adler", companyName: "Fjord Studio", stateRegion: "Hamburg", location: found(53.55) },
+      { label: "Lieferung", recipientName: "M. Adler", companyName: "Fjord", stateRegion: "HH", location: found(53.56) },
+    ],
+  },
+  bankAccounts: {
+    // every account names its holder, so neither ever lacks it
+    what: { iban: "DE02120300000000202051", accountHolderName: "Fjord Studio" },
+    details: [
+      { label: "Geschäft", bic: "BYLADEM1001", bankName: "Musterbank", note: "Rechnungen" },
+      { label: "Privat", bic: "BYLADEM1002", bankName: "Beispielbank", note: "Nur Spesen" },
+    ],
+  },
+} as const satisfies {
+  emails: Entry<ContactEmailInput, "email">;
+  phones: Entry<ContactPhoneInput, "phone">;
+  websites: Entry<ContactWebsiteInput, "url">;
+  addresses: Entry<ContactAddressInput, "line1" | "line2" | "postalCode" | "city" | "countryCode">;
+  bankAccounts: Entry<ContactBankAccountInput, "iban" | "accountHolderName">;
+};
+const lists = Object.keys(entries) as (keyof typeof entries)[];
+/** The lists of a contact, each with its one entry: with the details of one of the two, or without any. */
+const listsWith = (details: 0 | 1 | undefined): CreateContactInput =>
+  Object.fromEntries(
+    lists.map((list) => [list, [{ ...entries[list].what, ...(details === undefined ? {} : entries[list].details[details]) }]]),
+  );
+/** What the tests compare of a contact's lists: every value named above; a found point stands as it was given. */
+const listsOf = (contact: Contact) =>
+  Object.fromEntries(
+    lists.map((list) => [
+      list,
+      contact[list].map((entry) =>
+        Object.fromEntries(
+          [...Object.keys(entries[list].what), ...Object.keys(entries[list].details[0])].map((name) => {
+            const value: unknown = Reflect.get(entry, name);
+            if (name !== "location" || !value) return [name, value];
+            const { point, provenance } = value as Extract<NonNullable<Contact["addresses"][number]["location"]>, { status: "found" }>;
+            return [name, { point, provenance }];
+          }),
+        ),
+      ),
+    ]),
+  );
 
 suite("Merging two contacts", () => {
   beforeAll(async () => {
@@ -143,6 +232,38 @@ suite("Merging two contacts", () => {
     expect(comments.map((entry) => entry.content).sort()).toEqual(["Ruft zurück", "Will Muster"]);
     expect((await get(member.id))?.parentContactId).toBe(keep.id);
     expect<unknown>(unwrap(await contactsService.favorite.has({ ...(await access()), contactId: keep.id }))).toBe(true);
+  });
+
+  test("where both have the same address, number, website or account, the entry that stays gets the details it lacks", async () => {
+    const [bare, first, second] = [listsWith(undefined), listsWith(0), listsWith(1)];
+    for (const [stays, goes, result] of [
+      // what the other one knows is not lost, and what the entry that stays knows is not either
+      [bare, second, second],
+      [first, bare, first],
+      // both have it: its own stays, whichever of the two it is
+      [first, second, first],
+      [second, first, second],
+    ] as const) {
+      const keep = await create({ firstName: "Malin", ...stays });
+      const remove = await create({ firstName: "M.", ...goes });
+      expect<unknown>(listsOf(unwrap(await merge(keep, remove)))).toEqual(result);
+    }
+  });
+
+  test("a part of the details on each side makes one whole entry", async () => {
+    const { what, details } = entries.bankAccounts;
+    const keep = await create({ firstName: "Malin", bankAccounts: [{ ...what, bic: details[0].bic, note: "" }] });
+    const remove = await create({ firstName: "M.", bankAccounts: [{ ...what, ...details[1], accountHolderName: "M. Adler" }] });
+    expect(unwrap(await merge(keep, remove)).bankAccounts).toMatchObject([{ ...what, ...details[1], bic: details[0].bic }]);
+  });
+
+  test("the point of an address in another state is not taken over", async () => {
+    const { what, details } = entries.addresses;
+    const keep = await create({ firstName: "Malin", addresses: [{ ...what, stateRegion: "Hamburg" }] });
+    const remove = await create({ firstName: "M.", addresses: [{ ...what, ...details[1] }] });
+    const [address] = unwrap(await merge(keep, remove)).addresses;
+    expect(address).toMatchObject({ label: "Lieferung", stateRegion: "Hamburg" });
+    expect(address!.location?.status).not.toBe("found");
   });
 
   test("an entry that changed since the person looked is not merged", async () => {
