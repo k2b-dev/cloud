@@ -66,13 +66,14 @@ no scopes: `scopes` is `null` in the credential that the server reads and in
 key sets no limit. An empty list is something else, see
 [Older keys](#older-keys).
 
-These rules hold for every API key, and the database refuses what breaks them:
+These rules hold for every new API key:
 
 - An account that a person created for themselves or for an object has one valid
   key. To change the key, replace it. An agent can have several keys.
 - An account that an application manages gets no API key. The one exception is
   the account with which an application itself signs in, `cloud.app/<appId>`. Its
-  keys keep their scopes, and a new one can overlap with the old one.
+  keys keep their scopes, and a new one can overlap with the old one. The
+  database refuses a key at any other managed account too.
 - A key only for AI models keeps the scope `ai:inference`.
 
 Two functions of `serviceAccountCredentials` in `@k2b/cloud/services` create and

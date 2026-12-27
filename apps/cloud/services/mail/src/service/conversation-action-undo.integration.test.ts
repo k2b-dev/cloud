@@ -378,14 +378,11 @@ suite("mail conversation action undo", () => {
     expect(entries).toEqual([{ actor_user_id: userId, request_id: requester.requestId }]);
   });
 
-  test("Undo uses a refreshed personal API key instead of the original command's revoked credential", async () => {
-    const personalContext = async (): Promise<MailRequestContext> => {
-      if (context.actor.kind !== "user") throw new Error("The test context must be a user");
-      const created = await serviceAccountCredentials.createUserApiToken({
-        user: context.actor.user,
-        browserSignIn: await createTestBrowserSignIn(context.actor.user.id),
-        name: `Undo ${suffix}`,
-      });
+  test("Undo uses a replaced personal API key instead of the original command's revoked credential", async () => {
+    if (context.actor.kind !== "user") throw new Error("The test context must be a user");
+    const { user } = context.actor;
+    const browserSignIn = await createTestBrowserSignIn(user.id);
+    const personalContext = async (created: Awaited<ReturnType<typeof serviceAccountCredentials.replaceApiKey>>) => {
       if (!created.ok) throw new Error(created.error.message);
       const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
       if (!authenticated?.delegatedUser) throw new Error("The personal API key did not authenticate as its user");
@@ -400,24 +397,25 @@ suite("mail conversation action undo", () => {
         },
         accessSubject: { type: "user", userId: authenticated.delegatedUser.id },
         requestId: `undo-personal-key-${crypto.randomUUID()}`,
-      };
+      } satisfies MailRequestContext;
     };
-    const originalContext = await personalContext();
-    const requester = await personalContext();
-    if (originalContext.actor.kind !== "service_account" || requester.actor.kind !== "service_account") {
-      throw new Error("The test contexts must use personal API keys");
-    }
-    const credentialId = requester.actor.credentialId;
-    const requestId = requester.requestId;
-    if (!credentialId || !requestId) throw new Error("The Undo requester must have a credential and request ID");
+    const originalContext = await personalContext(
+      await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name: `Undo ${suffix}` }),
+    );
     const row = await fixture("executing", inboxId, 1, originalContext);
     const first = await undo(row, [row.commandId], originalContext);
     if (!first.ok) throw new Error(first.error.message);
     const [record] = await sql<{ requested_at: Date }[]>`
       SELECT requested_at FROM mail.command_undo_requests WHERE command_id = ${row.commandId}::uuid
     `;
-    await sql`UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now()
-      WHERE id = ${originalContext.actor.credentialId}::uuid`;
+    const requester = await personalContext(
+      await serviceAccountCredentials.replaceApiKey({
+        credentialId: originalContext.actor.credentialId,
+        owner: { type: "person", user, browserSignIn },
+      }),
+    );
+    const { credentialId } = requester.actor;
+    const { requestId } = requester;
     const refreshed = await undo(row, [row.commandId], requester);
     if (!refreshed.ok) throw new Error(refreshed.error.message);
     expect(refreshed.data.commands[0]!.outcome).toBe("pending");
