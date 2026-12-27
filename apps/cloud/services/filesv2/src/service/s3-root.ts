@@ -291,6 +291,14 @@ export async function resolveS3Nodes(ids: string[]): Promise<Map<string, Node>> 
     WHERE root=${S3_ROOT} AND id=ANY(${ids}::uuid[])`;
   return new Map(rows.map((row) => [row.id, node(S3_ROOT, row)]));
 }
+/** The entries of one bounded page of paths, by path. */
+export async function resolveS3Paths(paths: string[]): Promise<Map<string, Node>> {
+  if (!paths.length) return new Map();
+  const rows = await sql<EntryRow[]>`
+    SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
+    WHERE root=${S3_ROOT} AND path=ANY(${sql.array(paths, "text")}::text[])`;
+  return new Map(rows.map((row) => [row.path, node(S3_ROOT, row)]));
+}
 const rootNode = (root: string): Node => ({
   root,
   path: "",

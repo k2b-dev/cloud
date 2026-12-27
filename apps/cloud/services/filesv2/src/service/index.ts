@@ -133,7 +133,7 @@ import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
 import { ARCHIVE_LEASE_MS, S3_ARCHIVE_TICKET, s3ArchiveItems, s3ArchiveLease, s3ArchiveResponse, s3ArchiveTransfer } from "./s3-archive";
-import { newLocalRoot, resolveS3Nodes, S3_ROOT, s3FileLimit, storageLocationKey, storageServer } from "./s3-root";
+import { newLocalRoot, resolveS3Nodes, resolveS3Paths, S3_ROOT, s3FileLimit, storageLocationKey, storageServer } from "./s3-root";
 import { handleS3SessionRequest, s3SessionToken } from "./s3-sessions";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
@@ -2044,6 +2044,10 @@ export function createFilesService(
     );
     // Re-read after the path grants. A move since resolution must never apply a grant for the old path.
     const fresh = await resolveS3Nodes(located.flatMap((e) => (e.fileId && e.base.item.root === S3_ROOT ? [e.fileId] : [])));
+    // The storage itself has no entry of its own; `authorizedPath` answers it below.
+    const named = await resolveS3Paths(
+      located.flatMap((e) => (!e.fileId && e.path && e.base.item.root === S3_ROOT ? [joinPath(e.base.item.path, e.path)] : [])),
+    );
     const output: { id: string; base: BaseSummary; entry: FileEntry }[] = [];
     for (const entry of located) {
       signal?.throwIfAborted();
@@ -2051,9 +2055,10 @@ export function createFilesService(
       try {
         // The batch above authorized this exact storage path. Unix bases retain their execution-scoped root.
         const base = entry.base.item.storage ? { ...entry.base, root: entry.base.service } : entry.base;
-        if (entry.fileId && base.item.root === S3_ROOT) {
-          const node = fresh.get(entry.fileId);
-          if (!node || node.path !== joinPath(base.item.path, entry.path)) continue;
+        if ((entry.fileId || entry.path) && base.item.root === S3_ROOT) {
+          const target = joinPath(base.item.path, entry.path);
+          const node = entry.fileId ? fresh.get(entry.fileId) : named.get(target);
+          if (node?.path !== target) continue;
           const summary = base.inspection.summary;
           output.push({ id: entry.id, base: summary, entry: fileEntry(summary, entry.path, node) });
           continue;
