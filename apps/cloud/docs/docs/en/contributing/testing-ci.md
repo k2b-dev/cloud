@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Continuous integration checks
@@ -56,7 +56,7 @@ or raise the limit with new measurements.
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these two cases:
+these three cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -65,11 +65,27 @@ these two cases:
 - **The machine is too slow for browser tests.** The job stops during the browser
   warm-up with the message `This runner is too slow for browser tests, so no
   suite runs`, and no suite ran.
+- **The machine was too slow, and nothing is red.** The job ran into its limit
+  and has a log, one step took many times as long as in green runs, and no test
+  and no check of the job had failed by then. In
+  [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
+  the download of the repository took 13 min 39 s instead of 13 to 18 s. All 131
+  checks that had run were green, and the job stopped at its limit of 21 minutes.
 
-Start such a job again once, on the same commit. If it fails a second time, find
-out why before you start anything. A job that ran into its limit but has a log is
-not a lost machine: the log says where it stopped. A red test is never repeated.
-Nothing starts a job again by itself.
+  Prove this case first, with a comment in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685) that names the run, the
+  step, the measured time and the usual time. The usual time is what the same
+  step took in recent green runs, not an estimate. Without this comment, start
+  nothing. A job in which something is red never counts, however slow the machine
+  was. A job that is slow in every step because the change made it slow does not
+  count either: the comparison with green runs shows that.
+
+In all three cases, start the job again once, on the same commit. Putting the
+pull request into the merge queue again after such a run is this one start; there
+is no second one behind it. If the job fails a second time, find out why before
+you start anything. A job that ran into its limit but has a log is not a lost
+machine: the log says where it stopped, and only the third case can fit it. A red
+test is never repeated. Nothing starts a job again by itself.
 
 ### Only reviewed commits land
 
