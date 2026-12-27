@@ -4,6 +4,7 @@ import { createDomTestHarness, type DomTestHarness } from "../../../test/dom";
 import { manualClock } from "../../../test/manual-clock";
 import type { Calendar } from "./calendar";
 import { type Day, dayOfKey, keyOfDay, startOfWeek } from "./days";
+import type { ViewName } from "./steps";
 import type { TimeCalendarPlace, TimeCalendarProps, TimeCalendarStep } from "./types";
 
 // It reaches a Solid module, which only the preload of the behavior tests can compile.
@@ -22,11 +23,14 @@ afterEach(async () => {
 type Room = { width: number; height: number };
 type Shape = Pick<TimeCalendarProps, "steps" | "times" | "weekStart">;
 const ROOMY: Room = { width: 1440, height: 900 };
+/** The calendar draws every picture, or only the band of weeks, as long as the others are missing. */
+type Draws = (view: ViewName) => boolean;
+const onlyWeeks: Draws = (view) => view === "weeks";
 
 /** A calendar that shows one place after the other, without a picture. `onPlaceChange` hears what it tells. */
 const calendarAt = (
   place: TimeCalendarPlace,
-  { room = ROOMY, onPlaceChange, ...shape }: Shape & Pick<TimeCalendarProps, "onPlaceChange"> & { room?: Room } = {},
+  { room = ROOMY, draws, onPlaceChange, ...shape }: Shape & Pick<TimeCalendarProps, "onPlaceChange"> & { room?: Room; draws?: Draws } = {},
 ) => {
   const clock = manualClock();
   // Setting the same object again reads the place again, as it does when something else changes beside it.
@@ -47,6 +51,7 @@ const calendarAt = (
         },
       },
       clock,
+      draws,
     );
   });
   calendar.attach({
@@ -272,7 +277,8 @@ test("late heights and times of an hour change nothing, neither in the hours nor
 test("whatever a person does while answers take up to three seconds and overtake each other, only a chosen place moves the calendar", () => {
   const random = randomOf(6956);
   const seen = { late: 0, overtaken: 0, chosen: 0, older: 0, again: 0, hours: 0, own: 0 };
-  for (let series = 0; series < 900; series++) {
+  for (let series = 0; series < 1500; series++) {
+    const draws = series % 2 ? onlyWeeks : undefined;
     const answers = (["every", "last", "none"] as const)[series % 3]!;
     // A height or a time that the application adds to each place it gives back.
     const adds = answers === "none" ? undefined : [undefined, undefined, { hourHeight: 70 }, { minute: 300 }][random(4)];
@@ -299,6 +305,7 @@ test("whatever a person does while answers take up to three seconds and overtake
       expect({ series, log, ...looks() }).toEqual({ series, log, ...before });
     };
     const page = calendarAt(start, {
+      draws,
       onPlaceChange: (place) => {
         told.push(place);
         open.push(key(place));
@@ -350,7 +357,7 @@ test("whatever a person does while answers take up to three seconds and overtake
         if (older && key(older) === key(wish)) seen.older++;
         const now = { ...picture(), ...page.hours() };
         const hours = { height: wish.hourHeight ?? height, minute: wish.minute ?? minute };
-        expect({ series, log, ...now }).toEqual({ series, log, ...createFresh(wish), ...hours });
+        expect({ series, log, ...now }).toEqual({ series, log, ...createFresh(wish, { draws }), ...hours });
         told.push(wish);
       }
       log.push(`${choice} ${picture().step} ${picture().from}`);
@@ -421,7 +428,12 @@ test("a told place opens at any size like the open page that gets it, with every
   const seen = { same: 0, fewer: 0, instead: 0, away: 0, year: 0 };
   for (let series = 0; series < 6000; series++) {
     const steps = STEPS.filter((step) => step !== "list" && random(2) === 0 && (step !== "month" || random(2) === 0));
-    const shape = { steps: steps.length > 0 ? steps : undefined, times: random(4) > 0, weekStart: random(2) as 0 | 1 };
+    const shape = {
+      steps: steps.length > 0 ? steps : undefined,
+      times: random(4) > 0,
+      weekStart: random(2) as 0 | 1,
+      draws: series % 3 === 0 ? onlyWeeks : undefined,
+    };
     const [room, other] = [rooms[Math.max(0, random(14) - 6)]!, rooms[random(rooms.length)]!];
     let told: TimeCalendarPlace = {
       step: STEPS[random(STEPS.length - 1)]!,

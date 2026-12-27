@@ -1,5 +1,5 @@
-import { markColorOf } from "../../surfaces/mark-color";
 import { contrast, hexOf, mix, type Rgb, rgbOf, SURFACE_DARK, SURFACE_LIGHT, WHITE } from "../colors";
+import { markColorOf } from "../mark-color";
 import { type DataColor, dataColorTones, isDataColor } from "../palette";
 import type { TimeCalendarEvent } from "./types";
 

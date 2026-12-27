@@ -107,7 +107,8 @@ export type TimeCalendarLoad = TimeCalendarRange & { state: "loaded" | "loading"
 
 /**
  * The answer to a change. The calendar shows the change at once and holds it until the promise settles:
- * - resolved: the change stands, and `events` shows it by then or soon after;
+ * - resolved: the change stands, and `events` shows it by then or soon after. Until then the calendar goes on showing it, also when
+ *   other events arrive that still hold the old state;
  * - resolved with `false`: the person changed their mind, such as in a question about a series; it goes back in silence;
  * - rejected: it goes back, and the calendar says so with the message of the error.
  */
@@ -214,7 +215,11 @@ export type TimeCalendarProps = {
   onNeed?: (range: TimeCalendarRange, signal: AbortSignal) => void;
   /** Entries per day that the first picture left out of `events`; "+n more" counts them. */
   omitted?: Readonly<Record<string, number>>;
-  /** All entries of one day, for the list behind "+n more" while `omitted` names that day. */
+  /**
+   * All entries of one day, for the list behind "+n more" while `omitted` names that day. An open list asks again when that
+   * number changes, when an event of that day changes in `events`, and when any event comes or goes there. It shows the
+   * answer to its last request and gives up the ones before.
+   */
   loadDay?: (date: string, signal: AbortSignal) => Promise<readonly TimeCalendarEvent[]>;
 
   /** The id of the open entry, which is marked and kept in the picture. */

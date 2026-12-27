@@ -11,8 +11,16 @@ beforeAll(async () => {
 afterAll(() => pages?.close());
 
 const STEPS = ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const;
+/** Every step in the trial views, and those that the real band of weeks draws. */
+const DRAWN: readonly Pick<Case, "step" | "views">[] = [
+  ...STEPS.map((step) => ({ step })),
+  ...(["2weeks", "3weeks", "4weeks", "month"] as const).map((step) => ({ step, views: "real" }) as const),
+];
 
-/** What a person sees: the title, the first day, how many weeks, which step looks chosen, and where all of it stands. */
+/**
+ * What a person sees: the title, the first day, how many weeks, which step looks chosen, and where all of it stands. The
+ * weeks are those of the trial views or of the real band, which has more of them ready above and below.
+ */
 const picture = () => {
   // What finds no room in the line of the title lies below its edge.
   const line = document.querySelector(".k2-tcal-heading")!.getBoundingClientRect();
@@ -25,19 +33,26 @@ const picture = () => {
   const slider = document.querySelector(".k2-tcal-slider");
   const white = (step: HTMLElement) =>
     slider?.hasAttribute("data-placed") ? step.ariaChecked === "true" : getComputedStyle(step).boxShadow !== "none";
-  const whole = (row: Element) => row.getBoundingClientRect().bottom <= row.parentElement!.getBoundingClientRect().bottom + 0.5;
+  const whole = (row: Element) => {
+    const [box, room] = [row.getBoundingClientRect(), row.parentElement!.getBoundingClientRect()];
+    return box.bottom <= room.bottom + 0.5 && box.top >= room.top - 0.5;
+  };
+  const weeks = all(":is(.trial-rows > div, .k2-tcal-week)").filter(whole);
   return {
     title: all(":is(h2, [data-title])").map((element) => element.innerText),
     aside: all("small").map((element) => element.innerText),
-    first: all(":is([data-from], [data-plain])").map((element) => element.getAttribute("data-from") ?? element.textContent),
-    weeks: all(".trial-rows > div").filter(whole).length,
+    first: weeks[0]?.dataset.week
+      ? [weeks[0].dataset.week]
+      : all(":is([data-from], [data-plain])").map((element) => element.getAttribute("data-from") ?? element.textContent),
+    weeks: weeks.length,
     chosen: all(".k2-tcal-step")
       .filter(white)
       .map((step) => step.dataset.step),
     quiet: getComputedStyle(document.querySelector(".k2-tcal-today")!).backgroundColor === "rgba(0, 0, 0, 0)",
     places: [
       ...all(":is(h2, [data-title], button, .k2-tcal-slider, .k2-tcal-area, .k2-tcal-picture)"),
-      ...all(".trial-rows > div").filter(whole),
+      ...weeks,
+      ...weeks.flatMap((week) => [...week.querySelectorAll(".k2-tcal-number")]),
     ].map((element) => {
       const { left, top, width, height } = element.getBoundingClientRect();
       return `${element.className || "title"} ${[left, top, width, height].map((value) => Math.round(value * 10) / 10).join(" ")}`;
@@ -46,7 +61,7 @@ const picture = () => {
 };
 
 type Size = { width: number; height: number; touch?: boolean };
-type Case = Size & Pick<CalendarScene, "date" | "from" | "load" | "steps"> & { step: TimeCalendarStep };
+type Case = Size & Pick<CalendarScene, "date" | "from" | "load" | "steps" | "views"> & { step: TimeCalendarStep };
 
 /** Opens every page and compares what stands there before the scripts start with what stands there afterwards. */
 const sameBeforeAndAfter = async (cases: readonly Case[]) => {
@@ -93,14 +108,17 @@ test("a page of any size keeps its title, its days and its place when the script
   ];
   // The 28th lies in the fifth week of April, where a low page has no room for it.
   const places = [{ date: "2027-04-28" }, { date: "2027-04-28", from: "2027-06-14" }];
-  await sameBeforeAndAfter(sizes.flatMap((size) => STEPS.flatMap((step) => places.map((place) => ({ ...size, step, ...place })))));
+  await sameBeforeAndAfter(sizes.flatMap((size) => DRAWN.flatMap((drawn) => places.map((place) => ({ ...size, ...drawn, ...place })))));
 }, 120_000);
 
 test("also a very low page, a tablet for fingers and an application with other steps keep their first picture", async () => {
   const date = "2027-04-28";
   const low = [560, 430, 340, 280].flatMap((height) =>
-    (["month", "3weeks"] as const).flatMap((step) =>
-      [{ date }, { date, from: "2027-04-05" }].map((place) => ({ width: 1000, height, step, ...place })),
+    DRAWN.filter(({ step }) => step === "month" || step === "3weeks").flatMap((drawn) =>
+      // As long as there is no picture for a phone, the band of weeks also stands on a page as narrow as one.
+      [{ date }, { date, from: "2027-04-05" }].flatMap((place) =>
+        (drawn.views ? [1000, 390] : [1000]).map((width) => ({ width, height, ...drawn, ...place })),
+      ),
     ),
   );
   const fingers = (["month", "2weeks", "day"] as const).map((step) => ({ width: 800, height: 1000, touch: true, step, date }));
@@ -141,7 +159,9 @@ test("weeks that a low page cuts off count neither as today nor as days that fai
   }));
   await sameBeforeAndAfter(
     sizes.flatMap((size) =>
-      (["month", "4weeks", "3weeks"] as const).flatMap((step) => [...today, ...failed].map((place) => ({ ...size, step, ...place }))),
+      DRAWN.filter(({ step }) => step === "month" || step === "4weeks" || step === "3weeks").flatMap((drawn) =>
+        [...today, ...failed].map((place) => ({ ...size, ...drawn, ...place })),
+      ),
     ),
   );
 }, 120_000);

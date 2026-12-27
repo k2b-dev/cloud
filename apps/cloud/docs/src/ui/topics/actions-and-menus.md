@@ -114,7 +114,8 @@ One below the other, tiles may stand directly in a section, a dialog, its form o
 - **Any of several:** `type="checkbox"`. `onChange` receives `true` or `false`.
 - **An action:** `onClick`. Add `pressed` for a toggle. A tile never submits a form.
 - **A link:** `href`. Set `current` on the page that is open.
-- **Pictures:** set `labelHidden` and pass a `visual`, for example to choose an avatar. The `label` stays the name for assistive technology. These tiles are square and as wide as their column, so put them in a grid with fixed columns instead of an `Inline`.
+- **A picture above the words:** `picture`, drawn from the shapes of [Picture](/en/ui/v2/forms-and-input/picture), when people have to understand the difference first. With `onClick` such a tile answers a question with one click, so only **Cancel** stands below. Do that only if an undo follows or nothing has happened yet; otherwise use a [Choice](/en/ui/v2/forms-and-input/choice) and the button of the dialog. Two to four tiles share an `<Inline wrap>`; three need a dialog with `wide`.
+- **Only a picture:** set `labelHidden` and pass a `visual`, for example to choose an avatar. The `label` stays the name for assistive technology. These tiles are square and as wide as their column, so put them in a grid with fixed columns instead of an `Inline`.
 
 <Props of="TileButton" />
 

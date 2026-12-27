@@ -47,6 +47,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Canvas",
     "Field.Row",
     "Field.Beside",
+    "Field.Swap",
     "Field",
     "Setting",
     "Disclosure",
@@ -537,6 +538,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         return "Field.Row";
       case "Field.Beside":
         return "Field.Beside";
+      case "Field.Swap":
+        return "Field.Swap";
       case "Disclosure": {
         const head = element.querySelector(":scope > .k2-disc-head");
         return `Disclosure ${quote(head?.textContent)} ${head?.getAttribute("aria-expanded") === "true" ? "open" : "closed"}`;

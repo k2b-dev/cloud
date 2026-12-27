@@ -4,6 +4,7 @@ import {
   createContext,
   createEffect,
   createMemo,
+  createSelector,
   createSignal,
   on,
   onCleanup,
@@ -45,6 +46,7 @@ import { createRolls, type Rolls } from "./rolls";
 import { offeredSteps, PHONE_WIDTH, type Room, SCALE, type ScaleStep, shownStep, toldStep, type ViewName, viewOf, WEEKS_OF } from "./steps";
 import type { TimeCalendarEvent, TimeCalendarPlace, TimeCalendarProps, TimeCalendarStep } from "./types";
 import type { ViewHandle } from "./view";
+import { type CalendarWindows, createWindows } from "./windows";
 import { type Words, wordsFor } from "./words";
 import { createZone, readDay, readTime, type Zone } from "./zone";
 import type { Point } from "./zoom";
@@ -66,7 +68,7 @@ const MOST_UNANSWERED = 1000;
  * movement at most. What changes in every frame, such as a scroll position or a height while it is stretched, stays in
  * the view and goes straight to its elements; the view reports only the result (`arrive`).
  */
-export type Calendar = {
+export type Calendar = CalendarWindows & {
   readonly props: TimeCalendarProps;
   readonly clock: Clock;
   readonly words: Accessor<Words>;
@@ -92,7 +94,11 @@ export type Calendar = {
 
   /** The steps there is room for, the one someone chose and the one that shows instead when there is none for it. */
   readonly offered: Accessor<readonly ScaleStep[]>;
+  /** The same for a room of another size, for the first picture, which does not know its own. */
+  readonly offeredAt: (room: Room) => readonly ScaleStep[];
   readonly chosen: Accessor<TimeCalendarStep>;
+  /** The chosen one, or the month instead of a list that has no picture. */
+  readonly chosenDrawn: Accessor<TimeCalendarStep>;
   readonly step: Accessor<TimeCalendarStep>;
   /** The step the list goes back to. */
   readonly before: Accessor<ScaleStep>;
@@ -114,6 +120,13 @@ export type Calendar = {
   /** The time at the upper edge of the hours; nothing before they were ever shown. Not a signal, it changes in every frame. */
   minute: number | undefined;
 
+  /**
+   * Every jump begins with it: what still stretches comes to rest first, so that it does not bring back the old place
+   * afterwards. With `there` a glide to another page ends as well.
+   */
+  begin: (there?: boolean) => void;
+  /** Ends zooming that nobody has let go of yet. The frame holds it and sets this. */
+  endZoom: () => void;
   /** One page on or back. Quick clicks add up. */
   turn: (by: number) => void;
   /** Some weeks on or back in the band, without choosing another day. */
@@ -156,8 +169,8 @@ export type Calendar = {
   keep: () => () => void;
   readonly kept: Accessor<boolean>;
   /**
-   * A small window lies on the picture: swiping sideways and zooming over it go to the picture below, and nothing scrolls
-   * up or down there. Until the returned function runs.
+   * A small window lies on the picture: swiping sideways and zooming over it go to the picture below. Up and down
+   * scroll only what is longer than its place in the window. Until the returned function runs.
    */
   cover: (window: HTMLElement) => () => void;
   /** Every view says with it that its picture moved, and a small window says that a new movement closes it (`rolls.ts`). */
@@ -175,7 +188,14 @@ export type Calendar = {
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
+  /** The same for events that only the open list of a day has. They stay out of the picture. */
+  setChangedRest: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
+  readonly changedRest: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
+  /** Whether this is the entry that the page has open (`open`). */
+  readonly isOpen: (id: string) => boolean;
 
+  /** Whether there is a picture of this kind. */
+  readonly draws: (view: ViewName) => boolean;
   readonly handle: Accessor<ViewHandle | undefined>;
   attach: (handle: ViewHandle | undefined) => void;
   /** Whether the last step led to less time or to more, and the point it came from: the next picture comes in from there. */
@@ -228,7 +248,8 @@ const apart = (place: TimeCalendarPlace, last: TimeCalendarPlace): number =>
     return sum + (place[field] === undefined || last[field] === undefined ? 1 : OTHER);
   }, 0);
 
-export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar => {
+/** `draws` tells which pictures there are. A step whose picture is missing is not offered. */
+export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (view: ViewName) => boolean = () => true): Calendar => {
   const locale = useLocale();
   const words = createMemo(() => wordsFor(locale()));
   // By its name, because every new zone makes all events be read again.
@@ -240,6 +261,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     times: props.times ?? true,
     steps: props.steps && [...props.steps],
   });
+  type Shape = ReturnType<typeof shapeOf>;
+  const sameShape = (a: Shape, b: Shape) => a.weekStart === b.weekStart && a.times === b.times && a.steps?.join() === b.steps?.join();
   const [shape, setShape] = createSignal(untrack(shapeOf));
   const weekStart = createMemo(() => shape().weekStart);
   const times = createMemo(() => shape().times);
@@ -281,6 +304,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
 
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
+  const [changedRest, setChangedRest] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const index = createMemo((last: EntryIndex | undefined) => {
     const instead = changed();
     let events = props.events;
@@ -294,16 +318,19 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   /* ---- Size and steps ---- */
   const [size, setSizeSignal] = createSignal<Size>();
   const sizeNow = () => size() ?? UNMEASURED;
-  const phone = createMemo(() => sizeNow().width < PHONE_WIDTH);
-  const offered = createMemo(() => offeredSteps(sizeNow(), shape()), undefined, {
-    equals: (a, b) => a.join() === b.join(),
-  });
+  const phone = createMemo(() => draws("phone") && sizeNow().width < PHONE_WIDTH);
+  const offeredAt = (room: Room) =>
+    offeredSteps(room, shape()).filter((step) =>
+      draws(viewOf(step, { phone: draws("phone") && room.width < PHONE_WIDTH, times: times() })),
+    );
+  const offered = createMemo(() => offeredAt(sizeNow()), undefined, { equals: (a, b) => a.join() === b.join() });
   // A copy, because an application can change its own object in place. It is a new one only when `place` was read again.
   const givenPlace = createMemo(() => ({ ...props.place }), undefined, { equals: false });
   const first = untrack(givenPlace);
   const [chosen, setChosen] = createSignal<TimeCalendarStep>(first.step);
   const [before, setBefore] = createSignal<ScaleStep>(first.step === "list" ? "month" : first.step);
-  const step = createMemo(() => shownStep(chosen(), offered()));
+  const chosenDrawn = () => (chosen() === "list" && !draws("list") ? "month" : chosen());
+  const step = createMemo(() => shownStep(chosenDrawn(), offered()));
   const view = createMemo(() => viewOf(step(), { phone: phone(), times: times() }));
   const picture = createMemo(
     () => `${view()}${view() === "hours" ? ` ${step()}` : ""}${phone() ? " phone" : ""}${weekStart() === 0 ? " sunday" : ""}`,
@@ -497,7 +524,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     bandRoom,
     bandSteps: bandStepsNow,
     offered,
+    offeredAt,
     chosen,
+    chosenDrawn,
     step,
     before,
     view,
@@ -510,21 +539,33 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     lookedAt: () => dayLookedAt(lens(), stand()),
     hourHeight,
     minute: first.minute === undefined ? undefined : clamp(first.minute, 0, DAY_MINUTES),
+    begin: (there) =>
+      untrack(() => {
+        calendar.endZoom();
+        handle()?.finish(there);
+      }),
+    // The frame holds the gestures and sets this.
+    endZoom: () => {},
     turn: (by) =>
       untrack(() => {
         if (keeps() > 0 && view() !== "hours") return;
-        handle()?.finish();
+        calendar.begin();
         move(turned(lens(), stand(), by), true);
       }),
-    roll: (count) => untrack(() => move({ from: from() + 7 * count, day: day() }, true)),
+    roll: (count) =>
+      untrack(() => {
+        calendar.begin();
+        move({ from: from() + 7 * count, day: day() }, true);
+      }),
     goTo: (to, { glide = false, minute } = {}) =>
       untrack(() => {
-        handle()?.finish();
+        calendar.begin();
         if (view() === "list") return handle()?.show(glide ? "glide" : "jump");
         move({ from: firstDayFor(lens(), to), day: to }, glide, minute);
       }),
     goToNow: () => {
       if (untrack(keeps) > 0) return;
+      calendar.begin();
       const { height, head } = sizeNow();
       // The heads of the days take about this much of the height; the view knows its own height better, but not by much.
       const room = height - head - 62;
@@ -533,14 +574,14 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     },
     open: (next, { at, day: wanted } = {}) =>
       untrack(() => {
-        if (keeps() > 0) return;
+        if (keeps() > 0 || (next === "list" && !draws(next))) return;
+        calendar.begin(true);
         const wish = next === "list" ? next : shownStep(next, offered());
         if (wish === step() && stretched() === undefined) {
           setChosen(wish);
           if (wanted !== undefined) calendar.goTo(wanted);
           return touch();
         }
-        handle()?.finish();
         const spot = at && handle()?.spotAt(at, true);
         const looked = wanted ?? spot?.day ?? calendar.lookedAt();
         if (wish === "list" && step() !== "list") setBefore(step() as ScaleStep);
@@ -631,6 +672,11 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     appear: touch,
     changed,
     setChanged,
+    changedRest,
+    setChangedRest,
+    isOpen: createSelector(() => props.open),
+    ...createWindows(() => calendar.endZoom()),
+    draws,
     handle,
     attach: setHandle,
     entrance,
@@ -717,7 +763,6 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     on(
       () => ({ place: givenPlace(), shape: shapeOf() }),
       ({ place, shape: nextShape }) => {
-        const old = lens();
         const before = given;
         // The same object: only the shape changed, and nobody read the place.
         const answer = place === before ? told : answered(place);
@@ -732,7 +777,11 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
           if (height !== undefined) setHourHeightSignal(height);
           if (minute !== undefined) calendar.minute = minute;
         }
+        if (answer && sameShape(nextShape, shape())) return;
+        // An open zoom comes to rest in the picture it began in.
+        calendar.begin();
         if (answer) {
+          const old = lens();
           batch(() => {
             setShape(nextShape);
             setFrom(refitted(old));
@@ -742,7 +791,6 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
           target = undefined;
           return touch();
         }
-        handle()?.finish();
         batch(() => {
           setStretched(undefined);
           setEntrance({ inwards: 0 });

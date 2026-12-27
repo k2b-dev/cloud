@@ -670,7 +670,6 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
         open={adding()}
         onOpenChange={setAdding}
         baseName={baseName()}
-        timezone={base()?.timezone ?? "UTC"}
         create={controller.createSource}
         inspect={() => void swapPage(listHref())}
         kind={addKind()}

@@ -1,7 +1,7 @@
 import type { Calendar, Size } from "./calendar";
 import { bandSize, columnsOf, focusMonth, HEAD_HEIGHT, WEEKDAYS_HEIGHT } from "./measures";
 import { daysInView, type Lens, openingFirst, showsMonth } from "./navigate";
-import { offeredSteps, PHONE_WIDTH, shownStep, toldStep, viewOf } from "./steps";
+import { PHONE_WIDTH, shownStep, toldStep, viewOf } from "./steps";
 import { readDay } from "./zone";
 
 /** The size the first picture of a phone counts with; CSS stretches it to the real one. */
@@ -16,28 +16,29 @@ const OWN = "wide-6";
 /**
  * The other rooms in which the first picture can be another one, each by the switch that the style sheet turns on in it:
  * whether there is room for the steps between week and month (`wide`) or at least for a day (`middle`), and how many weeks
- * of a month fit. A size stands for all that lie in its room.
+ * of a month fit. A size stands for all that lie in its room. A page as narrow as a phone shows the weeks as well, as long as
+ * there is no picture for a phone.
  */
 const ROOMS: readonly (readonly [name: string, size: Size])[] = [
   ...roomsOf("wide", 1200, [5]),
   ...roomsOf("middle", 700, [6, 5, 4, 3, 2, 1]),
   ...roomsOf("narrow", 600, [6, 5, 4, 3, 2, 1]),
-  ["phone", PHONE],
+  ["phone-6", PHONE],
+  ...roomsOf("phone", 390, [5, 4, 3, 2, 1]),
 ];
 
 /** The same calendar as a room of this size shows it, for the first picture of a server that does not know the size. */
 const asSized = (calendar: Calendar, size: Size): Calendar => {
-  const isPhone = size.width < PHONE_WIDTH;
-  const options = () => ({ steps: calendar.props.steps, times: calendar.times() });
-  const offered = () => offeredSteps(size, options());
-  const step = () => shownStep(calendar.chosen(), offered());
+  const isPhone = calendar.draws("phone") && size.width < PHONE_WIDTH;
+  const offered = () => calendar.offeredAt(size);
+  const step = () => shownStep(calendar.chosenDrawn(), offered());
   const bandRoom = () => size.height - size.head - (isPhone ? 0 : WEEKDAYS_HEIGHT);
   const band = () => bandSize(step(), bandRoom(), isPhone);
   const view = () => viewOf(step(), { phone: isPhone, times: calendar.times() });
   const lens = (): Lens => ({ ...calendar.lens(), view: view(), step: step(), weeks: band().weeks });
   const from = () => {
     const { place } = calendar.props;
-    const step = toldStep(calendar.chosen(), options());
+    const step = toldStep(calendar.chosen(), { steps: calendar.props.steps, times: calendar.times() });
     return openingFirst(lens(), { step, day: calendar.day(), from: readDay(place.from), away: place.away });
   };
   const visible = () => ({ from: from(), to: from() + daysInView(lens(), from()) });

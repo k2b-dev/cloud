@@ -1,4 +1,4 @@
-import { Avatar, Inline, TileButton } from "@k2b/ui/v2";
+import { Avatar, Inline, Picture, TileButton } from "@k2b/ui/v2";
 import { createSignal, For } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -18,6 +18,10 @@ const guides = [
   { name: "Grid", icon: "grid-dots" },
   { name: "Ruler", icon: "ruler-2" },
 ];
+const events = [
+  { name: "Only this one", text: "The others stay.", days: ["this", undefined, undefined] },
+  { name: "This and following", text: "Earlier ones stay.", days: ["this", "included", "included"] },
+] as const;
 const faces = ["Lea Brandt", "Jonas Roth", "Mira Solberg", "Clara Vogel"];
 
 export default showcase(TileButton<string>, {
@@ -26,7 +30,14 @@ export default showcase(TileButton<string>, {
   options: [
     {
       name: "kind",
-      values: { radio: "One of several", checkbox: "Any of several", button: "Action", toggle: "On or off", picture: "Picture only" },
+      values: {
+        radio: "One of several",
+        checkbox: "Any of several",
+        button: "Action",
+        toggle: "On or off",
+        answer: "With a picture",
+        picture: "Picture only",
+      },
     },
     { name: "description", label: "Second line" },
     { name: "icon", label: "Symbol" },
@@ -37,6 +48,7 @@ export default showcase(TileButton<string>, {
     "Any of several": { kind: "checkbox" },
     Action: { kind: "button" },
     "On or off": { kind: "toggle" },
+    "With a picture": { kind: "answer" },
     "Picture only": { kind: "picture" },
     "Without symbol": { icon: false },
     Disabled: { disabled: true },
@@ -50,7 +62,8 @@ export default showcase(TileButton<string>, {
     const [shown, setShown] = createSignal<readonly string[]>(["Grid"]);
     const [face, setFace] = createSignal("Lea Brandt");
     const without = (list: readonly string[], name: string) => list.filter((item) => item !== name);
-    const last = (name: string) => name === "Warehouse" || name === "Photos" || name === "Delivery note" || name === "Ruler";
+    const last = (name: string) =>
+      name === "Warehouse" || name === "Photos" || name === "Delivery note" || name === "This and following" || name === "Ruler";
     return p.kind === "radio" ? (
       <div role="radiogroup" aria-label="Collect from">
         <Inline wrap>
@@ -112,6 +125,24 @@ export default showcase(TileButton<string>, {
               icon={p.icon ? item.icon : undefined}
               description={p.description ? "Show while drawing" : undefined}
               disabled={p.disabled ? last(item.name) : undefined}
+            />
+          )}
+        </For>
+      </Inline>
+    ) : p.kind === "answer" ? (
+      <Inline wrap>
+        <For each={events}>
+          {(item) => (
+            <TileButton
+              onClick={() => {}}
+              label={item.name}
+              description={p.description ? item.text : undefined}
+              disabled={p.disabled ? last(item.name) : undefined}
+              picture={
+                <Picture.Row>
+                  <For each={item.days}>{(state, at) => <Picture.Day text={["10", "17", "24"][at()]!} state={state} />}</For>
+                </Picture.Row>
+              }
             />
           )}
         </For>

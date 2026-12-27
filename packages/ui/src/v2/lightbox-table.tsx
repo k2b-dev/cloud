@@ -1,6 +1,6 @@
 import { files } from "@k2b/stdlib/browser";
 import Papa from "papaparse";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { useLightboxMessages } from "./lightbox-frame-messages";
 import type { Menu } from "./menu";
@@ -82,6 +82,7 @@ export default function TablePreview(props: {
   menu: typeof Menu;
   workbook: boolean;
   name: string;
+  /** Another one is a newer state of the table: the shown rows stay until it is read. */
   data: Blob;
   onReady: () => void;
   onError: () => void;
@@ -103,7 +104,10 @@ export default function TablePreview(props: {
   const [active, setActive] = createSignal(0);
   /** The marked cell, counted from the first; its column and row are marked with it. */
   const [selected, setSelected] = createSignal({ column: 0, row: 0 });
-  const first = () => setSelected({ column: 0, row: 0 });
+  const first = () => {
+    place = { left: 0, top: 0 };
+    setSelected({ column: 0, row: 0 });
+  };
   const csv = createMemo(() => {
     const data = file();
     if (!data) return;
@@ -123,35 +127,62 @@ export default function TablePreview(props: {
     };
   });
   const sheet = createMemo(() => csv() ?? sheets()[active()]);
-  let gone = false;
-  onCleanup(() => {
-    gone = true;
-  });
-  onMount(() => {
-    const load = async () => {
-      if (props.workbook) {
-        const [{ default: read }, buffer] = await Promise.all([import("read-excel-file/browser"), props.data.arrayBuffer()]);
-        if (gone) return;
-        // Match the workbook reader's expanded XML budget before constructing the sheet data.
-        await files.extractZip(new Uint8Array(buffer), { maxBytes: 128 * 1024 * 1024 });
-        if (gone) return;
-        const book = await read(buffer);
-        if (!book.length) throw new Error("No sheets");
-        if (!gone) setSheets(book);
-      } else {
-        const buffer = await props.data.arrayBuffer();
-        if (!gone) setFile(new Uint8Array(buffer));
-      }
-    };
-    void load().then(
-      () => {
-        if (!gone) props.onReady();
+  let frame!: HTMLDivElement;
+  /** Where the shown sheet is scrolled to, for its newer state. */
+  let place = { left: 0, top: 0 };
+  let shown: Blob | undefined;
+  /** Shows a table that was read; a newer state keeps the sheet, the marked cell and the place if they still exist. */
+  const show = (data: Blob, found: Uint8Array | readonly Sheet[]) => {
+    const newer = shown !== undefined;
+    const name = sheets()[active()]?.sheet;
+    const held = frame.contains(document.activeElement);
+    shown = data;
+    batch(() => {
+      const table = found instanceof Uint8Array ? undefined : found;
+      const same = table?.findIndex((entry) => entry.sheet === name) ?? 0;
+      if (newer && same < 0) first();
+      setFile(found instanceof Uint8Array ? found : undefined);
+      setSheets(table ?? []);
+      setActive(Math.max(0, same));
+      props.onReady();
+    });
+    if (newer) frame.querySelector(".k2-lightbox-grid")?.scrollTo(place.left, place.top);
+    if (!held || document.activeElement !== document.body) return;
+    const { column, row } = selected();
+    const cell = frame.querySelector<HTMLElement>(`[data-cell="${column}:${row}"]`) ?? frame.closest<HTMLElement>(".k2-lightbox-stage");
+    cell?.focus({ preventScroll: true });
+  };
+  createEffect(
+    on(
+      () => props.data,
+      (data) => {
+        if (data === shown) return;
+        let left = false;
+        onCleanup(() => {
+          left = true;
+        });
+        const load = async () => {
+          if (!props.workbook) return new Uint8Array(await data.arrayBuffer());
+          const [{ default: read }, buffer] = await Promise.all([import("read-excel-file/browser"), data.arrayBuffer()]);
+          if (left) return;
+          // Match the workbook reader's expanded XML budget before constructing the sheet data.
+          await files.extractZip(new Uint8Array(buffer), { maxBytes: 128 * 1024 * 1024 });
+          if (left) return;
+          const book = await read(buffer);
+          if (!book.length) throw new Error("No sheets");
+          return book;
+        };
+        load().then(
+          (found) => {
+            if (found && !left) show(data, found);
+          },
+          () => {
+            if (!left) props.onError();
+          },
+        );
       },
-      () => {
-        if (!gone) props.onError();
-      },
-    );
-  });
+    ),
+  );
   const change = (key: "separator" | "charset", value: string) => {
     const next = { ...format(), [key]: value };
     setFormat(next);
@@ -206,7 +237,7 @@ export default function TablePreview(props: {
   );
   const rowCount = () => <span class="k2-lightbox-rows">{t().rows({ count: sheet()?.data.length ?? 0 })}</span>;
   return (
-    <div class="k2-lightbox-table">
+    <div ref={frame} class="k2-lightbox-table">
       <Show when={csv()}>
         {(result) => (
           <div class="k2-lightbox-format">
@@ -264,7 +295,15 @@ export default function TablePreview(props: {
           const rows = current.data.map((cells, index) => ({ id: String(index + 1), index, cells }));
           return (
             <Show when={rows.length} fallback={<p class="k2-lightbox-blank">{t().blank}</p>}>
-              <div ref={measure} class="k2-lightbox-grid" onScroll={(e) => setLeft(e.currentTarget.scrollLeft)}>
+              <div
+                ref={measure}
+                class="k2-lightbox-grid"
+                onScroll={(e) => {
+                  const { scrollLeft: left, scrollTop: top } = e.currentTarget;
+                  place = { left, top };
+                  setLeft(left);
+                }}
+              >
                 <table
                   aria-label={current.sheet}
                   aria-rowcount={rows.length + 1}

@@ -1549,7 +1549,9 @@ Use one tile for an action, destination or choice. The parent owns layout.
 Tiles may stand one below the other directly in a section, a dialog, its form or
 a popover: they keep the text edge there, as a field does. Put them in
 `Inline wrap` to share a line.
-Give it a `label`, optional `description` and either `icon` or `visual`.
+Give it a `label`, optional `description` and one of `icon`, `visual` or
+`picture` (above the words, drawn from `Picture`; every tile of the group has
+one or none has).
 Destinations use `href`, optionally `onNavigate` and `current`. Actions
 use `onClick` and may expose `pressed`.
 
@@ -1637,6 +1639,11 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   sits on the next label. `Field.Row`
   aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone).
   Pass a removal button as `end` to align it with the controls, or with the first control on a phone.
+  `pair` keeps two fields with short values side by side on the phone too.
+  `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
+  dialog keeps its size when the choice changes. The hidden versions keep their text and are out of the form: a
+  required field in one holds nothing up, and its value is not sent. Never put it in a `Field.Row` with `end`: put it
+  below that row, or the button in a row of its own.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
@@ -2000,8 +2007,19 @@ For mutation outcomes follow [Changes](data.md#changes).
   quiet line that wraps, never cut); the point stands at the card's end and
   the chosen card has the accent's edge. On the phone the cards are one
   list of 56 px rows, the chosen row tinted. They stay radio points: one Tab
-  stop, arrows move, the form sends the value.
+  stop, arrows move, the form sends the value. An option's `picture`
+  (instead of `mark`, on every option or on none) stands above the words:
+  two or three cards share a line in a `wide` dialog, four stand two by
+  two, on the phone they stand below each other. When to use one: skill
+  `cloud-ui`, "Choices in a dialog".
   A Field's `error` also describes each Choice input and marks its checkbox or radio invalid, with a red border until the error clears.
+- `Picture`: the shapes of such a picture for `Choice` and `TileButton`,
+  written one after the other, no CSS: `Sign` (`icon`, `color`, `corner`),
+  `Arrow` (`from` the side that takes the first step; carries its children),
+  `Gap` (`dotted`), `Row`, `Faces` (`people`), `Bubble`, `House`, `Lines`,
+  `Sheet`, `Value`, `Seal` (`icon`, `tone`), `Page` (`shows`), `Phone`,
+  `Monitor`, `Day` (`text`, `state`, `tone`), `File` (`state`), `View`
+  (`kind`).
 - `SegmentedControl`: two to five short values side by side on one grey
   track, the chosen one raised in white, the only control with a shadow
   (a format, a unit): `options: { value, label, icon? }[]`,
@@ -2071,6 +2089,14 @@ For mutation outcomes follow [Changes](data.md#changes).
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and
   restores without reloading. Use stable items and forward abort signals.
+  For a file that is made again while it shows, such as a draft, pass a new
+  item per version with the same `stateOf`, an identity no other file has.
+  The page, place, scale and rotation stay until the newer version is drawn.
+  Pass the item as soon as the work on the version starts and let its `src`
+  wait for it, so the viewer shows the wait and a failure. `onShown` tells
+  which item stands in the viewer now, of every kind, also `content` and a file
+  without a preview. It passes `undefined` after a failure and while another
+  file or a version of another kind loads.
   In a column, dialog, panel, tab or unfolded result that names the file,
   reserve its height and add `compact`. Keep square edges and one strip of
   tools below, between two lines. Put **Open large preview** with
@@ -2522,8 +2548,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Below 1024 px a regular dialog becomes a sheet from the bottom
   that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
-  others leave; a `status` stands on a line of its own above them, short or
-  long, so its coming or going leaves every button its size and place.
+  others leave; a `status` stands above them. A dialog that has one keeps
+  the place of two lines there from the start, also while it is `undefined`.
   Buttons that do not fit side by side stand below each other in their
   order, the main one last, and a label longer than a line wraps in its
   button, so write each label in full. In a sheet too low for them the foot
@@ -2540,15 +2566,19 @@ For a button whose only deed is its menu, use `Menu` with words or an
   foot carry their clear line. On the phone the sheet takes the window's
   height. `status` is one quiet line at the start of the foot, beside the
   buttons, announced when it changes: what the choice holds or why the
-  main action waits ("3 files · 1.5 of 25 MB"). A status that does not
-  fit beside the buttons takes a line of its own above them and wraps
-  there; the buttons stay at the end under it. A status that changes while
+  main action waits ("3 files · 1.5 of 25 MB"). In a `wide` dialog it
+  wraps beside the buttons: two lines are as high as a button, so words
+  that come, grow to two lines or go move nothing. In a regular dialog a
+  status that does not fit beside the buttons takes a line of its own above
+  them and wraps there; the buttons stay at the end under it. A longer one
+  that changes while
   the dialog is open keeps the dialog's top, its content and its fields in
   place: the dialog grows down while it has air, then the content gives
   room and scrolls, never past the end of the focused field; past that the
   dialog moves up, then the content scrolls as little as shows the field.
   A sheet keeps its box (growing would move the field under the finger):
-  its content gives the room and scrolls. There is no other
+  two lines have their place, and only for a third the content gives the
+  room and scrolls. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
@@ -2558,8 +2588,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `busy` while the main action runs (a base being made): nothing closes the
   dialog, the close button included, so the result (a new page or an error)
   has a place; keep the screen's Cancel disabled as long. Say a failed
-  action in `status` (`Text tone="bad"`): it moves nothing, and a long one
-  wraps as plain words do.
+  action in `status` (`Text tone="bad"`), at most two lines, and pass
+  `undefined` before.
   `footStart` is a quiet way to another task at the start of the foot, such
   as a text button "From a file" beside the buttons of "New base";
   while the status has words they take its place. The phone's sheet leaves
