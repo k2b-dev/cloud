@@ -97,9 +97,10 @@ notice has a `code`. An empty list means that nothing in the table below happene
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
 | `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page that another program took out. The same goes for a comment, a video or a field that such an action shows, plays or resets. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, or one list of the file has the name twice for different pages. Then the first place stays. |
+| `tag_texts_kept` | `count` | These tags cover a page of the result and also something that you left out, and have one text for both, such as a description. The whole text stays, so it can tell something about the page that is gone. Only `extractPages` and `split` report this. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. After `extractPages` and `split`, an entry of any other object is named after its kind, such as `Annot.IRT` for a comment that answers another one. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. After `extractPages` and `split`, an entry of any other object is named after its kind, such as `Annot.IRT` for a comment that answers another one. `StructElem.K` means that a tag lost a part that nobody can place, and `StructElem.Headers` that a cell of a table lost a heading. |
 
 A page takes its pictures and fonts from the nearest list in the file: its own, or one of a
 level above it. Some files have both, and a level above has more. The PDF standard and Poppler
@@ -116,7 +117,9 @@ for a number. The functions keep such a value, name the entry in a notice, or re
 whole. What belongs only to the other pages is not in the result, also not hidden:
 
 - Pictures, fonts and texts. Many programs write one list of pictures and fonts for all pages. The
-  functions read what each remaining page draws and keep only the entries that it names.
+  functions read what each remaining page draws and keep only the entries that it names. The lists
+  of the form and of its fields keep the fonts that a remaining field names, and what the look of
+  such a field uses. If a list of the form is the only one that has a font, the font stays.
 - Comments, links and form fields on these pages. A field with a place on a remaining page stays,
   with its value. So does a field above it, but without its own place on a page that is gone.
 - Tags for screen readers, bookmarks, named places and layers.
@@ -133,7 +136,7 @@ nobody can tell to which page it belongs, and `extractPages` and `split` refuse 
 `UNSUPPORTED`. This happens with:
 
 - an object that is nothing but a reference to another object,
-- a comment without a kind (`Subtype`) or a place (`Rect`),
+- a comment without a kind (`Subtype`),
 - a tag that does not say what it is (`S`), or on which page its content stands,
 - a layer that the settings for layers name, but the list of layers does not,
 - a value of another kind in the place of a list of pictures, fonts, fields or layers,
@@ -145,6 +148,16 @@ A layer stays if a remaining page uses it, or if it is the title of a group with
 with a list of layers keeps a list, even an empty one, because without it viewers would show what a
 rule about layers hides. A tag for a comment or a link stays with it, also if the tag names another
 page.
+
+A tag without any content, such as an empty cell, stays with the page that it names. If neither the
+tag nor one above it names a page, it stays when the content before or after it does. If such a tag goes
+and has a text or a name of its own, the notice is `document_entry_removed` with `StructElem.K`. The same
+notice tells that a tag named a picture which no remaining page shows. The picture goes. When the
+heading of a table goes, the cells below it no longer name it, and the notice is
+`document_entry_removed` with `StructElem.Headers`.
+
+If an action loses its target, the actions after it (`Next`) still run, however the file writes them. A
+bookmark that jumps to a page that is gone goes with all its actions.
 
 These parts of a document can hold something of any page. So they always go, with a notice:
 
@@ -158,6 +171,10 @@ This stays, even if it was made from a page that is gone:
 
 - The title, the author and other metadata. Some programs put a small picture of the first page there.
 - The settings of the document, and attached files, fields and tags that belong to no page.
+- The one text of a tag that covers a remaining page as well, for example the description of a table
+  that goes on over two pages. The notice is `tag_texts_kept`.
+- The name and the value of a field that also has a place on a remaining page, and the title of a
+  bookmark or a group of layers that stays for the ones below it.
 - Scripts, also one that names a field of a page that is gone. The functions do not read scripts.
 - A picture or font that a remaining page names, but does not draw.
 
@@ -271,7 +288,7 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |
 | Everything that the result gets from the file, before it is packed. For `inspect`, the list of attached files | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose pages all get the same long label. |
 | Unpacked content of pages, pictures and letters that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB | Fixed. |
-| Values that one call looks at, also when it looks at the same one again | 3 million, 8 for each byte of the file with its unpacked structure, and 200,000 for each result | Fixed. It stops a small file that repeats a list or a long name in many places. The public test files of pdf.js need less than 3 percent of it. |
+| Values that one call looks at, also when it looks at the same one again | 3 million, 8 for each byte of the file with its unpacked structure, and 20,000 for each result. An object counts as 50 and a dictionary as 20 when they are copied | Fixed. It stops a small file that repeats a list or a long name in many places, also when a `split` would copy a long list into thousands of files. The public test files of pdf.js need less than 3 percent of it. |
 | Values that one step looks at | 10 million | Fixed. |
 | Size of all parts of a `split` | 4 times `maxBytes` | `maxBytes` |
 | Names of lost fields, files and layers in all parts of a `split` | 20 million | Fixed. |

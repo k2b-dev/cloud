@@ -3,7 +3,6 @@ import { allRoles } from "./grammar";
 import { name, type Pace, perSource, Refusal, type Source, type SourcePage } from "./source";
 
 const SUBTYPE = name("Subtype");
-const RECT = name("Rect");
 const KIDS = name("Kids");
 /** Lists of what the content of a page can use. Colors come last, because the others can name them as well. */
 export const GROUPS = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"].map(name));
@@ -24,11 +23,12 @@ export const checkForms = perSource(async (source: Source, pages: readonly Sourc
     if (source.peek(ref) instanceof PDFRef) throw strange("an object that is only a reference to another one");
     if (pace.due) await pace.pause();
   }
-  for (const page of pages) {
+  // A comment without a place (`Rect`) belongs to the page that lists it. Acrobat and macOS write the windows of comments this way.
+  for (const [index, page] of pages.entries()) {
     for (const value of source.items(page.dict, name("Annots"))) {
       const found = source.get(value);
-      if (found && !(found instanceof PDFDict && source.get(found.get(SUBTYPE)) instanceof PDFName && source.get(found.get(RECT))))
-        throw strange("a comment without a kind or a place");
+      if (found && !(found instanceof PDFDict && source.get(found.get(SUBTYPE)) instanceof PDFName))
+        throw strange(`something among the comments of page ${index + 1} that does not say what it is`);
     }
     if (pace.due) await pace.pause();
   }

@@ -1,9 +1,12 @@
 import { PDFArray, type PDFContext, PDFDict, PDFName, PDFNull, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
 import { altered, type Copier } from "./copy";
 import { GROUPS } from "./forms";
+import { allRoles } from "./grammar";
 import { isText, name, type Pace, perSource, plainName, type Source, type SourcePage } from "./source";
 
 const RESOURCES = name("Resources");
+const DR = name("DR");
+const FONT = name("Font");
 const COLORS = name("ColorSpace");
 const PROPERTIES = name("Properties");
 const AP = name("AP");
@@ -35,12 +38,20 @@ const dictOf = (value: PDFObject | undefined) =>
   value instanceof PDFRawStream ? value.dict : value instanceof PDFDict ? value : undefined;
 const listOf = (source: Source, page: SourcePage) => source.dict(page.dict.get(RESOURCES)) ?? source.dict(page.inherited.get(RESOURCES));
 
-/** Everything that the lists of the pages name. */
-const listed = perSource((source: Source, pages: readonly SourcePage[]) => {
+/** Everything that the lists of pages name, and those of drawings, patterns and fonts, also inside each other. */
+const listed = perSource(async (source: Source, pages: readonly SourcePage[], pace: Pace) => {
+  const lists = new Set(pages.map((page) => listOf(source, page)));
+  for (const [dict] of (await allRoles(source, pace)).all()) {
+    if (dict.has(RESOURCES)) lists.add(source.dict(dict.get(RESOURCES)));
+    if (pace.due) await pace.pause();
+  }
   const found = new Set<PDFObject>();
   const groups = new Set<PDFDict | undefined>();
-  for (const list of new Set(pages.map((page) => listOf(source, page)))) for (const key of GROUPS) groups.add(source.dict(list?.get(key)));
-  for (const group of groups) for (const [, [, value]] of entriesOf(source, group)) found.add(value);
+  for (const list of lists) for (const key of GROUPS) groups.add(source.dict(list?.get(key)));
+  for (const group of groups) {
+    for (const [, [, value]] of entriesOf(source, group)) found.add(value);
+    if (pace.due) await pace.pause();
+  }
   return found;
 });
 
@@ -52,6 +63,8 @@ const listed = perSource((source: Source, pages: readonly SourcePage[]) => {
 export class Resources {
   /** Pages, pictures and fonts of the file with the list that they have in the result. */
   readonly lists = new Map<PDFDict, PDFRef>();
+  /** Fields and comments whose list for texts (`DR`) was compared with what the result uses. */
+  readonly settled = new Set<PDFDict>();
   private readonly made = new Map<PDFDict, { ref: PDFRef; dict: PDFDict }>();
   private readonly groups = new Map<PDFDict, { ref: PDFRef; dict: PDFDict }>();
   /** What was looked up in each list. */
@@ -65,29 +78,61 @@ export class Resources {
   /** Prepares a page. Comments and fields may look things up in the list of the page. */
   async page(page: SourcePage, pace: Pace): Promise<PDFRef | undefined> {
     const { source } = this.copier;
+    const lying = source.items(page.dict, name("Annots")).filter((value) => !this.copier.partial?.isGone(value));
+    // Those in objects of their own follow when they are copied.
+    for (const value of lying) if (!(value instanceof PDFRef)) await this.enter(value, pace);
     const list = listOf(source, page);
     if (!list) return undefined;
     const ref = this.listFor(list);
     this.lists.set(page.dict, ref);
     await this.use(list, page.dict, pace);
-    const lying = source.items(page.dict, name("Annots")).filter((value) => !this.copier.partial?.isGone(value));
     for (const look of this.looks(lying)) await this.use(list, look, pace);
     return ref;
   }
 
-  /** Prepares any other object that brings a list along, before it is copied. */
+  /**
+   * Prepares any other object that brings a list along, before it is copied, and everything that stands in it. An object that a
+   * list names is not looked at here, because its place in the result depends on what uses the list.
+   */
   async enter(value: PDFObject, pace: Pace) {
-    const { source } = this.copier;
-    const holder = dictOf(value);
-    const list = holder && source.dict(holder.get(RESOURCES));
-    if (!list || this.lists.has(holder) || !this.copier.partial?.grammar.roles.leads(holder, RESOURCES, "resources")) return;
-    this.lists.set(holder, this.listFor(list));
-    await this.use(list, value, pace);
+    const { roles } = this.copier.partial!.grammar;
+    const open = [value];
+    for (let next = open.pop(); next; next = open.pop()) {
+      if (pace.due) await pace.pause();
+      const holder = dictOf(next);
+      const parts: readonly (readonly [PDFName | undefined, PDFObject])[] = holder
+        ? holder.entries()
+        : next instanceof PDFArray
+          ? next.asArray().map((item) => [undefined, item] as const)
+          : [];
+      this.copier.source.spend(parts.length);
+      for (const [key, part] of parts) {
+        if (!(part instanceof PDFDict || part instanceof PDFArray)) continue;
+        if (!(holder && (key === RESOURCES || key === DR) && roles.leads(holder, key, "resources"))) open.push(part);
+      }
+      if (holder) await this.prepare(next, holder, pace);
+    }
+  }
+  private async prepare(value: PDFObject, holder: PDFDict, pace: Pace) {
+    const { source, replaced, partial } = this.copier;
+    const { roles } = partial!.grammar;
+    const list = source.dict(holder.get(RESOURCES));
+    if (list && !this.lists.has(holder) && roles.leads(holder, RESOURCES, "resources")) {
+      this.lists.set(holder, this.listFor(list));
+      await this.use(list, value, pace);
+    }
+    // A comment that is no field. `writeForm` looks at all fields.
+    const own = source.dict(holder.get(DR));
+    if (!own || this.settled.has(holder) || !roles.leads(holder, DR, "resources")) return;
+    const rest = await this.defaults(own, [holder, source.part("AcroForm")], [holder], (item) => this.copier.has(item), pace);
+    this.settled.add(holder);
+    if (rest !== own) replaced.set(holder, altered(source, replaced.get(holder) ?? holder, [[DR, rest]]));
   }
 
   /**
-   * The list of the form or of a field with what fields need when a person fills them in. Some programs take the list of the
-   * pages. Such an entry stays if one of the holders or its look names it, or if `isUsed` says that the result has it anyway.
+   * The list of the form, a field or a comment with what a program needs to write its text anew. Many programs take the list of the
+   * pages. An entry stays if one of the holders or its look names it, or if `isUsed` says that the result has it anyway. A font
+   * also stays if nothing else in the file lists it. No text needs a picture or another part that nobody names.
    */
   async defaults(
     list: PDFDict,
@@ -97,25 +142,58 @@ export class Resources {
     pace: Pace,
   ): Promise<PDFDict> {
     const { source } = this.copier;
-    const onPages = listed(source, this.copier.all);
+    const onPages = await listed(source, this.copier.all, pace);
     const named = new Set<string>();
     const doubtful = [...GROUPS].flatMap((key) => {
       const entries = entriesOf(source, source.dict(list.get(key)));
       source.spend(entries.size);
-      return [...entries].flatMap(([text, [entry, value]]) => (onPages.has(value) && !isUsed(value) ? [{ key, text, entry }] : []));
+      return [...entries].flatMap(([text, [entry, value]]) => {
+        const stays = (key === FONT && !onPages.has(value)) || (key === COLORS && DEFAULTS.has(text)) || isUsed(value);
+        return stays ? [] : [{ key, text, entry }];
+      });
     });
-    if (doubtful.length === 0) return list;
+    if (doubtful.length === 0) {
+      await this.enter(list, pace);
+      return list;
+    }
     for (const holder of holders) {
       const text = source.get(holder?.get(DA));
       const bytes = isText(text) ? source.bytes(text) : "";
       source.spend(bytes.length >> 3);
       for (const [, font] of bytes.matchAll(/\/([^\s()<>[\]{}/%]+)/g)) named.add(plainName(font!));
     }
-    for (const look of new Set(this.looks(annotations))) {
-      const { names } = await source.content(look, pace);
+    const add = (names: ReadonlySet<string>) => {
       source.spend(names.size);
       for (const text of names) named.add(text);
-      if (pace.due) await pace.pause();
+    };
+    const open: PDFObject[] = this.looks(annotations);
+    const seen = new Set<PDFObject>();
+    const follow = (from: PDFDict, key: PDFName, text: string) => {
+      const entry = entriesOf(source, source.dict(from.get(key))).get(text);
+      const inside = entry && source.get(entry[1]);
+      if (!inside) return;
+      add(this.colorNames(inside));
+      open.push(...this.inside(inside));
+    };
+    const read = async () => {
+      for (let next = open.pop(); next; next = open.pop()) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        const near = source.dict(dictOf(next)?.get(RESOURCES));
+        for (const names of await this.namesOf(next, undefined, pace)) {
+          add(names);
+          // What it finds in a list of its own can still look for something here.
+          for (const key of near ? GROUPS : [])
+            for (const text of matching(names, entriesOf(source, source.dict(near?.get(key))), NONE)) follow(near!, key, text);
+        }
+        if (pace.due) await pace.pause();
+      }
+    };
+    await read();
+    // What a name stands for can be a drawing or a color that names more. The set grows while the loop runs.
+    for (const text of named) {
+      for (const key of GROUPS) follow(list, key, text);
+      await read();
     }
     const groups = new Map<PDFName, [PDFName, undefined][]>();
     for (const { key, text, entry } of doubtful) {
@@ -124,16 +202,17 @@ export class Resources {
       if (group) group.push([entry, undefined]);
       else groups.set(key, [[entry, undefined]]);
     }
-    const { grammar } = this.copier.partial!;
     const cut = (dict: PDFDict, changes: readonly [PDFName, PDFObject | undefined][]) => {
       const next = altered(source, dict, changes);
-      for (const role of grammar.roles.of(dict)) grammar.roles.give(next, role);
+      this.copier.give(next, ...this.copier.partial!.grammar.roles.of(dict));
       return next;
     };
-    return cut(
+    const rest = cut(
       list,
       [...groups].map(([key, changes]) => [key, cut(source.dict(list.get(key))!, changes)]),
     );
+    await this.enter(rest, pace);
+    return rest;
   }
 
   /** The pictures that show comments and fields. */

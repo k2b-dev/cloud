@@ -238,18 +238,38 @@ const leaveFields = async (copier: Copier, partial: LeaveOut, fields: Fields, no
   const staying = upwards(above, places.with(copier.pages()));
   const stays = new Uint8Array(nodes.length);
   for (const at of staying) stays[at] = 1;
+  /**
+   * The field with all levels above it and all that stay below it. The list of fonts can stand in one of them, and the text style or
+   * the look that needs it in another one.
+   */
+  const around = (at: number) => {
+    const near = [at];
+    for (const level of near) for (const kid of nodes[level]!.kids) if (stays[kid]) near.push(kid);
+    for (let level = above[at]!; level >= 0; level = above[level]!) near.push(level);
+    source.spend(near.length);
+    return near;
+  };
+  for (const at of staying) {
+    const { value, dict } = nodes[at]!;
+    if (partial.placeOf(value) === "gone") partial.unplaced.add(value).add(dict);
+    if (pace.due) await pace.pause();
+  }
   for (const at of staying) {
     if (pace.due) await pace.pause();
     const { value, dict } = nodes[at]!;
     const changes: [PDFName, PDFObject | undefined][] = [];
-    const placed = partial.placeOf(value) !== "gone";
-    if (!placed) {
-      partial.unplaced.add(value).add(dict);
+    if (partial.unplaced.has(value)) {
       for (const [key] of source.entries(dict)) if (!FIELD_ENTRIES.has(key)) changes.push([key, undefined]);
     }
     const own = source.dict(dict.get(DR));
-    const list = own && (await partial.resources.defaults(own, [dict], placed ? [value] : [], () => false, pace));
-    if (list !== own) changes.push([DR, list]);
+    if (own) {
+      const near = around(at);
+      const places = near.map((other) => nodes[other]!.value).filter((other) => !partial.unplaced.has(other));
+      const holders = [formOf(source), ...near.map((other) => nodes[other]!.dict)];
+      const list = await partial.resources.defaults(own, holders, places, () => false, pace);
+      partial.resources.settled.add(dict);
+      if (list !== own) changes.push([DR, list]);
+    }
     if (changes.length > 0) copier.replaced.set(dict, altered(source, dict, changes));
   }
   partial.without.push((value) => {

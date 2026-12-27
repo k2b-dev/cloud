@@ -333,6 +333,260 @@ export const ODD: Record<string, () => Odd> = {
     ]),
   ),
 };
+
+const SITE = "https://example.com/next";
+/** The ways to write what an action starts next. Each of them must run, also when the action before it lost its page. */
+const NEXT: Record<string, (parts: Parts) => string> = {
+  "written directly": () => `<< /S /URI /URI (${SITE}) >>`,
+  "an object of its own": ({ add }) => add(`<< /S /URI /URI (${SITE}) >>`),
+  "a list": ({ add }) => `[${add(`<< /S /URI /URI (${SITE}) >>`)}]`,
+  "a list of all kinds": ({ add, pages }) =>
+    add(
+      `[<< /S /GoTo /D [${pages[1]} /Fit] >> null << /S /Named /N /NextPage >> ${add(`<< /S /GoTo /D [${pages[1]} /Fit] /Next ${add(`<< /S /URI /URI (${SITE}) >>`)} >>`)}]`,
+    ),
+  "a script in a stream": ({ draft }) => `<< /S /JavaScript /JS ${draft.pdf.stream("", `app.launchURL("${SITE}")`)} 0 R >>`,
+  "a chain": ({ add, pages }) =>
+    add(
+      `<< /S /GoTo /D [${pages[1]} /Fit] /Next << /S /GoTo /D [${pages[1]} /XYZ 1 2 3] /Next [${add(`<< /S /URI /URI (${SITE}) >>`)}] >> >>`,
+    ),
+};
+const LOST: Record<string, (parts: Parts, other: string) => string> = {
+  "a jump": ({ pages }) => `/S /GoTo /D [${pages[1]} /Fit]`,
+  "an action for a comment": (_, other) => `/S /Hide /T ${other}`,
+};
+const STARTS: Record<string, (action: string) => Written> = {
+  "a link": (action) => ({ annotations: [[`<< /Type /Annot /Subtype /Link /Rect [9 9 20 20] /A ${action} >>`], []] }),
+  "a comment that gets the focus": (action) => ({
+    annotations: [[`<< /Type /Annot /Subtype /Screen /Rect [9 9 20 20] /AA << /Fo ${action} >> >>`], []],
+  }),
+  "a field": (action) => ({
+    annotations: [
+      ["<< /Type /Annot /Subtype /Widget /Rect [9 9 20 20] /FT /Tx /T (field) /AA << /K ACTION >> >>".replace("ACTION", action)],
+      [],
+    ],
+  }),
+  "a page": (action) => ({ page: [`/AA << /O ${action} >>`, ""] }),
+  "the document": (action) => ({ catalog: `/AA << /WC ${action} >>` }),
+  "the start of the document": (action) => ({ catalog: `/OpenAction ${action}` }),
+};
+for (const [next, follow] of Object.entries(NEXT))
+  for (const [start, place] of Object.entries(STARTS))
+    for (const [kind, lost] of Object.entries(LOST))
+      ODD[`${start} starts ${kind} of a page that is left out, and then ${next}`] = () =>
+        one(
+          [1],
+          [{ code: "links_removed", count: next === "a list of all kinds" || next === "a chain" ? 3 : 1 }],
+          write((parts) => {
+            const other = parts.add(comment(`/Contents (${SECRET})`));
+            const written = place(parts.add(`<< ${lost(parts, other)} /Next ${follow(parts)} >>`));
+            return { ...written, annotations: [written.annotations?.[0] ?? [], [other]] };
+          }),
+          { has: [SITE], lacks: [SECRET] },
+        );
+
+/** Where the list with a font stands, and what names the font: in the field above, in its place on the page, or in the form. */
+const STYLE = "/DA (/Mono 24 Tf 0 g)";
+const FONTS: Record<string, { form?: string; above?: string; place?: string; look?: boolean }> = {
+  "list above, text style in the place": { above: "DR", place: STYLE },
+  "list in the place, text style above": { above: STYLE, place: "DR" },
+  "list above, text style in the form": { form: STYLE, above: "DR" },
+  "list in the place, text style in the form": { form: STYLE, place: "DR" },
+  "list in the form, text style in the place": { form: "DR", place: STYLE },
+  "list in the form, text style above": { form: "DR", above: STYLE },
+  "list above, look below without a list": { above: "DR", look: true },
+  "list and text style in the place": { place: `DR ${STYLE}` },
+};
+for (const [kind, { form = "", above = "", place = "", look }] of Object.entries(FONTS))
+  ODD[`the font of a field that another page lists: ${kind}`] = () =>
+    one(
+      [1],
+      [],
+      write(({ draft, add }) => {
+        const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>");
+        const list = (text: string) => text.replace("DR", `/DR << /Font << /Mono ${font} >> >>`);
+        const field = draft.pdf.reserve();
+        const drawn = look
+          ? `/AP << /N ${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 90 20]", "/Tx BMC BT /Mono 9 Tf (a) Tj ET EMC")} 0 R >>`
+          : "";
+        const widget = add(`<< /Type /Annot /Subtype /Widget /Rect [9 9 99 30] /Parent ${field} 0 R ${list(place)} ${drawn} >>`);
+        draft.pdf.set(field, `<< /FT /Tx /T (field) /V (hello) /Kids [${widget}] ${list(above)} >>`);
+        return {
+          annotations: [[widget], []],
+          fonts: ["", `/Mono ${font}`],
+          catalog: `/AcroForm << /Fields [${field} 0 R] ${list(form)} >>`,
+        };
+      }),
+      { has: ["/Courier-Bold"] },
+    );
+
+/** A picture that only page 2 draws, and something of the result that names it. */
+const HIDDEN: Record<string, (picture: string, list: string, parts: Parts) => Written> = {
+  ...Object.fromEntries(
+    ["FreeText", "Stamp", "Square"].map((kind) => [
+      `the list of a ${kind}`,
+      (_: string, list: string) => ({
+        annotations: [[`<< /Type /Annot /Subtype /${kind} /Rect [9 9 99 30] /Contents (text) /DR ${list} >>`], []],
+      }),
+    ]),
+  ),
+  "the list of a comment in an object of its own": (picture, _, { add }) => ({
+    annotations: [[add(`<< /Type /Annot /Subtype /FreeText /Rect [9 9 99 30] /DR << /XObject << /Other ${picture} >> >> >>`)], []],
+  }),
+  "the list of a comment that answers one": (_, list, { add }) => ({
+    annotations: [[comment(`/IRT ${add(comment(`/DR ${list}`))}`)], []],
+  }),
+  "the list of the form": (picture) => ({ catalog: `/AcroForm << /Fields [] /DR << /XObject << /Pic ${picture} >> >> >>` }),
+  "the list of a field": (_, list) => ({
+    annotations: [[`<< /Type /Annot /Subtype /Widget /Rect [9 9 99 30] /FT /Tx /T (a) /DR ${list} >>`], []],
+  }),
+};
+/** How page 2 draws it. */
+const DRAWS: Record<string, (picture: string, draft: Draft) => Written> = {
+  itself: () => ({ page: ["", ""] }),
+  "in another drawing": (picture, { pdf }) => {
+    const outer = pdf.stream(`/Type /XObject /Subtype /Form /BBox [0 0 99 99] /Resources << /XObject << /In ${picture} >> >>`, "/In Do");
+    return { resources: ["", `/XObject << /Outer ${outer} 0 R >>`] };
+  },
+  "in the look of a comment": (picture, { pdf }) => {
+    const look = pdf.stream(`/Type /XObject /Subtype /Form /BBox [0 0 99 99] /Resources << /XObject << /In ${picture} >> >>`, "/In Do");
+    return { annotations: [[], [`<< /Type /Annot /Subtype /Stamp /Rect [9 9 99 30] /AP << /N ${look} 0 R >> >>`]] };
+  },
+};
+for (const [kind, name] of Object.entries(HIDDEN))
+  for (const [way, draw] of Object.entries(DRAWS))
+    ODD[`a picture that page 2 draws ${way}, in ${kind}`] = () =>
+      one(
+        [1],
+        [],
+        write((parts) => {
+          const { draft, add } = parts;
+          const picture = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", `% ${SECRET}`)} 0 R`;
+          const list = add(`<< /Font << /F1 ${draft.font} 0 R >> /XObject << /Pic ${picture} >> >>`);
+          const [first, second] = [name(picture, list, parts), draw(picture, draft)];
+          return {
+            resources: way === "itself" ? ["", `/XObject << /Pic ${picture} >>`] : second.resources,
+            annotations: [first.annotations?.[0] ?? [], second.annotations?.[1] ?? []],
+            catalog: first.catalog,
+          };
+        }),
+        { lacks: [SECRET] },
+      );
+/** A tag of page 1 with a picture. Its page draws it, or only the other one does. */
+const PARTS: Record<string, (picture: string, page: string) => string> = {
+  "an object": (picture, page) => `<< /Type /OBJR /Pg ${page} /Obj ${picture} >>`,
+  "a part of its content": (picture, page) => `<< /Type /MCR /Pg ${page} /Stm ${picture} /MCID 0 >>`,
+  "the holder of its content": (picture, page) => `<< /Type /MCR /Pg ${page} /StmOwn ${picture} /MCID 0 >>`,
+};
+for (const [kind, part] of Object.entries(PARTS))
+  for (const shown of [true, false])
+    for (const single of [true, false])
+      ODD[`${single ? "a tag" : "one part of a tag"} names a picture as ${kind}, and its page ${shown ? "shows it" : "does not"}`] = () =>
+        one(
+          [1],
+          shown ? [] : [removed("StructElem.K")],
+          write(({ add, draft, pages }) => {
+            const picture = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", `% ${shown ? "drawn here" : SECRET}`)} 0 R`;
+            const own = part(picture, pages[0]);
+            const tag = add(`<< /Type /StructElem /S /Figure /Pg ${pages[0]} /K ${single ? own : `[0 ${own}]`} /Alt (${KEPT}) >>`);
+            const list = `/XObject << /Pic ${picture} >>`;
+            return {
+              content: shown ? "/Pic Do" : "",
+              resources: shown ? [list, ""] : ["", list],
+              catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tag}] >>`,
+            };
+          }),
+          { has: [KEPT, ...(shown ? ["drawn here"] : [])], lacks: [SECRET] },
+        );
+
+/** Ways to say that a tag has nothing on its page. */
+const EMPTY: Record<string, (parts: Parts) => string> = {
+  "no list": () => "",
+  "an empty list": () => "/K []",
+  "an empty place": () => "/K [null]",
+  "a lost object": () => "/K [999 0 R]",
+  "a lost link": () => "/K << /Type /OBJR /Obj 999 0 R >>",
+  "a lost link in a list": () => "/K [<< /Type /OBJR /Obj 999 0 R >>]",
+  "a list in an object of its own": ({ add }) => `/K ${add("[]")}`,
+};
+for (const [kind, empty] of Object.entries(EMPTY))
+  for (const [where, at] of [
+    ["of page 1 behind one of page 2", 0],
+    ["of page 2 behind one of page 1", 1],
+  ] as const)
+    for (const own of [true, false])
+      ODD[`an empty tag ${where}, with ${kind}, ${own ? "which names its page" : "in one that names the page"}`] = () =>
+        one(
+          [1],
+          [],
+          write((parts) => {
+            const { add, pages } = parts;
+            const text = (index: number) => add(`<< /Type /StructElem /S /P /Pg ${pages[index]} /K 0 >>`);
+            const page = `/Pg ${pages[at]}`;
+            const figure = add(`<< /Type /StructElem /S /Figure ${own ? page : ""} ${empty(parts)} /Alt (${at === 0 ? KEPT : SECRET}) >>`);
+            const placed = own ? figure : add(`<< /Type /StructElem /S /Sect ${page} /K [${figure}] >>`);
+            const tags = at === 0 ? [text(0), text(1), placed, text(1)] : [text(0), placed, text(1)];
+            return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tags.join(" ")}] >>` };
+          }),
+          at === 0 ? { has: [KEPT] } : { lacks: [SECRET] },
+        );
+
+/** Where a cell of a table can name its heading. */
+const CELLS: Record<string, { cell: (add: Parts["add"], own: string) => string; root?: string }> = {
+  "in its attributes": { cell: (_, headers) => `/A << /O /Table ${headers} >>` },
+  "in a list of attributes": { cell: (add, headers) => `/A [${add(`<< /O /Table ${headers} >>`)} 0]` },
+  "in a class": { cell: () => "/C /Cell", root: "/ClassMap << /Cell << /O /Table HEADERS >> >>" },
+  "in the cell itself": { cell: (_, headers) => headers },
+};
+for (const [kind, { cell, root = "" }] of Object.entries(CELLS))
+  for (const stays of [true, false])
+    ODD[`a cell names its heading ${kind}, on ${stays ? "the same page" : "a page that is left out"}`] = () =>
+      one(
+        [1],
+        stays ? [] : [removed("StructElem.Headers")],
+        write(({ add, pages }) => {
+          const headers = "/Headers [(heading one) (heading two)]";
+          const heading = (text: string, page: string) =>
+            add(`<< /Type /StructElem /S /TH /Pg ${page} /K 0 /ID (${text}) /A << /O /Table /Scope /Column >> >>`);
+          const [one, two] = [heading("heading one", pages[0]), heading("heading two", pages[stays ? 0 : 1])];
+          const other = add(`<< /Type /StructElem /S /TD /Pg ${pages[0]} /K 1 ${cell(add, headers)} >>`);
+          const ids = `/IDTree << /Names [(heading one) ${one} (heading two) ${two}] >>`;
+          return {
+            catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${one} ${two} ${other}] ${ids} ${root.replace("HEADERS", headers)} >>`,
+          };
+        }),
+        { has: ["(heading one)", ...(stays ? ["(heading two)"] : [])], lacks: stays ? [] : ["(heading two)"] },
+      );
+for (const key of ["ActualText", "Alt", "E"])
+  ODD[`${key} of a tag that covers both pages`] = () =>
+    one(
+      [1],
+      [{ code: "tag_texts_kept", count: 1 }],
+      write(({ add, pages }) => {
+        const parts = pages.map((page) => `<< /Type /MCR /Pg ${page} /MCID 0 >>`);
+        const inner = add(`<< /Type /StructElem /S /Span /K [${parts.join(" ")}] >>`);
+        const tag = add(`<< /Type /StructElem /S /P /K [${inner}] /${key} (${KEPT} and ${SECRET}) >>`);
+        return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tag}] >>` };
+      }),
+      { has: [`${KEPT} and ${SECRET}`] },
+    );
+
+/** The window of a comment as Acrobat and macOS write it: without a place. */
+for (const listed of [true, false])
+  ODD[`the window of a comment without a place, ${listed ? "listed on its page" : "which only the comment names"}`] = () =>
+    one(
+      [1],
+      [],
+      write(({ draft }) => {
+        const window = (text: string) => {
+          const [note, popup] = [draft.pdf.reserve(), draft.pdf.reserve()];
+          draft.pdf.set(note, comment(`/Contents (${text}) /Popup ${popup} 0 R`));
+          draft.pdf.set(popup, `<< /Type /Annot /Subtype /Popup /Open false /Mine (${text} window) /Parent ${note} 0 R >>`);
+          return listed ? [`${note} 0 R`, `${popup} 0 R`] : [`${note} 0 R`];
+        };
+        return { annotations: [window(KEPT), window(SECRET)] };
+      }),
+      { has: [KEPT, `${KEPT} window`], lacks: [SECRET] },
+    );
 for (const key of ["Kids", "Parent", "P", "Pg"])
   ODD[`${key} of a border that names a comment of another page`] = () =>
     one(

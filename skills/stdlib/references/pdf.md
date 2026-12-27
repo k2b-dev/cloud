@@ -14,7 +14,7 @@ pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?:
 ```text
 type PdfOptions = { maxBytes?: number; maxPages?: number; signal?: AbortSignal };
 type PdfFile = { bytes: Uint8Array; notices: PdfNotice[] };
-type PdfPart = { bytes: Uint8Array; notices: PdfLeftOutNotice[] }; // PdfNotice and two more codes
+type PdfPart = { bytes: Uint8Array; notices: PdfLeftOutNotice[] }; // PdfNotice and three more codes
 type PdfResult<T> = Result<T, PdfError>;
 type PdfError = ServiceError<PdfErrorCode>;
 ```
@@ -49,7 +49,8 @@ Always handle `notices`. Write the texts in the application. Codes of `PdfNotice
 `signature_invalidated`, `attachments_removed`, `xfa_removed`, `bookmarks_removed`,
 `links_removed`, `destinations_removed`, `reading_order_unchanged` and
 `document_entry_removed`. `extractPages` and `split` return `PdfLeftOutNotice`, which adds
-`form_fields_removed` and `layers_removed`.
+`form_fields_removed`, `layers_removed` and `tag_texts_kept`. The last one says that a tag covers a remaining
+page and also something that is gone, and that its one text, such as a description, stays as a whole.
 
 `extractPages` and `split` leave out what only the other pages show: pictures, fonts, comments,
 fields, tags, bookmarks and attached files. An entry that leads to something the functions do not
@@ -89,7 +90,7 @@ peer). There is no partial result.
 | Bytes read, also when a part is read again | 1 MiB and 8 times the size of the file with its unpacked structure, fixed |
 | Everything that the result, or the list of attached files of `inspect`, gets from the file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
 | Unpacked page content that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB, fixed |
-| Values that one call looks at, also the same one again | 3 million, 8 for each byte of the file with its unpacked structure and 200,000 for each result, fixed |
+| Values that one call looks at, also the same one again | 3 million, 8 for each byte of the file with its unpacked structure and 20,000 for each result, fixed |
 | All parts of a `split` together | 4 times `maxBytes`, and 20 million names of lost fields, files and layers |
 | Places in which a file shows one and the same page | 100, fixed, then `TOO_LARGE` |
 

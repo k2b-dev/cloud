@@ -1,6 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { DOUBLING, fileFor, placesOf } from "../../test/pdf/table";
-import { WORK, workFile } from "../../test/pdf/work";
+import { SHARED, SHARED_PAGES, sharedFile, WORK, workFile } from "../../test/pdf/work";
 import { pdf } from ".";
 import { ALL } from "./grammar";
 
@@ -73,6 +73,14 @@ describe("a small file never keeps a function busy", () => {
         const stopped = await watch(call, bytes, control.signal);
         expect({ name, ...stopped }).toMatchObject({ name, soon: true, free: true });
       }
+    });
+  for (const [kind, { refused }] of Object.entries(SHARED))
+    test(`split into ${SHARED_PAGES} files that share ${kind}`, async () => {
+      const bytes = sharedFile(kind);
+      expect(bytes.length).toBeLessThan(100_000);
+      const each = Array.from({ length: SHARED_PAGES }, (_, index) => [index + 1]);
+      const ended = await watch((file) => pdf.split(file, each), bytes);
+      expect(ended).toEqual({ code: refused ? "TOO_LARGE" : "ok", soon: true, free: true });
     });
   test(`${DOUBLING}, in every entry that leads to an object`, async () => {
     const wrong: string[] = [];

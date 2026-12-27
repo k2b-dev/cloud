@@ -33,6 +33,7 @@ const P = name("P");
 const F = name("F");
 const NEXT = name("Next");
 const RESOURCES = name("Resources");
+const DR = name("DR");
 const PARENT = name("Parent");
 
 /** All pages of a file, also those that were taken out before or belong to an older state of it. */
@@ -129,7 +130,9 @@ export class Copier {
   partial?: LeaveOut;
   lostLinks = 0;
   private readonly copies = new Map<PDFRef, PDFRef>();
-  private readonly queue: [ref: PDFRef, quiet: boolean][] = [];
+  private queue: [ref: PDFRef, quiet: boolean][] = [];
+  /** Tags that something named before the pages were copied. */
+  private waiting: [ref: PDFRef, quiet: boolean][] = [];
   private readonly anyPage: ReadonlySet<PDFObject>;
   /** Attached files that nothing in the document shows. */
   readonly strayFiles = new Set<string>();
@@ -163,11 +166,23 @@ export class Copier {
   has(value: PDFObject) {
     return value instanceof PDFRef && this.copies.has(value);
   }
-  /** Copies everything that was referred to so far. */
-  async drain(pace: Pace) {
+  /** The same dictionary can have a role in two tables. What the result writes anew gets it in both, or its entries would be unknown. */
+  give(dict: PDFDict, ...roles: readonly string[]) {
+    for (const role of roles) {
+      this.source.roles.give(dict, role);
+      this.partial?.grammar.roles.give(dict, role);
+    }
+  }
+  /** Copies everything that was referred to so far. `tags`: also the tags, which must wait until the pages are copied. */
+  async drain(pace: Pace, tags = true) {
+    if (tags) this.queue = [...this.waiting.splice(0), ...this.queue];
     for (let next = this.queue.pop(); next; next = this.queue.pop()) {
       const [ref, quiet] = next;
       const value = this.source.get(ref);
+      if (!tags && value instanceof PDFDict && this.partial?.grammar.roles.has(value, "tag")) {
+        this.waiting.push(next);
+        continue;
+      }
       this.quiet = quiet;
       if (value) {
         await this.partial?.resources.enter(value, pace);
@@ -253,6 +268,7 @@ export class Copier {
     const drawn = !roles.has(original, "annotation", "action") && roles.has(original, ...DRAWN);
     const from = this.replaced.get(original) ?? original;
     const out = PDFDict.withContext(this.out);
+    this.source.spend(20);
     const goTo = acts && this.source.get(from.get(S)) === name("GoTo");
     if (this.source.hasFile(original)) {
       this.files.set(out, original);
@@ -260,14 +276,17 @@ export class Copier {
     }
     const quiet = this.quiet;
     const { partial } = this;
-    const resources = partial?.resources.lists.get(original);
     const isPlace = partial?.grammar.roles.has(original, "place");
     for (const [key, value] of this.source.entriesToCopy(from)) {
       if (skip?.has(key)) continue;
       this.source.grow(key.asString().length);
-      if (resources && key === RESOURCES) {
-        out.set(key, resources);
-        continue;
+      if (partial && (key === RESOURCES || key === DR) && partial.grammar.roles.leads(original, key, "resources")) {
+        const list = key === RESOURCES && partial.resources.lists.get(original);
+        if (list) out.set(key, list);
+        // Nobody compared this list with what the pages of the result use, so it could bring along what only others show.
+        const isOpen = !list && !partial.resources.settled.has(original) && this.source.dict(value) !== undefined;
+        if (isOpen) this.lostEntries.add(partial.grammar.nameOf(original, key));
+        if (list || isOpen) continue;
       }
       // Without the other page, this one would look different.
       if (drawn && value instanceof PDFRef && this.source.roles.frame.has(value))
@@ -331,6 +350,8 @@ export class Copier {
     if (place) return this.target(place.part);
     if (this.source.roles.frame.get(ref) === CATALOG) return this.target("Catalog");
     if (!this.source.get(ref)) return PDFNull;
+    // An object takes much longer to write than a value.
+    this.source.spend(50);
     const copy = this.out.nextRef();
     this.copies.set(ref, copy);
     this.queue.push([ref, this.quiet]);
@@ -366,7 +387,7 @@ export class Copier {
     const holder = this.source.dict(value);
     if (!holder) return direct;
     const place = altered(this.source, holder, [[D, direct]]);
-    this.partial?.grammar.roles.give(place, "place");
+    this.give(place, "place");
     return place;
   }
   /** The view names a page or a tag of the result, and nothing else that would come along. */
@@ -421,7 +442,7 @@ export class Copier {
     const link = PDFDict.withContext(this.out);
     link.set(S, name("GoTo"));
     link.set(NEXT, next);
-    this.source.roles.give(link, "action");
+    this.give(link, "action");
     return link;
   }
   /** True when nothing is left of what the action does. */

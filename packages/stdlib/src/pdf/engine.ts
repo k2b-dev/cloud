@@ -241,7 +241,8 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   // Before anything is copied, because fields, bookmarks and actions can name a tag.
   const left = copier.partial && (await leaveTags(copier, copier.partial, out, pace));
   const { form, defaults } = await writeForm(copier, out, notify, notifyLeftOut, pace);
-  const tags = await writeTags(copier, left, out, pace);
+  // Only the pages tell which pictures of a tag the result shows, so without some pages the tags come after them.
+  const tags = left ? undefined : await writeTags(copier, undefined, out, notifyLeftOut, pace);
   // What is written anew follows below.
   const skipped = source.entries(source.catalog).flatMap(([key]) => (decisionOf(source.nameOf(key), copier) === "kept" ? [] : [key]));
   // The pages that a person prints are stored as positions, which now mean other pages.
@@ -350,6 +351,8 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
     const copy = copier.copy(copier.item(info, "data", "Trailer.Info"));
     out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
   }
+  await copier.drain(pace, !left);
+  if (left) set("StructTreeRoot", await writeTags(copier, left, out, notifyLeftOut, pace));
   await copier.drain(pace);
   await defaults?.();
   const { names, places, files: associated } = await writeNames(copier, out, notify, pace);

@@ -61,7 +61,11 @@ export type PdfNotice =
 export type PdfLeftOutNotice =
   | PdfNotice
   | /** Form fields that only the pages show which are left out. */ { code: "form_fields_removed"; fields: string[] }
-  | /** Layers that nothing on the pages of the result uses. */ { code: "layers_removed"; layers: string[] };
+  | /** Layers that nothing on the pages of the result uses. */ { code: "layers_removed"; layers: string[] }
+  | /**
+   * Tags for screen readers with one text for content of several pages, of which the result does not have all. Nobody can divide
+   * such a text, so it still tells something about a page that is left out.
+   */ { code: "tag_texts_kept"; count: number };
 
 export type PdfFile<Notice = PdfNotice> = { bytes: Uint8Array<ArrayBuffer>; notices: Notice[] };
 /** A file with some pages of another one. */

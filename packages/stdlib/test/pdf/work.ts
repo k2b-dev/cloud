@@ -128,6 +128,24 @@ export const WORK: Record<string, (draft: Draft) => string> = {
   },
 };
 
+/**
+ * 1,000 empty pages, and a part of the document that each file of a `split` gets once more. `true`: a `split` into single pages is
+ * refused, because it would take minutes with a few times as many pages.
+ */
+export const SHARED: Record<string, { write: (draft: Draft) => string; refused: boolean }> = {
+  "a list of 5,000 numbers": { write: () => `[${"0 ".repeat(5000)}]`, refused: false },
+  "a list of 90,000 numbers": { write: () => `[${"0 ".repeat(90_000)}]`, refused: true },
+  "a text of 1,000,000 letters": { write: () => `(${"a".repeat(1_000_000)})`, refused: true },
+  "10,000 dictionaries": { write: () => `[${times(10_000, () => "<< /A 0 >>")}]`, refused: true },
+  "10,000 objects": { write: (draft) => `[${times(10_000, () => `${draft.pdf.add("[0]")} 0 R`)}]`, refused: true },
+};
+export const SHARED_PAGES = 1000;
+export const sharedFile = (kind: string): Uint8Array => {
+  const draft = new Draft("shared");
+  for (let page = 0; page < SHARED_PAGES; page++) draft.pages.push(draft.pdf.add(`<< /Type /Page /Parent ${draft.tree} 0 R >>`));
+  return draft.build(`/MarkInfo << /X ${SHARED[kind]!.write(draft)} >>`, { compressed: true });
+};
+
 export const workFile = (kind: string): Uint8Array => {
   const draft = new Draft("work");
   return draft.build(WORK[kind]!(draft), { compressed: true });

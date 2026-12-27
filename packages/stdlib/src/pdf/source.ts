@@ -213,8 +213,11 @@ const readNames = async (data: Uint8Array, pace: Pace): Promise<Content> => {
 };
 /** Parts of one object. It is read without a pause. Four letters of a long word or text count as one part. */
 const MAX_OBJECT = 1_000_000;
-/** Values that one call looks at. A small file can repeat them. Each part of a file may look at the shared lists once more. */
-const STEPS = { start: 3_000_000, each: 8, part: 200_000 };
+/**
+ * Values that one call looks at. A small file can repeat them. Each part of a file may look at the shared lists once more. More than
+ * `part` would let a small file with thousands of pages copy a long list for minutes.
+ */
+const STEPS = { start: 3_000_000, each: 8, part: 20_000 };
 /** Values between two pauses. This takes about a second. */
 const MAX_AT_ONCE = 10_000_000;
 /** Letters and values that a result may have on top of twice the size of its file. Links can share one long text. */
@@ -1145,6 +1148,8 @@ export class Source {
   /** Counts what goes into the result. A small file can have thousands of links that all get the same long text. */
   grow(size: number) {
     this.growth += size;
+    // Writing and packing takes time as well.
+    this.spend(size >> 2);
     if (this.growth > this.room) throw new Refusal("TOO_LARGE", "The result would repeat a part of the file too often.");
   }
 

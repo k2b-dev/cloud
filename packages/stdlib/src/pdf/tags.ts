@@ -7,9 +7,11 @@ import {
   PDFNull,
   PDFNumber,
   type PDFObject,
+  PDFRawStream,
   PDFRef,
   type PDFString,
 } from "@cantoo/pdf-lib";
+import type { PdfLeftOutNotice } from "./contracts";
 import { allPages, altered, type Copier } from "./copy";
 import { strange } from "./forms";
 import type { LeaveOut } from "./leave-out";
@@ -24,6 +26,13 @@ import { isText, name, type Pace, perSource, type Source, type SourcePage } from
 const K = name("K");
 const PG = name("Pg");
 const TYPE = name("Type");
+const ID = name("ID");
+const HEADERS = name("Headers");
+/** Texts that a screen reader or a search uses in place of everything in a tag. */
+const TEXTS = ["ActualText", "Alt", "E"].map(name);
+const SAYING = [...TEXTS, ...["T", "ID", "AF", "Ref"].map(name)];
+/** What a part of a tag can name besides its page: a comment or a picture, and the content that it stands in. */
+const SHOWN = ["Obj", "Stm", "StmOwn"].map(name);
 
 type Tag = {
   dict: PDFDict;
@@ -38,6 +47,9 @@ type Tag = {
   empty: number[];
   /** Positions of tags that the tree has at another place already. */
   again: number[];
+  /** It has a text or a name, so somebody can miss it. `heard`: how many tags without a page directly in it do. */
+  says: boolean;
+  heard: number;
 };
 /** An entry of a tag that stands for content. A tag that only names its page has no entry, so it has the position -1. */
 type Leaf = { tag: Tag; at: number };
@@ -53,6 +65,18 @@ type Tags = {
   /** What the numbers of a page and of the comments on it lead to, by position in `parents`. */
   shown: ReadonlyMap<PDFRef, readonly number[]>;
   ids: Listed;
+  /** Tags by the name that cells of a table use for them. */
+  named: ReadonlyMap<string, readonly PDFDict[]>;
+  /** Shared attributes that name such tags. */
+  classes: readonly PDFDict[];
+};
+/** The attributes in an entry: one of them, or a list that can also count their changes. */
+const attributesOf = (source: Source, value: PDFObject | undefined): PDFDict[] => {
+  const found = source.get(value);
+  return (found instanceof PDFArray ? source.array(found) : [value]).flatMap((item) => {
+    const one = source.get(item);
+    return one instanceof PDFRawStream ? [one.dict] : one instanceof PDFDict ? [one] : [];
+  });
 };
 
 /** Every tag must say what it is, and all its content must lie on a page. Otherwise nobody knows whose text it holds. */
@@ -67,15 +91,15 @@ const readTags = perSource(
       }
     };
     const known = new Set<PDFDict>();
+    const named = new Map<string, PDFDict[]>();
     type Open = { tag: Tag; page: PDFObject | undefined; next: number };
     const enter = (dict: PDFDict, value: PDFObject, page: PDFObject | undefined, above?: Tag, at = -1): Open => {
       const content = source.get(dict.get(K));
       const kids = content === undefined ? [] : content instanceof PDFArray ? source.array(content) : [dict.get(K)!];
-      const tag: Tag = { dict, value, above, at, kids, tags: new Map(), filled: [], empty: [], again: [] };
-      if (content === undefined && page) {
-        tag.filled.push(-1);
-        add({ tag, at: -1 }, [page]);
-      }
+      const tag: Tag = { dict, value, above, at, kids, tags: new Map(), filled: [], empty: [], again: [], says: false, heard: 0 };
+      tag.says = SAYING.some((key) => source.get(dict.get(key)) !== undefined);
+      const id = source.get(dict.get(ID));
+      if (isText(id)) push(named, source.bytes(id), dict);
       return { tag, page, next: 0 };
     };
     const top = enter(root, root, undefined);
@@ -87,22 +111,31 @@ const readTags = perSource(
       const kid = tag.kids[at];
       if (kid === undefined) {
         open.pop();
+        // Nothing in it lies on a page, but it says to which one it belongs. How it writes that it is empty does not matter.
+        if (tag.filled.length === 0 && page) {
+          tag.filled.push(-1);
+          add({ tag, at: -1 }, [page]);
+        }
+        if (tag.above && tag.filled.length === 0 && tag.says) {
+          tag.above.heard++;
+          tag.above.says = true;
+        }
         if (tag.above) (tag.filled.length > 0 ? tag.above.filled : tag.above.empty).push(tag.at);
         continue;
       }
       const child = source.get(kid);
-      const named = child instanceof PDFDict ? child.get(PG) : undefined;
+      const own = child instanceof PDFDict ? child.get(PG) : undefined;
       // An entry that leads to nothing counts as missing.
-      const place = source.get(named) ? named : page;
+      const place = source.get(own) ? own : page;
       const type = child instanceof PDFDict ? source.get(child.get(TYPE)) : undefined;
       const object = child instanceof PDFDict && type === name("OBJR") ? child.get(name("Obj")) : undefined;
       // The page that shows a comment or a link counts, whatever page its tag names.
-      const own = object && partial.pagesOf(object);
-      if (!child || (type === name("OBJR") && !own && !source.get(object))) tag.empty.push(at);
+      const showing = object && partial.pagesOf(object);
+      if (!child || (type === name("OBJR") && !showing && !place && !source.get(object))) tag.empty.push(at);
       else if (!(child instanceof PDFDict) || type === name("MCR") || type === name("OBJR")) {
         if (!(child instanceof PDFDict || child instanceof PDFNumber)) throw strange("something in the tags that is no tag");
         tag.filled.push(at);
-        add({ tag, at }, own ?? [place]);
+        add({ tag, at }, showing ?? [place]);
       } else if (!known.has(child)) {
         if (!(source.get(child.get(name("S"))) instanceof PDFName)) throw strange("a tag that does not say what it is");
         known.add(child);
@@ -140,7 +173,12 @@ const readTags = perSource(
       }
       if (pace.due) await pace.pause();
     }
-    return { root: top.tag, known, byPage, parents, shown, ids: await listed("IDTree", "Names") };
+    const classes = source.entries(source.dict(root.get(name("ClassMap")))).flatMap(([, value]) => attributesOf(source, value));
+    return {
+      ...{ root: top.tag, known, byPage, parents, shown, named },
+      ids: await listed("IDTree", "Names"),
+      classes: classes.filter((attributes) => attributes.has(HEADERS)),
+    };
   },
 );
 
@@ -155,7 +193,9 @@ const firstFrom = (sorted: readonly number[], number: number) => {
   return low;
 };
 
-type Left = { root: PDFDict; tags: Tags; kept: ReadonlySet<PDFDict> };
+/** Tags of the result with the positions of what stays in them. A tag comes after the one above it. */
+type Staying = readonly (readonly [tag: Tag, positions: Set<number>])[];
+type Left = { root: PDFDict; tags: Tags; kept: ReadonlySet<PDFDict>; staying: Staying; divided: number };
 /** Finds the tags that describe pages of the result. All others are gone from here on, whatever leads to them. */
 export const leaveTags = async (copier: Copier, partial: LeaveOut, out: PDFContext, pace: Pace): Promise<Left | undefined> => {
   const { source } = copier;
@@ -204,36 +244,97 @@ export const leaveTags = async (copier: Copier, partial: LeaveOut, out: PDFConte
       }
     source.spend(1 + positions.size + tag.again.length);
     staying.push([tag, positions]);
+    let heard = 0;
     for (const position of positions) {
       const below = tag.tags.get(position);
       if (!below) continue;
       kept.add(below.dict);
       open.push(below);
+      if (below.says && below.filled.length === 0) heard++;
     }
+    // Nobody can tell to which page such a tag belongs. It goes with its neighbors, and its text with it.
+    if (heard < tag.heard) copier.lostEntries.add("StructElem.K");
   }
+  // From the last tag up to the root: what covers something of the result and something that is left out.
+  const both = new Set<Tag | undefined>();
+  let divided = 0;
+  for (const [tag] of staying.toReversed()) {
+    if (pace.due) await pace.pause();
+    if (!both.has(tag) && (used.get(tag)?.size ?? 0) === tag.filled.length) continue;
+    both.add(tag.above);
+    if (TEXTS.some((key) => isText(source.get(tag.dict.get(key))))) divided++;
+  }
+  return { root, tags, kept, staying, divided };
+};
+/** Takes out of the tags what the result does not have. The pages are copied, so it is known which pictures they show. */
+const cutTags = async (copier: Copier, { tags, kept, staying }: Left, out: PDFContext, pace: Pace) => {
+  const { source, replaced, lostEntries } = copier;
+  /** Cells name the tags of their headings by a text. Without the heading, it would lead nowhere. */
+  const headers = (dict: PDFDict): [PDFName, PDFObject | undefined][] => {
+    const value = dict.get(HEADERS);
+    if (!value) return [];
+    const list = source.get(value) instanceof PDFArray ? source.array(value) : [value];
+    const rest = list.filter((item) => {
+      const text = source.get(item);
+      const targets = isText(text) ? tags.named.get(source.bytes(text)) : undefined;
+      source.spend(targets?.length ?? 0);
+      return !targets || targets.some((tag) => kept.has(tag));
+    });
+    if (rest.length === list.length) return [];
+    lostEntries.add("StructElem.Headers");
+    return [[HEADERS, rest.length > 0 ? arrayOf(out, rest) : undefined]];
+  };
+  const cut = (attributes: PDFDict) => {
+    const changes = replaced.has(attributes) ? [] : headers(attributes);
+    if (changes.length > 0) replaced.set(attributes, altered(source, attributes, changes));
+  };
+  for (const attributes of tags.classes) cut(attributes);
+  /** A picture that no page of the result shows. Only the tag would bring it along. */
+  const isHidden = (part: PDFDict | undefined) =>
+    SHOWN.some((key) => {
+      const value = part?.get(key);
+      return value !== undefined && source.get(value) instanceof PDFRawStream && !copier.has(value);
+    });
   for (const [tag, positions] of staying) {
     if (pace.due) await pace.pause();
+    for (const attributes of attributesOf(source, tag.dict.get(name("A")))) cut(attributes);
+    const changes = headers(tag.dict);
+    // A tag without anything on a page has the position -1.
+    positions.delete(-1);
     for (const position of tag.again) if (kept.has(source.dict(tag.kids[position])!)) positions.add(position);
-    // A tag that only names its page has the position -1 and no entries.
-    if (positions.size >= tag.kids.length) continue;
-    const list = [...positions].sort((a, b) => a - b).map((position) => tag.kids[position]!);
-    copier.replaced.set(tag.dict, altered(source, tag.dict, [[K, arrayOf(out, list)]]));
+    for (const position of positions)
+      if (!tag.tags.has(position) && isHidden(source.dict(tag.kids[position]))) {
+        positions.delete(position);
+        lostEntries.add("StructElem.K");
+      }
+    if (positions.size < tag.kids.length) {
+      const list = [...positions].sort((a, b) => a - b).map((position) => tag.kids[position]!);
+      changes.push([K, arrayOf(out, list)]);
+    }
+    if (changes.length > 0) replaced.set(tag.dict, altered(source, tag.dict, changes));
   }
-  return { root, tags, kept };
 };
 
-/** The tags without those that describe pages that are not in the result. */
-export const writeTags = async (copier: Copier, left: Left | undefined, out: PDFContext, pace: Pace): Promise<PDFDict | undefined> => {
+/** The tags without those that describe pages that are not in the result. The pages must be copied before. */
+export const writeTags = async (
+  copier: Copier,
+  left: Left | undefined,
+  out: PDFContext,
+  notify: (notice: PdfLeftOutNotice) => void,
+  pace: Pace,
+): Promise<PDFDict | undefined> => {
   const { source, partial } = copier;
   if (!partial || !left) {
     const root = partial ? undefined : source.part("StructTreeRoot");
     return root && copier.dictionary(root);
   }
-  const { root, tags, kept } = left;
-  const listed = (value: PDFObject) => {
+  const { root, tags, kept, divided } = left;
+  await cutTags(copier, left, out, pace);
+  if (divided > 0) notify({ code: "tag_texts_kept", count: divided });
+  const listed = (value: PDFObject, list: "ParentTree" | "IDTree") => {
     const tag = source.dict(value);
     if (tag ? tags.known.has(tag) : partial.grammar.isPlain(value)) return value;
-    copier.lostEntries.add("StructTreeRoot.ParentTree");
+    copier.lostEntries.add(`StructTreeRoot.${list}`);
     return PDFNull;
   };
   const pairsOf = ({ pairs, byTag, other }: Listed) => {
@@ -256,7 +357,10 @@ export const writeTags = async (copier: Copier, left: Left | undefined, out: PDF
   for (const [key, value] of pairsOf(tags.parents)) {
     if (pace.due) await pace.pause();
     const found = source.get(value);
-    const copy = found instanceof PDFArray ? copier.list(source.array(value).map(listed)) : copier.copy(listed(value));
+    const copy =
+      found instanceof PDFArray
+        ? copier.list(source.array(value).map((item) => listed(item, "ParentTree")))
+        : copier.copy(listed(value, "ParentTree"));
     const empty = copy === PDFNull || (copy instanceof PDFArray && copy.asArray().every((item) => item === PDFNull));
     if (!empty) parents.push(key, copy);
   }
@@ -266,7 +370,7 @@ export const writeTags = async (copier: Copier, left: Left | undefined, out: PDF
   const ids: [PDFString | PDFHexString, PDFObject][] = [];
   for (const [key, value] of pairsOf(tags.ids)) {
     if (pace.due) await pace.pause();
-    const copy = copier.copy(listed(value));
+    const copy = copier.copy(listed(value, "IDTree"));
     if (isText(key) && copy !== PDFNull) ids.push([key, copy]);
   }
   if (ids.length > 0) tree.set(name("IDTree"), nameTree(ids, out));
