@@ -80,7 +80,6 @@ const PIECES = [
   "- [ ] ",
   " -> ",
   "#tag ",
-  "#project/alpha ",
   "/alpha",
   "$x$",
   "`$y$`",
@@ -90,6 +89,8 @@ const PIECES = [
   "![b](attach://Pict02 =120x80)",
   "| x | y |\n",
 ];
+/** What a person writes between two words. */
+const WORDS = [" #project/alpha", " #tag/b for", " $x$", " ==new==", " `code`"];
 /** Blocks that stay open for some edits, each with its end. */
 const BLOCKS = [
   ["```\n", "```\n"],
@@ -126,18 +127,21 @@ test.each([1, 2, 3])(
       await showsTheSame(page, "at the start");
       let text = note;
       let open: { end: string; at: number }[] = [];
-      const edit = async (from: number, to: number, insert: string) => {
+      // A person types letter by letter, a paste comes at once.
+      const edit = async (from: number, to: number, insert: string, typed = next() < 0.5) => {
         const by = next() < 0.3 ? "peer" : "me";
         const how = next() < 0.3 ? "leave" : "click";
-        const context = JSON.stringify({ by, how, from, to, insert, text });
+        const context = JSON.stringify({ by, how, typed, from, to, insert, text });
         text = text.slice(0, from) + insert + text.slice(to);
         const after = await page.evaluate(
-          async ([from, to, insert, by, how]) => {
-            window.noteHarness.edit(from, to, insert, by);
+          async ([from, to, insert, by, how, typed]) => {
+            const [first = "", ...rest] = typed ? insert : [insert];
+            window.noteHarness.edit(from, to, first, by);
+            rest.forEach((letter, at) => window.noteHarness.edit(from + at + 1, from + at + 1, letter, by));
             await window.noteHarness.readAgain(how);
             return { text: window.noteHarness.editorText(), ...window.noteHarness.besideNew() };
           },
-          [from, to, insert, by, how] as const,
+          [from, to, insert, by, how, typed] as const,
         );
         expect(after.text).toBe(text);
         expect(after.open, context).toEqual(after.built);
@@ -162,7 +166,11 @@ test.each([1, 2, 3])(
           const from = lineStart(0);
           await edit(from, from, start);
           open.push({ end, at: from + start.length });
-        } else if (what < 0.45) await edit(at, Math.min(text.length, at + 1 + Math.floor(next() * 3)), "");
+        } else if (what < 0.4) {
+          const gaps = [...text.matchAll(/(?<=\w) (?=\w)/g)];
+          const gap = gaps.length ? pick(gaps).index : text.length;
+          await edit(gap, gap, pick(WORDS), true);
+        } else if (what < 0.5) await edit(at, Math.min(text.length, at + 1 + Math.floor(next() * 3)), "");
         else if (what < 0.7) await edit(at, at, pick(PIECES));
         else await edit(at, at, pick(LETTERS));
       }
