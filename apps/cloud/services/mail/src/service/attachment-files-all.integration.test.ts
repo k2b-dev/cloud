@@ -570,7 +570,7 @@ suite("All files and recent files of Mail", () => {
   });
 
   test("the files stay the same wherever the look through the newest files ends", async () => {
-    // It ends after as many files as the reader has assigned conversations, and their conversations take over there.
+    // It looks at one file for every two assigned conversations. After that, the conversations themselves take over.
     const reader = users.get("boundary")!.id;
     const assign = (name: string) =>
       sql`INSERT INTO mail.conversation_assignees (conversation_id, user_id) VALUES (${messages.get(name)!.conversationId}::uuid, ${reader}::uuid)`;
@@ -591,7 +591,7 @@ suite("All files and recent files of Mail", () => {
       ]) {
         await sql`DELETE FROM mail.conversation_assignees WHERE principal_id = ${reader}::uuid`;
         for (const name of theirs) await assign(name);
-        for (let more = 0; more <= everything.length; more++) {
+        for (let more = 0; more <= 2 * everything.length; more++) {
           for (const limit of [1, 2, 3, 50])
             expect({ theirs, more, limit, files: settled(names(await walk("boundary", { recent: true, limit }))) }).toEqual({
               theirs,
@@ -625,18 +625,14 @@ suite("All files and recent files of Mail", () => {
     `;
     await indexMessageAttachments(sql, plain, { contentIds: [], linkDomains: [] });
     // The service builds this index in the background after it started; a test database starts without it.
-    await sql`CREATE INDEX IF NOT EXISTS attachment_files_newest_idx ON mail.attachment_files (mailbox_id, internal_date DESC, attachment_id DESC) INCLUDE (message_id)`;
+    await sql`CREATE INDEX IF NOT EXISTS attachment_files_newest_idx ON mail.attachment_files (mailbox_id, internal_date DESC, attachment_id DESC)`;
     await sql`ANALYZE mail.attachment_files`;
     const access = await getAccessByMailbox(contextOf("owner"), [sales.id, support.id]);
     const nodes = await explain(attachmentFileQueries.all(access, { query: null, cursor: null, limit: 3 }));
     const reads = nodes.filter((node) => node["Relation Name"] === "attachment_files");
-    expect(reads.map((node) => node["Index Name"])).toEqual([
-      "attachment_files_newest_idx",
-      "attachment_files_newest_idx",
-      "attachment_files_pkey",
-    ]);
-    // Four files and the signature picture on the way, each found in the index and then read, and the next one of each mailbox.
-    expect(rowsRead(nodes, "attachment_files")).toBeLessThanOrEqual(13);
+    expect(reads.map((node) => node["Index Name"])).toEqual(["attachment_files_newest_idx", "attachment_files_newest_idx"]);
+    // Four files, the signature picture on the way, and the next file of each mailbox.
+    expect(rowsRead(nodes, "attachment_files")).toBeLessThanOrEqual(8);
 
     // The same holds for a reader of assigned conversations, however many they have. Only their number is counted, once.
     await sql`

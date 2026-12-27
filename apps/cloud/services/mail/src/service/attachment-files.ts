@@ -126,6 +126,7 @@ const deniedDomain = (domain: SqlFragment, target: SqlFragment) =>
 /**
  * The reader opens no links or attachments of a message an enabled deny rule matches by sender address, sender domain
  * or link domain, unless Cloud sent it itself (`assessMessages` in `security.ts`); the source leaves those files out.
+ * No rule for a target and a sender without a domain compare as NULL, which matches nothing.
  */
 const linksDisabled = () => sql`
   COALESCE(
@@ -577,8 +578,9 @@ const filesQuery = (mailboxId: string, access: MailboxAccess, at: FilePage) => {
 type FilePlace = { query: string | null; cursor: z.output<typeof FileCursor> | null; limit: number };
 const afterCursor = (at: FilePlace) =>
   at.cursor ? sql`(f.internal_date, f.attachment_id) < (${at.cursor.at}::timestamptz, ${at.cursor.id}::uuid)` : sql`true`;
-/** What a page shows of its rows: the name filter and what the source shows at all. */
-const listedFile = (at: FilePlace) => sql`${contains(sql`COALESCE(f.filename, '')`, at.query)} AND ${shown()}`;
+/** What a page shows of its rows: the name filter, what the reader may see, and what the source shows at all. */
+const listedFile = (at: FilePlace, visible = sql`true`) =>
+  sql`${contains(sql`COALESCE(f.filename, '')`, at.query)} AND ${visible} AND ${shown()}`;
 const newestFirst = (limit: number) => sql`ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT ${limit + 1}`;
 /**
  * The newest first, for a query around it that stops when its page is full. The limit cuts nothing off. PostgreSQL
@@ -587,16 +589,13 @@ const newestFirst = (limit: number) => sql`ORDER BY f.internal_date DESC, f.atta
  */
 const newestFirstAsRead = () => sql`ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT (SELECT 9223372036854775807)`;
 
-/** A place in the order of the newest files. `attachment_files_newest_idx` holds all of it, so finding one reads no row. */
-const place = () => sql`f.internal_date, f.attachment_id, f.mailbox_id, f.message_id`;
-
-/** The places of whole mailboxes; PostgreSQL merges them in the order of the index. */
+/** The files of whole mailboxes; PostgreSQL merges them in the order of `attachment_files_newest_idx`. */
 const newestOf = (mailboxIds: readonly string[], after: SqlFragment) =>
   mailboxIds.map(
     (mailboxId) =>
-      sql`(SELECT ${place()} FROM mail.attachment_files f WHERE f.mailbox_id = ${mailboxId}::uuid AND ${after} ${newestFirstAsRead()})`,
+      sql`(SELECT f.* FROM mail.attachment_files f WHERE f.mailbox_id = ${mailboxId}::uuid AND ${after} ${newestFirstAsRead()})`,
   );
-const together = (arms: readonly SqlFragment[]) => sql`SELECT * FROM (${arms.reduce((all, arm) => sql`${all} UNION ALL ${arm}`)}) f`;
+const together = (arms: readonly SqlFragment[]) => sql`SELECT f.* FROM (${arms.reduce((all, arm) => sql`${all} UNION ALL ${arm}`)}) f`;
 
 /**
  * `messageVisibleTo()` for one row `f`. The rule as such reads all of the reader's assignments at once; asked for a
@@ -607,26 +606,21 @@ const fileVisibleTo = (access: MailboxAccess) => sql`EXISTS (
 )`;
 
 /**
- * The files of a page from `places`, checked one by one until it is full, because `shown()` asks every deny rule. The
- * scalar `SELECT` keeps it a check of one file: as a plain condition, PostgreSQL would first read the placements of all
- * mail into a hash.
+ * The page from `files`, checked one by one until it is full, because `shown()` asks for every file. The scalar `SELECT`
+ * keeps it a check of one file: as a plain condition, PostgreSQL would first read the placements of all mail into a hash.
  */
-const filesAt = (places: SqlFragment, at: FilePlace, visible = sql`true`) => sql`
-  SELECT f.*
-  FROM (SELECT * FROM (${places}) f WHERE ${visible}) place
-  JOIN mail.attachment_files f ON f.internal_date = place.internal_date AND f.attachment_id = place.attachment_id
-  WHERE (SELECT ${listedFile(at)})
-  ${newestFirst(at.limit)}
+const pageOf = (files: SqlFragment, at: FilePlace, visible?: SqlFragment) => sql`
+  SELECT f.* FROM (${files}) f WHERE (SELECT ${listedFile(at, visible)}) ${newestFirst(at.limit)}
 `;
 
 /**
  * The newest files of several mailboxes, by keyset.
  *
  * With assigned conversations, a page has two ways to its files. `near` looks through the newest files of all these
- * mailboxes, as many as the reader has assigned conversations, and leaves out what is not theirs. This fills the page
- * for a reader with many of them. Only where it does not, `far` reads the reader's conversations, all of them, and goes
- * on where `near` ended. Both cost about the same, so a page takes at most twice as long as on the better way, and no
- * file is checked twice.
+ * mailboxes and leaves out what is not the reader's. This fills the page for a reader with many conversations. Only
+ * where it does not, `far` reads the reader's conversations, all of them, and goes on where `near` ended, so no file is
+ * checked twice. A look at a file costs about as much as reading a conversation. With one file for every two
+ * conversations, `near` therefore adds at most about half to the time of a page that needs both.
  */
 const allFilesQuery = (readable: ReadonlyMap<string, MailboxAccess>, at: FilePlace) => {
   const mailboxes = [...readable.keys()];
@@ -634,34 +628,34 @@ const allFilesQuery = (readable: ReadonlyMap<string, MailboxAccess>, at: FilePla
   const newest = () => together(newestOf(mailboxes, afterCursor(at)));
   if (!assigned)
     return sql<FileRow[]>`
-      SELECT ${fileColumns()} FROM (${filesAt(sql`${newest()} ${newestFirstAsRead()}`, at)}) f ${fileJoins()} ${newestFirst(at.limit)}
+      SELECT ${fileColumns()} FROM (${pageOf(sql`${newest()} ${newestFirstAsRead()}`, at)}) f ${fileJoins()} ${newestFirst(at.limit)}
     `;
   const whole = mailboxes.filter((mailboxId) => readable.get(mailboxId)?.scope === "mailbox");
   const restricted = mailboxes.filter((mailboxId) => !whole.includes(mailboxId));
-  const visible = sql`(SELECT f.mailbox_id = ANY(${toPgUuidArray(whole)}::uuid[]) OR ${fileVisibleTo(assigned)})`;
+  const visible = sql`(f.mailbox_id = ANY(${toPgUuidArray(whole)}::uuid[]) OR ${fileVisibleTo(assigned)})`;
   const afterNear = sql`(f.internal_date, f.attachment_id) < ((SELECT internal_date FROM near_end), (SELECT attachment_id FROM near_end))`;
+  // Only the places are sorted. `OFFSET 0` lets PostgreSQL read a row when the page comes to it, not all of them before.
+  const ownFiles = sql`(
+    SELECT f.* FROM (SELECT * FROM own f ${newestFirstAsRead()}) place
+    JOIN LATERAL (SELECT * FROM mail.attachment_files stored WHERE stored.attachment_id = place.attachment_id OFFSET 0) f
+      ON f.internal_date = place.internal_date AND f.attachment_id = place.attachment_id
+    ${newestFirstAsRead()}
+  )`;
   return sql<FileRow[]>`
-    WITH assigned AS MATERIALIZED (
-      SELECT count(*) AS conversations FROM mail.conversation_assignees assignee
+    WITH look AS MATERIALIZED (
+      SELECT count(*) / 2 AS files FROM mail.conversation_assignees assignee
       WHERE assignee.principal_id = ${assigned.userId ?? assigned.serviceAccountId}::uuid
     ), near AS MATERIALIZED (
-      ${filesAt(
-        sql`${newest()} ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT (SELECT conversations + 1 FROM assigned)`,
-        at,
-        visible,
-      )}
+      ${pageOf(sql`${newest()} ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT (SELECT files + 1 FROM look)`, at, visible)}
     ), near_end AS MATERIALIZED (
       -- The last file \`near\` looked at, and nothing when its page is full or no file is left.
-      ${newest()}
+      SELECT f.internal_date, f.attachment_id FROM (${newest()}) f
       WHERE (SELECT count(*) FROM near) <= ${at.limit}
-      ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT 1 OFFSET (SELECT conversations FROM assigned)
+      ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT 1 OFFSET (SELECT files FROM look)
     ), own AS MATERIALIZED (
-      SELECT ${place()} ${assignedFiles(restricted, assigned)} AND EXISTS (SELECT 1 FROM near_end) AND ${afterNear}
+      SELECT f.internal_date, f.attachment_id ${assignedFiles(restricted, assigned)} AND EXISTS (SELECT 1 FROM near_end) AND ${afterNear}
     ), far AS MATERIALIZED (
-      ${filesAt(
-        sql`${together([...newestOf(whole, afterNear), sql`(SELECT * FROM own f ${newestFirstAsRead()})`])} ${newestFirstAsRead()}`,
-        at,
-      )}
+      ${pageOf(sql`${together([...newestOf(whole, afterNear), ownFiles])} ${newestFirstAsRead()}`, at)}
     )
     SELECT ${fileColumns()} FROM (SELECT * FROM near UNION ALL SELECT * FROM far) f ${fileJoins()} ${newestFirst(at.limit)}
   `;

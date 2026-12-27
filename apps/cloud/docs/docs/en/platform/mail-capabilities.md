@@ -248,12 +248,12 @@ the mailbox, four for access, and one for the folder.
 **All files** and the recent files read the newest attachments of all
 mailboxes from the index `attachment_files_newest_idx`, one by one, until the
 page is full. For a person with assigned access to a mailbox, Mail looks
-through as many of the newest attachments as the person has assigned
-conversations, and leaves out those that are not theirs. If these do not fill
-the page, Mail reads all attachments of the person's assigned conversations and
-goes on where it stopped. So a page takes longest for a person with many
-assigned conversations and none among the newest mail. The number of statements
-does not grow with the number of mailboxes.
+through some of the newest attachments, one for every two of the person's
+assigned conversations, and leaves out those that are not theirs. If these do
+not fill the page, Mail reads all attachments of the person's assigned
+conversations and goes on where it stopped. So a page takes longest for a person
+with many assigned conversations and none among the newest mail. The number of
+statements does not grow with the number of mailboxes.
 
 ### Upgrade
 
