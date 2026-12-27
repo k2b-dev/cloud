@@ -1,9 +1,12 @@
 import { expect } from "bun:test";
-import type { Page } from "playwright";
+import type { CDPSession, Page } from "playwright";
 import { browserName, settled } from "./browser";
-import { scroll, scroller } from "./virtual-list.browser-harness";
+import { type BuiltList, scroll, scroller, withPage } from "./virtual-list.browser-harness";
 
-export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table", width: number, frames: "controlled" | "real") => {
+type Mode = "list" | "table";
+
+/** Shows 10,000 rows and draws a first window of them once, so that neither the check nor the comparison counts what only a first scroll costs. */
+export const warmUpScroll = async (page: Page, mode: Mode, width: number) => {
   await page.evaluate(() => window.__virtual.replace(10000));
   await settled(page);
   // A same-key refresh now preserves hydrated rows. Solid creates its cached DOM templates only on the
@@ -13,22 +16,18 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
   });
   await settled(page);
   await scroll(page, 0, mode === "table" && width !== 390);
-  // The gate drives the same 2,000 five-row scroll steps without waiting for
-  // refresh delivery. Nightly measures real frames and keeps the 16.7 ms target.
-  if (frames === "controlled") {
-    await page.clock.install({ time: new Date("2026-12-01T12:00:00Z") });
-    await page.clock.pauseAt(new Date("2026-12-01T12:00:01Z"));
-  }
-  const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
-  if (cdp) {
-    if (frames === "real") await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-    await cdp.send("HeapProfiler.collectGarbage");
-  }
-  const baseline = await page.locator("*").count();
-  const domBefore = cdp ? await cdp.send("Memory.getDOMCounters") : undefined;
-  const heapBefore = cdp ? (await cdp.send("Runtime.getHeapUsage")).usedSize : undefined;
-  const measuring = page.evaluate(
-    async ({ table, phone }) => {
+};
+
+/** Slows Chromium's processor down, as a phone would be. WebKit has no such setting. */
+const slowDown = (cdp: CDPSession) => cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+
+/**
+ * Scrolls `steps` times by five rows and takes the time of every step, up to the layout of the new rows. `together` steps
+ * share one frame. This is the only ruler: the check and both sides of the comparison use it.
+ */
+export const scrollThrough = (page: Page, mode: Mode, width: number, steps: number, together = 1) =>
+  page.evaluate(
+    async ({ table, phone, steps, together }) => {
       const scroller = document.querySelector<HTMLElement>(table && !phone ? ".k2-table-scroll" : ".k2-pane > .k2-scroll")!;
       const selector = table ? (phone ? ".k2-table-phone [data-virtual-index]" : "tbody tr[data-virtual-index]") : ".k2-virtual-item";
       const rowHeight = document.querySelector(selector)!.getBoundingClientRect().height;
@@ -39,18 +38,23 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
       let highestIndex = -1;
       const renderedBefore = window.__virtual.renderedCells;
       let previousRendered = renderedBefore;
-      for (let step = 0; step < 2000; step++) {
+      for (let step = 0; step < steps; step += together) {
         await new Promise<void>((done) =>
           requestAnimationFrame(() => {
             const start = performance.now();
-            scroller.scrollTop = step * 5 * rowHeight;
-            scroller.dispatchEvent(new Event("scroll"));
-            const rows = document.querySelectorAll(selector);
-            const first = rows[0];
-            const last = rows[rows.length - 1];
-            const lastBox = last?.getBoundingClientRect();
-            peak = Math.max(peak, rows.length);
+            let rows: ArrayLike<Element> = [];
+            let last: Element | undefined;
+            let lastBox: DOMRect | undefined;
+            for (let next = step; next < step + together; next++) {
+              scroller.scrollTop = next * 5 * rowHeight;
+              scroller.dispatchEvent(new Event("scroll"));
+              rows = document.querySelectorAll(selector);
+              last = rows[rows.length - 1];
+              lastBox = last?.getBoundingClientRect();
+              peak = Math.max(peak, rows.length);
+            }
             times.push(performance.now() - start);
+            const first = rows[0];
             const firstIndex = Number(first?.getAttribute("data-virtual-index") ?? -1);
             const lastIndex = Number(last?.getAttribute("data-virtual-index") ?? -1);
             highestIndex = Math.max(highestIndex, lastIndex);
@@ -74,9 +78,8 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
       }
       scroller.scrollTop = 0;
       scroller.dispatchEvent(new Event("scroll"));
-      times.sort((a, b) => a - b);
       return {
-        p95: times[Math.floor(times.length * 0.95)]!,
+        times,
         peak,
         peakRendered,
         missing,
@@ -84,10 +87,27 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
         rendered: previousRendered - renderedBefore,
       };
     },
-    { table: mode === "table", phone: width === 390 },
+    { table: mode === "table", phone: width === 390, steps, together },
   );
-  const [measurement] = await Promise.all([
-    measuring, // 2,000 controlled 16 ms frames, plus two to flush the return to the start.
+
+export const checkVirtualScrollBudget = async (page: Page, mode: Mode, width: number, frames: "controlled" | "real") => {
+  await warmUpScroll(page, mode, width);
+  // The gate drives the same 2,000 five-row scroll steps without waiting for
+  // refresh delivery. Nightly runs them on real frames.
+  if (frames === "controlled") {
+    await page.clock.install({ time: new Date("2026-12-01T12:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-12-01T12:00:01Z"));
+  }
+  const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
+  if (cdp) {
+    if (frames === "real") await slowDown(cdp);
+    await cdp.send("HeapProfiler.collectGarbage");
+  }
+  const baseline = await page.locator("*").count();
+  const domBefore = cdp ? await cdp.send("Memory.getDOMCounters") : undefined;
+  const heapBefore = cdp ? (await cdp.send("Runtime.getHeapUsage")).usedSize : undefined;
+  const [{ times, ...measurement }] = await Promise.all([
+    scrollThrough(page, mode, width, 2000), // 2,000 controlled 16 ms frames, plus two to flush the return to the start.
     frames === "controlled" ? page.clock.runFor(32_032) : Promise.resolve(),
   ]);
   if (frames === "controlled") await page.clock.resume();
@@ -104,7 +124,8 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
       mode,
       width,
       ...measurement,
-      p95: frames === "real" ? measurement.p95 : undefined,
+      // The time decides nothing here, because it says as much about the machine as about the list. The comparison judges it.
+      p95: frames === "real" ? times.toSorted((a, b) => a - b)[Math.floor(times.length * 0.95)] : undefined,
       baseline,
       nodesAfter,
       heapBefore,
@@ -119,10 +140,34 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
   expect(measurement.missing).toBe(0);
   expect(measurement.highestIndex).toBeGreaterThanOrEqual(9990);
   expect(measurement.rendered).toBeGreaterThanOrEqual(9900);
-  if (frames === "real") expect(measurement.p95).toBeLessThanOrEqual(16.7);
   expect(nodesAfter).toBeLessThanOrEqual(baseline + 2);
   // Chromium retains 31 non-element Solid marker nodes after the first recycle; 64 bounds that fixed overhead.
   if (domBefore && domAfter) expect(domAfter.nodes).toBeLessThanOrEqual(domBefore.nodes + 64);
   if (heapBefore !== undefined && heapAfter !== undefined) expect(heapAfter).toBeLessThanOrEqual(heapBefore + 2 * 1024 * 1024);
   await cdp?.detach();
+};
+
+/** The times of one side of a pair: a fresh page of `list`, warmed up as for the check, scrolled with the same ruler. */
+export const timeScroll = async (list: BuiltList, mode: Mode, width: number, steps: number, together: number) => {
+  let times: number[] = [];
+  await withPage(
+    { mode, initial: 50, total: 10000 },
+    async (page) => {
+      const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
+      if (cdp) await slowDown(cdp);
+      await warmUpScroll(page, mode, width);
+      const scrolled = await scrollThrough(page, mode, width, steps, together);
+      // Both sides must have done the whole work, or their times say nothing.
+      expect(scrolled.missing).toBe(0);
+      expect(scrolled.highestIndex).toBeGreaterThanOrEqual((steps - 1) * 5);
+      expect(scrolled.rendered).toBeGreaterThanOrEqual((steps - 20) * 5);
+      times = scrolled.times;
+      await cdp?.detach();
+    },
+    width,
+    false,
+    false,
+    list,
+  );
+  return times;
 };

@@ -1,0 +1,48 @@
+name: Temporary virtual list noise
+on:
+  push:
+    branches: [fix/virtual-list-scroll-comparison]
+permissions:
+  contents: read
+jobs:
+  noise:
+    name: noise ${{ matrix.browser }} together ${{ matrix.together }} machine ${{ matrix.machine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+        together: [1, 10]
+        machine: [1, 2]
+    env:
+      BUN_VERSION: 1.4.4
+      TEST_BROWSER: ${{ matrix.browser }}
+      TEST_BROWSER_ENDPOINT: ${{ matrix.browser == 'webkit' && 'ws://127.0.0.1:3333/' || '' }}
+      TOGETHER: ${{ matrix.together }}
+      STEPS: ${{ matrix.together == 1 && 600 || 1000 }}
+      PAIRS: ${{ matrix.together == 1 && 8 || 12 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - if: matrix.browser == 'webkit'
+        run: .github/start-playwright.sh
+      - uses: ./.github/actions/install
+      - if: matrix.browser == 'chromium'
+        run: ./packages/ui/node_modules/.bin/playwright install chromium
+      - run: bun run --cwd packages/ui build
+      - run: |
+          set -euo pipefail
+          reference=ae804f9f002c6f29e910eaf8b65563f516e2c8e6
+          .github/retry.sh timeout 120s git fetch --no-tags --depth 1 origin "$reference"
+          git worktree add --detach "$RUNNER_TEMP/reference" FETCH_HEAD
+          bun "$RUNNER_TEMP/reference/scripts/ci-install.ts"
+          bun run --cwd "$RUNNER_TEMP/reference/packages/ui" build
+      - run: OUT="$RUNNER_TEMP/noise.json" VIRTUAL_LIST_REFERENCE="$RUNNER_TEMP/reference" bun test ./packages/ui/test/tmp-noise.test-fixture.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noise-${{ matrix.browser }}-${{ matrix.together }}-${{ matrix.machine }}
+          path: ${{ runner.temp }}/noise.json
