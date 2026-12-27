@@ -135,7 +135,7 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       // With the arrows sideways the browser would leave the page, and what is being saved with it.
       if (entry && calendar.isMade(entry.id)) return true;
       if (!entry || !(end ? canResize(calendar, entry) : canMove(calendar, entry))) return false;
-      const next = nudged(entry, event.key, { hours, end }, calendar.zone());
+      const next = nudged(entry, event.key, { hours, end, length: saving.lengthOf(entry) }, calendar.zone());
       if (!next) return true;
       void saving.change(entry, next, end ? "size" : "move");
       const day = dayOfMinute(next.from);

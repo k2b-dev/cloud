@@ -113,6 +113,59 @@ test("a series stays where it was put while the application asks, and offers no 
   });
 }, 20_000);
 
+test("an event whose end falls into the missing hour is saved as the ghost says, and has its length again on another day", async () => {
+  const night = { id: "night", title: "Nachtlauf", start: "2027-03-27T01:30", end: "2027-03-27T02:30" };
+  const [there, back] = ["2027-03-28T00:30 2027-03-28T01:00", "2027-03-27T00:30 2027-03-27T01:30"];
+  for (const step of ["week", "month"] as const) {
+    await pages.open(scene({ step, date: "2027-03-27", events: [night] }), WIDE, async (page) => {
+      if (step === "week") {
+        await page.evaluate(() => window.calendarPage.setPlace({ step: "week", date: "2027-03-27", minute: 0 }));
+        await atRest(page);
+      }
+      const go = async (id: string, from: string, to: string) => {
+        const taken = await inside(page, id, 20);
+        if (step === "month") return pull(page, taken, await inDay(page, to));
+        const [old, goal] = [await atTime(page, from, 1.5), await atTime(page, to, 1.5)];
+        return pull(page, taken, { x: taken.x + goal.x - old.x, y: taken.y });
+      };
+      const [saturday, sunday] = ["2027-03-27", "2027-03-28"];
+      const says = step === "week" ? "01:30–03:00" : "So, 28. März, 01:30";
+      const last = async () => (await changes(page)).at(-1);
+      await go("night", saturday, sunday);
+      expect([step, await ghost(page).innerText()]).toEqual([step, `Nachtlauf\n${says}`]);
+      await page.mouse.up();
+      await nextFrames(page);
+      expect([step, await last()]).toEqual([step, `move night ${there}`]);
+      expect(await toast(page).last().innerText()).toContain("01:30–03:00");
+      if (step === "week")
+        expect(await page.locator("[data-front] [data-entry='night'] .k2-tcal-short").first().textContent()).toBe("01:30");
+      await go("night", sunday, saturday);
+      if (step === "week") expect(await ghost(page).innerText()).toBe("Nachtlauf\n01:30–02:30");
+      await page.mouse.up();
+      await nextFrames(page);
+      expect([step, await last()]).toEqual([step, `move night ${back}`]);
+      // the keys
+      await page.locator(".k2-tcal-area [data-entry='night']").first().focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      expect([step, await last()]).toEqual([step, `move night ${there}`]);
+      await page.keyboard.press("Alt+ArrowLeft");
+      expect([step, await last()]).toEqual([step, `move night ${back}`]);
+      // a copy, also once the application has given it an id of its own
+      await page.keyboard.down("Alt");
+      await go("night", saturday, sunday);
+      expect([step, await ghost(page).innerText()]).toEqual([step, `Nachtlauf\nKopie · ${says}`]);
+      await page.mouse.up();
+      await page.keyboard.up("Alt");
+      await nextFrames(page);
+      expect([step, await last()]).toEqual([step, `copy night ${there}`]);
+      const copy = (await page.locator(".k2-tcal-area [data-entry^='added']").first().getAttribute("data-entry"))!;
+      await page.locator(`.k2-tcal-area [data-entry="${copy}"]`).first().focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      expect([step, await last()]).toEqual([step, `move ${copy} 2027-03-28T23:30 2027-03-29T00:30`]);
+    });
+  }
+}, 40_000);
+
 test("Alt leaves the entry where it is and puts a copy down", async () => {
   await pages.open(week(), WIDE, async (page) => {
     const from = await inside(page, "costs", 30);

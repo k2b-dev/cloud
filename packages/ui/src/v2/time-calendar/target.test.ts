@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DAY_MINUTES, dayOfKey, dayOfMinute, keyOfDay } from "./days";
-import { type Entry, readEntry } from "./entries";
+import { type Entry, readEntry, timesOf } from "./entries";
 import { type Aim, type Hold, halfHour, nudged, offsetIn, oneHour, sameTimes, type Times, targetOf } from "./target";
 import type { TimeCalendarEvent } from "./types";
 import { createZone } from "./zone";
@@ -13,10 +13,11 @@ const clock = (minute: number) => {
   return `${keyOfDay(dayOfMinute(minute))} ${String(Math.floor(rest / 60)).padStart(2, "0")}:${String(rest % 60).padStart(2, "0")}`;
 };
 const said = ({ from, to, allDay }: Times) => `${clock(from)} – ${clock(to)}${allDay ? " all day" : ""}`;
+const lengthOf = (entry: Entry) => entry.to - entry.from;
 const move = (entry: Entry, by: "days" | "minutes", from: Aim, to: Aim) =>
-  said(targetOf({ kind: "move", by, entry, offset: offsetIn(entry, "move", by, from) }, to, zone));
+  said(targetOf({ kind: "move", by, entry, length: lengthOf(entry), offset: offsetIn(entry, "move", by, from) }, to, zone));
 const pull = (kind: "start" | "end", by: "days" | "minutes", entry: Entry, to: Aim, from?: Aim) =>
-  said(targetOf({ kind, by, entry, offset: from ? offsetIn(entry, kind, by, from) : 0 }, to, zone));
+  said(targetOf({ kind, by, entry, length: lengthOf(entry), offset: from ? offsetIn(entry, kind, by, from) : 0 }, to, zone));
 
 describe("moving by days", () => {
   test("holds an entry at the day where it was taken", () => {
@@ -81,7 +82,13 @@ describe("an entry beside the quarters of an hour", () => {
           const entry = entryOf(length ? { start: time(start), end: time(start + length) } : { start: time(start), kind: "task" });
           for (const kind of length ? (["move", "start", "end"] as const) : (["move"] as const)) {
             const [from, to] = [600, 600 + (start % 15) - 7];
-            const hold = { kind, by: "minutes" as const, entry, offset: offsetIn(entry, kind, "minutes", at(day, from)) };
+            const hold = {
+              kind,
+              by: "minutes" as const,
+              entry,
+              length: lengthOf(entry),
+              offset: offsetIn(entry, kind, "minutes", at(day, from)),
+            };
             const now = targetOf(hold, at(day, to), zone);
             if (!sameTimes(entry, now)) changed.push(`${kind} ${said(entry)} by ${to - from}: ${said(now)}`);
           }
@@ -176,7 +183,7 @@ describe("a new one", () => {
 test("Alt and an arrow move by a day, a week or a quarter of an hour", () => {
   const call = entryOf({ start: "2027-03-10T09:30", end: "2027-03-10T10:15" });
   const press = (key: string, hours = false, end = false) => {
-    const next = nudged(call, key, { hours, end }, zone);
+    const next = nudged(call, key, { hours, end, length: lengthOf(call) }, zone);
     return next && said(next);
   };
   expect(press("ArrowRight")).toBe("2027-03-11 09:30 – 2027-03-11 10:15");
@@ -185,7 +192,9 @@ test("Alt and an arrow move by a day, a week or a quarter of an hour", () => {
   expect(press("ArrowDown", true, true)).toBe("2027-03-10 09:30 – 2027-03-10 10:30");
   expect(press("ArrowLeft", true, true)).toBeUndefined();
   const fair = entryOf({ start: "2027-03-10", end: "2027-03-13" });
-  expect(said(nudged(fair, "ArrowDown", { hours: true, end: false }, zone)!)).toBe("2027-03-17 00:00 – 2027-03-20 00:00 all day");
+  expect(said(nudged(fair, "ArrowDown", { hours: true, end: false, length: lengthOf(fair) }, zone)!)).toBe(
+    "2027-03-17 00:00 – 2027-03-20 00:00 all day",
+  );
 });
 
 test("one hour is a real one in the nights in which the clock changes", () => {
@@ -211,4 +220,100 @@ test("one hour is a real one in the nights in which the clock changes", () => {
   };
   expect(quarterAt("2027-03-28", 110)).toBe("2027-03-28 01:45 – 2027-03-28 03:00");
   expect(quarterAt("2027-10-31", 170)).toBe("2027-10-31 02:45 – 2027-10-31 03:00");
+});
+
+describe("the night in which an hour is missing", () => {
+  const press = (entry: Entry, key: string, { end = false, length = lengthOf(entry) } = {}) => {
+    const next = nudged(entry, key, { hours: true, end, length }, zone);
+    return next && said(next);
+  };
+  const saturday = entryOf({ start: "2027-03-27T01:30", end: "2027-03-27T02:30" });
+  const sunday = entryOf({ start: "2027-03-28T01:30", end: "2027-03-28T03:00" });
+  test("an end in it goes behind it, and the length comes back on another day", () => {
+    const there = "2027-03-28 01:30 – 2027-03-28 03:00";
+    expect(move(saturday, "days", at("2027-03-27"), at("2027-03-28"))).toBe(there);
+    expect(move(saturday, "minutes", at("2027-03-27", 100), at("2027-03-28", 100))).toBe(there);
+    expect(press(saturday, "ArrowRight")).toBe(there);
+    const back = "2027-03-27 01:30 – 2027-03-27 02:30";
+    for (const [by, minute] of [["days"], ["minutes", 100]] as const) {
+      const hold = { kind: "move", by, entry: sunday, length: 60, offset: offsetIn(sunday, "move", by, at("2027-03-28", minute)) } as const;
+      expect(said(targetOf(hold, at("2027-03-27", minute), zone))).toBe(back);
+      expect(said(targetOf(hold, at("2027-03-28", minute), zone))).toBe(there);
+    }
+    expect(press(sunday, "ArrowLeft", { length: 60 })).toBe(back);
+  });
+  test("the arrows go on before it", () => {
+    const early = entryOf({ start: "2027-03-28T03:00", end: "2027-03-28T04:00" });
+    expect(press(early, "ArrowUp")).toBe("2027-03-28 01:45 – 2027-03-28 03:00");
+    expect(press(sunday, "ArrowUp", { end: true })).toBe("2027-03-28 01:30 – 2027-03-28 01:45");
+    expect(press(entryOf({ start: "2027-03-28T01:45", end: "2027-03-28T03:00" }), "ArrowUp", { end: true })).toBeUndefined();
+  });
+  test("a pulled edge keeps a quarter of an hour that is really there", () => {
+    expect(pull("start", "minutes", sunday, at("2027-03-28", 175))).toBe("2027-03-28 01:45 – 2027-03-28 03:00");
+    expect(pull("end", "minutes", entryOf({ start: "2027-03-28T01:50", end: "2027-03-28T04:00" }), at("2027-03-28", 0))).toBe(
+      "2027-03-28 01:50 – 2027-03-28 03:05",
+    );
+  });
+  test("something from outside is as long as it says", () => {
+    const hold: Hold = { kind: "incoming", minutes: 45, task: false };
+    expect(said(targetOf(hold, at("2027-03-28", 90), zone))).toBe("2027-03-28 01:30 – 2027-03-28 03:15");
+  });
+  test("whatever is done, both ends are times that exist, and what the clock says is what is saved", () => {
+    const wrong: string[] = [];
+    for (const [name, day] of [
+      ["Europe/Berlin", "2027-03-28"],
+      ["Europe/Berlin", "2027-10-31"],
+      ["America/New_York", "2027-03-14"],
+      ["Australia/Lord_Howe", "2027-10-03"],
+      // here the hour that is missing begins or ends with the day
+      ["America/Nuuk", "2027-03-27"],
+      ["Asia/Beirut", "2027-03-28"],
+    ] as const) {
+      const zone = createZone(name);
+      const midnight = dayOfKey(day) * DAY_MINUTES;
+      const check = (what: string, entry: Entry | undefined, times: Times | undefined) => {
+        if (!times) return;
+        const saved = timesOf(times, zone);
+        const real = (saved.end.getTime() - saved.start.getTime()) / 60_000;
+        const read = [zone.wallOf(saved.start.getTime()), zone.wallOf(saved.end.getTime())];
+        if (read[0] !== times.from || read[1] !== times.to || real <= 0)
+          wrong.push(`${name}: ${what}${entry ? ` ${said(entry)}` : ""} gives ${said(times)}, ${real} minutes`);
+      };
+      const change = zone.changeOn(dayOfKey(day))!.from - midnight;
+      const starts = [-DAY_MINUTES, 0].flatMap((day) => [-100, -75, -50, -30, -15, -10, 0, 20, 45, 60, 65].map((at) => day + change + at));
+      for (const start of starts) {
+        for (const length of [15, 60, 135, 1500]) {
+          const [from, to] = [new Date(zone.instantOf(midnight + start)), new Date(zone.instantOf(midnight + start + length))];
+          if (from >= to) continue;
+          const entry = readEntry({ id: "a", title: "A", start: from, end: to }, zone)!;
+          for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+            for (const end of [false, true]) check(`${key} ${end}`, entry, nudged(entry, key, { hours: true, end, length }, zone));
+          }
+          for (const kind of ["move", "start", "end"] as const) {
+            for (const day of [-1, 0, 1]) {
+              const aim = { day: dayOfMinute(midnight) + day };
+              const taken = { day: entry.first, minute: entry.from - entry.first * DAY_MINUTES };
+              const days: Hold = { kind, by: "days", entry, length, offset: 0 };
+              check(`${kind} to day ${day} of`, entry, targetOf(days, aim, zone));
+              const minutes: Hold = {
+                kind,
+                by: "minutes",
+                entry,
+                length,
+                offset: kind === "move" ? offsetIn(entry, kind, "minutes", taken) : 0,
+              };
+              for (const minute of [-90, -30, -15, 10, 60, 80].map((at) => Math.min(DAY_MINUTES, Math.max(0, change + at))))
+                check(`${kind} to ${day}, ${minute} of`, entry, targetOf(minutes, { ...aim, minute }, zone));
+            }
+          }
+        }
+      }
+      for (let minute = 0; minute <= DAY_MINUTES; minute += 15) {
+        const aim = { day: dayOfKey(day), minute };
+        for (const minutes of [15, 45, 90])
+          check(`${minutes} from outside at ${minute}`, undefined, targetOf({ kind: "incoming", minutes, task: false }, aim, zone));
+      }
+    }
+    expect(wrong.slice(0, 10)).toEqual([]);
+  });
 });

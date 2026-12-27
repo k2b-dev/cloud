@@ -22,6 +22,8 @@ type HeldEntry = {
   readonly kind: "move" | "start" | "end";
   readonly by: "days" | "minutes";
   readonly entry: Entry;
+  /** How long it is on the clock wherever that has all of its hours (`Saving.lengthOf`). */
+  readonly length: number;
   readonly offset: number;
 };
 
@@ -42,14 +44,14 @@ export const offsetIn = (entry: Entry, kind: HeldEntry["kind"], by: "days" | "mi
 const onDays = (hold: HeldEntry, day: Day, zone: Zone): Times => {
   const { entry } = hold;
   const { from, to, allDay } = entry;
-  if (hold.kind === "move") return movedBy(entry, (day - hold.offset - entry.first) * DAY_MINUTES, zone);
-  const [least, last] = [allDay ? DAY_MINUTES : STEP_MINUTES, lastDayOf(entry)];
+  if (hold.kind === "move") return movedBy(entry, (day - hold.offset - entry.first) * DAY_MINUTES, hold.length, zone);
+  const last = lastDayOf(entry);
   if (hold.kind === "start") {
     const next = from + (Math.min(day, last) - entry.first) * DAY_MINUTES;
-    return { from: Math.min(allDay ? next : zone.existing(next), to - least), to, allDay };
+    return { from: allDay ? Math.min(next, to - DAY_MINUTES) : Math.min(zone.existing(next), before(to, STEP_MINUTES, zone)), to, allDay };
   }
   const next = to + (Math.max(day, entry.first) - last) * DAY_MINUTES;
-  return { from, to: Math.max(allDay ? next : zone.existing(next), from + least), allDay };
+  return { from, to: allDay ? Math.max(next, from + DAY_MINUTES) : Math.max(zone.existing(next), after(from, STEP_MINUTES, zone)), allDay };
 };
 
 /** Drawn over the hours. It stays in the day it began in, on either side of where it began. */
@@ -67,23 +69,23 @@ const onMinutes = (hold: HeldEntry, day: Day, minute: number, zone: Zone): Times
   const { entry } = hold;
   const { from, to } = entry;
   if (hold.kind === "move") {
+    const { length } = hold;
     const at = midnight + minute - hold.offset;
     const inOneDay = lastDayOf(entry) === entry.first;
     // On another day it is the same time of the clock.
     const own = from + Math.round((at - from) / DAY_MINUTES) * DAY_MINUTES;
-    if (isAt(at, own) && (!inOneDay || dayOfMinute(own) === day)) return movedBy(entry, own - from, zone);
+    if (isAt(at, own) && (!inOneDay || dayOfMinute(own) === day)) return movedBy(entry, own - from, length, zone);
     let next = nearestStep(at);
-    const length = to - from;
     // What fits into a day does not slip over midnight.
     if (inOneDay) next = clamp(next, midnight, midnight + DAY_MINUTES - Math.max(length, STEP_MINUTES));
-    return movedBy(entry, next - from, zone);
+    return movedBy(entry, next - from, length, zone);
   }
   if (hold.kind === "start") {
     const begin = entry.first * DAY_MINUTES;
     const at = begin + minute - hold.offset;
     if (isAt(at, from)) return { from, to, allDay: false };
     return {
-      from: Math.min(zone.existing(clamp(nearestStep(at), begin, to - STEP_MINUTES)), to - STEP_MINUTES),
+      from: Math.min(zone.existing(clamp(nearestStep(at), begin, to - STEP_MINUTES)), before(to, STEP_MINUTES, zone)),
       to,
       allDay: false,
     };
@@ -92,7 +94,7 @@ const onMinutes = (hold: HeldEntry, day: Day, minute: number, zone: Zone): Times
   const at = begin + minute - hold.offset;
   if (isAt(at, to)) return { from, to, allDay: false };
   const next = zone.existing(clamp(nearestStep(at), from + STEP_MINUTES, begin + DAY_MINUTES));
-  return { from, to: Math.max(next, from + STEP_MINUTES), allDay: false };
+  return { from, to: Math.max(next, after(from, STEP_MINUTES, zone)), allDay: false };
 };
 
 /** Where what is held would land. */
@@ -100,9 +102,9 @@ export const targetOf = (hold: Hold, { day, minute }: Aim, zone: Zone): Times =>
   if (hold.kind === "incoming") {
     if (minute === undefined) return wholeDay(day);
     const length = hold.task ? 0 : Math.max(STEP_MINUTES, hold.minutes);
-    const last = (day + 1) * DAY_MINUTES - Math.max(STEP_MINUTES, Math.min(length, DAY_MINUTES));
-    const from = zone.existing(clamp(nearestStep(day * DAY_MINUTES + minute), day * DAY_MINUTES, last));
-    return { from, to: from + length, allDay: false };
+    const last = lastStart(day, Math.max(STEP_MINUTES, Math.min(length, DAY_MINUTES)), zone);
+    const from = zone.existing(Math.max(day * DAY_MINUTES, Math.min(nearestStep(day * DAY_MINUTES + minute), last)));
+    return { from, to: after(from, length, zone), allDay: false };
   }
   if (hold.kind === "new") {
     if (hold.by === "minutes") return drawn(hold.from, minute ?? hold.from - dayOfMinute(hold.from) * DAY_MINUTES, zone);
@@ -111,8 +113,9 @@ export const targetOf = (hold: Hold, { day, minute }: Aim, zone: Zone): Times =>
   if (hold.by === "days") return onDays(hold, day, zone);
   if (minute !== undefined) return onMinutes(hold, day, minute, zone);
   // The hours made room for a picture without them meanwhile, so only the day still says something.
-  const { entry } = hold;
-  return hold.kind === "move" ? movedBy(entry, (day - entry.first) * DAY_MINUTES, zone) : { from: entry.from, to: entry.to, allDay: false };
+  const { entry, length } = hold;
+  const { from, to } = entry;
+  return hold.kind === "move" ? movedBy(entry, (day - entry.first) * DAY_MINUTES, length, zone) : { from, to, allDay: false };
 };
 
 export const sameTimes = (a: Times, b: Times): boolean => a.from === b.from && a.to === b.to && a.allDay === b.allDay;
@@ -122,11 +125,15 @@ export const wholeDay = (day: Day): Times => ({ from: day * DAY_MINUTES, to: (da
 /** What the clock shows so many real minutes later. Where it goes back, that is what it would show without the change. */
 const after = (from: WallMinute, minutes: number, zone: Zone): WallMinute =>
   Math.max(from + minutes, zone.wallOf(zone.instantOf(from) + minutes * 60_000));
+/** The same so many real minutes earlier. */
+const before = (to: WallMinute, minutes: number, zone: Zone): WallMinute =>
+  Math.min(to - minutes, zone.wallOf(zone.instantOf(to) - minutes * 60_000));
+/** The last time of a day from which on it still has so many real minutes. */
+const lastStart = (day: Day, minutes: number, zone: Zone): WallMinute => before((day + 1) * DAY_MINUTES, minutes, zone);
 
 /** One real hour from a time on, which begins earlier where the day has none left. */
 export const oneHour = (from: WallMinute, zone: Zone): Times => {
-  const midnight = zone.instantOf((dayOfMinute(from) + 1) * DAY_MINUTES);
-  const begin = zone.existing(Math.min(from, zone.wallOf(midnight - DEFAULT_MINUTES * 60_000)));
+  const begin = zone.existing(Math.min(from, lastStart(dayOfMinute(from), DEFAULT_MINUTES, zone)));
   return { from: begin, to: after(begin, DEFAULT_MINUTES, zone), allDay: false };
 };
 
@@ -135,14 +142,24 @@ export const halfHour = (minute: number): number => Math.floor(minute / 30) * 30
 
 /**
  * What Alt and an arrow do to an entry: a day or a week, and in the hours a quarter of an hour. `end` moves only its end,
- * and answers with nothing where it would get too short.
+ * and answers with nothing where it would get too short. `length` as in `Hold`.
  */
-export const nudged = (entry: Entry, key: string, how: { hours: boolean; end: boolean }, zone: Zone): Times | undefined => {
+export const nudged = (
+  entry: Entry,
+  key: string,
+  { hours, end, length }: { hours: boolean; end: boolean; length: number },
+  zone: Zone,
+): Times | undefined => {
   const sideways = key === "ArrowLeft" || key === "ArrowRight";
   const forward = key === "ArrowRight" || key === "ArrowDown" ? 1 : -1;
-  const by = forward * (sideways ? DAY_MINUTES : how.hours && !entry.bar ? STEP_MINUTES : 7 * DAY_MINUTES);
-  if (!how.end) return movedBy(entry, by, zone);
+  const by = forward * (sideways ? DAY_MINUTES : hours && !entry.bar ? STEP_MINUTES : 7 * DAY_MINUTES);
+  // Back from the end of a missing hour it goes on before it, because the quarter in it would lead to the same time again.
+  const stepped = (minute: WallMinute) => {
+    const next = zone.existing(minute + by);
+    return by < 0 && next >= minute ? before(minute, -by, zone) : next;
+  };
+  if (!end) return movedBy(entry, entry.allDay ? by : stepped(entry.from) - entry.from, length, zone);
   const { from, allDay } = entry;
-  const to = allDay ? entry.to + by : zone.existing(entry.to + by);
+  const to = allDay ? entry.to + by : stepped(entry.to);
   return to - from < (allDay ? DAY_MINUTES : STEP_MINUTES) ? undefined : { from, to, allDay };
 };

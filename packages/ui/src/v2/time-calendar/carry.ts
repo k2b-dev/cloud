@@ -118,7 +118,7 @@ export const createCarry = (options: CarryOptions) => {
       // Whole days and hours are held in different ways, so one that turned into the other is let go.
       if (now.allDay !== entry.allDay || now.bar !== entry.bar || now.task !== entry.task) return false;
       entry = now;
-      if ("entry" in hold) hold = { ...hold, entry: now };
+      if ("entry" in hold) hold = { ...hold, entry: now, length: saving.lengthOf(now) };
       return true;
     };
     const title = entry ? entry.title || words().messages.untitled : (held.item?.title ?? words().messages.newEvent);
@@ -397,7 +397,7 @@ export const createCarry = (options: CarryOptions) => {
       const entry = options.entryOf(id);
       if (!entry || !may(entry)) return undefined;
       const kind = grip === "start" || grip === "end" ? grip : "move";
-      const hold: Hold = { kind, by, entry, offset: offsetIn(entry, kind, by, aim) };
+      const hold: Hold = { kind, by, entry, length: saving.lengthOf(entry), offset: offsetIn(entry, kind, by, aim) };
       return carry(
         {
           hold,
