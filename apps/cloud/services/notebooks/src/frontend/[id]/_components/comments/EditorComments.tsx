@@ -18,6 +18,7 @@ import {
 import { shortcutLabel } from "../../../lib/shortcut-label";
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { insertLink, toggleInlineMark } from "../editor/editor-actions";
+import { editorText } from "../editor/note-preview";
 import { CommentMargin } from "./CommentMargin";
 import { useCommentsToast } from "./comment-controls";
 import { createCommentsStore } from "./comments-store";
@@ -146,7 +147,9 @@ export const createEditorComments = (options: {
     on([() => store.projection(), ui.visible, options.view], () => {
       const view = options.view();
       if (!view) return;
-      const text = store.projection()?.text;
+      const saved = store.projection()?.text;
+      // As the editor shows it: a Windows line end alone is no change.
+      const text = saved === undefined ? undefined : editorText(saved);
       const shown = view.state.doc.toString();
       if (options.readOnly && text !== undefined && text !== shown)
         view.dispatch({

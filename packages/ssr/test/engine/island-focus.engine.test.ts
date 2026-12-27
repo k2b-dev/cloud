@@ -102,9 +102,11 @@ for (const field of ["#target", "input"])
       await page.focus(field);
       if (field === "input") await page.keyboard.type("typed");
       await page.evaluate(async () => {
-        // The person scrolls later than the browser itself has shown the caret.
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        window.scrollTo(0, 1500);
+        // WebKit itself shows the caret some frames after a key. The person scrolls when that is over.
+        do {
+          window.scrollTo(0, 1500);
+          await new Promise((resolve) => setTimeout(() => requestAnimationFrame(resolve), 100));
+        } while (scrollY !== 1500);
         await (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland();
       });
       await page.waitForFunction(() => document.documentElement.dataset.mounted === "yes");

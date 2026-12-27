@@ -76,7 +76,9 @@ type Place = { text: string; below: number };
 /** The first paragraph below the top edge, or the one that says `text`, and its distance from there. */
 const readingPlace = (page: Page, text?: string): Promise<Place | null> =>
   // settled: the callers have waited for the frames after the last change, and the place at this moment is the subject.
-  page.evaluate((text) => {
+  page.evaluate(async (text) => {
+    // As painted: the contents may be drawn anew at any time, and the note makes up for it before the next paint.
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     const port = [...document.querySelectorAll(".k2b-scroll-area")].find((port) => port.querySelector(".cm-content, [data-line]"))!;
     const edge = port.getBoundingClientRect().top;
     const row = [...port.querySelectorAll(".cm-line, .notebook-note-preview__line")].find((row) =>

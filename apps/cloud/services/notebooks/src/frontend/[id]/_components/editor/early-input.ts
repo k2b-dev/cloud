@@ -625,7 +625,8 @@ export const followEarlyPresses = (options: {
     under = null;
   };
   const elementOf = (event: Event) => {
-    const element = event.target instanceof Element && event.target.closest(window.notebookEarlyInput?.pressable ?? "");
+    const input = window.notebookEarlyInput;
+    const element = input && event.target instanceof Element && event.target.closest(input.pressable);
     return element && options.view()?.contentDOM.contains(element) ? element : null;
   };
   const changes = (element: Element) => element.matches(window.notebookEarlyInput?.writes ?? "");
