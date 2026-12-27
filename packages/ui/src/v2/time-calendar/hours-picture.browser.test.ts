@@ -79,8 +79,8 @@ const picture = () => {
   return [...document.querySelectorAll<HTMLElement>(parts)].flatMap((element) => {
     const box = element.getBoundingClientRect();
     const beside = element.closest("[aria-hidden]") && !element.closest(".k2-tcal-times");
-    if (beside || box.width < 1 || Number(getComputedStyle(element).opacity) === 0) return [];
-    if (box.bottom <= scroller.top || box.top >= scroller.bottom) return [];
+    if (beside || box.width < 1 || box.height < 1 || Number(getComputedStyle(element).opacity) === 0) return [];
+    if (box.bottom <= scroller.top || box.top >= scroller.bottom || box.left >= scroller.right) return [];
     // a day holds the words of everything in it, in the order it was drawn
     const says = element.matches(".k2-tcal-hour-day") ? element.dataset.day : element.innerText.replace(/\s+/g, " ").trim();
     return [`${says} ${[box.left, box.top, box.width, box.height].map(Math.round).join(" ")}`];
@@ -89,6 +89,18 @@ const picture = () => {
 
 test("the first picture of the server stands where the browser goes on, at every size", async () => {
   const events = [...shopEvents(), ...signEvents(), ...randomEvents(5, 90)];
+  const crowd = Array.from({ length: 40 }, (_, at) => ({
+    id: `c${at}`,
+    title: `Runde ${at}`,
+    start: "2027-03-10T10:00",
+    end: "2027-03-10T11:00",
+  }));
+  const late = ["12:00", "20:00", "23:15", "23:59"].map((time) => ({
+    id: time,
+    title: "Abgabe",
+    start: `2027-03-10T${time}`,
+    kind: "task" as const,
+  }));
   for (const [width, height, rest] of [
     [1440, 900, {}],
     [1126, 820, { step: "day" }],
@@ -99,6 +111,16 @@ test("the first picture of the server stands where the browser goes on, at every
     [1126, 820, { now: "2027-03-10T20:40:00Z" }],
     [1126, 500, { now: "2027-03-10T20:40:00Z", step: "day" }],
     [1126, 820, { date: "2027-03-28" }],
+    // more side by side than there is room for
+    [1440, 900, { events: crowd, step: "day" }],
+    [800, 700, { events: crowd, step: "day" }],
+    [2400, 900, { events: crowd }],
+    [1440, 900, { events: crowd }],
+    [720, 900, { events: crowd }],
+    // an hour as low as it was in a lower window, with tasks that have room below their line here
+    [1440, 900, { events: late, remembers: { hourHeight: 20, minute: 1440 } }],
+    [1126, 820, { events: late, step: "day", remembers: { hourHeight: 16, minute: 1440 } }],
+    [1440, 620, { events: late, remembers: { hourHeight: 20, minute: 1440 } }],
   ] as const) {
     let before: string[] = [];
     await pages.open(
@@ -181,6 +203,89 @@ test('"Today" leads to where the hours open, however many rows of whole days the
     });
   }
 }, 60_000);
+
+test('"Today" ends at the right place when whole days arrive on its way', async () => {
+  const today = Array.from({ length: 4 }, (_, at) => ({ id: `w${at}`, title: "Messe", start: "2027-03-10", end: "2027-03-11" }));
+  for (const stepName of ["week", "day"] as const) {
+    await pages.open(scene({ step: stepName, now: "2027-03-10T20:40:00Z", events: [] }), WIDE, async (page) => {
+      await page.locator(".k2-tcal-arrow").first().click();
+      await settle(page);
+      await page.locator(".k2-tcal-today").click();
+      await page.evaluate((events) => window.calendarPage.setEvents(events), today);
+      await settle(page);
+      await settle(page);
+      const now = (await front(page, ".k2-tcal-now").boundingBox())!;
+      const below = Math.round(WIDE.height - now.y);
+      expect({
+        stepName,
+        rows: await front(page, ".k2-tcal-whole-day [data-entry]").count(),
+        below: Math.abs(below - 90) <= 1 ? 90 : below,
+      }).toEqual({
+        stepName,
+        rows: 4,
+        below: 90,
+      });
+    });
+  }
+}, 20_000);
+
+test("a click counts for the entry that lies there, also at the ring of a low block and at every height of an hour", async () => {
+  const at = (id: string, start: string, end: string, done?: boolean) => ({
+    id,
+    title: id,
+    start: `2027-03-10T${start}`,
+    end: `2027-03-10T${end}`,
+    done,
+  });
+  const events: TimeCalendarEvent[] = [
+    at("low", "10:00", "10:15", false),
+    at("below", "10:20", "11:50", false),
+    at("half", "13:00", "13:30", false),
+    at("next", "13:30", "14:00", false),
+    ...randomEvents(7, 90).map((event) => ({ ...event, done: false })),
+  ];
+  for (const touch of [false, true]) {
+    await pages.open(scene({ events, checks: true, step: "day" }), { ...WIDE, touch }, async (page) => {
+      for (const [stepName, hourHeight] of [
+        ["day", 16],
+        ["day", 26],
+        ["day", 52],
+        ["week", 26],
+        ["week", 52],
+      ] as const) {
+        await page.evaluate(([step, hourHeight]) => window.calendarPage.setPlace({ step, date: "2027-03-10", minute: 420, hourHeight }), [
+          stepName,
+          hourHeight,
+        ] as const);
+        await settle(page);
+        const seen = await page.evaluate(() => {
+          const head = document.querySelector(".k2-tcal-hours-head")!.getBoundingClientRect().bottom;
+          const nameOf = (element: Element | null) => {
+            const one = element?.closest<HTMLElement>("[data-entry], [data-check], [data-more]");
+            return one ? (one.dataset.entry ?? one.dataset.check ?? "more") : "nothing";
+          };
+          const wrong: string[] = [];
+          let points = 0;
+          for (const block of document.querySelectorAll<HTMLElement>("[data-front] :is([data-look=block], .k2-tcal-hour-more)")) {
+            const box = block.getBoundingClientRect();
+            // beside the round corners
+            for (const x of [4, 12, 23]) {
+              for (const y of [1, 2, box.height / 2, box.height - 1]) {
+                if (box.top + y < head || box.top + y >= innerHeight) continue;
+                points++;
+                const hit = nameOf(document.elementFromPoint(box.left + x, box.top + y));
+                if (hit !== nameOf(block)) wrong.push(`${nameOf(block)} at ${x}, ${y}: ${hit}`);
+              }
+            }
+          }
+          const rings = [...document.querySelectorAll<HTMLElement>("[data-front] [data-check]")].map((ring) => ring.offsetHeight);
+          return { wrong, enough: points > 100, rings: Math.min(...rings) >= 12 };
+        });
+        expect({ touch, stepName, hourHeight, ...seen }).toEqual({ touch, stepName, hourHeight, wrong: [], enough: true, rings: true });
+      }
+    });
+  }
+}, 40_000);
 
 /** Everything that lies wrong among the entries of the days in front, and how many of each day's entries show. */
 const faults = () => {
@@ -300,6 +405,26 @@ test('"+n" stands in one line with the titles beside it, however high its box an
   });
 }, 20_000);
 
+test("an event that ends on the clock before it begins covers no time at which it is over", async () => {
+  const event = { id: "back", title: "Nachtdienst", start: "2027-10-31T00:45:00Z", end: "2027-10-31T01:15:00Z" };
+  await pages.open(
+    scene({ date: "2027-10-31", step: "day", events: [event], remembers: { hourHeight: 100, minute: 0 } }),
+    WIDE,
+    async (page) => {
+      const seen = await page.evaluate(() => {
+        const net = document.querySelector(".k2-tcal-net")!.getBoundingClientRect();
+        const entry = document.querySelector<HTMLElement>('[data-front] [data-entry="back"]')!;
+        const box = entry.getBoundingClientRect();
+        const at = (y: number) => ((y - net.top) / net.height) * 1440;
+        return { from: at(box.top), to: at(box.bottom), says: entry.innerText };
+      });
+      expect(seen.from).toBeGreaterThan(165);
+      expect(seen.to).toBeLessThan(180);
+      expect(seen.says).toContain("02:45");
+    },
+  );
+}, 20_000);
+
 test("a block keeps the same distance to both lines, and a task is a thin line exactly at its time", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true }), WIDE, async (page) => {
     const at = (selector: string) =>
@@ -389,12 +514,18 @@ test("the time it is: a strong line today, a fine one over the week, and the lab
         inside: now.scrollWidth <= document.querySelector(".k2-tcal-times")!.clientWidth,
       };
     });
-  for (const [locale, now, gives, shows] of [
-    ["de", "2027-03-10T09:24:00Z", [], "10:24"],
-    ["de", "2027-03-10T09:05:00Z", ["10:00"], "10:05"],
-    ["en", "2027-03-10T11:58:00Z", ["12:00 PM"], "12:58"],
+  for (const [locale, now, gives, shows, hourHeight] of [
+    ["de", "2027-03-10T09:24:00Z", [], "10:24", 52],
+    ["de", "2027-03-10T09:05:00Z", ["10:00"], "10:05", 52],
+    ["en", "2027-03-10T11:58:00Z", ["12:00 PM"], "12:58", 52],
+    // flat hours name every second one only
+    ["de", "2027-03-10T08:36:00Z", ["10:00"], "09:36", 24],
+    ["de", "2027-03-10T08:44:00Z", ["10:00"], "09:44", 16],
   ] as const) {
-    await pages.open(scene({ locale, now }), WIDE, async (page) => {
+    const size = { ...WIDE, height: hourHeight === 52 ? WIDE.height : 500 };
+    await pages.open(scene({ locale, now, remembers: { hourHeight } }), size, async (page) => {
+      const hour = await page.evaluate(() => document.querySelector(".k2-tcal-net")!.getBoundingClientRect().height / 24);
+      expect(hour).toBe(hourHeight);
       const found = await labels(page);
       expect({ now: found.now.slice(0, 5), covered: found.covered, inside: found.inside }).toEqual({
         now: shows,
@@ -408,7 +539,7 @@ test("the time it is: a strong line today, a fine one over the week, and the lab
       const today = (await front(page, '.k2-tcal-hour-day[data-day="2027-03-10"]').boundingBox())!;
       expect(Math.abs(strong!.x - today.x)).toBeLessThanOrEqual(1);
       // another week has no time of its own
-      await page.mouse.move(600, 500);
+      await page.mouse.move(600, 400);
       await swing(page, 340);
       await settle(page);
       await settle(page);

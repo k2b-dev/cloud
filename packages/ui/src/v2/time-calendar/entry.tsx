@@ -161,7 +161,13 @@ export const EntryLink = (props: EntryLinkProps) => {
           aria-checked={props.entry.event.done ? "true" : "false"}
           aria-label={entryMessages(calendar.words().locale).check({ title: title() })}
           tabindex="-1"
-          style={{ top: props.style?.top, left: props.style?.left }}
+          style={{
+            top: props.style?.top,
+            left: props.style?.left,
+            "--tcal-fits": props.style?.["--tcal-fits"],
+            // Never beyond its own block, because what lies there belongs to another entry.
+            height: block() && props.style?.height ? `min(20px, ${props.style.height})` : undefined,
+          }}
         />
       </Show>
     </>

@@ -247,7 +247,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   onMount(() => {
     let cancel = () => {};
     const tick = () => {
-      setTicked(clock.wall());
+      // A calendar that the page hides draws nothing for nobody. `appear` makes up for it.
+      if (!calendar.isHidden()) setTicked(clock.wall());
       cancel();
       cancel = clock.after(NOW_TICK, tick);
     };
@@ -618,6 +619,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     isHidden: () => false,
     appeared,
     appear: () => {
+      setTicked(clock.wall());
       setAppeared((count) => count + 1);
       touch();
     },

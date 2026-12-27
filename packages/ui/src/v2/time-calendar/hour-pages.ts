@@ -14,6 +14,10 @@ const TURN_MARGIN = 3;
 /** The scroller stands still once it has said nothing for this long. */
 const STILL = 160;
 
+/** A time to roll to. What can still change until the hours are there, such as the height of the heads, is asked anew. */
+type Minute = number | (() => number);
+const minuteOf = (minute: Minute): number => (typeof minute === "number" ? minute : minute());
+
 /** Little by little while something moves, at rest also the pages beside it, or everything in the picture at once. */
 export type DrawHow = "moving" | "resting" | "now";
 
@@ -57,12 +61,19 @@ export const createHourPages = (options: HourPagesOptions) => {
   let left = 0;
   let top = 0;
   let finger = false;
+  /** The way the browser rolls sideways. */
+  let heading = 0;
+  /**
+   * The pages that the last swipe of a finger may lead to, wherever the browser rolls: one from where it began, and once it
+   * rested only that one. Nothing after something else turned the page.
+   */
+  let reach: { least: number; most: number } | undefined;
   /** `opened`: the time at the upper edge before the hours were taken hold of. */
   let held: { minute: number; y: number; opened: number | undefined } | undefined;
   /** The upper edge of the scroller in the window when something was last held. */
   let heldFrom = 0;
   /** The time a glide to a page also rolls to, until someone rolls by hand. */
-  let goal: number | undefined;
+  let goal: Minute | undefined;
   /** The scroller moved and has not rested since. */
   let moving = false;
   let cancelStill = () => {};
@@ -70,6 +81,10 @@ export const createHourPages = (options: HourPagesOptions) => {
 
   const first = (page: number): Day => base + page * days;
   const pageOf = (day: Day) => (day - base) / days;
+  const nearest = () => {
+    const page = clamp(Math.round(left / width), 0, HOUR_PAGES - 1);
+    return reach ? clamp(page, reach.least, reach.most) : page;
+  };
   const least = () => leastHourHeight(height - headNow);
   const topOf = (minute: number, below = headNow) => clamp(Math.round((minute / 60) * hour), 0, Math.max(0, 24 * hour - (height - below)));
 
@@ -102,6 +117,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     const by = MIDDLE - page;
     base -= by * days;
     options.onBase(base);
+    if (reach) reach = { least: reach.least + by, most: reach.most + by };
     setLeft(left + by * width);
     return MIDDLE;
   };
@@ -116,13 +132,15 @@ export const createHourPages = (options: HourPagesOptions) => {
     cancelStill();
     moving = false;
     if (finger || held || across.running() || stretching.running() || swipe.holding()) return;
-    const page = clamp(Math.round(left / width), 0, HOUR_PAGES - 1);
-    if (Math.abs(left - page * width) > 1) return turnTo(page);
+    const page = nearest();
+    // What the browser still rolls of a swipe that has its page leads nowhere else.
+    if (reach) reach = { least: page, most: page };
+    if (Math.abs(left - page * width) > 1) return glideTo(page);
     delete scroller.dataset.free;
     calendar.arrive(first(page), true);
     // The heads take their height now, and the hours stay where they are on the screen.
     const before = headNow;
-    if (setHead(options.headHeight())) setTop(goal === undefined ? top + headNow - before : topOf(goal));
+    if (setHead(options.headHeight())) setTop(goal === undefined ? top + headNow - before : topOf(minuteOf(goal)));
     goal = undefined;
     if (page < REST_MARGIN || page >= HOUR_PAGES - REST_MARGIN) recentre(page);
     drawAt("resting");
@@ -135,7 +153,11 @@ export const createHourPages = (options: HourPagesOptions) => {
     cancelStill = clock.after(STILL, rest);
   };
 
-  const turnTo = (to: number, minute?: number) => {
+  const turnTo = (to: number, minute?: Minute) => {
+    reach = undefined;
+    glideTo(to, minute);
+  };
+  const glideTo = (to: number, minute?: Minute) => {
     across.stop();
     let page = to;
     if (page < TURN_MARGIN || page >= HOUR_PAGES - TURN_MARGIN) page = recentre(page);
@@ -152,13 +174,16 @@ export const createHourPages = (options: HourPagesOptions) => {
       options.still() ? "now" : "moving",
     );
     goal = minute;
-    // The heads of that page take their height once it rests and cover or free so much of the hours.
-    const below = options.headHeight();
     across.run(
       GLIDE.page,
       (share) => {
         setLeft(share === 1 ? target : fromLeft + (target - fromLeft) * share);
-        if (goal !== undefined) setTop(fromTop + (topOf(goal, below) + headNow - below - fromTop) * share);
+        if (goal !== undefined) {
+          // The heads of that page take their height once it rests and cover or free so much of the hours. Entries that
+          // arrive on the way change it.
+          const below = options.headHeight();
+          setTop(fromTop + (topOf(minuteOf(goal), below) + headNow - below - fromTop) * share);
+        }
         calendar.placeWindow();
         // The application hears of it once the page stands, not on its way.
         calendar.touch();
@@ -170,6 +195,7 @@ export const createHourPages = (options: HourPagesOptions) => {
   /** Shows a page at once. Without a time the hours stay where they are on the screen. */
   const place = (from: Day, minute?: number) => {
     across.stop();
+    reach = undefined;
     swipe.drop();
     cancelStill();
     moving = false;
@@ -200,6 +226,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     page: () => pageOf(calendar.from()),
     take() {
       across.stop();
+      reach = undefined;
       goal = undefined;
       calendar.take();
       scroller.dataset.free = "";
@@ -225,9 +252,13 @@ export const createHourPages = (options: HourPagesOptions) => {
       calendar.touch();
     }
     if (sideways) {
+      heading = Math.sign(toLeft - left);
       left = toLeft;
       drawAt("moving");
-      calendar.arrive(first(clamp(Math.round(left / width), 0, HOUR_PAGES - 1)));
+      const page = nearest();
+      calendar.arrive(first(page));
+      // The browser rolls on beyond the page that this swipe leads to.
+      if (reach && !finger && !across.running() && (left - page * width) * heading > 1 && page !== Math.round(left / width)) glideTo(page);
     }
     moved();
   };
@@ -239,16 +270,25 @@ export const createHourPages = (options: HourPagesOptions) => {
   const onWheel = (event: WheelEvent) => {
     if (!event.ctrlKey && event.deltaY) goal = undefined;
   };
-  const onTouch = () => {
+  const onTouch = ({ touches }: TouchEvent) => {
     finger = true;
+    // A second finger is no new swipe. One that begins while the last still rolls counts from the page that one leads to.
+    if (touches.length < 2) {
+      const at = left / width;
+      const rests = Math.abs(at - Math.round(at)) * width <= 1;
+      const onwards = rests ? Math.round(at) : heading > 0 ? Math.ceil(at) : Math.floor(at);
+      const to = across.running() ? pageOf(calendar.from()) : onwards;
+      const page = reach ? clamp(to, reach.least, reach.most) : to;
+      reach = { least: page - 1, most: page + 1 };
+    }
     if (!across.running()) return;
     across.stop();
     goal = undefined;
     calendar.take();
     delete scroller.dataset.free;
   };
-  const onLetGo = () => {
-    finger = false;
+  const onLetGo = ({ touches }: TouchEvent) => {
+    finger = touches.length > 0;
     waitForRest();
   };
   scroller.addEventListener("scroll", onScroll, { passive: true });
@@ -295,7 +335,7 @@ export const createHourPages = (options: HourPagesOptions) => {
       setHour(clamp(held ? hour : calendar.hourHeight(), least(), MOST_HOUR_HEIGHT));
       place(calendar.from(), minute);
     },
-    show(how: "glide" | "jump", minute?: number) {
+    show(how: "glide" | "jump", minute?: Minute) {
       calendar.closeWindow();
       swipe.drop();
       // Asked before anything is drawn. Nobody sees a hidden glide.
@@ -304,9 +344,12 @@ export const createHourPages = (options: HourPagesOptions) => {
       const wanted = clamp(calendar.hourHeight(), least(), MOST_HOUR_HEIGHT);
       if (!glides && wanted !== hour && !held) setHour(wanted);
       if (glides) turnTo(pageOf(calendar.from()), minute);
-      else place(calendar.from(), minute);
-      // The calendar can have another height once it shows, and then room for a time that this one has not.
-      if (hidden && minute !== undefined) calendar.minute = minute;
+      else {
+        const at = minute === undefined ? undefined : minuteOf(minute);
+        place(calendar.from(), at);
+        // The calendar can have another height once it shows, and then room for a time that this one has not.
+        if (hidden && at !== undefined) calendar.minute = at;
+      }
     },
     /** The heads of the page in front want another height, because its entries changed. */
     settle() {

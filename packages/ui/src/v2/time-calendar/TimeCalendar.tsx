@@ -4,6 +4,7 @@ import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
+import { watchFingers } from "./fingers";
 import { keepFocus } from "./focus";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
 import { Head } from "./head";
@@ -136,12 +137,14 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       return () => stop.abort();
     };
     listen(area);
+    const unwatchFingers = watchFingers(area, { by: (factor, at) => calendar.kept() || zoom.by(factor, at), end: zoom.end });
     calendar.cover = (window) => listen(window, ({ target }) => ({ scrolls: scrollsWithin(window, target) }));
     const clicks = watchClicks(root, calendar, save);
     const unwatchKeys = watchKeys(root, calendar, clicks);
     focus = keepFocus(root, calendar, clicks);
     onCleanup(() => {
       unwatchKeys();
+      unwatchFingers();
       focus?.dispose();
       clicks.dispose();
       watch.disconnect();

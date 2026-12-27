@@ -113,6 +113,37 @@ const isSame = (seen: Stand, right: Stand) =>
   Math.abs(seen.minute - right.minute) <= 1 && Bun.deepEquals({ ...seen, minute: 0 }, { ...right, minute: 0 });
 const scene = (rest: CalendarScene): CalendarScene => ({ views: "real", date: "2027-03-10", events: shopEvents(), ...rest });
 
+test("the time does not go on in a hidden calendar, and is right in the first frame that shows", async () => {
+  for (const step of STEPS) {
+    await pages.open(scene({ step, manual: true }), WIDE, async (page) => {
+      const seen = await page.evaluate(async () => {
+        const root = document.querySelector<HTMLElement>("#root")!;
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const time = () => document.querySelector<HTMLElement>(".k2-tcal-times > b")!.textContent;
+        const run = () => window.calendarPage.clock!.run(61_000);
+        const before = time();
+        run();
+        const shown = time();
+        root.style.display = "none";
+        await frame();
+        await frame();
+        const watch = new MutationObserver(() => {});
+        watch.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+        for (let turn = 0; turn < 3; turn++) {
+          run();
+          await frame();
+        }
+        const changes = watch.takeRecords().length;
+        root.style.display = "";
+        await frame();
+        await frame();
+        return { before, shown, changes, after: time() };
+      });
+      expect({ step, ...seen }).toEqual({ step, before: "10:24", shown: "10:25", changes: 0, after: "10:28" });
+    });
+  }
+}, 20_000);
+
 type Change = {
   name: string;
   rolled?: number;

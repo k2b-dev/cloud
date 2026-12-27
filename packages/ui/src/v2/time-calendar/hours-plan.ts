@@ -1,6 +1,6 @@
 import { ROW_HEIGHT, ROW_PITCH } from "./cards";
 import { clamp, DAY_MINUTES, type Day } from "./days";
-import { type Entry, partOnDay } from "./entries";
+import { type Entry, partOnDay, STEP_MINUTES } from "./entries";
 import { type Placed, placeInLanes, planRow, type RowPlan } from "./lanes";
 
 /* ---- The row for whole days ---- */
@@ -38,7 +38,7 @@ export type HourSpot = {
   readonly column: number;
   readonly span: number;
   readonly columns: number;
-  /** Only the first picture, whose width nobody knows: the numbers of columns with room for which it stands here. */
+  /** Only the first picture, whose width nobody knows: the least and the most room for which it stands here. */
   readonly fits?: string;
 };
 
@@ -73,8 +73,10 @@ const leastAt = (hourHeight: number) => (isLow(hourHeight) ? 13 : 16);
 /** How many entries have room beside each other in a day of this width. */
 export const besideIn = (column: number): number => Math.max(column >= 74 ? 2 : 1, Math.floor((column - 10) / 44));
 
-/** The rooms that a first picture tells apart; more than the last of them count as that. */
-export const FIRST_ROOMS = [1, 2, 3, 4, 5, 6] as const;
+/** The least width of a day in which so many have room beside each other: `besideIn` the other way round. */
+const widthFor = (room: number): number => (room <= 1 ? 0 : room === 2 ? 74 : room * 44 + 10);
+/** The most rooms that a first picture tells apart. A day that is as wide as that is on no usual screen. */
+const MOST_ROOMS = 60;
 
 type Part = {
   readonly entry: Entry;
@@ -173,7 +175,9 @@ export const planHours = (entries: readonly Entry[], day: Day, form: { hourHeigh
   const [line, px] = [(ROW_HEIGHT / hourHeight) * 60, 60 / hourHeight];
   const parts = entries.flatMap((entry): Part[] => {
     if (entry.bar || entry.first > day || entry.until < day) return [];
-    const { from, to } = partOnDay(entry, day);
+    const { from, to: end } = partOnDay(entry, day);
+    // The clock went back in between, and it ends before it begins. Its real length would cover times at which it is over.
+    const to = entry.clockEnd !== undefined && entry.clockEnd < entry.from ? Math.min(end, from + STEP_MINUTES) : end;
     const top = from + line <= DAY_MINUTES ? from : Math.min(from + px, DAY_MINUTES) - line;
     return [{ entry, from, to, ...(entry.task ? { top, bottom: top + line } : edgesOf({ from, to }, hourHeight)), lane: 0 }];
   });
@@ -198,18 +202,29 @@ export const planHours = (entries: readonly Entry[], day: Day, form: { hourHeigh
 
 /** The day for every width at once: what stands elsewhere when there is less room says for which rooms it is meant. */
 export const planFirstHours = (entries: readonly Entry[], day: Day, hourHeight: number): HourDay => {
-  const plans = FIRST_ROOMS.map((room) => planHours(entries, day, { hourHeight, room }));
+  const plans: HourDay[] = [];
+  // With more room than all of them need nothing changes any more.
+  do plans.push(planHours(entries, day, { hourHeight, room: plans.length + 1 }));
+  while (plans.at(-1)!.more.length > 0 && plans.length < MOST_ROOMS);
   const merge = <Spot extends HourSpot>(lists: readonly (readonly Spot[])[], name: (spot: Spot) => string): Spot[] => {
-    const found = new Map<string, { spot: Spot; rooms: number[] }>();
+    const found: { spot: Spot; least: number; most: number }[] = [];
+    const last = new Map<string, (typeof found)[number]>();
     lists.forEach((list, at) => {
       for (const spot of list) {
         const key = [name(spot), spot.column, spot.span, spot.columns].join(" ");
-        const known = found.get(key);
-        if (known) known.rooms.push(FIRST_ROOMS[at]!);
-        else found.set(key, { spot, rooms: [FIRST_ROOMS[at]!] });
+        const known = last.get(key);
+        if (known?.most === at) known.most = at + 1;
+        else {
+          const next = { spot, least: at + 1, most: at + 1 };
+          last.set(key, next);
+          found.push(next);
+        }
       }
     });
-    return [...found.values()].map(({ spot, rooms }) => (rooms.length === FIRST_ROOMS.length ? spot : { ...spot, fits: rooms.join(" ") }));
+    return found.map(({ spot, least, most }) => {
+      const always = most === lists.length;
+      return least === 1 && always ? spot : { ...spot, fits: `${least} ${always ? Number.POSITIVE_INFINITY : most}` };
+    });
   };
   return {
     items: merge(
@@ -221,6 +236,21 @@ export const planFirstHours = (entries: readonly Entry[], day: Day, hourHeight: 
       ({ count, from, to }) => `${count} ${from} ${to}`,
     ),
   };
+};
+
+/** Whether something of the first picture stands in a day with so much room. */
+export const fitsIn = (fits: string | undefined, room: number): boolean => {
+  const [least, most] = (fits ?? "1 Infinity").split(" ").map(Number);
+  return room >= least! && room <= most!;
+};
+
+/** For the style sheet, which alone knows the width: 1px where it stands, and 0px elsewhere. */
+export const fitsStyle = (fits: string | undefined): Record<string, string> => {
+  if (fits === undefined) return {};
+  const [least, most] = fits.split(" ").map(Number);
+  const above = `var(--tcal-column) - ${widthFor(least!) - 1}px`;
+  const below = most === Number.POSITIVE_INFINITY ? "1px" : `${widthFor(most! + 1)}px - var(--tcal-column)`;
+  return { "--tcal-fits": `clamp(0px, min(${above}, ${below}), 1px)` };
 };
 
 const SPOT = ["from", "to", "column", "span", "columns", "fits"] as const;
@@ -253,3 +283,13 @@ export const spotStyle = (spot: HourSpot & { readonly above?: boolean }, task: b
     height: `max(var(--tcal-least), ${share(to - from)} - 1px - 2 * var(--tcal-gap))`,
   };
 };
+
+/**
+ * A task in the first picture, where only the style sheet knows the height of an hour. `--tcal-over` is 1px when the day has
+ * no room for its words below its line, and 0px otherwise.
+ */
+export const firstTaskStyle = (spot: HourSpot): Record<string, string> => ({
+  ...spotStyle(spot, true),
+  "--tcal-over": `clamp(0px, (${ROW_HEIGHT}px - ${(DAY_MINUTES - spot.from) / 60} * var(--tcal-hour)) * 999, 1px)`,
+  top: `calc(min(${(spot.from / DAY_MINUTES) * 100}%, 100% - 1px) - ${ROW_HEIGHT - 1} * var(--tcal-over))`,
+});

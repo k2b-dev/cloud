@@ -991,6 +991,8 @@
   height: 100%;
   overflow: hidden auto;
   overscroll-behavior: contain;
+  /* Two fingers stretch the hours (`fingers.ts`), and never the page. */
+  touch-action: pan-x pan-y;
   scroll-padding-left: var(--tcal-left);
   scrollbar-width: none;
 }
@@ -1395,6 +1397,18 @@
   overflow: hidden;
   --tcal-room: calc(100cqh - var(--tcal-head));
   --tcal-hour: clamp(max(16px, round(down, calc(var(--tcal-room) / 24), 1px)), var(--tcal-wanted), 168px);
+  --tcal-gap: clamp(1px, var(--tcal-hour) - 28px, 2px);
+  --tcal-least: clamp(13px, 13px + (var(--tcal-hour) - 29px) * 99, 16px);
+}
+/* The height that was asked for can be less than the whole day needs here, and then more labels and lines have room. */
+.k2-ui .k2-tcal-hours[data-first][data-scale="low"] .k2-tcal-times > [data-odd]:not([data-half]) {
+  display: block;
+  overflow: hidden;
+  height: clamp(0px, (var(--tcal-hour) - 29px) * 99, 16px);
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-entry[data-look="due"] {
+  border-width: calc(1px - var(--tcal-over)) 0 var(--tcal-over);
+  border-radius: calc(5 * var(--tcal-over)) calc(5 * var(--tcal-over)) calc(5px - 5 * var(--tcal-over)) calc(5px - 5 * var(--tcal-over));
 }
 .k2-ui .k2-tcal-hours[data-first] .k2-tcal-hours-head {
   height: var(--tcal-head);
@@ -1403,39 +1417,9 @@
   height: calc(24 * var(--tcal-hour));
   transform: translateY(calc(-1 * round(clamp(0px, var(--tcal-opens), 24 * var(--tcal-hour) - var(--tcal-room)), 1px)));
 }
-/* A day with more beside each other than there is room for is drawn for every room, and the width chooses. */
-.k2-ui .k2-tcal-hours[data-first][data-days="1"] [data-fits]:not([data-fits~="6"]) {
-  display: none;
-}
-@container k2-tcal-hours (width < 598px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="1"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (598px <= width < 1074px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="2"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1074px <= width < 1382px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="3"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1382px <= width < 1690px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="4"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1690px <= width < 1998px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="5"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (width >= 1998px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="6"]) {
-    display: none;
-  }
+/* A day with more beside each other than there is room for is drawn for every room, and the width chooses (`fitsStyle`). */
+.k2-ui .k2-tcal-hours[data-first] [data-fits] {
+  translate: calc((1px - var(--tcal-fits)) * 99999);
 }
 
 /* ---- A small window on the picture: the card of an entry, and the list of a day ---- */
