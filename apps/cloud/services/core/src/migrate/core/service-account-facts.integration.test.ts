@@ -70,6 +70,8 @@ const facts = async (accountId: string) => {
 /** The table as the release cloud-v0.100.0 leaves it. */
 const toReleaseSchema = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS access_basis ON auth.access`.simple();
   await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();
   await sql`CREATE OR REPLACE FUNCTION auth.check_code_access_permission() RETURNS trigger AS $$
     DECLARE account_kind TEXT;
@@ -91,7 +93,7 @@ const toReleaseSchema = async () => {
       FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_transition()`.simple();
   await sql`ALTER TABLE auth.service_accounts DROP COLUMN IF EXISTS owned_by_user_id, DROP COLUMN IF EXISTS owned_by_type,
     DROP COLUMN IF EXISTS owned_by_id, DROP COLUMN IF EXISTS account_access, DROP COLUMN IF EXISTS managed_by_app,
-    DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id`.simple();
+    DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id, ALTER COLUMN kind SET NOT NULL`.simple();
   await sql`CREATE OR REPLACE FUNCTION code.guard_account() RETURNS TRIGGER AS $$
     BEGIN
       IF NEW.service_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id
