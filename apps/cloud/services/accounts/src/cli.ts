@@ -172,6 +172,8 @@ type AuditEvent = {
     displayName?: string;
     provider: string | null;
     roles: string[];
+    account?: { kind: "person" | "service_account"; id: string };
+    label?: string;
   };
   target: {
     type: string | null;
@@ -396,6 +398,7 @@ const auditRows = (items: AuditEvent[], locale?: string) =>
     outcome: event.outcome,
     action: event.action,
     actor:
+      event.actor.label ??
       event.actor.uid ??
       (event.actor.userId
         ? principalLabel({ principal: { type: "user", userId: event.actor.userId }, displayName: event.actor.displayName }, locale)

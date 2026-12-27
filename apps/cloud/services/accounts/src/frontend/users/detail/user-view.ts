@@ -1,5 +1,6 @@
 import type { PwaDeviceView } from "@k2b/cloud/contracts";
 import type { linuxIdentities } from "@k2b/cloud/services";
+import type { HistoryActorNames } from "@k2b/cloud/shared";
 import type { User } from "@/contracts";
 import type { KeyPage } from "../../service-accounts/account-keys";
 import { USERS_PAGE_PATH } from "../query";
@@ -77,7 +78,7 @@ export type OverviewArea = {
   directGroups: UserGroupView[];
   directCount: number;
   /** The newest things done to the account, worded on the server; null when the log could not be read. */
-  activity: { id: string; at: string; actor: string; actorImage?: string; action: string; when: string }[] | null;
+  activity: { id: string; at: string; actor: string; actorImage?: string; via?: HistoryActorNames; action: string; when: string }[] | null;
 };
 
 /** The memberships: direct ones, or with `recursive` every group including inherited ones, and the managed groups. */

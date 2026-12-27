@@ -7,6 +7,7 @@ import { migrateAppBootstrap } from "./app-bootstrap";
 import { migrateAppKeys } from "./app-keys";
 import { migrateAppMigration } from "./app-migration";
 import { migrateCodeAccountHandles } from "./code-account-handles";
+import { migrate as migrateDeletedServiceAccounts } from "./deleted-service-accounts";
 import { enrollDevelopmentAppKeys } from "./development-app-keys";
 import { migrateGroupLabels } from "./group-labels";
 import { repairEncodedMetadata } from "./jsonb-metadata";
@@ -733,6 +734,7 @@ export const migrate = async (): Promise<void> => {
     WHERE app_id IS NOT NULL AND resource_type IS NOT NULL AND resource_id IS NOT NULL
   `.simple();
   await migrateServiceAccountFacts();
+  await migrateDeletedServiceAccounts();
   console.log("  ✓ auth.service_accounts table");
   await migrateServiceAccountGroups();
   await migrateServiceAccountGroupManagers();

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { ReservedSQL, SQL } from "bun";
 import { env } from "../config/env";
 import { DatabasePoolBusyError, requestSql } from "./request-sql";
@@ -90,6 +91,12 @@ const query = <T>(original: SQL.Query<T>, timeoutMs: number): SQL.Query<T> => {
   return original;
 };
 
+/**
+ * A transaction of a job that waits for a connection starts when somebody returns one, and then it would run as part of
+ * the request that returned it. Bind its callback to the work that asked for the transaction.
+ */
+const bound = (args: unknown[]) => args.map((arg) => (typeof arg === "function" ? AsyncLocalStorage.bind(arg as () => unknown) : arg));
+
 /** Retains the native API and encoding. Only operations that acquire a pool
  * connection get a request bound. Queries use Bun's own cancellable queue;
  * explicit leases and transactions reserve with a signal. Already acquired
@@ -134,7 +141,7 @@ export const requestSqlPool = (pool: SQL): SQL => {
     "notify",
   ] as const) {
     const native = pool[name];
-    method(name, (...args: unknown[]) => (requestSql() ? withLease(name, args) : Reflect.apply(native, pool, args)));
+    method(name, (...args: unknown[]) => (requestSql() ? withLease(name, bound(args)) : Reflect.apply(native, pool, bound(args))));
   }
   method("connect", async () => {
     if (!requestSql()) await pool.connect();

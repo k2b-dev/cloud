@@ -276,6 +276,39 @@ suite("a group record's statements per tab (integration)", () => {
     });
   }, 120_000);
 
+  test("a change that a key made names the person as the other rows do, and the key", async () => {
+    const adminId = await person("Nora", true);
+    const teamId = await group("keys");
+    const [account] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
+      VALUES (${`Onboarding ${tag}`}, 'user_delegated', ${adminId}::uuid) RETURNING id`;
+    for (const accountId of [null, account!.id])
+      await sql`INSERT INTO audit.events (action, outcome, actor_user_id, actor_uid, actor_account_kind, actor_account_id, target_type, target_id)
+        VALUES ('accounts.group.update', 'allowed', ${adminId}::uuid, 'nora-login', ${accountId && "service_account"}, ${accountId}::uuid,
+          'group', ${teamId})`;
+    const rail = stubRailSnapshot();
+    try {
+      const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+      app.use("*", async (c, next) => {
+        c.set("runtime", { apps: [] });
+        await next();
+      });
+      app.route("/", new Hono<AuthContext>().get("/app/accounts/groups/:id", auth.requireRole("user", ssr.access), ...groupPage));
+      const headers = {
+        cookie: `session_token=${await createTestSession(adminId)}`,
+        "x-forwarded-for": uniqueCallerAddress(),
+        "accept-language": "en",
+      };
+      const html = await (await app.request(`/app/accounts/groups/${teamId}`, { headers })).text();
+      const actors = [...html.matchAll(/class="k2-event-actor"[^>]*>(.*?)<time/gs)].map(([, actor]) =>
+        actor!.replaceAll(/<!--.*?-->|<[^>]+>/g, "").replace(/ · $/, ""),
+      );
+      expect(actors).toEqual([`Nora ${tag} · via Onboarding ${tag}`, `Nora ${tag}`]);
+    } finally {
+      rail.mockRestore();
+    }
+  });
+
   test("a group of 5,000 direct members costs the same statements as a small one, and none of them returns more than a page", async () => {
     const adminId = await person("Lea", true);
     const bigId = await group("big");

@@ -42,6 +42,9 @@ const withAudit = async (
                 : undefined,
       })),
     ),
+    spyOn(server, "resolveHistoryActors").mockImplementation(async (entries) =>
+      entries.map(({ account }) => (account ? { person: null, account: { id: account.id, name: "Backup-Agent" } } : null)),
+    ),
     spyOn(services.accountsAppService.accountRequest, "countPending").mockResolvedValue(0),
   ];
   const app = adminApp();

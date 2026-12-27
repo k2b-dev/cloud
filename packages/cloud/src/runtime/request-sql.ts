@@ -7,16 +7,43 @@ export class DatabasePoolBusyError extends Error {
   }
 }
 
+/** The account that acts in a request, as `requestCaller` names it. */
+export type RequestAccount = {
+  kind: "person" | "service_account";
+  id: string;
+  /** The person whose rights apply. Null for an account with rights of its own. */
+  personId: string | null;
+  /** What else a writer calls this account when it knows no person, such as the name of a service account. */
+  names: readonly string[];
+};
+
 type RequestSql = {
   signal: AbortSignal;
   fail(error: DatabasePoolBusyError): void;
   renderBusy?: () => Promise<Response>;
+  account?: RequestAccount;
+  answered: boolean;
 };
 const requests = new AsyncLocalStorage<RequestSql>();
 
 export const requestSql = () => requests.getStore();
 /** Detach shared/process work from the caller's SQL acquire budget and disconnect. */
 export const withoutRequestSql = <T>(run: () => T): T => requests.exit(run);
+
+/** Called by the sign-in as soon as it knows who acts. Outside a request it does nothing. */
+export const setRequestAccount = (account: RequestAccount): void => {
+  const scope = requests.getStore();
+  if (scope && !scope.answered) scope.account = account;
+};
+
+/**
+ * The account of the running request. Undefined before the sign-in, in work of the process, and as soon as the answer is
+ * there: a stream or unfinished work may by then serve something else, and no account is better than a wrong one.
+ */
+export const requestAccount = (): RequestAccount | undefined => {
+  const scope = requests.getStore();
+  return scope?.answered ? undefined : scope?.account;
+};
 
 /** Registered before application dispatch; rendering must need no SQL. */
 export const renderRequestPoolBusy = (render: () => Promise<Response>): void => {
@@ -30,17 +57,16 @@ export const renderRequestPoolBusy = (render: () => Promise<Response>): void => 
  */
 export const withRequestSql = (request: Request, handle: () => Response | Promise<Response>): Promise<Response> => {
   const waiting = new AbortController();
-  let answered = false;
   let fail = (_error: DatabasePoolBusyError) => {};
   const busy = new Promise<DatabasePoolBusyError>((resolve) => {
     fail = (error) => {
-      if (answered) return;
+      if (scope.answered) return;
       // Stop the other acquisitions waiting now; the handler still owns cleanup.
       waiting.abort(error);
       resolve(error);
     };
   });
-  const scope: RequestSql = { signal: AbortSignal.any([request.signal, waiting.signal]), fail };
+  const scope: RequestSql = { signal: AbortSignal.any([request.signal, waiting.signal]), fail, answered: false };
   return requests.run(scope, async () => {
     try {
       const result = await Promise.race([handle(), busy]);
@@ -53,7 +79,7 @@ export const withRequestSql = (request: Request, handle: () => Response | Promis
       }
       return fallback();
     } finally {
-      answered = true;
+      scope.answered = true;
     }
   });
 };

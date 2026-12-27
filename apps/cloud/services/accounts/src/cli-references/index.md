@@ -113,7 +113,7 @@ cld accounts service-accounts list --kind agent --json
 cld accounts service-accounts revoke <credential-id> --yes
 ```
 
-Use audit events to understand a prior change before making a corrective one. Revoke an API key only after confirming the exact credential ID and its owner. `--kind` takes the technical names: `user_delegated` for personal API keys, `resource_bound` for API keys at a resource, and `agent` or `standalone` for agents. The list shows API keys only, so an agent that uses just its OAuth client appears through `cld admin agents ls`.
+Use audit events to understand a prior change before making a corrective one. When an API key, an agent or Code made a change, `actor.label` says so, such as `anna via Backup script`, and `actor.account` has the ID of that account. An entry without `actor.account` is older or was not made by a request. Revoke an API key only after confirming the exact credential ID and its owner. `--kind` takes the technical names: `user_delegated` for personal API keys, `resource_bound` for API keys at a resource, and `agent` or `standalone` for agents. The list shows API keys only, so an agent that uses just its OAuth client appears through `cld admin agents ls`.
 
 ## Complete command catalogue
 

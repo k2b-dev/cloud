@@ -54,6 +54,7 @@ export { codePersonName, type SecretPerson, secretSetter } from "./code-people";
 export { workflowEffectKey } from "./effect-key";
 export * from "./email-html";
 export * from "./format";
+export { type HistoryActorNames, historyActorLabel } from "./history-actor";
 export type * from "./icons";
 export { icons } from "./icons";
 export * from "./locale";

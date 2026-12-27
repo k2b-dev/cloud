@@ -136,3 +136,28 @@ for (const code of ["BROWSER_SIGN_IN_REQUIRED", "REAUTHENTICATE"]) {
     expect(f.lines).toHaveLength(0);
   });
 }
+
+test("the own activity says which key acted, and has no such column when none did", async () => {
+  const entry = { createdAt: "2026-12-27T12:00:00.000Z", outcome: "allowed", action: "accounts.user.update", label: "Profile updated" };
+  for (const [items, keys] of [
+    [[{ id: 1, ...entry }], ["time", "outcome", "action", "label"]],
+    [
+      [
+        { id: 2, ...entry, actor: "Anna via Backup script" },
+        { id: 1, ...entry },
+      ],
+      ["time", "outcome", "action", "label", "actor"],
+    ],
+  ] as const) {
+    const f = fixture(["activity"]);
+    const columns: unknown[] = [];
+    f.ctx.fetch = async () => Response.json({ items });
+    f.ctx.table = (rows, shown) => {
+      f.tables.push(rows);
+      columns.push(...shown.map((column) => column.key));
+    };
+    await account.run(f.ctx);
+    expect(columns).toEqual([...keys]);
+    expect(f.tables[0]!.map((row) => row.actor)).toEqual(items.map((item) => ("actor" in item ? item.actor : "")));
+  }
+});

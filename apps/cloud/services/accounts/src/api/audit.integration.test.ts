@@ -47,6 +47,38 @@ suite("Accounts audit", () => {
     expect(byUser.get(adminId)).toEqual(expect.objectContaining({ uid: "recorded-login" }));
     expect(byUser.get(adminId)).not.toHaveProperty("displayName");
   });
+  test("an entry that a service account made says so in one sentence, and an entry from before has the fields it always had", async () => {
+    const adminId = await person("Admin Example", true);
+    const action = `test.audit.account.${crypto.randomUUID().slice(0, 8)}`;
+    const [account] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
+      VALUES ('Backup script', 'user_delegated', ${adminId}::uuid) RETURNING id`;
+    await sql`INSERT INTO audit.events (action, outcome, actor_user_id, actor_uid, actor_account_kind, actor_account_id) VALUES
+      (${action}, 'allowed', ${adminId}::uuid, 'anna', 'service_account', ${account!.id}::uuid),
+      (${action}, 'allowed', ${adminId}::uuid, 'anna', 'person', ${adminId}::uuid),
+      (${action}, 'allowed', ${adminId}::uuid, 'anna', NULL, NULL)`;
+    const read = async (locale: string) => {
+      const response = await auditRoutes.request(`/?action=${action}`, {
+        headers: {
+          cookie: `session_token=${await createTestSession(adminId)}`,
+          "x-forwarded-for": uniqueCallerAddress(),
+          "accept-language": locale,
+        },
+      });
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { events: { actor: Record<string, unknown> }[] }).events.map(({ actor }) => actor);
+    };
+    const before = { userId: adminId, uid: "anna", provider: null, roles: [] };
+    const [old, own, made] = await read("en");
+    expect(old).toEqual(before);
+    expect(own).toEqual({ ...before, account: { kind: "person", id: adminId } });
+    const byKey = { ...before, account: { kind: "service_account", id: account!.id }, label: "anna via Backup script" };
+    expect(made).toEqual(byKey);
+    expect((await read("de"))[2]).toEqual({ ...byKey, label: "anna über Backup script" });
+    // The key is gone, its entry still says which one it was.
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${account!.id}::uuid`;
+    expect((await read("en"))[2]).toEqual(byKey);
+  });
   test("only administrators page through filtered lifecycle records, without deleted metadata or reminder addresses", async () => {
     const marker = `life-${crypto.randomUUID()}`;
     const headers = async (id: string) => ({

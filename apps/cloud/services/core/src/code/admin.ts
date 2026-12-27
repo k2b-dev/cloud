@@ -2,8 +2,10 @@ import { getApp, sql } from "@k2b/cloud";
 import { runAiStructured } from "@k2b/cloud/ai";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import type { CodeVersionReadModel } from "@k2b/cloud/contracts";
+import { resolveHistoryActors } from "@k2b/cloud/server";
 import { audit, canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { listPending, presentPendingApproval } from "@k2b/cloud/services/approvals";
+import { historyActorLabel } from "@k2b/cloud/shared";
 import { type CodeAdminCounts, readCodeAdminCounts } from "@k2b/cloud/ssr/code-admin-counts";
 import type { CodePageRefusal } from "@k2b/cloud/ssr/code-page/data";
 import { catalogCache, presentRefusedCall } from "@k2b/cloud/ssr/code-page/load";
@@ -1057,6 +1059,19 @@ export async function readCodeAdminPolicyHistory(context: CodeContext, limit = 1
   return (await readCodeAdminPolicyHistoryPage(context, { limit })).items;
 }
 
+/** The sentence for each change that a service account made ("Anna via Backup script"); a person's own change has none. */
+async function policyAccounts(
+  changes: readonly { accountId: string | null | undefined; personId: string | null }[],
+  context: CodeContext,
+): Promise<(string | null)[]> {
+  if (!changes.some((change) => change.accountId)) return changes.map(() => null);
+  const named = await resolveHistoryActors(
+    changes.map(({ accountId, personId }) => (accountId ? { account: { kind: "service_account", id: accountId }, personId } : {})),
+    { cloudAdmin: true, locale: context.locale },
+  );
+  return named.map((actor) => actor && historyActorLabel(actor, context.locale));
+}
+
 /** One page of policy changes, newest first; `nextPage` is the page with older changes, when there are any. */
 export async function readCodeAdminPolicyHistoryPage(
   context: CodeContext,
@@ -1074,10 +1089,17 @@ export async function readCodeAdminPolicyHistoryPage(
   );
   const names = await groupNames([...new Set(groupIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id)));
   const people = await userNames(parsed.flatMap(({ event }) => event.actor.userId ?? []));
-  const items = parsed.map(({ event, metadata }) =>
+  const accounts = await policyAccounts(
+    page.items.map(({ actor }) => ({
+      accountId: actor.account?.kind === "service_account" ? actor.account.id : null,
+      personId: actor.userId,
+    })),
+    context,
+  );
+  const items = parsed.map(({ event, metadata }, index) =>
     policyChange({
       at: event.createdAt,
-      by: (event.actor.userId ? people.get(event.actor.userId) : null) ?? event.actor.uid,
+      by: accounts[index] ?? (event.actor.userId ? people.get(event.actor.userId) : null) ?? event.actor.uid,
       metadata,
       groupName: (id) => names.get(id),
     }),
@@ -1123,13 +1145,21 @@ function policyChange(entry: {
  * The newest policy changes beside the policy ("Zuletzt geändert"), in one statement: the entries walk
  * `idx_audit_events_action (action, created_at DESC)`, the actor's name comes from a join and the names of the groups
  * an entry changed from one subquery per entry over at most a handful of keys. No count, no paging: the page links
- * to Verlauf for more.
+ * to Verlauf for more. Only a change that a service account made needs the names of its accounts in addition.
  */
 export async function readCodeAdminRecentPolicyChanges(context: CodeContext, limit = 3): Promise<CodeAdminPolicyChange[]> {
   requireCodePolicyAdmin(context);
   const rows = await sql<
-    { created_at: Date | string; metadata: unknown; by_name: string | null; group_names: Record<string, string> | null }[]
-  >`SELECT e.created_at,e.metadata,COALESCE(NULLIF(u.display_name,''),u.uid,e.actor_uid) AS by_name,
+    {
+      created_at: Date | string;
+      metadata: unknown;
+      by_name: string | null;
+      actor_user_id: string | null;
+      service_account_id: string | null;
+      group_names: Record<string, string> | null;
+    }[]
+  >`SELECT e.created_at,e.metadata,COALESCE(NULLIF(u.display_name,''),u.uid,e.actor_uid) AS by_name,e.actor_user_id,
+      CASE WHEN e.actor_account_kind='service_account' THEN e.actor_account_id END AS service_account_id,
       (SELECT jsonb_object_agg(g.id::text,g.name) FROM auth.groups g
         WHERE g.id IN (SELECT k::uuid FROM jsonb_object_keys(CASE WHEN jsonb_typeof(e.metadata->'changes')='object'
             THEN e.metadata->'changes' ELSE '{}'::jsonb END) k
@@ -1137,10 +1167,14 @@ export async function readCodeAdminRecentPolicyChanges(context: CodeContext, lim
     FROM audit.events e LEFT JOIN auth.users u ON u.id=e.actor_user_id
     WHERE e.action='core.code.policy.updated'
     ORDER BY e.created_at DESC,e.id DESC LIMIT ${Math.max(1, Math.min(limit, 10))}`;
-  return rows.map((row) =>
+  const accounts = await policyAccounts(
+    rows.map((row) => ({ accountId: row.service_account_id, personId: row.actor_user_id })),
+    context,
+  );
+  return rows.map((row, index) =>
     policyChange({
       at: iso(row.created_at),
-      by: row.by_name,
+      by: accounts[index] ?? row.by_name,
       metadata: PolicyAuditSchema.safeParse(row.metadata),
       groupName: (id) => row.group_names?.[id],
     }),

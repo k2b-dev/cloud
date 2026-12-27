@@ -167,6 +167,10 @@ export const sampleDb = (): GroupDb => ({
       at: "2026-11-19T15:40:00.000Z",
       action: "member.add",
       actor: { name: "Milan Horvat" },
+      via: {
+        person: { id: "55555555-5555-4555-8555-000000000021", name: "Milan Horvat" },
+        account: { id: "55555555-5555-4555-8555-000000000022", name: "Einarbeitung" },
+      },
       subject: { kind: "group", name: "On call" },
       time: "gestern, 16:40",
     },

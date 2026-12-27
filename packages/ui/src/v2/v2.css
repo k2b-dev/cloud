@@ -4250,7 +4250,7 @@
 }
 /* a small symbol on the lead's bottom right (Row badge), such as a pin on a pinned chat's face: on the surface, with
    a ring of it, so it stands clear of the face under it */
-.k2-ui .k2-row-lead:has(> .k2-row-badge) {
+.k2-ui :is(.k2-row-lead, .k2-av-badged):has(> .k2-row-badge) {
   position: relative;
 }
 .k2-ui .k2-row-badge {
@@ -7881,6 +7881,11 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* an avatar with a small symbol on its corner (Avatar badge) */
+.k2-ui .k2-av-badged {
+  display: inline-grid;
+  flex: none;
 }
 /* ── Ticks: one tick per time slot, ok soft in the colour of what it belongs to, a failure red and taller ──── */
 /* The slots read in the writing direction: the oldest at the start (left, or right in a page written right to left).
@@ -13522,7 +13527,8 @@
   height: max(20px, var(--k2-event-mark));
   color: var(--k2-subtle);
 }
-.k2-ui .k2-event > .k2-row > .k2-row-lead > .k2-av {
+.k2-ui .k2-event > .k2-row > .k2-row-lead > .k2-av,
+.k2-ui .k2-event > .k2-row > .k2-row-lead > .k2-av-badged > .k2-av {
   width: var(--k2-event-mark);
   height: var(--k2-event-mark);
   font-size: 11px;
@@ -13799,11 +13805,20 @@
 .k2-ui .k2-event[data-timeline] > .k2-row[data-selected] > .k2-row-lead {
   background: var(--k2-blue-tint);
 }
-.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-av {
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-av,
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-av-badged > .k2-av {
   font-size: 8px;
   line-height: 1;
   color: var(--k2-blue-ink);
   background: var(--k2-blue-tint);
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-av-badged > .k2-row-badge {
+  right: -5px;
+  width: 12px;
+  height: 12px;
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-av-badged > .k2-row-badge > .k2-icon {
+  font-size: 9px;
 }
 .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-icon {
   width: 15px;

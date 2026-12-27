@@ -5,7 +5,7 @@ section: Platform services
 order: 550
 description: Record security-relevant and administrative actions as durable audit evidence.
 tags: [audit, security, operations]
-updated: 2026-12-24
+updated: 2026-12-27
 ---
 
 # Audit events
@@ -63,6 +63,33 @@ security decisions into one allowed event.
 The actor and target are optional because system work may have no user and
 some decisions have no persisted target. Include them when known. Map the
 request actor deliberately: a resource-bound service account has no user.
+
+## The account that acted
+
+Cloud adds the acting account to every entry that is written during a request. You
+do not pass it. `actor.account` has the `kind` (`person` or `service_account`) and
+the `id`, and `actor.userId` is the person whose rights applied. An API key of a
+person therefore gives both, and an API key of an object gives only the account. An
+entry stores ids, never the name of an account.
+
+An entry has no `actor.account` when:
+
+- it names somebody else as `actor`, such as work in the name of another person, or
+  has `metadata.provenance` set to `system`
+- it is written outside a request, by a job, by a stream, inside `withoutRequestSql`,
+  or after the answer was sent. Cloud never gives such work the account of a request
+  that happens to run
+- it records a sign-in with an API key. The account is then in `metadata.serviceAccountId`
+- it was written before Cloud recorded accounts. Cloud does not fill in old entries,
+  and they look as before
+
+The log then reads "anna · via Backup script". Search finds the name of an account and
+its entries, also after the account was deleted. It does not find the title of an
+object that owns Code, because it would tell somebody who may not see the title whether
+they guessed it. `cld accounts audit list` and the API give the same sentence as
+`actor.label`. To show accounts in a history of your own, see
+[Show who acted in a history](/en/docs/identity/service-accounts#show-who-acted-in-a-history),
+which also says what stays after an account is deleted.
 
 ## Audit a service result
 

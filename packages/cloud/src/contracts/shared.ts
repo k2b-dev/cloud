@@ -527,6 +527,11 @@ export const AccountActivitySchema = z.object({
   label: z.string(),
   outcome: z.enum(["allowed", "denied", "failed"]),
   context: z.string().nullable(),
+  account: z
+    .object({ kind: z.enum(["person", "service_account"]), id: z.string() })
+    .optional()
+    .describe("The service account that acted for the person, such as an API key."),
+  actor: z.string().optional().describe("Who acted, as one sentence, such as `Anna via Backup script`. Present together with `account`."),
 });
 export type AccountActivity = z.infer<typeof AccountActivitySchema>;
 

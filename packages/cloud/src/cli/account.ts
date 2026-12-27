@@ -50,6 +50,7 @@ type AccountActivity = {
   action: string;
   label: string;
   outcome: "allowed" | "denied" | "failed";
+  actor?: string;
 };
 
 type ProfileUpdateFlags = {
@@ -138,6 +139,7 @@ const activityRows = (items: AccountActivity[]) =>
     outcome: item.outcome,
     action: item.action,
     label: item.label,
+    actor: item.actor ?? "",
   }));
 
 const buildProfileUpdate = (flags: ProfileUpdateFlags) => {
@@ -345,6 +347,8 @@ export default defineCliCommands({
           { key: "outcome" },
           { key: "action" },
           { key: "label" },
+          // Only an entry that a key made says who acted; the person is known.
+          ...(result.items.some((item) => item.actor) ? [{ key: "actor" as const }] : []),
         ]);
       },
     }),

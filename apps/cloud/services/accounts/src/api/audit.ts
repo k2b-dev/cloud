@@ -1,10 +1,12 @@
-import { type AuthContext, auth, jsonResponse, requiresAdmin, resolveDisplayNames, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin, resolveDisplayNames, respond, v } from "@k2b/cloud/server";
 import { accountsAppService, audit } from "@k2b/cloud/services";
+import { historyActorLabel } from "@k2b/cloud/shared";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { createPagination, ErrorResponseSchema, PaginationQuerySchema, PaginationResponseSchema, parsePagination } from "@/contracts";
+import { auditActors } from "@/frontend/audit/actors";
 import { DELETED_PAGE_MAX, DELETED_REASONS, DELETED_SEARCH_MAX } from "@/frontend/deleted-accounts/query";
 import { REMINDER_STATUSES, REMINDERS_PAGE_MAX, REMINDERS_SEARCH_MAX } from "@/frontend/reminders/query";
 
@@ -39,6 +41,14 @@ const AuditEventSchema = z.object({
       .describe("Current name of a user actor recorded without `uid`; absent when the account no longer exists."),
     provider: z.string().nullable(),
     roles: z.array(z.string()),
+    account: z
+      .object({ kind: z.enum(["person", "service_account"]), id: z.string() })
+      .optional()
+      .describe("The account that acted. Absent in entries written for somebody else, outside a request, or before Cloud recorded it."),
+    label: z
+      .string()
+      .optional()
+      .describe("Who acted, as one sentence, such as `anna via Backup script`. Present when a service account acted."),
   }),
   target: z.object({
     type: z.string().nullable(),
@@ -141,6 +151,8 @@ const app = new Hono<AuthContext>()
       const unnamed = [
         ...new Set(eventsPage.items.flatMap((event) => (event.actor.userId && !event.actor.uid ? [event.actor.userId] : []))),
       ];
+      const locale = getLocale(c);
+      const actors = await auditActors(eventsPage.items, locale);
       const names = new Map(
         (await resolveDisplayNames(unnamed.map((userId) => ({ principal: { type: "user" as const, userId } })))).flatMap((entry) =>
           entry.principal.type === "user" && entry.displayName !== undefined ? [[entry.principal.userId, entry.displayName] as const] : [],
@@ -151,7 +163,16 @@ const app = new Hono<AuthContext>()
         ok({
           events: eventsPage.items.map((event) => {
             const displayName = event.actor.userId && !event.actor.uid ? names.get(event.actor.userId) : undefined;
-            return displayName === undefined ? event : { ...event, actor: { ...event.actor, displayName } };
+            const via = actors.get(event.id);
+            if (displayName === undefined && !via) return event;
+            return {
+              ...event,
+              actor: {
+                ...event.actor,
+                ...(displayName === undefined ? {} : { displayName }),
+                ...(via ? { label: historyActorLabel(via, locale) } : {}),
+              },
+            };
           }),
           pagination: createPagination(pagination, eventsPage.total),
         }),

@@ -2,12 +2,13 @@ import { expect, test } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 
-// The v2 access entry must not pull v1 UI along: a value import of a v1 component (the root `@k2b/ui` with its Button,
-// PanelDialog, Avatar …) anywhere in its import graph puts v1 into every v2 page that uses `@k2b/cloud/access/v2`, and
-// Solid's JSX modules have side effects, so the bundler keeps them. The check walks the whole graph from the entry,
-// through every relative value import, and fails on any v1 component import it meets. Types may come from anywhere.
+// The v2 entries for access and histories must not pull v1 UI along: a value import of a v1 component (the root `@k2b/ui`
+// with its Button, PanelDialog, Avatar …) anywhere in their import graph puts v1 into every v2 page that uses
+// `@k2b/cloud/access/v2` or `@k2b/cloud/history/v2`, and Solid's JSX modules have side effects, so the bundler keeps them.
+// The check walks the whole graph from each entry, through every relative value import, and fails on any v1 component
+// import it meets. Types may come from anywhere.
 
-const entries = [resolve(import.meta.dir, "v2.tsx")];
+const entries = [resolve(import.meta.dir, "v2.tsx"), resolve(import.meta.dir, "../history/v2.tsx")];
 const cloudSrc = resolve(import.meta.dir, "..");
 
 /** What the root `@k2b/ui` may give a v2 module: headless helpers, no component. */
@@ -64,7 +65,7 @@ const v1Imports = (): string[] => {
   return found;
 };
 
-test("the v2 access entry reaches no v1 component through its whole import graph", () => {
+test("the v2 entries for access and histories reach no v1 component through their whole import graph", () => {
   expect(v1Imports()).toEqual([]);
 });
 

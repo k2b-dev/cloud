@@ -361,6 +361,30 @@ describe("accounts CLI", () => {
     }
   });
 
+  test("an audit entry that a service account made says so, an older one reads as before", async () => {
+    const event = (id: number, actor: Record<string, unknown>) => ({
+      id,
+      createdAt: "2026-12-27T12:00:00.000Z",
+      action: "accounts.user.update",
+      outcome: "allowed",
+      actor: { userId: "3d0c6a1e-5b7f-4c2a-9e8d-1f2a3b4c5d6e", uid: "anna", provider: "local", roles: [], ...actor },
+      target: { type: "user", id: "user-1", label: "mara", provider: "local" },
+      reason: null,
+      errorCode: null,
+      errorMessage: null,
+      requestId: null,
+      metadata: {},
+    });
+    const account = { kind: "service_account", id: "0f0c6a1e-5b7f-4c2a-9e8d-1f2a3b4c5d6e" };
+    const { ctx, tables } = createContext(["audit", "list"], {}, [
+      jsonResponse({ events: [event(1, { account, label: "anna via Backup script" }), event(2, {})], pagination }),
+    ]);
+    await accountsCli.run(ctx);
+    const [made, before] = tables[0] as Record<string, unknown>[];
+    expect(made).toMatchObject({ actor: "anna via Backup script" });
+    expect(before).toEqual({ ...made, id: before!.id, actor: "anna" });
+  });
+
   test("guards destructive user mutations before resolving refs", async () => {
     const { ctx, calls } = createContext(["users", "set-admin", "alice"], { enabled: true }, []);
 

@@ -102,6 +102,7 @@ Always pass the `name`. The initials and the colour come from it, and they show 
 - The colour of a name is the same everywhere in Cloud. Pass `color` only for an organisation or a team with its own colour.
 - Use `soft` where many avatars stand together, such as beside each message of a conversation.
 - `lines={2}` makes the avatar as tall as a row of two lines in your own layout. A `Row` does this by itself.
+- `badge` puts a small symbol on the corner of the picture, such as `key` when an API key of the person acted. The words beside the avatar must say the same, because a screen reader skips the symbol.
 
 <Props of="Avatar" />
 
