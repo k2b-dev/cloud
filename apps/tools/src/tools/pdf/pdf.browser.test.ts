@@ -250,7 +250,7 @@ const loadAgain = (page: Page) => page.getByRole("button", { name: "Load preview
  * The time is Playwright's clock; with `still` it moves only when the test says so.
  */
 const tab = async (page: Page, { still = false } = {}) => {
-  await page.clock.install();
+  await page.clock.install({ time: new Date("2026-12-24T10:00:00Z") });
   await page.evaluate(() => {
     const native = Reflect.get(globalThis, "__pwClock").builtins as Pick<Window, "requestAnimationFrame" | "cancelAnimationFrame">;
     const { requestAnimationFrame: frame, cancelAnimationFrame: cancel } = native;
@@ -278,7 +278,7 @@ const tab = async (page: Page, { still = false } = {}) => {
   const goOn = async () => {
     if (!still) await page.clock.resume();
   };
-  if (still) await page.clock.pauseAt(Date.now() + 60_000);
+  if (still) await page.clock.pauseAt(new Date("2026-12-24T10:05:00Z"));
   await goOn();
   const set = (hidden: boolean) => page.evaluate((hidden) => Reflect.get(globalThis, "setHidden")(hidden), hidden);
   return {
