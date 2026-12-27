@@ -87,6 +87,7 @@ describe("remote caret labels", () => {
     const page = await open();
     try {
       // Start the activity window now rather than at page load, so a slow launch cannot make the caret idle first.
+      // settled: the moment right after the move is the subject
       const active = await moved(page, 31);
       expect(active.idle).toBe(false);
       expect(active.opacity).toBe("1");
@@ -107,6 +108,7 @@ describe("remote caret labels", () => {
       expect((await label(page)).opacity).toBe("1");
       await page.mouse.move(400, 200);
 
+      // settled: the moment right after the move is the subject
       const again = await moved(page, 12);
       expect(again.idle).toBe(false);
       expect(again.opacity).toBe("1");
