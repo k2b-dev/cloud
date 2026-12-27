@@ -290,7 +290,9 @@
     outline-color: currentColor;
   }
 }
-.k2-ui .k2-tcal-slider[data-dragging] > .k2-tcal-face > i {
+/* The colors change at once as well: a fade for every step that the face passes would cost each frame of a drag. */
+.k2-ui .k2-tcal-slider[data-dragging] :is(.k2-tcal-face > i, .k2-tcal-step),
+.k2-ui .k2-tcal-slider[data-dragging] .k2-tcal-step::after {
   transition: none;
 }
 .k2-ui .k2-tcal-slider[data-dragging],
