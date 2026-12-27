@@ -114,8 +114,10 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
   const save = async (next: Draft) => {
     const days = Number(next.activityRetentionDays);
     if (!Number.isInteger(days) || days < RETENTION.min || days > RETENTION.max) throw new Error(t().retentionInvalid);
-    // Numbers that cannot be read stay as they are saved until somebody enters new ones.
-    const kept = props.configuration.versions === null && untouched(next.versions);
+    // Only numbers somebody changed here are sent: a page that stood open does not take back what another administrator
+    // saved meanwhile, and numbers that cannot be read stay as they are until somebody enters new ones.
+    const shown = draft.stored().versions;
+    const kept = VERSION_RETENTION_FIELDS.every((field) => next.versions[field] === shown[field]);
     const versions = kept ? null : typedVersions(next.versions);
     if (!versions && !kept) {
       const wrong = VERSION_RETENTION_FIELDS.find((field) => versionNumber(field, next.versions[field]) === null)!;

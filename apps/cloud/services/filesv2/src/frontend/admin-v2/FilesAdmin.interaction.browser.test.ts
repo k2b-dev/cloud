@@ -1319,6 +1319,8 @@ test("settings save the changed values with the floating bar; the token only whe
     expect(saved).toHaveLength(1);
     expect(saved[0]!.body).toMatchObject({ collabora: { url: "https://office.example.org/" }, activityRetentionDays: 365 });
     expect(saved[0]!.body).not.toHaveProperty("token");
+    // Numbers nobody touched are not sent, so they cannot undo what another administrator saved meanwhile.
+    expect(saved[0]!.body).toMatchObject({ versions: null });
     await page.getByLabel("Token").fill("secret-token");
     await saveSettings(page);
     expect(posted("/api/filesv2/admin/configuration")[1]!.body).toMatchObject({ token: "secret-token" });
