@@ -299,6 +299,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // An open menu stays on its side of the button while the page moves a little, and a second right-click finds the side
 // anew (#6799). Every `Menu` needs this. Measured 27.12.2026 against main 63599a4f5f: 71 733 bytes, with it 72 607 (874
 // more). The reserve stays.
+// A button whose words follow a choice above it keeps the width of its other words (`reserve`, an attribute on its
+// words). Measured 27.12.2026 against main 7e75f241f4: 72 607 bytes, with it 72 718 (111 more). The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -339,7 +341,8 @@ const leanBudget =
   100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
   636 +
   63 +
-  874;
+  874 +
+  111;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -494,7 +497,9 @@ test("Board brings the board along, and only it", async () => {
 // main c4810efd4b: 6,188 B, with it 6,243 B (55 more).
 // The tip of a symbol instead of the browser's title (its listener 549 B, the button's words for it 165 B): measured
 // 23.12.2026: 6,184 B, with it 6,898 B (714 more).
-const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714;
+// Words that follow a choice above the button keep its width (`reserve`, an attribute on the label): measured 27.12.2026
+// against main 7e75f241f4: 6,948 B, with it 7,048 B (100 more).
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714 + 100;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound

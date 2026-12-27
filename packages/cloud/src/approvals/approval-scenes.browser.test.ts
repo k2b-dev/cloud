@@ -233,7 +233,7 @@ describe("Approval scenes", () => {
           await page.getByRole("heading", { name: "Eingänge ordnen", exact: true }).waitFor();
           expect(await page.locator(".scene--review-admin .cloud-approval-frame").count()).toBe(0);
           const admin = page.locator(".ca-deck");
-          const secondary = admin.getByRole("button", { name: "Änderungen anfordern …", exact: true });
+          const secondary = admin.getByRole("button", { name: "Zurückgeben …", exact: true });
           await secondary.waitFor();
           const approve = admin.getByRole("button", { name: "Version 5 freigeben", exact: true });
           await approve.waitFor();

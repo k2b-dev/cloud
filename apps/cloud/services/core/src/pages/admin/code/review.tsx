@@ -868,7 +868,7 @@ export function ReviewDialog(props: { review: CodeReview }) {
             variant="primary"
             danger={!changes()}
             busy={sending()}
-            reserve={[t().changesConfirm, t().rejectConfirm]}
+            reserve={changes() ? t().rejectConfirm : t().changesConfirm}
             onClick={() => void submit()}
           >
             {changes() ? t().changesConfirm : t().rejectConfirm}

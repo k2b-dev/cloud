@@ -9202,10 +9202,6 @@
   align-items: baseline;
   text-align: start;
 }
-/* a deed's own words (Button reserve) stand in the middle of that place, as they do in every other button */
-.k2-ui .k2-btn-label[data-reserve="center"] {
-  justify-items: center;
-}
 .k2-ui .k2-btn-label[data-reserve]::after {
   grid-area: 1 / 1;
 }
@@ -9214,6 +9210,14 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* a deed's other words (Button reserve) take their width above the shown ones, without height, sight or a name */
+.k2-ui .k2-btn-label[data-other]::before {
+  content: attr(data-other);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 /* a button named by a value gives way to its room rather than standing out of its place */
 .k2-ui .k2-btn:has(> .k2-btn-label[data-reserve]) {
