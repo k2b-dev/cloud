@@ -287,9 +287,9 @@ describe("a type in private data is only a word", () => {
         if (type === "EmbeddedFile") {
           // The content of an attached file that nothing describes. Nobody could see it in the result, so it goes with a notice.
           expect([...lost]).toEqual([...new Set(expected[place].filter((mark) => mark.endsWith("stream)")))]);
-          const documents = place === "twice" ? [0, 1] : [0];
+          const documents = place === "twice" ? [{ document: 0 }, { document: 1 }] : [{}];
           const removed = notices.filter(({ code }) => code === "attachments_removed");
-          expect(removed).toEqual(documents.map((document) => ({ code: "attachments_removed", document, files: [""] })));
+          expect(removed).toEqual(documents.map((document) => ({ code: "attachments_removed", ...document, files: [""] })));
           continue;
         }
         expect({ place, lost: [...lost], notices }).toEqual({ place, lost: [], notices: others[place].notices });
@@ -316,9 +316,9 @@ test("private data that names a page which was taken out before says so", async 
         draft.page({ entries: `/PieceInfo << /Mark << /Private ${value} >> >>`, annotations: comment ? [comment] : [] });
         const { info: _, ...files } = await results(draft.build(), [1]);
         for (const [place, { written, notices }] of Object.entries(files)) {
-          const notice = (document: number) => ({ code: "document_entry_removed" as const, document, entry: "Private" });
-          const documents = { second: [1], twice: [0, 1] }[place] ?? [0];
-          expect({ place, data, notices }).toEqual({ place, data, notices: documents.map(notice) });
+          const notice = (document: object) => ({ code: "document_entry_removed", ...document, entry: "Private" });
+          const documents = { second: [{ document: 1 }], twice: [{ document: 0 }, { document: 1 }] }[place] ?? [{}];
+          expect<object>({ place, data, notices }).toEqual({ place, data, notices: documents.map(notice) });
           expect(written).not.toContain("gone");
           if (/kept|LIST/.test(data)) expect(written).toContain("(kept)");
         }
