@@ -101,10 +101,10 @@ notice has a `code`. An empty list means that nothing in the table below happene
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. After `extractPages` and `split`, an entry of any other object is named after its kind, such as `Annot.IRT` for a comment that answers another one. |
 
-A page takes its pictures and fonts from the nearest list in the file: its own, or one of a level above
-it. Some files have both, and a level above has more. The PDF standard and Poppler look only at the
-nearest list, but pdf.js, the viewer in Firefox, joins them. The result keeps the nearest list and
-reports `document_entry_removed` with `Page.Resources`.
+A page takes its pictures and fonts from the nearest list in the file: its own, or one of a
+level above it. Some files have both, and a level above has more. The PDF standard and Poppler
+look only at the nearest list, but pdf.js, the viewer in Firefox, joins them. The result keeps
+the nearest list and reports `document_entry_removed` with `Page.Resources`.
 
 A program can write an entry with a value of the wrong kind, such as a text where the standard asks
 for a number. The functions keep such a value, name the entry in a notice, or refuse the file with
@@ -129,9 +129,12 @@ it leads to something else, it goes, because that could belong to another page. 
 `document_entry_removed`.
 
 These parts of a document can hold something of any page. So they always go, with a notice:
-the articles (`Threads`), private data of programs in the document (`PieceInfo`), the parts of a mailing
-(`DPartRoot`), certificates for signatures (`DSS`), the sources of web pages (`SpiderInfo`) and
-lists of names for scripts, such as `Names.Templates`.
+
+- the articles (`Threads`) and the parts of a mailing (`DPartRoot`),
+- private data of programs in the document (`PieceInfo`),
+- certificates for signatures (`DSS`),
+- the sources of web pages (`SpiderInfo`),
+- lists of names for scripts, such as `Names.Templates`.
 
 This stays, even if it was made from a page that is gone:
 
@@ -384,10 +387,10 @@ Results and errors are plain data, so they pass between threads unchanged.
 The tests build difficult files in code: forms, attached files, signatures, rotated and
 mixed pages, page boxes, bookmarks, layers, tags, shared lists, texts in different
 encodings, passwords, objects that name the whole document, damaged files and 500 pages.
-Every function runs on every file, each page is taken out once on its own, and `pdfjs-dist` reads each result. Text, page size,
-rotation, fields, attached files, bookmarks, links, labels and layers must match the
-input, and every page must draw the same as before. In Chromium and WebKit the
-functions must give the same bytes as in Bun.
+Every function runs on every file, and each page is taken out once on its own. `pdfjs-dist`
+reads each result. Text, page size, rotation, fields, attached files, bookmarks, links,
+labels and layers must match the input, and every page must draw the same as before. In
+Chromium and WebKit the functions must give the same bytes as in Bun.
 
 One test makes long lists of eight kinds in two sizes. Another one puts long rows of zeros,
 digits, spaces and open brackets into different places of a file. The time may only grow
@@ -414,11 +417,12 @@ have, and through every place where a PDF names a page by its number.
 Another test puts each kind of action that can name a page, or something on it, into every place
 where an action can stand. An action that lost its target must be reported.
 
-After every function, another test compares the result with the file object by object. It uses none of the code
-that writes the result. Every text and every picture in the result must belong to a remaining page or to
-the document as a whole. Everything that hangs on a remaining page must be there as it was, or a notice
-must name it. Further tests put an unknown entry that leads to another page into every object, and a value of each
-wrong kind into every entry that the functions read.
+After every function, another test compares the result with the file object by object. It uses
+none of the code that writes the result. Every text and every picture in the result must
+belong to a remaining page or to the document as a whole. Everything that belongs to a
+remaining page must be there as it was, or a notice must name it. Further tests put an unknown
+entry that leads to another page into every object, and a value of each wrong kind into every
+entry that the functions read.
 
 `bun run test:pdf-collection` adds 43 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:

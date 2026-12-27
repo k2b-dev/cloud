@@ -61,16 +61,16 @@ or fonts than the page itself. pdf.js would show them, the standard does not.
 
 `document_entry_removed` with `Private` says that data which a program stored for itself held or
 named a page or another part that is not in the result. If all pages stay, all other private data
-stays as it is, in any object. Only parts that every function writes anew, such as the list of pages and the trailer,
-lose what a program added to them, with an entry such as `Pages.Example`.
+stays as it is, in any object. Only parts that every function writes anew, such as the list of
+pages and the trailer, lose what a program added to them, with an entry such as `Pages.Example`.
 
 When a page moves, the pages for the print dialog (`PrintPageRange`), the parts of a
 mailing (`DPartRoot`) and entries that the PDF standard does not know go, each with
 `document_entry_removed`.
 
-`links_removed` counts all actions that lost their target, not only jumps to a page. The
-usual reason is a page that you left out, or one that another program took out before but left in
-the file.
+`links_removed` counts all actions that lost their target, not only jumps to a page. The usual
+reason is a page that you left out, or one that another program took out before but left in the
+file.
 
 ## Errors and limits
 
@@ -86,7 +86,8 @@ peer). There is no partial result.
 | Values, names and table rows of the file | 1 million and 4 for each byte of the file, fixed. One object: 1 million |
 | Bytes read, also when a part is read again | 1 MiB and 8 times the size of the file with its unpacked structure, fixed |
 | Everything that the result, or the list of attached files of `inspect`, gets from the file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
-| All parts of a `split` together | 4 times `maxBytes`, then `TOO_LARGE` |
+| Unpacked page content that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB, fixed |
+| All parts of a `split` together | 4 times `maxBytes`, and 20 million names of lost fields, files and layers |
 | Places in which a file shows one and the same page | 100, fixed, then `TOO_LARGE` |
 
 One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.4 s with

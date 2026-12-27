@@ -109,7 +109,7 @@ const problemsOf = async (
   const { source } = change;
   const all = [
     ...source.attachments.map((entry) => entry.replace(/: \w+$/, "")),
-    ...source.pages.flatMap(({ annotations }) => annotations.flatMap(({ file }) => (file === undefined ? [] : [file]))),
+    ...change.picks.flatMap(([index]) => source.pages[index]!.annotations.flatMap(({ file }) => (file === undefined ? [] : [file]))),
   ];
   const files = remainingFiles(all.sort(), notices, drawn.attachments);
   if (!isDeepStrictEqual(drawn.attachments, files)) problems.push(`Poppler: attachments ${files} became ${drawn.attachments}`);
