@@ -2288,7 +2288,8 @@ export const update = async (params: {
   if (!existing) {
     return { ok: false, error: "Item not found", status: 404 };
   }
-  const leavingZones = existing.recurringEventId ? await seriesZones(params.dateConfig) : null;
+  // Before the transaction: on a cold cache the setting would take a second connection.
+  const zones = await seriesZones(params.dateConfig);
   const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
     if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
     // Leaving a series takes the series' lock before the event's row, as removing one of its events does.
@@ -2454,7 +2455,7 @@ export const update = async (params: {
         nextStart: recurrence.dtstart ?? startsAt!,
         distance: seriesShiftMilliseconds,
         excluded: current.recurrence.exdate,
-        zones: await seriesZones(params.dateConfig),
+        zones,
       });
       movedDates = plan.moved;
       movedRecurrence = { ...movedRecurrence!, exdate: plan.exdate };
@@ -2465,7 +2466,7 @@ export const update = async (params: {
     }
     // An event that leaves its series would otherwise return there at its old time.
     let departure: { emptied: boolean; exdate: string[] | null } | null = null;
-    if (leaving && leavingZones && locked.recurrence_id) {
+    if (leaving && locked.recurrence_id) {
       const date = locked.recurrence_id.toISOString();
       const excluded = [...(leaving.recurrence_exdate ?? []).map((value) => value.toISOString()), date];
       const emptied = await seriesGoes(tx, {
@@ -2473,7 +2474,7 @@ export const update = async (params: {
         rrule: leaving.recurrence_rrule,
         exdate: excluded,
         leaving: [id],
-        zones: leavingZones,
+        zones,
       });
       const room = emptied ? null : exclusionsWith(leaving, date);
       if (room && !room.ok) return room;
@@ -2638,6 +2639,7 @@ export const splitRecurring = async (params: {
   createdBy: string | null;
   dateConfig?: DateContext;
 }): Promise<MutationResult<SpaceItem>> => {
+  const zones = await seriesZones(params.dateConfig);
   const result = await withShortId("item", (shortId) =>
     sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
       const [source] = await tx<DbItem[]>`
@@ -2654,7 +2656,6 @@ export const splitRecurring = async (params: {
         return { ok: false, error: "Item is not a recurring series", status: 400 };
       }
 
-      const zones = await seriesZones(params.dateConfig);
       const split = splitRecurringEvent({
         event: {
           id: source.id,

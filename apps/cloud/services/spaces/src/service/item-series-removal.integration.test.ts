@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
@@ -7,6 +7,7 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import ICAL from "ical.js";
 import { testAuthority } from "@/permissions.test-fixture";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import { bindTransactionPoolGuard, expectNoSecondPoolConnection } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import spacesApi from "../api";
 import { spacesCapabilities } from "../capabilities";
@@ -27,7 +28,12 @@ const created = { spaces: [] as string[], users: [] as string[], accounts: [] as
 let installationZone = "UTC";
 const readSetting = settings.get;
 const settingsSpy = spyOn(settings, "get").mockImplementation(async <T>(key: string) => {
-  if (key === "app.timezone") return installationZone as T;
+  if (key === "app.timezone") {
+    // Reads the real setting on a cold cache, so that the pool guard sees a read inside a transaction.
+    await settings.invalidateSettingsCache([key]);
+    await readSetting(key);
+    return installationZone as T;
+  }
   // One request a second per caller, so that a request that shares its caller fails on every machine, not only a fast one.
   if (key === "security.rate_limit_per_second") return 1 as T;
   return readSetting<T>(key);
@@ -233,6 +239,12 @@ const capabilityContext = async (space: Board) => {
 };
 
 suite("Spaces series removal", () => {
+  // Every test fails on a query that would wait for a second connection inside a transaction.
+  beforeAll(() => {
+    bindTransactionPoolGuard();
+  });
+  afterEach(expectNoSecondPoolConnection);
+
   test("only this one: the date leaves the series and the other events stay", async () => {
     const { space, id } = await prepared();
 
@@ -2060,5 +2072,26 @@ suite("Spaces series removal", () => {
 
     expect(split).toMatchObject({ ok: true, data: { id } });
     expect(await rows(space)).toEqual(["Standup"]);
+  });
+
+  test.each(["moved", "split"])("ten series that are %s at the same moment all get a database connection", async (kind) => {
+    const space = await board();
+    const ids = await Promise.all(Array.from({ length: 10 }, () => series(space)));
+
+    const results = await Promise.all(
+      ids.map((id) =>
+        kind === "moved"
+          ? items.update({ id, data: { startsAt: week(1, 11), endsAt: week(1, 12) } })
+          : items.splitRecurring({
+              id,
+              data: { recurrenceId: week(3), startsAt: week(3, 11), endsAt: week(3, 12), allDay: false },
+              createdBy: space.user.id,
+            }),
+      ),
+    );
+
+    expect(results.map((result) => result.ok)).toEqual(ids.map(() => true));
+    const hours = kind === "moved" ? [11, 11, 11, 11, 11] : [9, 9, 11, 11, 11];
+    expect(await calendar(space)).toEqual(hours.flatMap((hour, index) => ids.map(() => `Standup ${week(index + 1, hour)}`)));
   });
 });
