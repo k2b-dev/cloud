@@ -111,24 +111,48 @@ test("the count stays while the picture loads or fails, leaves with the empty ca
   });
 });
 
-test("the count is 12 px at weight 500 in white on the ground of the type, the same in light and dark", async () => {
-  const styles = (page: Page) =>
-    page.locator("[data-case]").evaluateAll((elements) =>
-      elements.map((element) => {
-        const count = getComputedStyle(element.querySelector(".k2-preview-count")!);
-        const kind = getComputedStyle(element.querySelector(".k2-mk-kind")!);
-        return [count.fontSize, count.fontWeight, count.color, count.backgroundColor, kind.backgroundColor];
-      }),
-    );
-  const seen: string[][][] = [];
+const looks = (page: Page) =>
+  page.locator("[data-case]").evaluateAll((elements) =>
+    elements.map((element) => {
+      const look = (selector: string) => {
+        const part = element.querySelector(selector);
+        if (!part) return null;
+        const style = getComputedStyle(part);
+        const { fontSize, fontWeight, color, backgroundColor, borderRadius } = style;
+        return [fontSize, fontWeight, color, backgroundColor, borderRadius];
+      };
+      return { name: element.getAttribute("data-case")!, kind: look(".k2-mk-kind"), count: look(".k2-preview-count") };
+    }),
+  );
+
+const white = "rgb(255, 255, 255)";
+const ground = "rgba(20, 22, 27, 0.72)";
+// the colour of the previews with one, which the type takes on its own
+const rose = "rgb(190, 24, 93)";
+
+test("both labels have white words on one dark ground with 6 px corners, in light and dark, with or without a colour", async () => {
   for (const dark of [false, true])
-    await withPage(320, ["busy-kind", "no-colour"], async (page) => void seen.push(await styles(page)), dark);
-  const [light, dark] = seen as [string[][], string[][]];
-  for (const [size, weight, color, ground, kind] of light) {
-    expect([size, weight, color]).toEqual(["12px", "500", "rgb(255, 255, 255)"]);
-    expect(ground).toBe(kind!);
-  }
-  // with a colour one family in dark mode too; without one the count keeps its dark ground
-  expect(dark[0]![3]).toBe(dark[0]![4]!);
-  expect(dark.map((style) => style.slice(0, 4))).toEqual(light.map((style) => style.slice(0, 4)));
+    await withPage(
+      320,
+      ["white-kind", "busy-kind", "no-colour"],
+      async (page) => {
+        for (const { name, kind, count } of await looks(page)) {
+          expect(count, name).toEqual(["12px", "500", white, ground, "6px"]);
+          // the type keeps the size of its words
+          expect(kind, name).toEqual(["10px", "600", white, ground, "6px"]);
+        }
+      },
+      dark,
+    );
+});
+
+test("the type takes that ground only while a number is shown; without one it stands as before", async () => {
+  await withPage(320, ["busy-kind", "kind-only"], async (page) => {
+    const [both, alone] = await looks(page);
+    expect(both!.kind![3]).toBe(ground);
+    expect(alone!.count).toBeNull();
+    // the preview's own colour, its corners of 4 px, and the label directly in the picture
+    expect(alone!.kind).toEqual(["10px", "600", white, rose, "4px"]);
+    expect(await page.locator('[data-case="kind-only"] .k2-preview > .k2-mk-kind').count()).toBe(1);
+  });
 });

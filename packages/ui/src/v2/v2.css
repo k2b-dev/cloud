@@ -162,6 +162,9 @@
   --k2-terminal-hover: #2a2d33;
   --k2-terminal-ok: #6ee7b7;
   --k2-terminal-bad: #fca5a5;
+  /* the ground of white words on a picture (a `Preview`'s number of photos and the type beside it): fixed, so it reads
+     on any picture, and the same in both themes and in every app */
+  --k2-picture-label: rgb(20 22 27 / 72%);
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-preview: 400 12.5px/20px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
@@ -8883,7 +8886,10 @@
   align-items: flex-end;
   gap: 4px 8px;
 }
-.k2-ui .k2-preview-foot > span {
+.k2-ui .k2-mk.k2-preview .k2-preview-foot > span {
+  border-radius: 6px;
+  background: var(--k2-picture-label);
+  color: var(--k2-white);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8892,14 +8898,9 @@
 .k2-ui .k2-mk.k2-preview .k2-preview-foot > .k2-mk-kind {
   position: static;
 }
-/* The ground of `kind` with its light values in both themes: white words stay readable also on a preview without a
-   colour, whose dark `kind` ground is pale. */
 .k2-ui .k2-preview-count {
   margin-left: auto;
   padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--k2-c-ink, color-mix(in srgb, var(--k2-c, #555962) 90%, #000000));
-  color: var(--k2-white);
   font: 500 12px/14px var(--k2-font);
 }
 /* ── Cover: a picture across its place, from edge to edge, cut to a height that follows the place's width ─────── */

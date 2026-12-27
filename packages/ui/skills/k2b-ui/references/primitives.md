@@ -659,6 +659,10 @@ from `kind`. Pass the finished words: the application decides on language and
 plural. Assistive technology reads them with `label`. The count stays while the
 picture loads or fails. With the `emptyText` caption there is no count.
 
+The count stands in white on a dark, slightly transparent gray, the same in
+light and dark mode and in every application; it never takes `color`. While a
+count shows, `kind` has the same ground, so both labels match.
+
 ### MediaSplit
 
 Place a lead picture and its thumbnails beside a description. Pass a fragment

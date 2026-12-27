@@ -65,6 +65,7 @@ const cases: Record<string, PreviewProps> = {
   "black-kind": { ...photo, image: fill("#000000"), kind: "JPG" },
   busy: { ...photo, image: busy },
   "busy-kind": { ...photo, image: busy, kind: "JPG" },
+  "kind-only": { ...photo, count: undefined, image: busy, kind: "JPG" },
   "no-colour": { ...photo, color: undefined, image: busy, kind: "JPG" },
   "long-count": {
     ...photo,
