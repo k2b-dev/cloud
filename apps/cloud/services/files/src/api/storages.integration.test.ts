@@ -220,6 +220,24 @@ suite("Storages", () => {
   });
 });
 
+suite("The access list of a storage", () => {
+  test("leaves nothing over on either side, whichever row goes first", async () => {
+    const [owner, reader] = [await createPerson(), await createPerson()];
+    const shared = [{ principal: reader.principal, permission: "read" as const }];
+    const [first, second, third] = [
+      await createStorageOf(owner, shared),
+      await createStorageOf(owner, shared),
+      await createStorageOf(owner, shared),
+    ];
+    await sql`DELETE FROM files.storages WHERE id = ${first.id}::uuid`;
+    await sql`DELETE FROM files.storage_access WHERE storage_id = ${second.id}::uuid AND access_id = ${second.entries[0]}::uuid`;
+    await sql`DELETE FROM auth.access WHERE id = ${third.entries[0]}::uuid`;
+    expect(await leftovers()).toBe(0);
+    expect(await sql`SELECT 1 FROM auth.access WHERE id = ${first.entries[0]}::uuid`).toHaveLength(0);
+    for (const { id } of [second, third]) expect((await accessOf(id)).map((entry) => entry.user_id)).toEqual([owner.id]);
+  });
+});
+
 suite("My files", () => {
   test("appears when first needed, once, for the person and for whoever acts on their behalf", async () => {
     const person = await createPerson("Mara Lind");

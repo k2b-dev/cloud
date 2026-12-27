@@ -122,11 +122,15 @@ export const activityOf = async (storageId: string) => [
     FROM files.activity WHERE storage_id = ${storageId}::uuid ORDER BY id`),
 ];
 
-/** Links and entries of the shared access list that lost their other half, or a storage without any. */
+/** Entries of the shared access list that these tests made and that no storage uses any more. */
 export const leftovers = async (): Promise<number> => {
   const [row] = await sql<{ count: number }[]>`
-    SELECT (SELECT COUNT(*) FROM files.storage_access link WHERE NOT EXISTS (SELECT 1 FROM auth.access WHERE id = link.access_id))::int
-      + (SELECT COUNT(*) FROM files.storage_access link WHERE NOT EXISTS (SELECT 1 FROM files.storages WHERE id = link.storage_id))::int AS count`;
+    SELECT COUNT(*)::int AS count FROM auth.access entry
+    LEFT JOIN auth.users person ON person.id = entry.user_id
+    LEFT JOIN auth.groups team ON team.id = entry.group_id
+    LEFT JOIN auth.service_accounts account ON account.id = entry.service_account_id
+    WHERE (person.uid LIKE 'person-%' OR team.cn LIKE 'team-%' OR account.name LIKE 'Helper %')
+      AND NOT EXISTS (SELECT 1 FROM files.storage_access link WHERE link.access_id = entry.id)`;
   return row!.count;
 };
 

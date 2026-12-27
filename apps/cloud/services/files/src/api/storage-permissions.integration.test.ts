@@ -173,7 +173,7 @@ suite("Who may do what with a storage", () => {
       for (const [name, route] of Object.entries(routes)) {
         const target = { storage, abandoned: storage, entry, stranger: admitted };
         const answer = await send(owner, name.split(" ")[0]!, route.path(target), route.body?.(target));
-        expect({ route: name, ...answer }).toEqual({ route: name, status: 403, body: "denied" });
+        expect({ route: name, ...answer }).toMatchObject({ route: name, status: 403, body: { code: "app_access_denied" } });
       }
       expect((await send(admitted, "GET", "/storages")).status).toBe(200);
     } finally {
