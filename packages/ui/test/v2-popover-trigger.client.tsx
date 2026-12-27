@@ -6,12 +6,15 @@ import { Popover } from "../src/v2/popover";
 const text = document.getElementById("text")!;
 const [button, setButton] = createSignal<HTMLElement>();
 text.addEventListener("click", (event) => setButton((event.target as Element).closest("button") ?? undefined), true);
-document.getElementById("anew")!.addEventListener("click", () => {
+const drawAnew = () => {
   const drawn = document.createElement("button");
   drawn.textContent = "4 links";
   text.firstElementChild!.replaceWith(drawn);
   setButton(drawn);
-});
+};
+document.getElementById("anew")!.addEventListener("click", drawAnew);
+// the same while the panel is open, without a press outside it
+document.addEventListener("draw-anew", drawAnew);
 
 render(
   () => (

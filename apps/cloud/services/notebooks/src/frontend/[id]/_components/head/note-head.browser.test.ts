@@ -227,6 +227,9 @@ test("a press before the editor has loaded opens the panel, and it stays open wh
     await settled(tab);
     expect(await panel(tab).innerText()).toContain("All versions");
     expect(await tab.locator('.cm-content [data-nb-part="change"]').getAttribute("aria-expanded")).toBe("true");
+    await tab.keyboard.press("Escape");
+    await panel(tab).waitFor({ state: "hidden" });
+    await tab.waitForFunction(() => !!document.activeElement?.matches('.cm-content [data-nb-part="change"]'));
     expect(errors).toEqual([]);
   } finally {
     release();

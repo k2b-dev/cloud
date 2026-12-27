@@ -49,6 +49,10 @@ for (const width of [1440, 390])
       await drawn.focus();
       await page.keyboard.press("Enter");
       await panel.waitFor();
+      // drawn anew under the open panel, it still says what it opened and has the focus back
+      await page.evaluate(() => document.dispatchEvent(new Event("draw-anew")));
+      expect(await panel.count()).toBe(1);
+      expect(await drawn.getAttribute("aria-expanded")).toBe("true");
       await page.keyboard.press("Escape");
       await panel.waitFor({ state: "detached" });
       expect(await drawn.evaluate((element) => element === document.activeElement)).toBe(true);
