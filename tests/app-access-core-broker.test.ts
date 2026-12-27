@@ -183,14 +183,18 @@ const broker = () => {
   return { router, fetched };
 };
 
-test("bound, standalone and delegated target-scoped keys cross Core and see only the target app", async () => {
+test("keys with a scope for one app cross Core and see only that app; the key of an object sees every app for signed-in callers", async () => {
   const { router } = broker();
-  for (const kind of ["resource_bound", "standalone", "user_delegated"] as const) {
+  for (const [kind, scopes, visible] of [
+    ["resource_bound", ["read"], ["mail", "notebooks"]],
+    ["resource_bound", ["notebooks:read"], ["notebooks"]],
+    ["standalone", ["notebooks:read"], ["notebooks"]],
+    ["user_delegated", ["notebooks:read"], ["notebooks"]],
+  ] as const) {
     current = fixture();
-    if (kind !== "resource_bound") {
+    current.credential.scopes = [...scopes];
+    if (kind !== "resource_bound")
       current.serviceAccount = { ...current.serviceAccount, kind, appId: null, resourceType: null, resourceId: null };
-      current.credential.scopes = ["notebooks:read"];
-    }
     if (kind === "user_delegated") {
       current.delegatedUser = buildProjectedUser({
         id: "55555555-5555-4555-8555-555555555555",
@@ -202,18 +206,19 @@ test("bound, standalone and delegated target-scoped keys cross Core and see only
     }
     const catalog = await router.request("/api/capabilities/v1/catalog", { headers });
     expect(catalog.status).toBe(200);
-    expect((await catalog.json()).apps.map((app: { appId: string }) => app.appId)).toEqual(["notebooks"]);
+    expect((await catalog.json()).apps.map((app: { appId: string }) => app.appId).sort()).toEqual([...visible]);
     const apps = await router.request("/api/apps", { headers });
     expect(apps.status).toBe(200);
-    expect((await apps.json()).items.map((app: { id: string }) => app.id)).toEqual(["notebooks"]);
+    expect((await apps.json()).items.map((app: { id: string }) => app.id).sort()).toEqual([...visible]);
     const plugins = await router.request("/cli/plugins", { headers });
     expect(plugins.status).toBe(200);
-    expect((await plugins.json()).plugins.map((plugin: { app: string }) => plugin.app)).toEqual(["notebooks"]);
+    expect((await plugins.json()).plugins.map((plugin: { app: string }) => plugin.app).sort()).toEqual([...visible]);
   }
 });
 
-test("real invocation issuance allows the bound target and rejects a different target before provider fetch", async () => {
+test("real invocation issuance allows the scoped target and rejects a different target before provider fetch", async () => {
   const { router, fetched } = broker();
+  current!.credential.scopes = ["notebooks:read"];
   const init = { method: "POST", headers, body: JSON.stringify({ input: { id: "fixture" } }) };
   const allowed = await router.request("/api/capabilities/v1/queries/notebooks/get", init);
   expect(allowed.status).toBe(200);
@@ -223,10 +228,15 @@ test("real invocation issuance allows the bound target and rejects a different t
   expect(blocked.status).toBe(403);
   expect(await blocked.json()).toMatchObject({ code: "app_access_denied", app: "mail" });
   expect(fetched).toHaveLength(1);
+  // The object that owns the key does not matter: with an ordinary scope the call reaches the other app, which decides.
+  current!.credential.scopes = ["read"];
+  expect((await router.request("/api/capabilities/v1/queries/mail/get", init)).status).toBe(200);
+  expect(fetched).toHaveLength(2);
 });
 
 test("Command links cross Core only for the currently usable target", async () => {
   const { router, fetched } = broker();
+  current!.credential.scopes = ["notebooks:read"];
   const init = { method: "POST", headers, body: JSON.stringify({ input: {} }) };
   const allowed = await router.request("/api/capabilities/v1/commands/notebooks/compose", init);
   expect(allowed.status).toBe(200);
@@ -296,6 +306,7 @@ test("app-prefixed write survives the stable 307 and reaches the real owner rout
 
 test("Core-owned neighbors stay behind ordinary entry", async () => {
   const { router } = broker();
+  current!.credential.scopes = ["notebooks:read"];
   for (const path of ["/me", "/admin", "/api/ai/tasks"]) {
     const response = await router.request(path, { method: "POST", headers, body: "{}" });
     expect(response.status).toBe(403);
