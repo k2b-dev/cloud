@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { releasedAppIds, releaseImages, workspaceRoot } from "../workspace";
-import { appSetFindings, rule } from "./app-set";
+import { resolveApplicationPackage } from "../../packages/cloud/src/_internal/application-package";
+import { appIds, releasedAppIds, releaseImages, workspaceRoot } from "../workspace";
+import { appSetFindings, renderReservations, rule } from "./app-set";
 
 const compose = (ids: string[]) => ({
   dev: { file: "compose.dev.yml", source: `services:\n${ids.map((id) => `  app-${id}:\n    build: .\n`).join("")}` },
@@ -41,6 +42,17 @@ test("an application that left the list must be in production and among the imag
   expect(messages({ ...good, prod: [...both, "unknown"] })).toEqual([
     "compose.prod.yml declares cloud-app-unknown, which is not a workspace application",
   ]);
+});
+
+test("an application reserves its name with its release, and stops no app of an operator before", () => {
+  const released = releasedAppIds();
+  for (const id of appIds()) {
+    const start = () => resolveApplicationPackage("reports", id);
+    if (released.includes(id)) expect(start).toThrow("is reserved for its built-in application");
+    else expect(start()).toBe(id);
+  }
+  // Leaving the list of unreleased workspaces is all it takes.
+  expect(JSON.parse(renderReservations(appIds()))).toEqual(appIds().toSorted());
 });
 
 test("the repository holds the rule, and a release has exactly the released applications", async () => {

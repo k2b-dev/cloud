@@ -45,6 +45,12 @@ export const appSetFindings = ({ apps, released, images, dev, prod }: AppSet): F
 };
 
 /**
+ * The IDs no other application may use as its package name. A reserved name stops an operator's own app, so an
+ * application takes its name only with the release that contains it.
+ */
+export const renderReservations = (released: string[]): string => `${JSON.stringify(released.toSorted(), null, 2)}\n`;
+
+/**
  * The application set has one source: `scripts/workspace.ts`. Compose files
  * must declare exactly that set, the production file without the applications
  * that are not released yet, and workflows must derive it instead of carrying
@@ -55,16 +61,21 @@ export const rule: Rule = {
   description: "compose.dev.yml services, compose.prod.yml images, and workflows agree with scripts/workspace.ts",
   run: async ({ workspaceRoot, fix }) => {
     const apps = appIds(workspaceRoot);
+    const released = releasedAppIds(workspaceRoot);
     const findings: Finding[] = [];
     const reservationFile = join(workspaceRoot, "packages/cloud/src/_internal/built-in-app-ids.json");
-    const reservations = `${JSON.stringify(apps.toSorted(), null, 2)}\n`;
+    const reservations = renderReservations(released);
     let stored = "";
     try {
       stored = readFileSync(reservationFile, "utf8");
     } catch {}
     if (stored !== reservations) {
       if (fix) writeFileSync(reservationFile, reservations);
-      else findings.push({ file: reservationFile, message: "built-in app ID reservations differ from workspace; run app-set --fix" });
+      else
+        findings.push({
+          file: reservationFile,
+          message: "built-in app ID reservations differ from the released applications; run app-set --fix",
+        });
     }
 
     const devFile = join(workspaceRoot, "apps/cloud/compose.dev.yml");
@@ -72,7 +83,7 @@ export const rule: Rule = {
     findings.push(
       ...appSetFindings({
         apps,
-        released: releasedAppIds(workspaceRoot),
+        released,
         images: releaseImages().flatMap(({ appId }) => appId ?? []),
         dev: { file: devFile, source: readFileSync(devFile, "utf8") },
         prod: { file: prodFile, source: readFileSync(prodFile, "utf8") },

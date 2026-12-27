@@ -26,7 +26,7 @@ export const siteRoots = ["apps/cloud/pwas", "apps/notes", "apps/tools"];
 /**
  * Private workspaces that nobody releases yet: no image, no npm package and no part of a Cloud release, so a change
  * needs no entry in `.changeset/`. An application on this list runs in development only: `compose.prod.yml` leaves it
- * out, and `bun scripts/check.ts app-set` holds that. A workspace leaves this list with the pull request that releases it.
+ * out, its ID is not reserved, and `bun scripts/check.ts app-set` holds that. A workspace leaves this list with the pull request that releases it.
  */
 export const unreleasedWorkspaces = ["apps/tools", "packages/luma", "apps/cloud/services/files"];
 
