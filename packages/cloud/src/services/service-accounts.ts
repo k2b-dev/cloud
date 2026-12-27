@@ -29,9 +29,18 @@ export const serviceAccountUsesOwnGrants = (kind: ServiceAccountKind): kind is S
 export const serviceAccountMayHoldCredentials = (kind: string): kind is Exclude<ServiceAccountKind, "code"> =>
   kind === "user_delegated" || kind === "resource_bound" || kind === "standalone" || kind === "agent";
 
+/**
+ * Whose rights an account uses: those of the person who owns it, or its own. The one place that answers this from an
+ * account; new code asks here, never for the kind. An account that code built without `access` has no person's rights.
+ */
+export const serviceAccountAccess = (account: Pick<ServiceAccount, "access">): ServiceAccountAccess => account.access ?? "own";
+
 export type ServiceAccount = {
   id: string;
   name: string;
+  /** What people see instead of the technical `name` of a Code account. Only a sign-in fills this and `avatarHash`. */
+  title?: string | null;
+  avatarHash?: string | null;
   kind: ServiceAccountKind;
   status: ServiceAccountStatus;
   delegatedUserId: string | null;

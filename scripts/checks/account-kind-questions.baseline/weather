@@ -1,0 +1,8 @@
+# Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
+# The lists only shrink; the rule never raises counts or adds entries.
+# `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
+apps/cloud/services/weather/src/api/index.ts | 1
+apps/cloud/services/weather/src/api/settings.ts | 2
+apps/cloud/services/weather/src/capabilities.ts | 1
+apps/cloud/services/weather/src/frontend/[id]/page.tsx | 1
+apps/cloud/services/weather/src/frontend/page.tsx | 1

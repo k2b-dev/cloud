@@ -1,0 +1,5 @@
+# Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
+# The lists only shrink; the rule never raises counts or adds entries.
+# `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
+apps/cloud/services/ipa-hosts/src/api/index.ts | 3
+apps/cloud/services/ipa-hosts/src/api/widgets.ts | 2

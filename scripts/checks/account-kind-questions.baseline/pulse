@@ -1,0 +1,16 @@
+# Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
+# The lists only shrink; the rule never raises counts or adds entries.
+# `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
+apps/cloud/services/pulse/src/api/routes/bases.ts | 2
+apps/cloud/services/pulse/src/api/routes/ingest.ts | 1
+apps/cloud/services/pulse/src/capabilities.ts | 2
+apps/cloud/services/pulse/src/frontend/not-set-up.tsx | 1
+apps/cloud/services/pulse/src/migrate.ts | 1
+apps/cloud/services/pulse/src/service/access-control.ts | 12
+apps/cloud/services/pulse/src/service/alert-rules.ts | 2
+apps/cloud/services/pulse/src/service/base-activity.ts | 1
+apps/cloud/services/pulse/src/service/base-management.ts | 5
+apps/cloud/services/pulse/src/service/source-management.ts | 3
+apps/cloud/services/pulse/src/service/source-rejection-recorder.ts | 2
+apps/cloud/services/pulse/src/service/sql-service.ts | 1
+apps/cloud/services/pulse/src/store/service.ts | 2

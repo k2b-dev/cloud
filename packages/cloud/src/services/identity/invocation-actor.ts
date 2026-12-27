@@ -5,7 +5,6 @@ import type { AccessSubject } from "../../server/services/access";
 import { isAccountAllowed } from "../account-category-policy";
 import { isAccountExpired } from "../account-model";
 import { hasReservedEmergencyUid } from "../accounts/identity";
-import { isServiceAccountOAuthAuthorityCurrent } from "../oauth-tokens";
 import {
   type ServiceAccount,
   type ServiceAccountFacts,
@@ -22,6 +21,8 @@ type ServiceAccountRow = Record<string, unknown> &
   ServiceAccountFactsRow & {
     service_account_id: string;
     service_account_name: string;
+    service_account_title: string | null;
+    service_account_avatar_hash: string | null;
     service_account_kind: ServiceAccount["kind"];
     service_account_status: ServiceAccount["status"];
     delegated_user_id: string | null;
@@ -73,6 +74,8 @@ const provenance = (claims: InvocationPrincipalClaims): NonNullable<RequestActor
   invocationId: claims.jti,
   ...(claims.parent_invocation_id ? { parentInvocationId: claims.parent_invocation_id } : {}),
   requestId: claims.request_id ?? null,
+  ...(claims.oauth_client_id ? { oauthClientId: claims.oauth_client_id } : {}),
+  ...(claims.credential_expires_at ? { credentialExpiresAt: claims.credential_expires_at } : {}),
   ...(claims.mandate_id
     ? {
         mandateId: claims.mandate_id,
@@ -90,6 +93,8 @@ const provenance = (claims: InvocationPrincipalClaims): NonNullable<RequestActor
 const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount & ServiceAccountFacts => ({
   id: row.service_account_id,
   name: row.service_account_name,
+  title: row.service_account_title,
+  avatarHash: row.service_account_avatar_hash,
   kind: row.service_account_kind,
   status: row.service_account_status,
   delegatedUserId: row.delegated_user_id,
@@ -207,10 +212,22 @@ export const resolveInvocationAuthority = async (
     };
   }
 
+  // The original OAuth sign-in counts only while its client exists and until its end. The rest of this function already
+  // checks the account and its person as a sign-in does.
+  const credentialExpiresAt = Math.min(
+    claims.exp * 1_000,
+    claims.credential_expires_at ? Date.parse(claims.credential_expires_at) : Infinity,
+  );
+  if (claims.oauth_client_id && credentialExpiresAt <= Date.now()) return null;
+  const oauthClientCurrent = claims.oauth_client_id
+    ? sql`EXISTS (SELECT 1 FROM oauth.clients WHERE client_id = ${claims.oauth_client_id})`
+    : sql`true`;
   const rows = await query<ServiceAccountRow[]>`
     SELECT
       sa.id AS service_account_id,
       sa.name AS service_account_name,
+      sa.title AS service_account_title,
+      sa.avatar_hash AS service_account_avatar_hash,
       sa.kind AS service_account_kind,
       sa.status AS service_account_status,
       sa.delegated_user_id,
@@ -225,7 +242,7 @@ export const resolveInvocationAuthority = async (
     ${serviceAccountPersonJoin()}
     ${userProjectionJoin()}
     WHERE sa.id = ${claims.sub}::uuid
-      AND sa.status = 'active' AND ${codeMandateCurrent}
+      AND sa.status = 'active' AND ${codeMandateCurrent} AND ${oauthClientCurrent}
   `;
   const row = rows[0];
   if (!row) return null;
@@ -269,23 +286,9 @@ export const resolveInvocationAuthority = async (
     scopes: serviceAccount.kind === "code" ? ["read", "write"] : [...claims.scopes],
     credentialId: claims.credential_id ?? null,
     oauthClientId: claims.oauth_client_id ?? null,
-    credentialExpiresAt: new Date(
-      Math.min(claims.exp * 1_000, claims.credential_expires_at ? Date.parse(claims.credential_expires_at) : Infinity),
-    ).toISOString(),
+    credentialExpiresAt: new Date(credentialExpiresAt).toISOString(),
     delegation,
   };
-  if (
-    claims.oauth_client_id &&
-    !(await isServiceAccountOAuthAuthorityCurrent(
-      {
-        serviceAccountId: serviceAccount.id,
-        clientId: claims.oauth_client_id,
-        expiresAt: actor.credentialExpiresAt,
-      },
-      { query },
-    ))
-  )
-    return null;
   const accessSubject: AccessSubject = delegatedUser
     ? { type: "user", userId: delegatedUser.id, delegatedByServiceAccountId: serviceAccount.id }
     : { type: "service_account", serviceAccountId: serviceAccount.id };

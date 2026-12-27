@@ -82,7 +82,13 @@ async function openGrant(id: string, options: { allowExpiredCode?: boolean } = {
   }
   return grant;
 }
-const binding = (authority: RequestAuthority) => JSON.stringify(invocationAuthorityFromRequest(authority));
+/** A person's renewed session or OAuth token is the same caller: a stream they opened before stays readable. */
+const binding = (authority: RequestAuthority) => {
+  const identity = invocationAuthorityFromRequest(authority);
+  if (identity.principal_type === "service_account") return JSON.stringify(identity);
+  const { oauth_client_id: _client, credential_expires_at: _end, ...person } = identity;
+  return JSON.stringify(person);
+};
 export async function sealCapabilityStream(
   stream: CapabilityStream,
   params: {

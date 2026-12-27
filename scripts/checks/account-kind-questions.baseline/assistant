@@ -1,0 +1,15 @@
+# Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
+# The lists only shrink; the rule never raises counts or adds entries.
+# `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
+apps/cloud/services/assistant/src/api/index.ts | 2
+apps/cloud/services/assistant/src/chat-code/agent-host.ts | 4
+apps/cloud/services/assistant/src/chat-code/api.ts | 1
+apps/cloud/services/assistant/src/chat-code/chat-access.ts | 1
+apps/cloud/services/assistant/src/chat-code/client-calls.ts | 1
+apps/cloud/services/assistant/src/chat-code/host-fetch.ts | 1
+apps/cloud/services/assistant/src/chat-code/identity.ts | 1
+apps/cloud/services/assistant/src/chat-code/runner-code-host.ts | 2
+apps/cloud/services/assistant/src/chat-code/runtime/context.ts | 1
+apps/cloud/services/assistant/src/chat-code/tool-routes.ts | 1
+apps/cloud/services/assistant/src/frontend/page.tsx | 2
+apps/cloud/services/assistant/src/pwa/page.tsx | 2
