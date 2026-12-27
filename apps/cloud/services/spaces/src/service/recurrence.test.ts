@@ -406,7 +406,7 @@ describe("a series that was cut and moves as a whole", () => {
     }
   });
 
-  test("the n-th date goes to the n-th date of a new repetition, also behind its end", () => {
+  test("a repetition that stays goes by number, also behind its end and when its weekday moves with the start", () => {
     const zone = "Europe/Berlin";
     const old = series(zone, "2027-03-22", "09:00", "FREQ=WEEKLY;BYDAY=MO");
     const third = (nextRrule: string) =>
@@ -421,8 +421,37 @@ describe("a series that was cut and moves as a whole", () => {
 
     expect(third("FREQ=WEEKLY")).toEqual([local(zone, "2027-04-06", "09:00")]);
     expect(third("FREQ=WEEKLY;COUNT=2")).toEqual([local(zone, "2027-04-06", "09:00")]);
-    expect(third("FREQ=WEEKLY;BYDAY=TU,TH")).toEqual([local(zone, "2027-03-30", "09:00")]);
-    expect(third("FREQ=DAILY")).toEqual([local(zone, "2027-03-25", "09:00")]);
+    // Dragged to a Tuesday, it stays on Mondays: the third one from then on.
+    expect(third("FREQ=WEEKLY;BYDAY=MO")).toEqual([local(zone, "2027-04-12", "09:00")]);
+  });
+
+  test("where the repetition changes with the start, a date keeps its day, moved as far as the start", () => {
+    const zone = "Europe/Berlin";
+    const move = (rrule: string, nextRrule: string, from: string, to: string, date: string) => {
+      const old = series(zone, from, "09:00", rrule);
+      const nextStart = local(zone, to, "09:30");
+      return movedSeriesDates({
+        event: old,
+        nextRrule,
+        from: old.start,
+        nextStart,
+        excluded: [local(zone, date, "09:00")],
+        zones: [{ timeZone: zone }],
+      }).exdate;
+    };
+    const both = "FREQ=WEEKLY;BYDAY=MO,WE";
+    for (const [rrule, nextRrule, from, to, date, place] of [
+      ["FREQ=WEEKLY", "FREQ=DAILY", "2027-05-03", "2027-05-03", "2027-05-10", "2027-05-10"],
+      ["FREQ=WEEKLY", both, "2027-05-03", "2027-05-03", "2027-05-17", "2027-05-17"],
+      [both, "FREQ=WEEKLY", "2027-05-03", "2027-05-03", "2027-05-17", "2027-05-17"],
+      ["FREQ=DAILY", "FREQ=WEEKLY", "2027-05-03", "2027-05-03", "2027-05-10", "2027-05-10"],
+      [both, "FREQ=WEEKLY;BYDAY=TU,TH", "2027-03-15", "2027-03-16", "2027-03-31", "2027-04-01"],
+      ["FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2", "2027-03-15", "2027-03-22", "2027-03-29", "2027-04-05"],
+      // No event on that day: the date stays there and no Monday goes.
+      ["FREQ=DAILY", "FREQ=WEEKLY", "2027-05-03", "2027-05-03", "2027-05-12", "2027-05-12"],
+      [both, "FREQ=WEEKLY", "2027-03-15", "2027-03-22", "2027-03-24", "2027-03-31"],
+    ] as const)
+      expect(move(rrule, nextRrule, from, to, date), `${rrule} to ${nextRrule}, ${date}`).toEqual([local(zone, place, "09:30")]);
   });
 
   // Dates stored before they went by number can lie beside the events: an hour after a clock change, days in a month.

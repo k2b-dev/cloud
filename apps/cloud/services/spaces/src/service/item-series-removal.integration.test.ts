@@ -10,7 +10,7 @@ import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import spacesApi from "../api";
 import { spacesCapabilities } from "../capabilities";
-import { repeatDraft, savedRepeat } from "../frontend/[id]/_components/shared/item-form/repeat";
+import { type RepeatDraft, repeatDraft, savedRepeat } from "../frontend/[id]/_components/shared/item-form/repeat";
 import { newShortId } from "../lib/short-id";
 import * as comments from "./comments";
 import { generate } from "./ical";
@@ -1070,6 +1070,53 @@ suite("Spaces series removal", () => {
     expect(shown).toContain(`Changed ${at("2027-04-13", "14:00")}`);
     expect((await items.get({ id: changed }))?.recurrenceId).toBe(at(given.changed));
     expect(await commentDates(id)).toEqual([at(given.noted)]);
+  });
+
+  // The repetition changes together with the start. The second to fourth Monday stay what they are, at the new time.
+  const repetitions: { rule: string; next: string; repeat: Partial<RepeatDraft>; days: number }[] = [
+    { rule: "FREQ=WEEKLY", next: "FREQ=DAILY", repeat: { choice: "daily" }, days: 0 },
+    { rule: "FREQ=WEEKLY", next: "FREQ=WEEKLY;BYDAY=MO,WE", repeat: { days: ["MO", "WE"] }, days: 0 },
+    { rule: "FREQ=WEEKLY;BYDAY=MO,WE", next: "FREQ=WEEKLY", repeat: { days: [] }, days: 0 },
+    { rule: "FREQ=DAILY", next: "FREQ=WEEKLY", repeat: { choice: "weekly" }, days: 0 },
+    { rule: "FREQ=WEEKLY;BYDAY=MO,WE", next: "FREQ=WEEKLY;BYDAY=TU,TH", repeat: { days: ["TU", "TH"] }, days: 1 },
+  ];
+  test.each(
+    repetitions.flatMap((change) => [
+      { ...change, from: "2027-05-03", by: change.days },
+      { ...change, from: "2027-03-15", by: change.days + 7 },
+    ]),
+  )("$rule from $from becomes $next $by days later: what belongs to a day stays with it", async (given) => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const day = (days: number, time = "09:00") =>
+      local(installationZone, new Date(Date.parse(given.from) + days * 86_400_000).toISOString().slice(0, 10), time).toISOString();
+    for (const way of ["form", "patch"] as const) {
+      const space = await board();
+      const id = await series(space, { startsAt: day(0), rrule: `${given.rule};COUNT=30`, dateConfig });
+      const changed = await change(space, id, day(14), day(14, "14:00"), dateConfig);
+      expect(await remove(space, id, day(7), "this")).toEqual(done());
+      await commentOn(space, id, day(21), dateConfig);
+
+      const startsAt = day(given.by, "09:30");
+      const context = { locale: "en", timeZone: installationZone };
+      const { recurrence } = (await items.get({ id }))!;
+      await patch(space, id, installationZone, {
+        startsAt,
+        endsAt: day(given.by, "10:00"),
+        recurrence:
+          way === "form"
+            ? savedRepeat({ ...repeatDraft(recurrence, context), ...given.repeat }, startsAt, context)
+            : { rrule: `${given.next};COUNT=30`, dtstart: startsAt, exdate: recurrence!.exdate },
+      });
+
+      expect((await items.get({ id }))?.recurrence?.rrule, way).toBe(`${given.next};COUNT=30`);
+      expect(await exclusions(id), way).toEqual([day(7 + given.by, "09:30")]);
+      const row = (await items.get({ id: changed }))!;
+      expect([row.recurrenceId, row.startsAt], way).toEqual([day(14 + given.by, "09:30"), day(14 + given.by, "14:30")]);
+      expect(await commentDates(id), way).toEqual([day(21 + given.by, "09:30")]);
+      // Thirty events without the removed one, and the changed one in its place.
+      expect(await count(space, dateConfig), way).toBe(29);
+    }
   });
 
   // The form used to move the removed dates itself, by the distance of the start.

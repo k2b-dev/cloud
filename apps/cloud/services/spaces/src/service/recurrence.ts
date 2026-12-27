@@ -443,50 +443,85 @@ type SeriesMove = {
   nextStart: string | Date;
 };
 
+/**
+ * Whether a move leaves the repetition as it is, whatever its end. A series on the weekday of its start repeats the same
+ * way when that weekday moves with the start.
+ */
+const keepsRepetition = (move: SeriesMove, dateConfig: DateContext): boolean => {
+  const { rrule, dtstart } = move.event.recurrence!;
+  const [old, next] = [parseRecurrenceRule(rrule), parseRecurrenceRule(move.nextRrule ?? rrule)];
+  if (old.freq !== next.freq || old.interval !== next.interval) return false;
+  if (old.freq !== "WEEKLY") return true;
+  const oldDay = zonedWeekday(toDate(dtstart ?? move.event.start), dateConfig);
+  const nextDay = zonedWeekday(toDate(move.nextStart), dateConfig);
+  const [days, nextDays] = [old.byDay ?? [oldDay], next.byDay ?? [nextDay]].map((list) => [...list].sort().join());
+  return days === nextDays || (days === `${oldDay}` && nextDays === `${nextDay}`);
+};
+
+/** The event of an ordered list that belongs to this time: at most hours away. */
+const eventAt = (starts: number[], time: number): number | undefined => starts.find((start) => Math.abs(start - time) < HALF_DAY);
+
 /** Which of a series' dates one zone calculates, and where the move takes them there. `last` is the latest date asked for. */
-const movedPlaces = (move: SeriesMove, last: number, dateConfig: DateContext) => {
+const movedPlaces = (move: SeriesMove, last: number, byNumber: boolean, dateConfig: DateContext) => {
   const { rrule } = move.event.recurrence!;
-  const series = withRule(move.event, unboundedRule(rrule));
   const from = toDate(move.from).getTime();
   const nextStart = toDate(move.nextStart);
-  // One more than the dates need, for the distance to the event after the last one.
-  const known = startsBefore(series, new Date(last + HALF_DAY), dateConfig).length;
-  const starts = startsBefore(series, FAR, dateConfig, known + 1).map((start) => start.getTime());
-  const first = starts.findIndex((start) => start > from - HALF_DAY);
-  const next = startsBefore(
-    {
-      ...series,
-      start: nextStart,
-      // An event without a length would not count as one at the start of its range.
-      end: new Date(nextStart.getTime() + 1),
-      recurrence: { rrule: unboundedRule(move.nextRrule ?? rrule), dtstart: nextStart },
-    },
-    FAR,
-    dateConfig,
-    known + 1,
-  ).map((start) => start.getTime());
-  const exact = new Set(starts);
-  return {
-    has: (time: number): boolean => exact.has(time),
-    place: (time: number): number => {
+  const end = new Date(last + HALF_DAY);
+  const instants = (event: RecurringEvent, until: Date, limit?: number) =>
+    startsBefore(event, until, dateConfig, limit).map((start) => start.getTime());
+  const next = (rule: string): RecurringEvent => ({
+    ...move.event,
+    start: nextStart,
+    // An event without a length would not count as one at the start of its range.
+    end: new Date(nextStart.getTime() + 1),
+    recurrence: { rrule: rule, dtstart: nextStart },
+  });
+  /** Puts a date where the event of the same number is, `steps` and `nextSteps` being the two series. */
+  const numbered = (steps: string, nextSteps: string) => {
+    const series = withRule(move.event, steps);
+    // One more than the dates need, for the distance to the event after the last one.
+    const known = instants(series, end).length + 1;
+    const [starts, targets] = [instants(series, FAR, known), instants(next(nextSteps), FAR, known)];
+    const first = starts.findIndex((start) => start > from - HALF_DAY);
+    return (time: number): number => {
       const ordinal = starts.findLastIndex((start) => start - HALF_DAY < time);
       const [start, following] = [starts[ordinal], starts[ordinal + 1]];
-      const [target, followingTarget] = [next[ordinal - first], next[ordinal - first + 1]];
+      const [target, followingTarget] = [targets[ordinal - first], targets[ordinal - first + 1]];
       if (first < 0 || start === undefined || target === undefined) return time + nextStart.getTime() - from;
       const beside = time - start;
       if (beside < HALF_DAY || following === undefined || followingTarget === undefined) return target + beside;
       // Days after the event: a shorter month must not carry the date onto the next one.
       return target + Math.round((beside * (followingTarget - target)) / (following - start));
+    };
+  };
+
+  const events = instants(withRule(move.event, unboundedRule(rrule)), end);
+  const exact = new Set(events);
+  const has = (time: number): boolean => exact.has(time);
+  const nextRule = unboundedRule(move.nextRrule ?? rrule);
+  if (byNumber) return { has, place: numbered(unboundedRule(rrule), nextRule) };
+
+  // Another repetition: the third week is not the third day. A date keeps its day, moved as many days as the start, and
+  // takes the time of the event there. Without one on that day it stays there and touches no other event.
+  const byDay = numbered("FREQ=DAILY", "FREQ=DAILY");
+  const nextEvents = instants(next(nextRule), new Date(byDay(last) + 2 * HALF_DAY));
+  return {
+    has,
+    place: (time: number): number => {
+      const event = eventAt(events, time);
+      if (event === undefined) return byDay(time);
+      const day = byDay(event);
+      return (eventAt(nextEvents, day) ?? day) + time - event;
     },
   };
 };
 
 /**
- * Where dates of a series go when it moves: the n-th date of the series becomes the n-th date of the moved one. Moving
- * them by the distance of the start would miss the event across a clock change or into a month of another length, and
- * an excluded date would return. The end of the moved series does not count: a date behind it goes where that event
- * would be. A date beside the events keeps its place between the same two events: on an event it would hide that one or
- * meet the date that belongs there.
+ * Where dates of a series go when it moves: the n-th date of the series becomes the n-th date of the moved one. When the
+ * repetition changes with the start, a date keeps its day instead, moved by as many days as the start. Moving dates by
+ * the distance of the start would miss the event across a clock change or into a month of another length, and an
+ * excluded date would return. The end of the moved series does not count: a date behind it goes where that event would
+ * be. A date beside the events stays beside them: on an event it would hide that one or meet the date that belongs there.
  *
  * Zones calculate the same event at different instants during a part of the year. `zones` names the one that decides
  * first, the installation's, and the one of the person who moves the series. A date moves as the zones calculate it
@@ -507,7 +542,9 @@ export const movedSeriesDates = (
   if (times.length === 0) return { exdate: [], moved };
   const last = Math.max(...times);
   const zones = params.zones.filter((zone, index, all) => all.findIndex((other) => other.timeZone === zone.timeZone) === index);
-  const places = zones.map((zone) => movedPlaces(params, last, zone));
+  // The repetition is what the person who moves the series sees.
+  const byNumber = keepsRepetition(params, zones.at(-1)!);
+  const places = zones.map((zone) => movedPlaces(params, last, byNumber, zone));
   const main = places[0]!;
   const targets = (date: string): number[] => {
     const time = toDate(date).getTime();

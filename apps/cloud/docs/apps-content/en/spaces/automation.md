@@ -280,7 +280,9 @@ with `startsAt` and `endsAt`.
 
 Send a new `startsAt` and `endsAt` for the series, and `recurrence` only when the
 rule changes. The server moves deleted dates, changed events, and comments: the
-n-th event of the series becomes the n-th event of the moved one.
+n-th event of the series becomes the n-th event of the moved one. When the
+frequency, the interval, or the weekdays change too, a date moves by as many days
+as the start and gets the new time of day.
 
 Leave out `recurrence.exdate`, and the deleted dates move along. The same holds
 when you send the stored dates as you read them, or all of them moved as far as
