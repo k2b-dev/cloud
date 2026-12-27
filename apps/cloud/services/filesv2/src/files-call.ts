@@ -1,12 +1,20 @@
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
+import type { AuthContext, RequestActor } from "@k2b/cloud/server";
 import { err } from "@k2b/stdlib";
 import type { Context } from "hono";
 import type { UserFilesCall, Via } from "./service/activity";
+import { FilesError } from "./service/errors";
 import { filesRequestActor } from "./service/machine-access";
+
+/**
+ * Files stores nothing for an object of another app: no storage, favorites, recent files, shares or templates. The key
+ * of such an object may sign in to the app, but gets nothing here.
+ */
+export const hasNoStorage = (actor: RequestActor) => actor.kind === "service_account" && actor.serviceAccount.kind === "resource_bound";
 
 export function requestCall(c: Pick<Context<AuthContext>, "get" | "req">): UserFilesCall {
   const actor = c.get("actor");
+  if (hasNoStorage(actor)) throw new FilesError("forbidden", 403);
   const delegation = actor.delegation;
   let via: Via;
   if (delegation?.kind === "invocation") via = delegation.mandateId || delegation.workloadType ? "agent" : `app:${delegation.callingAppId}`;
@@ -27,8 +35,7 @@ export function requestCall(c: Pick<Context<AuthContext>, "get" | "req">): UserF
 }
 
 export function capabilityCall(c: CapabilityExecutionContext): UserFilesCall {
-  if (c.actor.kind === "service_account" && c.actor.serviceAccount.kind === "resource_bound")
-    throw err.forbidden("No Files storage binding.");
+  if (hasNoStorage(c.actor)) throw err.forbidden("No Files storage binding.");
   const delegation = c.actor.delegation;
   return {
     kind: "user",

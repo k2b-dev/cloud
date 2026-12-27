@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { testActor } from "../test/files-call";
 import { capabilityCall, requestCall } from "./files-call";
 import { systemCall, visitorCall } from "./service/activity";
+import { FilesError } from "./service/errors";
 
 if (testActor.kind !== "user") throw new Error("expected user fixture");
 const actor = testActor;
@@ -55,6 +56,35 @@ test("request IDs are bounded and take precedence over delegated IDs", async () 
 test.each(["oauth", "api_key"] as const)("%s is api until OAuth clients are forwarded", async (credential) =>
   expect(await request({ credential })).toMatchObject({ via: "api" }),
 );
+test("the key of an object of another app gets no Files call", async () => {
+  const bound: RequestActor = {
+    kind: "service_account",
+    delegatedUser: null,
+    scopes: ["read", "write"],
+    serviceAccount: {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Contacts key",
+      kind: "resource_bound",
+      delegatedUserId: null,
+      appId: "contacts",
+      resourceType: "book",
+      resourceId: "22222222-2222-4222-8222-222222222222",
+      status: "active",
+      createdBy: null,
+      createdAt: "2026-01-01T00:00:00Z",
+    },
+  };
+  const app = new Hono<AuthContext>()
+    .use("*", async (c, next) => {
+      c.set("actor", bound);
+      await next();
+    })
+    .onError((error, c) => c.text(error.message, error instanceof FilesError ? error.status : 500))
+    .get("/", (c) => c.json(requestCall(c)));
+  const response = await app.request("/");
+  expect(response.status).toBe(403);
+  expect(await response.text()).toBe("forbidden");
+});
 test("app session context or actor marker selects app", async () => {
   expect(await request({ session: "app" })).toMatchObject({ via: "app" });
   expect(await request({ actor: { ...actor, sessionKind: "app" } })).toMatchObject({ via: "app" });

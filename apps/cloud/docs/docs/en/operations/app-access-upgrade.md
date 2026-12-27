@@ -164,7 +164,8 @@ Declared public routes retain their own authentication: Mail attachment links; P
 published dashboards; and Venue public status, feedback, and calendar links.
 OpenAPI routes remain public. Resource-bound object keys, standalone service
 accounts, and agent accounts remain eligible, with the same scopes, bindings,
-and object permissions. A key's creator being a guest does not turn an
+and object permissions. Such a key also reaches apps other than the one that
+owns its object, like every other account without a person. A key's creator being a guest does not turn an
 independent resource-bound key into a guest-delegated credential.
 
 ## Roll out resource-derived app access
