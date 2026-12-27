@@ -315,6 +315,8 @@ export type MailRecord = z.infer<typeof MailRecordSchema>;
 export const AdminMailRecordSchema = MailRecordSchema.omit({ text: true }).extend({
   errorCode: z.string().optional(),
   response: z.string().optional(),
+  /** The mail lets its reader into an account. Its content is never shown, and is removed once the mail is sent or given up. */
+  carriesAccess: z.boolean().optional(),
 });
 export type AdminMailRecord = z.infer<typeof AdminMailRecordSchema>;
 /** Extends the shared offset-page shape with stable keyset navigation. */

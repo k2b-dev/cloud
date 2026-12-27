@@ -127,7 +127,7 @@ render(
               // An application that opens the sent conversation's address at once.
               if (options.submitNavigate) history.pushState({ page: "sent" }, "", "#sent");
               // A server round trip, as an application that waits for its request.
-              if (options.submitDelay) return new Promise((done) => setTimeout(done, options.submitDelay));
+              if (options.submitHeld) return new Promise((done) => { window.finishSubmit = done; });
             },
             // "files" attaches directly, "menu" turns attach into the add menu, "none" leaves it out.
             fileSelection: options.attach === "none" ? undefined : { onSelect: () => {} },
@@ -214,7 +214,7 @@ const open = async (
     width?: number;
     locale?: "en" | "de";
     dark?: boolean;
-    submitDelay?: number;
+    submitHeld?: boolean;
     attach?: "files" | "menu" | "none";
     /** Suggests three people after "@". */
     people?: boolean;
@@ -437,7 +437,7 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
   }, 30_000);
 
   test("a submission that waits for the server keeps the field focused and editable", async () => {
-    const page = await open({ submitDelay: 200 });
+    const page = await open({ submitHeld: true });
     const field = page.locator("textarea").first();
     await field.click();
     await field.evaluate((element) => {
@@ -451,7 +451,8 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
     // Typed while the request runs.
     await page.keyboard.type("next");
     expect(await field.evaluate((element) => (element as HTMLTextAreaElement).disabled)).toBe(false);
-    await page.waitForTimeout(300);
+    await page.evaluate(() => window.finishSubmit!());
+    await settled(page);
     expect(await page.evaluate(() => (window as unknown as { sent: string[] }).sent)).toEqual(["Hello"]);
     expect(await field.inputValue()).toBe("next");
     expect(await page.evaluate(() => (window as unknown as { focusEvents: string[] }).focusEvents)).toEqual([]);
@@ -1016,6 +1017,8 @@ declare global {
     pops: string[];
     /** The text of every submission. */
     sent: string[];
+    /** Answers the submission that `submitHeld` holds. */
+    finishSubmit?: (value?: unknown) => void;
     /** The composer's current mentions with the `people` option. */
     mentions: () => { start: number; end: number; attachment: { id: string } }[];
   }

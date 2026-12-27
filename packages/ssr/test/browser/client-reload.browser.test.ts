@@ -38,12 +38,14 @@ const flushPromises = async () => {
 
 class FakeLockManager {
   requests = 0;
+  readonly names = new Set<string>();
   active = 0;
   maxActive = 0;
   private queue: Promise<unknown> = Promise.resolve();
 
   request(name: string, options: { signal?: AbortSignal }, callback: (lock: { mode: "exclusive"; name: string }) => unknown) {
     this.requests += 1;
+    this.names.add(name);
     const request = this.queue.then(async () => {
       if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
       this.active += 1;
@@ -83,7 +85,7 @@ describe("SSR dev reload client", () => {
 
     const fetchMock = mock((_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       fetchCalls += 1;
-      if (fetchCalls === 1) return Promise.resolve(new Response(null, { status: 503 }));
+      if (fetchCalls <= 5) return Promise.resolve(new Response(null, { status: 503 }));
 
       pendingSignal = init?.signal ?? undefined;
       return new Promise((_resolve, reject) => {
@@ -159,18 +161,24 @@ describe("SSR dev reload client", () => {
 
       FakeEventSource.instances[1]!.emitError();
       expect(FakeEventSource.instances[1]!.closed).toBe(true);
-      jest.advanceTimersByTime(299);
-      expect(fetchMock).not.toHaveBeenCalled();
-      jest.advanceTimersByTime(1);
+      // A wake-up while it waits opens no second connection beside the poll.
+      setVisibility("visible");
       await flushPromises();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-
-      jest.advanceTimersByTime(599);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      jest.advanceTimersByTime(1);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(FakeEventSource.instances).toHaveLength(2);
+      // The wait between two polls doubles, but never passes 2 seconds, so a server that is back is soon noticed.
+      for (const [polls, wait] of [300, 600, 1_200, 2_000, 2_000, 2_000].entries()) {
+        jest.advanceTimersByTime(wait - 1);
+        expect(fetchMock).toHaveBeenCalledTimes(polls);
+        jest.advanceTimersByTime(1);
+        expect(fetchMock).toHaveBeenCalledTimes(polls + 1);
+        await flushPromises();
+      }
+      // The last poll has no answer yet, so no other one starts.
       jest.advanceTimersByTime(10_000);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(6);
+      setVisibility("visible");
+      await flushPromises();
+      expect(FakeEventSource.instances).toHaveLength(2);
 
       setVisibility("hidden");
       expect(pendingSignal?.aborted).toBe(true);
@@ -213,6 +221,8 @@ describe("SSR dev reload client", () => {
       expect(reload).toHaveBeenCalledTimes(1);
       expect(lockManager.maxActive).toBe(1);
       expect(lockManager.requests).toBe(5);
+      // Tabs of another application on the same origin elect an owner of their own.
+      expect([...lockManager.names]).toEqual(["_ssr:/docs/_ssr:reload-lock"]);
     } finally {
       // Suspending alone is insufficient: another test can dispatch pageshow.
       window.dispatchEvent(new Event("pagehide"));

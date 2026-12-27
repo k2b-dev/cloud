@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, ButtonLink } from "@k2b/ui";
+import { Button, ButtonLink, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 import type { ActivityEntry, ActivityPage, ShareAccessPeriod } from "../activity-contracts";
 import type { ShareView } from "../contracts";
@@ -12,6 +12,7 @@ import { type HistoryActions, type HistoryEnvironment, type HistoryRowModel, his
 import { useHistoryMessages } from "./history-messages";
 import { AccessRow, HistoryRow, SkeletonRows } from "./history-rows";
 import { periodHasAccess, type ShareAccess } from "./ShareHistory";
+import { versionRuleLine } from "./version-rule-messages";
 
 const RECENT = 4;
 
@@ -63,6 +64,7 @@ const at = (iso: string) => Date.parse(iso);
 export default function ItemHistory(props: ItemHistoryProps) {
   const h = useHistoryMessages();
   const t = useBrowserMessages();
+  const locale = useLocale();
   const versions = () => props.file?.versions;
   const [opened, setOpened] = createSignal<string | null>(null);
   const rowsId = createUniqueId();
@@ -275,6 +277,9 @@ export default function ItemHistory(props: ItemHistoryProps) {
           <p class="filesv2-item-history__line" role="status">
             {t().loadingDetails}
           </p>
+        </Show>
+        <Show when={versions()?.state() === "ready" && versions()?.rule()}>
+          {(rule) => <p class="filesv2-item-history__line">{versionRuleLine(locale(), rule())}</p>}
         </Show>
         <Switch>
           <Match when={props.unavailable || isHistoryUnavailable(history.error())}>

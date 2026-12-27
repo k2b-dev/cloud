@@ -236,3 +236,47 @@ test("whole-text replacement still refuses genuinely foreign live text", async (
     doc.destroy();
   }
 });
+
+test("a grouped step takes back everything in it, across another person's change, and stops at a table action", async () => {
+  const f = createStructuralFixture("| Price |\n| --- |\n| =Price |\n\nEnd");
+  try {
+    f.own.text.insert(f.own.text.length, " mine");
+    const close = f.own.history.groupUndo();
+    f.own.doc.transact(() => {
+      f.own.text.delete(2, 5);
+      f.own.text.insert(2, "Cost");
+    });
+    await f.accept(f.own);
+    await append(f, " peer", "other", true);
+    f.deliver(f.own);
+    f.own.doc.transact(() => {
+      const at = f.own.text.toString().indexOf("Price");
+      f.own.text.delete(at, 5);
+      f.own.text.insert(at, "Cost");
+    });
+    expect(f.own.history.undoDepth()).toBe(3);
+    close();
+    expect(f.own.history.undoDepth()).toBe(2);
+    expect(f.own.text.toString()).toBe("| Cost |\n| --- |\n| =Cost |\n\nEnd mine peer");
+    await f.own.history.undo();
+    expect(f.own.text.toString()).toBe("| Price |\n| --- |\n| =Price |\n\nEnd mine peer");
+    await f.own.history.redo();
+    expect(f.own.text.toString()).toBe("| Cost |\n| --- |\n| =Cost |\n\nEnd mine peer");
+    await f.own.history.undo();
+    await f.own.history.undo();
+    expect(f.own.text.toString()).toBe("| Price |\n| --- |\n| =Price |\n\nEnd peer");
+
+    const across = f.own.history.groupUndo();
+    f.own.text.insert(f.own.text.length, " one");
+    await f.accept(f.own);
+    const action = f.own.history.begin("action");
+    await append(f, " table", "action");
+    f.deliver(f.own);
+    await action.applied;
+    f.own.text.insert(f.own.text.length, " two");
+    across();
+    expect(f.own.history.undoDepth()).toBe(3);
+  } finally {
+    f.destroy();
+  }
+});

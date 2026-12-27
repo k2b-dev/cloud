@@ -34,6 +34,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Board",
     "Board.Tile",
     "Section",
+    "Pending",
     "Group",
     "List",
     "Digest",
@@ -47,6 +48,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Canvas",
     "Field.Row",
     "Field.Beside",
+    "Field.Swap",
     "Field",
     "Setting",
     "Disclosure",
@@ -447,6 +449,18 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const headWords = head ? words(head) : [];
         return `${name} ${quote(title)}${count ? ` (${count})` : ""}${element.hasAttribute("data-folded") ? " folded" : ""}${meta ? ` · ${clip(meta, 40)}` : ""}${headWords.length ? ` ${headWords.join(" ")}` : ""}${summary ? ` — ${quote(summary)}` : ""}${more ? ` → ${quote(more, 40)}` : ""}`;
       }
+      case "Pending": {
+        const tiles = [...element.querySelectorAll(".k2-pending-tile")]
+          .filter((tile) => !hidden(tile))
+          .map((tile) => {
+            const text = (selector: string) => mainText(tile.querySelector(selector));
+            const end = tile.querySelector(".k2-pending-end");
+            const details = [".k2-pending-amount", ".k2-pending-due"].map(text).filter(Boolean);
+            const tail = end ? words(end) : [];
+            return `${[text(".k2-pending-label"), ...details].join(" · ")}${tile.hasAttribute("data-set") ? " ✓" : ""}${tail.length ? ` ${tail.join(" ")}` : ""}`;
+          });
+        return `Pending ${quote(label)}${element.hasAttribute("aria-busy") ? " loading" : `: ${tiles.join(", ")}`}`;
+      }
       case "List":
       case "Digest":
         return `${name}${label ? ` ${quote(label)}` : ""}: ${kidsMatching(element, name === "List" ? "[data-k2-part='Row']" : "[data-k2-part]").length} entries`;
@@ -537,6 +551,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         return "Field.Row";
       case "Field.Beside":
         return "Field.Beside";
+      case "Field.Swap":
+        return "Field.Swap";
       case "Disclosure": {
         const head = element.querySelector(":scope > .k2-disc-head");
         return `Disclosure ${quote(head?.textContent)} ${head?.getAttribute("aria-expanded") === "true" ? "open" : "closed"}`;
@@ -656,6 +672,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         name === "Nav" ||
         name === "Facts" ||
         name === "Tiles" ||
+        name === "Pending" ||
         name === "Empty" ||
         name === "Done" ||
         name === "Failed" ||

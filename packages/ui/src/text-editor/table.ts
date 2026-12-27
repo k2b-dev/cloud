@@ -22,6 +22,7 @@ import {
   EditorState,
   type Extension,
   Facet,
+  MapMode,
   Prec,
   StateEffect,
   StateField,
@@ -43,6 +44,8 @@ export type TableHost = {
   undo: () => void;
   redo: () => void;
   boundary: () => void;
+  /** Opens an undo step; the returned function closes it as one, whatever pauses or other people's changes came between. */
+  groupUndo?: () => () => void;
   cellLabel: (row: number, column: number, name?: string) => string;
   sourceLabels?: () => {
     edit: string;
@@ -84,24 +87,13 @@ export type TableHost = {
   maxPasteCells: number;
   /** App-owned presentation, e.g. formula results. Called only outside the active cell. */
   renderCell?: (element: HTMLElement, raw: string, table: T.Table, row: number, column: number) => void;
+  /** An app with formulas edits them where rows or columns change their place or a column gets another title. */
+  formulas?: {
+    move: T.MoveFormulas;
+    rename: T.RenameFormulas;
+  };
 };
-export type MenuAction =
-  | "completeColumns"
-  | "rowAbove"
-  | "rowBelow"
-  | "colLeft"
-  | "colRight"
-  | "deleteRow"
-  | "deleteCol"
-  | "moveRowUp"
-  | "moveRowDown"
-  | "moveColLeft"
-  | "moveColRight"
-  | "toggleHeader"
-  | "deleteTable"
-  | "alignLeft"
-  | "alignCenter"
-  | "alignRight";
+export type MenuAction = T.MenuAction;
 
 export const tableHost = Facet.define<TableHost, TableHost | null>({ combine: (v) => v[0] ?? null });
 
@@ -126,6 +118,21 @@ type Sync = {
   edges: number[];
 };
 const syncs = new WeakMap<EditorView, Sync>();
+/**
+ * The title that this person is changing. It starts with their own first change, follows the column through everything
+ * that happens to the table, and ends when they leave the cell: only then do the formulas take over the title.
+ */
+type TitleEdit = {
+  /** Where the header cell starts now. */
+  at: number;
+  /** The title before the first change, and what it is now. */
+  title: string;
+  last: string;
+  start: T.Table;
+  shown: Set<string>;
+  closeUndo?: () => void;
+};
+const titleEdits = new WeakMap<EditorView, TitleEdit>();
 // An unmaterialized ragged cell has no source identity yet. Never infer its
 // baseline from a later numeric position after another transaction changes it.
 const missingCells = new WeakMap<EditorView, { el: HTMLElement; changed: boolean }>();
@@ -434,8 +441,10 @@ const sources = new WeakMap<HTMLElement, SourceSession>();
 /** A local source draft for one table. Invalid drafts never replace shared text.
  * Collaborative structure changes require the host's confirmed anchored action. */
 export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
+  if (view.state.readOnly || sources.has(wrap)) return;
+  closeTitle(view);
   const table = currentTable(view, wrap);
-  if (!table || view.state.readOnly || sources.has(wrap)) return;
+  if (!table) return;
   const host = view.state.facet(tableHost);
   const en = textEditorMessages.resolve(["en"]).t;
   const labels = host?.sourceLabels?.() ?? {
@@ -883,7 +892,13 @@ const patchGrid = (view: EditorView, t: T.Table, dom: HTMLElement, refreshPresen
   });
 };
 
-const dispatchChanges = (view: EditorView, changes: T.Change[], structural = false, selection?: { anchor: number; head: number }) => {
+const dispatchChanges = (
+  view: EditorView,
+  changes: T.Change[],
+  structural = false,
+  selection?: { anchor: number; head: number },
+  joinsUndo = false,
+) => {
   if (!changes.length || view.state.readOnly) return false;
   const length = view.state.doc.length + changes.reduce((n, c) => n + c.insert.length - (c.to - c.from), 0);
   if (length > (view.state.facet(tableHost)?.maxLength ?? Infinity)) {
@@ -898,13 +913,79 @@ const dispatchChanges = (view: EditorView, changes: T.Change[], structural = fal
       changes: [...changes].sort((a, b) => a.from - b.from).map((change) => ({ ...change, insert: Text.of(change.insert.split("\n")) })),
       selection,
       annotations: structural ? isolateHistory.of("full") : undefined,
-      userEvent: structural ? "input.table.structure" : "input.type.table",
+      // CodeMirror's own history joins this event to the step before it, however long ago that was.
+      userEvent: joinsUndo ? "input.type.compose" : structural ? "input.table.structure" : "input.type.table",
     });
   } finally {
     targeted.delete(view);
   }
   if (structural) host?.boundary();
   return true;
+};
+
+const titlesOf = (table: T.Table) => (table.lines[0]?.cells ?? []).map((cell) => T.displayCell(cell.text));
+
+/** Call before a change of the person's own in this cell. */
+const openTitle = (view: EditorView, { table, r, c, cell }: Hit) => {
+  const host = view.state.facet(tableHost);
+  if (r !== 0 || !host?.formulas) return;
+  const open = titleEdits.get(view);
+  if (open && cellAtPos(view.state, open.at)?.cell.from === cell.from) return;
+  const title = titlesOf(table)[c] ?? "";
+  titleEdits.set(view, { at: cell.from, title, last: title, start: table, shown: new Set(), closeUndo: host.groupUndo?.() });
+};
+
+/** Whether this person has changed the title and not left it, so that the next change belongs to the same step. */
+const titleChanged = (view: EditorView): boolean => {
+  const edit = titleEdits.get(view);
+  return !!edit && edit.last !== edit.title;
+};
+
+/**
+ * Finds the column again after a change. A table action may write the title of a neighbor where this one stood; then the
+ * column is where its title went. When that is not certain the edit ends, and the formulas keep a name that shows an error.
+ */
+const followTitle = (view: EditorView, edit: TitleEdit, before: EditorState, changes: ChangeDesc) => {
+  const old = cellAtPos(before, edit.at);
+  const hit = cellAtPos(view.state, changes.mapPos(edit.at, 1));
+  const line = old?.table.lines[0];
+  if (!old || !line || !hit || hit.r !== 0) return titleEdits.delete(view);
+  const titles = titlesOf(hit.table);
+  const others = titlesOf(old.table).filter((_, column) => column !== old.c);
+  const count = (list: readonly string[], title: string) => list.filter((other) => other === title).length;
+  const edge = line.leadingPipe ? line.pipes[old.c] : old.c === 0 ? undefined : line.pipes[old.c - 1];
+  const removed = edge !== undefined && changes.mapPos(edge, 1, MapMode.TrackAfter) === null;
+  let column = hit.c;
+  const title = titles[column] ?? "";
+  if (removed || (title !== edit.last && count(titles, title) - 1 < count(others, title))) {
+    if (count(titles, edit.last) <= count(others, edit.last)) return titleEdits.delete(view);
+    column = titles.indexOf(edit.last);
+  }
+  edit.at = hit.table.lines[0]!.cells[column]!.from;
+  edit.last = titles[column]!;
+  edit.shown.add(edit.last);
+};
+
+/** Formulas name a column by its title, so they take over the new one once it is complete. */
+const closeTitle = (view: EditorView): boolean => {
+  const edit = titleEdits.get(view);
+  if (!edit) return false;
+  const joinsUndo = titleChanged(view);
+  titleEdits.delete(view);
+  const hit = cellAtPos(view.state, edit.at);
+  const rename = view.state.facet(tableHost)?.formulas?.rename;
+  if (!rename || hit?.r !== 0 || view.state.readOnly) return false;
+  if (!dispatchChanges(view, rename(hit.table, hit.c, edit), false, undefined, joinsUndo)) return false;
+  edit.closeUndo?.();
+  return true;
+};
+
+/** Closes the title unless its cell still has the focus, for example after a redraw or while another window is in front. */
+const leaveTitle = (view: EditorView) => {
+  const edit = titleEdits.get(view);
+  const hit = edit && cellAtPos(view.state, edit.at);
+  const wrap = hit && findWrap(view, tablesIn(view.state).indexOf(hit.table));
+  if (edit && !(wrap && cellAt(wrap, hit.r, hit.c) === view.dom.ownerDocument.activeElement)) closeTitle(view);
 };
 
 const recoverMissingCell = (view: EditorView, el: HTMLElement) => {
@@ -988,7 +1069,9 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     remoteAfterLocal.mapPos(localSet.mapPos(sync.baseFrom, -1) + (localMap.offsets[offset] ?? localRaw.length), 1);
   const selection = { anchor: position(anchorOffset), head: position(headOffset) };
   sync.committing = true;
-  const accepted = dispatchChanges(view, changes, false, selection);
+  const joinsUndo = titleChanged(view);
+  openTitle(view, hit);
+  const accepted = dispatchChanges(view, changes, false, selection, joinsUndo && titleChanged(view));
   sync.committing = false;
   if (!accepted) {
     view.state.facet(tableHost)?.onRecovery(next);
@@ -1036,6 +1119,8 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
 /** After every update: track changes for the focused cell, refresh it, or refocus it after a rebuild. */
 const followChanges = EditorView.updateListener.of((update) => {
   const view = update.view;
+  const title = titleEdits.get(view);
+  if (title && update.docChanged) followTitle(view, title, update.startState, update.changes.desc);
   const sync = syncs.get(view);
   const missing = missingCells.get(view);
   if (missing && !missing.changed && update.docChanged) {
@@ -1211,6 +1296,32 @@ const focusTableTarget = (view: EditorView, target: TableTarget | null) => {
     wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-focus", { bubbles: true, detail: { cell: selected } }));
 };
 
+/** How long an action waits for the server to have the title that was typed just before it. */
+const SENT_WITHIN_MS = 3_000;
+
+/** The server plans an action only in a text it knows, so an action right after a changed title waits for that. */
+const whenSent = (view: EditorView, index: number, r: number, c: number, action: MenuAction, options: { follow?: boolean }) => {
+  const read = () => {
+    const table = tablesIn(view.state)[index];
+    return table && { from: table.from, source: view.state.sliceDoc(table.from, table.to) };
+  };
+  const before = read()?.source;
+  const until = Date.now() + SENT_WITHIN_MS;
+  const focused = view.dom.ownerDocument.activeElement;
+  const check = () => {
+    const host = view.state.facet(tableHost);
+    if (!host?.structure || !view.dom.isConnected) return;
+    const table = read();
+    // Another change came first: the row and column may be others now, and the person can press the keys again.
+    if (!table || table.source !== before) return host.onError("structureFailed");
+    const follow = options.follow !== false && view.dom.ownerDocument.activeElement === focused;
+    if (host.structure.available()) runTableAction(view, table.from, r, c, action, { follow });
+    else if (Date.now() < until) setTimeout(check, 50);
+    else host.onError("structureUnavailable");
+  };
+  setTimeout(check, 50);
+};
+
 /** Structural actions also work in source mode, without a mounted table widget. */
 export const runTableAction = (
   view: EditorView,
@@ -1221,11 +1332,15 @@ export const runTableAction = (
   /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
   options: { follow?: boolean } = {},
 ) => {
+  const titled = titleChanged(view);
+  // The formulas take over a changed title first, so the action moves formulas that name their columns.
+  closeTitle(view);
   const tables = tablesIn(view.state);
   const index = tables.findIndex((table) => table.from === tableFrom);
   const t = tables[index];
   if (!t || view.state.readOnly || !actionAllowed(t, r, c, action)) return;
   const host = view.state.facet(tableHost);
+  if (titled && host?.structure && !host.structure.available()) return whenSent(view, index, r, c, action, options);
   // F3 A: only an append at the end is safe without the server.
   if (host?.structure && !(action === "rowBelow" && r === T.rowCount(t) - 1)) {
     if (!host.structure.available()) {
@@ -1276,24 +1391,26 @@ export const runTableAction = (
     }
     return;
   }
-  const ops: Record<MenuAction, () => T.Change[]> = {
-    completeColumns: () => T.completeColumns(t),
-    rowAbove: () => T.insertRow(t, Math.max(0, r - 1)),
-    rowBelow: () => T.insertRow(t, r),
-    colLeft: () => T.insertColumn(t, c),
-    colRight: () => T.insertColumn(t, c + 1),
-    deleteRow: () => T.deleteRow(t, r),
-    deleteCol: () => T.deleteColumn(t, c),
-    moveRowUp: () => T.moveRow(view.state.doc.toString(), t, r, r - 1),
-    moveRowDown: () => T.moveRow(view.state.doc.toString(), t, r, r + 1),
-    moveColLeft: () => T.moveColumn(t, c, c - 1),
-    moveColRight: () => T.moveColumn(t, c, c + 1),
-    toggleHeader: () => T.toggleHeader(view.state.doc.toString(), t),
-    deleteTable: () => T.deleteTable(t),
-    alignLeft: () => T.setAlign(t, c, "left"),
-    alignCenter: () => T.setAlign(t, c, "center"),
-    alignRight: () => T.setAlign(t, c, "right"),
+  const ops: Record<MenuAction, (source: string, t: T.Table) => T.Change[]> = {
+    completeColumns: (_, t) => T.completeColumns(t),
+    rowAbove: (_, t) => T.insertRow(t, Math.max(0, r - 1)),
+    rowBelow: (_, t) => T.insertRow(t, r),
+    colLeft: (_, t) => T.insertColumn(t, c),
+    colRight: (_, t) => T.insertColumn(t, c + 1),
+    deleteRow: (_, t) => T.deleteRow(t, r),
+    deleteCol: (_, t) => T.deleteColumn(t, c),
+    moveRowUp: (source, t) => T.moveRow(source, t, r, r - 1),
+    moveRowDown: (source, t) => T.moveRow(source, t, r, r + 1),
+    moveColLeft: (_, t) => T.moveColumn(t, c, c - 1),
+    moveColRight: (_, t) => T.moveColumn(t, c, c + 1),
+    toggleHeader: (source, t) => T.toggleHeader(source, t),
+    deleteTable: (_, t) => T.deleteTable(t),
+    alignLeft: (_, t) => T.setAlign(t, c, "left"),
+    alignCenter: (_, t) => T.setAlign(t, c, "center"),
+    alignRight: (_, t) => T.setAlign(t, c, "right"),
   };
+  const step = T.stepOf(t, action, r, c);
+  const { cells, structure } = T.planWithCells(view.state.doc.toString(), t, (step && host?.formulas?.move(t, step)) ?? [], ops[action]);
   const next = {
     moveRowUp: [r - 1, c],
     moveRowDown: [r + 1, c],
@@ -1307,7 +1424,7 @@ export const runTableAction = (
     deleteRow: [Math.max(1, r - 1), c],
     deleteCol: [r, Math.max(0, c - 1)],
   } as Record<string, [number, number]>;
-  if (!dispatchChanges(view, ops[action](), true) || options.follow === false) return;
+  if (!dispatchChanges(view, [...cells, ...structure], true) || options.follow === false) return;
   if (action === "deleteTable") {
     active.delete(view);
     syncs.delete(view);
@@ -1370,6 +1487,8 @@ const pasteGrid = (view: EditorView, wrap: HTMLElement, startR: number, startC: 
       apply(T.setCellText(t, startR + i, startC + j, T.escapeCell(grid[i]![j] ?? "")));
     }
   }
+  const target = T.gridLine(initial, startR)?.cells[startC];
+  if (target) openTitle(view, { table: initial, r: startR, c: startC, cell: target });
   const changes: T.Change[] = [];
   composed.iterChanges((from, to, _newFrom, _newTo, insert) =>
     changes.push({ from: initial.from + from, to: initial.from + to, insert: insert.toString() }),
@@ -1380,6 +1499,8 @@ const pasteGrid = (view: EditorView, wrap: HTMLElement, startR: number, startC: 
 const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   const pos = () => ({ r: Number(el.dataset.r), c: Number(el.dataset.c) });
   el.addEventListener("focus", () => {
+    // A redraw can lose the header cell without a blur.
+    if (titleEdits.has(view)) queueMicrotask(() => leaveTitle(view));
     const grid = wrap.querySelector("table");
     if (grid && !grid.hasAttribute("data-sized")) {
       const widths = Array.from(grid.rows[0]?.cells ?? []).map((cell) => cell.getBoundingClientRect().width);
@@ -1443,6 +1564,8 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     if (sync?.el === el) sync.selection = selectionOffsets(el);
     el.dataset.editing = "0";
     queueMicrotask(() => {
+      // Also when the view changed to the source and the grid is gone.
+      leaveTitle(view);
       // Chromium blurs a focused cell while CodeMirror removes its widget.
       // Wait for that update before consulting CodeMirror's DOM mapping. A
       // removed widget has no mapping in the newly configured source view.
@@ -1472,6 +1595,8 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     const act = active.get(view);
     if (act) act.composing = false;
     commitCell(view, el, wrap);
+    // WebKit can end a composition after the cell lost the focus.
+    leaveTitle(view);
   });
   el.addEventListener("beforeinput", (event) => {
     if (view.state.readOnly) {
@@ -1711,6 +1836,7 @@ export const formatActiveCell = (view: EditorView, name: InlineFormat): boolean 
   materialized.compose(formatted.changes).iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() }));
   const selection = formatted.state.selection.main;
   missingCells.delete(view);
+  if (T.gridLine(table, act.r)?.cells[act.c]) openTitle(view, { table, r: act.r, c: act.c, cell });
   if (sync) sync.committing = true;
   const accepted = dispatchChanges(view, changes, true, selection);
   if (sync) sync.committing = false;
@@ -1876,6 +2002,7 @@ export const tableGrid = (): Extension => [
         view.dom.ownerDocument.removeEventListener("selectionchange", selection);
         syncs.delete(view);
         missingCells.delete(view);
+        titleEdits.delete(view);
         active.delete(view);
         view.state.facet(tableHost)?.onCellSelection?.(null);
       },

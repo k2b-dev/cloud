@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { ServerWebSocket } from "bun";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled, waitInPageAsync } from "../../../ui/test/browser";
 import type { DictationEvent, DictationSession, DictationSource } from "./live-dictation-browser";
 
 declare global {
@@ -162,7 +162,12 @@ const start = async (page: Page) => {
 
 const waitForFrames = async (page: Page, count: number) => {
   await page.waitForFunction((count) => window.dictationTest.events.filter((event) => event.type === "level").length >= count, count);
-  await page.waitForFunction(async (count) => (await (await fetch("/frames")).json()) >= count, count);
+  await waitInPageAsync(
+    page,
+    `the server has ${count} audio frames`,
+    async (count: number) => (await (await fetch("/frames")).json()) >= count,
+    { arg: count },
+  );
 };
 
 test.skipIf(browserName !== "chromium")("captures 16 kHz PCM16, streams deltas, and waits for finished on stop", async () => {

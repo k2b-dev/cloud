@@ -32,13 +32,13 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, height: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, height: number, run: (page: Page) => Promise<void>, wide = false) => {
   const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"${wide ? " data-wide" : ""}><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -287,6 +287,145 @@ test("1440 px, a field further down and a window that shrinks in steps: the fiel
     }
   });
 }, 20_000);
+
+// The rule for a dialog with picture cards: words that come, grow to two lines and go leave the content its height and
+// its scroll place, so every card and field stands where it stood, and none is covered.
+const steps = [
+  ["one line", "Die Zahlung ging nicht durch."],
+  ["two lines", "Die Zahlung ging nicht durch, weil die Bank gerade nicht erreichbar ist. Versuche es später."],
+  ["two lines", "The payment did not go through, because the bank cannot be reached at the moment. Try again later."],
+  ["gone", undefined],
+] as const;
+test("390 px: an error under the field in use comes into view when the foot grows with it", () =>
+  withPage(390, 420, async (page) => {
+    await page.locator(".k2-dialog-body input:not([type=radio])").nth(purpose).focus();
+    await page.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, body.scrollHeight));
+    await settled(page);
+    // longer than the two lines the sheet keeps for its words: the content gives room while the error adds its line
+    await page.evaluate((words) => window.__k2Refuse!("Dieser Verwendungszweck ist schon vergeben.", `${words} ${words}`), long);
+    await settled(page);
+    const below = await page.evaluate(() => {
+      const body = document.querySelector(".k2-dialog-body")!.getBoundingClientRect();
+      return document.querySelector(".k2-field-message[data-error]")!.getBoundingClientRect().bottom - body.bottom;
+    });
+    expect(below).toBeLessThanOrEqual(0.5);
+  }));
+
+for (const [width, height, last] of [
+  [1440, 900, false],
+  [1440, 400, true],
+  [390, 844, false],
+  [390, 420, true],
+] as const)
+  test(`${width} × ${height} px, a wide dialog: words in the foot come, grow and go, and no field moves or is covered`, async () => {
+    await withPage(
+      width,
+      height,
+      async (page) => {
+        const field = page.locator(".k2-dialog-body input:not([type=radio])").nth(last ? purpose : amount);
+        await field.focus();
+        // WebKit scrolls a focused field only partly into view
+        if (last) await page.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, body.scrollHeight));
+        const places = async () => {
+          await settled(page);
+          return page.evaluate(() => {
+            const body = document.querySelector<HTMLElement>(".k2-dialog-body")!;
+            const shown = body.getBoundingClientRect();
+            const place = (element: Element) => {
+              const box = element.getBoundingClientRect();
+              return [box.left, box.top, box.width, box.height].map((value) => Math.round(value * 10) / 10).join(" ");
+            };
+            const focused = document.activeElement!.getBoundingClientRect();
+            return {
+              dialog: place(document.querySelector(".k2-dialog")!),
+              content: place(body),
+              scrolled: body.scrollTop,
+              scrolls: body.scrollHeight > body.clientHeight + 1,
+              parts: [...body.querySelectorAll(".k2-tile-button, .k2-field, .k2-input, .k2-text")].map(place),
+              buttons: [...document.querySelectorAll('[data-slot="foot"] .k2-btn')].map(place),
+              whole: focused.top >= shown.top && focused.bottom <= shown.bottom,
+            };
+          });
+        };
+        const before = await places();
+        // the low windows are the hard case: the content scrolls, and the field in use is its last
+        expect(before).toMatchObject({ scrolls: last, whole: true });
+        if (last) expect(before.scrolled).toBeGreaterThan(0);
+        for (const [name, words] of steps) {
+          await page.evaluate((text) => window.__k2SetToned!(text), words);
+          expect({ step: name, ...(await places()) }).toEqual({ step: name, ...before });
+          const status = page.getByRole("dialog").getByRole("status");
+          expect(await status.innerText()).toBe(words ?? "");
+          if (!words) continue;
+          const lines = await status.evaluate((element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const foot = element.parentElement!.getBoundingClientRect();
+            const box = range.getBoundingClientRect();
+            return { count: Math.round(box.height / 20), inside: box.top >= foot.top && box.bottom <= foot.bottom };
+          });
+          expect(lines).toEqual({ count: name === "two lines" ? 2 : 1, inside: true });
+        }
+        expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
+      },
+      true,
+    );
+  }, 20_000);
+
+// However long the words are, they never lie over a button or behind one: a click anywhere on it reaches it, and every
+// word can be read.
+const wordy = {
+  de: `${long} ${long}`,
+  en: "The payment does not cover the whole invoice. An amount of 120.00 € stays open and is kept as a part payment. Send a reminder when it is not paid within the next two weeks.",
+};
+for (const width of [1440, 390])
+  for (const wide of [true, false])
+    test(`${width} px, ${wide ? "a wide" : "a regular"} dialog: long words stand clear of the buttons, and each can be pressed over its whole area`, async () => {
+      await withPage(
+        width,
+        844,
+        async (page) => {
+          for (const lang of ["de", "en"] as const)
+            for (const kind of ["__k2SetStatus", "__k2SetToned", "__k2SetQuoted"] as const) {
+              await page.evaluate(([kind, text]) => window[kind]!(text), [kind, wordy[lang]] as const);
+              await settled(page);
+              const found = await page.evaluate(() => {
+                const foot = document.querySelector('.k2-dialog > [data-slot="foot"] > .k2-bar')!;
+                const words = foot.querySelector(".k2-dialog-status")!;
+                const range = document.createRange();
+                range.selectNodeContents(words);
+                const rects = [...range.getClientRects()];
+                return {
+                  lines: new Set(rects.map((rect) => Math.round(rect.top))).size,
+                  behind: [...foot.querySelectorAll<HTMLElement>(".k2-btn")].flatMap((button) => {
+                    const box = button.getBoundingClientRect();
+                    return rects.some(
+                      (rect) =>
+                        rect.left < box.right - 0.5 &&
+                        box.left < rect.right - 0.5 &&
+                        rect.top < box.bottom - 0.5 &&
+                        box.top < rect.bottom - 0.5,
+                    )
+                      ? [button.textContent]
+                      : [];
+                  }),
+                  covered: [...foot.querySelectorAll<HTMLElement>(".k2-btn")].flatMap((button) => {
+                    const box = button.getBoundingClientRect();
+                    // the corners are round, so the points keep a little off them
+                    return [0.1, 0.3, 0.5, 0.7, 0.9]
+                      .flatMap((x) => [0.1, 0.5, 0.9].map((y) => [box.left + box.width * x, box.top + box.height * y] as const))
+                      .filter(([x, y]) => !button.contains(document.elementFromPoint(x, y)))
+                      .map(([x, y]) => `${button.textContent} at ${Math.round(x)} ${Math.round(y)}`);
+                  }),
+                };
+              });
+              const { lines, behind, covered } = found;
+              expect({ lang, kind, several: lines > 1, behind, covered }).toEqual({ lang, kind, several: true, behind: [], covered: [] });
+            }
+        },
+        wide,
+      );
+    }, 20_000);
 
 // A status a screen gives in its tone (a `Text`, such as a failed save) wraps as plain words do: it is never cut.
 for (const width of [1440, 390])

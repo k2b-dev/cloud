@@ -1,9 +1,11 @@
 import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import { type ConcurrentIndex, type ConcurrentIndexOutcome, ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
+import { addColumns, replaceTrigger } from "@k2b/cloud/services/migration-ddl";
 import { ensureSchema } from "@k2b/cloud/services/postgres";
 import { decryptValue } from "@k2b/cloud/services/settings/crypto";
 import type { SQL } from "bun";
+import { ACCESS_MAIL_SOURCES } from "./outgoing-mail-access";
 
 const log = logger("core:outgoing-mail");
 
@@ -135,6 +137,39 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       RETURNS pg_catalog.text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE
       AS $$ SELECT ARRAY(SELECT pg_catalog.lower(address) FROM pg_catalog.unnest(addresses) AS address) $$`.simple();
   });
+  await addColumns(db, "outgoing_mail.messages", { carries_access: "BOOLEAN NOT NULL DEFAULT false" });
+  // The table itself drops the content of a mail that carries access, so every writer that ends a mail does: delivery,
+  // cancelling, recovery, and an application of an earlier version, which stores such a mail without the marker.
+  await db.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.outgoing_mail.migrations', 0))`;
+    await tx
+      .unsafe(`CREATE OR REPLACE FUNCTION outgoing_mail.protect_access_mail() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_OP = 'INSERT' AND NOT NEW.carries_access AND NEW.app_id = 'core'
+        AND NEW.idempotency_key ~ '^notification-delivery:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
+        NEW.carries_access := EXISTS (
+          SELECT 1 FROM notifications.deliveries d JOIN notifications.events e ON e.id = d.event_id
+          WHERE d.id = split_part(NEW.idempotency_key, ':', 2)::uuid
+            AND e.definition_id IN (${ACCESS_MAIL_SOURCES.map((id) => `'${id}'`).join(", ")})
+        );
+      END IF;
+      IF NEW.carries_access AND NEW.status NOT IN ('queued', 'sending') THEN
+        NEW.text_body := NULL;
+        NEW.html_body := NULL;
+        NEW.headers := NULL;
+        NEW.content_purged_at := COALESCE(NEW.content_purged_at, now());
+      END IF;
+      RETURN NEW;
+    END
+    $$`)
+      .simple();
+  });
+  await replaceTrigger(
+    db,
+    "outgoing_mail.messages",
+    "outgoing_mail_messages_protect_access",
+    "CREATE TRIGGER outgoing_mail_messages_protect_access BEFORE INSERT OR UPDATE OF status, carries_access ON outgoing_mail.messages FOR EACH ROW EXECUTE FUNCTION outgoing_mail.protect_access_mail()",
+  );
 };
 
 /** Send-log search indexes on recipients and subjects. */
