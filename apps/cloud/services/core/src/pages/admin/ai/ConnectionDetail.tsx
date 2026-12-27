@@ -1,12 +1,13 @@
-import type { AiProvider } from "@k2b/cloud/shared";
+import type { AiProvider, AiRequestHeaderIssue } from "@k2b/cloud/shared";
 import { mutation } from "@k2b/stdlib/solid";
 import { Bar, Button, Facts, Field, Input, Menu, Notice, Pane, Section, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, onMount, Show } from "solid-js";
+import { revealError } from "../_area/reveal-error";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
 import { aiProviderState, aiProviderTypeInfo, aiProviderTypeLabel } from "./presentation";
-import { BoundaryField, HeaderRows } from "./provider-dialogs";
+import { aboutAddress, BoundaryField, HeaderRows, headerIssues } from "./provider-dialogs";
 import { AiProviderNotice } from "./provider-notice";
 import { AiProviderDetailSchema } from "./read-shapes";
 
@@ -33,7 +34,14 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
   const [headers, setHeaders] = createSignal<Header[]>(storedHeaders());
   const saving = () => saveMutation.loading() || toggleMutation.loading();
   const testing = () => testMutation.loading();
-  const [error, setError] = createSignal("");
+  const [error, showError] = createSignal("");
+  let failedNotice: HTMLDivElement | undefined;
+  // the deeds stand in the head and the words at the top of the page, which may be scrolled away
+  const setError = (words: string) => {
+    showError(words);
+    if (words) revealError(() => failedNotice);
+  };
+  const [refused, setRefused] = createSignal<readonly AiRequestHeaderIssue[]>([]);
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiProvider> | null>(null);
   let keyField: HTMLInputElement | HTMLTextAreaElement | undefined;
 
@@ -50,9 +58,12 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
   const dirty = () => fieldsDirty() || Boolean(key().trim()) || Object.keys(headerPatch()).length > 0;
 
   const saveMutation = mutation.create({
-    onBefore: () => ({ intent: { base: base(), key: key(), headerPatch: headerPatch() } }),
+    onBefore: () => ({ intent: { base: base(), key: key(), headers: headers(), headerPatch: headerPatch() } }),
     mutation: async ([fields, revision]: [fields: ReturnType<typeof draft>, revision: number], { abortSignal, intent }) => {
       setError("");
+      // a header the server would refuse: said at its row, and nothing is sent
+      setRefused(headerIssues(intent.headers));
+      if (refused().length) return;
       try {
         let provider: AiProvider = intent.base;
         if (fields.label !== provider.label || fields.baseUrl !== (provider.baseUrl ?? "") || fields.dataBoundary !== provider.dataBoundary)
@@ -94,7 +105,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, AiProviderDetailSchema);
         if (found) setConflict(found);
-        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        else setError(failure instanceof Error && aboutAddress(failure.message) ? t().addressInvalidHelp : t().saveFailed);
         throw failure;
       }
     },
@@ -139,7 +150,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, AiProviderDetailSchema);
         if (found) setConflict(found);
-        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        else setError(t().saveFailed);
         throw failure;
       }
     },
@@ -241,9 +252,11 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
         )}
       </Show>
       <Show when={error()}>
-        <Notice tone="bad" title={t().saveFailed}>
-          {error()}
-        </Notice>
+        <div ref={failedNotice}>
+          <Notice tone="bad" title={t().saveFailed}>
+            {error() === t().saveFailed ? undefined : error()}
+          </Notice>
+        </div>
       </Show>
       <Section icon="plug-connected" title={t().connection}>
         <Facts items={[{ label: t().type, value: aiProviderTypeLabel(t(), base().type), hint: t().typeFixed }]} />
@@ -306,7 +319,16 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
       </Section>
       <Show when={info().headers}>
         <Section icon="list-details" title={t().extraHeaders}>
-          <HeaderRows t={t()} headers={headers()} onChange={setHeaders} disabled={saving()} />
+          <HeaderRows
+            t={t()}
+            headers={headers()}
+            refused={refused()}
+            onChange={(next) => {
+              setHeaders(next);
+              setRefused([]);
+            }}
+            disabled={saving()}
+          />
         </Section>
       </Show>
     </Pane>

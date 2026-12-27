@@ -548,7 +548,12 @@ test("partial provider creation retries only pending key and header writes", asy
   await dialog.getByPlaceholder("Value", { exact: true }).fill("fictional-value");
   for (let attempt = 1; attempt <= 3; attempt++) {
     await dialog.getByRole("button", { name: "Save and choose models" }).click();
-    await dialog.getByText(attempt === 1 ? "Synthetic key failure" : "Synthetic header failure").waitFor();
+    await page.waitForFunction((count) => document.querySelectorAll('[role="dialog"] [aria-busy="true"]').length === count, 0);
+    await dialog
+      .getByRole("status")
+      .getByText(/^The provider was created/)
+      .waitFor();
+    expect({ attempt, keys, headers }).toEqual({ attempt, keys: Math.min(attempt, 2), headers: attempt - 1 });
   }
   expect(posts).toBe(1);
   expect(keys).toBe(2);
@@ -703,7 +708,8 @@ for (const kind of ["provider", "models", "variant", "delete"] as const) {
       expect(await dialog.isVisible()).toBe(true);
       expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isDisabled()).toBe(true);
       release?.();
-      await dialog.getByText("Synthetic rejected write", { exact: true }).waitFor();
+      const said = kind === "provider" ? "Could not save. Your changes are kept." : "Synthetic rejected write";
+      await dialog.getByText(said, { exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
     } finally {

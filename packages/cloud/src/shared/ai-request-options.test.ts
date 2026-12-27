@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AiExtraBodySchema } from "./ai-request-options";
+import { AiExtraBodySchema, AiRequestHeadersSchema, aiRequestHeaderIssues } from "./ai-request-options";
 
 test("extra parameters reserve model selection, answer counts and normalized provider keys", () => {
   for (const body of [
@@ -50,4 +50,29 @@ test("extra parameters reject non-JSON values and prototype keys without throwin
     expect(AiExtraBodySchema.safeParse(value).success).toBeFalse();
   }
   expect(AiExtraBodySchema.safeParse({ toString: true, chat_template_kwargs: { enable_thinking: false } }).success).toBeTrue();
+});
+
+test("a refused header is named with what is wrong, the same for a form and for the server", () => {
+  const refused = (headers: [string, unknown][]) => aiRequestHeaderIssues(headers).map(({ name, problem }) => `${name}: ${problem}`);
+  expect(
+    refused([
+      ["X-Title", "Demo"],
+      ["bad name", "Demo"],
+      ["Host", "Demo"],
+      ["x-title", null],
+      ["X-Greeting", "Grüße"],
+      ["X-Long", "a".repeat(4097)],
+    ]),
+  ).toEqual(["bad name: name", "Host: reserved", "x-title: duplicate", "X-Greeting: value", "X-Long: value"]);
+  for (const [name, value] of [
+    ["X-Title", "Demo"],
+    ["bad name", "Demo"],
+    ["Host", "Demo"],
+    ["", "Demo"],
+    ["X-Greeting", "Grüße"],
+    ["X-Removed", null],
+  ] as const)
+    expect(AiRequestHeadersSchema.safeParse({ [name]: value }).success).toBe(aiRequestHeaderIssues([[name, value]]).length === 0);
+  // the answer never repeats a value
+  expect(JSON.stringify(AiRequestHeadersSchema.safeParse({ "X-Greeting": "Grüße" }).error?.issues)).not.toContain("Grüße");
 });

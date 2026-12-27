@@ -26,7 +26,9 @@ entry point executes server work and must not be bundled into a client.
 
 In **Administration → AI → Models**, choose **Add provider**. If the provider
 was created but its key or headers could not be saved, retry to finish those
-steps. The dialog keeps the created provider and its current revision.
+steps. The dialog keeps the created provider and its current revision. Each provider
+ID and model ID exists once. The API answers a second one with status 400 and the
+code `id_taken`.
 
 Use `cld admin ai providers add --input-file provider.json --yes`. For example:
 
@@ -89,7 +91,8 @@ Keys and additional headers are encrypted and write-only. Reads return
 connection has been tested successfully. In the dialog, **Test connection**
 checks the address and the key before you save. A refused key or address is
 marked at its field, and everything you entered stays. Extra headers are supported for vLLM
-and OpenAI-compatible connections. Changing the connection type or base URL
+and OpenAI-compatible connections. The dialog marks a header with an invalid name or
+value at its row and creates no provider until you correct it. Changing the connection type or base URL
 clears the stored key and additional headers and resets the connection status.
 Enter the key again and test the connection after either change.
 

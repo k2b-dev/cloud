@@ -133,27 +133,36 @@ export const AiExtraBodySchema = z
   });
 
 const reservedHeaders = new Set(["content-type", "content-length", "host", "connection", "transfer-encoding"]);
+/** One header the server refuses: which one, and what about it. Never holds the submitted value. */
+export type AiRequestHeaderIssue = { name: string; problem: "name" | "duplicate" | "reserved" | "value" };
+/** The headers of a request the server refuses, so a form can mark them before it sends anything. */
+export const aiRequestHeaderIssues = (headers: readonly (readonly [name: string, value: unknown])[]): AiRequestHeaderIssue[] => {
+  const names = new Set<string>();
+  return headers.flatMap(([name, value]) => {
+    const lower = name.toLowerCase();
+    const problems: AiRequestHeaderIssue["problem"][] = [];
+    if (name.length > 128 || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) problems.push("name");
+    if (names.has(lower)) problems.push("duplicate");
+    names.add(lower);
+    if (reservedHeaders.has(lower)) problems.push("reserved");
+    if (value !== null && (typeof value !== "string" || value.length > 4096 || /[^\t\x20-\x7E]/.test(value))) problems.push("value");
+    return problems.map((problem) => ({ name, problem }));
+  });
+};
+const headerIssueMessages: Record<AiRequestHeaderIssue["problem"], string> = {
+  name: "Header names must be HTTP tokens of at most 128 characters.",
+  duplicate: "Duplicate header names are case-insensitive.",
+  reserved: "This HTTP header is reserved.",
+  value: "Header values must be strings of at most 4096 printable ASCII characters, spaces or tabs, or null to remove.",
+};
 // Validate with metadata-only messages: never include a submitted header value.
 export const AiRequestHeadersSchema = z
   .custom<Record<string, string | null>>(plainObject, "Extra headers must be a JSON object of names to strings or null.")
   .superRefine((headers, ctx) => {
     if (!plainObject(headers)) return;
     if (Object.keys(headers).length > 32) ctx.addIssue({ code: "custom", message: "At most 32 extra headers are allowed." });
-    const names = new Set<string>();
-    for (const [name, value] of Object.entries(headers)) {
-      const lower = name.toLowerCase();
-      if (name.length > 128 || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name))
-        ctx.addIssue({ code: "custom", path: [name], message: "Header names must be HTTP tokens of at most 128 characters." });
-      if (names.has(lower)) ctx.addIssue({ code: "custom", path: [name], message: "Duplicate header names are case-insensitive." });
-      names.add(lower);
-      if (reservedHeaders.has(lower)) ctx.addIssue({ code: "custom", path: [name], message: "This HTTP header is reserved." });
-      if (value !== null && (typeof value !== "string" || value.length > 4096 || /[^\t\x20-\x7E]/.test(value)))
-        ctx.addIssue({
-          code: "custom",
-          path: [name],
-          message: "Header values must be strings of at most 4096 printable ASCII characters, spaces or tabs, or null to remove.",
-        });
-    }
+    for (const { name, problem } of aiRequestHeaderIssues(Object.entries(headers)))
+      ctx.addIssue({ code: "custom", path: [name], message: headerIssueMessages[problem] });
   })
   .meta({
     type: "object",

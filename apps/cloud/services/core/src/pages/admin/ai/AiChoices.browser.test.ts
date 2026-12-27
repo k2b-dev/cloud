@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
-import { dialogPlaces } from "../../../../../../../../packages/ui/test/dialog-places";
+import { dialogPlaces, inSight } from "../../../../../../../../packages/ui/test/dialog-places";
 import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
 import { AI_PROVIDER_TYPES } from "./presentation";
 
@@ -67,7 +67,7 @@ test("each answer about the requests sends what it always sent, for a new provid
     await dialog.getByRole("textbox").nth(1).fill("https://ki.example.org/v1");
     await boundary(dialog, value).check();
     await save(dialog).click();
-    await dialog.getByText("Synthetic refusal").waitFor();
+    await dialog.getByText("Could not save. Your changes are kept.").waitFor();
     expect(sent.pop()).toEqual({
       id: "house-server",
       type: "openai-compatible",
@@ -87,7 +87,7 @@ test("each answer about the requests sends what it always sent, for a new provid
   expect(await boundary(page, "hosted").isChecked()).toBe(true);
   await boundary(page, "private").check();
   await page.locator("main").getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first().click();
-  await page.getByText("Synthetic refusal").first().waitFor();
+  await page.getByText("Could not save. Your changes are kept.").waitFor();
   expect(sent).toEqual([expect.objectContaining({ dataBoundary: "private" })]);
 });
 
@@ -203,8 +203,13 @@ const tested = [
   },
   {
     answer: { status: "error", message: "The model list has an unknown shape." },
-    en: "The model list has an unknown shape.",
-    de: "The model list has an unknown shape.",
+    en: "The provider request failed. Check the connection and try again.",
+    de: "Die Anfrage beim Anbieter ist fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+  },
+  {
+    answer: { status: "error", httpStatus: 429, message: `Too many requests ${"and more ".repeat(40)}` },
+    en: "The provider is receiving too many requests. Try again later.",
+    de: "Der Anbieter erhält zu viele Anfragen. Versuche es später erneut.",
   },
   { answer: { status: "ok", message: "", latencyMs: 84 }, en: "Connected · 84 ms", de: "Verbunden · 84 ms" },
 ] as const;
@@ -297,7 +302,7 @@ for (const size of sizes) {
       await kept("address");
       refusal = { status: 500, message: "Internal server error" };
       await save(dialog).click();
-      await status.getByText("Internal server error").waitFor();
+      await status.getByText(/^(Could not save|Speichern fehlgeschlagen)/).waitFor();
       await kept("failed");
       // the provider is there, but its key was refused: the words fit the foot and the key stays
       await page.route("**/api/admin/core/ai/providers", (route) =>
@@ -310,6 +315,147 @@ for (const size of sizes) {
       await status.getByText(/The provider was created|Angelegt, Zugangsdaten/).waitFor();
       await kept("key");
       await keepsLook();
+    });
+  }
+
+  for (const lang of ["en", "de"] as const) {
+    const says = {
+      en: {
+        name: "Not a valid header name.",
+        reserved: "Name not allowed.",
+        twice: "Name used twice.",
+        value: "Not ASCII or too long.",
+      },
+      de: {
+        name: "Kein gültiger Header-Name.",
+        reserved: "Dieser Name ist nicht erlaubt.",
+        twice: "Dieser Name kommt doppelt vor.",
+        value: "Kein ASCII oder zu lang.",
+      },
+    }[lang];
+    const refusals: { rows: [name: string, value: string][]; says: string }[] = [
+      { rows: [["bad name", "demo"]], says: says.name },
+      { rows: [["n".repeat(129), "demo"]], says: says.name },
+      { rows: [["", "demo"]], says: says.name },
+      { rows: [["Host", "demo"]], says: says.reserved },
+      { rows: [["X-Demo", "Grüße"]], says: says.value },
+      {
+        rows: [
+          ["X-Demo", "one"],
+          ["x-demo", "two"],
+        ],
+        says: says.twice,
+      },
+    ];
+    /** Fills the rows of extra headers: typed key by key, as a person does. */
+    const fillRows = async (scope: Page | Locator, rows: [name: string, value: string][]) => {
+      const names = scope.locator('input[placeholder="Name"]:not(:disabled)');
+      for (const [at, [name, value]] of rows.entries()) {
+        const field = names.nth((await names.count()) - rows.length + at);
+        await field.fill("");
+        await field.pressSequentially(name);
+        await field
+          .locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' k2-frow ')][1]")
+          .locator('input[type="password"]')
+          .fill(value);
+      }
+    };
+
+    /** On the phone the row above the button leaves it no room, and it waits in the menu beside it. */
+    const addRow = async (scope: Page | Locator) => {
+      const name = /^(Add header|Header hinzufügen)$/;
+      const add = scope.getByRole("button", { name });
+      if (await add.count()) return add.click();
+      await scope
+        .locator(".k2-bar", { has: page.getByText(/^(Stored encrypted|Werden verschlüsselt)/) })
+        .getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ })
+        .click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+
+    test(`at ${size.width} px, ${lang}: a header the server would refuse is marked at its row, for saving and for the test`, async () => {
+      await goto("sec=providers", size, lang);
+      const dialog = await newProvider();
+      await dialog.getByRole("radio").first().click();
+      await dialog.getByRole("textbox").nth(0).fill("House server");
+      await dialog.getByRole("textbox").nth(1).fill("https://ki.example.org/v1");
+      await dialog.getByRole("button", { name: /^(Advanced|Erweitert)$/ }).click();
+      let rows = 0;
+      for (const next of refusals) {
+        for (; rows < next.rows.length; rows++) await addRow(dialog);
+        await fillRows(dialog, next.rows);
+        const frame = async () => {
+          const { parts } = await dialogPlaces(dialog);
+          // and the height of the rows, whose hints make room for the words
+          const heights = await dialog
+            .locator(".k2-frow", { has: page.locator('input[placeholder="Name"]') })
+            .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
+          return [...parts.slice(0, 2), ...parts.slice(-2), ...heights];
+        };
+        const before = await frame();
+        const error = dialog.getByRole("alert").getByText(next.says).first();
+        const status = dialog.getByRole("status").getByText(/^(Check the extra headers|Prüfe die zusätzlichen Header)/);
+        for (const press of [save(dialog), dialog.getByRole("button", { name: /^(Test connection|Verbindung testen)$/ })]) {
+          await press.click();
+          await error.waitFor();
+          expect({ says: next.says, seen: [await inSight(error), await inSight(status)], frame: await frame() }).toEqual({
+            says: next.says,
+            seen: [true, true],
+            frame: before,
+          });
+          // typing takes the words away and keeps the field
+          const name = dialog.locator('input[placeholder="Name"]').last();
+          await name.press("End");
+          await name.pressSequentially("x");
+          expect(await focused(name)).toBe(true);
+          expect(await error.count()).toBe(0);
+          await name.press("Backspace");
+        }
+        await save(dialog).click();
+        await error.waitFor();
+        // the line of the row above "Add header" stops short with and without an error
+        const { problems } = await measureV2Layout(page, { root: ".k2-dialog" });
+        expect(problems.filter((problem) => !problem.startsWith("line div.k2-bar "))).toEqual([]);
+      }
+      expect(fixture.requests.filter((request) => request.method !== "GET")).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+
+    test(`at ${size.width} px, ${lang}: a stored provider marks a refused header and address and brings a failure into sight`, async () => {
+      let refusal = { status: 500, message: `Internal server error ${"and more ".repeat(40)}` };
+      await page.route("**/api/admin/core/ai/providers/cortecs", (route) =>
+        route.request().method() === "GET" ? route.fallback() : json(route, { message: refusal.message }, refusal.status),
+      );
+      const saveStored = page
+        .locator("main")
+        .getByRole("button", { name: /^(Save|Speichern)$/ })
+        .filter({ visible: true })
+        .first();
+      const end = () => page.locator("main .k2-sec").last().getByRole("textbox").last();
+      await goto("sec=providers&p=cortecs&pane=conn", size, lang);
+      await addRow(page.locator("main .k2-sec").last());
+      await fillRows(page.locator("main"), [["bad name", "demo"]]);
+      await boundary(page, "private").scrollIntoViewIfNeeded();
+      await boundary(page, "private").check();
+      await saveStored.click();
+      const error = page.getByRole("alert").getByText(says.name);
+      await error.waitFor();
+      expect(await inSight(error)).toBe(true);
+      expect(fixture.requests.filter((request) => request.method !== "GET")).toEqual([]);
+      // a failure stands at the top of the page, the last step was made at its end
+      await fillRows(page.locator("main"), [["X-Demo", "demo"]]);
+      await end().scrollIntoViewIfNeeded();
+      await saveStored.click();
+      const failed = page.getByRole("alert").getByText(/^(Could not save\.|Speichern fehlgeschlagen\.)/);
+      await failed.waitFor();
+      expect(await inSight(failed)).toBe(true);
+      refusal = { status: 400, message: "baseUrl: Invalid URL" };
+      await end().scrollIntoViewIfNeeded();
+      await saveStored.click();
+      const address = page.getByRole("alert").getByText(/^(Enter the whole address|Gib die ganze Adresse ein)/);
+      await address.waitFor();
+      expect(await inSight(address)).toBe(true);
+      expect(await page.getByText(/and more|baseUrl/).count()).toBe(0);
     });
   }
 

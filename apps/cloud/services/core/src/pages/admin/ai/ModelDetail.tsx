@@ -41,6 +41,7 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { z } from "zod";
+import { revealError } from "../_area/reveal-error";
 import { aiAreaHref } from "./area";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
@@ -188,8 +189,15 @@ export default function ModelDetail(props: {
   const [draft, setDraft] = createSignal(toDraft(props.model));
   const saving = () => saveMutation.loading();
   const testing = () => testMutation.loading();
-  const [error, setError] = createSignal("");
+  const [error, showError] = createSignal("");
+  let failedNotice: HTMLDivElement | undefined;
+  // the deeds stand in the head and the words at the top of the page, which may be scrolled away
+  const setError = (words: string) => {
+    showError(words);
+    if (words) revealError(() => failedNotice);
+  };
   const [jsonError, setJsonError] = createSignal("");
+  let extraParams: HTMLInputElement | HTMLTextAreaElement | undefined;
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelDetailData> | null>(null);
 
   const providerState = () => aiProviderState(props.provider);
@@ -269,6 +277,7 @@ export default function ModelDetail(props: {
         patch = patchFrom(value);
       } catch {
         setJsonError(t().extraParamsInvalid);
+        revealError(() => extraParams);
         return;
       }
 
@@ -490,9 +499,11 @@ export default function ModelDetail(props: {
         )}
       </Show>
       <Show when={error()}>
-        <Notice tone="bad" title={t().saveFailed}>
-          {error()}
-        </Notice>
+        <div ref={failedNotice}>
+          <Notice tone="bad" title={t().saveFailed}>
+            {error()}
+          </Notice>
+        </div>
       </Show>
 
       <Section
@@ -851,6 +862,9 @@ export default function ModelDetail(props: {
           </Field>
           <Field label={t().extraParams} hint={t().extraParamsHelp} error={jsonError() || undefined}>
             <Input
+              ref={(element) => {
+                extraParams = element;
+              }}
               multiline
               value={draft().extraBody}
               spellcheck={false}

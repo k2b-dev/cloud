@@ -1,4 +1,4 @@
-import type { AiProvider, AiProviderType } from "@k2b/cloud/shared";
+import { type AiProvider, type AiProviderType, type AiRequestHeaderIssue, aiRequestHeaderIssues } from "@k2b/cloud/shared";
 import { query as dataQuery, mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -19,13 +19,21 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, on, Show } from "solid-js";
 import { CappedNote, capped } from "../_area/capped";
+import { revealError } from "../_area/reveal-error";
 import { aiAreaHref } from "./area";
 import { AiAdminError, aiAdminApi, aiSlug, readAiAdmin, reloadAiArea } from "./client";
 import { aiAreaMessages } from "./messages";
 import { proposeAiModelIds } from "./model-ids";
-import { AI_PROVIDER_TYPES, type AiAreaMessages, aiProviderTypeDescription, aiProviderTypeInfo, aiProviderTypeLabel } from "./presentation";
+import {
+  AI_PROVIDER_TYPES,
+  type AiAreaMessages,
+  aiProviderFailureText,
+  aiProviderTypeDescription,
+  aiProviderTypeInfo,
+  aiProviderTypeLabel,
+} from "./presentation";
 
 type TestResult = { status: "ok" | "unreachable" | "key_rejected" | "error"; httpStatus?: number; message: string; latencyMs?: number };
 type AvailableModel = {
@@ -46,13 +54,20 @@ const testLine = (t: AiAreaMessages, result: TestResult | null, busy: boolean): 
   if (busy) return { text: t.testBusy };
   if (!result) return undefined;
   if (result.status === "ok") return { tone: "ok", text: `${t.stOk}${result.latencyMs ? ` · ${Math.round(result.latencyMs)} ms` : ""}` };
-  if (result.status === "key_rejected") return { tone: "bad", text: t.testFailKey };
-  if (result.status === "unreachable") return { tone: "bad", text: t.testFailNet };
-  return { tone: "bad", text: aboutAddress(result.message) ? t.addressInvalidHelp : result.message };
+  if (aboutAddress(result.message)) return { tone: "bad", text: t.addressInvalidHelp };
+  return { tone: "bad", text: aiProviderFailureText(t, result.status, result.httpStatus ? String(result.httpStatus) : null) };
 };
 
+/** What the server would refuse about the rows of extra headers. An empty row is no header; a stored one keeps its value. */
+export const headerIssues = (headers: readonly { name: string; value: string; stored?: boolean }[]) =>
+  aiRequestHeaderIssues(
+    headers
+      .filter((header) => header.name.trim() || header.value)
+      .map((header) => [header.name.trim(), header.stored && !header.value ? null : header.value]),
+  );
+
 /** The server's check names the field it refuses first ("baseUrl: Invalid URL"). */
-const aboutAddress = (message: string) => message.startsWith("baseUrl:");
+export const aboutAddress = (message: string) => message.startsWith("baseUrl:");
 
 /** The picture and the effect of each data boundary; what a boundary does today is decided in `packages/cloud/src/ai/settings.ts`. */
 const boundaryCard = (t: AiAreaMessages, boundary: Boundary) => {
@@ -127,52 +142,84 @@ export function BoundaryField(props: {
   );
 }
 
-/** Extra headers: names are visible, values are write-only. A stored header keeps its name and shows no value. */
+/**
+ * Extra headers: names are visible, values are write-only. A stored header keeps its name and shows no value. What the
+ * server refuses stands at the name or the value it is about, in the room of its hint.
+ */
 export function HeaderRows(props: {
   t: AiAreaMessages;
   headers: { name: string; value: string; stored?: boolean }[];
+  refused: readonly AiRequestHeaderIssue[];
   onChange: (headers: { name: string; value: string; stored?: boolean }[]) => void;
   disabled?: boolean;
 }) {
   const update = (index: number, patch: Partial<{ name: string; value: string }>) =>
     props.onChange(props.headers.map((header, position) => (position === index ? { ...header, ...patch } : header)));
+  const nameError = (name: string) => {
+    const problem = props.refused.find((issue) => issue.name === name.trim() && issue.problem !== "value")?.problem;
+    if (problem === "duplicate") return props.t.headerNameTwice;
+    if (problem === "reserved") return props.t.headerNameReserved;
+    return problem ? props.t.headerNameInvalid : undefined;
+  };
+  const valueError = (name: string) =>
+    props.refused.some((issue) => issue.name === name.trim() && issue.problem === "value") ? props.t.headerValueInvalid : undefined;
+  const fields: { name?: Element; value?: Element }[] = [];
+  createEffect(
+    on(
+      () => props.refused,
+      (refused) => {
+        const at = props.headers.findIndex((header) => nameError(header.name) || valueError(header.name));
+        if (refused.length && at >= 0) revealError(() => (nameError(props.headers[at]!.name) ? fields[at]?.name : fields[at]?.value));
+      },
+      { defer: true },
+    ),
+  );
   return (
     <>
-      <For each={props.headers}>
+      {/* by place, not by content: a row stays the same element while its name or value is typed */}
+      <Index each={props.headers}>
         {(header, index) => (
           <Field.Row>
-            <Field label={props.t.headerName}>
+            <Field label={props.t.headerName} hint={props.t.headerNameHint} error={nameError(header().name)}>
               <Input
-                value={header.name}
+                ref={(element) => {
+                  fields[index] = { ...fields[index], name: element };
+                }}
+                value={header().name}
                 placeholder={props.t.headerName}
-                disabled={props.disabled || header.stored}
+                disabled={props.disabled || header().stored}
                 spellcheck={false}
                 autocapitalize="off"
-                onInput={(value) => update(index(), { name: value })}
+                onInput={(value) => update(index, { name: value })}
               />
             </Field>
             <Field
               label={props.t.headerValue}
+              hint={props.t.headerValueHint}
+              error={valueError(header().name)}
               action={{
                 label: props.t.delete,
                 icon: "x",
                 danger: true,
                 disabled: props.disabled,
-                onClick: () => props.onChange(props.headers.filter((_, position) => position !== index())),
+                onClick: () => props.onChange(props.headers.filter((_, position) => position !== index)),
               }}
             >
               <Input
                 type="password"
                 autocomplete="off"
-                value={header.value}
-                placeholder={header.stored ? props.t.keyKeep : props.t.headerValue}
+                ref={(element) => {
+                  fields[index] = { ...fields[index], value: element };
+                }}
+                value={header().value}
+                placeholder={header().stored ? props.t.keyKeep : props.t.headerValue}
                 disabled={props.disabled}
-                onInput={(value) => update(index(), { value })}
+                onInput={(value) => update(index, { value })}
               />
             </Field>
           </Field.Row>
         )}
-      </For>
+      </Index>
       <Bar
         start={<Text type="meta">{props.t.headersHelp}</Text>}
         end={
@@ -205,7 +252,16 @@ export function AddProviderDialog(props: {
   const [test, setTest] = createSignal<TestResult | null>(null);
   const testing = () => runTestMutation.loading();
   const saving = () => saveMutation.loading();
-  const [failure, setFailure] = createSignal<{ words: string; field?: "name" | "address" }>();
+  const [failure, setFailure] = createSignal<{
+    words: string;
+    field?: "name" | "address";
+    headers?: readonly AiRequestHeaderIssue[];
+  }>();
+  /** Something at a field: the foot says what to do, and the field comes into view. */
+  const refuse = (said: NonNullable<ReturnType<typeof failure>>) => {
+    setFailure(said);
+    revealError();
+  };
   const info = () => (type() ? aiProviderTypeInfo(type()!) : null);
   /** The type whose fields the form shows; before a choice the one with the most, so the form's room is there already. */
   const shape = () => info() ?? aiProviderTypeInfo("openai-compatible");
@@ -216,6 +272,13 @@ export function AddProviderDialog(props: {
         .filter((header) => header.name.trim())
         .map((header) => [header.name.trim(), header.value]),
     );
+  /** The extra headers the server would refuse: said at their rows, and nothing is sent. */
+  const headersRefused = (rows: { name: string; value: string }[]) => {
+    const refused = info()?.headers ? headerIssues(rows) : [];
+    // the rows bring the first of them into view
+    if (refused.length) setFailure({ words: t().headersRefusedHelp, headers: refused });
+    return refused.length > 0;
+  };
   const canSave = (): boolean =>
     Boolean(type() && name().trim() && providerId() && (info()?.url !== "required" || url().trim()) && !saving());
   // While a write runs nothing closes the dialog: Escape, the close button and a press outside wait for it.
@@ -239,6 +302,7 @@ export function AddProviderDialog(props: {
 
       setTest(null);
       setFailure(undefined);
+      if (headersRefused(intent.headers)) return;
       try {
         const response = await aiAdminApi.providers.test.$post(
           {
@@ -252,9 +316,14 @@ export function AddProviderDialog(props: {
           { init: { signal: abortSignal } },
         );
         setTest(await readAiAdmin<TestResult>(response, t().testFailNet));
+        if (test()?.status !== "ok") revealError();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setTest({ status: "error", message: failure instanceof AiAdminError ? failure.message : t().testFailed });
+        const said = failure instanceof AiAdminError ? failure.message : "";
+        if (aboutAddress(said)) {
+          setTest({ status: "error", message: said });
+          revealError();
+        } else setFailure({ words: t().testFailed });
         throw failure;
       }
     },
@@ -282,9 +351,10 @@ export function AddProviderDialog(props: {
 
       setFailure(undefined);
       if (!created() && props.existing.includes(intent.providerId)) {
-        setFailure({ words: t().nameTakenHelp, field: "name" });
+        refuse({ words: t().nameTakenHelp, field: "name" });
         return;
       }
+      if (headersRefused(intent.headers)) return;
       try {
         let provider =
           created() ??
@@ -338,9 +408,10 @@ export function AddProviderDialog(props: {
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const said = failure instanceof AiAdminError ? failure.message : "";
-        if (created()) setFailure({ words: [t().providerCreatedRetry, said].filter(Boolean).join(" ") });
-        else if (aboutAddress(said)) setFailure({ words: t().addressInvalidHelp, field: "address" });
-        else setFailure({ words: said || t().saveFailed });
+        if (created()) setFailure({ words: t().providerCreatedRetry });
+        else if (aboutAddress(said)) refuse({ words: t().addressInvalidHelp, field: "address" });
+        else if (failure instanceof AiAdminError && failure.code === "id_taken") refuse({ words: t().nameTakenHelp, field: "name" });
+        else setFailure({ words: t().saveFailed });
         throw failure;
       }
     },
@@ -504,7 +575,16 @@ export function AddProviderDialog(props: {
               />
               <Disclosure title={t().advanced}>
                 <Show when={shape().headers}>
-                  <HeaderRows t={t()} headers={headers()} onChange={setHeaders} disabled={saving()} />
+                  <HeaderRows
+                    t={t()}
+                    headers={headers()}
+                    refused={failure()?.headers ?? []}
+                    onChange={(next) => {
+                      setHeaders(next);
+                      setFailure(undefined);
+                    }}
+                    disabled={saving()}
+                  />
                 </Show>
                 <Field label={t().providerId} hint={t().modelIdHelp}>
                   <Input
@@ -630,6 +710,7 @@ export function AddModelsDialog(props: {
     mutation: async (_: void, { abortSignal, intent }) => {
       if (intent.picks.some((model) => model.kind === "decision" && !model.contextWindow)) {
         setError(t().decisionHelp);
+        revealError();
         return;
       }
       if (!intent.count || knownIds.loading() || !!knownIds.error() || modelIds() === undefined || !idsValid()) return;
@@ -661,7 +742,14 @@ export function AddModelsDialog(props: {
         return reloadAiArea(aiAreaHref({ sec: "providers", p: props.providerId, m: created.models[0]?.id ?? "" }));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(failure instanceof AiAdminError || failure instanceof Error ? failure.message : t().saveFailed);
+        setError(
+          failure instanceof AiAdminError && failure.code === "id_taken"
+            ? t().modelIdUnique
+            : failure instanceof Error
+              ? failure.message
+              : t().saveFailed,
+        );
+        revealError();
         throw failure;
       }
     },

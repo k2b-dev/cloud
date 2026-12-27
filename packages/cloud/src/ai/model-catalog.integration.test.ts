@@ -41,6 +41,13 @@ suite("AI model catalog migration and revisions", () => {
         user.id,
       );
       expect(model?.id).toBe(id);
+      // an ID that is taken is the caller's to change, not a failure of the server
+      await expect(
+        aiModelCatalog.createProvider({ id, type: "ollama", label: "Again", dataBoundary: "private" }, user.id),
+      ).rejects.toMatchObject({ code: "id_taken" });
+      await expect(aiModelCatalog.createModels(id, [{ id, label: "Again", providerModel: "again" }], user.id)).rejects.toMatchObject({
+        code: "id_taken",
+      });
       expect(model?.outputTokenLimit).toBe(65_536);
       const pricing = { inputPerMillion: 2.5, outputPerMillion: 10 };
       await expect(
