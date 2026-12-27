@@ -206,7 +206,6 @@ parentheses, `,` and `;` separate the values.
 | To | Use | Example |
 | --- | --- | --- |
 | Multiply a column or a range | `PRODUCT` | `=PRODUCT(D2:D5)` |
-| Find the place in a ranking | `RANK` | `=RANK(Points, Points)` |
 | Choose between several cases | `IFS` | `=IFS(Points > 90, "A", Points > 75, "B", "C")` |
 | Round up or down | `ROUNDUP`, `ROUNDDOWN` | `=ROUNDUP(Price, 1)` |
 | Move a date | `DATEADD` | `=DATEADD(Start, 2, "weeks")` |

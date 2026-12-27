@@ -1152,25 +1152,6 @@ const FUNCTIONS: Record<string, FuncImpl> = {
   },
 
   PRODUCT: (args, state) => aggregateColumn("PRODUCT", args, state, (nums) => (nums.length === 0 ? 0 : nums.reduce((a, b) => a * b, 1))),
-  RANK: (args, state) => {
-    if (args.length !== 2) return argCountError("RANK", "2 arguments (number, column)", args.length);
-    const v = state.evaluate(args[0]!);
-    if (v.kind === "error") return v;
-    const n = numberArg(v, state, `RANK: first argument is not a number`);
-    if (typeof n !== "number") return n;
-    const col = collectColumnValues(args[1]!, state);
-    if ("kind" in col) return col;
-    const own = withoutRest(n, v);
-    let place = 1;
-    for (const value of col.values) {
-      const other = numberOf(value, state.ctx);
-      if (other === null) continue;
-      if (typeof other !== "number") return other;
-      // Two amounts that look the same share a place.
-      if (other > n && withoutRest(other, value) !== own) place++;
-    }
-    return ok(place);
-  },
 
   // --- PERCENT helper — sugar for ROUND(part / total * 100, 2) ---
   PERCENT: (args, state) => {

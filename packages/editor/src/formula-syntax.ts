@@ -92,7 +92,6 @@ const LIST_ARGUMENTS: Record<string, (index: number) => boolean> = {
     ]),
   ),
   SUMIF: (index) => index < 2,
-  RANK: (index) => index === 1,
 };
 
 // =============================================================================

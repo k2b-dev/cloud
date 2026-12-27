@@ -129,11 +129,9 @@ describe("spelling", () => {
 });
 
 describe("new functions", () => {
-  test("PRODUCT, RANK, ROUNDUP and ROUNDDOWN", () => {
+  test("PRODUCT, ROUNDUP and ROUNDDOWN", () => {
     expect(value("=PRODUCT(C2:C3)")).toBe(400);
     expect(value("=PRODUCT(C5:C5)")).toBe(0);
-    expect(value("=RANK(C2, C)")).toBe(3);
-    expect(value("=RANK(Price, Price)", 1, 3)).toBe(1);
     expect(value("=ROUNDUP(2.31, 1)")).toBe(2.4);
     expect(value("=ROUNDDOWN(2.39, 1)")).toBe(2.3);
     expect(value("=ROUNDUP(-2.1)")).toBe(-3);

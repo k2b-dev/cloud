@@ -63,7 +63,7 @@ A cell that starts with a number but is not one number, such as `10-20`, `1 h 30
 
 In a formula, write a decimal point, as in `=Price * 1.19`. Outside the parentheses of a function, a decimal comma works too, as in `=Price * 0,05`. Inside them, `,` and `;` separate arguments, so `ROUND(2,5)` has two arguments. Text that a formula builds follows the same rule, so `REPLACE("1,5", ",", ".")` is `1.5`.
 
-`RANK`, `ROUNDUP`, `ROUNDDOWN`, and `DATEADD` ignore the tiny rest that a computer leaves behind some results: `1.1 * 3` counts as `3.3`. They use six decimals of a calculated number, and more when `ROUNDUP` or `ROUNDDOWN` keeps more than three digits.
+`ROUNDUP`, `ROUNDDOWN`, and `DATEADD` ignore the tiny rest that a computer leaves behind some results: `1.1 * 3` counts as `3.3`. They use six decimals of a calculated number, and more when `ROUNDUP` or `ROUNDDOWN` keeps more than three digits.
 
 ## Operators
 
@@ -95,7 +95,6 @@ Each `column` can be a title, a letter, `E:E`, or a range such as `D2:D5`.
 | `COUNTIF(column, value)` | Count cells equal to the value. |
 | `SUMIF(sumColumn, conditionColumn, value)` | Sum values whose corresponding condition cell equals the value. |
 | `PRODUCT(column)` | Multiply numeric cells. |
-| `RANK(number, column)` | Place of the number among the numbers of the column. The largest has place 1, and equal numbers share a place. |
 
 `COUNTIF` and `SUMIF` match a cell the way `==` does: text exactly, numbers and ISO dates by value. A `1,50` cell matches `1.5`. A `5 €` cell matches both `5` and `"5 €"`, but not `"5.00 €"`. The two columns or ranges of `SUMIF` must have the same size.
 

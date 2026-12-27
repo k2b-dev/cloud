@@ -70,12 +70,6 @@ const FORMULAS: Formula[] = [
   { name: "COUNTIF", detail: "(column, value) — count matching cells", args: "${1:Column}, ${2:'value'}", icon: "ti-tallymark-4" },
   { name: "SUMIF", detail: "(sumCol, condCol, value) — conditional sum", args: "${1:SumCol}, ${2:CondCol}, ${3:'value'}", icon: "ti-sum" },
   { name: "PRODUCT", detail: "(column) — multiplies: PRODUCT(D2:D5)", args: "${1:Column}", icon: "ti-x" },
-  {
-    name: "RANK",
-    detail: "(number, column) — place: RANK(C2, C:C)",
-    args: "${1:number}, ${2:Column}",
-    icon: "ti-trophy",
-  },
   // Sugar ────────────────────────────────────────────────────────
   { name: "PERCENT", detail: "(part, total) — rounded percent", args: "${1:part}, ${2:total}", icon: "ti-percentage" },
   { name: "PROGRESS", detail: "(ratio) or (done, total) — progress bar", args: "${1:done}, ${2:total}", icon: "ti-progress" },
@@ -154,7 +148,6 @@ const formulaHelp = i18n.define({
       COUNTIF: "(column, value) — count matching cells",
       SUMIF: "(sumCol, condCol, value) — conditional sum",
       PRODUCT: "(column) — multiplies: PRODUCT(D2:D5)",
-      RANK: "(number, column) — place: RANK(C2, C:C)",
       PERCENT: "(part, total) — rounded percent",
       PROGRESS: "(ratio) or (done, total) — progress bar",
       ROWSUM: "() — sum of other cells in row",
@@ -207,7 +200,6 @@ const formulaHelp = i18n.define({
       COUNTIF: "(Spalte, Wert) — passende Zellen zählen",
       SUMIF: "(Summenspalte, Bedingungsspalte, Wert) — bedingte Summe",
       PRODUCT: "(Spalte) — malnehmen: PRODUCT(D2:D5)",
-      RANK: "(Zahl, Spalte) — Platz: RANK(C2, C:C)",
       PERCENT: "(Teil, Gesamt) — gerundete Prozent",
       PROGRESS: "(Anteil) oder (erledigt, gesamt) — Fortschrittsbalken",
       ROWSUM: "() — Summe der übrigen Zellen der Zeile",

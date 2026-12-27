@@ -19,7 +19,7 @@ type Kind = {
   /** The error that the cell shows instead of a value. */
   fails?: string;
 };
-type Language = { name: string; locale: string; kinds: Kind[]; limits: { cell: string; reads: number }[] };
+type Language = { name: string; locale: string; kinds: Kind[] };
 
 /** `thousands` is what the third kind of the language shows, in B4. */
 const others = (progress: string, thousands: string): Kind[] => [
@@ -58,13 +58,6 @@ const LANGUAGES: Language[] = [
       ...written,
       ...others("0,5/2", "2.500"),
     ],
-    limits: [
-      { cell: "1.500", reads: 1500 },
-      { cell: "250", reads: 250 },
-      { cell: "1.234,50", reads: 1234.5 },
-      { cell: "12,50", reads: 12.5 },
-      { cell: "12,375", reads: 12.375 },
-    ],
   },
   {
     name: "English",
@@ -82,21 +75,14 @@ const LANGUAGES: Language[] = [
       ...written,
       ...others("0.5/2", "2,500"),
     ],
-    limits: [
-      { cell: "1,500", reads: 1500 },
-      { cell: "250", reads: 250 },
-      { cell: "1,234.50", reads: 1234.5 },
-      { cell: "12.50", reads: 12.5 },
-      { cell: "12.375", reads: 12.375 },
-    ],
   },
 ];
 
-describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
-  // A names the row, B holds the kind of value, C the numbers that are searched. The formulas stand in D.
-  const headers = ["Name", "Value", "Number", "Result"];
-  const rows = kinds.map((kind, index) => [kind.name, kind.cell, limits[index]?.cell ?? "", ""]);
-  const evaluate = (source: string): EvalResult => evaluateFormula(source, { headers, rows, currentRow: rows.length - 1, currentCol: 3 });
+describe.each(LANGUAGES)("$name", ({ locale, kinds }) => {
+  // A names the row, B holds the kind of value. The formulas stand in C.
+  const headers = ["Name", "Value", "Result"];
+  const rows = kinds.map((kind) => [kind.name, kind.cell, ""]);
+  const evaluate = (source: string): EvalResult => evaluateFormula(source, { headers, rows, currentRow: rows.length - 1, currentCol: 2 });
   const outcome = (result: EvalResult) => (result.kind === "ok" ? result.value : result.code);
 
   /** Every kind for which the formula shows something else than expected. */
@@ -141,15 +127,7 @@ describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
   });
 
   test("a number in the header is read like one in the first row", () => {
-    const typed = [
-      ...kinds.map((kind) => kind.cell),
-      ...limits.map((limit) => limit.cell),
-      "1.000",
-      "1,000",
-      "1.000 €",
-      "1,500 kg",
-      "12.10.2026",
-    ]
+    const typed = [...kinds.map((kind) => kind.cell), "1.000", "1,000", "1.000 €", "1,500 kg", "12.10.2026"]
       // A title is never a formula.
       .filter((cell) => !cell.startsWith("="));
     const decimals = locale === "de" ? "2,50" : "2.50";
@@ -162,7 +140,6 @@ describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
         "C? = 1000",
         "C? >= 1000",
         "SUM(A?:C?)",
-        "RANK(C?, A?:C?)",
         'IFS(C? >= 1000, "much", "little")',
         "C? ^ 2",
         "TRIM(C?) * 2",
@@ -215,7 +192,7 @@ describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
     expect(evaluateFormula("=SUM(B1:C1)", { ...prices, currentRow: 0, currentCol: 0 })).toEqual({ kind: "ok", value: 1100 });
   });
 
-  test("^, ROUNDUP, ROUNDDOWN, PRODUCT and RANK", () => {
+  test("^, ROUNDUP, ROUNDDOWN and PRODUCT", () => {
     expect(
       wrong(
         (cell) => `=${cell} ^ 2`,
@@ -230,8 +207,6 @@ describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
     ).toEqual([]);
     expect(wrong((cell) => `=ROUNDUP(${cell})`, number(Math.ceil))).toEqual([]);
     expect(wrong((cell) => `=ROUNDDOWN(${cell})`, number(Math.floor))).toEqual([]);
-    const rank = (value: number) => 1 + limits.filter((limit) => limit.reads > value).length;
-    expect(wrong((cell) => `=RANK(${cell}, C:C)`, number(rank))).toEqual([]);
     for (const [index, kind] of kinds.entries()) {
       // A function over many cells skips text and shows a number that it cannot read.
       const wanted = kind.reads === "unreadable" ? "NON_NUMERIC" : kind.reads === "text" ? 0 : kind.reads * 2;
@@ -366,22 +341,6 @@ describe("the rest that binary calculation leaves", () => {
       currentCol: 1,
     });
 
-  test("RANK gives equal amounts one place", () => {
-    const amounts: { formula: string; cents: number }[] = [];
-    for (let price = 1; price <= 40; price++)
-      for (let count = 1; count <= 12; count++) amounts.push({ formula: `=${cents(price)} * ${count}`, cents: price * count });
-    for (const base of [100, 1_000_00, 1_000_000_00])
-      for (let rest = 1; rest <= 40; rest++) amounts.push({ formula: `=${cents(base + rest)} - ${cents(base)}`, cents: rest });
-    for (let amount = 1; amount <= 40; amount++) amounts.push({ formula: cents(amount), cents: amount });
-    const table = { headers: ["Amount", "Result"], rows: amounts.map((amount) => [amount.formula, ""]), currentRow: 0, currentCol: 1 };
-    const wrong = amounts.flatMap((amount, index) => {
-      const place = 1 + amounts.filter((other) => other.cents > amount.cents).length;
-      const result = evaluateFormula(`=RANK(A${index + 2}, A:A)`, table);
-      return result.kind === "ok" && result.value === place ? [] : [{ ...amount, place, result }];
-    });
-    expect(wrong).toEqual([]);
-  });
-
   test("ROUNDUP and ROUNDDOWN round the amount that the cell shows", () => {
     const wrong: unknown[] = [];
     for (const base of [100, 1_000_00, 1_000_000_00])
@@ -412,17 +371,13 @@ describe("the rest that binary calculation leaves", () => {
   });
 
   test("typed numbers keep all their decimals", () => {
-    const typed = ["0.0000001", "0,0000002", "0.0000003", "-0.0000001"];
-    expect(typed.map((_, row) => calculate(typed, `=RANK(A${row + 2}, A:A)`))).toEqual(
-      [3, 2, 1, 4].map((value) => ({ kind: "ok", value })),
-    );
-    expect(calculate(typed, "=ROUNDUP(A2)")).toEqual({ kind: "ok", value: 1 });
+    const typed = ["0.0000001", "0,0000002", "-0.0000001"];
+    expect(typed.map((_, row) => calculate(typed, `=ROUNDUP(A${row + 2})`))).toEqual([1, 1, -1].map((value) => ({ kind: "ok", value })));
     expect(calculate(typed, "=ROUNDUP(2.0000001)")).toEqual({ kind: "ok", value: 3 });
     expect(calculate(typed, "=ROUNDUP(-2.0000001)")).toEqual({ kind: "ok", value: -3 });
     expect(calculate(typed, "=ROUNDUP(1 / 3, 6)")).toEqual({ kind: "ok", value: 0.333334 });
     // Whole numbers have no such rest, however long they are.
-    const long = ["=1234567890123456 + 1", "=1234567890123456 * 1"];
-    expect(calculate(long, "=RANK(A3, A:A)")).toEqual({ kind: "ok", value: 2 });
+    expect(calculate([""], "=ROUNDUP(1234567890123456 + 1)")).toEqual({ kind: "ok", value: 1234567890123457 });
   });
 });
 
@@ -490,7 +445,7 @@ describe("what stays", () => {
   });
 
   test("the functions and the sign that this language does not have", () => {
-    for (const name of ["SUMIFS", "COUNTIFS", "LOOKUP", "JOIN"])
+    for (const name of ["SUMIFS", "COUNTIFS", "LOOKUP", "JOIN", "RANK"])
       expect(evaluateFormula(`=${name}(A2, A:A)`, context)).toMatchObject({ kind: "error", code: "UNKNOWN_FUNCTION" });
     expect(evaluateFormula('=A2 & " EUR"', context)).toMatchObject({
       kind: "error",
