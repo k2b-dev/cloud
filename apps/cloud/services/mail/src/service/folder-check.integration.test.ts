@@ -98,7 +98,12 @@ suite("mail folder checks", () => {
       const before = await entriesWritten(streams);
       const due = await submitDueFolderSyncs(EVERY_FOLDER);
       expect(due).toHaveLength(26);
-      await waitFor(async () => (await settled(small)) && (await settled(large)), "both checks");
+      await waitFor(
+        async () =>
+          server.checked(small).length >= 2 && server.checked(large).length >= 24 && (await settled(small)) && (await settled(large)),
+        "every folder's check",
+      );
+      // fixed wait: the broker confirms the end of the jobs shortly after their last look.
       await Bun.sleep(300);
       expect(server.checked(small)).toHaveLength(2);
       expect(server.checked(large)).toHaveLength(24);
