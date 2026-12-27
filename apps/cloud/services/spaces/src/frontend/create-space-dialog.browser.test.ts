@@ -28,7 +28,8 @@ const open = async (view: View, answers: Answer[] = []) => {
       return new Promise(() => {});
     },
   });
-  // on the phone the entry stands in the menu of Cloud's own bar, which this page does not have
+  // a narrow window hides the sidebar with its plus, so nobody can press it there; the dialog must show all the same,
+  // because a window can become narrow while it is open
   const opener = page.tab.getByRole("button", { name: "New space", includeHidden: true });
   const start = () => (view.touch ? opener.dispatchEvent("click") : opener.click());
   return { ...page, sent, opener, start };
