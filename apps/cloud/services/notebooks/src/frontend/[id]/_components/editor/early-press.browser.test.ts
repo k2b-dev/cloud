@@ -545,31 +545,36 @@ for (const width of [1440, 390])
         }
       }, 30_000);
 
-for (const by of ["a click", "Enter", "Space"])
-  test(`the result of a formula in Markdown and an image do in the early view what they do in the editor: ${by}`, async () => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-    const errors = collectErrors(page);
-    const press = (element: Locator) => (by === "a click" ? element.click() : element.press(by));
-    try {
-      await page.addInitScript(() => {
-        const writeText = async (text: string) => void Reflect.set(window, "copied", text);
-        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-      });
-      const markdown = await openEarly(page, "press&page&mode=source");
-      await press(markdown.preview.locator(".cm-formula-preview"));
-      await markdown.takeOver();
-      await page.waitForFunction(() => Reflect.get(window, "copied") === "2");
-      await page.unrouteAll();
-      const rich = await openEarly(page, "kinds&page");
-      await press(rich.preview.locator(".cm-image-widget").first());
-      await rich.takeOver();
-      // The picture has no details here, so the editor offers it as a download.
-      await page.getByText("Download “A plan”?").waitFor();
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  }, 40_000);
+/** Neither is a button of the browser: the note it stands in, its element, and what a press does. */
+const OWN_BUTTONS: Record<string, [query: string, element: string, done: (page: Page) => Promise<unknown>]> = {
+  "the result of a formula in Markdown": [
+    "press&page&mode=source",
+    ".cm-formula-preview",
+    (page) => page.waitForFunction(() => Reflect.get(window, "copied") === "2"),
+  ],
+  // The picture has no details here, so the editor offers it as a download.
+  "an image": ["kinds&page", ".cm-image-widget", (page) => page.getByText("Download “A plan”?").waitFor()],
+};
+for (const [name, [query, selector, done]] of Object.entries(OWN_BUTTONS))
+  for (const by of ["a click", "Enter", "Space"])
+    test(`${name} does in the early view what it does in the editor: ${by}`, async () => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      const errors = collectErrors(page);
+      try {
+        await page.addInitScript(() => {
+          const writeText = async (text: string) => void Reflect.set(window, "copied", text);
+          Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+        });
+        const { preview, takeOver } = await openEarly(page, query);
+        const element = preview.locator(selector).first();
+        await (by === "a click" ? element.click() : element.press(by));
+        await takeOver();
+        await done(page);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
 
 /** What looks like a button in a note's text, and only takes the caret there when it is pressed. */
 const CARET_ONLY = ".cm-notice-card-widget, .k2b-ste-cell";
