@@ -93,6 +93,7 @@ set -euo pipefail
 profile=$1
 target=$2
 mkdir -p "$target"
+: > "$target/not-saved.txt"
 
 pages() {
   local page next=""
@@ -107,15 +108,21 @@ pages() {
   done
 }
 
-# Remove freeipa here if your Cloud does not use it.
 for storage in cloud freeipa; do
+  # Cloud does not list or open anything in an area that is switched off.
+  issue=$(cld --profile "$profile" filesv2 admin inventory --storage "$storage" --kind users --json \
+    2> /dev/null | jq -r '.issue // empty')
+  if [ "$issue" = area_disabled ]; then
+    echo "Switched off: $storage" >> "$target/not-saved.txt"
+    continue
+  fi
   for kind in users groups; do
     items=$(pages inventory --storage "$storage" --kind "$kind")
     jq -r --arg place "$storage/$kind" \
       'select(.actions.browse) | "\($place)/\(.name)"' <<<"$items"
     jq -r --arg place "$storage/$kind" \
       'select((.actions.browse | not) and .status != "missing")
-       | "Look at this one yourself: \($place)/\(.name) (\(.status))"' <<<"$items" >&2
+       | "Cannot be opened: \($place)/\(.name) (\(.status))"' <<<"$items" >> "$target/not-saved.txt"
   done
   items=$(pages archives list --storage "$storage")
   jq -r --arg place "$storage/archive" '"\($place)/\(.id)"' <<<"$items"
@@ -127,13 +134,26 @@ failed=0
 while read -r address; do
   echo "== $address"
   cld --profile "$profile" filesv2 admin files get "$address:/" "$target/$address" \
-    --recursive < /dev/null || { echo "INCOMPLETE: $address" >&2; failed=1; }
+    --recursive < /dev/null || { echo "Incomplete: $address" >> "$target/not-saved.txt"; failed=1; }
 done < "$target/storages.txt"
+if grep -q "^Cannot be opened" "$target/not-saved.txt"; then failed=1; fi
+echo "== Not saved, or not completely:"
+cat "$target/not-saved.txt"
 exit "$failed"
 ```
 
 If the script ends before it saves the first storage, a listing failed. Correct
 the reason it prints and start again.
+
+At the end the script prints `not-saved.txt`:
+
+- `Incomplete`: `cld` named entries of this storage above. See
+  [When an entry is named](#when-an-entry-is-named).
+- `Cannot be opened`: the storage exists, but Cloud cannot open it. Look at it in
+  the Files administration.
+- `Switched off`: this area is off in the settings of Files, so nothing of it is
+  saved. For `freeipa` that is right if your Cloud never used it. If it did, its
+  files can still lie on the file server. Switch the area on to save them.
 
 ## Check the save
 
@@ -142,20 +162,22 @@ the reason it prints and start again.
    code the save is incomplete.
 2. **`list.jsonl` exists.** It appears only at the end. A folder without it holds
    an interrupted save.
-3. **The script names no storage** as `INCOMPLETE`, and `storages.txt` holds as
-   many storages as you expect.
+3. **`not-saved.txt` is empty** or names only an area that you do not use, and
+   `storages.txt` holds as many storages as you expect.
 
 To check a save again later, for example after you copied it to another disk,
 compare the files with the list:
 
 ```bash
 cd ./save/alex/files
-jq -j 'select(.type == "file") | "\(.sha256)  ./\(.path)\u0000"' ../list.jsonl \
-  | sha256sum --check --zero --quiet
+diff \
+  <(jq -j 'select(.type == "file") | "\(.sha256)  ./\(.path)\u0000"' ../list.jsonl | sort -z | tr '\0' '\n') \
+  <(find . -type f -print0 | xargs -0 -r sha256sum --zero | sort -z | tr '\0' '\n')
 ```
 
-This prints nothing if every file is there and unchanged. It needs `jq` and
-`sha256sum` from a Linux computer.
+This prints nothing if every file is there and unchanged. Otherwise a line with
+`<` is a file from the list, and a line with `>` is a file in the folder. It needs
+Bash, `jq` and `sha256sum` on a Linux computer.
 
 In the Files administration, the history shows every downloaded file with your
 name.
