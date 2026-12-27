@@ -119,6 +119,7 @@ const withName = (key: string, apart: boolean): Uint8Array => {
   const info = pdf.add(`<< /${key} (mark) /Beside (mark) >>`);
   return draft.build(catalog.join(" "), { trailer: `/Info ${info} 0 R` }, `/Resources ${resources("level")}`);
 };
+const picture = png();
 /** What every function says about the file and makes of it. */
 const results = async (file: Uint8Array, order = [2, 1]) => {
   const text = (result: PdfResult<PdfFile>) => {
@@ -135,7 +136,7 @@ const results = async (file: Uint8Array, order = [2, 1]) => {
     info: info.data,
     moved: text(await pdf.reorderPages(file, order)),
     turned: text(await pdf.rotatePages(file, { degrees: 90 })),
-    pictured: text(await pdf.placePicture(file, png(), [{ page: 1, x: 0, y: 0, width: 5 }])),
+    pictured: text(await pdf.placePicture(file, picture, [{ page: 1, x: 0, y: 0, width: 5 }])),
   };
 };
 /** The results for a name of the same length that means nothing anywhere. */

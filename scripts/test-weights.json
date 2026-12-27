@@ -1130,7 +1130,7 @@
     "@k2b/pwa-auth behavior": 53.5,
     "@k2b/speedtest": 22.1,
     "@k2b/ssr": 50.2,
-    "@k2b/stdlib": 14.9,
+    "@k2b/stdlib": 250,
     "@k2b/tools-site": 299.1,
     "@k2b/ui actions-feedback": 446.4,
     "@k2b/ui behavior": 159.9,

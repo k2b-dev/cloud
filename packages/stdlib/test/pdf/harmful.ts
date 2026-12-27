@@ -118,5 +118,5 @@ export const LONG_VALUES: Record<string, (length: number) => string> = {
 export const harmful = (): Sample[] => [
   ...Object.entries(REREAD).map(([name, make]) => ({ name, bytes: make(300) })),
   ...Object.entries(LONG_VALUES).map(([name, write]) => ({ name, bytes: naming(write(100_000)) })),
-  { name: "a list that is too long", bytes: naming(`[${"0 ".repeat(1_500_000)}]`) },
+  { name: "a list that is too long", bytes: naming(`[${"0 ".repeat(1_050_000)}]`) },
 ];

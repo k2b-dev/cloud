@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { PDFArray, PDFContext, PDFDict } from "@cantoo/pdf-lib";
 import { Draft } from "../../test/pdf/collection";
 import { png } from "../../test/pdf/pictures";
-import { pdf } from ".";
+import { type PdfFile, type PdfInfo, type PdfResult, pdf } from ".";
 
 setDefaultTimeout(60_000);
 
@@ -12,6 +12,7 @@ setDefaultTimeout(60_000);
  * The test counts the looks and does not read the clock.
  */
 const [PLACES, PARTS] = [4000, 50_000];
+const picture = png();
 /** `source.ts` allows 20 million looks for reading, as many for writing, and 32 million values in the result. */
 const MOST = 80_000_000;
 
@@ -148,23 +149,23 @@ const CASES: Record<string, (draft: Draft) => string> = {
 };
 
 /** Ends with a result or a named refusal after a number of looks that has a limit. */
-const run = async (label: string, work: () => ReturnType<typeof pdf.rotatePages> | ReturnType<typeof pdf.inspect>) => {
+const run = async <T extends PdfFile | PdfInfo>(label: string, work: () => Promise<PdfResult<T>>) => {
   looks = 0;
   const result = await work();
   const code = result.ok ? "ok" : result.error.code;
   expect({ label, code, few: looks < MOST }).toEqual({ label, code: expect.stringMatching(/^(ok|TOO_LARGE|DAMAGED)$/), few: true });
+  return result;
 };
 for (const [kind, build] of Object.entries(CASES))
   test(`${kind}: one long object in many places`, async () => {
     const draft = new Draft("shared");
     const bytes = draft.build(build(draft), { compressed: true });
     expect(bytes.length).toBeLessThan(1_000_000);
-    await run("inspect", () => pdf.inspect(bytes));
+    const info = await run("inspect", () => pdf.inspect(bytes));
     await run("rotate", () => pdf.rotatePages(bytes, { degrees: 90 }));
-    const info = await pdf.inspect(bytes);
     const pages = info.ok && info.data.protection !== "password" ? info.data.pages : [];
     const places = pages.map(({ number }) => ({ page: number, x: 0, y: 0, width: 9 }));
-    if (places.length > 0) await run("put a picture on every page", () => pdf.placePicture(bytes, png(), places));
+    if (places.length > 0) await run("put a picture on every page", () => pdf.placePicture(bytes, picture, places));
   });
 test("the test sees each look", () => {
   const context = PDFContext.create();

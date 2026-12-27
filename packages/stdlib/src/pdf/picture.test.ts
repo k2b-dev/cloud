@@ -168,10 +168,16 @@ describe("whatever the content of the page leaves behind", () => {
     }
   });
   test("many pages that share one long content", async () => {
-    for (const deflate of [false, true]) {
+    const contents: ((draft: RawPdf) => number)[] = [
+      (draft) => draft.stream("", " ".repeat(200_000)),
+      (draft) => draft.stream("", " ".repeat(200_000), true),
+      // Each part takes time, also when it holds nothing.
+      (draft) => draft.add(`[${`${draft.stream("", "")} 0 R `.repeat(2000)}]`),
+    ];
+    for (const write of contents) {
       const draft = new RawPdf();
       const [catalog, tree] = [draft.reserve(), draft.reserve()];
-      const content = draft.stream("", " ".repeat(200_000), deflate);
+      const content = write(draft);
       const count = 500;
       const pages = Array.from({ length: count }, () =>
         draft.add(`<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 300 200] /Contents ${content} 0 R >>`),

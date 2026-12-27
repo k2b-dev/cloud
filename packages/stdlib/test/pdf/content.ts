@@ -29,10 +29,13 @@ export const onePage = (
   return draft.build(catalog);
 };
 
+/** Packing takes far longer than everything that a test does with the file. */
+const spaces = new Map<number, Uint8Array>();
 /** Spaces as content that is packed twice. Each further step takes them for data and gives almost as many spaces again. */
 export const packedSpaces = (size: number, steps: number) => {
-  const packed = deflateSync(deflateSync(Buffer.alloc(size, " "), { level: 9 }), { level: 9 });
-  return onePage(new Uint8Array(packed), {
+  const packed = spaces.get(size) ?? new Uint8Array(deflateSync(deflateSync(Buffer.alloc(size, " "), { level: 9 }), { level: 9 }));
+  spaces.set(size, packed);
+  return onePage(packed, {
     filters: `/FlateDecode /FlateDecode ${"/RunLengthDecode ".repeat(steps)}`,
     // Nothing packs this part, so the file is large enough for the largest limit of one page.
     filler: Uint8Array.from({ length: 5 * 1024 * 1024 }, (_, at) => Math.imul(at, 2654435761) >>> 24),

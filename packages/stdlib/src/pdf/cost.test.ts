@@ -65,7 +65,7 @@ describe("the reader does not go over the same bytes again and again", () => {
 describe("one long value in a small file", () => {
   for (const [kind, write] of Object.entries(LONG_VALUES))
     test(kind, async () => {
-      const long = naming(write(12_000_000));
+      const long = naming(write(8_000_000));
       expect(long.length).toBeLessThan(4_000_000);
       const place = { page: 1, x: 0, y: 0, width: 5 };
       for (const result of [

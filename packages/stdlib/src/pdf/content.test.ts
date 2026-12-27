@@ -137,7 +137,7 @@ test("content made at random ends in the same page with the picture, or in a ref
 describe("content that is packed many times", () => {
   const MIB = 1024 * 1024;
   test("all steps together count", async () => {
-    expect(await outcome(packedSpaces(40 * MIB, 1))).toEqual([]);
+    expect((await pdf.placePicture(packedSpaces(40 * MIB, 1), picture, [PLACE])).ok).toBe(true);
     for (const steps of [5, 30]) expect(await outcome(packedSpaces(40 * MIB, steps))).toStartWith("TOO_LARGE: ");
   });
   test("it takes little memory", async () => {
@@ -159,13 +159,14 @@ describe("content that is packed many times", () => {
     expect(many.memory).toBeLessThan(one.memory * 1.5);
   });
   test("it stops soon after the signal, also inside a long step", async () => {
-    const spaces = Buffer.alloc(60 * MIB, " ").toString("latin1");
+    const spaces = new Uint8Array(60 * MIB).fill(32);
+    const marks = new Uint8Array(54 * MIB).map((_, at) => [0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01, 0x00][at % 9]!);
     const files = {
       "many steps": packedSpaces(100 * MIB, 30),
       "one long step": packedSpaces(100 * MIB, 0),
       "a step that gives nothing": onePage(spaces, { filters: "/ASCIIHexDecode" }),
       "another one": onePage(spaces, { filters: "/ASCII85Decode" }),
-      "marks that start anew": onePage("\x80\x40\x20\x10\x08\x04\x02\x01\x00".repeat(6 * MIB), { filters: "/LZWDecode" }),
+      "marks that start anew": onePage(marks, { filters: "/LZWDecode" }),
     };
     for (const [name, bytes] of Object.entries(files)) {
       const control = new AbortController();

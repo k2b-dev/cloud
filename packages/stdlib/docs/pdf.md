@@ -263,7 +263,7 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Pages | 5000 | `maxPages` |
 | Unpacked structure of the file, without page content, metadata and pictures | 16 MiB and 32 times the size of the file, at most 128 MiB | Fixed. If a part is packed several times, each time counts. |
 | Unpacked PNG, for example 33 million dots with transparency | 128 MiB | Fixed |
-| Unpacked content of the pages that get a picture | 16 MiB and 32 times the size of the file, and at most 128 MiB for one page | Fixed. If pages share content, it counts for each of them. If content is packed several times, each time counts. |
+| Unpacked content of the pages that get a picture | 16 MiB and 32 times the size of the file, and at most 128 MiB for one page | Fixed. If pages share content, it counts for each of them. If content is packed several times, each time counts. Each part of a content counts 64 bytes more. |
 | Values and names in the structure of the file, and rows of its tables | 1 million, and 4 for each byte of the file | Fixed. Four letters of a long name, text or number count as one value. |
 | One object, for example a list | 1 million of these values | Fixed. A text can have 4 million letters. |
 | Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |

@@ -11,11 +11,12 @@ const data = <T>(result: PdfResult<T>): T => {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.data;
 };
+const picture = png();
 /** Every function that writes a file. In `moved`, page 2 stands in front of page 1. */
 const results = async (file: Uint8Array) => ({
   moved: data(await pdf.reorderPages(file, [2, 1])),
   turned: data(await pdf.rotatePages(file, { degrees: 90 })),
-  pictured: data(await pdf.placePicture(file, png(), [{ page: 1, x: 0, y: 0, width: 5 }])),
+  pictured: data(await pdf.placePicture(file, picture, [{ page: 1, x: 0, y: 0, width: 5 }])),
 });
 const textOf = (file: PdfFile) => Buffer.from(file.bytes).toString("latin1");
 

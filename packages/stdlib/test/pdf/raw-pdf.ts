@@ -23,7 +23,7 @@ export type RawOptions = {
   trailer?: string;
 };
 
-export const latin1 = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0) & 0xff);
+export const latin1 = (text: string) => new Uint8Array(Buffer.from(text, "latin1"));
 export const concat = (parts: readonly Uint8Array[]) => new Uint8Array(Buffer.concat(parts));
 export const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 /** A text string as UTF-16BE with byte order mark, in hexadecimal. */

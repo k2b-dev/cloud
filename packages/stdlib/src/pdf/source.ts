@@ -172,6 +172,8 @@ const MAX_OBJECT = 1_000_000;
 const MAX_STEPS = 20_000_000;
 /** Letters and values that a result may have on top of twice the size of its file. Links can share one long text. */
 const MAX_GROWTH = 32 * MIB;
+/** Bytes that each part of a content counts on top of its size. Pages can share thousands of parts that hold almost nothing. */
+const PART_COST = 64;
 /** Places of the page tree that one page may have. Each of them would copy or list everything that hangs on the page. */
 const MAX_REPEATS = 100;
 const PIECE = 256 * 1024;
@@ -882,7 +884,7 @@ export class Source {
       };
       const data = await paced(decode(stream, counter), pace);
       // Content that is not packed counts as well, because many pages can share it.
-      if (data === stream.contents) counter.unpack(data.length);
+      counter.unpack(PART_COST + (data === stream.contents ? data.length : 0));
       if (counter.left < 0) throw tooLarge();
       return data;
     };
