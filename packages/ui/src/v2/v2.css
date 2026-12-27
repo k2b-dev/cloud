@@ -9000,11 +9000,12 @@
   gap: 8px;
   font: var(--k2-t-row);
   font-weight: 500;
-  /* a day in the words may change with a choice: the button keeps its width */
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex: none;
   color: var(--k2-text);
+}
+.k2-ui .k2-btn[data-even-digits] {
+  font-variant-numeric: tabular-nums;
 }
 /* A neutral fill with a matching edge keeps the same box as the other variants and their focus rings. */
 .k2-ui .k2-btn:where(:not([data-variant]), [data-variant="secondary"]):where(:not([data-danger], :disabled, [aria-disabled="true"])):active {

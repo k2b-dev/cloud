@@ -1584,7 +1584,9 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
-  `Row` does this for its `action`), `flush` (a `ghost` or `text` button
+  `Row` does this for its `action`), `evenDigits` (words with
+  a day or number that changes while the button shows keep their width),
+  `flush` (a `ghost` or `text` button
   with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
   longest value even inside a wrapper that fits its contents),

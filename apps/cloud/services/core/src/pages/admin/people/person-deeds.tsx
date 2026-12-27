@@ -423,7 +423,7 @@ export function ExtendDialog(props: {
           <Button onClick={() => props.close(false)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="check" mutation={sending} failed={false} action={() => void sending.mutate()}>
+          <Button variant="primary" icon="check" evenDigits mutation={sending} failed={false} action={() => void sending.mutate()}>
             {t().extendUntil({ day: named() })}
           </Button>
         </>

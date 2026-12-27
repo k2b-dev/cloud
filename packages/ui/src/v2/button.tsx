@@ -90,6 +90,8 @@ type ButtonBase = {
    * reaches 8 px past them on both sides (the gap of a line of chips, so after a chip it covers nothing).
    */
   flush?: boolean;
+  /** Digits of one width, where the words name a day or a number that changes while the button shows: it keeps its width. */
+  evenDigits?: boolean;
   /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it, or in `reason`. */
   disabled?: boolean;
   /**
@@ -384,6 +386,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
       data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
+      data-even-digits={props.evenDigits ? "" : undefined}
       data-menu={props.menu ? "" : undefined}
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
