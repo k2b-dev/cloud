@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, test as bunTest, expect, setDefaultTimeout } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, missedByFinger, offLook, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
@@ -15,18 +16,24 @@ let fixture: Awaited<ReturnType<typeof codeAreaBrowserFixture>>;
 let page: Page;
 let errors: string[] = [];
 let endedTests = 0;
+/** The test a call belongs to, as the number of tests that had ended when it began. It stays with the test's own chain. */
+const running = new AsyncLocalStorage<number>();
+const test = (name: string, body: () => Promise<void>, limit?: number) => bunTest(name, () => running.run(endedTests, body), limit);
 const goto = async (query: string, viewport = { width: 1440, height: 900 }, locale = "de", hasTouch = false) => {
-  const startedIn = endedTests;
+  const own = running.getStore();
+  // A test that ran into its limit goes on running: it must not close, replace, or navigate the page of a later test.
+  const refuseEndedTest = () => {
+    if (own !== endedTests) throw new Error(`goto("${query}"): its test has ended`);
+  };
+  refuseEndedTest();
   if (page && !page.isClosed()) {
     expect(errors).toEqual([]);
     await page.close();
   }
   const opened = await browser.newPage({ viewport, hasTouch });
-  // A test that ran into its limit while its page opened must not write the page of the test after it, or navigate it.
-  if (startedIn !== endedTests) {
-    await opened.close();
-    throw new Error(`goto("${query}"): its test has ended`);
-  }
+  // Its limit can also end while the page opens.
+  if (own !== endedTests) await opened.close();
+  refuseEndedTest();
   page = opened;
   opened.setDefaultTimeout(8000);
   await opened.addInitScript((at) => {
@@ -64,7 +71,9 @@ beforeAll(async () => {
 }, 120_000);
 beforeEach(() => fixture.reset());
 // Each test's page closes with it. A test that ran into its limit keeps running: its next step then fails on the closed
-// page, or in goto() where it was still opening one, so it never touches the page of the test after it (#6799).
+// page, and goto() refuses it, so it closes, replaces, and navigates no later page (#6799). Its steps still read the
+// shared `page`: one that waited on something other than its own page while the next test opened one could act there.
+// That is rare, as every wait in this file is on the page and ends when it closes.
 afterEach(async () => {
   endedTests++;
   await page?.close();
