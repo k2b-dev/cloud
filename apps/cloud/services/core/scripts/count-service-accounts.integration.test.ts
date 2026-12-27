@@ -307,7 +307,9 @@ databaseSuite()("count-service-accounts", () => {
     // Only this way shapes exist that Cloud does not know.
     await sql.unsafe(`
       ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_kind_check, DROP CONSTRAINT service_accounts_binding_check,
-        DROP CONSTRAINT service_accounts_status_check;
+        DROP CONSTRAINT service_accounts_status_check, DROP CONSTRAINT service_accounts_owner_check,
+        DROP CONSTRAINT service_accounts_access_check, DROP CONSTRAINT service_accounts_managed_check,
+        DROP CONSTRAINT service_accounts_facts_check;
       ALTER TABLE auth.service_account_credentials DROP CONSTRAINT service_account_credentials_kind_check,
         DROP CONSTRAINT service_account_credentials_material_check, DROP CONSTRAINT service_account_credentials_status_check,
         DROP CONSTRAINT service_account_credentials_revoked_check;
