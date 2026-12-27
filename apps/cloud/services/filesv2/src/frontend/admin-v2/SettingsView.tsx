@@ -124,7 +124,10 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
       throw new Error(`${versionLabel(wrong)}: ${versionError(wrong)}`);
     }
     const { token, versions: inputs, ...stored } = { ...next, activityRetentionDays: days };
-    await read(await apiClient.admin.configuration.$put({ json: { ...stored, versions, ...(token ? { token } : {}) } }), t().failed);
+    await read(
+      await apiClient.admin.configuration.$put({ json: { ...stored, ...(versions ? { versions } : {}), ...(token ? { token } : {}) } }),
+      t().failed,
+    );
     toast(t().saved2, { status: "ok" });
     refreshCurrentPath();
     // the token is never shown again: the form goes back to empty

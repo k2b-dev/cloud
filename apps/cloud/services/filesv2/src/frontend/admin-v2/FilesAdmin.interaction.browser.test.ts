@@ -1320,7 +1320,7 @@ test("settings save the changed values with the floating bar; the token only whe
     expect(saved[0]!.body).toMatchObject({ collabora: { url: "https://office.example.org/" }, activityRetentionDays: 365 });
     expect(saved[0]!.body).not.toHaveProperty("token");
     // Numbers nobody touched are not sent, so they cannot undo what another administrator saved meanwhile.
-    expect(saved[0]!.body).toMatchObject({ versions: null });
+    expect(saved[0]!.body).not.toHaveProperty("versions");
     await page.getByLabel("Token").fill("secret-token");
     await saveSettings(page);
     expect(posted("/api/filesv2/admin/configuration")[1]!.body).toMatchObject({ token: "secret-token" });
@@ -1410,7 +1410,7 @@ test("version numbers that cannot be read show empty, and saving without new one
     expect(await last.getAttribute("aria-invalid")).toBeNull();
     await page.getByLabel("Token").fill("secret-token");
     await saveSettings(page);
-    expect(posted("/api/filesv2/admin/configuration")[0]!.body).toMatchObject({ versions: null });
+    expect(posted("/api/filesv2/admin/configuration")[0]!.body).not.toHaveProperty("versions");
     // One number alone is no rule yet: the empty ones are asked for.
     await group.getByRole("spinbutton", { name: "Tage", exact: true }).fill("7");
     await group.getByText("Gib eine ganze Zahl von 1 bis 100 ein.").waitFor();
