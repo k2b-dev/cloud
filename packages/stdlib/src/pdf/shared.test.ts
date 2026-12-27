@@ -167,6 +167,26 @@ for (const [kind, build] of Object.entries(CASES))
     await run("rotate", () => pdf.rotatePages(bytes, { degrees: 90 }));
     await run("append", () => pdf.append([other, bytes]));
   });
+test("a place that many links lead to is compared once", async () => {
+  const long = "0 ".repeat(PARTS);
+  for (const [named, holder] of [
+    [true, ""],
+    [true, keys()],
+    [false, ""],
+    [false, keys()],
+  ] as const) {
+    const draft = new Draft("place");
+    const page = draft.page();
+    const view = `[${page} 0 R /XYZ ${holder ? "" : long}]`;
+    const place = `${draft.pdf.add(holder ? `<< /D ${view} ${holder} >>` : view)} 0 R`;
+    links(draft, () => (named ? "/Dest (here)" : `/Dest ${place}`));
+    const file = draft.build(named ? `/Names << /Dests << /Names [(here) ${place}] >> >>` : "", { compressed: true });
+    looks = 0;
+    const result = await pdf.rotatePages(file, { degrees: 90 });
+    expect({ named, code: result.ok ? "ok" : result.error.code }).toEqual({ named, code: "ok" });
+    expect(looks).toBeLessThan(PARTS * 40);
+  }
+});
 test("the test sees each look", () => {
   const context = PDFContext.create();
   looks = 0;

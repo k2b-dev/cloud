@@ -112,6 +112,16 @@ const switched = (view: PDFDict | undefined, get: Get) => {
 /** The library has classes of its own for pages and catalogs, but only the kind of the value counts. */
 const kindOf = (value: PDFObject) =>
   value instanceof PDFDict ? PDFDict : value instanceof PDFArray ? PDFArray : value instanceof PDFRawStream ? PDFRawStream : undefined;
+/** The copy takes over names, numbers and texts as they are, and most values of a file are of these kinds. */
+const isSame = (before: PDFObject | undefined, after: PDFObject | undefined) =>
+  before === after && (before instanceof PDFNumber || before instanceof PDFName || isText(before));
+type Pairs = Map<PDFObject, Set<PDFObject>>;
+/** True the first time for these two. Thousands of places can name one object, and it can lead back to itself. */
+const isNew = (pairs: Pairs, before: PDFObject, after: PDFObject) => {
+  const known = pairs.get(before) ?? new Set();
+  pairs.set(before, known);
+  return known.size !== known.add(after).size;
+};
 const chain = (level: PDFDict | undefined, get: Get) => {
   const items: PDFDict[] = [];
   for (let item = get(level?.get(FIRST)); item instanceof PDFDict; item = get(item.get(NEXT))) items.push(item);
@@ -162,7 +172,9 @@ class Result {
 /** Compares one file with the result. */
 class Comparison {
   private readonly open: [before: PDFObject, after: PDFObject][] = [];
-  private readonly seen = new Map<PDFObject, Set<PDFObject>>();
+  private readonly seen: Pairs = new Map();
+  /** What links and bookmarks lead to. It is compared in another way, because it can give a page by its number. */
+  private readonly targets: Pairs = new Map();
   private readonly notices: ReadonlySet<string>;
   /** Parts of the document that are compared on their own, wherever something names them. */
   private readonly parts: ReadonlySet<PDFObject | undefined>;
@@ -191,16 +203,18 @@ class Comparison {
     for (const [key, value] of source.tree(names?.get(name("Dests")), "Names")) if (isText(key)) this.places.texts.add(key, value);
   }
 
-  private lost(what: string): never {
+  /** `key` is set when it is an entry of `what`. A large file has millions of entries, so only an error writes out the names. */
+  private lost(what: string, key?: PDFName): never {
+    const place = key ? `${what}.${this.side.source.nameOf(key)}` : what;
     throw new Refusal(
       "UNSUPPORTED",
-      `Something in the file cannot be kept, and no notice can name it: ${what.slice(0, 100)}.`,
+      `Something in the file cannot be kept, and no notice can name it: ${place.slice(0, 100)}.`,
       this.document,
     );
   }
   /** A reason counts only if the caller gets its notice. */
-  private told(why: Why | undefined, what: string) {
-    if (!why || !(why.startsWith("=") || this.notices.has(why))) this.lost(what);
+  private told(why: Why | undefined, what: string, key?: PDFName) {
+    if (!why || !(why.startsWith("=") || this.notices.has(why))) this.lost(what, key);
   }
   /** Entries of a part that the result writes anew. */
   private others(dict: PDFDict | undefined, known: ReadonlySet<PDFName>, part: string) {
@@ -212,30 +226,36 @@ class Comparison {
   }
 
   /** One value of the file and what stands in its place. Whatever hangs on them follows later. */
-  private value(before: PDFObject | undefined, after: PDFObject | undefined, what: string) {
+  private value(before: PDFObject | undefined, after: PDFObject | undefined, what: string, key?: PDFName) {
+    if (isSame(before, after)) return;
     const { source, account } = this.side;
     const [a, b] = [source.get(before), this.result.get(after)];
     if (!before || !a) {
-      if (b) this.lost(what);
+      if (b) this.lost(what, key);
       return;
     }
     const why = account.ofValue(before) ?? account.ofValue(a);
-    if (why) return this.told(why, what);
-    if (!b) this.lost(what);
+    if (why) return this.told(why, what, key);
+    if (!b) this.lost(what, key);
     if (this.parts.has(a)) return;
     const page = before instanceof PDFRef && this.side.pageFor(before);
     if (page) {
-      if (after !== page) this.lost(what);
+      if (after !== page) this.lost(what, key);
     } else if (kindOf(a)) {
-      if (kindOf(a) !== kindOf(b)) this.lost(what);
-      this.open.push([a, b]);
-    } else if (a !== b && String(a) !== String(b)) this.lost(what);
+      if (kindOf(a) !== kindOf(b)) this.lost(what, key);
+      // Two empty lists are the same, and a small file can bring millions of them.
+      if (!(a instanceof PDFArray && b instanceof PDFArray && a.size() + b.size() === 0)) this.open.push([a, b]);
+    } else if (a !== b && String(a) !== String(b)) this.lost(what, key);
   }
   /** Gives the place behind the last item that belongs to this list. */
   private items(before: readonly PDFObject[], after: readonly PDFObject[], what: string, from = 0) {
     const { source, account } = this.side;
     let at = from;
     for (const item of before) {
+      if (isSame(item, after[at])) {
+        at++;
+        continue;
+      }
       const found = source.get(item);
       const why = found && (account.ofValue(item) ?? account.ofValue(found));
       if (why) this.told(why, what);
@@ -264,15 +284,13 @@ class Comparison {
     const hasPlace = source.roles.has(before, "annotation", "bookmark");
     for (const [key, value] of source.entries(before)) {
       if (skip?.has(key)) continue;
-      const path = `${what}.${source.nameOf(key)}`;
       const why = account.ofEntry(before, key);
-      if (why) this.told(why, path);
-      else if ((goTo && key === D) || (hasPlace && key === DEST)) this.target(value, after.get(key), path);
-      else this.value(value, after.get(key), path);
+      if (why) this.told(why, what, key);
+      else if ((goTo && key === D) || (hasPlace && key === DEST)) this.target(value, after.get(key), `${what}.${source.nameOf(key)}`);
+      else this.value(value, after.get(key), what, key);
     }
     for (const [key, value] of after.entries())
-      if (!skip?.has(key) && !source.get(before.get(key)) && this.result.get(value) && !account.ofEntry(before, key))
-        this.lost(`${what}.${source.nameOf(key)}`);
+      if (!skip?.has(key) && !source.get(before.get(key)) && this.result.get(value) && !account.ofEntry(before, key)) this.lost(what, key);
   }
 
   /** The view that a target stands for, and the dictionary that some targets stand in. */
@@ -292,12 +310,13 @@ class Comparison {
     const b = this.viewOf(after, this.result.get, this.result.places);
     if (!a.named && a.holder) {
       if (!b.holder) this.lost(what);
-      this.dictionary(a.holder, b.holder, what, new Set([D]));
+      if (isNew(this.targets, a.holder, b.holder)) this.dictionary(a.holder, b.holder, what, new Set([D]));
     }
     const [want, got] = [source.get(a.view), this.result.get(b.view)];
     if (!(want instanceof PDFArray) || want.size() === 0)
       return a.named || !a.holder ? this.value(before, after, what) : this.value(a.view, b.view, what);
     if (!(got instanceof PDFArray)) this.lost(what);
+    if (!isNew(this.targets, want, got)) return;
     const [first, ...rest] = source.array(want);
     const [page, ...view] = got.asArray();
     const number = source.peekValue(first);
@@ -350,10 +369,7 @@ class Comparison {
     for (let next = this.open.pop(); next; next = this.open.pop()) {
       if (pace.due) await pace.pause();
       const [a, b] = next;
-      const known = this.seen.get(a) ?? new Set();
-      this.seen.set(a, known);
-      if (known.has(b)) continue;
-      known.add(b);
+      if (!isNew(this.seen, a, b)) continue;
       if (a instanceof PDFArray && b instanceof PDFArray) this.list(source.array(a), b.asArray(), "a list");
       else if (a instanceof PDFDict && b instanceof PDFDict) this.dictionary(a, b, source.roles.of(a)[0] ?? "data");
       else if (a instanceof PDFRawStream && b instanceof PDFRawStream) {
