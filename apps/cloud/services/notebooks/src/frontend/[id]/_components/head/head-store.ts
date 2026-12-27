@@ -235,7 +235,6 @@ export const createNoteHead = (options: Options) => {
     headings,
     /** The text draws its own contents. */
     ownContents: () => state().ownContents,
-    change,
     words: () => read()?.words ?? data().words,
     activity: {
       items: activityItems,
