@@ -302,18 +302,37 @@ Known findings live in `scripts/checks/test-waits.baseline`. Its counts can
 only decrease; `bun scripts/check.ts test-waits --fix` lowers counts and
 removes entries when findings are gone.
 
-A test does not wait for a timer of the code under test, such as a heartbeat,
-even when the check cannot see the wait because its duration comes from a
-constant. Such a wait leaves only the rest of the test's limit for the work
-around it, so one slow request fails the test
-([#7017](https://github.com/k2b-dev/cloud/issues/7017)). Spy on `setInterval`,
-assert the interval, and call the recorded function:
+A test that checks what a timer of the code under test does, such as the renewal
+of a heartbeat, does not wait for that timer. This also holds when the check
+cannot see the wait, because its duration comes from a constant. Such a wait
+leaves only the rest of the test's limit for the work around it, so one slow
+request fails the test ([#7017](https://github.com/k2b-dev/cloud/issues/7017)).
+Spy on `setInterval`, assert the interval, and call the recorded function:
 
 ```ts
 const timers = spyOn(globalThis, "setInterval");
-// Start the work, then:
-const tick = timers.mock.calls.find(([, ms]) => ms === LEASE_MS / 3)?.[0];
+try {
+  // Start the work, then:
+  const beats = timers.mock.calls.filter(([, ms]) => ms === LEASE_MS / 3);
+  expect(beats).toHaveLength(1);
+  const tick = beats[0]![0];
+  if (typeof tick !== "function") throw new Error("The timer has no function");
+  tick();
+} finally {
+  timers.mockRestore();
+}
 ```
+
+Give each wait for the effect of the tick a deadline below the test's limit and
+an error that says what is missing, so that the test reaches its cleanup.
+
+When the duration or the firing of the timer is what the test is about, such as
+a request timeout or a server deadline, the real timer fires: a call by hand
+proves nothing about it. `server/request-timeout.test.ts` and
+`services/storage-buckets/list.test.ts` in `packages/cloud` do this. A call by
+hand also does not show that a timer fires at all. Where a short interval can be
+chosen, a test lets it fire, as `runtime/request-sql-pool.integration.test.ts`
+does for `startRuntimeHeartbeat`.
 
 Visibility is a state to wait for, not a value to read once. `isVisible()`
 and `isHidden()` return the page's state at that moment and do not wait, so

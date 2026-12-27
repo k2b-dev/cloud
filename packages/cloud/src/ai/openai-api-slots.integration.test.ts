@@ -49,8 +49,9 @@ suiteFor("valkey")("OpenAI API distributed slots", () => {
     const subject = { type: "user", userId } as const;
     // Records the lease's timer so the test can tick it, instead of waiting 30 seconds for it.
     const timers = spyOn(globalThis, "setInterval");
-    const slot = await acquire({ subject, limit: 1 });
+    let slot: Awaited<ReturnType<typeof acquire>> = null;
     try {
+      slot = await acquire({ subject, limit: 1 });
       expect(slot).not.toBeNull();
       const beats = timers.mock.calls.filter(([, ms]) => ms === 30_000);
       expect(beats).toHaveLength(1);
@@ -67,9 +68,9 @@ suiteFor("valkey")("OpenAI API distributed slots", () => {
       await slot?.release();
       expect(await redis.send("ZCARD", [key])).toBe(0);
     } finally {
+      timers.mockRestore();
       await slot?.release();
       await redis.del(key);
-      timers.mockRestore();
     }
   });
 });

@@ -1718,8 +1718,19 @@ describe("Grids durable destruction jobs", () => {
     // Records the heartbeat's timer so the test can tick it, instead of waiting a third of the lease for it.
     const timers = spyOn(globalThis, "setInterval");
     const running = runDestruction(f.input.id, 1, { ...context(), heartbeat: async () => pulsed() });
+    // Ends a wait with its reason, so that a broken run fails here and still reaches the cleanup below.
+    const reach = (step: Promise<void>, missing: string) => {
+      const deadline = AbortSignal.timeout(10_000);
+      return Promise.race([
+        step,
+        running.then(() => {
+          throw new Error(`The run ended: ${missing}`);
+        }),
+        new Promise<never>((_resolve, reject) => deadline.addEventListener("abort", () => reject(new Error(missing)), { once: true })),
+      ]);
+    };
     try {
-      await accepted;
+      await reach(accepted, "the storage step was not reached");
       const beats = timers.mock.calls.filter(([, ms]) => ms === DESTRUCTION_LEASE_MS / 3);
       expect(beats).toHaveLength(1);
       // Age the claim, so that only a renewal can make it current again.
@@ -1728,7 +1739,7 @@ describe("Grids durable destruction jobs", () => {
       const tick = beats[0]![0];
       if (typeof tick !== "function") throw new Error("The heartbeat timer has no function");
       tick();
-      await renewed;
+      await reach(renewed, "the tick did not renew PostgreSQL and NATS");
       const after = await loadDestruction(f.input.id);
       expect(after!.status).toBe("running");
       expect(after!.heartbeat_at.getTime()).toBeGreaterThan(before.getTime());
@@ -1737,9 +1748,9 @@ describe("Grids durable destruction jobs", () => {
       expect((await loadDestruction(f.input.id))!.status).toBe("done");
     } finally {
       release();
-      await running;
-      paused.mockRestore();
       timers.mockRestore();
+      paused.mockRestore();
+      await running;
     }
   });
 
