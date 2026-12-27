@@ -260,5 +260,23 @@
     "url": "https://raw.githubusercontent.com/ZUGFeRD/mustangproject/de54a260b790e0a9757dfa7bd62e9a805041d394/library/src/test/resources/ORDER-X_EX01_ORDER_FULL_DATA-COMFORT.pdf",
     "sha256": "f3b42e875c3d8a6e48f48a925fa6725533c355babde8fb4302a72fd046cc3c9b",
     "license": "Apache-2.0"
+  },
+  {
+    "name": "comments",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/94483ba72639bf578df3d76622cb664e035483d8/test/pdfs/comments.pdf",
+    "sha256": "283b215db9937fcdf148b22e7310892d148e43047bccffa6bf56eb4156592e5d",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "firefox_logo",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/94483ba72639bf578df3d76622cb664e035483d8/test/pdfs/firefox_logo.pdf",
+    "sha256": "1271675be69a80dac7d4b4a5bce63e5025d1763c810f1efe56ee96cad17f0a7f",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "issue15012",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/94483ba72639bf578df3d76622cb664e035483d8/test/pdfs/issue15012.pdf",
+    "sha256": "1840707b9023db71cc9ae865f01733ea3c84eabd935a07dc8a6d63ae73e39ce8",
+    "license": "Apache-2.0"
   }
 ]

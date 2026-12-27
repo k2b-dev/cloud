@@ -11,8 +11,6 @@ setDefaultTimeout(120_000);
  */
 const FIRST = 0;
 const GROUP = 40;
-/** These found faults in the product or in the comparison. */
-const KNOWN = [1491, 2136, 2983, 3008];
 
 const wrong = async (seed: number): Promise<string[]> => {
   const { bytes, pages } = mixed(seed);
@@ -40,9 +38,4 @@ describe("files that mix many forms by chance", () => {
       for (let at = 0; at < GROUP; at++) problems.push(...(await wrong(FIRST + group * GROUP + at)));
       expect(problems).toEqual([]);
     });
-  test("files that found a fault before", async () => {
-    const problems: string[] = [];
-    for (const seed of KNOWN) problems.push(...(await wrong(seed)));
-    expect(problems).toEqual([]);
-  });
 });

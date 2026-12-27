@@ -76,6 +76,9 @@ const one = (pages: number[], expected: Odd["expected"], bytes: Uint8Array, rest
 });
 const secret = { lacks: [SECRET], has: [KEPT] };
 const refused = (bytes: Uint8Array) => one([1], "UNSUPPORTED", bytes);
+/** Nobody knows the page of this tag, so it goes. */
+const placeless = (second: Parameters<typeof withTags>[0]) =>
+  one([1], [{ code: "document_entry_removed", entry: "StructElem.K" }], withTags(second), secret);
 
 export const ODD: Record<string, () => Odd> = {
   "a bookmark that leads to a tag": () =>
@@ -142,8 +145,22 @@ export const ODD: Record<string, () => Odd> = {
     refused(withTags((page) => `<< /Type /StructElem /Pg ${page} /K 0 /ActualText (${SECRET}) >>`)),
   "a tag behind two references": () => refused(withTags(tagOf, undefined, (tag, { add }) => add(tag))),
   "a tag with its page behind two references": () => refused(withTags((page, { add }) => tagOf(add(page)))),
-  "a tag that names a font as its page": () => refused(withTags((_, { draft }) => tagOf(`${draft.font} 0 R`))),
-  "a tag without a page": () => refused(withTags(() => `<< /Type /StructElem /S /P /K 0 /ActualText (${SECRET}) >>`)),
+  "a tag that names a font as its page": () => placeless((_, { draft }) => tagOf(`${draft.font} 0 R`)),
+  "a tag that names a page that is not in the file": () => placeless(() => tagOf("999 0 R")),
+  "a tag without a page": () => placeless(() => `<< /Type /StructElem /S /P /K 0 /ActualText (${SECRET}) >>`),
+  "a tag with content that names its page and with other content": () =>
+    one(
+      [1],
+      [
+        { code: "document_entry_removed", entry: "StructElem.K" },
+        { code: "tag_texts_kept", count: 1 },
+      ],
+      write(({ pages }) => {
+        const tag = `<< /Type /StructElem /S /P /K [<< /Type /MCR /Pg ${pages[0]} /MCID 0 >> 5 << /Type /MCR /MCID 7 >>] /Alt (${KEPT}) >>`;
+        return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tag}] >>` };
+      }),
+      { has: [KEPT], lacks: ["/MCID 7"] },
+    ),
   "an answer to a comment without a kind and a place": () =>
     refused(
       write(({ add }) => {
@@ -167,6 +184,20 @@ export const ODD: Record<string, () => Odd> = {
           catalog: `/AcroForm << /Fields [${add(`<< /FT /Tx /T (${SECRET}) /V (${SECRET}) /Kids ${place} >>`)}] >>`,
         };
       }),
+    ),
+  "a bookmark that switches a layer of another page": () =>
+    one(
+      [1],
+      [],
+      write((parts) => {
+        const hidden = layer(parts, KEPT);
+        return {
+          content: DRAWN,
+          resources: ["", `/Properties << /Mine ${hidden} >>`],
+          catalog: `/OCProperties << /OCGs [${hidden}] /D << /ON [${hidden}] >> >> ${bookmark(parts, `/A << /S /SetOCGState /State [/OFF ${hidden}] >>`)}`,
+        };
+      }),
+      { has: [KEPT] },
     ),
   "a layer that only a view names": () =>
     refused(
@@ -556,6 +587,87 @@ for (const [kind, { cell, root = "" }] of Object.entries(CELLS))
         }),
         { has: ["(heading one)", ...(stays ? ["(heading two)"] : [])], lacks: stays ? [] : ["(heading two)"] },
       );
+/** What nobody names in the list of the form. It stays unless only a page that is left out has it. */
+const IN_FORM: Record<string, { stays: boolean; list: (parts: Parts) => Written & { entry: string } }> = {
+  "a font that only the form has": {
+    stays: true,
+    list: ({ add }) => ({ entry: `/Font << /Mine ${add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>")} >>` }),
+  },
+  "a font that page 1 has as well": { stays: true, list: ({ draft }) => ({ entry: `/Font << /Mine ${draft.font} 0 R >>` }) },
+  "a font that page 2 has as well": {
+    stays: false,
+    list: ({ add }) => {
+      const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+      return { entry: `/Font << /Mine ${font} >>`, fonts: ["", `/Mine ${font}`] };
+    },
+  },
+  "a color that readers use on their own": {
+    stays: true,
+    list: ({ add }) => {
+      const color = add("[/CalRGB << /WhitePoint [0.95 1 1.09] /Mine true >>]");
+      return { entry: `/ColorSpace << /DefaultRGB ${color} >>`, resources: ["", `/ColorSpace << /DefaultRGB ${color} >>`] };
+    },
+  },
+};
+for (const [kind, { stays, list }] of Object.entries(IN_FORM))
+  ODD[`the form lists ${kind}`] = () =>
+    one(
+      [1],
+      [],
+      write((parts) => {
+        const { entry, ...rest } = list(parts);
+        const field = parts.add("<< /Type /Annot /Subtype /Widget /Rect [9 9 60 30] /FT /Tx /T (field) >>");
+        return { ...rest, annotations: [[field], []], catalog: `/AcroForm << /Fields [${field}] /DR << ${entry} >> >>` };
+      }),
+      stays ? { has: ["/Mine"] } : { lacks: ["/Mine"] },
+    );
+ODD["the label of a page with a kind, a start and a text"] = () =>
+  one(
+    [2],
+    [],
+    write(() => ({ catalog: `/PageLabels << /Nums [0 << /S /D /P (${KEPT}) >> 1 << /S /r /St 4 /P (${SECRET}) >>] >>` })),
+    { has: ["/S /r", "/St 4", SECRET], lacks: [KEPT, "/S /D"] },
+  );
+ODD["the number of page 1 leads to a tag of page 2"] = () =>
+  one(
+    [1],
+    [removed("StructTreeRoot.ParentTree")],
+    write(({ add, pages }) => {
+      const [first, second] = pages.map((page) => add(`<< /Type /StructElem /S /P /Pg ${page} /K 0 >>`));
+      return {
+        page: ["/StructParents 0", "/StructParents 1"],
+        catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${second}] /ParentTree << /Nums [0 [${first} ${second}] 1 [${second}]] >> >>`,
+      };
+    }),
+  );
+/** The bookmark leads to the tag before the pages are copied. */
+ODD["a bookmark for a cell that names a heading of another page"] = () =>
+  one(
+    [1],
+    [removed("StructElem.Headers")],
+    write((parts) => {
+      const { add, pages } = parts;
+      const heading = add(`<< /Type /StructElem /S /TH /Pg ${pages[1]} /K 0 /ID (lost heading) >>`);
+      const cell = add(`<< /Type /StructElem /S /TD /Pg ${pages[0]} /K 1 /A << /O /Table /Headers [(lost heading)] >> >>`);
+      return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${cell} ${heading}] >> ${bookmark(parts, `/SE ${cell}`)}` };
+    }),
+    { lacks: ["lost heading"] },
+  );
+/** No page lists this comment, so nobody compares its list with what the pages use. */
+ODD["a comment in the action at the start, with a list that page 2 uses"] = () =>
+  one(
+    [1],
+    [removed("Annot.DR")],
+    write(({ draft }) => {
+      const hidden = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", `% ${SECRET}`)} 0 R`;
+      const list = `<< /XObject << /Pic ${hidden} >> >>`;
+      return {
+        resources: ["", `/XObject << /Pic ${hidden} >>`],
+        catalog: `/OpenAction << /S /Hide /T << /Type /Annot /Subtype /Square /Rect [0 0 9 9] /DR ${list} >> >>`,
+      };
+    }),
+    { lacks: [SECRET] },
+  );
 for (const key of ["ActualText", "Alt", "E"])
   ODD[`${key} of a tag that covers both pages`] = () =>
     one(

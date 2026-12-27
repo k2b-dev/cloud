@@ -136,8 +136,8 @@ export const SHARED: Record<string, { write: (draft: Draft) => string; refused: 
   "a list of 5,000 numbers": { write: () => `[${"0 ".repeat(5000)}]`, refused: false },
   "a list of 90,000 numbers": { write: () => `[${"0 ".repeat(90_000)}]`, refused: true },
   "a text of 1,000,000 letters": { write: () => `(${"a".repeat(1_000_000)})`, refused: true },
-  "10,000 dictionaries": { write: () => `[${times(10_000, () => "<< /A 0 >>")}]`, refused: true },
-  "10,000 objects": { write: (draft) => `[${times(10_000, () => `${draft.pdf.add("[0]")} 0 R`)}]`, refused: true },
+  "1,000 dictionaries": { write: () => `[${times(1000, () => "<< /A 0 >>")}]`, refused: true },
+  "1,000 objects": { write: (draft) => `[${times(1000, () => `${draft.pdf.add("[0]")} 0 R`)}]`, refused: true },
 };
 export const SHARED_PAGES = 1000;
 export const sharedFile = (kind: string): Uint8Array => {

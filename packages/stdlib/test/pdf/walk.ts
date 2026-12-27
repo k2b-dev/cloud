@@ -89,7 +89,7 @@ const unpacked = (file: File, value: PDFObject | undefined): string | undefined 
   const stream = file.get(value);
   if (!(stream instanceof PDFRawStream)) return "";
   const filters = file.list(stream.dict.get(name("Filter")));
-  if (filters.length > 0 && stream.dict.has(name("DecodeParms"))) return undefined;
+  if (filters.length > 0 && file.list(stream.dict.get(name("DecodeParms"))).some((item) => file.get(item))) return undefined;
   if (filters.length === 0) return Buffer.from(stream.contents).toString("latin1");
   if (filters.length > 1 || file.get(filters[0]) !== name("FlateDecode")) return undefined;
   try {
@@ -117,6 +117,8 @@ class Ownership {
   readonly divided = new Set<PDFObject>();
   /** Tags that say nowhere on which page they are, and have nothing on any. They may go with their neighbors. */
   readonly homeless = new Set<PDFObject>();
+  /** A tag has content, and nothing says on which page. */
+  placeless = false;
   private readonly goneFields = new Set<string>();
   private readonly cuts = new Map<PDFDict, ReadonlySet<string> | undefined>();
   constructor(
@@ -229,15 +231,14 @@ class Ownership {
     const visit = (value: PDFObject, above: PDFObject | undefined, path: Set<PDFObject>): "stays" | "goes" | "empty" => {
       const found = file.get(value);
       if (found instanceof PDFNumber) {
-        if (!above) this.odd.add("a tag says nowhere on which page it is");
-        return above && gone.has(above) ? "goes" : "stays";
+        if (!above) this.placeless = true;
+        return !above || gone.has(above) ? "goes" : "stays";
       }
       const tag = file.dict(value);
       if (!tag || path.has(tag)) return "empty";
       const named = file.get(tag.get(name("Pg")));
-      const page = file.dict(named) ?? above;
+      const page = !named ? above : file.at(named, "Type") === name("Page") ? file.dict(named) : undefined;
       const part = ["MCR", "OBJR"].some((type) => file.at(tag, "Type") === name(type));
-      if (named && file.at(page, "Type") !== name("Page")) this.odd.add("a tag names something that is no page");
       if (!part && !(file.at(tag, "S") instanceof PDFName)) this.odd.add("a tag does not say what it is");
       const object = tag.has(name("S")) ? undefined : file.dict(tag.get(name("Obj")));
       // A part of a page or an object on it, and no tag.
@@ -248,12 +249,18 @@ class Ownership {
           gone.add(tag);
           return "stays";
         }
+        if (!page && file.at(tag, "Type") === name("OBJR") && !object) return "empty";
+        if (!page && !(object && this.pages.some((shows) => this.annotations(shows).includes(object)))) {
+          this.placeless = true;
+          gone.add(tag);
+          return "goes";
+        }
         const isGone = object ? gone.has(object) || (page && gone.has(page) && !this.isShown(object)) : page && gone.has(page);
         if (isGone) gone.add(tag);
         return isGone ? "goes" : "stays";
       }
       const content = file.get(tag.get(name("K")));
-      if (content instanceof PDFArray && page && gone.has(page)) this.elsewhere.add(content);
+      if (content instanceof PDFArray && (!page || gone.has(page))) this.elsewhere.add(content);
       path.add(tag);
       const kids = file.list(tag.get(name("K"))).map((kid) => visit(kid, page, path));
       path.delete(tag);
@@ -325,6 +332,11 @@ class Ownership {
     }
     const [here, elsewhere] = [new Set<PDFObject>(), new Set<PDFObject>()];
     for (const page of this.pages) this.reach(page, this.kept.has(page) ? here : elsewhere);
+    // A bookmark that stays, or the action at the start, can switch a layer of any page.
+    const { catalog } = file.document;
+    this.bookmarks(file.at(catalog, "Outlines", "First"), here);
+    this.reach(catalog.get(name("OpenAction")), here);
+    this.reach(catalog.get(name("AA")), here);
     for (const layer of layers) if (!here.has(layer) && elsewhere.has(layer)) this.gone.add(layer);
   }
   /** A file that a page shows goes with its last page, also when the document lists it. */
@@ -1015,6 +1027,7 @@ export const compareObjects = async (
       if (!written.has(token)) problems.push(`starts after another action and is gone: ${token.slice(0, 100)}`);
   }
   const told = new Notices(notices);
+  if (own.placeless && !told.names(["K"])) problems.push("content of a tag lies on no page, and is gone without a notice");
   for (const text of own.lostHeadings)
     if (!told.names(["Headers"])) problems.push(`a cell names the heading ${text}, which is gone without a notice`);
   if (own.divided.size > 0 !== told.has("tag_texts_kept")) problems.push(`${own.divided.size} texts cover a page that is left out`);

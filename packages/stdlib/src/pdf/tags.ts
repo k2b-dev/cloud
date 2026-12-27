@@ -50,6 +50,8 @@ type Tag = {
   /** It has a text or a name, so somebody can miss it. `heard`: how many tags without a page directly in it do. */
   says: boolean;
   heard: number;
+  /** Something in it is content, but nobody can tell of which page. Some programs take out a page and leave its tags like that. */
+  lost: boolean;
 };
 /** An entry of a tag that stands for content. A tag that only names its page has no entry, so it has the position -1. */
 type Leaf = { tag: Tag; at: number };
@@ -70,6 +72,8 @@ type Tags = {
   /** Shared attributes that name such tags. */
   classes: readonly PDFDict[];
 };
+const isPage = (source: Source, pages: readonly SourcePage[], value: PDFObject | undefined): value is PDFRef =>
+  value instanceof PDFRef && allPages(source, pages).has(value);
 /** The attributes in an entry: one of them, or a list that can also count their changes. */
 const attributesOf = (source: Source, value: PDFObject | undefined): PDFDict[] => {
   const found = source.get(value);
@@ -79,24 +83,22 @@ const attributesOf = (source: Source, value: PDFObject | undefined): PDFDict[] =
   });
 };
 
-/** Every tag must say what it is, and all its content must lie on a page. Otherwise nobody knows whose text it holds. */
+/** Every tag must say what it is. Content that lies on no page of the file goes with the tag that holds nothing else. */
 const readTags = perSource(
   async (source: Source, root: PDFDict, partial: LeaveOut, pages: readonly SourcePage[], pace: Pace): Promise<Tags> => {
     const byPage = new Map<PDFRef, Leaf[]>();
-    const add = (leaf: Leaf, on: readonly (PDFObject | undefined)[]) => {
+    const add = (leaf: Leaf, on: readonly PDFRef[]) => {
       source.spend(on.length);
-      for (const page of on) {
-        if (!(page instanceof PDFRef && allPages(source, pages).has(page))) throw strange("a tag that does not say on which page it is");
-        push(byPage, page, leaf);
-      }
+      for (const page of on) push(byPage, page, leaf);
     };
     const known = new Set<PDFDict>();
     const named = new Map<string, PDFDict[]>();
-    type Open = { tag: Tag; page: PDFObject | undefined; next: number };
-    const enter = (dict: PDFDict, value: PDFObject, page: PDFObject | undefined, above?: Tag, at = -1): Open => {
+    type Open = { tag: Tag; page: PDFRef | undefined; next: number };
+    const enter = (dict: PDFDict, value: PDFObject, page: PDFRef | undefined, above?: Tag, at = -1): Open => {
       const content = source.get(dict.get(K));
       const kids = content === undefined ? [] : content instanceof PDFArray ? source.array(content) : [dict.get(K)!];
-      const tag: Tag = { dict, value, above, at, kids, tags: new Map(), filled: [], empty: [], again: [], says: false, heard: 0 };
+      const none = { tags: new Map(), filled: [], empty: [], again: [], heard: 0, lost: false };
+      const tag: Tag = { dict, value, above, at, kids, says: false, ...none };
       tag.says = SAYING.some((key) => source.get(dict.get(key)) !== undefined);
       const id = source.get(dict.get(ID));
       if (isText(id)) push(named, source.bytes(id), dict);
@@ -116,17 +118,19 @@ const readTags = perSource(
           tag.filled.push(-1);
           add({ tag, at: -1 }, [page]);
         }
-        if (tag.above && tag.filled.length === 0 && tag.says) {
+        if (tag.above && tag.lost) tag.above.lost = true;
+        if (!tag.above || (tag.lost && tag.filled.length === 0)) continue;
+        if (tag.filled.length === 0 && tag.says) {
           tag.above.heard++;
           tag.above.says = true;
         }
-        if (tag.above) (tag.filled.length > 0 ? tag.above.filled : tag.above.empty).push(tag.at);
+        (tag.filled.length > 0 ? tag.above.filled : tag.above.empty).push(tag.at);
         continue;
       }
       const child = source.get(kid);
       const own = child instanceof PDFDict ? child.get(PG) : undefined;
       // An entry that leads to nothing counts as missing.
-      const place = source.get(own) ? own : page;
+      const place = !source.get(own) ? page : isPage(source, pages, own) ? own : undefined;
       const type = child instanceof PDFDict ? source.get(child.get(TYPE)) : undefined;
       const object = child instanceof PDFDict && type === name("OBJR") ? child.get(name("Obj")) : undefined;
       // The page that shows a comment or a link counts, whatever page its tag names.
@@ -134,8 +138,10 @@ const readTags = perSource(
       if (!child || (type === name("OBJR") && !showing && !place && !source.get(object))) tag.empty.push(at);
       else if (!(child instanceof PDFDict) || type === name("MCR") || type === name("OBJR")) {
         if (!(child instanceof PDFDict || child instanceof PDFNumber)) throw strange("something in the tags that is no tag");
-        tag.filled.push(at);
-        add({ tag, at }, showing ?? [place]);
+        if (showing || place) {
+          tag.filled.push(at);
+          add({ tag, at }, showing ?? [place!]);
+        } else tag.lost = true;
       } else if (!known.has(child)) {
         if (!(source.get(child.get(name("S"))) instanceof PDFName)) throw strange("a tag that does not say what it is");
         known.add(child);
@@ -211,6 +217,7 @@ export const leaveTags = async (copier: Copier, partial: LeaveOut, out: PDFConte
   const root = source.part("StructTreeRoot");
   if (!root) return undefined;
   const tags = await readTags(source, root, partial, copier.all, pace);
+  if (tags.root.lost) copier.lostEntries.add("StructElem.K");
 
   // From the content of the pages up to the root.
   const used = new Map<Tag, Set<number>>();
@@ -260,7 +267,7 @@ export const leaveTags = async (copier: Copier, partial: LeaveOut, out: PDFConte
   let divided = 0;
   for (const [tag] of staying.toReversed()) {
     if (pace.due) await pace.pause();
-    if (!both.has(tag) && (used.get(tag)?.size ?? 0) === tag.filled.length) continue;
+    if (!both.has(tag) && !tag.lost && (used.get(tag)?.size ?? 0) === tag.filled.length) continue;
     both.add(tag.above);
     if (TEXTS.some((key) => isText(source.get(tag.dict.get(key))))) divided++;
   }

@@ -137,17 +137,22 @@ nobody can tell to which page it belongs, and `extractPages` and `split` refuse 
 
 - an object that is nothing but a reference to another object,
 - a comment without a kind (`Subtype`),
-- a tag that does not say what it is (`S`), or on which page its content stands,
+- a tag that does not say what it is (`S`),
 - a layer that the settings for layers name, but the list of layers does not,
 - a value of another kind in the place of a list of pictures, fonts, fields or layers,
 - content of a page that lies in another file.
 
 `reorderPages` and `rotatePages` accept these files, because all pages stay together.
 
-A layer stays if a remaining page uses it, or if it is the title of a group with such a layer. A file
+A layer stays if a remaining page uses it, if a bookmark that stays or the action at the start switches
+it, or if it is the title of a group with such a layer. A file
 with a list of layers keeps a list, even an empty one, because without it viewers would show what a
 rule about layers hides. A tag for a comment or a link stays with it, also if the tag names another
 page.
+
+Some programs take out a page but leave its tags, without the page or with one that is not in the file.
+Nobody knows where such content stands, so it goes, and a tag that has nothing else goes with it. The
+notice is `document_entry_removed` with `StructElem.K`.
 
 A tag without any content, such as an empty cell, stays with the page that it names. If neither the
 tag nor one above it names a page, it stays when the content before or after it does. If such a tag goes
@@ -288,7 +293,7 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |
 | Everything that the result gets from the file, before it is packed. For `inspect`, the list of attached files | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose pages all get the same long label. |
 | Unpacked content of pages, pictures and letters that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB | Fixed. |
-| Values that one call looks at, also when it looks at the same one again | 3 million, 8 for each byte of the file with its unpacked structure, and 20,000 for each result. An object counts as 50 and a dictionary as 20 when they are copied | Fixed. It stops a small file that repeats a list or a long name in many places, also when a `split` would copy a long list into thousands of files. The public test files of pdf.js need less than 3 percent of it. |
+| Values that one call looks at, also when it looks at the same one again | 3 million, 8 for each byte of the file with its unpacked structure, and 20,000 for each result. An object counts as 50 and a dictionary as 20 when they are copied | Fixed. It stops a small file that repeats a list or a long name in many places, also when a `split` would copy a long list into thousands of files. The public test files of pdf.js need less than 10 percent of it, and one of them 28 percent. |
 | Values that one step looks at | 10 million | Fixed. |
 | Size of all parts of a `split` | 4 times `maxBytes` | `maxBytes` |
 | Names of lost fields, files and layers in all parts of a `split` | 20 million | Fixed. |
@@ -329,6 +334,11 @@ helps, but it promises no time and no memory. An `AbortSignal` does not help eit
 one step blocks the thread. In our tests, files of 1 KB to 4 MB that were built to do harm blocked
 their thread for up to 2 seconds. The whole call took up to 5 seconds, and the process used up to
 0.8 GB of memory. A larger file can cost more.
+
+A `split` into thousands of files takes longer, because it writes each file on its own. A file of
+33 KB with 4,000 empty pages took 10 to 13 seconds to split into 4,000 files. When all these files also shared
+a long list or text, the call took up to 20 seconds or ended with `TOO_LARGE`. If you split files from
+strangers, a lower `maxPages` helps most.
 
 So read files from strangers in a process or a worker of their own, and end it from outside
 when it takes too long or too much memory.
@@ -458,7 +468,12 @@ setting without such a test fails. Further tests go through every key that a for
 have, and through every place where a PDF names a page by its number.
 
 Another test puts each kind of action that can name a page, or something on it, into every place
-where an action can stand. An action that lost its target must be reported.
+where an action can stand. An action that lost its target must be reported, and what follows it must
+still run.
+
+A generator mixes the forms by chance: fonts, pictures, comments, fields with three levels, chains of
+actions, tags, layers and bookmarks, each written in one of the ways that programs use. The tests take
+pages out of 160 of these files, always the same ones, and compare each result as described below.
 
 After every function, another test compares the result with the file object by object. It uses
 none of the code that writes the result. Every text and every picture in the result must
@@ -467,7 +482,7 @@ remaining page must be there as it was, or a notice must name it. Further tests 
 entry that leads to another page into every object, and a value of each wrong kind into every
 entry that the functions read.
 
-`bun run test:pdf-collection` adds 43 public files and Poppler as a second reader. It
+`bun run test:pdf-collection` adds 46 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:
 
 - A page that did not turn must be the same in every pixel.

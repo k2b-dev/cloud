@@ -81,6 +81,7 @@ export const mixed = (seed: number): Mixed => {
       () => `/S /GoTo /D [${page()} /Fit]`,
       () => `/S /GoTo /D [${page()} /XYZ 1 2 0]`,
       () => `/S /URI /URI (https://example.com/${mark("site").replace(" ", "/")})`,
+      () => `/S /SetOCGState /State [/${pick(["ON", "OFF", "Toggle"])} ${pick(layers)}]`,
       () => (is(0.5) ? `/S /JavaScript /JS (${mark("script")})` : `/S /JavaScript /JS ${pdf.stream("", mark("script"))} 0 R`),
       ...(comments.length > 0 ? [() => `/S /Hide /T ${is(0.5) ? pick(comments) : list(some(comments, 0.5))}`] : []),
     ];
@@ -130,7 +131,7 @@ export const mixed = (seed: number): Mixed => {
   const fields = Array.from({ length: below(4) }, () => field(0));
   const form = `/AcroForm << /Fields ${list(fields)} ${is(0.6) ? defaults() : ""} ${is(0.6) ? style() : ""} >>`;
 
-  // Tags. Each content has a page: its own, the one of the tag, or that of a tag above.
+  // Tags. Content has a page of its own, the one of the tag, or that of a tag above. Rarely, it has none, or one that is not there.
   const ids: string[] = [];
   const links = annotations.flat().filter((value) => value.endsWith(" R"));
   const tag = (depth: number, inherited: boolean): string => {
@@ -138,7 +139,8 @@ export const mixed = (seed: number): Mixed => {
     const named = !inherited || is(0.3) ? is(0.7) : false;
     const hasPage = inherited || named;
     const parts: (() => string)[] = [
-      ...(hasPage ? [() => `${below(9)}`] : []),
+      ...(hasPage || is(0.08) ? [() => `${below(9)}`] : []),
+      ...(is(0.05) ? [() => "<< /Type /MCR /Pg 9998 0 R /MCID 3 >>"] : []),
       () => `<< /Type /MCR /Pg ${page()} /MCID ${below(9)} >>`,
       ...(links.length > 0 ? [() => `<< /Type /OBJR ${is(0.5) ? `/Pg ${page()}` : ""} /Obj ${pick(links)} >>`] : []),
       () => `<< /Type /OBJR /Pg ${page()} /Obj ${picture()} >>`,
