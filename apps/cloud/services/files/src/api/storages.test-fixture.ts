@@ -1,11 +1,12 @@
 import { sql } from "@k2b/cloud";
-import type { AuthContext, PermissionLevel, Principal } from "@k2b/cloud/server";
+import { type AuthContext, auth, type PermissionLevel, type Principal } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { app } from "../config";
+import { callerOf, type StorageCaller } from "../permissions";
 import api from ".";
 
 /** The API behind the application's own access rule, as in the running application. */
@@ -31,6 +32,18 @@ export const send = async (caller: Caller, method: string, path: string, body?: 
   });
   const text = await response.text();
   return { status: response.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };
+};
+
+/** What the application knows about a caller, to ask a service without the routes in front of it. */
+export const identify = async (caller: Caller): Promise<StorageCaller> => {
+  let known: StorageCaller | undefined;
+  const probe = new Hono<AuthContext>().use(auth.requireRole("authenticated")).get("/", (c) => {
+    known = callerOf(c);
+    return c.body(null, 204);
+  });
+  await probe.request("https://cloud.example.test/", { headers: { "x-forwarded-for": uniqueCallerAddress(), ...caller.headers } });
+  if (!known) throw new Error(`${caller.name} is not signed in`);
+  return known;
 };
 
 export const createPerson = async (name = "Mara Lind", options: { admin?: boolean } = {}): Promise<Caller> => {
@@ -75,6 +88,34 @@ export const createGroup = async (members: readonly Caller[], parent?: string): 
   if (parent) await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent}::uuid, ${id}::uuid)`;
   return { id, principal: { type: "group", groupId: id } };
 };
+
+/** Each way in which an entry stays while nobody can act through it. */
+export const deadEntries: Record<string, () => Promise<{ principal: Principal; end: () => Promise<unknown> }>> = {
+  "a group without members": async () => {
+    const member = await createPerson();
+    const { id, principal } = await createGroup([member]);
+    return { principal, end: () => sql`DELETE FROM auth.user_groups_v2 WHERE group_id = ${id}::uuid` };
+  },
+  "a group whose only member is locked": async () => {
+    const member = await createPerson();
+    return { principal: (await createGroup([member])).principal, end: () => lockPerson(member) };
+  },
+  "a locked person": async () => {
+    const person = await createPerson();
+    return { principal: person.principal, end: () => lockPerson(person) };
+  },
+  "a person whose account ended": async () => {
+    const person = await createPerson();
+    return { principal: person.principal, end: () => expirePerson(person) };
+  },
+  "a disabled service account": async () => {
+    const { id, principal } = await createAccount();
+    return { principal, end: () => sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${id}::uuid` };
+  },
+};
+export const lockPerson = (person: Caller) => sql`UPDATE auth.users SET status = 'locked' WHERE id = ${person.id}::uuid`;
+export const expirePerson = (person: Caller) =>
+  sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${person.id}::uuid`;
 
 /** Creates a storage through the API, shared by its creator with the given accounts and groups. */
 export const createStorageOf = async (

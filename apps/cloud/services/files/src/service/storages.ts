@@ -1,7 +1,15 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { KEPT_DAYS, type Storage, type StorageList, type StorageListQuery } from "../contracts";
-import { credentialLevel, personOf, requireStorage, type StorageCaller, type StorageLevel, storageNotFound } from "../permissions";
+import {
+  credentialLevel,
+  personOf,
+  requireCaller,
+  requireStorage,
+  type StorageCaller,
+  type StorageLevel,
+  storageNotFound,
+} from "../permissions";
 import { addEntry, callerEntries, changeStorage, deletedStorageRefused, described } from "./access";
 import { recordActivity } from "./activity";
 import { storageName } from "./names";
@@ -112,8 +120,7 @@ export const getStorage = async (caller: StorageCaller, id: string): Promise<Res
  * comes first, then the storages in the order they were created. That order never changes, so a storage that somebody
  * renames, shares, or deletes between two pages moves no other one.
  */
-const readPage = async (caller: StorageCaller, query: StorageListQuery): Promise<StorageList> => {
-  const rows = await sql<(StorageRow & { permission: StorageLevel })[]>`
+export const pageStatement = (caller: StorageCaller, query: StorageListQuery) => sql<(StorageRow & { permission: StorageLevel })[]>`
     SELECT storage.id, storage.personal, storage.name, storage.created_at, storage.deleted_at,
       LEAST(MAX(entry.permission), ${credentialLevel(caller.authority)}::auth.permission_level) AS permission
     FROM auth.access entry
@@ -125,6 +132,9 @@ const readPage = async (caller: StorageCaller, query: StorageListQuery): Promise
     GROUP BY storage.id
     ORDER BY storage.personal DESC, storage.id
     LIMIT ${query.limit + 1}`;
+
+const readPage = async (caller: StorageCaller, query: StorageListQuery): Promise<StorageList> => {
+  const rows = await pageStatement(caller, query);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
@@ -133,11 +143,13 @@ const readPage = async (caller: StorageCaller, query: StorageListQuery): Promise
   };
 };
 
-export const listStorages = async (caller: StorageCaller, query: StorageListQuery): Promise<StorageList> => {
+export const listStorages = async (caller: StorageCaller, query: StorageListQuery): Promise<Result<StorageList>> => {
+  const admitted = requireCaller(caller.authority);
+  if (!admitted.ok) return admitted;
   const page = await readPage(caller, query);
   const person = personOf(caller.authority);
-  if (!person || query.state === "deleted" || query.cursor || page.items[0]?.personal) return page;
-  return (await ensurePersonalStorage(person)) ? readPage(caller, query) : page;
+  if (!person || query.state === "deleted" || query.cursor || page.items[0]?.personal) return ok(page);
+  return ok((await ensurePersonalStorage(person)) ? await readPage(caller, query) : page);
 };
 
 export const renameStorage = async (caller: StorageCaller, id: string, input: { name: string }): Promise<Result<void>> =>

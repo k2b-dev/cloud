@@ -83,14 +83,25 @@ export const isAdministrator = async (authority: RequestAuthority, tx: typeof sq
 };
 
 /**
- * Admits an account whose credential may do something in Files. Whether the account may use the application was decided
- * before, by its access rule.
+ * Whether the account may see what only administrators see: name and managers of every storage. It opens no storage.
+ * A change asks `isAdministrator` in its transaction instead.
  */
-export const admitCaller: MiddlewareHandler<AuthContext> = auth.readOnlyMiddleware(async (c, next) => {
-  const authority = auth.getAuthority(c);
+export const requireAdministrator = (authority: RequestAuthority): Result<void> =>
+  userFromActor(authority.actor)?.roles.includes("admin") && credentialLevel(authority) !== "none" ? ok() : fail(err.forbidden());
+
+/**
+ * Whether the credential of the account may do something in Files. Whether the account may use the application was
+ * decided before, by its access rule.
+ */
+export const requireCaller = (authority: RequestAuthority): Result<void> => {
   const { actor } = authority;
   const known = actor.kind === "user" || actor.delegatedUser !== null || serviceAccountUsesOwnGrants(actor.serviceAccount.kind);
-  if (!known || credentialLevel(authority) === "none") return respond(c, fail(err.forbidden()));
+  return known && credentialLevel(authority) !== "none" ? ok() : fail(err.forbidden());
+};
+
+export const admitCaller: MiddlewareHandler<AuthContext> = auth.readOnlyMiddleware(async (c, next) => {
+  const admitted = requireCaller(auth.getAuthority(c));
+  if (!admitted.ok) return respond(c, admitted);
   await next();
 });
 

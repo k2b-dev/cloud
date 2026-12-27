@@ -10,7 +10,6 @@ import {
   respondMessage,
   v,
 } from "@k2b/cloud/server";
-import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -55,7 +54,7 @@ const app = new Hono<AuthContext>()
       responses: { 200: jsonResponse(StorageListSchema, "One page of storages"), ...invalid, ...signedIn },
     }),
     v("query", StorageListQuerySchema),
-    async (c) => respond(c, ok(await storagesService.list(callerOf(c), c.req.valid("query")))),
+    async (c) => respond(c, storagesService.list(callerOf(c), c.req.valid("query"))),
   )
   .post(
     "/storages",
@@ -161,7 +160,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Storage access"],
       summary: "Change a permission",
-      description: "Needs Manage. The last manager keeps Manage.",
+      description: "Needs Manage. The last manager who can act keeps Manage.",
       ...requiresAuth,
       responses: { 200: jsonResponse(MessageResponseSchema, "Access changed"), ...invalid, ...changed },
     }),
@@ -177,7 +176,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Storage access"],
       summary: "Remove access",
-      description: "Needs Manage. Managers leave a storage by removing their own entry; the last manager cannot.",
+      description: "Needs Manage. Managers leave a storage by removing their own entry; the last manager who can act cannot.",
       ...requiresAuth,
       responses: { 200: jsonResponse(MessageResponseSchema, "Access removed"), ...changed },
     }),
@@ -195,12 +194,12 @@ const app = new Hono<AuthContext>()
       tags: ["Storage administration"],
       summary: "List every storage",
       description:
-        "For administrators: name and managers of every storage, deleted ones included, and whose My files a personal storage is. It opens none of them.",
+        "For administrators: name and managers of every storage, deleted ones included, whether each manager can act now, and whose My files a personal storage is. It opens none of them.",
       ...requiresAdmin,
       responses: { 200: jsonResponse(StorageOverviewListSchema, "One page of storages"), ...invalid, ...signedIn },
     }),
     v("query", PageQuerySchema),
-    async (c) => respond(c, ok(await storagesService.administration.list(c.req.valid("query")))),
+    async (c) => respond(c, storagesService.administration.list(callerOf(c), c.req.valid("query"))),
   )
   .post(
     "/admin/storages/:id/manager",
@@ -209,7 +208,7 @@ const app = new Hono<AuthContext>()
       tags: ["Storage administration"],
       summary: "Name a manager",
       description:
-        "For administrators, and only while the storage has no manager. Administrators cannot name themselves or a group they belong to. Recorded.",
+        "For administrators, and only while the storage has no manager who can act, such as when the only one is locked or an empty group. Earlier managers keep their entries. Never for My files. Administrators cannot name themselves or a group they belong to. Recorded.",
       ...requiresAdmin,
       responses: { 200: jsonResponse(MessageResponseSchema, "Manager named"), ...invalid, ...changed },
     }),

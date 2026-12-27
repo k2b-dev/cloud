@@ -78,8 +78,16 @@ export const StorageOverviewSchema = z.object({
     .nullable()
     .describe("The person whose My files this is; null for every other storage."),
   managers: z
-    .array(z.object({ principal: StoragePrincipalSchema, name: z.string() }))
-    .describe("Everyone who manages the storage. When it is empty, an administrator can name a manager."),
+    .array(
+      z.object({
+        principal: StoragePrincipalSchema,
+        name: z.string(),
+        canAct: z
+          .boolean()
+          .describe("False for an account that is locked, expired, or disabled, and for a group without a member who can act."),
+      }),
+    )
+    .describe("Everyone who manages the storage. When none of them can act, an administrator can name a manager, except for My files."),
   createdAt: when,
   deletedAt: when.nullable(),
   removedAt: when.nullable(),

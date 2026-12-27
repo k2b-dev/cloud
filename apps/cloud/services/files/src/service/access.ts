@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import type { ServiceAccountKind } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
-  buildAccessPrincipalCondition,
+  buildAccessPrincipalTierConditions,
   createAccess,
   deleteAccess,
   ensureManagerRemains,
@@ -41,6 +41,8 @@ export type StorageEntry = {
   permission: PermissionLevel;
   createdAt: string;
   serviceAccountKind?: ServiceAccountKind;
+  /** Whether somebody can manage the storage through this entry now. The one answer wherever a manager counts. */
+  canManage: boolean;
 };
 
 export const personalStorageRefused = () =>
@@ -48,17 +50,57 @@ export const personalStorageRefused = () =>
 export const deletedStorageRefused = () =>
   fail({ code: "STORAGE_DELETED", message: "This storage is deleted. Restore it first.", status: 409 as const });
 
-/** The entries of `auth.access entry` that count for the caller: their own, those of their groups, and nested groups. */
-export const callerEntries = (caller: StorageCaller) =>
-  sql`${buildAccessPrincipalCondition({
-    subject: caller.authority.accessSubject,
+/**
+ * The entries of `auth.access entry` that count for the caller: their own, those of their groups, and nested groups.
+ * That table holds the entries of every application, so the groups are an array: with a subquery inside the OR, Postgres
+ * reads the whole table instead of its indexes. Entries for everyone are left out, because no storage has any.
+ */
+export const callerEntries = ({ authority: { accessSubject: subject } }: StorageCaller) => {
+  const tiers = buildAccessPrincipalTierConditions({
+    subject,
     columns: {
       userId: sql`entry.user_id`,
-      groupId: sql`entry.group_id`,
+      groupId: sql`team.id`,
       serviceAccountId: sql`entry.service_account_id`,
       authenticatedOnly: sql`entry.authenticated_only`,
     },
-  })} AND entry.permission <> 'none'`;
+  });
+  return sql`(${subject.type === "user" ? tiers.user : tiers.serviceAccount}
+    OR entry.group_id = ANY(ARRAY(SELECT team.id FROM auth.groups team WHERE ${tiers.group}))) AND entry.permission <> 'none'`;
+};
+
+/**
+ * Whether someone can act through `auth.access entry` now: a person who is neither locked nor expired, an active service
+ * account, or a group with such a member, also through nested groups. The rule for access to applications counts the
+ * same, and so does Mail.
+ */
+const entryCanAct = () => sql`(
+  EXISTS (
+    SELECT 1 FROM auth.users person
+    WHERE person.id = entry.user_id AND person.status = 'active'
+      AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
+  )
+  OR EXISTS (SELECT 1 FROM auth.service_accounts machine WHERE machine.id = entry.service_account_id AND machine.status = 'active')
+  OR EXISTS (
+    WITH RECURSIVE granted_groups AS (
+      SELECT root.id, root.provider FROM auth.groups root WHERE root.id = entry.group_id
+      UNION
+      SELECT child.id, child.provider
+      FROM granted_groups parent
+      JOIN auth.group_groups_v2 nested ON nested.parent_group_id = parent.id
+      JOIN auth.groups child ON child.id = nested.child_group_id AND child.provider = parent.provider
+    )
+    SELECT 1 FROM granted_groups
+    JOIN auth.user_groups_v2 membership ON membership.group_id = granted_groups.id
+    JOIN auth.users person ON person.id = membership.user_id
+    WHERE person.status = 'active' AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
+    UNION ALL
+    SELECT 1 FROM granted_groups
+    JOIN auth.service_account_groups membership ON membership.group_id = granted_groups.id
+    JOIN auth.service_accounts machine ON machine.id = membership.service_account_id
+    WHERE granted_groups.provider = 'local' AND machine.status = 'active' AND machine.kind IN ('standalone', 'agent')
+  )
+)`;
 
 type EntryRow = {
   id: string;
@@ -70,6 +112,7 @@ type EntryRow = {
   created_at: Date;
   name: string | null;
   kind: ServiceAccountKind | null;
+  can_act: boolean;
 };
 
 const principalOf = (row: EntryRow): Principal =>
@@ -87,7 +130,7 @@ export const readEntries = async (storageIds: readonly string[], db: Db = sql): 
   if (storageIds.length === 0) return lists;
   const rows = await db<(EntryRow & { storage_id: string })[]>`
     SELECT link.storage_id, entry.id, entry.user_id, entry.group_id, entry.service_account_id, entry.authenticated_only,
-      entry.permission, entry.created_at, account.kind,
+      entry.permission, entry.created_at, account.kind, entry.permission = 'admin' AND ${entryCanAct()} AS can_act,
       COALESCE(NULLIF(person.display_name, ''), person.uid, team.label, team.name, account.name) AS name
     FROM files.storage_access link
     JOIN auth.access entry ON entry.id = link.access_id
@@ -98,14 +141,15 @@ export const readEntries = async (storageIds: readonly string[], db: Db = sql): 
     ORDER BY entry.created_at, entry.id`;
   for (const row of rows) {
     const principal = principalOf(row);
-    lists.get(row.storage_id)?.push({
+    const entry = {
       id: row.id,
       principal,
       name: row.name ?? principal.type,
       permission: row.permission,
       createdAt: row.created_at.toISOString(),
       ...(row.kind ? { serviceAccountKind: row.kind } : {}),
-    });
+    };
+    lists.get(row.storage_id)?.push({ ...entry, canManage: row.can_act && isManagerEntry(entry) });
   }
   return lists;
 };
@@ -116,6 +160,9 @@ export const described = ({ principal, name, permission }: Pick<StorageEntry, "p
   name,
   permission,
 });
+
+/** The entries that count as managers: nobody is left behind with entries that no one can use. */
+const managersOf = (entries: readonly StorageEntry[]) => entries.filter((entry) => entry.canManage);
 
 const samePrincipal = (left: Principal, right: Principal) => Bun.deepEquals(left, right);
 
@@ -169,7 +216,7 @@ export const changeStorage = async <T>(
 
 const present = async (caller: StorageCaller, entries: readonly StorageEntry[]): Promise<AccessEntry[]> =>
   resolveDisplayNames(
-    entries.map(({ name: _name, ...entry }) => entry),
+    entries.map(({ name: _name, canManage: _canManage, ...entry }) => entry),
     { canManageTarget: true, locale: caller.locale },
   );
 
@@ -228,7 +275,7 @@ export const changeStorageAccess = async (
       const after = permission
         ? before.map((other) => (other === entry ? { ...other, permission } : other))
         : before.filter((other) => other !== entry);
-      const managed = ensureManagerRemains({ before, after, locale: caller.locale });
+      const managed = ensureManagerRemains({ before: managersOf(before), after: managersOf(after), locale: caller.locale });
       if (!managed.ok) return managed;
       const changed = permission ? await updateAccess({ id: entry.id, permission }, tx) : await deleteAccess({ id: entry.id }, tx);
       if (!changed.ok) return changed;
@@ -272,14 +319,17 @@ export const administerStorage = async <T>(
     return changed;
   });
 
-/** Makes someone the manager of a storage that has none, raising an entry they already have. */
+/**
+ * Makes someone the manager of a storage that nobody can manage, raising an entry they already have. Managers who cannot
+ * act now keep their entries, and manage again when they can.
+ */
 export const appointManager = async (
   tx: Db,
   storageId: string,
   principal: StoragePrincipal,
-): Promise<Result<{ manager: StorageEntry; before: StorageEntry | null }>> => {
+): Promise<Result<{ manager: StorageEntry; before: StorageEntry | null; couldNotAct: StorageEntry[] }>> => {
   const entries = await entriesOf(storageId, tx);
-  if (entries.some(isManagerEntry)) return fail(err.conflict("This storage already has a manager."));
+  if (managersOf(entries).length > 0) return fail(err.conflict("This storage already has a manager."));
   const before = entries.find((entry) => samePrincipal(entry.principal, principal)) ?? null;
   if (before) {
     const raised = await updateAccess({ id: before.id, permission: "admin" }, tx);
@@ -289,6 +339,6 @@ export const appointManager = async (
     if (!added.ok) return added;
   }
   const manager = (await entriesOf(storageId, tx)).find((entry) => samePrincipal(entry.principal, principal));
-  if (!manager || !isManagerEntry(manager)) return fail(err.badInput("This account cannot manage a storage."));
-  return ok({ manager, before });
+  if (!manager?.canManage) return fail(err.badInput("This account or group cannot manage a storage now."));
+  return ok({ manager, before, couldNotAct: entries.filter(isManagerEntry) });
 };

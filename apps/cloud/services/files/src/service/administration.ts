@@ -3,7 +3,7 @@ import { isManagerEntry, userFromActor } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import { type PageQuery, type StorageOverviewList, type StoragePrincipal, StoragePrincipalSchema } from "../contracts";
-import type { StorageCaller } from "../permissions";
+import { requireAdministrator, type StorageCaller } from "../permissions";
 import { administerStorage, appointManager, described, personalStorageRefused, readEntries } from "./access";
 import { recordActivity } from "./activity";
 import { storageName } from "./names";
@@ -13,7 +13,9 @@ import { FIRST, removalTime } from "./storages";
  * Name and managers of every storage, for administrators. It says whose My files is whose, also after the account is
  * gone, and nothing about the content. Looking is not recorded.
  */
-export const listAllStorages = async (query: PageQuery): Promise<StorageOverviewList> => {
+export const listAllStorages = async (caller: StorageCaller, query: PageQuery): Promise<Result<StorageOverviewList>> => {
+  const admitted = requireAdministrator(caller.authority);
+  if (!admitted.ok) return admitted;
   const rows = await sql<
     {
       id: string;
@@ -34,21 +36,21 @@ export const listAllStorages = async (query: PageQuery): Promise<StorageOverview
     ORDER BY storage.id LIMIT ${query.limit + 1}`;
   const page = rows.slice(0, query.limit);
   const lists = await readEntries(page.map((row) => row.id));
-  return {
+  return ok({
     items: page.map((row) => ({
       id: row.id,
       name: row.name,
       owner: row.owner_id ? { id: row.owner_id, name: row.owner_name, uid: row.owner_uid, exists: row.owner_exists } : null,
-      managers: (lists.get(row.id) ?? []).filter(isManagerEntry).flatMap(({ principal, name }) => {
+      managers: (lists.get(row.id) ?? []).filter(isManagerEntry).flatMap(({ principal, name, canManage }) => {
         const known = StoragePrincipalSchema.safeParse(principal);
-        return known.success ? [{ principal: known.data, name }] : [];
+        return known.success ? [{ principal: known.data, name, canAct: canManage }] : [];
       }),
       createdAt: row.created_at.toISOString(),
       deletedAt: row.deleted_at?.toISOString() ?? null,
       removedAt: removalTime(row.deleted_at),
     })),
     nextCursor: rows.length > page.length ? (page.at(-1)?.id ?? null) : null,
-  };
+  });
 };
 
 const recordAdministration = async (
@@ -71,22 +73,28 @@ const recordAdministration = async (
   );
 };
 
-/** Gives a storage a manager again when it has none, such as after the last one was deleted. */
+/** Gives a storage a manager again when nobody can manage it: the last one was deleted, is locked, or is an empty group. */
 export const nameManager = async (caller: StorageCaller, id: string, principal: StoragePrincipal): Promise<Result<void>> =>
   administerStorage(caller, id, principal, async (tx, storage) => {
     if (storage.personal) return personalStorageRefused();
     const appointed = await appointManager(tx, storage.id, principal);
     if (!appointed.ok) return appointed;
     const { manager, before } = appointed.data;
+    const earlier = appointed.data.couldNotAct.length > 0 ? { couldNotAct: appointed.data.couldNotAct.map(described) } : {};
     await recordActivity(tx, caller.authority, [
-      { storageId: storage.id, action: "manager.named", ...(before ? { before: described(before) } : {}), after: described(manager) },
+      {
+        storageId: storage.id,
+        action: "manager.named",
+        ...(before ? { before: described(before) } : {}),
+        after: { ...described(manager), ...earlier },
+      },
     ]);
     await recordAdministration(
       tx,
       caller,
       "files.storage.manager",
       { id: storage.id, label: storage.name ?? "" },
-      { manager: described(manager) },
+      { manager: described(manager), ...earlier },
     );
     return ok();
   });

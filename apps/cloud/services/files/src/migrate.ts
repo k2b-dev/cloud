@@ -1,8 +1,30 @@
 import { sql } from "@k2b/cloud";
 import { createIndexes, replaceTrigger } from "@k2b/cloud/services/migration-ddl";
 
+/**
+ * An application of the operator's own with the ID `files` probably keeps its data in a schema of that name. The new
+ * Files would put its tables beside that data, so it stops instead. An empty schema, prepared by an operator, is fine.
+ */
+const refuseForeignSchema = async (): Promise<void> => {
+  const [foreign] = await sql`
+    SELECT 1 FROM pg_namespace space
+    WHERE space.nspname = 'files'
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_constraint own
+        JOIN pg_class link ON link.oid = own.conrelid
+        WHERE link.relnamespace = space.oid AND link.relname = 'storage_access' AND own.conname = 'storage_access_one_storage')
+      AND (EXISTS (SELECT 1 FROM pg_class WHERE relnamespace = space.oid)
+        OR EXISTS (SELECT 1 FROM pg_type WHERE typnamespace = space.oid)
+        OR EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = space.oid))`;
+  if (foreign)
+    throw new Error(
+      'The database schema "files" belongs to another application, so Files did not start and changed nothing. Stop that application, rename its schema, for example with ALTER SCHEMA files RENAME TO my_files, and use the new name in that application. Then start Files again.',
+    );
+};
+
 /** Additive startup migration; running it again changes nothing. */
 export const migrate = async (): Promise<void> => {
+  await refuseForeignSchema();
   await sql`
     CREATE SCHEMA IF NOT EXISTS files;
 

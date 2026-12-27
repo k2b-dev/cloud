@@ -2,6 +2,8 @@ import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { storagesService } from "../service";
+import { pageStatement } from "../service/storages";
 import {
   accessOf,
   activityOf,
@@ -11,9 +13,13 @@ import {
   createGroup,
   createPerson,
   createStorageOf,
+  deadEntries,
   deletePerson,
   entryOf,
+  expirePerson,
+  identify,
   leftovers,
+  lockPerson,
   send,
 } from "./storages.test-fixture";
 
@@ -163,6 +169,27 @@ suite("Storages", () => {
       { action: "access.revoked", before: { principal: first.principal, name: first.name, permission: "admin" } },
     ]);
   });
+
+  for (const [kind, create] of Object.entries(deadEntries)) {
+    test(`${kind} does not count as the last manager`, async () => {
+      const [owner, second] = [await createPerson(), await createPerson()];
+      const dead = await create();
+      const { id } = await createStorageOf(owner, [{ principal: dead.principal, permission: "admin" }]);
+      await dead.end();
+      const own = await entryOf(id, owner);
+      const attempts = [["DELETE"], ["PATCH", { permission: "write" }]] as const;
+      for (const [method, body] of attempts)
+        expect(await send(owner, method, `/storages/${id}/access/${own}`, body)).toMatchObject({
+          status: 409,
+          body: { code: "LAST_MANAGER" },
+        });
+      // Beside a manager who can act, everyone may go, also the entry that nobody can use.
+      await send(owner, "POST", `/storages/${id}/access`, { principal: second.principal, permission: "admin" });
+      expect((await send(owner, "DELETE", `/storages/${id}/access/${own}`)).status).toBe(200);
+      const [unused] = (await accessOf(id)).filter((entry) => entry.user_id !== second.id);
+      expect((await send(second, "DELETE", `/storages/${id}/access/${unused!.id}`)).status).toBe(200);
+    });
+  }
 
   test("one entry for each account, and only entries of this storage", async () => {
     const [owner, other] = [await createPerson(), await createPerson()];
@@ -347,6 +374,48 @@ suite("The list of storages", () => {
     expect((await everyPage(person, 1)).items.map((item) => item.id).slice(1)).toEqual(kept.slice(1));
   });
 
+  test("reads only what leads to the caller, however many entries other applications have", async () => {
+    const [owner, person, account] = [await createPerson(), await createPerson(), await createAccount()];
+    const outer = await createGroup([]);
+    await createGroup([person], outer.id);
+    await createStorageOf(owner, [
+      { principal: person.principal, permission: "read" },
+      { principal: outer.principal, permission: "read" },
+      { principal: account.principal, permission: "read" },
+    ]);
+    const elsewhere = Array.from({ length: 200 }, () => crypto.randomUUID());
+    // Only the number of rows matters here. Their triggers and references would take most of the test's time.
+    const fill = (run: (tx: typeof sql) => Promise<unknown>) =>
+      sql.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await run(tx);
+      });
+    const owners = sql`unnest(${sql.array(elsewhere, "uuid")}) AS owner(id)`;
+    try {
+      await fill(async (tx) => {
+        await tx`INSERT INTO auth.access (user_id, permission) SELECT id, 'read' FROM ${owners} CROSS JOIN generate_series(1, 100)`;
+        await tx`INSERT INTO auth.access (group_id, permission) SELECT id, 'read' FROM ${owners} CROSS JOIN generate_series(1, 100)`;
+      });
+      await sql`ANALYZE auth.access, auth.groups, files.storages, files.storage_access`;
+
+      type Node = { "Node Type": string; "Relation Name"?: string; Plans?: Node[] };
+      const nodes = (node: Node): Node[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
+      for (const caller of [person, account])
+        for (const state of ["active", "deleted"] as const) {
+          const statement = pageStatement(await identify(caller), { state, limit: 50 });
+          const [explained] = await sql<{ "QUERY PLAN": [{ Plan: Node }] }[]>`EXPLAIN (FORMAT JSON) ${statement}`;
+          const whole = nodes(explained!["QUERY PLAN"][0].Plan).filter(
+            (node) => node["Node Type"] === "Seq Scan" && node["Relation Name"] === "access",
+          );
+          expect({ caller: caller.name, state, whole }).toEqual({ caller: caller.name, state, whole: [] });
+        }
+      expect((await send(account, "GET", "/storages")).body.items).toHaveLength(1);
+      expect((await send(person, "GET", "/storages")).body.items).toHaveLength(2);
+    } finally {
+      await fill((tx) => tx`DELETE FROM auth.access WHERE user_id IN (SELECT id FROM ${owners}) OR group_id IN (SELECT id FROM ${owners})`);
+    }
+  });
+
   test("costs one statement however many storages there are", async () => {
     const person = await createPerson();
     await send(person, "GET", "/storages");
@@ -396,7 +465,10 @@ suite("Administration", () => {
     expect(await overview(admin, id)).toMatchObject({
       name: "Shared work",
       owner: null,
-      managers: [{ principal: owner.principal, name: "Mara Lind" }, { principal: team.principal }],
+      managers: [
+        { principal: owner.principal, name: "Mara Lind", canAct: true },
+        { principal: team.principal, canAct: false },
+      ],
     });
     const personal = (await send(owner, "GET", "/storages/personal")).body.id;
     expect(await overview(admin, personal)).toMatchObject({ name: null, owner: { id: owner.id, name: "Mara Lind", exists: true } });
@@ -404,6 +476,82 @@ suite("Administration", () => {
     expect(await activityOf(id)).toEqual(before);
     expect(await audited(id)).toEqual([]);
   });
+
+  test("the services refuse on their own, whatever route leads to them", async () => {
+    const [admin, person, account] = [await createPerson("Ada Admin", { admin: true }), await createPerson(), await createAccount()];
+    const page = { limit: 5 };
+    expect((await storagesService.administration.list(await identify(admin), page)).ok).toBe(true);
+    for (const caller of [person, account, await createDelegate(person)])
+      expect(await storagesService.administration.list(await identify(caller), page)).toMatchObject({ ok: false, error: { status: 403 } });
+    const bound = await identify(await createAccount(["read"], crypto.randomUUID()));
+    expect(await storagesService.list(bound, { state: "active", ...page })).toMatchObject({ ok: false, error: { status: 403 } });
+  });
+
+  for (const [kind, create] of Object.entries(deadEntries)) {
+    test(`names a manager beside ${kind}, whose entry stays`, async () => {
+      const [admin, former, heir] = [
+        await createPerson("Ada Admin", { admin: true }),
+        await createPerson(),
+        await createPerson("Nora Fell"),
+      ];
+      const dead = await create();
+      const { id } = await createStorageOf(former, [{ principal: dead.principal, permission: "admin" }]);
+      const name = (principal: unknown) => send(admin, "POST", `/admin/storages/${id}/manager`, { principal });
+      await dead.end();
+      // A manager who can act is still there.
+      expect((await name(heir.principal)).status).toBe(409);
+      await deletePerson(former);
+
+      expect((await overview(admin, id)).managers).toMatchObject([{ principal: dead.principal, canAct: false }]);
+      expect((await name(dead.principal)).status).toBe(400);
+      const own = await createGroup([admin]);
+      for (const principal of [admin.principal, own.principal]) expect((await name(principal)).body.code).toBe("OWN_ACCESS");
+      expect((await name(heir.principal)).status).toBe(200);
+      expect((await name((await createPerson()).principal)).status).toBe(409);
+      expect((await overview(admin, id)).managers).toMatchObject([
+        { principal: dead.principal, canAct: false },
+        { principal: heir.principal, canAct: true },
+      ]);
+      expect((await send(heir, "PATCH", `/storages/${id}`, { name: "Rescued" })).status).toBe(200);
+      expect((await send(admin, "GET", `/storages/${id}`)).status).toBe(404);
+      const named = (await activityOf(id)).filter((entry) => entry.action === "manager.named");
+      expect(named).toMatchObject([{ actor_id: admin.id, after: { name: "Nora Fell", couldNotAct: [{ principal: dead.principal }] } }]);
+      const [event] = await sql<{ metadata: unknown }[]>`SELECT metadata FROM audit.events WHERE target_id = ${id}`;
+      expect(event!.metadata).toMatchObject({ manager: { name: "Nora Fell" }, couldNotAct: [{ principal: dead.principal }] });
+    });
+  }
+
+  test("a manager who can act again manages beside the one who was named", async () => {
+    const [admin, locked, heir] = [await createPerson("Ada Admin", { admin: true }), await createPerson(), await createPerson()];
+    const { id } = await createStorageOf(locked);
+    await lockPerson(locked);
+    expect((await send(admin, "POST", `/admin/storages/${id}/manager`, { principal: heir.principal })).status).toBe(200);
+    await sql`UPDATE auth.users SET status = 'active' WHERE id = ${locked.id}::uuid`;
+    for (const manager of [locked, heir]) expect((await send(manager, "GET", `/storages/${id}`)).body.permission).toBe("admin");
+  });
+
+  for (const [state, end] of [
+    ["locked", lockPerson],
+    ["expired", expirePerson],
+  ] as const) {
+    test(`My files of a ${state} account gets no manager and is not handed over`, async () => {
+      const [admin, person, other] = [await createPerson("Ada Admin", { admin: true }), await createPerson(), await createPerson()];
+      const { id } = (await send(person, "GET", "/storages/personal")).body;
+      await end(person);
+      expect(await overview(admin, id)).toMatchObject({ owner: { exists: true }, managers: [{ canAct: false }] });
+      expect(await send(admin, "POST", `/admin/storages/${id}/manager`, { principal: other.principal })).toMatchObject({
+        status: 409,
+        body: { code: "PERSONAL_STORAGE" },
+      });
+      expect(await send(admin, "POST", `/admin/storages/${id}/handover`, { userId: other.id, name: "Taken" })).toMatchObject({
+        status: 409,
+        body: { code: "NOT_ABANDONED" },
+      });
+      expect(await accessOf(id)).toMatchObject([{ user_id: person.id, permission: "admin" }]);
+      expect(await activityOf(id)).toEqual([]);
+      expect(await audited(id)).toEqual([]);
+    });
+  }
 
   test("names a manager only where there is none, never themselves, and records it", async () => {
     const [admin, former, reader] = [
@@ -451,6 +599,9 @@ suite("Administration", () => {
     expect(await overview(admin, id)).toMatchObject({ owner: { id: former.id, name: "Mara Lind", exists: false }, managers: [] });
     expect((await handOver(admin.id)).body.code).toBe("OWN_ACCESS");
     expect((await handOver(heir.id, " ")).status).toBe(400);
+    const locked = await createPerson();
+    await lockPerson(locked);
+    expect((await handOver(locked.id)).status).toBe(400);
     expect((await handOver(heir.id)).status).toBe(200);
     expect(await overview(admin, id)).toMatchObject({ name: "Files of Mara", owner: null, managers: [{ principal: heir.principal }] });
     expect((await send(heir, "GET", `/storages/${id}`)).body).toMatchObject({ personal: false, permission: "admin", deletedAt: null });
