@@ -292,8 +292,9 @@ at the next pause. One step blocks its thread for this long:
 | Two such files, 4 MB together | 0.6 s |
 
 These are the highest values from Bun, Chromium and WebKit on one server. A phone is
-slower. The whole call takes longer than one step: 4 to 10 seconds for the 120,000 links and up to
-20 seconds for two such files, because the time grows with the number of objects in a file.
+slower. The whole call takes longer than one step, because the time grows with the number of
+objects in a file. The 120,000 links took about 10 seconds and two such files about 20 seconds.
+While the server had a lot of other work, they took up to 17 and 25 seconds.
 
 ### Read files from strangers in a process of their own
 
