@@ -322,7 +322,8 @@ const waitStored = async (page: Page, target: number) => {
           tx.oncomplete = () => db.close();
         };
       }),
-    { arg: target },
+    // The same limit as the page: this wait does not know its default.
+    { arg: target, timeout: 10_000 },
   );
 };
 // Real Yjs, real provider, real WebSocket and IndexedDB, real Mail session and shared editor.

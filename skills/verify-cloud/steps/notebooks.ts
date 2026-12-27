@@ -14,7 +14,7 @@ export default async (page: Page) => {
     page,
     "the server has the typed line",
     async ([url, text]: readonly [string, string]) => (await (await fetch(url)).text()).includes(text),
-    { arg: [content, line] as const, polling: 500 },
+    { arg: [content, line] as const, polling: 500, timeout: 20_000 },
   );
   await page.reload();
   await editor.getByText(line).waitFor();
