@@ -471,7 +471,7 @@ test("what was downloaded is not called lost, until the pages change again", asy
 
 test("of several files none opens, a file that is no PDF is named, and the open one stays", async () => {
   await visit({}, async ({ page, open }) => {
-    const several = page.getByText("This tool opens one PDF at a time. Choose one of the files.");
+    const several = page.locator(".k2-toasts").getByText("This tool opens one PDF at a time. Choose one of the files.");
     const [b, c] = [await fixtures.words(["B1"]), await fixtures.words(["C1"])];
     const photo = { name: "photo.jpg", type: "image/jpeg" };
     await drop(page, [
@@ -482,7 +482,7 @@ test("of several files none opens, a file that is no PDF is named, and the open 
     expect(await tiles(page).count()).toBe(0);
 
     await openLetters(page, open);
-    expect(await several.count()).toBe(0);
+    await page.locator(".k2-toasts").getByText("This tool opens one PDF").waitFor({ state: "hidden" });
     await tile(page, "Page 1: page 1 of a.pdf").focus();
     await page.keyboard.press("Alt+ArrowRight");
     for (const files of [
@@ -1264,7 +1264,8 @@ test("while something stands in front of the pages, no key changes them", async 
     // also where the focus is on no field
     await page.keyboard.press(key.replace("z", "k"));
     await search.pressSequentially("pass");
-    await page.keyboard.press("Tab");
+    // as after a press beside the field: the window itself has it
+    await page.locator(".k2-search-dialog").focus();
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
     await page.keyboard.press(key);
     expect(await order(page)).toBe(moved);
@@ -1355,13 +1356,14 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
         await settled(page);
       }
       expect(await end()).toBe(true);
-      await drawn(page, 4);
+      await last.locator("img").waitFor();
       await settled(page);
       const place = async () => Math.round((await last.boundingBox())!.y);
       const before = await place();
       /** The words are on the screen, with nothing over them. */
+      const toasts = page.locator(".k2-toasts");
       const inSight = async (text: string) => {
-        const words = page.getByRole("region").getByText(text);
+        const words = toasts.getByText(text);
         await words.waitFor();
         await settled(page);
         expect(
@@ -1376,6 +1378,19 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
       };
       await drop(page, [{ name: "cut.pdf", bytes: cut }]);
       await inSight("cut.pdf is damaged or cut off");
+      // a screen reader hears it once: one live region has it
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="alert"], [role="status"]')].some((region) =>
+          region.textContent?.includes("cut.pdf"),
+        ),
+      );
+      expect(
+        await page.evaluate(() =>
+          [...document.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="alert"], [role="status"]')]
+            .filter((region) => region.textContent?.includes("cut.pdf"))
+            .map((region) => region.outerHTML.slice(0, 120)),
+        ),
+      ).toHaveLength(1);
       const shots = process.env.SHOTS;
       if (shots) await page.screenshot({ path: join(shots, `notice-${width}-${browserName}.png`) });
       // the next notice takes its place
@@ -1391,13 +1406,18 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
       await page.waitForTimeout(6000);
       await inSight("This tool opens one PDF at a time.");
       await page.getByRole("button", { name: "Close" }).click();
-      await page.getByText("This tool opens one PDF at a time.").waitFor({ state: "hidden" });
+      await toasts.getByText("This tool opens one PDF at a time.").waitFor({ state: "hidden" });
       // "Try again" asks for the file again
       await drop(page, [{ name: "photo.jpg", type: "image/jpeg" }]);
       const chooser = page.waitForEvent("filechooser");
       await page.getByRole("button", { name: "Try again" }).click();
       await (await chooser).setFiles({ name: "next.pdf", mimeType: "application/pdf", buffer: Buffer.from(await letters()) });
       await tile(page, "Page 5: page 5 of next.pdf").waitFor();
-      expect(await page.getByText("Not opened", { exact: true }).locator("visible=true").count()).toBe(0);
+      await toasts.getByText("photo.jpg").waitFor({ state: "hidden" });
+      // nothing that stands on the page at this width counts as a window in front of it
+      await tile(page, "Page 1: page 1 of next.pdf").focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      await page.keyboard.press(await undoKey(page));
+      expect(await order(page)).toBe("next1 next2 next3 next4 next5");
     });
 }, 180_000);
