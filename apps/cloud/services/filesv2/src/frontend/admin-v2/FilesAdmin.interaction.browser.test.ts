@@ -1343,6 +1343,76 @@ test("a retention that is no whole number is a change of its own: the bar shows 
   }
 }, 60_000);
 
+test("the version numbers explain themselves while somebody types and are saved as four numbers", async () => {
+  const page = await open("einstellungen");
+  try {
+    const group = page.getByRole("region", { name: "Versionen", exact: true });
+    const number = (name: string) => group.getByRole("spinbutton", { name, exact: true });
+    const rule = group.getByRole("status");
+    expect(await Promise.all(["Letzte Versionen", "Tage", "Wochen", "Monate"].map((name) => number(name).inputValue()))).toEqual([
+      "10",
+      "30",
+      "0",
+      "12",
+    ]);
+    expect(await rule.textContent()).toBe(
+      "Neben dem aktuellen Inhalt bleiben von jeder Datei die letzten 10 Versionen. Dazu bleibt die neueste Version aus jedem der letzten 30 Tage und aus jedem der letzten 12 Monate. Tage, Wochen und Monate ohne Version zählen nicht. Ein Tag beginnt um Mitternacht UTC, eine Woche am Montag. Alle anderen Versionen werden entfernt. Angeheftete Versionen bleiben immer und zählen nicht mit.",
+    );
+    await group.getByText("Entfernte Versionen verlassen den Bucket erst nach 30 Tagen", { exact: false }).waitFor();
+    const lower = group.getByText("Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen", { exact: false });
+    expect(await lower.count()).toBe(0);
+
+    // A higher number removes nothing, a lower one says so before anybody saves.
+    await number("Wochen").fill("4");
+    await rule.getByText("aus jeder der letzten 4 Wochen", { exact: false }).waitFor();
+    expect(await lower.count()).toBe(0);
+    await number("Letzte Versionen").fill("1");
+    await rule.getByText("Neben dem aktuellen Inhalt bleibt von jeder Datei die letzte Version.", { exact: false }).waitFor();
+    await lower.waitFor();
+
+    // While a number is refused, the sentence stands at its field and no rule is shown.
+    for (const wrong of ["", "-1", "2.5", "0", "101"]) {
+      await number("Letzte Versionen").fill(wrong);
+      await group.getByText("Gib eine ganze Zahl von 1 bis 100 ein.").waitFor();
+      expect(await number("Letzte Versionen").getAttribute("aria-invalid")).toBe("true");
+      expect(await rule.textContent()).toBe("Korrigiere die Zahlen oben, um zu sehen, welche Versionen bleiben.");
+    }
+    await page.getByRole("button", { name: "Speichern" }).click();
+    await page.getByRole("region", { name: "Versionen", exact: true }).waitFor();
+    expect(posted("/api/filesv2/admin/configuration")).toEqual([]);
+
+    await number("Letzte Versionen").fill("5");
+    await number("Tage").fill("0");
+    await number("Monate").fill("1");
+    await rule
+      .getByText("Dazu bleibt die neueste Version aus jeder der letzten 4 Wochen und aus dem letzten Monat.", { exact: false })
+      .waitFor();
+    await saveSettings(page);
+    expect(posted("/api/filesv2/admin/configuration")[0]!.body).toMatchObject({ versions: { last: 5, days: 0, weeks: 4, months: 1 } });
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("version numbers that cannot be read show empty, and saving without new ones keeps what is stored", async () => {
+  const page = await open("einstellungen-unlesbar");
+  try {
+    const group = page.getByRole("region", { name: "Versionen", exact: true });
+    const last = group.getByRole("spinbutton", { name: "Letzte Versionen", exact: true });
+    expect(await last.inputValue()).toBe("");
+    await group.getByText("deshalb wird zurzeit keine Version entfernt", { exact: false }).waitFor();
+    expect(await last.getAttribute("aria-invalid")).toBeNull();
+    await page.getByLabel("Token").fill("secret-token");
+    await saveSettings(page);
+    expect(posted("/api/filesv2/admin/configuration")[0]!.body).toMatchObject({ versions: null });
+    // One number alone is no rule yet: the empty ones are asked for.
+    await group.getByRole("spinbutton", { name: "Tage", exact: true }).fill("7");
+    await group.getByText("Gib eine ganze Zahl von 1 bis 100 ein.").waitFor();
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 test.each([1440, 390])(
   "a new template starts from every list of templates, once on the phone (%s)",
   async (width) => {

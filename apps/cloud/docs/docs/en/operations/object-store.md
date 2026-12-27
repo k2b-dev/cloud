@@ -97,6 +97,45 @@ bucket does not confirm the end of an upload, maintenance tries again until it
 does. Deleted files leave the bucket after the number of days in
 **Keep deleted objects (days)**.
 
+### Decide how many versions stay
+
+When somebody replaces the content of a file in the bucket, Files keeps the
+earlier content as a version. An administrator decides how many versions stay:
+open the Files administration, select **Settings**, and change the four numbers
+under **Versions**.
+
+| Number | Keeps | Default | Allowed |
+| --- | --- | --- | --- |
+| **Last versions** | The newest versions, however close together they were saved | 10 | 1 to 100 |
+| **Days** | The newest version of each day | 30 | 0 to 365 |
+| **Weeks** | The newest version of each week | 0 | 0 to 260 |
+| **Months** | The newest version of each month | 12 | 0 to 120 |
+
+A version stays if one of the numbers keeps it. Files counts only days, weeks,
+and months that have a version, from the newest back. A day begins at midnight
+UTC, and a week begins on Monday. Pinned versions always stay and are not
+counted. The last version always stays, so versions cannot be turned off.
+
+The numbers apply to every file in the bucket. This includes archived storage
+and files in the trash. You cannot set other numbers for one storage or one
+person. For files on Filegate, the versioning policy of the Filegate root
+decides instead.
+
+Maintenance applies changed numbers to all files, also to files that nobody
+edits. It starts within a minute, works in small steps, and continues after a
+restart. If you save lower numbers, it removes the versions that no longer fit,
+and you cannot get them back in Files. If you save higher numbers again, only
+versions that still exist stay. Removed versions leave the bucket after the
+number of days in **Keep deleted objects (days)**.
+
+Files removes no version while it cannot read its settings, for example because
+`APP_SECRET` is wrong. Maintenance catches up when the settings are readable
+again.
+
+With the CLI, change `versions` in the
+[Files configuration](/en/apps/filesv2/automation#configure-storage).
+Each change is in the audit log with the old and the new numbers.
+
 ## Configure Garage
 
 Cloud targets **Garage 2.3.0**. It uses Put/Get/Head/Delete, ListObjectsV2,

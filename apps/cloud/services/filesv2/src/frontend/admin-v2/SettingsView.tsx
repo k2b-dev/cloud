@@ -15,9 +15,21 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
-import type { Area, Availability, Configuration, PublicConfiguration, RootSummary } from "../../contracts";
+import {
+  type Area,
+  type Availability,
+  type Configuration,
+  DEFAULT_VERSION_RETENTION,
+  type PublicConfiguration,
+  type RootSummary,
+  VERSION_RETENTION_FIELDS,
+  VERSION_RETENTION_LIMITS,
+  type VersionRetention,
+  validVersionNumber,
+} from "../../contracts";
+import { versionRuleSentences } from "../version-rule-messages";
 import { read } from "./actions";
 import { Disclosure, SettingRow, State } from "./drawing";
 import { filesAdminMessages } from "./messages";
@@ -28,14 +40,36 @@ export type SettingsData = {
   /** The Cloud root as Filegate answered for it; none when it did not answer. */
   root: RootSummary | null;
   issue: string | null;
+  /** How long the installation keeps deleted objects. */
+  deletedObjectDays?: number;
 };
 
 /**
  * The form's values: every stored key, the token only when typed (empty keeps the stored one). The days stay as typed,
  * so a number that cannot be saved is a change like any other: the bar shows it, and discard takes it back.
  */
-type Draft = Omit<Configuration, "activityRetentionDays"> & { activityRetentionDays: string; token: string };
+type VersionInputs = Record<keyof VersionRetention, string>;
+type Draft = Omit<Configuration, "activityRetentionDays"> & { activityRetentionDays: string; versions: VersionInputs; token: string };
 const RETENTION = { min: 30, max: 3650 } as const;
+
+/** Numbers that cannot be read show as empty fields, never as the defaults. */
+const versionInputs = (versions: VersionRetention | null): VersionInputs => ({
+  last: String(versions?.last ?? ""),
+  days: String(versions?.days ?? ""),
+  weeks: String(versions?.weeks ?? ""),
+  months: String(versions?.months ?? ""),
+});
+const versionNumber = (field: keyof VersionRetention, text: string): number | null =>
+  text.trim() !== "" && validVersionNumber(field, Number(text)) ? Number(text) : null;
+/** The four numbers as typed, or null while one of them cannot be saved. */
+const typedVersions = (inputs: VersionInputs): VersionRetention | null => {
+  const last = versionNumber("last", inputs.last);
+  const days = versionNumber("days", inputs.days);
+  const weeks = versionNumber("weeks", inputs.weeks);
+  const months = versionNumber("months", inputs.months);
+  return last === null || days === null || weeks === null || months === null ? null : { last, days, weeks, months };
+};
+const untouched = (inputs: VersionInputs) => VERSION_RETENTION_FIELDS.every((field) => inputs[field] === "");
 
 const draftOf = (configuration: PublicConfiguration): Draft => ({
   url: configuration.url,
@@ -43,14 +77,15 @@ const draftOf = (configuration: PublicConfiguration): Draft => ({
   freeipa: { ...configuration.freeipa },
   collabora: { ...configuration.collabora },
   activityRetentionDays: String(configuration.activityRetentionDays),
+  versions: versionInputs(configuration.versions),
   token: "",
 });
 
 /**
  * Einstellungen: rows with the name and one hint on the left and the control at a fixed width on the right, in the
- * sections Filegate (with its connection state), Cloud storages, FreeIPA storages, Collabora Online and Activity. The
- * paths and the internal addresses fold away with their current values as a short line. A change shows the floating
- * bar; a configuration that cannot be read says so on top with "Konfiguration zurücksetzen". Ported from
+ * sections Filegate (with its connection state), Cloud storages, FreeIPA storages, Collabora Online, Versions and
+ * Activity. The paths and the internal addresses fold away with their current values as a short line. A change shows the
+ * floating bar; a configuration that cannot be read says so on top with "Konfiguration zurücksetzen". Ported from
  * cloud-dev/files-admin-v2 v2 (screens 24–26).
  */
 export default function SettingsView(props: SettingsData & { nav: NavProps }) {
@@ -63,15 +98,35 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     draft.set(area, { ...value()[area], [key]: next } as Draft[A]);
   const setCollabora = <K extends keyof Draft["collabora"]>(key: K, next: Draft["collabora"][K]) =>
     draft.set("collabora", { ...value().collabora, [key]: next });
+  const versionLabel = (field: keyof VersionRetention) =>
+    ({ last: t().versionsLast, days: t().versionsDays, weeks: t().versionsWeeks, months: t().versionsMonths })[field];
+  const versionHint = (field: keyof VersionRetention) =>
+    ({ last: t().versionsLastHint, days: t().versionsDaysHint, weeks: t().versionsWeeksHint, months: t().versionsMonthsHint })[field];
+  const versionError = (field: keyof VersionRetention) => t().versionsInvalid(VERSION_RETENTION_LIMITS[field]);
+  const versionsKept = () => props.configuration.versions === null && untouched(value().versions);
+  const versions = () => typedVersions(value().versions);
+  /** A lower number removes versions; so may any number while nobody can read the saved ones. */
+  const removesVersions = () => {
+    const next = versions();
+    const saved = typedVersions(draft.stored().versions);
+    return next !== null && (!saved || VERSION_RETENTION_FIELDS.some((field) => next[field] < saved[field]));
+  };
   const save = async (next: Draft) => {
     const days = Number(next.activityRetentionDays);
     if (!Number.isInteger(days) || days < RETENTION.min || days > RETENTION.max) throw new Error(t().retentionInvalid);
-    const { token, ...stored } = { ...next, activityRetentionDays: days };
-    await read(await apiClient.admin.configuration.$put({ json: { ...stored, ...(token ? { token } : {}) } }), t().failed);
+    // Numbers that cannot be read stay as they are saved until somebody enters new ones.
+    const kept = props.configuration.versions === null && untouched(next.versions);
+    const versions = kept ? null : typedVersions(next.versions);
+    if (!versions && !kept) {
+      const wrong = VERSION_RETENTION_FIELDS.find((field) => versionNumber(field, next.versions[field]) === null)!;
+      throw new Error(versionError(wrong));
+    }
+    const { token, versions: inputs, ...stored } = { ...next, activityRetentionDays: days };
+    await read(await apiClient.admin.configuration.$put({ json: { ...stored, versions, ...(token ? { token } : {}) } }), t().failed);
     toast(t().saved2, { status: "ok" });
     refreshCurrentPath();
     // the token is never shown again: the form goes back to empty
-    return { ...stored, activityRetentionDays: String(days), token: "" };
+    return { ...stored, activityRetentionDays: String(days), versions: versions ? versionInputs(versions) : inputs, token: "" };
   };
   const [resetting, setResetting] = createSignal(false);
   const reset = async () => {
@@ -79,7 +134,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
       resetting() ||
       !(await confirm({
         title: t().resetQuestion,
-        description: t().resetText,
+        description: t().resetText(DEFAULT_VERSION_RETENTION),
         confirm: t().resetConfiguration,
         danger: true,
         cancel: t().cancel,
@@ -430,6 +485,54 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   }
                 />
               </details>
+            </section>
+            <section class="fa-sec" aria-labelledby="fa-set-versions">
+              <div class="fa-sec-h">
+                <h2 id="fa-set-versions">{t().versionsTitle}</h2>
+              </div>
+              <p class="fa-lead">{t().versionsScope}</p>
+              <For each={VERSION_RETENTION_FIELDS}>
+                {(field) => {
+                  const id = `fa-versions-${field}`;
+                  const invalid = () => !versionsKept() && versionNumber(field, value().versions[field]) === null;
+                  return (
+                    <SettingRow
+                      label={versionLabel(field)}
+                      hint={versionHint(field)}
+                      control={
+                        <>
+                          <Input
+                            type="number"
+                            label={versionLabel(field)}
+                            min={VERSION_RETENTION_LIMITS[field].min}
+                            max={VERSION_RETENTION_LIMITS[field].max}
+                            value={value().versions[field]}
+                            invalid={invalid()}
+                            describedBy={id}
+                            onInput={(next) => draft.set("versions", { ...value().versions, [field]: next })}
+                          />
+                          <span id={id} class="fa-muted fa-small" data-invalid={invalid() ? "" : undefined} aria-live="polite">
+                            {invalid() ? versionError(field) : t().versionsRange(VERSION_RETENTION_LIMITS[field])}
+                          </span>
+                        </>
+                      }
+                    />
+                  );
+                }}
+              </For>
+              <div class="fa-rule" role="status">
+                <Show when={versions()} fallback={<p>{versionsKept() ? t().versionsUnreadable : t().versionsNoRule}</p>}>
+                  {(rule) => <p>{versionRuleSentences(locale(), rule())}</p>}
+                </Show>
+                <Show when={removesVersions()}>
+                  <p class="fa-rule-warn">
+                    <Icon name="alert-triangle" /> {t().versionsLower}
+                  </p>
+                </Show>
+              </div>
+              <Show when={props.deletedObjectDays}>
+                {(days) => <p class="fa-muted fa-small">{t().versionsBucket({ days: days() })}</p>}
+              </Show>
             </section>
             <section class="fa-sec" aria-labelledby="fa-set-activity">
               <div class="fa-sec-h">
