@@ -97,6 +97,12 @@ their page. A PDF can also say which pages the print dialog selects at first
 (`PrintPageRange`). `reorderPages` removes this setting when a page moves, and reports
 `document_entry_removed` with `ViewerPreferences.PrintPageRange`.
 
+A page label counts from a whole number of 1 or more, as digits, Roman numerals or letters. If a file
+has anything else there, viewers such as pdf.js show none of its labels. The functions leave such a
+value out and report `document_entry_removed` with `PageLabels.St` for the number or `PageLabels.S`
+for the kind. The label then counts from 1, or it shows only its fixed text. If something other than a
+label stands in the list, the label is empty, and the entry is `PageLabels.Nums`.
+
 A PDF for a mass mailing (PDF/VT) says for each recipient at which page the letter starts and
 ends. When a page moves, a page of another recipient could stand in between. So `reorderPages`
 then removes these parts, also if they would still fit, and reports `document_entry_removed` with

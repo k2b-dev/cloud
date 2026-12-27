@@ -170,6 +170,9 @@ export const entryWords: Record<Locale, Record<string, string>> = {
     Outlines: "a jump into the list of bookmarks",
     Names: "something that looks up entries by name",
     PageLabels: "something that uses the page numbering",
+    "PageLabels.St": "a number that page numbering cannot start with",
+    "PageLabels.S": "a kind of page number that does not exist in PDF files",
+    "PageLabels.Nums": "a page number that cannot be read",
   },
   de: {
     Perms: "die Rechte, die eine Unterschrift gewährt hat",
@@ -179,6 +182,9 @@ export const entryWords: Record<Locale, Record<string, string>> = {
     Outlines: "ein Sprung in die Lesezeichenliste",
     Names: "etwas, das Einträge über ihren Namen sucht",
     PageLabels: "etwas, das die Seitenzahlen verwendet",
+    "PageLabels.St": "eine Zahl, mit der Seitenzahlen nicht beginnen können",
+    "PageLabels.S": "eine Art von Seitenzahlen, die es in PDF-Dateien nicht gibt",
+    "PageLabels.Nums": "eine Seitenzahl, die sich nicht lesen lässt",
   },
 };
 /** A file can have entries that the standard does not know; their name stays, after words. */

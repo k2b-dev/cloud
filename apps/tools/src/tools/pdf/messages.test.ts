@@ -26,7 +26,8 @@ describe("the words of the PDF tool", () => {
     expect(gone).toEqual(["Perms"]);
     for (const locale of locales) {
       // the others are what packages/stdlib/docs/pdf.md names
-      for (const name of [...gone, "DPartRoot", "ViewerPreferences.PrintPageRange", "Private"]) {
+      const named = ["DPartRoot", "ViewerPreferences.PrintPageRange", "Private", "PageLabels.St", "PageLabels.S", "PageLabels.Nums"];
+      for (const name of [...gone, ...named]) {
         expect(entryWords[locale][name], name).toBeDefined();
       }
       expect(Object.keys(entryWords[locale])).toEqual(Object.keys(entryWords.en));
