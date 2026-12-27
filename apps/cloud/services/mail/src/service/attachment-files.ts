@@ -103,13 +103,15 @@ const scopedFiles = (mailboxId: string, access: MailboxAccess) =>
 /** The attachments of the reader's own conversations in mailboxes where they may read only those. */
 const assignedFiles = (mailboxIds: readonly string[], access: Extract<MailboxAccess, { scope: "assigned" }>) => sql`
   WITH assigned_files AS MATERIALIZED (
-    SELECT DISTINCT ON (f.attachment_id) f.*
-    FROM mail.conversation_assignees assignee
-    JOIN mail.conversation_messages link ON link.conversation_id = assignee.conversation_id
-    JOIN mail.attachment_files f ON f.message_id = link.message_id
-    WHERE assignee.principal_id = ${access.userId ?? access.serviceAccountId}::uuid
-      AND f.mailbox_id = ANY(${toPgUuidArray([...mailboxIds])}::uuid[])
-    ORDER BY f.attachment_id
+    SELECT f.*
+    FROM (
+      SELECT DISTINCT link.message_id
+      FROM mail.conversation_assignees assignee
+      JOIN mail.conversation_messages link ON link.conversation_id = assignee.conversation_id
+      WHERE assignee.principal_id = ${access.userId ?? access.serviceAccountId}::uuid
+    ) own
+    JOIN mail.attachment_files f ON f.message_id = own.message_id
+    WHERE f.mailbox_id = ANY(${toPgUuidArray([...mailboxIds])}::uuid[])
   )
 `;
 
@@ -577,43 +579,47 @@ const afterCursor = (at: FilePlace) =>
 /** What a page shows of its rows: the name filter and what the source shows at all. */
 const listedFile = (at: FilePlace) => sql`${contains(sql`COALESCE(f.filename, '')`, at.query)} AND ${shown()}`;
 const newestFirst = (limit: number) => sql`ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT ${limit + 1}`;
-
 /**
- * The newest files of `rows`, by keyset. The rows are put in order first and checked one by one until the page is full:
- * `shown()` asks every deny rule, which is far too much to do for each attachment of a mailbox. `OFFSET 0` keeps
- * PostgreSQL from moving the check below the order.
+ * The newest first, for a query around it that stops when its page is full. The limit cuts nothing off. PostgreSQL
+ * cannot see its value while it plans, so it expects to read a few rows and takes an index in this order instead of
+ * sorting them all; it also keeps the conditions of the outer query out of here.
  */
-const newestFiles = (rows: SqlFragment, at: FilePlace) => sql`
-  SELECT f.*
-  FROM (SELECT f.* FROM ${rows} AND ${afterCursor(at)} ORDER BY f.internal_date DESC, f.attachment_id DESC OFFSET 0) f
-  WHERE ${listedFile(at)}
-  ${newestFirst(at.limit)}
-`;
+const newestFirstAsRead = () => sql`ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT (SELECT 9223372036854775807)`;
 
 /**
- * The newest files of several mailboxes, by keyset. Each mailbox the reader may read as a whole gives its own newest
- * page from `attachment_files_newest_idx`; the mailboxes where they may read only assigned conversations share the
- * rows of `assignedFiles`. One page is then taken from all of them.
+ * The newest files of several mailboxes, by keyset: one arm per mailbox the reader may read as a whole, each in the order
+ * of `attachment_files_newest_idx`, and one arm with their assigned conversations in the others.
+ *
+ * PostgreSQL merges the arms and checks the files one by one until the page is full, because `shown()` asks every deny
+ * rule. The scalar `SELECT` keeps it a check of one file: as a plain condition, PostgreSQL would first read the placements
+ * of all mail into a hash.
  */
 const allFilesQuery = (readable: ReadonlyMap<string, MailboxAccess>, at: FilePlace) => {
-  const whole: string[] = [];
+  const arms: SqlFragment[] = [];
   const restricted: string[] = [];
   let assigned: Extract<MailboxAccess, { scope: "assigned" }> | undefined;
   for (const [mailboxId, access] of readable) {
-    if (access.scope === "mailbox") whole.push(mailboxId);
+    if (access.scope === "mailbox")
+      arms.push(
+        sql`(SELECT f.* FROM mail.attachment_files f WHERE f.mailbox_id = ${mailboxId}::uuid AND ${afterCursor(at)} ${newestFirstAsRead()})`,
+      );
     else {
       restricted.push(mailboxId);
       assigned = access;
     }
   }
+  if (assigned) arms.push(sql`(SELECT f.* FROM assigned_files f WHERE ${afterCursor(at)} ${newestFirstAsRead()})`);
   return sql<FileRow[]>`
     ${assigned ? assignedFiles(restricted, assigned) : sql``}
     SELECT ${fileColumns()}
     FROM (
-      SELECT newest.*
-      FROM unnest(${toPgUuidArray(whole)}::uuid[]) AS readable(mailbox_id)
-      CROSS JOIN LATERAL (${newestFiles(sql`mail.attachment_files f WHERE f.mailbox_id = readable.mailbox_id`, at)}) newest
-      ${assigned ? sql`UNION ALL (${newestFiles(sql`assigned_files f WHERE true`, at)})` : sql``}
+      SELECT f.*
+      FROM (
+        SELECT f.* FROM (${arms.reduce((all, arm) => sql`${all} UNION ALL ${arm}`)}) f
+        ${newestFirstAsRead()}
+      ) f
+      WHERE (SELECT ${listedFile(at)})
+      ${newestFirst(at.limit)}
     ) f
     ${fileJoins()}
     ${newestFirst(at.limit)}

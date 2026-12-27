@@ -553,9 +553,9 @@ suite("All files and recent files of Mail", () => {
       (sum, node) => sum + ((node["Actual Rows"] ?? 0) + (node["Rows Removed by Filter"] ?? 0)) * (node["Actual Loops"] ?? 1),
       0,
     );
-    expect(reads.map((node) => node["Index Name"])).toEqual(["attachment_files_newest_idx"]);
-    // Four files of each mailbox, and the signature picture on the way.
-    expect(rows).toBeLessThanOrEqual(12);
+    expect(reads.map((node) => node["Index Name"])).toEqual(["attachment_files_newest_idx", "attachment_files_newest_idx"]);
+    // Four files, the signature picture on the way, and the next file of each mailbox.
+    expect(rows).toBeLessThanOrEqual(8);
     // 3,000 files of one moment page without a gap or a repeat.
     const files = await walk("owner", { parent: ALL_FILES, query: "bulk-", limit: 100 });
     expect(new Set(files.map((entry) => entry.id)).size).toBe(3000);
