@@ -1,7 +1,7 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { CloudCliContext } from "@k2b/cloud/cli";
@@ -31,14 +31,21 @@ mock.module("node:fs", () => ({
   mkdirSync: (path: string, options: fs.MakeDirectoryOptions) => real.mkdirSync(onDisk(path, true), options),
 }));
 const waits: number[] = [];
-const wait = await import("./cli-wait");
+let realPauses = false;
+const wait = { ...(await import("./cli-wait")) };
 mock.module("./cli-wait", () => ({
   ...wait,
   pause: async (ms: number, signal: AbortSignal) => {
     signal.throwIfAborted();
     waits.push(ms);
+    if (realPauses) await wait.pause(ms, signal);
   },
 }));
+/** Every limit of time runs a hundred times faster: 60 seconds are 0.6. */
+const shortLimits = () => {
+  const limit = AbortSignal.timeout.bind(AbortSignal);
+  return spyOn(AbortSignal, "timeout").mockImplementation((ms) => limit(ms / 100));
+};
 const { saveTree } = await import("./cli-tree-get");
 
 const folders: string[] = [];
@@ -51,6 +58,8 @@ const newFolder = async () => {
 afterEach(async () => {
   forgiving = null;
   waits.length = 0;
+  realPauses = false;
+  mock.restore();
   for (const server of servers.splice(0)) await server.stop(true);
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
@@ -63,7 +72,7 @@ function storage(files: Record<string, string>, pageSize = 50) {
   const emptyFolders = new Set<string>();
   const hooks: {
     entries?: (path: string, after: string | null) => Answer;
-    lease?: (path: string) => Answer;
+    lease?: (path: string, signal: AbortSignal | null | undefined) => Answer;
     content?: (path: string) => Answer;
   } = {};
   const requests = { entries: [] as string[], leases: [] as string[], other: [] as string[] };
@@ -109,14 +118,15 @@ function storage(files: Record<string, string>, pageSize = 50) {
       if (answer) return answer;
       const items = list(path);
       const start = Number(after ?? 0);
-      const next = start + pageSize < items.length ? String(start + pageSize) : null;
-      return Response.json({ items: items.slice(start, start + pageSize), next } satisfies Pick<AdminBrowseResult, "items" | "next">);
+      const size = Math.min(pageSize, Number(url.searchParams.get("limit") ?? 50));
+      const next = start + size < items.length ? String(start + size) : null;
+      return Response.json({ items: items.slice(start, start + size), next } satisfies Pick<AdminBrowseResult, "items" | "next">);
     }
     if (url.pathname === "/api/filesv2/admin/download" && init?.method === "POST") {
       const { path }: { path: string } = JSON.parse(String(init.body));
       requests.leases.push(path);
       const url = `${server.url}${path.split("/").map(encodeURIComponent).join("/")}`;
-      return (await hooks.lease?.(path)) ?? Response.json({ url, method: "GET", expires: "2099-01-01T00:00:00Z" });
+      return (await hooks.lease?.(path, init.signal)) ?? Response.json({ url, method: "GET", expires: "2099-01-01T00:00:00Z" });
     }
     requests.other.push(`${init?.method} ${url.pathname}`);
     return new Response(null, { status: 404 });
@@ -143,8 +153,17 @@ function storage(files: Record<string, string>, pageSize = 50) {
     jsonLine: () => {},
     table: () => {},
   };
-  const save = (output: string, path = "") =>
-    saveTree(ctx, { locator: { area: "cloud", kind: "users", name: "alex" }, path, source: `cloud/users/alex:/${path}`, output });
+  /** Whoever has only the folder learns the same as whoever saw the command: each of its problems is a line of the list. */
+  const save = async (output: string, path = "") => {
+    const locator = { area: "cloud", kind: "users", name: "alex" } as const;
+    const saved = await saveTree(ctx, { locator, path, source: `cloud/users/alex:/${path}`, output });
+    const [header, ...lines] = await listOf(output);
+    const named = lines.filter((line) => line.reason !== undefined);
+    expect(named.map((line) => ({ path: line.path, reason: line.reason }))).toEqual(saved.problems);
+    expect(header.missing + header.extra).toBe(saved.problems.length);
+    expect(header.neverListed).toEqual(saved.neverListed);
+    return saved;
+  };
   return { stored, emptyFolders, hooks, requests, save };
 }
 const refusal = (status: number, message = "refused") => Response.json({ message }, { status });
@@ -211,27 +230,31 @@ test("two names that this computer takes for one file: the first is saved and th
   expect(await listOf(folder)).toEqual(listed);
 });
 
-test("10,000 files are read page by page, each page only after the files of the page before", async () => {
+test("a folder of 10,000 files is listed page by page and as a whole before its first download", async () => {
   const total = 10_000;
   const cloud = storage(Object.fromEntries(Array.from({ length: total }, (_, index) => [`${String(index).padStart(5, "0")}.txt`, "x"])));
-  let refused = 0;
-  let mostAhead = 0;
   const pages: number[] = [];
+  let listedBefore = 0;
+  let running = 0;
+  let mostAtOnce = 0;
   cloud.hooks.entries = (_path, after) => {
-    const start = Number(after ?? 0);
-    pages.push(start);
-    if (pages.length <= total / 50) mostAhead = Math.max(mostAhead, start - refused);
+    pages.push(Number(after ?? 0));
     return undefined;
   };
   // Without content: the sizes and the disk are the subject of other tests.
-  cloud.hooks.lease = () => {
-    refused++;
+  cloud.hooks.lease = async () => {
+    listedBefore ||= pages.length;
+    mostAtOnce = Math.max(mostAtOnce, ++running);
+    await Bun.sleep(0);
+    running--;
     return refusal(409, "The file is damaged.");
   };
   const folder = await newFolder();
   const saved = await cloud.save(folder);
   expect(pages).toHaveLength((2 * total) / 50);
-  expect(mostAhead).toBeLessThanOrEqual(4);
+  // No download lies between two pages, because the file server keeps a listing for a minute at most.
+  expect(listedBefore).toBe(total / 50);
+  expect(mostAtOnce).toBe(4);
   // Not one of them is lost, neither in the answer nor in the list.
   expect(saved.problems).toHaveLength(total);
   expect((await listOf(folder)).filter((line) => line.type === "missing")).toHaveLength(total);
@@ -251,6 +274,92 @@ test("a server with too many requests is waited for, and a lease that ran out is
   expect(saved).toMatchObject({ files: 2, folders: 1, problems: [] });
   expect(waits).toEqual(Array.from({ length: 18 }, () => 7_000));
   expect(cloud.requests.leases.length).toBe(2 + 6 + 6 + 2);
+});
+
+test("the time that a server asks to wait never counts against the limit of a request", async () => {
+  const cloud = storage({ "a.txt": "a", "b.txt": "b" });
+  const limits = shortLimits();
+  realPauses = true;
+  const busy = { entries: 4, lease: 4 };
+  // Four times 0.3 seconds are twice the limit.
+  const refuse = (kind: keyof typeof busy) =>
+    busy[kind]-- > 0 ? new Response("{}", { status: 429, headers: { "retry-after": "0.3" } }) : undefined;
+  cloud.hooks.entries = () => refuse("entries");
+  cloud.hooks.lease = (path) => (path === "a.txt" ? refuse("lease") : undefined);
+  expect(await cloud.save(await newFolder())).toMatchObject({ files: 2, problems: [] });
+  expect(waits.filter((ms) => ms === 300)).toHaveLength(8);
+  expect(limits).toHaveBeenCalledWith(60_000);
+});
+
+test("a Cloud that takes requests and does not answer stops the save with one message", async () => {
+  const cloud = storage(Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`${index}.txt`, "x"])));
+  shortLimits();
+  cloud.hooks.lease = (_path, signal) =>
+    new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  const folder = await newFolder();
+  await expect(cloud.save(folder)).rejects.toThrow(
+    "No response from Cloud within 60 seconds. It is incomplete. Run the same command again",
+  );
+  expect(await readdir(folder)).not.toContain("list.jsonl");
+});
+
+test("a listing that the file server breaks off begins again; if that never ends, the folder is named and the list says so", async () => {
+  const many = Object.fromEntries(Array.from({ length: 26 }, (_, index) => [`Ordner/${String(index).padStart(2, "0")}.txt`, "x"]));
+  const cloud = storage({ ...many, ...Object.fromEntries(Object.keys(many).map((path) => [path.slice(7), "y"])) }, 10);
+  let broken = 6;
+  const changed = () => refusal(409, "The folder or filters changed. Reload the first page.");
+  cloud.hooks.entries = (_path, after) => (after === "20" && broken-- > 0 ? changed() : undefined);
+  expect(await cloud.save(await newFolder())).toMatchObject({ files: 52, folders: 1, kept: 0, problems: [] });
+
+  // One folder never comes to its end. What was read of it is saved, and nothing is called new that was there all the time.
+  const reason = "the file server broke off the listing again and again, as it does when anybody changes files there";
+  const partly = `${reason} (entries of this folder can be missing)`;
+  cloud.hooks.entries = (path, after) => (path === "Ordner" && after === "10" ? changed() : undefined);
+  const inside = await newFolder();
+  const part = await cloud.save(inside);
+  expect(part).toMatchObject({ files: 36, problems: [{ path: "Ordner", reason: partly }] });
+  cloud.hooks.entries = (path, after) => (path === "" && after === "10" ? changed() : undefined);
+  const top = await newFolder();
+  expect(await cloud.save(top)).toMatchObject({ files: 10, problems: [{ path: "/", reason: partly }] });
+  expect((await listOf(top))[0]).toMatchObject({ files: 10, missing: 1, extra: 0 });
+  // The next run finds a quiet server and completes both.
+  cloud.hooks.entries = undefined;
+  expect(await cloud.save(inside)).toMatchObject({ files: 52, folders: 1, kept: 36, problems: [] });
+  expect(await cloud.save(top)).toMatchObject({ files: 52, folders: 1, kept: 10, problems: [] });
+});
+
+test("a second look that is refused stands in the list, for a folder and for the saved folder itself", async () => {
+  const cloud = storage({ "a.txt": "a", "Ordner/b.txt": "b" });
+  for (const [refused, name] of [
+    ["Ordner", "Ordner"],
+    ["", "/"],
+  ]) {
+    let looks = 0;
+    cloud.hooks.entries = (path) => (path === refused && ++looks === 2 ? refusal(409, "The folder is damaged.") : undefined);
+    const saved = await cloud.save(await newFolder());
+    expect(saved.files).toBe(2);
+    expect(reasons(saved)).toEqual({
+      [name!]: "The folder is damaged. (the folder was saved, but not compared with the storage again)",
+    });
+  }
+});
+
+test("files and folders keep their dates, and a second run loads nothing again because of them", async () => {
+  const cloud = storage({ "alt.txt": "alt", "Ordner/tief/b.txt": "b" });
+  const folder = await newFolder();
+  expect(await cloud.save(folder)).toMatchObject({ files: 2, folders: 2, problems: [] });
+  const date = "2026-05-15T12:00:00Z";
+  const dates = () =>
+    Promise.all(
+      ["alt.txt", "Ordner", "Ordner/tief", "Ordner/tief/b.txt"].map(async (path) => (await stat(join(folder, "files", path))).mtime),
+    );
+  expect((await dates()).map((mtime) => mtime.getTime())).toEqual(Array(4).fill(Date.parse(date)));
+  for (const line of (await listOf(folder)).slice(1)) expect(line.modified).toBe(date);
+  cloud.stored.set("Ordner/neu.txt", { content: "neu", revision: "1" });
+  cloud.requests.leases.length = 0;
+  expect(await cloud.save(folder)).toMatchObject({ files: 3, kept: 2, problems: [] });
+  expect(cloud.requests.leases).toEqual(["Ordner/neu.txt"]);
+  expect((await dates()).map((mtime) => mtime.getTime())).toEqual(Array(4).fill(Date.parse(date)));
 });
 
 test("a store that does not answer, or a role that ended, stops the save instead of naming every file as missing", async () => {
@@ -369,8 +478,11 @@ test("no name and no link leads out of the folder, and nothing there is written 
           next: null,
         })
       : undefined;
-  const third = await names.save(await newFolder());
+  const refused = await newFolder();
+  const third = await names.save(refused);
   expect(third.files).toBe(1);
+  // The list with these names is one that the next run takes.
+  expect((await names.save(refused)).problems).toEqual(third.problems);
   expect(Object.values(reasons(third))).toEqual([
     "this computer cannot store the name (the folder with everything in it)",
     "this computer cannot store the name",

@@ -963,12 +963,12 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         );
       });
     },
-    async adminList(call: UserFilesCall, input: AdminLocator & { after?: string }): Promise<AdminBrowseResult> {
+    async adminList(call: UserFilesCall, input: AdminLocator & { after?: string; limit?: number }): Promise<AdminBrowseResult> {
       const actor = call.actor;
       const loc = await location(actor, input);
       const node = await loc.root.stat(loc.target);
       if (!node.directory) throw new FilesError("not_directory");
-      const page = await loc.root.list(loc.target, { limit: PAGE_SIZE, after: input.after });
+      const page = await loc.root.list(loc.target, { limit: input.limit ?? PAGE_SIZE, after: input.after });
       if (page.items.some((node) => !node.path.startsWith(`${loc.target}/`) || node.path.slice(loc.target.length + 1).includes("/")))
         throw new FilesError("unavailable", 503);
       const versioningEnabled = (await loc.root.info()).versioning.enabled;

@@ -14,7 +14,17 @@ afterEach(async () => {
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
-const header = { format: "cloud-files-save", version: 1, source: "cloud/users/alex:/", files: 1, folders: 1, missing: 0, bytes: 3 };
+const header = {
+  format: "cloud-files-save",
+  version: 1,
+  source: "cloud/users/alex:/",
+  files: 1,
+  folders: 1,
+  missing: 0,
+  extra: 0,
+  bytes: 3,
+  neverListed: [],
+};
 const file = { type: "file", path: "Ordner/ü.txt", size: 3, sha256: "a".repeat(64) };
 const read = async (lines: unknown[], end = "\n") => {
   const path = join(await newFolder(), "list.jsonl");
@@ -36,6 +46,18 @@ test("a list is taken only whole", async () => {
   await expect(read([header, folder, { ...file, size: 4 }])).rejects.toThrow("The list is incomplete.");
   await expect(read([folder, file])).rejects.toThrow("is not the list of a saved storage");
   await expect(read([header, folder, { ...file, sha256: "x" }])).rejects.toThrow("The list is damaged at line 3.");
+});
+
+test("a problem is counted by the header and may have any name", async () => {
+  const problems = [
+    { type: "extra", path: "b.txt", reason: "it lies in the folder, but not in the storage" },
+    { type: "missing", path: "/", reason: "entries can be missing" },
+    { type: "missing", path: "..", reason: "this computer cannot store the name" },
+  ];
+  const lines = [{ type: "folder", path: "Ordner" }, file, ...problems];
+  expect((await read([{ ...header, missing: 2, extra: 1 }, ...lines])).found.map(({ path }) => path)).toContain("/");
+  for (const counted of [header, { ...header, missing: 2 }, { ...header, missing: 3 }])
+    await expect(read([counted, ...lines])).rejects.toThrow("The list is incomplete.");
 });
 
 test("no name in a list leads out of its folder", async () => {

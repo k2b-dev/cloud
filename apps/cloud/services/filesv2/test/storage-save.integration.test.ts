@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { type PermissionLevel, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
@@ -72,6 +72,14 @@ suiteFor(
     setSystemTime();
   }, 30_000);
 
+  const downloads = async () => {
+    const rows = await sql<{ actor: string; count: number }[]>`
+      SELECT actor_user_id AS actor, count(*)::int AS count FROM filesv2.activity
+      WHERE action='admin.read' AND state='done' AND detail->>'operation'='download' GROUP BY 1`;
+    expect(rows.every((row) => row.actor === cloud.admin.user.id)).toBe(true);
+    return rows[0]?.count ?? 0;
+  };
+
   test("a storage with 1,000 small files and one of more than 100 MiB comes back byte for byte from the file server", async () => {
     const person = await cloud.person("alice");
     await provision("users", person.user.id);
@@ -88,6 +96,7 @@ suiteFor(
       ),
     });
     const folder = newFolder("alice");
+    const before = await downloads();
     const saved = await get("cloud/users/alice:/", folder);
     expect(saved).toMatchObject({ exitCode: 0 });
     expect(saved.stdout.trimEnd().split("\n").at(-1)).toBe("The save is complete.");
@@ -97,10 +106,16 @@ suiteFor(
     expect(sorted(listed.tree)).toEqual(sorted(tree));
     expect((await readdir(folder)).sort()).toEqual(["files", "list.jsonl"]);
     // One request for each file, and each of them stands in the history with the administrator.
-    const history = await sql<{ actor: string; operation: string; count: number }[]>`
-      SELECT actor_user_id AS actor, detail->>'operation' AS operation, count(*)::int AS count FROM filesv2.activity
-      WHERE action='admin.read' AND state='done' AND detail->>'operation'='download' GROUP BY 1,2`;
-    expect([...history]).toEqual([{ actor: cloud.admin.user.id, operation: "download", count: 1_005 }]);
+    expect((await downloads()) - before).toBe(1_005);
+    // Every save says what the file server never lists, on the screen and in the folder.
+    expect(saved.stdout).toContain("Never saved and never named, because the file server does not list them: symbolic links,");
+    const [header] = (await readFile(join(folder, "list.jsonl"), "utf8")).split("\n", 1);
+    expect(JSON.parse(header!).neverListed).toContain("symbolic links");
+    // The dates are the ones of the file server.
+    for (const path of ["leer.txt", "Leerer Ordner", "Viele kleine/0007.txt"]) {
+      const { modified } = await cloud.stores.filegate.stat(`${place("users", "alice")}/${path}`);
+      expect((await stat(join(folder, "files", path))).mtime.getTime()).toBe(new Date(modified).getTime());
+    }
   }, 60_000);
 
   test("an interrupted save goes on, also inside a large file, and ends with the list of one that ran through", async () => {
@@ -181,7 +196,9 @@ suiteFor(
     expect(archived.state).toBe("complete");
     const archives = JSON.parse((await cloud.cld(["admin", "archives", "list", "--json"])).stdout);
     const copy = newFolder("archive");
-    expect(await get(`cloud/archive/${archives.items[0].id}:/`, copy)).toMatchObject({ exitCode: 0 });
+    expect(await get(`cloud/archive/${archives.items.find((item: { name: string }) => item.name === "former").id}:/`, copy)).toMatchObject({
+      exitCode: 0,
+    });
     expect(sorted(await localTree(join(copy, "files")))).toEqual(sorted(old));
   }, 60_000);
 

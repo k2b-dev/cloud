@@ -56,7 +56,8 @@ async function transfer(
     let response: Response | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
       cancelled.throwIfAborted();
-      const requestSignal = AbortSignal.any([cancelled, AbortSignal.timeout(60_000)]);
+      // A patient caller limits each of its requests itself: one limit for all of them would end the wait after a 429.
+      const requestSignal = options.patient ? cancelled : AbortSignal.any([cancelled, AbortSignal.timeout(60_000)]);
       // Cloud API errors carry no lease and explain themselves; only a cancelled request is reported as a failed download.
       const lease = await requestLease(requestSignal).catch((error: unknown) => {
         throw cancelled.aborted ? error : new LeaseRequestError(error);

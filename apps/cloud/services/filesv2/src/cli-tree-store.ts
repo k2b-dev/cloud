@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { CloudCliText } from "@k2b/cloud/cli";
 import { z } from "zod";
+import type { AdminEntry } from "./contracts";
 
 /**
  * A saved storage on disk. The tree lies below `files`, so no name in the storage can meet the list beside it. `work`
@@ -22,6 +23,8 @@ export const treeLayout = (folder: string) => {
 export type TreeLayout = ReturnType<typeof treeLayout>;
 
 export const LIST_FORMAT = "cloud-files-save";
+/** What the file server leaves out of every listing without a word, so no save can hold it or name it. */
+export const NEVER_LISTED = ["symbolic links", "names with a backslash", "names that begin with .fg-", "the name .filegate"];
 const HeaderSchema = z.object({
   format: z.literal(LIST_FORMAT),
   version: z.literal(1),
@@ -29,7 +32,9 @@ const HeaderSchema = z.object({
   files: z.number().int().min(0),
   folders: z.number().int().min(0),
   missing: z.number().int().min(0),
+  extra: z.number().int().min(0),
   bytes: z.number().int().min(0),
+  neverListed: z.array(z.string()),
 });
 const LineSchema = z.discriminatedUnion("type", [
   z.object({
@@ -39,9 +44,14 @@ const LineSchema = z.discriminatedUnion("type", [
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
     /** What the storage said about the file when it was saved. A repeated save compares it and loads only what changed. */
     stamp: z.string().optional(),
+    /** The date of the file in the storage. */
+    modified: z.string().optional(),
   }),
-  z.object({ type: z.literal("folder"), path: z.string().min(1) }),
+  z.object({ type: z.literal("folder"), path: z.string().min(1), modified: z.string().optional() }),
+  /** Not saved, or not known to be saved whole. The path "/" is the saved folder itself. */
   z.object({ type: z.literal("missing"), path: z.string().min(1), reason: z.string() }),
+  /** Lies in the local folder, but not in the storage. */
+  z.object({ type: z.literal("extra"), path: z.string().min(1), reason: z.string() }),
 ]);
 export type ListHeader = z.infer<typeof HeaderSchema>;
 export type ListLine = z.infer<typeof LineSchema>;
@@ -70,7 +80,7 @@ const damaged = (line: number) =>
 export async function* readTreeList(file: string): AsyncGenerator<ListLine, ListHeader> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let header: ListHeader | null = null;
-  const seen = { file: 0, folder: 0, missing: 0, bytes: 0 };
+  const seen = { file: 0, folder: 0, missing: 0, extra: 0, bytes: 0 };
   let number = 0;
   let rest = "";
   const parse = (text: string): ListLine | null => {
@@ -92,7 +102,8 @@ export async function* readTreeList(file: string): AsyncGenerator<ListLine, List
       return null;
     }
     const parsed = LineSchema.safeParse(value);
-    if (!parsed.success || unsafePath(parsed.data.path)) throw damaged(number);
+    // Nothing is read or written under the path of a problem, and the name itself can be the problem.
+    if (!parsed.success || (!("reason" in parsed.data) && unsafePath(parsed.data.path))) throw damaged(number);
     seen[parsed.data.type]++;
     if (parsed.data.type === "file") seen.bytes += parsed.data.size;
     return parsed.data;
@@ -118,6 +129,7 @@ export async function* readTreeList(file: string): AsyncGenerator<ListLine, List
     complete.files !== seen.file ||
     complete.folders !== seen.folder ||
     complete.missing !== seen.missing ||
+    complete.extra !== seen.extra ||
     complete.bytes !== seen.bytes
   )
     throw new TreeListError({
@@ -129,10 +141,12 @@ export async function* readTreeList(file: string): AsyncGenerator<ListLine, List
 
 export type TreeRow = {
   path: string;
-  kind: "file" | "folder" | "missing";
+  kind: ListLine["type"];
   size: number;
   sha256: string | null;
   stamp: string | null;
+  modified: string | null;
+  /** Only a missing or extra entry has one. */
   reason: string | null;
   /** The run that met this entry last. */
   run: number;
@@ -143,6 +157,7 @@ export type TreeRow = {
   written: number;
 };
 type NewRow = Partial<Omit<TreeRow, "path" | "run">> & Pick<TreeRow, "kind">;
+export type ListedEntry = { item: AdminEntry; path: string };
 
 /** The working state of one save, on disk, so a large tree never has to fit into memory and a second run continues. */
 export class TreeStore {
@@ -164,17 +179,16 @@ export class TreeStore {
         if (db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version !== 1) {
           db.run("CREATE TABLE facts (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
           db.run(`CREATE TABLE entries (
-            path TEXT PRIMARY KEY, kind TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT, stamp TEXT, reason TEXT,
+            path TEXT PRIMARY KEY, kind TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT, stamp TEXT, modified TEXT, reason TEXT,
             run INTEGER NOT NULL, local TEXT, inode TEXT, written INTEGER NOT NULL) WITHOUT ROWID`);
           db.run("CREATE INDEX entries_inode ON entries(inode) WHERE inode IS NOT NULL");
           db.run("CREATE TABLE folders (path TEXT PRIMARY KEY) WITHOUT ROWID");
-          db.run("CREATE TABLE problems (path TEXT PRIMARY KEY, reason TEXT NOT NULL) WITHOUT ROWID");
+          db.run("CREATE TABLE listing (path TEXT PRIMARY KEY, item TEXT NOT NULL, pass INTEGER NOT NULL) WITHOUT ROWID");
           db.run("PRAGMA user_version = 1");
         }
         db.run("INSERT INTO facts VALUES ('run', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1");
         db.run("UPDATE entries SET written = 0 WHERE written <> 0");
         db.run("DELETE FROM folders");
-        db.run("DELETE FROM problems");
         return Number(db.query<{ value: string }, []>("SELECT value FROM facts WHERE key = 'run'").get()!.value);
       })();
       return new TreeStore(db, run);
@@ -206,14 +220,15 @@ export class TreeStore {
   }
   put(path: string, row: NewRow, run = this.run) {
     this.#query(
-      `INSERT OR REPLACE INTO entries (path, kind, size, sha256, stamp, reason, run, local, inode, written)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO entries (path, kind, size, sha256, stamp, modified, reason, run, local, inode, written)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       path,
       row.kind,
       row.size ?? 0,
       row.sha256 ?? null,
       row.stamp ?? null,
+      row.modified ?? null,
       row.reason ?? null,
       run,
       row.local ?? null,
@@ -242,12 +257,38 @@ export class TreeStore {
   folderDone(path: string) {
     this.#query("DELETE FROM folders WHERE path = ?").run(path);
   }
-  /** The first reason stays: what is found out later about the same path only follows from it. */
-  problem(path: string, reason: string) {
-    this.#query("INSERT OR IGNORE INTO problems VALUES (?, ?)").run(path, reason);
+  clearListing() {
+    this.#db.run("DELETE FROM listing");
   }
+  /** One page of the folder that is read now. What an earlier pass said about an entry is replaced. */
+  addListing(entries: ListedEntry[], pass: number) {
+    this.transaction(() => {
+      for (const { item, path } of entries)
+        this.#query("INSERT OR REPLACE INTO listing VALUES (?, ?, ?)").run(path, JSON.stringify(item), pass);
+    });
+  }
+  /** This pass reached the end, so an entry that only an earlier one met is gone. */
+  finishListing(pass: number) {
+    this.#query("DELETE FROM listing WHERE pass < ?").run(pass);
+  }
+  /** The entries of the folder, some at a time, so a caller may wait and write in between. */
+  *listing(size = 100): Generator<ListedEntry> {
+    let after = "";
+    for (;;) {
+      const rows = this.#query<{ path: string; item: string }>("SELECT path, item FROM listing WHERE path > ? ORDER BY path LIMIT ?").all(
+        after,
+        size,
+      );
+      if (rows.length === 0) return;
+      for (const row of rows) yield { path: row.path, item: JSON.parse(row.item) };
+      after = rows.at(-1)!.path;
+    }
+  }
+  /** The same rows that the list names, so the command never fails for a reason that the list does not hold. */
   problems(): { path: string; reason: string }[] {
-    return this.#query<{ path: string; reason: string }>("SELECT path, reason FROM problems ORDER BY path").all();
+    return this.#query<{ path: string; reason: string }>(
+      "SELECT path, reason FROM entries WHERE kind IN ('missing', 'extra') ORDER BY path",
+    ).all();
   }
   /** Rows in path order, a page at a time, so callers may wait and write between pages. */
   *pages(size = 100): Generator<TreeRow[]> {
@@ -260,9 +301,10 @@ export class TreeStore {
     }
   }
   totals() {
-    return this.#query<{ files: number; folders: number; missing: number; bytes: number }>(
+    return this.#query<{ files: number; folders: number; missing: number; extra: number; bytes: number }>(
       `SELECT count(*) FILTER (WHERE kind = 'file') AS files, count(*) FILTER (WHERE kind = 'folder') AS folders,
-        count(*) FILTER (WHERE kind = 'missing') AS missing, coalesce(sum(size) FILTER (WHERE kind = 'file'), 0) AS bytes
+        count(*) FILTER (WHERE kind = 'missing') AS missing,
+        count(*) FILTER (WHERE kind = 'extra') AS extra, coalesce(sum(size) FILTER (WHERE kind = 'file'), 0) AS bytes
        FROM entries`,
     ).get()!;
   }

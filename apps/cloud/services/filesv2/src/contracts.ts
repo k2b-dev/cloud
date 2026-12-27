@@ -595,7 +595,11 @@ export const AdminLocatorSchema = z.object({
   path: z.string().max(4096).default(""),
   locationKey: LocationKeySchema,
 });
-export const AdminBrowseSchema = AdminLocatorSchema.extend({ after: z.string().max(4096).optional() });
+export const AdminBrowseSchema = AdminLocatorSchema.extend({
+  after: z.string().max(4096).optional(),
+  /** Entries per page, 50 without it. A continuation needs the same number. */
+  limit: z.coerce.number().int().min(1).max(1000).optional(),
+});
 export const AdminDeleteSchema = AdminLocatorSchema.extend(DeletionConfirmationSchema.shape).extend(EntryConfirmationSchema.shape);
 export const RootActionSchema = z.object({ area: AreaSchema });
 export type DirectoryTarget = z.infer<typeof DirectoryTargetSchema>;

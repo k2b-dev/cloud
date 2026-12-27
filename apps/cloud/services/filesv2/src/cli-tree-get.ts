@@ -1,5 +1,5 @@
 import { type BigIntStats, closeSync, constants, linkSync, lstatSync, mkdirSync, openSync, renameSync, unlinkSync } from "node:fs";
-import { open, opendir, rename, rm } from "node:fs/promises";
+import { lutimes, open, opendir, rename, rm, utimes } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type CloudCliContext, type CloudCliText, cliText } from "@k2b/cloud/cli";
 import type { ApiType } from "./api";
@@ -22,7 +22,9 @@ import {
 } from "./cli-tree-common";
 import {
   LIST_FORMAT,
+  type ListedEntry,
   type ListLine,
+  NEVER_LISTED,
   readTreeList,
   type TreeLayout,
   TreeListError,
@@ -45,6 +47,8 @@ export type SavedTree = {
   kept: number;
   /** The storage has a trash, which is never part of a save. */
   trashLeftOut: boolean;
+  /** What a listing never names, so it is neither saved nor among the problems. */
+  neverListed: string[];
   /** Everything in which the folder differs from the storage, sorted by path. Empty means the save is complete. */
   problems: { path: string; reason: string }[];
 };
@@ -56,6 +60,12 @@ const isTrash = (item: AdminEntry) => item.directory && item.path === "trash";
 /** How long the save waits for a store that does not answer, before it stops. */
 const OUTAGE_DELAYS_MS = [1_000, 3_000, 10_000, 30_000, 60_000] as const;
 const BROKEN_ATTEMPTS = 3;
+/** How often the listing of one folder begins again before the folder counts as unread. */
+const LISTING_PASSES = 20;
+/** Entries per page, the most that Cloud gives. */
+const LISTING_PAGE = "1000";
+/** The path under which the list names the saved folder itself. */
+const WHOLE = "/";
 /** The number of no run: this one still has to meet the entry in the storage. */
 const BEFORE = 0;
 
@@ -90,6 +100,15 @@ const texts = {
     en: `the download failed${status === null ? "" : ` (HTTP ${status})`}`,
     de: `der Download ist fehlgeschlagen${status === null ? "" : ` (HTTP ${status})`}`,
   }),
+  brokenOff: {
+    en: "the file server broke off the listing again and again, as it does when anybody changes files there",
+    de: "der Dateiserver hat die Auflistung immer wieder abgebrochen, wie immer, wenn dort jemand Dateien ändert",
+  },
+  partly: { en: "(entries of this folder can be missing)", de: "(Einträge dieses Ordners können fehlen)" },
+  notCompared: {
+    en: "(the folder was saved, but not compared with the storage again)",
+    de: "(der Ordner wurde gesichert, aber nicht noch einmal mit der Ablage verglichen)",
+  },
   withContent: { en: "(the folder with everything in it)", de: "(der Ordner mit allem darin)" },
   noStore: {
     en: "The file server or the object storage does not answer.",
@@ -135,11 +154,11 @@ export async function saveTree(
     await rm(layout.partial, { recursive: true, force: true });
     mkdirSync(layout.partial, { mode: 0o700 });
     const run = await interruptible(ctx, (signal) => new TreeSave(ctx, store, layout, input, signal).run());
-    const { missing: _, ...totals } = store.totals();
+    const { missing: _missing, extra: _extra, ...totals } = store.totals();
     await writeList(store, layout, input.source);
     const problems = store.problems();
     finished = true;
-    return { source: input.source, folder: layout.folder, list: layout.list, ...totals, ...run, problems };
+    return { source: input.source, folder: layout.folder, list: layout.list, ...totals, ...run, neverListed: NEVER_LISTED, problems };
   } finally {
     store.close();
     if (finished) await rm(layout.work, { recursive: true, force: true });
@@ -165,7 +184,7 @@ async function readEarlierList(store: TreeStore, layout: TreeLayout, source: str
     const flush = () => {
       store.transaction(() => {
         for (const line of rows) {
-          if (line.type === "missing" || store.get(line.path)) continue;
+          if (line.type === "missing" || line.type === "extra" || store.get(line.path)) continue;
           // The local file belongs to the name that was saved, before any other name that this computer takes for the same.
           const info = inspect(join(layout.files, ...line.path.split("/")));
           store.put(line.path, { ...line, kind: line.type, inode: info && inodeOf(info) }, BEFORE);
@@ -226,6 +245,7 @@ class TreeSave {
       await this.#load();
       await this.#lookAgain();
       await this.#compareFolder();
+      await this.#dateFolders();
       return { kept: this.#count.kept, trashLeftOut: this.#trashLeftOut };
     } finally {
       progress.done();
@@ -240,29 +260,43 @@ class TreeSave {
     return join(this.layout.files, ...path.split("/"));
   }
 
-  /** One folder of the storage, page by page. The trash is left out. */
-  async *#pages(folder: string): AsyncGenerator<{ item: AdminEntry; path: string }[]> {
-    let after: string | undefined;
-    do {
-      const page = await treeRequest<AdminBrowseResult>(this.ctx, this.#signal, (signal) =>
-        this.#api.entries.$get(
-          { query: { ...this.input.locator, path: `${this.#prefix}${folder}`.replace(/\/$/, ""), after } },
-          { init: { signal } },
-        ),
-      );
-      const entries: { item: AdminEntry; path: string }[] = [];
-      for (const item of page.items) {
-        const path = folder ? `${folder}/${item.name}` : item.name;
-        if (item.path !== `${this.#prefix}${path}`)
-          throw new TreeStopError(
-            this.#text({ en: "Cloud sent an unexpected answer.", de: "Cloud hat eine unerwartete Antwort gesendet." }),
+  /**
+   * One folder of the storage, page by page. The trash is left out. The file server ends a listing as soon as anybody
+   * writes there, in any storage, and after one minute. The next pass then begins at the first page again, so a caller
+   * meets entries more than once, and must not let the server wait between two pages.
+   */
+  async *#pages(folder: string): AsyncGenerator<{ entries: ListedEntry[]; pass: number }> {
+    for (let pass = 1; ; pass++) {
+      let after: string | undefined;
+      try {
+        do {
+          const page = await treeRequest<AdminBrowseResult>(this.ctx, this.#signal, (signal) =>
+            this.#api.entries.$get(
+              { query: { ...this.input.locator, path: `${this.#prefix}${folder}`.replace(/\/$/, ""), after, limit: LISTING_PAGE } },
+              { init: { signal } },
+            ),
           );
-        if (isTrash(item)) this.#trashLeftOut = true;
-        else entries.push({ item, path });
+          const entries: ListedEntry[] = [];
+          for (const item of page.items) {
+            const path = folder ? `${folder}/${item.name}` : item.name;
+            if (item.path !== `${this.#prefix}${path}`)
+              throw new TreeStopError(
+                this.#text({ en: "Cloud sent an unexpected answer.", de: "Cloud hat eine unerwartete Antwort gesendet." }),
+              );
+            if (isTrash(item)) this.#trashLeftOut = true;
+            else entries.push({ item, path });
+          }
+          yield { entries, pass };
+          after = page.next ?? undefined;
+        } while (after !== undefined);
+        return;
+      } catch (error) {
+        // Without a mark of an earlier page the refusal means the folder itself.
+        if (after === undefined || statusOf(error) !== 409) throw error;
+        if (pass === LISTING_PASSES) throw new Error(this.#text(texts.brokenOff));
+        await pause(Math.min(pass * 50, 500), this.#signal);
       }
-      yield entries;
-      after = page.next ?? undefined;
-    } while (after !== undefined);
+    }
   }
 
   /** A refusal can concern one entry or everything, for example after the role ended. Only one entry is named and passed. */
@@ -283,17 +317,10 @@ class TreeSave {
 
   #missing(path: string, reason: CloudCliText | string) {
     const text = typeof reason === "string" ? reason : this.#text(reason);
-    this.store.transaction(() => {
-      this.store.put(path, { kind: "missing", reason: text });
-      this.store.problem(path, text);
-    });
+    this.store.put(path, { kind: "missing", reason: text });
   }
-  #missingFolder(path: string, reason: CloudCliText | string) {
-    if (path === "") {
-      this.#topUnread = true;
-      return this.store.problem("/", typeof reason === "string" ? reason : this.#text(reason));
-    }
-    this.#missing(path, `${typeof reason === "string" ? reason : this.#text(reason)} ${this.#text(texts.withContent)}`);
+  #missingFolder(path: string, reason: CloudCliText | string, extent: CloudCliText = texts.withContent) {
+    this.#missing(path || WHOLE, `${typeof reason === "string" ? reason : this.#text(reason)} ${this.#text(extent)}`);
   }
 
   /** Every folder above an entry is a real one, so a link that lies there never leads out of the target. */
@@ -319,36 +346,44 @@ class TreeSave {
   async #load() {
     this.store.queue("");
     for (let folder = this.store.nextFolder(); folder !== null; folder = this.store.nextFolder()) {
-      let first = folder === "";
-      try {
-        for await (const entries of this.#pages(folder)) {
-          first = false;
-          for (const { item, path } of entries) {
-            if (item.directory) {
-              if (this.#openFolder(path)) this.store.queue(path);
-              continue;
-            }
-            const key = alike(path);
-            if (this.#underway.has(key)) await this.#pool.drain();
-            this.#underway.add(key);
-            await this.#pool.add(async () => {
-              await this.#file(item, path);
-              this.#underway.delete(key);
-            });
-          }
+      await this.#list(folder);
+      for (const { item, path } of this.store.listing()) {
+        if (item.directory) {
+          if (this.#openFolder(path, item.modified)) this.store.queue(path);
+          continue;
         }
-      } catch (error) {
-        // Without its first page there is nothing to save, and the reason belongs to the command itself.
-        if (first) throw error;
-        await this.#concernsOnlyOne(error);
-        this.#missingFolder(folder, reasonOf(error));
+        const key = alike(path);
+        if (this.#underway.has(key)) await this.#pool.drain();
+        this.#underway.add(key);
+        await this.#pool.add(async () => {
+          await this.#file(item, path);
+          this.#underway.delete(key);
+        });
       }
       this.store.folderDone(folder);
     }
     await this.#pool.drain();
   }
+  /** The whole listing of a folder goes to the disk before its first download, which could take longer than a listing lives. */
+  async #list(folder: string) {
+    this.store.clearListing();
+    let last = 0;
+    try {
+      for await (const { entries, pass } of this.#pages(folder)) {
+        this.store.addListing(entries, pass);
+        last = pass;
+      }
+      this.store.finishListing(last);
+    } catch (error) {
+      // Without its first page there is nothing to save, and the reason belongs to the command itself.
+      if (folder === "" && last === 0) throw error;
+      await this.#concernsOnlyOne(error);
+      if (folder === "") this.#topUnread = true;
+      this.#missingFolder(folder, reasonOf(error), last === 0 ? texts.withContent : texts.partly);
+    }
+  }
 
-  #openFolder(path: string): boolean {
+  #openFolder(path: string, modified: string): boolean {
     const lost = (reason: CloudCliText | string) => {
       this.#missingFolder(path, reason);
       return false;
@@ -362,7 +397,7 @@ class TreeSave {
         const other = this.#occupant(existing, path);
         if (other || !existing.isDirectory()) return lost(other ?? texts.occupied);
       } else mkdirSync(target, { mode: 0o700 });
-      this.store.put(path, { kind: "folder", inode: inodeOf(existing ?? lstatSync(target, { bigint: true })) });
+      this.store.put(path, { kind: "folder", modified, inode: inodeOf(existing ?? lstatSync(target, { bigint: true })) });
       return true;
     } catch (error) {
       if (localDiskFailure(error)) throw error;
@@ -397,7 +432,7 @@ class TreeSave {
         known?.sha256 && known.local === local ? { size: known.size, sha256: known.sha256 } : await hashLocalFile(target, this.#signal);
       present = { ...content, local, inode: inodeOf(existing) };
       // The storage has not touched the file since it was saved, and neither has anyone here.
-      if (known?.stamp === stamp && known.sha256 === present.sha256 && known.size === present.size) return this.#keep(path, stamp, present);
+      if (known?.stamp === stamp && known.sha256 === present.sha256 && known.size === present.size) return this.#keep(path, item, present);
     }
     const part = join(this.layout.partial, String(++this.#count.partial));
     try {
@@ -405,8 +440,11 @@ class TreeSave {
       if (loaded.bytes !== item.size) return this.#missing(path, texts.changed);
       if (present) {
         if (present.size !== loaded.bytes || present.sha256 !== loaded.sha256) return this.#missing(path, texts.different);
-        return this.#keep(path, stamp, present);
+        return this.#keep(path, item, present);
       }
+      // The list holds the date too, for a disk that does not take it.
+      const modified = new Date(item.modified);
+      await utimes(part, modified, modified).catch(() => undefined);
       // From here to the stored row nothing else runs in this process, so a second name for the same local file finds this one.
       if (!this.#inside(path)) return this.#missing(path, texts.occupied);
       if (!placeFile(part, target)) {
@@ -417,6 +455,7 @@ class TreeSave {
       this.store.put(path, {
         kind: "file",
         stamp,
+        modified: item.modified,
         size: loaded.bytes,
         sha256: loaded.sha256,
         local: localStamp(placed),
@@ -428,12 +467,12 @@ class TreeSave {
     }
   }
   /** Nothing else runs between the look at the other entries and the stored row, so one local file never counts for two names. */
-  #keep(path: string, stamp: string, file: LocalFile) {
+  #keep(path: string, item: AdminEntry, file: LocalFile) {
     const info = inspect(this.#local(path));
     if (!info || localStamp(info) !== file.local) return this.#missing(path, texts.occupied);
     const other = this.#occupant(info, path);
     if (other) return this.#missing(path, other);
-    this.store.put(path, { kind: "file", stamp, ...file });
+    this.store.put(path, { kind: "file", stamp: stampOf(item), modified: item.modified, ...file });
     this.#count.kept++;
   }
 
@@ -471,7 +510,7 @@ class TreeSave {
   async #lookAgain() {
     for (const folder of this.#savedFolders())
       try {
-        for await (const entries of this.#pages(folder))
+        for await (const { entries } of this.#pages(folder))
           for (const { item, path } of entries) {
             const row = this.store.get(path);
             if (!row || row.run !== this.store.run) {
@@ -487,11 +526,12 @@ class TreeSave {
         // A folder that was removed meanwhile is saved as it was.
         if (statusOf(error) === 404 && folder !== "") continue;
         await this.#concernsOnlyOne(error);
-        this.store.problem(folder || "/", reasonOf(error));
+        this.#missingFolder(folder, reasonOf(error), texts.notCompared);
       }
   }
+  /** Without the folders that the first look did not read to the end: there nobody can say what was added later. */
   *#savedFolders(): Generator<string> {
-    yield "";
+    if (!this.#topUnread) yield "";
     for (const rows of this.store.pages()) for (const row of rows) if (row.kind === "folder" && row.run === this.store.run) yield row.path;
   }
   async #takeBack(row: TreeRow) {
@@ -506,13 +546,16 @@ class TreeSave {
     for (const rows of this.store.pages())
       for (const row of rows) {
         if (row.run === this.store.run) continue;
+        // A problem of an interrupted run says nothing about this one.
+        if (row.kind === "missing" || row.kind === "extra") {
+          this.store.remove(row.path);
+          continue;
+        }
         const left = this.#inside(row.path) ? inspect(this.#local(row.path)) : null;
         // The storage could not be asked about it: what an earlier run saved stays in the list as long as it is unchanged.
         if (left && this.#belowMissingFolder(row.path) && (await this.#unchanged(row, left))) this.store.put(row.path, row);
-        else {
-          if (left) this.store.problem(row.path, this.#text(texts.gone));
-          this.store.remove(row.path);
-        }
+        else if (left) this.store.put(row.path, { kind: "extra", reason: this.#text(texts.gone) });
+        else this.store.remove(row.path);
       }
     this.store.queue("");
     for (let folder = this.store.nextFolder(); folder !== null; folder = this.store.nextFolder()) {
@@ -522,11 +565,20 @@ class TreeSave {
         const path = folder ? `${folder}/${entry.name}` : entry.name;
         // Some file systems return a name in another composition of its letters than it was written with.
         const info = this.store.get(path) ? null : inspect(this.#local(path));
-        if (info && !this.#occupant(info, path)) this.store.problem(path, this.#text(texts.stranger));
+        if (info && !this.#occupant(info, path)) this.store.put(path, { kind: "extra", reason: this.#text(texts.stranger) });
         else if (entry.isDirectory()) this.store.queue(path);
       }
       this.store.folderDone(folder);
     }
+  }
+  /** Last, because every file that comes or goes gives its folder a new date. */
+  async #dateFolders() {
+    for (const rows of this.store.pages())
+      for (const { kind, path, modified } of rows) {
+        if (kind !== "folder" || !modified || !this.#inside(path)) continue;
+        const date = new Date(modified);
+        await lutimes(this.#local(path), date, date).catch(() => undefined);
+      }
   }
   #belowMissingFolder(path: string): boolean {
     if (this.#topUnread) return true;
@@ -570,7 +622,9 @@ async function writeList(store: TreeStore, layout: TreeLayout, source: string) {
   await rm(file, { force: true });
   const handle = await open(file, "wx", 0o600);
   try {
-    await handle.appendFile(`${JSON.stringify({ format: LIST_FORMAT, version: 1, source, ...store.totals() })}\n`);
+    await handle.appendFile(
+      `${JSON.stringify({ format: LIST_FORMAT, version: 1, source, ...store.totals(), neverListed: NEVER_LISTED })}\n`,
+    );
     for (const rows of store.pages(1_000)) await handle.appendFile(rows.map((row) => `${JSON.stringify(listLine(row))}\n`).join(""));
     await handle.sync();
   } finally {
@@ -579,7 +633,8 @@ async function writeList(store: TreeStore, layout: TreeLayout, source: string) {
   await rename(file, layout.list);
 }
 const listLine = (row: TreeRow) => {
-  if (row.kind === "file") return { type: "file", path: row.path, size: row.size, sha256: row.sha256, stamp: row.stamp };
-  if (row.kind === "folder") return { type: "folder", path: row.path };
-  return { type: "missing", path: row.path, reason: row.reason ?? "" };
+  if (row.kind === "file")
+    return { type: "file", path: row.path, size: row.size, sha256: row.sha256, stamp: row.stamp, modified: row.modified };
+  if (row.kind === "folder") return { type: "folder", path: row.path, modified: row.modified };
+  return { type: row.kind, path: row.path, reason: row.reason ?? "" };
 };

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { sql } from "@k2b/cloud";
@@ -35,7 +35,9 @@ export async function savedCloud() {
   const plugins = join(directory, "plugins");
   await installFirstPartyModules(plugins, ["filesv2"]);
   const gateway = await activityFilegate();
-  const root: RootClient = new Filegate({ baseUrl: gateway.url, token: gateway.token, transferBaseUrl: gateway.url }).root("cloud");
+  const fileServer = new Filegate({ baseUrl: gateway.url, token: gateway.token, transferBaseUrl: gateway.url });
+  const root: RootClient = fileServer.root("cloud");
+  const unindexed: RootClient = fileServer.root("freeipa");
   await root.mkdir(prefix, { ownership: { dirMode: "0700" } });
   let nextUnixId = 200_100;
   const person = async (uid: string, admin = false): Promise<Person> => {
@@ -96,27 +98,35 @@ export async function savedCloud() {
   await coreSettings.set("app.url", server.url.origin);
   const call = () => testCall(admin);
   const area = { enabled: true, prefix, homes: "users", groups: "groups", archive: "archive", autoCreate: false };
-  /** The operator's choice of where new storage goes. */
-  const newStorage = (target: "filegate" | "s3") =>
+  /** The operator's choice of where new storage goes. `unindexed` is the root that the file server reads anew for each listing. */
+  const newStorage = (target: "filegate" | "s3" | "unindexed") =>
     service.saveConfiguration(call(), {
       url: gateway.url,
       token: gateway.token,
       activityRetentionDays: 365,
-      cloud: { ...area, root: "cloud", autoArchive: false, newStorage: target },
+      cloud: {
+        ...area,
+        root: target === "unindexed" ? "freeipa" : "cloud",
+        autoArchive: false,
+        newStorage: target === "s3" ? "s3" : "filegate",
+      },
       freeipa: { ...area, enabled: false, root: "freeipa" },
       collabora: { url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
     });
   await newStorage("filegate");
 
-  const start = (args: string[], options: { token?: string; locale?: string } = {}) => {
+  const environment = (locale = "en") => {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       CLD_CONFIG: join(directory, `config-${Bun.randomUUIDv7()}.json`),
-      CLD_LOCALE: options.locale ?? "en",
+      CLD_LOCALE: locale,
       XDG_CONFIG_HOME: plugins,
     };
     delete env.CLD_TOKEN;
     delete env.CLD_SERVER;
+    return env;
+  };
+  const start = (args: string[], options: { token?: string; locale?: string } = {}) => {
     const child = Bun.spawn({
       cmd: [
         process.execPath,
@@ -131,7 +141,7 @@ export async function savedCloud() {
         ...args,
       ],
       cwd: repoRoot,
-      env,
+      env: environment(options.locale),
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
@@ -155,9 +165,35 @@ export async function savedCloud() {
     newStorage,
     person,
     prefix,
+    /** Files itself, for a test that changes a request before it arrives. */
+    fetch: (request: Request) => Promise.resolve(routes.fetch(request)),
     requests,
     /** The two stores themselves, past every check of Files. */
-    stores: { filegate: root, s3: new S3RootClient(S3_ROOT) },
+    stores: { filegate: root, unindexed, s3: new S3RootClient(S3_ROOT) },
+    /** Runs a script of the documentation, with the real `cld` for its profile `work`. */
+    async script(source: string, ...args: string[]): Promise<CommandResult> {
+      const bin = await mkdtemp(join(directory, "bin-"));
+      await writeFile(join(bin, "script.sh"), source);
+      const command = `${process.execPath} --no-env-file run apps/cloud/cli/src/index.ts --server ${server.url.origin} --token ${adminKey}`;
+      await writeFile(
+        join(bin, "cld"),
+        `#!/bin/sh\n[ "$1 $2" = "--profile work" ] || exit 9\nshift 2\ncd ${repoRoot} && exec ${command} "$@"\n`,
+      );
+      await chmod(join(bin, "cld"), 0o755);
+      const child = Bun.spawn({
+        cmd: ["bash", join(bin, "script.sh"), ...args],
+        env: { ...environment(), PATH: `${bin}:${process.env.PATH}` },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [exitCode, stdout, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      return { exitCode, stdout, stderr };
+    },
     server,
     start,
     /** Runs `during` while `handler` sees every request first. */
@@ -172,6 +208,7 @@ export async function savedCloud() {
     async stop() {
       await server.stop(true);
       await root.remove(prefix, true).catch(() => undefined);
+      await unindexed.remove(prefix, true).catch(() => undefined);
       await gateway.stop();
       await rm(directory, { recursive: true, force: true });
     },
@@ -224,6 +261,15 @@ export async function localTree(folder: string): Promise<Tree> {
   };
   await walk("");
   return tree;
+}
+/** The script on the operations page whose first lines name it. */
+export async function pageScript(name: string): Promise<string> {
+  const page = await readFile(join(repoRoot, "apps/cloud/docs/docs/en/operations/files-save-before-update.md"), "utf8");
+  const found = [...page.matchAll(/^```bash\n([\s\S]*?)^```/gm)]
+    .map((block) => block[1]!)
+    .filter((text) => text.includes(`# Usage: ./${name} `));
+  if (found.length !== 1) throw new Error(`The page has ${found.length} scripts named ${name}`);
+  return found[0]!;
 }
 /** The list of a save, read without the command's own reader. */
 export async function listedTree(folder: string): Promise<{ tree: Tree; missing: string[] }> {

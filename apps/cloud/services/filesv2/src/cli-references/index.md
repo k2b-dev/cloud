@@ -671,12 +671,20 @@ cld filesv2 admin files get freeipa/archive/<archive-uuid>:/ ./save/archive --re
 ```
 
 `get --recursive` writes the tree to `files/` in the folder and `list.jsonl`
-beside it, with path, size and SHA-256 of every file and with every folder. It
-never overwrites a local file. It names every entry in which the folder differs
-from the storage, goes on with the rest, and exits non-zero. JSON output is
-`{source, folder, list, files, folders, bytes, kept, trashLeftOut, problems}`;
-`problems` holds `{path, reason}` for each of these entries. Report success only
-when the command exits zero.
+beside it, with path, size, SHA-256 and date of every file and with every folder.
+Files and folders keep their dates. It never overwrites a local file. It names
+every entry in which the folder differs from the storage, goes on with the rest,
+and exits non-zero. JSON output is `{source, folder, list, files, folders, bytes,
+kept, trashLeftOut, neverListed, problems}`; `problems` holds `{path, reason}` for
+each of these entries, and the path `/` means the saved folder itself. The list
+holds the same entries as lines of the type `missing` or `extra`. Report success
+only when the command exits zero.
+
+The file server never lists symbolic links, names with a backslash, names that
+begin with `.fg-` and the name `.filegate`. The command can neither save nor name
+them, also when it exits zero. Say this when you report a save. A file server with
+an index also does not list files that somebody put there without Cloud after the
+index was built.
 
 Run the same command again after an interruption or to load what was named. Do not
 change the folder in between. A save sends one request for each file, so 100,000

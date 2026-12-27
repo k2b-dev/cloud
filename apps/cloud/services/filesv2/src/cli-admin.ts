@@ -590,8 +590,8 @@ export function adminCommands(locale?: string) {
         de: "Eine Datei oder mit --recursive eine ganze Ablage sichern",
       }),
       description: t({
-        en: "With --recursive the folder receives the tree in files/ and list.jsonl with path, size and SHA-256 of every file and with every folder. Nothing is overwritten. Everything in which the folder differs from the storage is named at the end, and the command then ends with an error. Run it again to save only what is missing. Earlier versions, trash, shares, public links, permissions, favorites and tags are not saved.",
-        de: "Mit --recursive erhält der Ordner den Baum in files/ und list.jsonl mit Pfad, Größe und SHA-256 jeder Datei und mit jedem Ordner. Nichts wird überschrieben. Jede Abweichung des Ordners von der Ablage wird am Ende genannt, und der Befehl endet dann mit einem Fehler. Ein neuer Lauf sichert nur, was fehlt. Frühere Versionen, Papierkorb, Freigaben, öffentliche Links, Berechtigungen, Favoriten und Tags werden nicht gesichert.",
+        en: "With --recursive the folder receives the tree in files/ and list.jsonl with path, size and SHA-256 of every file and with every folder. Nothing is overwritten. Everything in which the folder differs from the storage is named at the end, and the command then ends with an error. Run it again to save only what is missing. Files and folders keep their dates. Earlier versions, trash, shares, public links, permissions, favorites and tags are not saved. The file server never lists symbolic links, names with a backslash, names that begin with .fg- and the name .filegate, so the command cannot save or name them.",
+        de: "Mit --recursive erhält der Ordner den Baum in files/ und list.jsonl mit Pfad, Größe und SHA-256 jeder Datei und mit jedem Ordner. Nichts wird überschrieben. Jede Abweichung des Ordners von der Ablage wird am Ende genannt, und der Befehl endet dann mit einem Fehler. Ein neuer Lauf sichert nur, was fehlt. Dateien und Ordner behalten ihr Datum. Frühere Versionen, Papierkorb, Freigaben, öffentliche Links, Berechtigungen, Favoriten und Tags werden nicht gesichert. Der Dateiserver listet symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang und den Namen .filegate nie auf. Der Befehl kann sie deshalb weder sichern noch nennen.",
       }),
       args: {
         file: entry,
@@ -645,6 +645,12 @@ export function adminCommands(locale?: string) {
                 de: "Der Papierkorb dieser Ablage gehört nicht zur Sicherung.",
               }),
             );
+          ctx.print(
+            t({
+              en: "Never saved and never named, because the file server does not list them: symbolic links, names with a backslash, names that begin with .fg-, and the name .filegate.",
+              de: "Nie gesichert und nie genannt, weil der Dateiserver sie nicht auflistet: symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang und der Name .filegate.",
+            }),
+          );
         }
         if (saved.problems.length)
           throw new Error(

@@ -27,7 +27,37 @@ current files, so it does not replace a backup of the database and the stores.
 - favorites and tags
 
 A person may have a folder named `trash` somewhere deeper in the storage. That
-folder is saved like any other.
+folder is saved like any other. Files and folders keep the date of their last
+change, on the disk and as `modified` in the list.
+
+### What the command cannot see
+
+The file server leaves some entries out of its listings without a message. The
+command cannot save them, and it cannot name them:
+
+- symbolic links
+- names with a backslash
+- names that begin with `.fg-`, and the name `.filegate`
+
+Every save says this at its end. The list repeats it in its first line, as
+`neverListed`.
+
+These entries exist only where people also work on the file server without Cloud,
+for example in FreeIPA home directories. To find them, run this command **on the
+file server**, with the folder of the storage:
+
+```bash
+find /path/to/storage \( -type l -o -name '*\\*' -o -name '.fg-*' -o -name .filegate \)
+```
+
+It prints one path for each entry. Copy these entries yourself.
+
+A file server that keeps an index also does not list files that somebody put there
+without Cloud after the index was built. Rebuild the index before the save:
+
+```bash
+cld --profile work filesv2 admin root rebuild --storage cloud --yes
+```
 
 ## Before you start
 
@@ -44,11 +74,13 @@ folder is saved like any other.
   saves the first and names the second as missing.
 
 Ask people not to change files while you save. The command compares the storage
-with the save at the end and names what changed in the meantime.
+with the save at the end and names what changed in the meantime. A change in any
+storage also makes the file server break off a listing that is being read. The
+command then reads the folder again, up to 20 times.
 
 ### How long it takes
 
-The command sends one request for each file, and one for every 50 entries of a
+The command sends one request for each file, and one for every 1,000 entries of a
 folder, twice. Cloud allows 60 requests a second for one account by default.
 100,000 files therefore need at least 28 minutes, however small they are. Large
 files need the time of their download on top. The command loads four files at a
@@ -74,8 +106,14 @@ part of a storage, add its path after `:/`, for example
 The folder then holds:
 
 - `files/`, the tree as it is in the storage
-- `list.jsonl`, with the path, size and SHA-256 of every file and with every
+- `list.jsonl`, with the path, size, SHA-256 and date of every file and with every
   folder, also the empty ones
+
+The list also holds every problem that the command named, with its reason. The
+type `missing` is an entry that is not saved, or not known to be saved whole. The
+path `/` means the saved folder itself. The type `extra` is an entry that lies in
+the local folder, but not in the storage. The first line counts both. The save is
+complete only if both are 0.
 
 The command never overwrites a local file and never writes outside the folder.
 
@@ -95,7 +133,7 @@ target=$2
 mkdir -p "$target"
 : > "$target/not-saved.txt"
 
-pages() {
+listing() {
   local page next=""
   while :; do
     page=$(cld --profile "$profile" filesv2 admin "$@" ${next:+--after "$next"} --json) || return 1
@@ -107,6 +145,15 @@ pages() {
     [ -n "$next" ] || break
   done
 }
+# Somebody who changes files can break off a listing. It then begins again.
+pages() {
+  local items
+  for _ in 1 2 3 4 5; do
+    if items=$(listing "$@"); then echo "$items"; return 0; fi
+    sleep 2
+  done
+  return 1
+}
 
 for storage in cloud freeipa; do
   # Cloud does not list or open anything in an area that is switched off.
@@ -116,16 +163,19 @@ for storage in cloud freeipa; do
     echo "Switched off: $storage" >> "$target/not-saved.txt"
     continue
   fi
+  archives=$(pages archives list --storage "$storage")
+  jq -r --arg place "$storage/archive" '"\($place)/\(.id)"' <<<"$archives"
   for kind in users groups; do
     items=$(pages inventory --storage "$storage" --kind "$kind")
     jq -r --arg place "$storage/$kind" \
       'select(.actions.browse) | "\($place)/\(.name)"' <<<"$items"
-    jq -r --arg place "$storage/$kind" \
-      'select((.actions.browse | not) and .status != "missing")
-       | "Cannot be opened: \($place)/\(.name) (\(.status))"' <<<"$items" >> "$target/not-saved.txt"
+    # An archived storage leaves its name behind with nothing in it. Its archive is saved instead.
+    jq -r --arg place "$storage/$kind" --arg kind "$kind" --slurpfile archives <(echo "$archives") \
+      'select((.actions.browse | not) and .status != "missing") | .name as $name
+       | select((.status == "retired" and .uid == null
+           and any($archives[]; .kind == $kind and .name == $name)) | not)
+       | "Cannot be opened: \($place)/\($name) (\(.status))"' <<<"$items" >> "$target/not-saved.txt"
   done
-  items=$(pages archives list --storage "$storage")
-  jq -r --arg place "$storage/archive" '"\($place)/\(.id)"' <<<"$items"
 done > "$target/storages.txt"
 items=$(pages inventory --kind machines)
 jq -r '.address' <<<"$items" >> "$target/storages.txt"
@@ -149,8 +199,9 @@ At the end the script prints `not-saved.txt`:
 
 - `Incomplete`: `cld` named entries of this storage above. See
   [When an entry is named](#when-an-entry-is-named).
-- `Cannot be opened`: the storage exists, but Cloud cannot open it. Look at it in
-  the Files administration.
+- `Cannot be opened`: Cloud knows the storage, but cannot open it. Look at it in
+  the Files administration. With `retired`, the storage has neither a folder nor an
+  archive. That is right only if somebody deleted it on purpose.
 - `Switched off`: this area is off in the settings of Files, so nothing of it is
   saved. For `freeipa` that is right if your Cloud never used it. If it did, its
   files can still lie on the file server. Switch the area on to save them.
@@ -165,19 +216,33 @@ At the end the script prints `not-saved.txt`:
 3. **`not-saved.txt` is empty** or names only an area that you do not use, and
    `storages.txt` holds as many storages as you expect.
 
-To check a save again later, for example after you copied it to another disk,
-compare the files with the list:
+To check a save again later, for example after you copied it to another disk, use
+this script. It compares the names and contents with the list, and prints what the
+list itself names as missing.
 
 ```bash
-cd ./save/alex/files
-diff \
-  <(jq -j 'select(.type == "file") | "\(.sha256)  ./\(.path)\u0000"' ../list.jsonl | sort -z | tr '\0' '\n') \
-  <(find . -type f -print0 | xargs -0 -r sha256sum --zero | sort -z | tr '\0' '\n')
+#!/usr/bin/env bash
+# Usage: ./check-save.sh <folder of one save>
+set -euo pipefail
+cd "$1/files"
+problems=$(jq -r 'select(.type == "missing" or .type == "extra") | "\(.path): \(.reason)"' ../list.jsonl)
+[ -z "$problems" ] || echo "$problems"
+# One line for each entry: "folder" or the SHA-256, and the path.
+listed() {
+  jq -j 'select(.type == "file" or .type == "folder")
+    | "\(.sha256 // "folder")  ./\(.path)\u0000"' ../list.jsonl | sort -z | tr '\0' '\n'
+}
+found() {
+  { find . -mindepth 1 -type d -printf 'folder  %p\0'
+    find . ! -type d -print0 | xargs -0 -r sha256sum --zero; } | sort -z | tr '\0' '\n'
+}
+diff <(listed) <(found)
+[ -z "$problems" ]
 ```
 
-This prints nothing if every file is there and unchanged. Otherwise a line with
-`<` is a file from the list, and a line with `>` is a file in the folder. It needs
-Bash, `jq` and `sha256sum` on a Linux computer.
+It prints nothing and ends with exit code 0 if the save is complete and unchanged.
+Otherwise a line with `<` is an entry from the list, and a line with `>` is one in
+the folder. It needs Bash, `jq` and the usual tools of a Linux computer.
 
 In the Files administration, the history shows every downloaded file with your
 name.
@@ -198,6 +263,8 @@ again in every run, so run it again after you removed the cause.
 | This computer takes the name for the same as another one | Save to a Linux disk, or rename one of the two in the storage. |
 | This computer cannot store the name | Save to a Linux disk, or shorten the name in the storage. |
 | Something else already lies at this place | Save into a new folder. |
+| The file server broke off the listing again and again | People changed files the whole time. Run the command again when they are done. [Maintenance mode](/en/docs/operations/maintenance-mode) does not help here, because it also stops `cld`. |
+| The folder was saved, but not compared with the storage again | Run the same command again. |
 | The download failed, or another reason from Cloud | Run the command again. If the file is named again, open it in the Files administration and look at it on the store. |
 
 A folder that could not be read is named once, with everything in it.
