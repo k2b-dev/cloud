@@ -158,6 +158,7 @@ export const venueMessages = i18n.define({
       leaveShiftQuestion: ({ title, date }: { title: string; date: string }) =>
         `Leave “${title}” on ${date}? Your spot becomes free for others.`,
       leaveShiftFailed: "Could not leave the shift.",
+      changeUnclear: "It is not certain that the change was saved.",
       shiftLeft: "You left the shift",
       alsoFollowingWeeks: ({ count }: { count: number }) => `Also the next ${count} weeks`,
       staffing: "Staffing",
@@ -809,6 +810,7 @@ export const venueMessages = i18n.define({
       leaveShift: "Aus Schicht austreten",
       leaveShiftQuestion: ({ title, date }) => `Aus „${title}“ am ${date} austreten? Dein Platz wird für andere frei.`,
       leaveShiftFailed: "Das Austreten aus der Schicht ist fehlgeschlagen.",
+      changeUnclear: "Es ist nicht sicher, ob die Änderung gespeichert wurde.",
       shiftLeft: "Du bist aus der Schicht ausgetreten",
       alsoFollowingWeeks: ({ count }) => `Auch die nächsten ${count} Wochen`,
       staffing: "Besetzung",

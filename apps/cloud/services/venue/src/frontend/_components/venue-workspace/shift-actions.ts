@@ -3,7 +3,7 @@ import { apiClient } from "../../../api/client";
 import { SHIFT_FULL, type ShiftAssignment } from "../../../contracts";
 import type { VenueMessages } from "../../../messages";
 import { formatVenueSpan } from "../../../time-format";
-import { readError, readRefusal } from "./utils";
+import { readError, readRefusal, sendChange } from "./utils";
 
 /**
  * Running actions by key, so an action disables only the controls that would start the same conflicting
@@ -55,11 +55,15 @@ export const takeShift = async (
   const target = apiClient.venues[":id"].templates[":templateId"];
   const param = { id: input.venueId, templateId: input.templateId };
   if (input.weeks) {
-    const res = await target["signup-weeks"].$post({ param, json: { date: input.date, weeks: input.weeks } }, { init: { signal } });
+    const res = await sendChange(
+      target["signup-weeks"].$post({ param, json: { date: input.date, weeks: input.weeks } }, { init: { signal } }),
+      signal,
+      t.changeUnclear,
+    );
     if (!res.ok) throw new Error(await readError(res, t.signupFailed));
     return (await res.json()).length;
   }
-  const res = await target.signup.$post({ param, json: { date: input.date } }, { init: { signal } });
+  const res = await sendChange(target.signup.$post({ param, json: { date: input.date } }, { init: { signal } }), signal, t.changeUnclear);
   if (!res.ok) {
     const refusal = await readRefusal(res, t.signupFailed);
     throw new Error(refusal.code === SHIFT_FULL && input.title ? t.shiftFullMeanwhile({ title: input.title }) : refusal.message);
@@ -78,10 +82,15 @@ export const cancelAssignment = async (
   input: { venueId: string; assignmentId: string },
   signal: AbortSignal,
   failure: string,
+  unclear: string,
 ): Promise<void> => {
-  const res = await apiClient.venues[":id"].assignments[":assignmentId"].$delete(
-    { param: { id: input.venueId, assignmentId: input.assignmentId } },
-    { init: { signal } },
+  const res = await sendChange(
+    apiClient.venues[":id"].assignments[":assignmentId"].$delete(
+      { param: { id: input.venueId, assignmentId: input.assignmentId } },
+      { init: { signal } },
+    ),
+    signal,
+    unclear,
   );
   if (!res.ok) throw new Error(await readError(res, failure));
 };

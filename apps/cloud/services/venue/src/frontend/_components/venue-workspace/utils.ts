@@ -16,6 +16,34 @@ export const defaultShiftRange = (now = new Date()): DateRangeValue => {
 };
 export const joinedSlot = (slot: UpcomingSlot, userId: string): boolean => slot.assignments.some((entry) => entry.userId === userId);
 
+/** Gateway answers to a request it never passed on: nothing happened in the app. */
+const NEVER_SENT: unknown[] = ["maintenance", "gateway_resource_exhausted"];
+
+/**
+ * Whether nobody knows if the app did what `response` was asked for. The app's own answers carry a `message`; the gateway
+ * answers without one when it got none from the app (`upstream_timeout`, `upstream_connection_closed`, `app_unavailable`),
+ * and by then the app may have done it.
+ */
+const isUnanswered = async (response: { status: number; clone: () => Pick<Response, "json"> }): Promise<boolean> => {
+  if (response.status < 500) return false;
+  const body: { message?: unknown; code?: unknown } | null = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return typeof body?.message !== "string" && !NEVER_SENT.includes(body?.code);
+};
+/** Sends a request that changes something. Without an answer of the app it fails with `unclear`: it may have happened. */
+export const sendChange = async <R extends { status: number; clone: () => Pick<Response, "json"> }>(
+  request: Promise<R>,
+  signal: AbortSignal,
+  unclear: string,
+): Promise<R> => {
+  const response = await request.catch((error: unknown) => {
+    if (signal.aborted) throw error;
+  });
+  if (!response || (await isUnanswered(response))) throw new Error(unclear);
+  return response;
+};
 /** What the server says about a refused request: its message, and the stable code of a reason it names. */
 export const readRefusal = async (res: Pick<Response, "json">, fallback: string): Promise<{ message: string; code?: string }> => {
   const body = (await res.json().catch(() => null)) as { message?: string; code?: string } | null;

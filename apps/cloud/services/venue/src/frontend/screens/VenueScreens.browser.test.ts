@@ -862,11 +862,23 @@ describe("Venue on v2", () => {
       }
     }, 60_000);
 
+  /** What the gateway answers for the app: it got no answer, so the change may be saved, or it never asked. */
+  const unanswered = (failed: string) =>
+    [
+      [504, "upstream_timeout", undefined, UNCLEAR],
+      [503, "maintenance", undefined, failed],
+      [503, "upstream_connection_closed", undefined, UNCLEAR],
+      [503, "gateway_resource_exhausted", undefined, failed],
+      [503, "app_unavailable", undefined, UNCLEAR],
+    ] as const;
+  const UNCLEAR = "Es ist nicht sicher, ob die Änderung gespeichert wurde.";
+
   test("a shift that cannot be taken says the server's reason, and its own words only for a full one", async () => {
     const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
     try {
-      await answerShifts(tab, { mine: new Set(), full: new Set() });
-      let answer: { status: number; json: { code: string; message: string } };
+      const state = { mine: new Set<string>(), full: new Set<string>() };
+      await answerShifts(tab, state);
+      let answer: { status: number; json: { code: string; message?: string } };
       await tab.route("**/templates/Temp04/signup", (route) => route.fulfill(answer));
       await tab.getByRole("button", { name: "Eintragen" }).first().click();
       const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
@@ -879,10 +891,27 @@ describe("Venue on v2", () => {
         [403, "FORBIDDEN", "Kein Schreibrecht", "Kein Schreibrecht"],
         [404, "NOT_FOUND", "Shift not found", "Shift not found"],
         [500, "INTERNAL", "Interner Fehler", "Interner Fehler"],
+        ...unanswered("Die Schicht konnte nicht übernommen werden."),
       ] as const) {
         answer = { status, json: { code, message } };
         await breakfast.getByRole("button", { name: "Übernehmen" }).click();
         await dialog.getByRole("status").getByText(says).waitFor();
+      }
+      // leaving says the same
+      const noon = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Mittagstheke" }).first();
+      state.mine.add(`Temp01:${SHIFT_DAY}`);
+      await noon.getByRole("button", { name: "Übernehmen" }).click();
+      await tab.route("**/assignments/*", (route) => (route.request().method() === "DELETE" ? route.fulfill(answer) : route.fallback()));
+      for (const [status, code, message, says] of [
+        [404, "NOT_FOUND", "Assignment not found", "Assignment not found"],
+        ...unanswered("Das Austreten aus der Schicht ist fehlgeschlagen."),
+      ] as const) {
+        answer = { status, json: { code, message } };
+        await noon.locator('[aria-busy="true"]').waitFor({ state: "detached" });
+        await noon.getByRole("button", { name: "Austreten" }).click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+        await dialog.getByRole("status").getByText(says).waitFor();
+        await tab.waitForTimeout(700); // fixed wait: a row takes no press right after the question closed
       }
       expect(errors).toEqual([]);
     } finally {
@@ -951,6 +980,28 @@ describe("Venue on v2", () => {
           await settledRow();
         }
         expect(writes(calls).map((call) => call.method)).toEqual(presses.flatMap(() => ["POST", "DELETE"]));
+
+        // a key held while the person goes to another window: nobody hears it come up, and both buttons still work
+        const holdAndLeave = async () => {
+          await dialog.getByRole("radio", { name: "Schicht aus dem Plan" }).focus();
+          for (const _ of [1, 2, 3]) await tab.keyboard.down("Shift");
+          await tab.evaluate(() => window.dispatchEvent(new Event("blur")));
+        };
+        await holdAndLeave();
+        state.mine.add(`Temp01:${SHIFT_DAY}`);
+        await take.click();
+        await leave.waitFor();
+        await settledRow();
+        await holdAndLeave();
+        state.mine.clear();
+        await leave.click();
+        await question.getByRole("button", { name: "Austreten" }).click();
+        await take.waitFor();
+        expect(
+          writes(calls)
+            .slice(-2)
+            .map((call) => call.method),
+        ).toEqual(["POST", "DELETE"]);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -983,7 +1034,7 @@ describe("Venue on v2", () => {
         await until.getByRole("textbox", { name: "Uhrzeit" }).fill("12:00");
         // every answer the server has for this: a reason about the time stands at its field, every other one in the foot;
         // only a code picks a sentence of the dialog, everything else says what the server says
-        let answer: { status: number; json: { code: string; message: string } };
+        let answer: { status: number; json: { code: string; message?: string } };
         await tab.route("**/free-signup", (route) => route.fulfill(answer));
         for (const [status, code, message, at, says] of [
           [400, ALREADY_SIGNED_UP, "You are already signed up for this time range", "alert", "Diese Zeit hast du schon eingetragen."],
@@ -999,6 +1050,9 @@ describe("Venue on v2", () => {
           [403, "FORBIDDEN", "Kein Schreibrecht", "status", "Kein Schreibrecht"],
           [404, "NOT_FOUND", "Venue not found", "status", "Venue not found"],
           [500, "INTERNAL", "Interner Fehler", "status", "Interner Fehler"],
+          ...unanswered("Die Schicht konnte nicht übernommen werden.").map(
+            ([status, code, message, says]) => [status, code, message, "status", says] as const,
+          ),
         ] as const) {
           answer = { status, json: { code, message } };
           await enter.click();

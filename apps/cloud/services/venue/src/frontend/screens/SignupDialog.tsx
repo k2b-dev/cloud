@@ -36,7 +36,7 @@ import { slotStaffingLabel } from "../_components/venue-workspace/schedule";
 import { cancelAssignment, createActionKeys, leaveQuestion, takeShift } from "../_components/venue-workspace/shift-actions";
 import { assignmentActionKey, slotActionKey } from "../_components/venue-workspace/shift-detail";
 import { SIGNUP_PAGE_DAYS, signupSlots } from "../_components/venue-workspace/signup-slots";
-import { defaultShiftRange, isSlotActive, readRefusal } from "../_components/venue-workspace/utils";
+import { defaultShiftRange, isSlotActive, readRefusal, sendChange } from "../_components/venue-workspace/utils";
 import { shiftDate } from "../dashboard-query";
 import { useVenueWords } from "./messages";
 
@@ -125,31 +125,27 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   });
   // A row takes and leaves a shift with the same button, and the question before leaving closes over the rows. So a press
   // that began for the one never does the other: the row stays busy for a moment once its button says something else,
-  // no row acts right after the question closed, and the second click of a double click and a key that is still held do
-  // nothing.
-  let keyHeld = false;
+  // no row acts right after the question closed, the second click of a double click does nothing, and a key that is held
+  // presses a button once.
   let doubled = false;
   let askedAt = Number.NEGATIVE_INFINITY;
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, SETTLE_MS));
-  const leftover = () => keyHeld || doubled || performance.now() - askedAt < SETTLE_MS;
+  const leftover = () => doubled || performance.now() - askedAt < SETTLE_MS;
   onMount(() => {
-    const down = (event: KeyboardEvent) => {
-      keyHeld = event.repeat;
-    };
-    const up = () => {
-      keyHeld = false;
+    // the browser marks the repeats of a held key itself, and would click the button again for each
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.key === "Enter" && event.repeat && event.target instanceof Element && event.target.closest("button"))
+        event.preventDefault();
     };
     // before the row's own handler, which gets no event
     const click = (event: MouseEvent) => {
       doubled = event.detail > 1;
     };
     window.addEventListener("click", click, true);
-    window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
+    window.addEventListener("keydown", keyDown, true);
     onCleanup(() => {
       window.removeEventListener("click", click, true);
-      window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("keydown", keyDown, true);
     });
   });
   onCleanup(() => {
@@ -187,6 +183,11 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   const own = (slot: UpcomingSlot): ShiftAssignment | undefined =>
     slot.assignments.find((assignment) => assignment.userId === props.userId);
   const joined = (slot: UpcomingSlot) => own(slot) !== undefined || taken().has(slotActionKey(slot));
+  /** Refused, or nobody knows whether it happened: read again who has which shift, here and on the page. */
+  const readAfterFailure = () => {
+    setChanged(true);
+    return refreshSlots();
+  };
   const take = async (slot: UpcomingSlot) => {
     if (leftover()) return;
     const key = slotActionKey(slot);
@@ -201,8 +202,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       await settle();
     });
     if (done || planError() === undefined) return;
-    // refused: read again who has which shift
-    await refreshSlots();
+    await readAfterFailure();
   };
   const leave = async (slot: UpcomingSlot, assignment: ShiftAssignment) => {
     if (leftover()) return;
@@ -210,13 +210,14 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     askedAt = performance.now();
     if (!agreed) return;
     setPlanError(undefined);
-    await actions.run([slotActionKey(slot), assignmentActionKey(assignment)], async (signal) => {
-      await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, t().leaveShiftFailed);
+    const done = await actions.run([slotActionKey(slot), assignmentActionKey(assignment)], async (signal) => {
+      await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, t().leaveShiftFailed, t().changeUnclear);
       setChanged(true);
       toast(t().shiftLeft, { status: "ok" });
       await refreshSlots();
       await settle();
     });
+    if (!done && planError() !== undefined) await readAfterFailure();
   };
   /** What a row says about its places: how many are free, that the person has one, or that none is left. */
   const places = (slot: UpcomingSlot) => {
@@ -250,9 +251,10 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   };
   const freeSignup = mutation.create({
     mutation: async (json: { startsAt: string; endsAt: string; note: string | null }, { abortSignal }) => {
-      const response = await apiClient.venues[":id"]["free-signup"].$post(
-        { param: { id: venue().id }, json },
-        { init: { signal: abortSignal } },
+      const response = await sendChange(
+        apiClient.venues[":id"]["free-signup"].$post({ param: { id: venue().id }, json }, { init: { signal: abortSignal } }),
+        abortSignal,
+        t().changeUnclear,
       );
       if (response.ok) return toast(t().ownTimeEntered, { status: "ok" });
       const refusal = await readRefusal(response, t().signupFailed);
@@ -261,7 +263,11 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       if (refusal.code === ALREADY_SIGNED_UP) return void setSpanError(t().freeTimeTaken);
       throw new Error(refusal.code === FREE_SIGNUP_DISABLED ? t().ownTimeDisabled : refusal.message);
     },
-    onError: (failure) => setFreeError(failure.message || t().signupFailed),
+    onError: (failure) => {
+      // without an answer it may have been entered, so the page reads again once the dialog closes
+      setChanged(true);
+      setFreeError(failure.message || t().signupFailed);
+    },
   });
   const signUpFree = async () => {
     setFreeError(undefined);
