@@ -10869,20 +10869,23 @@
   row-gap: 12px;
   min-width: 0;
 }
-.k2-ui .k2-fswap-version[inert] {
-  visibility: hidden;
-}
-/* the group that takes a hidden version out of the form draws nothing: its fields stand in the version itself */
-.k2-ui .k2-fswap-fields {
+/* the group that takes a hidden version out of the form draws nothing: its fields stand in the version itself. What is
+   not seen is not reached either, by a pointer, by Tab or by a screen reader. */
+.k2-ui .k2-fswap-version > fieldset {
   display: contents;
 }
-.k2-ui .k2-fswap-fields > .k2-frow {
+/* also for parts that show themselves whatever stands around them, such as the chosen stars of a rating */
+.k2-ui .k2-fswap-version > fieldset:disabled,
+.k2-ui .k2-fswap-version > fieldset:disabled * {
+  visibility: hidden !important;
+}
+.k2-ui .k2-fswap-version > fieldset > .k2-frow {
   padding: 0;
 }
 /* as a cell of a row, each version's field stands on the row's lines: labels, controls and hints */
 .k2-ui .k2-frow > .k2-fswap,
 .k2-ui .k2-frow > .k2-fswap > .k2-fswap-version,
-.k2-ui .k2-frow > .k2-fswap > .k2-fswap-version > .k2-fswap-fields > .k2-field {
+.k2-ui .k2-frow > .k2-fswap > .k2-fswap-version > fieldset > .k2-field {
   grid-row: 1 / -1;
   grid-template-rows: subgrid;
   row-gap: 4px;
@@ -16145,9 +16148,11 @@
   clip-path: inset(50%);
 }
 /* The words of a wide dialog's status wrap beside its buttons: two lines are as high as a button, so they come, grow
-   and go without moving the foot or the content. Without 240 px beside the buttons they take their own line above. */
+   and go without moving the foot or the content. Without 240 px beside the buttons they take their
+   own line above, and so does content with a width of its own, such as a text that is quoted. */
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty]) {
   flex: 1 1 240px;
+  min-width: min-content;
   margin-block: -2px;
 }
 /* a way to another task at the start of the foot gives its place to the status while the status has words; the
@@ -16248,15 +16253,16 @@
 /* The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking
    the room the others leave. A status stands above them. The sheet stands on the window's bottom, so a foot that grew
    would take the room of the content and move or cover its fields: a dialog that has a status keeps the place of two
-   lines from the start, also while there are no words. A docked UnsavedBar keeps its own line. */
+   lines from the start, also while there are no words (`data-empty="placed"`), unless it has no buttons either. A
+   docked UnsavedBar keeps its own line. */
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: 48px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status[data-placed]) {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status:not([data-empty=""])) {
   flex-wrap: wrap;
   row-gap: 8px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status[data-placed] {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty=""], [data-empty]:has(+ .k2-bar-end[data-empty])) {
   position: static;
   flex: 1 0 100%;
   width: auto;
@@ -21752,7 +21758,7 @@
     grid-row: auto;
     grid-template-rows: none;
   }
-  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > .k2-fswap-version > .k2-fswap-fields > .k2-field {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > .k2-fswap-version > fieldset > .k2-field {
     grid-row: auto;
     grid-template-rows: minmax(20px, auto) auto auto;
   }

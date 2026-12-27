@@ -12,6 +12,7 @@ declare global {
     __k2Mounted?: boolean;
     __k2SetStatus?: (status: string) => void;
     __k2SetToned?: (status: string | undefined) => void;
+    __k2SetQuoted?: (status: string) => void;
   }
 }
 
@@ -19,11 +20,19 @@ const wide = document.documentElement.dataset.wide !== undefined;
 const [status, setStatus] = createSignal<string | undefined>(wide ? undefined : "Restbetrag 0,00 €");
 // `__k2SetToned`: the status as a failure in its tone, a `Text` as a screen says it
 const [toned, setToned] = createSignal(false);
+// `__k2SetQuoted`: a status with a width of its own, such as a text that is quoted in full
+const [quoted, setQuoted] = createSignal(false);
+window.__k2SetQuoted = (text) => {
+  setQuoted(true);
+  setStatus(text);
+};
 window.__k2SetStatus = (text) => {
+  setQuoted(false);
   setToned(false);
   setStatus(text);
 };
 window.__k2SetToned = (text) => {
+  setQuoted(false);
   setToned(true);
   setStatus(text);
 };
@@ -41,7 +50,15 @@ render(
         open
         onOpenChange={() => undefined}
         wide={wide}
-        status={toned() && status() ? <Text tone="bad">{status()}</Text> : status()}
+        status={
+          quoted() ? (
+            <div style={{ width: "min(640px, calc(100vw - 72px))" }}>{status()}</div>
+          ) : toned() && status() ? (
+            <Text tone="bad">{status()}</Text>
+          ) : (
+            status()
+          )
+        }
         foot={
           <>
             <Button>Abbrechen</Button>

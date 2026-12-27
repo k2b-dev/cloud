@@ -357,6 +357,46 @@ for (const [width, height, last] of [
     );
   }, 20_000);
 
+// However long the words are, they never lie over a button: a click anywhere on it reaches it.
+const wordy = {
+  de: `${long} ${long}`,
+  en: "The payment does not cover the whole invoice. An amount of 120.00 € stays open and is kept as a part payment. Send a reminder when it is not paid within the next two weeks.",
+};
+for (const width of [1440, 390])
+  for (const wide of [true, false])
+    test(`${width} px, ${wide ? "a wide" : "a regular"} dialog: each button can be pressed over its whole area beside long words`, async () => {
+      await withPage(
+        width,
+        844,
+        async (page) => {
+          for (const lang of ["de", "en"] as const)
+            for (const kind of ["__k2SetStatus", "__k2SetToned", "__k2SetQuoted"] as const) {
+              await page.evaluate(([kind, text]) => window[kind]!(text), [kind, wordy[lang]] as const);
+              await settled(page);
+              const found = await page.evaluate(() => {
+                const foot = document.querySelector('.k2-dialog > [data-slot="foot"] > .k2-bar')!;
+                const words = foot.querySelector(".k2-dialog-status")!;
+                const range = document.createRange();
+                range.selectNodeContents(words);
+                return {
+                  lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+                  covered: [...foot.querySelectorAll<HTMLElement>(".k2-btn")].flatMap((button) => {
+                    const box = button.getBoundingClientRect();
+                    // the corners are round, so the points keep a little off them
+                    return [0.1, 0.3, 0.5, 0.7, 0.9]
+                      .flatMap((x) => [0.1, 0.5, 0.9].map((y) => [box.left + box.width * x, box.top + box.height * y] as const))
+                      .filter(([x, y]) => !button.contains(document.elementFromPoint(x, y)))
+                      .map(([x, y]) => `${button.textContent} at ${Math.round(x)} ${Math.round(y)}`);
+                  }),
+                };
+              });
+              expect({ lang, kind, several: found.lines > 1, covered: found.covered }).toEqual({ lang, kind, several: true, covered: [] });
+            }
+        },
+        wide,
+      );
+    }, 20_000);
+
 // A status a screen gives in its tone (a `Text`, such as a failed save) wraps as plain words do: it is never cut.
 for (const width of [1440, 390])
   test(`${width} px: a long status in a Text wraps on its own line and stays whole`, async () => {

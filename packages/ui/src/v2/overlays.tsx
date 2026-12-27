@@ -411,7 +411,7 @@ const DialogAside = (props: { children: JSX.Element }) => {
  * nodes, which a hydrating browser then looks for) and would outlive the dialog's closing.
  */
 const DialogStatus = (props: {
-  /** The dialog has a status, with words or without: the sheet keeps their place from the start. */
+  /** The dialog has a `status`, though it may be empty: the sheet keeps the place of its words from the start. */
   placed: boolean;
   children: JSX.Element;
 }) => {
@@ -422,8 +422,7 @@ const DialogStatus = (props: {
     <div
       class="k2-bar-start k2-dialog-status"
       role="status"
-      data-placed={props.placed ? "" : undefined}
-      data-empty={status() === undefined ? "" : undefined}
+      data-empty={status() === undefined ? (props.placed ? "placed" : "") : undefined}
     >
       {status()}
     </div>
