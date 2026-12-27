@@ -399,9 +399,10 @@ export function slotComponent<P extends Primitive>(
  * fits there. A getter, because core reads the side on every check.
  */
 const STILL_FRAMES = 3;
-const standingSide = () => {
+const standingSide = (anchor: () => unknown) => {
   let element: HTMLElement | undefined;
   let finding = 0;
+  let at: unknown;
   const find = () => {
     cancelAnimationFrame(finding);
     let last = "";
@@ -434,12 +435,26 @@ const standingSide = () => {
         element = undefined;
       });
     },
-    side: (asked: unknown) => (finding === 0 && element?.getAttribute("data-side")) || asked,
+    side: (asked: unknown) => {
+      // a second right-click while the menu is open moves it to a new place
+      const now = anchor();
+      if (now !== at) {
+        at = now;
+        find();
+      }
+      return (finding === 0 && element?.getAttribute("data-side")) || asked;
+    },
   };
 };
 
 /** A popup slot (content) as a component: present only while open, in the top layer or a portal, in its viewport. */
-export function popupComponent<P extends Primitive>(handle: Handle<P>, slot: SlotName<P>, fixed: () => Props = () => ({})): SlotComponent {
+export function popupComponent<P extends Primitive>(
+  handle: Handle<P>,
+  slot: SlotName<P>,
+  fixed: () => Props = () => ({}),
+  /** What an open popup stands at now, for one that can move to another place while it is open. */
+  anchor: () => unknown = () => undefined,
+): SlotComponent {
   const spec = schemaOf(handle.primitive).slots[slot] ?? {};
   const own = Object.keys(spec).filter((name) => name !== "id");
   // A tooltip has no viewport slot: it never turns into a sheet. Nothing in it is pressed, and one tip goes from button
@@ -449,7 +464,7 @@ export function popupComponent<P extends Primitive>(handle: Handle<P>, slot: Slo
   const returns = own.includes("finalFocus");
   return (props) => {
     const [, element] = splitProps(props, own);
-    const standing = holds ? standingSide() : undefined;
+    const standing = holds ? standingSide(anchor) : undefined;
     const partProps = () => {
       const named: Props = { ...fixed() };
       for (const name of own) if (props[name] !== undefined) named[name] = props[name];

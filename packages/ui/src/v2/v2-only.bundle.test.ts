@@ -297,8 +297,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // focus stays (#6739). Every `Menu` draws its entries this way. Measured 25.12.2026 on main 99dee43cf3: 71 664 bytes,
 // with it 71 727 (63 more). The reserve stays.
 // An open menu stays on its side of the button while the page moves a little, and asks the list for the button of a row
-// that was drawn again (#6799). Every `Menu` needs both; what finds that button loads with the lists. Measured 26.12.2026
-// on main 63599a4f5f: 71 733 bytes, with it 72 689 (956 more). The reserve stays.
+// that was drawn again (#6799). A second right-click finds the side anew. Every `Menu` needs this; what finds that button
+// loads with the lists. Measured 27.12.2026 against main 63599a4f5f: 71 733 bytes, with it 72 795 (1 062 more). The
+// reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -339,7 +340,7 @@ const leanBudget =
   100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
   636 +
   63 +
-  956;
+  1_062;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

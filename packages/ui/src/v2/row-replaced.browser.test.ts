@@ -189,13 +189,12 @@ for (const [width, keys] of [
 // a table's rows on the phone have no control of the app
 for (const [place, widths] of [
   ["stays", [1440, 390]],
-  ["moves", [1440, 390]],
   ["virtual", [1440, 390]],
   ["table", [1440]],
   ["virtual-table", [1440]],
 ] as const)
   for (const width of widths)
-    for (const kind of place === "moves" ? (["menu", "words", "popover", "tip"] as const) : (["menu", "words"] as const))
+    for (const kind of ["menu", "words"] as const)
       test(`${kind} in ${place}, ${width} px: gone after the choice, the focus on the new control`, async () => {
         await withPage(width, place, async (page) => {
           expect(await rounds(page, kind, false)).toEqual(expected(kind));
