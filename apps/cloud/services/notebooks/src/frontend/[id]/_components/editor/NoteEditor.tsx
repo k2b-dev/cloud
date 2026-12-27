@@ -1654,9 +1654,11 @@ function EditorInstance(
               undo: () => runHistory("undo"),
               redo: () => runHistory("redo"),
               boundary: () => undoManager?.stopCapturing(),
+              groupUndo: () => provider?.groupUndo() ?? (() => {}),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
               renderCell: taggedCells(props.notebookId, tablePresentation.renderCell),
+              formulas: tablePresentation.formulas,
               onCellSelection: publishCellSelection,
             }}
             // Clipboard image files upload through the surface's paste handler; only images without a file need the hint.
