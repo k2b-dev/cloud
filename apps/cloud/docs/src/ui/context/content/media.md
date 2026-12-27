@@ -115,10 +115,13 @@ export function InvoicePreview(props: { id: string; draft: string }) {
     return {
       name: "Invoice.pdf",
       stateOf: `invoice:${props.id}`,
-      preview: async (signal) => {
+      src: async (signal) => {
         const response = await fetch("/api/invoices/preview", { method: "POST", body, signal });
         if (!response.ok) throw new Error("The preview failed");
-        return response.blob();
+        const address = URL.createObjectURL(await response.blob());
+        // the viewer ends the signal when it no longer shows this version
+        signal.addEventListener("abort", () => URL.revokeObjectURL(address), { once: true });
+        return address;
       },
     };
   });
