@@ -53,7 +53,9 @@ const ARTICLES: Record<string, string> = { "Page.B": "Threads" };
 const names = (notices: readonly PdfLeftOutNotice[], entry: string) =>
   notices.some((notice) =>
     notice.code === "document_entry_removed"
-      ? notice.entry
+      ? // Tags with a wrong entry go as a whole.
+        (notice.entry === "StructTreeRoot" && entry.startsWith("StructElem.")) ||
+        notice.entry
           .split(".")
           .some((part) =>
             `.${(ARTICLES[entry] ?? entry).replace("DPartRoot", "DPart")}.`.includes(`.${part.replace("DPartRoot", "DPart")}.`),

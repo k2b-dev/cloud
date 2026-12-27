@@ -44,6 +44,8 @@ export type PdfNotice =
   | /** Files that belonged to something that is not in the result, or that nothing in the document shows. */ {
       code: "attachments_removed";
       files: string[];
+      /** How many names are missing in the list. Only `extractPages` and `split` shorten it. */
+      more?: number;
     }
   | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
   | /** Bookmarks whose page or other target is not in the result. */ { code: "bookmarks_removed"; count: number }
@@ -55,15 +57,16 @@ export type PdfNotice =
    * does not know has `Page.` in front of its name.
    */ { code: "document_entry_removed"; entry: string };
 /**
- * What `extractPages` and `split` can say as well. In their `document_entry_removed`, an entry of any other object has the kind of
+ * What `extractPages` and `split` can say as well. A list of names there has at most 1,000. If more were lost, `more` says how many are
+ * missing in the list. In their `document_entry_removed`, an entry of any other object has the kind of
  * the object in front, for example `Annot.IRT`.
  */
 export type PdfLeftOutNotice =
   | PdfNotice
-  | /** Form fields that only the pages show which are left out. */ { code: "form_fields_removed"; fields: string[] }
-  | /** Layers that nothing on the pages of the result uses. */ { code: "layers_removed"; layers: string[] }
+  | /** Form fields that only the pages show which are left out. */ { code: "form_fields_removed"; fields: string[]; more?: number }
+  | /** Layers that nothing on the pages of the result uses. */ { code: "layers_removed"; layers: string[]; more?: number }
   | /**
-   * Tags for screen readers with one text for content of several pages, of which the result does not have all. Nobody can divide
+   * Tags for screen readers with a text for content of several pages, of which the result does not have all. Nobody can divide
    * such a text, so it still tells something about a page that is left out.
    */ { code: "tag_texts_kept"; count: number };
 

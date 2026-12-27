@@ -227,6 +227,72 @@ const fieldPages = perSource((source: Source, pages: readonly SourcePage[], { no
 });
 /** What a field says about itself. Everything else in it is about its place on a page. */
 const FIELD_ENTRIES = new Set("FT Parent Kids T TU TM Ff V DV AA DA DR Q DS RV Opt MaxLen TI I SV Lock".split(" ").map(name));
+/** How many names one notice lists. Without a limit, the lists of many parts would need more memory than the parts. */
+const MAX_NAMES = 1000;
+/** The first names among these, and how many of `count` are missing there. */
+export const firstNames = <T>(source: Source, all: Iterable<T>, count: number, nameOf: (item: T) => string | undefined) => {
+  const names: string[] = [];
+  for (const item of all) {
+    if (names.length >= Math.min(count, MAX_NAMES)) break;
+    source.spend(1);
+    const name = nameOf(item);
+    if (name !== undefined) names.push(name);
+  }
+  return { names, rest: count > names.length ? { more: count - names.length } : {} };
+};
+const OPT = name("Opt");
+/**
+ * A field with several buttons can have a text for each of them (`Opt`), in the order of `Kids`. Both lists lose the same items. A
+ * value that names a button which is gone becomes `Off`, because readers would take it for a position in the shorter list.
+ */
+const leaveButtons = (copier: Copier, partial: LeaveOut, { nodes }: Fields, above: readonly number[], stays: Uint8Array, at: number) => {
+  const { source, replaced } = copier;
+  const { dict } = nodes[at]!;
+  const texts = source.get(dict.get(OPT));
+  if (!(texts instanceof PDFArray)) return;
+  const below = [...nodes[at]!.kids];
+  for (const kid of below) below.push(...nodes[kid]!.kids);
+  const levels: number[] = [];
+  for (let level = at; level >= 0; level = above[level]!) levels.push(level);
+  source.spend(levels.length + below.length);
+  /** What the nearest level says. */
+  const nearest = (among: readonly number[], key: PDFName) => {
+    for (const level of among) {
+      const found = source.get(nodes[level]!.dict.get(key));
+      if (found) return found;
+    }
+    return undefined;
+  };
+  if (nearest([...levels, ...below], FT) !== name("Btn")) return;
+  if (!below.some((kid) => stays[kid] === 0)) return;
+  if (below.length > nodes[at]!.kids.length) throw strange("texts of buttons that stand above several fields");
+  const kids = source.array(dict.get(KIDS));
+  const gone = kids.map((kid) => source.get(kid) !== undefined && partial.isGone(kid));
+  const changes: [PDFName, PDFObject | undefined][] = [
+    [
+      OPT,
+      arrayOf(
+        dict.context,
+        source.array(texts).filter((_, index) => !gone[index]),
+      ),
+    ],
+  ];
+  const states = new Set(
+    kids.flatMap((kid, index) => {
+      const button = gone[index] ? undefined : source.dict(kid);
+      const looks = source.entries(source.dict(source.dict(button?.get(name("AP")))?.get(name("N"))));
+      return [source.get(button?.get(name("AS"))), ...looks.map(([key]) => key)];
+    }),
+  );
+  const off = name("Off");
+  for (const key of ["V", "DV"]) {
+    const value = nearest(levels, name(key));
+    if (!(value instanceof PDFName) || value === off || states.has(value)) continue;
+    changes.push([name(key), off]);
+    copier.lostEntries.add(`Annot.${key}`);
+  }
+  replaced.set(dict, altered(source, replaced.get(dict) ?? dict, changes));
+};
 /**
  * A field goes when all its places lie on pages that are left out. A field without a place on any page belongs to the document
  * and stays. Gives those that stay.
@@ -276,10 +342,16 @@ const leaveFields = async (copier: Copier, partial: LeaveOut, fields: Fields, no
     const at = positions.get(value);
     return at !== undefined && stays[at] === 0;
   });
+  for (const at of staying) {
+    if (pace.due) await pace.pause();
+    leaveButtons(copier, partial, fields, above, stays, at);
+  }
   if (staying.length < nodes.length) {
-    source.spend(named.length);
-    const lost = named.filter(({ at }) => stays[at] === 0).map(({ name }) => name);
-    if (lost.length > 0) notify({ code: "form_fields_removed", fields: lost });
+    let count = named.length;
+    for (const at of staying) if (nodes[at]!.field) count--;
+    source.spend(staying.length);
+    const lost = firstNames(source, named, count, ({ at, name }) => (stays[at] === 0 ? name : undefined));
+    if (count > 0) notify({ code: "form_fields_removed", fields: lost.names, ...lost.rest });
     // Few actions name a field by text, so this waits until one does.
     let left: ReadonlySet<string> | undefined;
     partial.lostField = (field) => {
@@ -772,7 +844,10 @@ const leaveLayers = async (
   }
   partial.without.push((value) => set.has(value) && !kept.has(value));
   if (kept.size === set.size) return source.array(listed);
-  notify({ code: "layers_removed", layers: names.filter((_, at) => !kept.has(all[at]!)) });
+  const lost = firstNames(source, all.entries(), all.filter((layer) => !kept.has(layer)).length, ([at, layer]) =>
+    kept.has(layer) ? undefined : names[at]!,
+  );
+  notify({ code: "layers_removed", layers: lost.names, ...lost.rest });
   const nothing = arrayOf(out, []);
   for (const list of top) {
     source.spend(1);

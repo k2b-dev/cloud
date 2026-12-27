@@ -18,7 +18,7 @@ import { checkForms } from "./forms";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import { allRoles } from "./grammar";
 import { LeaveOut } from "./leave-out";
-import { listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
+import { firstNames, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
 import { Resources } from "./resources";
 import { isText, name, Pace, perSource, Refusal, Source, type SourcePage } from "./source";
 import { leaveTags, writeTags } from "./tags";
@@ -373,8 +373,9 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   const shown = new Set(seen);
   source.spend(files.all.size);
   const lost = [...[...files.all].flatMap(([file, name]) => (shown.has(file) ? [] : [name])), ...copier.strayFiles];
-  for (const file of lost) source.grow(file.length);
-  if (lost.length > 0) notify({ code: "attachments_removed", files: lost });
+  const list = copier.partial ? firstNames(source, lost, lost.length, (file) => file) : { names: lost, rest: {} };
+  for (const file of list.names) source.grow(file.length);
+  if (lost.length > 0) notify({ code: "attachments_removed", files: list.names, ...list.rest });
   const added = await addedEntries(
     source,
     { bookmarks: catalog.has(name("Outlines")), top: !moved, tags: copier.partial !== undefined },

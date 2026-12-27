@@ -10,13 +10,15 @@ setDefaultTimeout(120_000);
  * ones. To look for new faults, change `FIRST` and run the test. The message names the number of the file.
  */
 const FIRST = 0;
-const GROUP = 40;
+const GROUP = 100;
 
 const wrong = async (seed: number): Promise<string[]> => {
-  const { bytes, pages } = mixed(seed);
+  const { bytes, pages, odd } = mixed(seed);
   const compare = async (result: PdfResult<PdfPart>, picks: number[]) => {
     if (!result.ok) return [`${seed}: refused, ${result.error.message}`];
     const { bytes: written, notices } = result.data;
+    if (!odd && notices.some((notice) => notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot"))
+      return [`${seed}: lost ordinary tags`];
     const problems = await compareObjects(
       bytes,
       written,

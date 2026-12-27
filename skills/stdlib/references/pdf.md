@@ -50,7 +50,12 @@ Always handle `notices`. Write the texts in the application. Codes of `PdfNotice
 `links_removed`, `destinations_removed`, `reading_order_unchanged` and
 `document_entry_removed`. `extractPages` and `split` return `PdfLeftOutNotice`, which adds
 `form_fields_removed`, `layers_removed` and `tag_texts_kept`. The last one says that a tag covers a remaining
-page and also something that is gone, and that its one text, such as a description, stays as a whole.
+page and also something that is gone, and that a text for both, such as a description, stays as a whole.
+There, the lists `fields`, `layers` and `files` have at most 1,000 names. If more were lost, `more` has the
+number of names that are missing in the list. Show it, for example as "and 200 more".
+
+`document_entry_removed` with `StructTreeRoot` says that all tags for screen readers are gone, because
+something in them has a form that the functions cannot place on a page. The rest of the file stays.
 
 `extractPages` and `split` leave out what only the other pages show: pictures, fonts, comments,
 fields, tags, bookmarks and attached files. An entry that leads to something the functions do not
@@ -92,6 +97,7 @@ peer). There is no partial result.
 | Unpacked page content that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB, fixed |
 | Values that one call looks at, also the same one again | 3 million, 8 for each byte of the file with its unpacked structure and 20,000 for each result, fixed |
 | All parts of a `split` together | 4 times `maxBytes`, and 20 million names of lost fields, files and layers |
+| Fonts with thousands of widths, one list for each letter | A `split` into very many files can be `TOO_LARGE`. Split in several calls |
 | Places in which a file shows one and the same page | 100, fixed, then `TOO_LARGE` |
 
 One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.4 s with

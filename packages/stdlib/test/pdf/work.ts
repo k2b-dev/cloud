@@ -150,3 +150,20 @@ export const workFile = (kind: string): Uint8Array => {
   const draft = new Draft("work");
   return draft.build(WORK[kind]!(draft), { compressed: true });
 };
+
+/** An ordinary form that somebody filled in and joined many times. Every page has fields of its own. */
+export const longForm = (pages: number, fields: number): Uint8Array => {
+  const draft = new Draft("form");
+  const all: string[] = [];
+  for (let page = 0; page < pages; page++) {
+    const number = draft.pdf.reserve();
+    const own = Array.from({ length: fields }, (_, index) => {
+      const entries = `/FT /Tx /T (page ${page + 1} field ${index + 1}) /V (value ${index}) /P ${number} 0 R`;
+      return `${draft.pdf.add(`<< /Type /Annot /Subtype /Widget /Rect [9 9 60 30] ${entries} >>`)} 0 R`;
+    });
+    draft.pdf.set(number, `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 595 842] /Annots [${own.join(" ")}] >>`);
+    draft.pages.push(number);
+    all.push(...own);
+  }
+  return draft.build(`/AcroForm << /Fields [${all.join(" ")}] >>`, { compressed: true });
+};

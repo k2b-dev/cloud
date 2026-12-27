@@ -36,6 +36,10 @@ const OWN_RULES = new Set(
 );
 /** What a field says that has no place on a page. */
 const OF_FIELD = new Set("AA DA DR DS DV FT Ff I Kids Lock MaxLen Opt Parent Q RV SV T TI TM TU V".split(" "));
+/** What a result may say that the file does not. */
+const NEW = new Set(["Type", "Rotate", "Parent", "Length", ...["Resources", "MediaBox", "CropBox"]]);
+/** What Acrobat says in a tag about a file that became a part of this one. No result has it. */
+const ABOUT = ["Info", "Metadata"];
 const GROUPS = ["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"];
 const NAME_LISTS = ["AP", "Pages", "Templates", "Renditions", "IDS", "URLS", "AlternatePresentations"];
 
@@ -111,12 +115,15 @@ class Ownership {
   readonly unplaced = new Set<PDFObject>();
   /** Lists of tags whose bare numbers count the parts of a page that is left out. */
   readonly elsewhere = new Set<PDFObject>();
-  /** Texts by which a cell of the result names a heading that is left out. */
-  readonly lostHeadings = new Set<string>();
+  /** Texts by which a tag of the result names another one that is left out, with the entry that has them. */
+  readonly lostNames = new Map<string, string>();
+  /** All tags, and what makes a tree of tags so odd that it must go. */
+  readonly tagged = new Set<PDFDict>();
+  oddTags?: string;
   /** One text of these tags stands for content that stays and for content that is left out. */
   readonly divided = new Set<PDFObject>();
   /** Tags that say nowhere on which page they are, and have nothing on any. They may go with their neighbors. */
-  readonly homeless = new Set<PDFObject>();
+  readonly homeless = new Set<PDFDict>();
   /** A tag has content, and nothing says on which page. */
   placeless = false;
   private readonly goneFields = new Set<string>();
@@ -234,17 +241,18 @@ class Ownership {
         if (!above) this.placeless = true;
         return !above || gone.has(above) ? "goes" : "stays";
       }
-      const tag = file.dict(value);
+      const tag = found instanceof PDFDict ? found : undefined;
+      if (found && !tag) this.oddTags = "something in it is no tag";
       if (!tag || path.has(tag)) return "empty";
       const named = file.get(tag.get(name("Pg")));
       const page = !named ? above : file.at(named, "Type") === name("Page") ? file.dict(named) : undefined;
       const part = ["MCR", "OBJR"].some((type) => file.at(tag, "Type") === name(type));
-      if (!part && !(file.at(tag, "S") instanceof PDFName)) this.odd.add("a tag does not say what it is");
+      if (!part && !(file.at(tag, "S") instanceof PDFName)) this.oddTags = "a tag does not say what it is";
       const object = tag.has(name("S")) ? undefined : file.dict(tag.get(name("Obj")));
       // A part of a page or an object on it, and no tag.
       if (!tag.has(name("S"))) {
         // A picture that no page of the result shows. The tag stays with its page, and the picture goes.
-        const hidden = ["Obj", "Stm", "StmOwn"].map((key) => file.at(tag, key));
+        const hidden = ["Obj", "Stm"].map((key) => file.at(tag, key));
         if (page && !gone.has(page) && hidden.some((value) => value instanceof PDFRawStream && !this.drawn.has(value))) {
           gone.add(tag);
           return "stays";
@@ -275,28 +283,94 @@ class Ownership {
       // What is below a tag that goes on both sides also stands in the one above.
       if (state === "stays" && (goes || kids.some((_, at) => this.divides.has(file.dict(file.list(tag.get(name("K")))[at])!)))) {
         this.divides.add(tag);
-        if (["ActualText", "Alt", "E"].some((key) => isText(file.at(tag, key)))) this.divided.add(tag);
+        if (this.textsOf(tag).size > 0) this.divided.add(tag);
       }
       all.add(tag);
       return state;
     };
-    const all = new Set<PDFDict>();
+    const all = this.tagged;
     for (const page of this.kept) this.reach(page, this.drawn);
     for (const kid of file.list(root?.get(name("K")))) visit(kid, undefined, new Set());
-    const names = (tags: readonly PDFDict[]) =>
-      new Set(tags.flatMap((tag) => (isText(file.at(tag, "ID")) ? [textOf(file.at(tag, "ID") as PDFString)] : [])));
-    const [stay, go] = [names([...all].filter((tag) => !gone.has(tag))), names([...all].filter((tag) => gone.has(tag)))];
+    const names = new Map<string, PDFDict[]>();
+    const call = (text: PDFObject | undefined, tag: PDFDict | undefined) => {
+      if (isText(text) && tag && all.has(tag)) names.set(textOf(text), [...(names.get(textOf(text)) ?? []), tag]);
+    };
+    for (const tag of all) call(file.at(tag, "ID"), tag);
+    // Some files say the name of a tag only in this list.
+    for (const [text, value] of file.tree(root?.get(name("IDTree")))) call(text, file.dict(value));
     for (const tag of all) {
       if (gone.has(tag) || this.homeless.has(tag)) continue;
-      const classes = file.list(tag.get(name("C"))).flatMap((key) => {
-        const found = file.get(key);
-        return found instanceof PDFName ? file.list(file.at(root, "ClassMap", keyOf(found))) : [];
-      });
-      for (const holder of [tag, ...file.list(tag.get(name("A"))), ...classes])
-        for (const item of file.list(file.at(holder, "Headers"))) {
-          const text = file.get(item);
-          if (isText(text) && go.has(textOf(text)) && !stay.has(textOf(text))) this.lostHeadings.add(textOf(text));
-        }
+      for (const holder of [tag, ...file.list(tag.get(name("A"))), ...this.classesOf(tag)])
+        for (const key of ["Headers", "ContinuedFrom"])
+          for (const item of file.list(file.at(holder, key))) {
+            const text = file.get(item);
+            const targets = isText(text) ? names.get(textOf(text)) : undefined;
+            if (isText(text) && targets?.every((target) => gone.has(target))) this.lostNames.set(textOf(text), key);
+          }
+    }
+  }
+  /** The shared attributes that a tag names. */
+  private classesOf(tag: PDFDict): PDFObject[] {
+    const { file } = this;
+    return file.list(tag.get(name("C"))).flatMap((key) => {
+      const found = file.get(key);
+      const list = file.dict(file.at(file.document.catalog, "StructTreeRoot", "ClassMap"));
+      return found instanceof PDFName ? file.list(list?.get(found)) : [];
+    });
+  }
+  /** All that a tag says, in its own entries, its attributes and shared ones, without names for tags and languages. No drawing counts. */
+  textsOf(tag: PDFDict): Set<PDFObject> {
+    const { file } = this;
+    const texts = new Set<PDFObject>();
+    const seen = new Set<PDFObject>();
+    const read = (value: PDFObject | undefined) => {
+      const found = file.get(value);
+      if (!found || seen.has(found)) return;
+      seen.add(found);
+      if (isText(found)) texts.add(found);
+      if (found instanceof PDFArray) for (const item of found.asArray()) read(item);
+      if (found instanceof PDFDict)
+        for (const [key, item] of found.entries()) if (!["Headers", "ContinuedFrom", "NS"].includes(keyOf(key))) read(item);
+    };
+    for (const [key, value] of tag.entries())
+      if (!["K", "P", "Pg", "Ref", "AF", "NS", "ID", "Lang", "C", ...ABOUT].includes(keyOf(key))) read(value);
+    for (const attributes of this.classesOf(tag)) read(attributes);
+    return texts;
+  }
+  /** What the tags of the result may bring along. A picture belongs to a page that draws it, and never to a tag. */
+  private taggedParts(all: Set<PDFObject>) {
+    const { file } = this;
+    const root = file.dict(file.at(file.document.catalog, "StructTreeRoot"));
+    const seen = new Set<PDFObject>();
+    /** `inside`: what attributes or a text lead to. Only the properties of a tag may stand in objects of their own there. */
+    const add = (value: PDFObject | undefined, inside = true) => {
+      const found = file.get(value);
+      if (!found || seen.has(found) || found instanceof PDFRawStream || this.tagged.has(found as PDFDict)) return;
+      if (inside && value instanceof PDFRef && found instanceof PDFDict && !found.has(name("V"))) return;
+      seen.add(found);
+      if (found instanceof PDFDict && [name("Page"), name("Catalog")].some((kind) => found.get(name("Type")) === kind)) return;
+      all.add(found);
+      const items = found instanceof PDFArray ? found.asArray() : found instanceof PDFDict ? found.values() : [];
+      for (const item of items) add(item, inside || found instanceof PDFDict);
+    };
+    for (const [key, value] of root?.entries() ?? [])
+      if (["AF", "PronunciationLexicon", "Namespaces"].includes(keyOf(key))) this.reach(value, all);
+      else if (!["K", "ParentTree", "IDTree", "ClassMap"].includes(keyOf(key))) add(value, keyOf(key) !== "RoleMap");
+    for (const tag of this.tagged) {
+      if (this.gone.has(tag)) continue;
+      all.add(tag);
+      for (const [key, value] of tag.entries()) {
+        const shown = keyOf(key);
+        if (shown === "AF" || shown === "NS") this.reach(value, all);
+        else if (!["K", "P", "Pg", "Ref", ...ABOUT].includes(shown)) add(value, shown !== "A");
+      }
+      for (const attributes of this.classesOf(tag)) add(attributes, false);
+      for (const kid of file.list(tag.get(name("K")))) {
+        const part = file.dict(kid);
+        // A comment that no page lists. Its tag says where it is.
+        const object = part && !this.tagged.has(part) && !this.gone.has(part) ? part.get(name("Obj")) : undefined;
+        if (file.get(object) instanceof PDFDict) this.reach(object, all);
+      }
     }
   }
   /** Everything that the pages of the result show. */
@@ -513,13 +587,20 @@ class Ownership {
       if (found !== page && (found === root || this.pages.includes(found as PDFDict) || this.gone.has(found))) continue;
       if (dict && dict !== found && this.gone.has(dict)) continue;
       if (dict && [name("Pages"), name("StructTreeRoot")].some((kind) => dict.get(name("Type")) === kind)) continue;
+      // The tags have rules of their own.
+      if (dict && this.tagged.has(dict)) continue;
       into.add(found);
       if (found instanceof PDFArray) for (const item of found.asArray()) open.push({ value: item });
       if (!dict) continue;
       into.add(dict);
       const isPage = this.pages.includes(dict);
+      const buttons = this.buttonsOf(dict);
       for (const [key, value] of dict.entries()) {
         const shown = keyOf(key);
+        if (shown === "Opt" && buttons) {
+          for (const { text, stays } of buttons) if (text && stays) open.push({ value: text });
+          continue;
+        }
         if (this.unplaced.has(dict) && !OF_FIELD.has(shown)) continue;
         if (isPage && (INHERITED.includes(shown) || shown === "Parent" || shown === "B")) continue;
         if (shown === "Resources" || shown === "DR") this.reachList(value, dict, open, shown === "DR");
@@ -540,6 +621,20 @@ class Ownership {
         }
       }
     }
+  }
+  /** The buttons of a field that has a text for each of them. */
+  buttonsOf(field: PDFDict) {
+    const { file } = this;
+    const [texts, kids] = [file.at(field, "Opt"), file.at(field, "Kids")];
+    let kind: PDFObject | undefined;
+    for (
+      let level: PDFDict | undefined = field, step = 0;
+      level && !kind && step < 32;
+      level = file.dict(level.get(name("Parent"))), step++
+    )
+      kind = file.at(level, "FT");
+    if (!(texts instanceof PDFArray && kids instanceof PDFArray && kind === name("Btn"))) return undefined;
+    return kids.asArray().map((kid, index) => ({ kid, text: texts.asArray()[index], stays: !this.gone.has(file.dict(kid)!) }));
   }
   private lost(field: string) {
     return this.goneFields.has(field);
@@ -589,8 +684,7 @@ class Ownership {
       } else if (keyOf(key) !== "XFA") add(value);
       if (keyOf(key) === "Fields") this.below(value, "Kids", all);
     }
-    const tags = file.dict(catalog.get(name("StructTreeRoot")));
-    for (const [, value] of tags?.entries() ?? []) add(value);
+    this.taggedParts(all);
     this.bookmarks(file.at(catalog, "Outlines", "First"), all);
     return all;
   }
@@ -700,8 +794,13 @@ const flatTokens = (objects: Iterable<PDFObject>) => {
 class Notices {
   private readonly entries: ReadonlySet<string>;
   private readonly codes: ReadonlySet<string>;
+  /** Tags with texts for content of several pages. */
+  readonly texts: number;
   constructor(notices: readonly PdfLeftOutNotice[]) {
     this.codes = new Set(notices.map(({ code }) => code));
+    this.texts = notices
+      .flatMap((notice) => (notice.code === "tag_texts_kept" ? [notice.count] : []))
+      .reduce((sum, count) => sum + count, 0);
     this.entries = new Set(notices.flatMap((notice) => (notice.code === "document_entry_removed" ? [notice.entry] : [])));
     // One notice for all parts of a mailing.
     if (this.entries.has("DPartRoot")) this.entries = new Set([...this.entries, "Page.DPart"]);
@@ -783,7 +882,42 @@ class SideBySide {
       }
     }
     this.layers();
+    this.values();
     for (const list of ["ParentTree", "IDTree"]) this.tagsBy(list);
+  }
+  /** What a reader shows for each button of a field, and as its value. The texts can stand in a list beside the buttons. */
+  private values() {
+    /** The text for each button, by the state that turns it on. */
+    const buttons = (file: File, field: PDFDict) =>
+      file.list(field.get(name("Kids"))).map((kid, index) => {
+        const looks = file.dict(file.at(kid, "AP", "N"))?.keys() ?? [];
+        const text = file.get(file.list(field.get(name("Opt")))[index]);
+        const state = looks.map(keyOf).find((key) => key !== "Off");
+        return { state, text: isText(text) ? text.decodeText() : state };
+      });
+    /** Some readers take a number that no button has as a position in the list of texts. */
+    const read = (file: File, field: PDFDict, value: PDFObject | undefined) => {
+      if (!(value instanceof PDFName)) return [String(value)];
+      const own = buttons(file, field).flatMap(({ state, text }) => (state === keyOf(value) ? [text] : []));
+      const other = file.get(file.list(field.get(name("Opt")))[Number(keyOf(value))]);
+      return own.length > 0 ? own : [isText(other) ? other.decodeText() : keyOf(value)];
+    };
+    const [before, after] = [this.from.file, this.result];
+    for (const [old, now] of this.seen) {
+      const all = old instanceof PDFDict && now instanceof PDFDict ? this.from.buttonsOf(old) : undefined;
+      if (!all || !(old instanceof PDFDict && now instanceof PDFDict)) continue;
+      const [was, is] = [buttons(before, old).filter((_, index) => all[index]!.stays), buttons(after, now)];
+      if (JSON.stringify(was) !== JSON.stringify(is)) this.say(["Annot", "Opt"], `${JSON.stringify(was)} is ${JSON.stringify(is)}`);
+      for (const key of ["V", "DV"]) {
+        const [value, copy] = [before.at(old, key), after.at(now, key)];
+        const [values, others] = [read(before, old, value), read(after, now, copy)];
+        // Without its button, a value says that no button is chosen.
+        const isLost = value instanceof PDFName && value !== name("Off") && !was.some(({ state }) => state === keyOf(value));
+        const isOff = copy === name("Off") && this.notices.names([key]);
+        const fits = others.every((text) => values.includes(text)) && !(isOff && !isLost);
+        if (!fits && !(isLost && isOff)) this.say(["Annot", key], `${values} is ${others}`);
+      }
+    }
   }
   /** The lists that lead to tags: from content by its number, and from a cell of a table by a text. */
   private tagsBy(list: string) {
@@ -802,8 +936,10 @@ class SideBySide {
       for (const [index, item] of items.entries()) {
         const tag = this.from.file.dict(item);
         const path = ["StructTreeRoot", list, key];
-        if (!tag || this.isGone(tag) || (this.from.homeless.has(tag) && this.isTold(["K"], item))) continue;
+        if (!tag || this.isGone(tag)) continue;
         const copy = this.result.dict(copies[index]);
+        // It may go with its neighbors. Whoever looks for its text gets a notice.
+        if (!copy && this.from.homeless.has(tag)) continue;
         if (!copy) {
           if (!this.isTold(path.slice(0, 2), item)) this.say(path, "names a tag that stays, and is gone");
         } else if (this.seen.has(tag) && this.seen.get(tag) !== copy) this.say(path, "leads to another tag");
@@ -865,6 +1001,7 @@ class SideBySide {
       return true;
     if (path.some((key) => ["Fields", "CO", "Kids"].includes(key)) && this.notices.has("form_fields_removed")) return true;
     if (path.includes("B") && this.notices.names(["Threads"])) return true;
+    if (path.at(-1) === "Marked" && this.notices.names(["StructTreeRoot"])) return true;
     return this.notices.names(path);
   }
   private entry(holder: PDFDict, key: string, before: PDFObject, after: PDFObject | undefined, above: readonly string[]) {
@@ -876,10 +1013,14 @@ class SideBySide {
       if (this.isEmpty(before) && (key === "K" || key === "Kids" || key === "Annots" || !this.isGone(before))) {
         if (this.from.file.list(before).length === 0 || ["K", "Kids", "Annots"].includes(key)) return;
       }
+      if (key === "ClassMap" && !this.isTold(path, before)) return this.classes(before, after, path);
       if (!this.isTold(path, before)) this.say(path, `is gone without a notice, was ${String(before).slice(0, 80)}`);
       return;
     }
     if (key === "Resources" || key === "DR") return this.lists(holder, before, after, path);
+    // `values` reads these.
+    if (key === "Opt" && this.from.buttonsOf(holder)?.some(({ stays }) => !stays)) return;
+    if (key === "ClassMap") return this.classes(before, after, path);
     // The only part of a tag, for example a picture that no page of the result shows.
     if (key === "K" && this.isGone(before) && this.result.list(after).length === 0) return;
     this.value(before, after!, path);
@@ -898,6 +1039,20 @@ class SideBySide {
         (kind instanceof PDFName || ["T", "FT", "Kids", "Title", "Contents", "MediaBox"].some((own) => holder.has(name(own))))
       );
     return true;
+  }
+  /** Shared attributes that no tag of the result uses may go. */
+  private classes(before: PDFObject, after: PDFObject | undefined, path: readonly string[]) {
+    for (const [key, value] of this.from.file.dict(before)?.entries() ?? []) {
+      const copy = this.result.dict(after)?.get(key);
+      if (this.result.get(copy)) this.value(value, copy!, [...path, keyOf(key)]);
+      else if (this.usesClass(key)) this.say([...path, keyOf(key)], "is gone, and a tag uses it");
+    }
+  }
+  private usesClass(key: PDFName) {
+    const { file, tagged, gone, homeless } = this.from;
+    return [...tagged].some(
+      (tag) => !gone.has(tag) && !homeless.has(tag) && file.list(tag.get(name("C"))).some((item) => file.get(item) === key),
+    );
   }
   /** Of a list of fonts and pictures, only what the content does not name may go. */
   private lists(holder: PDFDict, before: PDFObject, after: PDFObject | undefined, path: readonly string[]) {
@@ -947,6 +1102,9 @@ class SideBySide {
     if (!this.isTold(path, before)) this.say(path, `was ${String(old).slice(0, 60)} and is ${String(now).slice(0, 60)}`);
   }
   private dictionary(old: PDFDict, now: PDFDict, path: readonly string[]) {
+    for (const [key, value] of now.entries())
+      if (!this.from.file.get(old.get(key)) && !NEW.has(keyOf(key)) && this.result.get(value))
+        this.say([...path, keyOf(key)], `is new: ${String(value).slice(0, 60)}`);
     for (const [key, value] of old.entries())
       if (!this.from.unplaced.has(old) || OF_FIELD.has(keyOf(key))) this.entry(old, keyOf(key), value, now.get(key), path);
   }
@@ -968,7 +1126,7 @@ class SideBySide {
     }
     for (const [index, item] of items.entries()) if (!(view && index === 0)) this.element(item, rest[index]!, path);
   }
-  /** Leaves out tags without a page that are not in the result. If one of them says something, a notice must name it. */
+  /** Leaves out tags without a page that are not in the result. */
   private without(items: readonly PDFObject[], rest: readonly PDFObject[]) {
     const kinds = (file: File, tag: PDFObject | undefined) =>
       String(file.list(file.dict(tag)?.get(name("K"))).map((kid) => file.at(kid, "Type")));
@@ -981,17 +1139,8 @@ class SideBySide {
       const tag = this.from.file.dict(item);
       const stays = !tag || !this.from.homeless.has(tag) || isSame(item, rest[at]);
       if (stays) at++;
-      return stays || (this.says(item) && !this.isTold(["K"], item));
+      return stays;
     });
-  }
-  private says(tag: PDFObject, depth = 0): boolean {
-    const { file } = this.from;
-    const own = file.dict(tag);
-    if (!own || depth > 20) return false;
-    return (
-      ["Alt", "ActualText", "E", "T", "ID"].some((key) => own.has(name(key))) ||
-      file.list(own.get(name("K"))).some((kid) => this.says(kid, depth + 1))
-    );
   }
   /** A list in a list with nothing left in it. */
   private isHollow(item: PDFObject) {
@@ -1027,10 +1176,27 @@ export const compareObjects = async (
       if (!written.has(token)) problems.push(`starts after another action and is gone: ${token.slice(0, 100)}`);
   }
   const told = new Notices(notices);
-  if (own.placeless && !told.names(["K"])) problems.push("content of a tag lies on no page, and is gone without a notice");
-  for (const text of own.lostHeadings)
-    if (!told.names(["Headers"])) problems.push(`a cell names the heading ${text}, which is gone without a notice`);
-  if (own.divided.size > 0 !== told.has("tag_texts_kept")) problems.push(`${own.divided.size} texts cover a page that is left out`);
+  const tree = result.at(result.document.catalog, "StructTreeRoot");
+  if (own.oddTags && tree) problems.push(`the tags must go: ${own.oddTags}`);
+  if (own.partial && tree) {
+    if (own.placeless && !told.names(["K"])) problems.push("content of a tag lies on no page, and is gone without a notice");
+    for (const [text, key] of own.lostNames)
+      if (!told.names([key])) problems.push(`${key} names the tag ${text}, which is gone without a notice`);
+    if (own.divided.size !== told.texts)
+      problems.push(`${own.divided.size} tags with texts cover a page that is left out, not ${told.texts}`);
+    // Nobody can tell to which page these belong, so somebody must know when their text is gone.
+    const written = tokens(result.document.context.enumerateIndirectObjects().map(([, value]) => value));
+    for (const tag of own.homeless)
+      for (const token of flatTokens([...own.textsOf(tag), file.at(tag, "ID") ?? PDFNull]))
+        if (!written.has(token) && !told.names(["K"]))
+          problems.push(`a tag without a page is gone without a notice: ${token.slice(0, 100)}`);
+  } else if (told.has("tag_texts_kept")) problems.push("a notice names texts of tags that are not there");
+  if (
+    !tree &&
+    file.at(file.document.catalog, "StructTreeRoot") &&
+    String(result.at(result.document.catalog, "MarkInfo", "Marked")) === "true"
+  )
+    problems.push("the result says that it has tags");
   const walk = new SideBySide(own, result, told, picks);
   walk.pages();
   walk.document();

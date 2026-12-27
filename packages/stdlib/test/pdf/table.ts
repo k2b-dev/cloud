@@ -90,6 +90,9 @@ export const fileFor = (table: Table, { role, key, way, route }: Place, form: Fo
   /** The document lists each layer once more. */
   const listing = (kind: string, value: string) =>
     kind === "layers" && role !== "layers" && value.endsWith(" R") ? `/OCGs [${value}]` : "";
+  /** Shared attributes stay only with a tag that uses them. */
+  const using = (entry: string, page: string) =>
+    entry.startsWith("/ClassMap") ? `/K << /Type /StructElem /S /P /Pg ${page} /K 0 /C /Mine >>` : "";
   const written = (page: number) => {
     const ref = `${numbers[page - 1]} 0 R`;
     const target = roleOf(way);
@@ -110,7 +113,7 @@ export const fileFor = (table: Table, { role, key, way, route }: Place, form: Fo
     let entry = `/${key} ${isUsual ? placed(way, value) : form === "in a list or without one" ? (way.startsWith("[") ? value : `[${value}]`) : value}`;
     for (const step of route.steps.toReversed()) {
       const own = roleOf(step.way);
-      entry = `/${step.key} ${placed(step.way, object(own, ref, `${entry} ${listing(own, value)}`))}`;
+      entry = `/${step.key} ${placed(step.way, object(own, ref, `${entry} ${listing(own, value)} ${using(entry, ref)}`))}`;
     }
     return entry;
   };

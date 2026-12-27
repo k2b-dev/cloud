@@ -1,6 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { DOUBLING, fileFor, placesOf } from "../../test/pdf/table";
-import { SHARED, SHARED_PAGES, sharedFile, WORK, workFile } from "../../test/pdf/work";
+import { longForm, SHARED, SHARED_PAGES, sharedFile, WORK, workFile } from "../../test/pdf/work";
 import { pdf } from ".";
 import { ALL } from "./grammar";
 
@@ -81,6 +81,25 @@ describe("a small file never keeps a function busy", () => {
       const each = Array.from({ length: SHARED_PAGES }, (_, index) => [index + 1]);
       const ended = await watch((file) => pdf.split(file, each), bytes);
       expect(ended).toEqual({ code: refused ? "TOO_LARGE" : "ok", soon: true, free: true });
+    });
+  for (const [pages, fields] of [
+    [1000, 40],
+    [2000, 10],
+  ] as const)
+    test(`split a form with ${fields} fields on each of ${pages} pages`, async () => {
+      const each = Array.from({ length: pages }, (_, index) => [index + 1]);
+      const result = await pdf.split(longForm(pages, fields), each);
+      if (!result.ok) throw new Error(result.error.message);
+      expect(result.data).toHaveLength(pages);
+      for (const [index, { notices }] of [...result.data.entries()].filter(([index]) => index % 333 === 0)) {
+        // The notice names the first 1,000 fields that are gone, and says how many it leaves out.
+        const first = index === 0 ? 2 : 1;
+        expect(notices).toEqual([{ code: "form_fields_removed", fields: expect.any(Array), more: (pages - 1) * fields - 1000 }]);
+        const [notice] = notices;
+        if (notice?.code !== "form_fields_removed") return;
+        expect(notice.fields).toHaveLength(1000);
+        expect(notice.fields[0]).toBe(`page ${first} field 1`);
+      }
     });
   test(`${DOUBLING}, in every entry that leads to an object`, async () => {
     const wrong: string[] = [];
