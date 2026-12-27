@@ -20,6 +20,7 @@ import { ssr } from "../../../config";
 import AccountsNavigation from "../../AccountsNavigation.island";
 import { accountsNavigationItems } from "../../accounts-nav";
 import { isAgentRecordKind, renderAgentRecord } from "../../agents/agent-record";
+import { auditActors } from "../../audit/actors";
 import { auditMessages } from "../../audit/messages";
 import { auditRows } from "../../audit/rows";
 import { getSupplementalRoles } from "../../lib/account-badges";
@@ -194,6 +195,7 @@ export default ssr<AuthContext>(async (c) => {
       audit.latest({ target: { type: "user", id }, limit: ACTIVITY_ROWS }).catch(() => null),
     ]);
     const auditWords = auditMessages.resolve([locale]).t;
+    const actors = await auditActors(events ?? [], locale);
     return {
       tab: "overview",
       facts: factsOf(await categoryPolicy),
@@ -202,11 +204,12 @@ export default ssr<AuthContext>(async (c) => {
       directGroups: directPage.items.map(groupView(new Set(directPage.items.map((group) => group.id)))),
       directCount: directPage.total,
       activity: events
-        ? auditRows(events, { t, locale, timeZone, now, today: auditWords.today, yesterday: auditWords.yesterday, names: [] }).map(
+        ? auditRows(events, { t, locale, timeZone, now, today: auditWords.today, yesterday: auditWords.yesterday, names: [], actors }).map(
             (row) => ({
               id: row.id,
               at: row.at,
               actor: row.actor.label,
+              via: row.actor.via,
               actorImage: row.actor.userId ? cloudAvatarImage({ kind: "user", userId: row.actor.userId }) : undefined,
               action: row.action.label,
               when: `${row.day}, ${row.time}`,

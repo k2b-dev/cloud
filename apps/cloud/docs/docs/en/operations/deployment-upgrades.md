@@ -25,6 +25,26 @@ application to every row of `auth.service_accounts`. There is no manual step.
   tries again.
 - A later start finds the columns and changes no row.
 
+### Let applications read the names of deleted accounts
+
+Core also creates `auth.deleted_service_accounts`, which keeps the
+[name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
+for histories. If all applications share one database role, there is nothing to do.
+
+With separate database roles, grant each application role read access after the new
+Core has started and before you start the applications of the same release (replace
+`application_role`):
+
+```sql
+GRANT USAGE ON SCHEMA auth TO application_role;
+GRANT SELECT ON auth.deleted_service_accounts TO application_role;
+```
+
+Without the grant, Accounts cannot show or search entries of a service account in the
+audit log, and an application cannot show a history that names one. Deleting an
+account or a person needs no grant: the database keeps and removes the names itself,
+also for applications of the release before. Do not grant write access.
+
 ## Move to the new deployment folder
 
 The files that run an installation are now together in one folder of the

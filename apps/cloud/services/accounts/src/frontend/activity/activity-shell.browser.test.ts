@@ -11,7 +11,7 @@ import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
-import { auditPage, denseAuditEvents } from "../audit/render-fixture";
+import { auditPage, denseAuditEvents, madeByAccounts } from "../audit/render-fixture";
 import { adminApp, BATCH_ID, batch, recipient } from "../notifications/render-fixture";
 import { DELETED, REMINDERS } from "./render-fixture";
 
@@ -35,15 +35,21 @@ const recipients = Array.from({ length: 24 }, (_, index) => {
   const status = (["sent", "sent", "sent", "error", "sent", "pending", "sent", "skipped"] as const)[index % 8]!;
   return recipient(index, status, status === "sent" ? (index % 5 === 0 ? "bounced" : "sent") : status === "error" ? "failed" : null);
 });
+const madeBy = madeByAccounts(denseAuditEvents(now, 40));
+const events = denseAuditEvents(now, 40).map((event) => {
+  const account = madeBy.get(event.id)?.account;
+  return account ? { ...event, actor: { ...event.actor, account: { kind: "service_account" as const, id: account.id } } } : event;
+});
 const spies = [
   stubRailSnapshot(),
   spyOn(server, "resolveDisplayNames").mockImplementation(async (entries) =>
     entries.map((entry) => ({ ...entry, displayName: undefined })),
   ),
-  spyOn(accountsAppService.accountRequest, "countPending").mockResolvedValue(3),
-  spyOn(audit, "browse").mockResolvedValue(
-    auditPage({ items: denseAuditEvents(now, 40), total: 1_284, hasNext: true, hiddenAutomaticCount: 32 }),
+  spyOn(server, "resolveHistoryActors").mockImplementation(async (entries) =>
+    entries.map(({ account }) => [...madeBy.values()].find((actor) => actor.account?.id === account?.id) ?? null),
   ),
+  spyOn(accountsAppService.accountRequest, "countPending").mockResolvedValue(3),
+  spyOn(audit, "browse").mockResolvedValue(auditPage({ items: events, total: 1_284, hasNext: true, hiddenAutomaticCount: 32 })),
   spyOn(notificationBatches, "list").mockResolvedValue({ items: batches, total: batches.length, page: 1, perPage: 50 }),
   spyOn(notificationBatches, "get").mockResolvedValue(batch(2, { selection: { userIds: [], groupIds: [] } })),
   spyOn(notificationBatches, "listRecipients").mockResolvedValue({ items: recipients, total: recipients.length, page: 1, perPage: 100 }),

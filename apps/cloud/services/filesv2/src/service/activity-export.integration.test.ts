@@ -140,7 +140,7 @@ suite("admin history export in a private PostgreSQL snapshot", () => {
     await sql`CREATE TABLE IF NOT EXISTS filesv2.bases(id uuid PRIMARY KEY,area text,kind text,identity_id uuid,root text,path text)`.simple();
     await sql`CREATE SCHEMA IF NOT EXISTS audit`.simple();
     await sql`CREATE TABLE IF NOT EXISTS audit.events(id bigint GENERATED ALWAYS AS IDENTITY,created_at timestamptz DEFAULT now(),
-      action text,outcome text,actor_user_id uuid,actor_uid text,actor_provider text,actor_roles text[],
+      action text,outcome text,actor_user_id uuid,actor_uid text,actor_provider text,actor_account_kind text,actor_account_id uuid,actor_roles text[],
       target_type text,target_id text,target_label text,target_provider text,reason text,error_code text,error_message text,
       request_id text,metadata jsonb)`.simple();
     await migrateActivity();

@@ -46,6 +46,11 @@ export type AvatarProps = Person & {
    * phone: two or three take the 32 px of a person leading such a row. A v2 `Row` sets it by itself.
    */
   lines?: 2 | 3;
+  /**
+   * A Tabler icon on the corner of the picture that says how the person acts, such as `key` for an API key of theirs. It
+   * is decoration: the words beside the avatar say the same. Read once, when the avatar is made.
+   */
+  badge?: string;
 };
 
 /**
@@ -193,7 +198,21 @@ const AvatarStack = (props: AvatarStackProps) => {
  * of two or three lines and in a record head (soft there), 20 px among the marks of a row and in a button. A picture
  * lies over the initials in the same place: while it loads, and when it fails, the initials show.
  */
-export const Avatar = /* @__PURE__ */ Object.assign((props: AvatarProps) => <Face {...props} />, { Stack: AvatarStack });
+export const Avatar = /* @__PURE__ */ Object.assign(
+  (props: AvatarProps) => {
+    const badge = props.badge;
+    if (!badge) return <Face {...props} />;
+    return (
+      <span class="k2-av-badged">
+        <Face {...props} />
+        <span class="k2-row-badge" aria-hidden="true">
+          <Icon name={badge} />
+        </span>
+      </span>
+    );
+  },
+  { Stack: AvatarStack },
+);
 
 export type MarkProps = {
   /** A Tabler icon for the kind of thing, such as `table`, `folder` or `tool`. */

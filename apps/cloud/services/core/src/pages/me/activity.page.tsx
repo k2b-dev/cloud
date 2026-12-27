@@ -1,6 +1,6 @@
 import type { NotificationDeliveryStatus } from "@k2b/cloud/contracts";
 import { ApprovalListQuerySchema } from "@k2b/cloud/contracts/approvals";
-import { type AuthContext, getDateConfig, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale, loadPendingApprovals, resolveHistoryActors } from "@k2b/cloud/server";
 import { audit, notifications } from "@k2b/cloud/services";
 import { getLocalizedRuntimeContext, Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
@@ -112,14 +112,19 @@ export default ssr<AuthContext>(async (c) => {
       days: activityDaysOf(state),
       pagination: { page, perPage: 25 },
     });
+    const actors = await resolveHistoryActors(
+      activity.items.map(({ account }) => (account ? { account, personId: user.id } : {})),
+      { locale },
+    );
     return {
       kind,
       problems: activity.outcomes,
       total: activity.total,
       page,
       pages: Math.max(1, Math.ceil(activity.total / 25)),
-      rows: activity.items.map((entry) => ({
+      rows: activity.items.map((entry, index) => ({
         ...accountEvent(entry, t),
+        via: actors[index] ?? undefined,
         ...stamp(entry.createdAt),
         profile: entry.action.startsWith("accounts.") && entry.action !== "accounts.user.change_own_password",
       })),

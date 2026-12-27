@@ -119,6 +119,10 @@ const sample = (): Full => {
         id: "3",
         at: "2026-11-18T10:05:00.000Z",
         actor: "Ada Admin",
+        via: {
+          person: { id: "55555555-5555-4555-8555-000000000021", name: "Ada Admin" },
+          account: { id: "55555555-5555-4555-8555-000000000022", name: "Backup-Skript" },
+        },
         action: "hat ein Anmeldetoken erstellt",
         when: "18. Nov. 2026, 11:05",
       },

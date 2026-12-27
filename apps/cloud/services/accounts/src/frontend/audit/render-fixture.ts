@@ -1,5 +1,6 @@
 /** Invented audit events for the audit log's render and browser tests; fixed dates, so nothing depends on today. */
 import type { AuditBrowsePage, AuditEvent } from "@k2b/cloud/services";
+import type { HistoryActorNames } from "@k2b/cloud/shared";
 
 export const ACTOR_ID = "55555555-5555-4555-8555-000000000001";
 export const TARGET_USER_ID = "55555555-5555-4555-8555-000000000002";
@@ -84,6 +85,18 @@ export const denseAuditEvents = (now: Date, length = 28): AuditEvent[] =>
       reason,
     };
   });
+
+/** Who acted in some of the entries: a key of the person, an account of the organization, and Code of an object. */
+export const madeByAccounts = (events: readonly AuditEvent[], names = ["Backup-Skript", "Website-Formular", "Code eines Postfachs"]) =>
+  new Map<number, HistoryActorNames>(
+    events.flatMap((event, index) => {
+      const place = [1, 3, 6].indexOf(index % 8);
+      if (place < 0) return [];
+      const account = { id: `55555555-5555-4555-8555-${String(900 + place).padStart(12, "0")}`, name: names[place]! };
+      const { userId, uid } = event.actor;
+      return [[event.id, { person: place === 0 && userId ? { id: userId, name: uid ?? undefined } : null, account }] as const];
+    }),
+  );
 
 /** The entries a pager's addresses name on an `auditPage`. */
 export const FIRST_ENTRY = "1795188600000000.12";

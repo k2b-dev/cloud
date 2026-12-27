@@ -120,6 +120,7 @@ type AccountEvent = {
   label: string;
   outcome: "allowed" | "denied" | "failed";
   context: string | null;
+  account?: { kind: "service_account"; id: string };
 };
 const event = (time: string, action: string, context: string | null, outcome: AccountEvent["outcome"] = "allowed") => ({
   createdAt: at(time),
@@ -135,7 +136,8 @@ export const accountEvents: AccountEvent[] = [
   event("09-30T08:02", "service_account_credential.authenticate", "Laptop-Skripte"),
   event("09-28T07:55", "webauthn_credential.authenticate", "iPhone"),
   event("09-27T23:14", "webauthn_credential.authenticate", "Unbekannter Sicherheitsschlüssel", "denied"),
-  event("09-24T14:31", "accounts.user.update", "Telefonnummer"),
+  // one of the person's own keys did this
+  { ...event("09-24T14:31", "accounts.user.update", "Telefonnummer"), account: { kind: "service_account" as const, id: id("7", 1) } },
   event("09-21T20:05", "auth.pwa.device.enroll", "iPad Air"),
   event("09-15T11:40", "service_account_credential.create", "Backup-Job Fachschaft"),
   event("09-09T16:12", "webauthn_credential.delete", "Alter Laptop"),

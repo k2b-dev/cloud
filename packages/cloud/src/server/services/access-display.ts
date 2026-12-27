@@ -4,6 +4,19 @@ import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { Principal } from "./access";
 import { type CodeAccountDisplayContext, codeAccountPresenter } from "./code-account-display";
 
+/** The people behind these ids. One query; an id that nobody has is missing. */
+export const namedUsers = async (ids: readonly string[]) => {
+  if (!ids.length) return new Map<string, { displayName: string; signInName: string; avatarHash: string | null }>();
+  const users = await sql<{ id: string; display_name: string; uid: string; avatar_hash: string | null }[]>`
+    SELECT id, display_name, uid, avatar_hash
+    FROM auth.users
+    WHERE id = ANY(${toPgUuidArray([...ids])}::uuid[])
+  `;
+  return new Map(
+    users.map((user) => [user.id, { displayName: user.display_name || user.uid, signInName: user.uid, avatarHash: user.avatar_hash }]),
+  );
+};
+
 /**
  * Resolve display names for access entries.
  * Missing principals and audiences have no displayName; render with principalLabel.
@@ -53,18 +66,7 @@ export const resolveDisplayNames = async <
     .filter((e) => e.principal.type === "service_account")
     .map((e) => (e.principal as { type: "service_account"; serviceAccountId: string }).serviceAccountId);
 
-  // Fetch user display names
-  const userNames = new Map<string, { displayName: string; avatarHash: string | null }>();
-  if (userIds.length > 0) {
-    const users = await sql<{ id: string; display_name: string; uid: string; avatar_hash: string | null }[]>`
-      SELECT id, display_name, uid, avatar_hash
-      FROM auth.users
-      WHERE id = ANY(${toPgUuidArray(userIds)}::uuid[])
-    `;
-    for (const u of users) {
-      userNames.set(u.id, { displayName: u.display_name || u.uid, avatarHash: u.avatar_hash });
-    }
-  }
+  const userNames = await namedUsers(userIds);
 
   const groupNames = new Map<string, string>();
   const groupLabels = new Map<string, string>();
