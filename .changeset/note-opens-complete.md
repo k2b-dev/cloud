@@ -7,7 +7,11 @@
 
 A note in Notebooks opens with its whole first screen. Lists, tasks, tables with their results, callouts, links, tags,
 images, formulas, queries, charts and the table of contents stand in the first response, in the same places as in the
-editor. Links work before the editor has loaded, and a task pressed early is done once the person can write.
+editor. Links work before the editor has loaded, and a task pressed early is done once the person can write. A press on a
+comment opens it. If someone else has changed the pressed place in the meantime, a message asks to press again.
+
+After an edit, the contents and the results of queries stay as they are until the server has drawn them again, so the text
+below them no longer jumps.
 
 A note stored with Windows line ends reads as in Book: each line end is one line break, its tables stay whole, and it no longer
 says that the saved note changed.

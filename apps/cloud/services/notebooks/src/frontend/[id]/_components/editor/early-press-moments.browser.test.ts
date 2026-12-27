@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContext, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { TOGGLE_RICH_MODE_EVENT } from "../detail/events";
-import { collectErrors, notes, openEarly, serverState, settle, snapshot, startNoteServer } from "./note-preview.browser-fixture";
+import { collectErrors, comments, notes, openEarly, serverState, settle, snapshot, startNoteServer } from "./note-preview.browser-fixture";
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNoteServer>>;
@@ -210,11 +210,20 @@ const OTHERS: Record<string, { element: (view: Locator) => Locator; done: (page:
     element: (view) => view.getByRole("button", { name: "Show source" }),
     done: (page) => page.locator(".cm-line").filter({ hasText: ":::toc" }).waitFor(),
   },
+  "a passage with a comment": {
+    element: (view) => view.locator(".cm-annotation"),
+    done: (page) => page.locator(`[data-annotation-card="${comments.passage}"][data-active]`).waitFor(),
+  },
+  "the dot of a comment": {
+    element: (view) => view.locator(".cm-annotation-orphan"),
+    done: (page) => page.locator(`[data-annotation-card="${comments.dot}"][data-active]`).waitFor(),
+  },
 };
 /** A block shows its source while the caret stands there, and the choice of a tag takes the caret away. */
 const TOGETHER = {
-  "a section, a copy and a tag": Object.values(OTHERS).slice(0, -1),
-  "the source of a block": Object.values(OTHERS).slice(-1),
+  "a section, a copy and a tag": Object.values(OTHERS).slice(0, 3),
+  "the source of a block": Object.values(OTHERS).slice(3, 4),
+  "a comment": Object.values(OTHERS).slice(4, 5),
 };
 const recordCopies = (page: Page) =>
   page.addInitScript(() => {
@@ -235,7 +244,7 @@ for (const width of [1440, 390])
       try {
         await recordCopies(page);
         open = await holdDocument(page);
-        const { preview, release, takeOver } = await openEarly(page, "press&page&anew=wait");
+        const { preview, release, takeOver } = await openEarly(page, "press&page&comments&anew=wait");
         const drawnAnew = async () => {
           const old = await preview.elementHandle();
           release();
@@ -311,7 +320,9 @@ for (const across of ACROSS)
     ] as const)
       test(`one press is one action when ${across} in the middle of it: ${what}, ${by}`, async () => {
         const found: string[] = [];
-        for (const name of pressed) {
+        // No key reaches a comment in the text, also not in the finished editor.
+        const reached = by === "the space key" ? pressed.filter((name) => !name.includes("a comment")) : pressed;
+        for (const name of reached) {
           const context = await openPage(1440);
           const page = await context.newPage();
           page.setDefaultTimeout(10_000);
@@ -319,7 +330,7 @@ for (const across of ACROSS)
           try {
             await recordCopies(page);
             open = await holdDocument(page);
-            const { preview, release, takeOver } = await openEarly(page, "press&page&anew=wait");
+            const { preview, release, takeOver } = await openEarly(page, "press&page&comments&anew=wait");
             const drawnAnew = async () => {
               const old = await preview.elementHandle();
               release();
@@ -392,6 +403,213 @@ for (const [name, [saved, there]] of Object.entries(SAVED))
       if (there) expect(tasks).toContain("Erste Aufgabe: true");
       expect(tasks.filter((task) => task.endsWith("true"))).toHaveLength(Number(there));
       expect((await page.getByText(CHANGED).count()) > 0).toBe(!there);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+/** The note as text, whatever of it is folded. */
+const savedText = async (page: Page) => {
+  await page.evaluate((type) => window.dispatchEvent(new CustomEvent(type)), TOGGLE_RICH_MODE_EVENT);
+  await page.locator(".cm-line").filter({ hasText: "## Teil" }).waitFor();
+  return (await page.locator(".cm-line").allTextContents()).map((line) => line.replace(/ +/g, " ").trim()).join("\n");
+};
+/** Opens this note; `press` acts in the early view or in the editor whose document waits for `open`. */
+const openGiven = async (page: Page, text: string, moment: "in the early view" | "while the document opens") => {
+  serverState.given = text;
+  const open = await holdDocument(page);
+  const { preview, takeOver } = await openEarly(page, "given&page");
+  if (moment === "in the early view") return { view: preview, open, takeOver };
+  await takeOver();
+  await settle(page);
+  return { view: page.locator(".cm-content"), open, takeOver: async () => {} };
+};
+
+const ROWS = ["| Stuhl | #offen |", "| Tisch | #offen |", "| Lampe | #offen |", "| Regal | #offen |"];
+const ORDERS = ["# Bestellungen", "", "## Teil", "", "| Sache | Stand |", "| --- | --- |", ...ROWS, "", "Ende."].join("\n");
+const NOTICE = ["# Hinweis", "", "## Teil", "", ":::info", "Erstens #offen", "Zweitens #offen", "Drittens #offen", ":::", "", "Ende."].join(
+  "\n",
+);
+/** Equal tags in one block, the one whose x is pressed, and the note as someone else has saved it by the time it opens. */
+const EQUALS: Record<string, { note: string; nth: number; pressed: string; saved: (note: string) => string; there: boolean }> = {
+  "nobody changed the table": { note: ORDERS, nth: 2, pressed: "| Lampe |", saved: (note) => note, there: true },
+  "a row above it is new": {
+    note: ORDERS,
+    nth: 2,
+    pressed: "| Lampe |",
+    saved: (note) => note.replace("| Stuhl", "| Sofa | #offen |\n| Stuhl"),
+    there: true,
+  },
+  "a row above it is gone": {
+    note: ORDERS,
+    nth: 2,
+    pressed: "| Lampe |",
+    saved: (note) => note.replace(`${ROWS[0]}\n`, ""),
+    there: true,
+  },
+  "its row is gone": { note: ORDERS, nth: 2, pressed: "| Lampe |", saved: (note) => note.replace(`${ROWS[2]}\n`, ""), there: false },
+  "its row says something else": {
+    note: ORDERS,
+    nth: 2,
+    pressed: "| Lampe |",
+    saved: (note) => note.replace("| Lampe", "| Leuchte"),
+    there: false,
+  },
+  "all rows are equal and one is new": {
+    note: ORDERS.replace(/Stuhl|Tisch|Lampe|Regal/g, "Stuhl"),
+    nth: 2,
+    pressed: "| Stuhl |",
+    saved: (note) => note.replace(ROWS[0]!, `${ROWS[0]}\n${ROWS[0]}`),
+    there: false,
+  },
+  "a line above it in a notice is new": {
+    note: NOTICE,
+    nth: 1,
+    pressed: "Zweitens",
+    saved: (note) => note.replace("Erstens", "Vorab #offen\nErstens"),
+    there: true,
+  },
+};
+for (const [what, { note, nth, pressed, saved, there }] of Object.entries(EQUALS))
+  for (const moment of ["in the early view", "while the document opens"] as const)
+    test(`the x of a tag never takes another tag that says the same: ${what}, pressed ${moment}`, async () => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      page.setDefaultTimeout(10_000);
+      try {
+        const { view, open, takeOver } = await openGiven(page, note, moment);
+        await view.locator(".cm-tag-remove").nth(nth).click();
+        serverState.snapshot = snapshot(saved(note));
+        await takeOver();
+        open();
+        await writable(page);
+        if (!there) await page.getByText(CHANGED).first().waitFor();
+        await settle(page);
+        const text = saved(note);
+        const after = there ? text.replace(new RegExp(`(${pressed.replaceAll("|", "\\|")}) #offen`), "$1") : text;
+        expect(plain(await savedText(page)).replace(/ +\n/g, "\n")).toBe(plain(after).replace(/ +\n/g, "\n"));
+        expect((await page.getByText("Not carried out").count()) > 0).toBe(!there);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+const SECTION = [
+  "# Packen",
+  "",
+  "## Teil",
+  "",
+  "- [ ] Zelt",
+  "",
+  "Ein Satz mit #lager darin.",
+  "",
+  "| Ort | Zahl |",
+  "| --- | --- |",
+  "| Halle #tor | 1 |",
+  "",
+  "## Danach",
+  "",
+  "Ende.",
+].join("\n");
+const IN_SECTION: Record<string, [press: string, before: string, after: string]> = {
+  "a task": ['input[type="checkbox"]', "- [ ] Zelt", "- [x] Zelt"],
+  "the x of a tag": ["[data-line]:not(:has(table)) .cm-tag-remove, .cm-line .cm-tag-remove", "mit #lager darin", "mit darin"],
+  "the x of a tag in a table": ["table .cm-tag-remove", "| Halle #tor | 1 |", "| Halle | 1 |"],
+  "+ Row": [".k2b-ste-addRow", "| Halle #tor | 1 |", "| Halle #tor | 1 |\n| | |"],
+};
+for (const moment of ["in the early view", "while the document opens"] as const)
+  test(`every change is done in a section that the person folds after it, pressed ${moment}`, async () => {
+    const found: string[] = [];
+    for (const [name, [selector, before, after]] of Object.entries(IN_SECTION)) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      page.setDefaultTimeout(10_000);
+      try {
+        const { view, open, takeOver } = await openGiven(page, SECTION, moment);
+        await view.locator(selector).first().click();
+        await view.locator('[data-line]:has-text("Teil"), .cm-line:has-text("Teil")').locator(".note-section-arrow").click();
+        await takeOver();
+        open();
+        await writable(page);
+        await settle(page);
+        if (await page.getByText("Not carried out").count()) found.push(`${name}: a message`);
+        if (await page.locator('.cm-content input[type="checkbox"]').count()) found.push(`${name}: the section is open`);
+        await page.locator('.cm-line:has-text("Teil") .note-section-arrow').click();
+        const text = plain(await savedText(page));
+        if (text !== plain(SECTION.replace(before, after))) found.push(`${name}: ${text}`);
+      } finally {
+        await page.close();
+      }
+    }
+    expect(found).toEqual([]);
+  }, 60_000);
+
+for (const width of [1440, 390])
+  for (const scrolled of [0, 200])
+    test(`nothing jumps after an early press while the server draws the contents again: scrolled ${scrolled}, ${width}px`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 700 } });
+      page.setDefaultTimeout(10_000);
+      let answer = () => {};
+      try {
+        const { preview, takeOver } = await openEarly(page, "press&page");
+        await preview.locator('input[type="checkbox"]').first().click();
+        await preview.locator(".k2b-scroll-area").evaluate((port, top) => {
+          port.scrollTop = top;
+        }, scrolled);
+        await settle(page);
+        const place = await readingPlace(page, "Ein Satz mit #lager darin.");
+        const asked = new Promise<void>((resolve) => {
+          void page.route("**/block-preview", async (route) => {
+            resolve();
+            await new Promise<void>((done) => {
+              answer = done;
+            });
+            await route.continue();
+          });
+        });
+        await takeOver();
+        await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.cm-content input[type="checkbox"]')?.checked);
+        await expectSamePlace(page, place);
+        await asked;
+        await settle(page);
+        await expectSamePlace(page, place);
+        const answered = page.waitForResponse("**/block-preview");
+        answer();
+        await answered;
+        await settle(page);
+        await expectSamePlace(page, place);
+      } finally {
+        answer();
+        await page.close();
+      }
+    }, 30_000);
+
+for (const [what, goesOn] of [
+  ["the person scrolls back", false],
+  ["the person does something else first", true],
+] as const)
+  test(`the choice of one more tag waits for its row and is never dropped without a word: ${what}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(10_000);
+    try {
+      const { preview, takeOver } = await openEarly(page, "press&page");
+      await OTHERS["the button for one more tag"]!.element(preview).click();
+      await preview.locator(".k2b-scroll-area").evaluate((port) => {
+        port.scrollTop = 1800;
+      });
+      await takeOver();
+      await writable(page);
+      await settle(page);
+      if (goesOn) {
+        await page.locator(".cm-line").filter({ hasText: "vor dem Ende" }).nth(20).click();
+        await page.getByText("Not carried out").waitFor();
+        await scrollToTop(page);
+        expect(await page.locator(".nb-tag-picker").count()).toBe(0);
+      } else {
+        // As a finger that scrolls: it goes down, and no click follows.
+        await page.mouse.move(700, 500);
+        await page.mouse.wheel(0, -4000);
+        await page.locator(".nb-tag-picker").waitFor();
+        expect(await page.getByText("Not carried out").count()).toBe(0);
+      }
     } finally {
       await page.close();
     }

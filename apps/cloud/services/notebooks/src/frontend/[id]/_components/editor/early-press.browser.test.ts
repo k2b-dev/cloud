@@ -1,7 +1,16 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
-import { collectErrors, openEarly, parityMarkdown, serverState, settle, snapshot, startNoteServer } from "./note-preview.browser-fixture";
+import {
+  collectErrors,
+  comments,
+  openEarly,
+  parityMarkdown,
+  serverState,
+  settle,
+  snapshot,
+  startNoteServer,
+} from "./note-preview.browser-fixture";
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNoteServer>>;
@@ -377,6 +386,7 @@ for (const pointer of ["mouse", "finger"] as const)
 
 /** How a press on each thing of a note begins, and what stands there once it is done. */
 type Pressable = { element: (view: Locator) => Locator; done: (page: Page) => Promise<unknown> };
+const openComment = (page: Page, id: string) => page.locator(`[data-annotation-card="${id}"][data-active]`);
 const PRESSABLE: Record<string, Pressable> = {
   "a task": {
     element: (view) => view.locator('input[type="checkbox"]').first(),
@@ -442,6 +452,14 @@ const PRESSABLE: Record<string, Pressable> = {
       await page.locator(".cm-line").filter({ hasText: ":::toc" }).waitFor();
     },
   },
+  "a passage with a comment": {
+    element: (view) => view.locator(".cm-annotation"),
+    done: (page) => openComment(page, comments.passage).waitFor(),
+  },
+  "the dot of a comment whose passage was deleted": {
+    element: (view) => view.locator(".cm-annotation-orphan"),
+    done: (page) => openComment(page, comments.dot).waitFor(),
+  },
 };
 
 for (const moment of ["the early view", "an editor whose document is still opening"] as const) {
@@ -461,7 +479,7 @@ for (const moment of ["the early view", "an editor whose document is still openi
         return null;
       };
     });
-    const { preview, takeOver } = await openEarly(page, "press&page");
+    const { preview, takeOver } = await openEarly(page, "press&page&comments");
     if (moment === "the early view") return { view: preview, takeOver, open };
     await takeOver();
     await settle(page);
@@ -507,6 +525,46 @@ for (const moment of ["the early view", "an editor whose document is still openi
     }
   }, 30_000);
 }
+
+for (const width of [1440, 390])
+  for (const mode of ["press&page&comments", "press&page&comments&readonly"])
+    for (const name of ["a passage with a comment", "the dot of a comment whose passage was deleted"])
+      test(`a comment opens after a press in the early view: ${name}, ${mode}, ${width}px`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 1000 }, hasTouch: width === 390 });
+        const errors = collectErrors(page);
+        try {
+          const { preview, takeOver } = await openEarly(page, mode);
+          const element = PRESSABLE[name]!.element(preview);
+          await (width === 390 ? element.tap() : element.click());
+          await takeOver();
+          await PRESSABLE[name]!.done(page);
+          expect(await page.getByText("Not carried out").count()).toBe(0);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
+/** What looks like a button in a note's text, and only takes the caret there when it is pressed. */
+const CARET_ONLY = ".cm-mermaid-block, .cm-math-block, .cm-data-block, .cm-info-block, .cm-horizontal-rule";
+for (const query of ["kinds&page&comments", "press&page&comments"])
+  test(`whatever looks as if it could be pressed is known to the early view: ${query}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    try {
+      const { preview } = await openEarly(page, query);
+      const unknown = await preview.evaluate((view, caretOnly) => {
+        const { pressable, passages } = window.notebookEarlyInput!;
+        return [...view.querySelectorAll<HTMLElement>("[data-line] *")].flatMap((element) => {
+          const own = getComputedStyle(element).cursor === "pointer" && getComputedStyle(element.parentElement!).cursor !== "pointer";
+          if (!own && !element.matches('[role="button"], [role="link"], [tabindex="0"]')) return [];
+          return element.closest(`${pressable}, ${passages}, ${caretOnly}`) ? [] : [element.outerHTML.slice(0, 160)];
+        });
+      }, CARET_ONLY);
+      expect(unknown).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 // Every change draws the contents anew, and the server says a little later what stands in them.
 for (const name of ["a task", "the x of a tag", "the x of a tag in a table", "+ Row"])

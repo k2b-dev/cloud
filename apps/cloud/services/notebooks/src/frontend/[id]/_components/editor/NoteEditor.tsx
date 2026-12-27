@@ -30,7 +30,8 @@ import {
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
-import { TextEditor } from "@k2b/ui/text-editor";
+import { TextEditor, tablesIn } from "@k2b/ui/text-editor";
+import { gridLine } from "@k2b/ui/text-editor/model";
 import { type Accessor, createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
@@ -878,7 +879,10 @@ function EditorInstance(
   let earlyPresses: ReturnType<typeof followEarlyPresses> | undefined;
   addExtension(
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) earlyPresses?.moved(update.changes);
+      // A saved text that replaces the shown one brings no edits, only the difference (`settleFirstEdits`, and the
+      // comments of a note that is read); edits of other people come one by one.
+      for (const tr of update.transactions)
+        if (tr.docChanged) earlyPresses?.moved(tr, tr.annotation(Transaction.remote) === true && !tr.annotation(ySyncAnnotation));
     }),
   );
   /** Something put the caret into the text since the editor came: a link to a heading, a selection, a press. */
@@ -1450,11 +1454,18 @@ function EditorInstance(
     // What the reader pressed or selected before the note could be written in (early-input.ts).
     const presses = followEarlyPresses({
       noteId: props.noteId,
+      text: baseText,
       view: editorView,
       writing: () => (settling() ? "soon" : props.readOnly || syncEnded.ended() ? "never" : "now"),
       headingLine: (id) => (props.early?.blocks ? renderedHeadingLine(props.early.blocks, id, currentText()) : null),
+      tableLine: (view, from, row) => {
+        const table = tablesIn(view.state).find((table) => table.from <= from && from <= table.to);
+        const line = table && gridLine(table, row);
+        return line ? view.state.doc.lineAt(line.from).number : null;
+      },
+      openComment: comments.open,
       drawnAt: (view, pos, act) => (scrollPort ? drawnAt(view, scrollPort, pos, act) : act()),
-      lost: () => toast(t().pressAgain, { title: t().pressAgainTitle }),
+      notDone: (why) => toast(why === "changed" ? t().pressAgain : t().pressAgainLate, { title: t().pressAgainTitle }),
     });
     earlyPresses = presses;
     onCleanup(presses.stop);
@@ -1489,7 +1500,7 @@ function EditorInstance(
       // the next paint.
       queueMicrotask(() => {
         if (disposed) return;
-        takeEarlySelection(view, props.noteId);
+        takeEarlySelection(view, props.noteId, baseText);
         presses.replay();
       });
     });

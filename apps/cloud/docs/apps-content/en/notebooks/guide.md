@@ -124,8 +124,8 @@ reverse, including the last subpage of the chapter before.
 
 A note opens with its whole first screen: lists, tables, callouts, images,
 queries and links look as they do in the editor. You can read, scroll, select
-text and follow links while the editor still loads. If you press a task or a
-button before the editor is ready, Notebooks does it as soon as you can write,
+text and follow links while the editor still loads. If you press a task, a
+button or a comment before the editor is ready, Notebooks does it as soon as you can write,
 also when you have scrolled on by then, and the note stays where you read. If
 someone changed that line in the meantime, a message asks you to press again.
 If you leave the note before that, Notebooks or your browser asks first.

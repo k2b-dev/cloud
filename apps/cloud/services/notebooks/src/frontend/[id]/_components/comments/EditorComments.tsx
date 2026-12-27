@@ -387,5 +387,12 @@ export const createEditorComments = (options: {
     );
   }
 
-  return { ui, store, extension, toolbar, margin, startFromSelection, openCount: () => ui.counts().open };
+  /** Opens the comment as a click on its passage or its dot does, or says that it is gone. */
+  const open = (id: string): boolean => {
+    if (!ui.visible().some((item) => item.id === id)) return false;
+    ui.activateFrom([id]);
+    return true;
+  };
+
+  return { ui, store, extension, toolbar, margin, startFromSelection, open, openCount: () => ui.counts().open };
 };

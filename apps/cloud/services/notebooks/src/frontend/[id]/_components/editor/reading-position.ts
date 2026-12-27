@@ -1,4 +1,4 @@
-import { forceParsing } from "@codemirror/language";
+import { foldEffect, foldedRanges, forceParsing, unfoldEffect } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 
 const lineBox = (view: EditorView, from: number) => {
@@ -110,13 +110,18 @@ export const drawFirstScreen = (view: EditorView) => {
 
 /**
  * Runs `act` while the row at `pos` is drawn, however far from the screen it stands: the editor draws only what is near
- * it. All of it happens before the next paint, and the person reads on where they were, also when `act` changes that row.
+ * it. A section that the person has folded around it is folded again. All of it happens before the next paint, and the person reads on where they were, also when `act` changes that row.
  */
 export const drawnAt = <T>(view: EditorView, scroller: HTMLElement, pos: number, act: () => T): T => {
   const back = keepReadingPosition(view, scroller);
   const { scrollTop } = scroller;
   const before = view.state.doc;
   const { length } = before;
+  const folds: { from: number; to: number }[] = [];
+  foldedRanges(view.state).between(pos, pos, (from, to) => {
+    if (from < pos) folds.push({ from, to });
+  });
+  if (folds.length) view.dispatch({ effects: folds.map((fold) => unfoldEffect.of(fold)) });
   // The rows on the way have estimated heights, so the first scroll may miss.
   for (let pass = 0; pass < 3; pass++) {
     const { top } = view.lineBlockAt(pos);
@@ -127,10 +132,11 @@ export const drawnAt = <T>(view: EditorView, scroller: HTMLElement, pos: number,
   try {
     return act();
   } finally {
-    scroller.scrollTop = scrollTop;
-    drawFirstScreen(view);
     const { doc } = view.state;
     const longer = doc.length - length;
+    if (folds.length) view.dispatch({ effects: folds.map(({ from, to }) => foldEffect.of({ from, to: to + longer })) });
+    scroller.scrollTop = scrollTop;
+    drawFirstScreen(view);
     const place = () => back((from) => (from > pos ? from + longer : from));
     place();
     drawFirstScreen(view);

@@ -9,6 +9,7 @@ import type { ComponentProps } from "solid-js";
 import { createComponent, renderToString } from "solid-js/web";
 import * as Y from "yjs";
 import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
+import type { Annotation } from "../../../../lib/annotation-contracts";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "./NoteEditor";
@@ -276,6 +277,42 @@ const pressMarkdown = [
   "",
   ...Array.from({ length: 60 }, (_, index) => `Absatz ${index + 1} nach der Überschrift.\n`),
 ].join("\n");
+/** The comments of `?press&comments`: one on "Ein Satz", and one whose passage was deleted. */
+export const comments = { passage: "0b5a3f0e-6f0e-4d0b-9a53-5f1c1f1a0001", dot: "0b5a3f0e-6f0e-4d0b-9a53-5f1c1f1a0002" };
+const commentsIn = (text: string): Annotation[] => {
+  const nobody = { suggestion: null, suggestionState: null, suggestionStateBy: null, suggestionStateAt: null, suggestionStateVia: null };
+  const comment = (id: string, from: number, to: number, body: string): Annotation => ({
+    ...nobody,
+    id,
+    noteId: "note01",
+    from,
+    to,
+    orphan: from === to,
+    startRel: "",
+    endRel: "",
+    restoreRevision: "0",
+    quote: text.slice(from, to) || "Etwas",
+    prefix: "",
+    suffix: "",
+    body,
+    state: "open",
+    stateBy: null,
+    stateAt: null,
+    stateVia: null,
+    author: { kind: "user", id: "0b5a3f0e-6f0e-4d0b-9a53-5f1c1f1a0009", name: "Lena Hartwig", avatarHash: null },
+    via: null,
+    createdAt: "2026-10-16T17:00:00.000Z",
+    editedAt: null,
+    canEdit: false,
+    canDelete: false,
+    replies: [],
+    repliesNextCursor: null,
+    headingPath: [],
+    acceptedOperationId: null,
+  });
+  const [passage, dot] = [text.indexOf("Ein Satz"), text.indexOf("Dieser Text")];
+  return [comment(comments.passage, passage, passage + 8, "Zur Stelle"), comment(comments.dot, dot, dot, "Zum Punkt")];
+};
 // Every character that the editor shows as a sign, each in a line of its own, and what looks like one but is none.
 export const signs = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
   (character) => character !== "\n" && character !== "\r" && character.search(SPECIAL_CHAR_REGEX) === 0,
@@ -465,6 +502,15 @@ export const startNoteServer = async () => {
       if (blocks) blocks.blocks = blocks.blocks.filter(({ line }) => line <= lastLine);
       const complete = blocks !== null && extractNotebookDirectiveRanges(text).every(({ line }) => line <= lastLine);
       const early = { blocks, complete, imageSizes: IMAGE_SIZES };
+      const annotations = {
+        text: note,
+        contentHash: "fixture-hash",
+        cursor: null,
+        restoreRevision: "0",
+        items: url.searchParams.has("comments") ? commentsIn(note) : [],
+        nextCursor: null,
+      };
+      if (url.pathname.endsWith("/annotations")) return Response.json(annotations);
       const props = {
         ...(notePage ? change : {}),
         early,
@@ -483,7 +529,7 @@ export const startNoteServer = async () => {
         initialRichMode: mode,
         readOnly,
         canWrite: !readOnly,
-        initialAnnotations: { text: note, contentHash: "fixture-hash", cursor: null, restoreRevision: "0", items: [], nextCursor: null },
+        initialAnnotations: annotations,
         initialHref: "/app/notebooks/book01/notes/note01",
         initialDetail: {
           noteAuthors: { createdBy: null, lastEditedBy: null },
@@ -538,6 +584,7 @@ export const startNoteServer = async () => {
         titleMeta,
         editable: !readOnly,
         blocks: blocks ?? undefined,
+        annotations,
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
       const previewProps = { noteId: "note01", view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<
