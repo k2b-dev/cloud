@@ -47,8 +47,6 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
   const [error, setError] = createSignal<string>();
   const [merged, setMerged] = createSignal(false);
   const [changed, setChanged] = createSignal(false);
-  const [reloading, setReloading] = createSignal(false);
-  const [reloadFailed, setReloadFailed] = createSignal(false);
   /** Pairs the person left as they are; they come back the next time the dialog opens. */
   const [kept, setKept] = createSignal<ReadonlySet<string>>(new Set());
   const [mergedCount, setMergedCount] = createSignal(0);
@@ -58,6 +56,8 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
 
   const matches = query.create<string, ContactDuplicateMatch[]>({
     source: () => props.bookId,
+    // the dialog mounts when the person opens it: nothing of it is in the page's first picture
+    enabled: () => true,
     load: async (bookId, { abortSignal }) => {
       const response = await apiClient.books[":bookId"].contacts.duplicates.$get({ param: { bookId } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await readErrorMessage(response, t().inspectDuplicatesFailed));
@@ -69,17 +69,8 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
   const done = () => kept().size + mergedCount();
   const stays = (match: ContactDuplicateMatch) => (chosen()[pairKey(match)] === match.second.id ? match.second : match.first);
 
-  const reload = async () => {
-    setReloading(true);
-    setReloadFailed(false);
-    try {
-      await matches.invalidate();
-    } catch {
-      if (!disposed) setReloadFailed(true);
-    } finally {
-      if (!disposed) setReloading(false);
-    }
-  };
+  /** A read after the first one failed: its pairs may be out of date, so nothing is asked until a read works. */
+  const reloadFailed = () => matches.data() !== undefined && Boolean(matches.error());
   const merge = mutations.create<
     Contact,
     { bookId: string; keepId: string; removeId: string; keepUpdatedAt: string; removeUpdatedAt: string }
@@ -96,20 +87,20 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
     onSuccess: async () => {
       setChanged(true);
       setMergedCount((count) => count + 1);
-      await reload();
+      await matches.refresh();
       if (!disposed) setMerged(true);
     },
     onError: async (failure) => {
       setError(failure.message);
       // the entries as they are now, so the person decides about what the server has
-      if (failure instanceof ChangedMeanwhile) await reload();
+      if (failure instanceof ChangedMeanwhile) await matches.refresh();
     },
   });
   onCleanup(() => {
     disposed = true;
     merge.abort();
   });
-  const busy = () => merge.loading() || reloading();
+  const busy = () => merge.loading() || matches.refreshing();
 
   // after the last pair there is nothing left to ask; the page says that contacts were merged, as this dialog is gone
   createEffect(() => {
@@ -177,7 +168,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
       return (
         <Inline>
           <Text tone="bad">{changed() ? t().mergedReloadFailed : t().inspectDuplicatesFailed}</Text>
-          <Button variant="text" onClick={() => void reload()}>
+          <Button variant="text" onClick={() => void matches.refresh()}>
             {t().retryReload}
           </Button>
         </Inline>

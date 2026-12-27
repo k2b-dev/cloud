@@ -69,6 +69,8 @@ function MailComposerCalendarDialog(props: {
   const [error, setError] = createSignal<string>();
   const destinationQuery = query.create({
     source: () => props.mailboxId,
+    // the dialog mounts when the person opens it: nothing of it is in the page's first picture
+    enabled: () => true,
     load: async (mailboxId, { abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"]["calendar-destinations"].$get(
         { param: { mailboxId } },

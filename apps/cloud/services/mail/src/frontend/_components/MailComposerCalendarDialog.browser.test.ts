@@ -85,7 +85,7 @@ beforeAll(async () => {
     appHostCss(resolve(import.meta.dir, "../../styles/app.css")),
   ]);
   if (shots) mkdirSync(shots, { recursive: true });
-}, launchHookMs * 4);
+}, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
