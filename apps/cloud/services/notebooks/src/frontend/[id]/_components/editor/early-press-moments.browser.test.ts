@@ -621,7 +621,9 @@ test("a press on a drawn block is not lost when the server brings another drawin
         await new Promise<void>((done) => {
           answer = done;
         });
-        await route.fulfill({ response, body: (await response.text()).replaceAll("Lange Liste", "Kurze Liste") });
+        const drawn: { blocks: { html: string }[] } = await response.json();
+        for (const block of drawn.blocks) block.html = block.html.replaceAll("Lange Liste", "Kurze Liste");
+        await route.fulfill({ response, json: drawn });
       });
     });
     await takeOver();

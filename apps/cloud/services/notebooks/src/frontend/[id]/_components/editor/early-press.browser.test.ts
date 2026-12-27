@@ -563,7 +563,8 @@ for (const by of ["a click", "Enter", "Space"])
       const rich = await openEarly(page, "kinds&page");
       await press(rich.preview.locator(".cm-image-widget").first());
       await rich.takeOver();
-      await page.getByRole("dialog").waitFor();
+      // The picture has no details here, so the editor offers it as a download.
+      await page.getByText("Download “A plan”?").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -579,11 +580,15 @@ for (const query of ["kinds&page&comments", "press&page&comments", "kinds&page&m
       const { preview } = await openEarly(page, query);
       // settled: `openEarly` has waited for the frames after the last change.
       const unknown = await preview.evaluate((view, caretOnly) => {
-        const { pressable, passages } = window.notebookEarlyInput!;
+        const { pressable, passages, pressOf } = window.notebookEarlyInput!;
         return [...view.querySelectorAll<HTMLElement>("[data-line], [data-line] *")].flatMap((element) => {
           const own = getComputedStyle(element).cursor === "pointer" && getComputedStyle(element.parentElement!).cursor !== "pointer";
           if (!own && !element.matches('[role="button"], [role="link"], [tabindex="0"]')) return [];
-          return element.closest(`${pressable}, ${passages}, ${caretOnly}`) ? [] : [element.outerHTML.slice(0, 160)];
+          const pressed = element.closest(`${pressable}, ${passages}`);
+          const place = { note: "note01", line: 1, block: true };
+          // The editor looks for the element again by its number among those that are alike in its row.
+          const known = pressed ? pressOf(pressed.closest("[data-line]")!, place, pressed).nth >= 0 : element.closest(caretOnly);
+          return known ? [] : [element.outerHTML.slice(0, 160)];
         });
       }, CARET_ONLY);
       expect(unknown).toEqual([]);

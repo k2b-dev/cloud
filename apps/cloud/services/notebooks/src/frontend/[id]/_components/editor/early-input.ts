@@ -35,7 +35,7 @@ type EarlyInput = {
   writes: string;
   /** The press on an element of a row, the same for the early view and for the editor. */
   pressOf: (row: Element, place: Row, element: Element) => Press;
-  /** The elements in `root` with the kind and the name of a press. */
+  /** `root` and the elements in it with the kind and the name of a press: an image is a row of its own. */
   equals: (root: Element, press: Pick<Press, "kind" | "name">) => HTMLElement[];
   selected: Selected | null;
   /** The pointer or the space key is down in the early view: the editor waits for its release. */
@@ -81,7 +81,10 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         text: place.block ? "" : (row.textContent ?? ""),
       };
     },
-    equals: (root, { kind, name }) => [...root.querySelectorAll<HTMLElement>(kind)].filter((element) => nameOf(element) === name),
+    equals: (root, { kind, name }) =>
+      [root as HTMLElement, ...root.querySelectorAll<HTMLElement>(kind)].filter(
+        (element) => element.matches(kind) && nameOf(element) === name,
+      ),
     selected: null,
     held: false,
     guarded: false,
