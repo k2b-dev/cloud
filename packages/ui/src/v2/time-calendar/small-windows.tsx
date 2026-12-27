@@ -220,8 +220,17 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
     load();
     surface().addEventListener("keydown", keys);
   });
-  // Another count: something of the rest is gone, or came to it.
-  createEffect(on(omitted, load, { defer: true }));
+  // Another count: something of the rest is gone, or came to it. An event of this day or of the answer that the application
+  // took away can be deleted, or it is only left out now, also with the same count. Only a new answer knows.
+  // Not deferred: `on` would then not know at the first change what stood there before.
+  createEffect(
+    on([omitted, given, calendar.index] as const, ([count, now], before) => {
+      if (!before) return;
+      const [had, were, index] = before;
+      const known = [...index.day(day), ...(answer()?.entries ?? [])];
+      if (count !== had || known.some(({ id }) => were.has(id) && !now.has(id))) load();
+    }),
+  );
   onCleanup(() => request?.abort());
   const retry = () => {
     // The button goes away while it loads, and the focus would go with it.
@@ -229,7 +238,10 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
     if (state() === "failed") load();
     else calendar.retry();
   };
-  /** What only the answer knows. The calendar cannot tell when such an event goes away, unless the count of the rest changes. */
+  /**
+   * What only the answer knows. The calendar cannot tell when such an event goes away, unless the count of the rest changes.
+   * One that the application took away waits for the next answer.
+   */
   const rest = createMemo(() => {
     const loaded = answer();
     if (!loaded || !omitted()) return [];

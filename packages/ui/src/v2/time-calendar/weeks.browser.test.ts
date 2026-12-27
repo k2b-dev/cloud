@@ -962,6 +962,69 @@ test("the open list asks for its day again when the number of omitted events cha
   });
 }, 30_000);
 
+test("the open list asks for its day again when an event is only left out now, also with the same number of omitted events", async () => {
+  const key = "2027-03-10";
+  const costs = shopEvents().find(({ id }) => id === "costs")!;
+  const others = shopEvents().filter(({ id }) => id !== "costs");
+  const crowd = Array.from({ length: 9 }, (_, at) => ({
+    id: `c${at}`,
+    title: `Früh ${at}`,
+    start: `${key}T0${at}:00`,
+    end: `${key}T0${at}:30`,
+  }));
+  const kept = [...others, ...crowd.slice(0, 3)];
+  // The event is late on the day now and one of the omitted ones, and "Früh 3" is there instead.
+  const late = { ...costs, start: `${key}T20:00`, end: `${key}T21:00` };
+  const cut = [...kept, crowd[3]!];
+  // the whole day as the server knows it, with the bar that began the day before
+  const wholeWith = (event: TimeCalendarEvent) =>
+    [...others, ...crowd, event].filter(({ id, start }) => id === "offers" || String(start).startsWith(key));
+  for (const step of ["month", "3weeks"] as const) {
+    for (const when of ["loaded", "loading", "moved away before"] as const) {
+      await pages.open(scene({ step, events: [...kept, costs], omitted: { [key]: 6 }, opens: true }), WIDE, async (page) => {
+        const at = { step, when };
+        const list = shownWindow(page);
+        const row = list.locator('[data-entry="costs"]');
+        const calls = () => page.evaluate(() => window.calendarPage.days.map(({ aborted }) => aborted()));
+        const give = async (events: TimeCalendarEvent[]) => {
+          await page.evaluate((events) => window.calendarPage.setEvents(events), events);
+          await settled(page);
+        };
+        const answer = async (call: number, event: TimeCalendarEvent) => {
+          await page.waitForFunction((call) => window.calendarPage.days.length > call, call);
+          await page.evaluate(([call, events]) => window.calendarPage.days[call]!.answer(events), [call, wholeWith(event)] as const);
+          await settled(page);
+        };
+        await day(page, key).locator(".k2-tcal-more").click();
+        if (when === "loading") await page.waitForFunction(() => window.calendarPage.days.length === 1);
+        else await answer(0, costs);
+        if (when === "moved away before") await give([...kept, { ...costs, start: "2027-03-18T09:30", end: "2027-03-18T11:00" }]);
+        await give(cut);
+        // nobody knows yet whether it is deleted, and the list says that it asks
+        expect({ ...at, rows: await row.count(), status: await list.getByRole("status").count() }).toEqual({ ...at, rows: 0, status: 1 });
+        expect({ ...at, calls: await calls() }).toEqual({ ...at, calls: [true, false] });
+        // what the first call still says is too old
+        if (when === "loading") await answer(0, costs);
+        expect({ ...at, rows: await row.count() }).toEqual({ ...at, rows: 0 });
+        await page.evaluate(() => window.calendarPage.days[1]!.refuse());
+        await list.getByRole("alert").waitFor();
+        await list.getByRole("button", { name: "Erneut" }).click();
+        await answer(2, late);
+        const words = (await row.innerText()).replace(/\s+/g, " ");
+        expect({ ...at, words }).toEqual({ ...at, words: "20:00 Kalkulation für den Herbst" });
+        const ids = await list.locator("[data-entry]").evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.entry!));
+        expect({ ...at, ids: ids.toSorted() }).toEqual({
+          ...at,
+          ids: wholeWith(late)
+            .map(({ id }) => id)
+            .toSorted(),
+        });
+        expect({ ...at, notes: await list.locator('[role="status"], [role="alert"]').count() }).toEqual({ ...at, notes: 0 });
+      });
+    }
+  }
+}, 40_000);
+
 test("the wheel scrolls the list of a full day and a long title in the card, and never the weeks behind them", async () => {
   const dayWith = (key: string, count: number): TimeCalendarEvent[] =>
     Array.from({ length: count }, (_, at) => ({
