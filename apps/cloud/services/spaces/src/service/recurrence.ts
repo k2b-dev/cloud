@@ -430,12 +430,40 @@ export const endRecurrenceBefore = (
   const agreed = zones.length < 2 || zones.every((zone) => number(zone, early) === before && number(zone, cut) === before);
   const { count, until } = parseRecurrenceRule(rrule);
   const ends = count !== undefined || until !== undefined;
-  const cutsNothing = agreed && ends && startsBefore(withRule(event, rrule), FAR, zones[0], before + 1).length <= before;
+  // Near its end, one zone can still have an event at the cut where another has none left.
+  const cutsNothing = agreed && ends && zones.every((zone) => startsBefore(withRule(event, rrule), FAR, zone, before + 1).length <= before);
   const end = agreed && before > 0 ? `COUNT=${before}` : `UNTIL=${compactUtc(agreed ? early : new Date(cut.getTime() - 1))}`;
   return {
     rrule: cutsNothing ? rrule : [...withoutRecurrenceBounds(recurrenceParts(rrule)), end].join(";"),
     exdate: (event.recurrence!.exdate ?? []).map(sameInstantKey).filter((value) => value < cut.toISOString()),
   };
+};
+
+/**
+ * The rule and exclusions of a series whose event at `recurrenceId` and all following ones are deleted. The first zone,
+ * the installation's, says which events these are. Its number of events would take away or leave an event of another day
+ * where another zone has more or fewer before the cut. The end is a time then.
+ */
+export const endRecurrenceDeleting = (
+  event: RecurringEvent,
+  recurrenceId: string,
+  [installation, ...others]: [DateContext, ...DateContext[]],
+): { rrule: string; exdate: string[] } => {
+  const { rrule } = event.recurrence!;
+  const cut = endRecurrenceBefore(event, recurrenceId, [installation]);
+  const early = new Date(Date.parse(recurrenceId) - HALF_DAY);
+  const number = (zone: DateContext) => startsBefore(withRule(event, rrule), early, zone).length;
+  if (cut.rrule === rrule || others.every((zone) => number(zone) === number(installation))) return cut;
+  return { ...cut, rrule: [...withoutRecurrenceBounds(recurrenceParts(rrule)), `UNTIL=${compactUtc(early)}`].join(";") };
+};
+
+/** Whether a zone has an event of a series that is not excluded, also not at the time another zone calculates for it. */
+export const hasEventLeft = (event: RecurringEvent, dateConfig: DateContext): boolean => {
+  const { rrule, exdate = [] } = event.recurrence!;
+  const excluded = exdate.map((date) => toDate(date).getTime());
+  return startsBefore(withRule(event, rrule), FAR, dateConfig, excluded.length + 1).some(
+    (start) => eventAt(excluded, start.getTime()) === undefined,
+  );
 };
 
 type SeriesMove = {

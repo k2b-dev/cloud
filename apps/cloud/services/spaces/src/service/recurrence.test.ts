@@ -325,6 +325,17 @@ describe("the end of a series before one of its events", () => {
     expect(endRecurrenceBefore(daily("FREQ=DAILY;COUNT=3"), "2027-01-20T09:00:00.000Z").rrule).toBe("FREQ=DAILY;COUNT=3");
   });
 
+  test("ends a series that has an event from there on in one of two zones", () => {
+    const zones = [{ timeZone: "UTC" }, { timeZone: "Australia/Sydney" }];
+    // Weekends at 09:00 in Sydney, whose clocks change between the second and the third one. UTC then leaves out the last.
+    const rrule = "FREQ=WEEKLY;BYDAY=SA,SU;UNTIL=20271009T220000Z";
+    const start = "2027-09-24T23:00:00.000Z";
+    const event = { ...daily(rrule), start, end: "2027-09-24T23:30:00.000Z", recurrence: { rrule, dtstart: start } };
+    const cut = "2027-10-08T22:00:00.000Z";
+    for (const order of [zones, [...zones].reverse()]) expect(endRecurrenceBefore(event, cut, order).rrule).not.toBe(rrule);
+    expect(endRecurrenceBefore(event, cut, [zones[0]!]).rrule).toBe(rrule);
+  });
+
   test("is a time where no event comes before it", () => {
     expect(endRecurrenceBefore(daily("FREQ=DAILY"), "2027-01-04T09:00:00.000Z").rrule).toBe("FREQ=DAILY;UNTIL=20270103T210000Z");
   });

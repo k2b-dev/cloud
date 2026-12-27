@@ -2763,6 +2763,7 @@ const app = new Hono<AuthContext>()
           data,
           access: spaceRequest(c).authority,
           actor: getSpaceActivityActor(c),
+          dateConfig: getDateConfig(c),
         }),
       );
     },
@@ -2797,6 +2798,7 @@ const app = new Hono<AuthContext>()
           id: itemCheck.data.id,
           access: spaceRequest(c).authority,
           actor: getSpaceActivityActor(c),
+          dateConfig: getDateConfig(c),
         }),
         "itemDeleted",
       );
