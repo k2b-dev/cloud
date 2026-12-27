@@ -24,6 +24,7 @@ import {
   parseNotebookChartBlocks,
   renderNotebookChartFigure,
 } from "./lib/chart-blocks";
+import { renderedHeadingLine } from "./lib/heading-anchors";
 import { extractNotebookDirectiveRanges } from "./lib/query-blocks";
 import { enhanceNotebookCharts } from "./notebook-charts";
 
@@ -66,6 +67,7 @@ export type BlockPreviewOptions = BlockDrawing & {
 
 type ChartFrame = NonNullable<ReturnType<typeof chartBlockFrame>>;
 type PreviewSnapshot = {
+  /** The last result, also while the note's text is ahead of it. */
   result?: BlockPreviewResult;
   failed: boolean;
   locale: string;
@@ -279,8 +281,9 @@ class QueryBlockWidget extends HtmlWidget {
       if (!href?.startsWith("#")) return;
       event.preventDefault();
       event.stopPropagation();
-      const heading = this.snapshot.result?.headings.find((entry) => entry.id === href.slice(1));
-      if (!heading || heading.line < 1 || heading.line > view.state.doc.lines) {
+      const { result } = this.snapshot;
+      const line = result && renderedHeadingLine(result, href.slice(1), view.state.doc.toString());
+      if (!line) {
         content.querySelector(".cm-query-heading-unavailable")?.remove();
         const status = document.createElement("p");
         status.className = "cm-query-heading-unavailable text-sm text-dimmed";
@@ -289,7 +292,7 @@ class QueryBlockWidget extends HtmlWidget {
         content.append(status);
         return;
       }
-      view.dispatch({ selection: { anchor: view.state.doc.line(heading.line).from }, scrollIntoView: true });
+      view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true });
       view.focus();
     });
   }
@@ -343,19 +346,31 @@ const blockExit = (block: BlockPreviewRange, blocks: BlockPreviewRange[], length
     (position) => position >= 0 && position <= length && !blocks.some((other) => position >= other.from && position <= other.to),
   );
 
-/** The last drawing of each chart, by its source: an edit elsewhere keeps it in place until the new preview arrives. */
-type DrawnCharts = { current: Map<string, string> };
+/**
+ * The last drawing of each block, by its source and its place among blocks with the same source: an edit elsewhere keeps
+ * it until the new preview arrives, so nothing below it moves.
+ */
+type DrawnBlocks = { current: Map<string, string> };
 
-const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewSnapshot, drawnCharts: DrawnCharts): BlockState => {
+const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewSnapshot, drawnBlocks: DrawnBlocks): BlockState => {
   const document = state.doc.toString();
   const result = next.result?.markdown === document ? next.result : undefined;
   const ranges: Range<Decoration>[] = [];
   const blocks = extractNotebookDirectiveRanges(document);
+  const seen = new Map<string, number>();
+  const keys = blocks.map((block) => {
+    const source = document.slice(block.from, block.to);
+    const nth = seen.get(source) ?? 0;
+    seen.set(source, nth + 1);
+    return `${nth} ${source}`;
+  });
   if (result)
-    drawnCharts.current = new Map(
-      blocks.flatMap((block) => {
-        const html = block.type === "chart" ? result.blocks.find((entry) => entry.line === block.line)?.html : undefined;
-        return html === undefined ? [] : [[document.slice(block.from, block.to), html] as const];
+    drawnBlocks.current = new Map(
+      blocks.flatMap((block, index) => {
+        // Without the right to write, only a chart stands beside the message that the saved note has changed.
+        const html =
+          block.type === "chart" || !options.readOnly ? result.blocks.find((entry) => entry.line === block.line)?.html : undefined;
+        return html === undefined ? [] : [[keys[index]!, html] as const];
       }),
     );
   // A placeholder reserves the height its drawing will take; the note's charts are read once, and only for one.
@@ -367,7 +382,7 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
     return heights.get(line);
   };
   const sourceToggles: Range<Decoration>[] = [];
-  for (const block of blocks) {
+  for (const [index, block] of blocks.entries()) {
     if (selectionIntersectsRange(revealedSelection(state)?.main, block.from, block.to)) {
       const exit = blockExit(block, blocks, state.doc.length);
       if (exit !== undefined) {
@@ -381,7 +396,7 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
       continue;
     }
     const source = block.type === "chart" ? document.slice(block.from, block.to) : "";
-    const html = result?.blocks.find((entry) => entry.line === block.line)?.html ?? (source ? drawnCharts.current.get(source) : undefined);
+    const html = result?.blocks.find((entry) => entry.line === block.line)?.html ?? drawnBlocks.current.get(keys[index]!);
     const placeholder = options.placeholder?.(block, document.slice(block.from, block.to), next.locale, state.readOnly) ?? null;
     const frame =
       block.type === "chart" ? chartBlockFrame(source.split("\n").slice(1, block.closed ? -1 : undefined), options.charts) : null;
@@ -397,7 +412,7 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
         widget: new QueryBlockWidget(
           options,
           block,
-          { ...next, result },
+          next,
           html,
           diagnostic || undefined,
           options.readOnly && !!next.result && !result,
@@ -472,8 +487,8 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     pager,
   });
   let snapshot: PreviewSnapshot = snapshotOf(options.initial?.result, false);
-  const drawnCharts: DrawnCharts = { current: new Map() };
-  const build = (state: EditorState, next: PreviewSnapshot) => buildPreviews(options, state, next, drawnCharts);
+  const drawnBlocks: DrawnBlocks = { current: new Map() };
+  const build = (state: EditorState, next: PreviewSnapshot) => buildPreviews(options, state, next, drawnBlocks);
   const field = StateField.define<BlockState>({
     create: (state) => build(state, snapshot),
     update(value, tr) {

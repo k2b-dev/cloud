@@ -281,6 +281,38 @@ describe("query block previews", () => {
     }
   });
 
+  test("an edit elsewhere keeps every drawn block and its links until the new preview arrives", async () => {
+    const twice = `${DOCUMENT}\n\n:::query\nsource: notes\n:::\n\nEnd`;
+    let answer = () => {};
+    let reads = 0;
+    const app = await mount((markdown) => {
+      const result = response(markdown!, "Fresh");
+      if (reads++) return new Promise((resolve) => (answer = () => resolve(result)));
+      // Two queries that say the same show what stands at their own place.
+      result.blocks[0]!.html = "<p>First</p>";
+      result.blocks[2]!.html = "<p>Second</p>";
+      return Promise.resolve(result);
+    }, twice);
+    const drawn = () => [...app.dom.root.querySelectorAll(".cm-query-block-preview")].map((block) => block.textContent);
+    try {
+      await Bun.sleep(30);
+      expect(drawn()).toEqual(["First", "Heading", "Second"]);
+      const blocks = [...app.dom.root.querySelectorAll(".cm-query-block-widget")];
+      app.view().dispatch({ changes: { from: app.view().state.doc.length, insert: " of the note" } });
+      expect(drawn()).toEqual(["First", "Heading", "Second"]);
+      expect([...app.dom.root.querySelectorAll(".cm-query-block-widget")]).toEqual(blocks);
+      app.view().dispatch({ selection: { anchor: 11 } });
+      app.dom.root.querySelector<HTMLAnchorElement>('a[href="#heading"]')!.click();
+      expect(app.view().state.selection.main.anchor).toBe(0);
+      while (reads < 2) await Bun.sleep(10);
+      answer();
+      await Bun.sleep(30);
+      expect(drawn()[0]).toContain("Fresh");
+    } finally {
+      app.cleanup();
+    }
+  });
+
   test("TOC links without source positions do not navigate or move the cursor", async () => {
     const app = await mount(async () => ({ ...response(), headings: [] }));
     try {
