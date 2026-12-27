@@ -1,4 +1,4 @@
-import { Bar, Button, Choice, Dialog, Facts, Field, Text } from "@k2b/ui/v2";
+import { Button, Choice, Dialog, Facts, Field, Text } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import { createMcpSetupSnippets } from "./mcp-setup";
@@ -73,11 +73,7 @@ export const useConnectSetup = (props: { mcpEndpoint: string; cloudUrl: string }
           other: (
             <>
               <Facts
-                items={[
-                  fact(t().endpoint, mcp.endpoint),
-                  fact(t().codexApiKey, mcp.codex.withApiKey),
-                  fact(t().claudeApiKey, mcp.claude.withApiKey),
-                ]}
+                items={[fact(t().endpoint, mcp.endpoint), fact("Codex", mcp.codex.withApiKey), fact("Claude Code", mcp.claude.withApiKey)]}
               />
               <Text muted type="meta">
                 {t().mcpKeyNotice({ name: "CLOUD_API_KEY" })} <Text href={MCP_GUIDE}>{t().mcpGuide}</Text>
@@ -86,13 +82,11 @@ export const useConnectSetup = (props: { mcpEndpoint: string; cloudUrl: string }
           ),
         }}
       />
-      <Bar
-        start={
-          <Button variant="text" pressed={tool() === "other"} onClick={() => setTool("other")}>
-            {t().otherTool}
-          </Button>
-        }
-      />
+      <Text>
+        <Button variant="text" pressed={tool() === "other"} onClick={() => setTool("other")}>
+          {t().otherTool}
+        </Button>
+      </Text>
     </Dialog>
   );
   return { open: () => setOpen(true), dialog };
