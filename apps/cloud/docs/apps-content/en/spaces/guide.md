@@ -105,6 +105,10 @@ When you edit a repeating event, choose how far the change applies:
 - **This and future** splits the series from that instance onward.
 - **Entire series** changes the source event and its generated occurrences.
 
+A series that was cut with **This and future**, or by deleting an event and all
+later ones, ends after a number of events rather than on a date. Moving the
+whole series keeps that number.
+
 **Delete item** in the details of a series deletes all its events, also the ones
 that were changed on their own. A changed event has details of its own, and
 deleting it there removes only that date. The question tells you which applies.
