@@ -30,7 +30,7 @@ import {
 } from "./measures";
 import { along, dayLookedAt, daysInView, firstDayFor, isNear, type Lens, openingFirst, properFirst, showsMonth, turned } from "./navigate";
 import { createRolls, type Rolls } from "./rolls";
-import { offeredSteps, PHONE_WIDTH, type Room, SCALE, type ScaleStep, shownStep, type ViewName, viewOf, WEEKS_OF } from "./steps";
+import { offeredSteps, PHONE_WIDTH, type Room, SCALE, type ScaleStep, shownStep, toldStep, type ViewName, viewOf, WEEKS_OF } from "./steps";
 import type { TimeCalendarEvent, TimeCalendarPlace, TimeCalendarProps, TimeCalendarStep } from "./types";
 import type { ViewHandle } from "./view";
 import { type Words, wordsFor } from "./words";
@@ -303,7 +303,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   /* ---- Where it stands ---- */
   const standOf = (place: TimeCalendarPlace) => {
     const day = readDay(place.date) ?? today();
-    return { day, from: openingFirst(lens(), day, readDay(place.from)) };
+    return { day, from: openingFirst(lens(), { step: toldStep(place.step, shape()), day, from: readDay(place.from) }) };
   };
   const start = untrack(() => standOf(first));
   const [from, setFrom] = createSignal(start.from);

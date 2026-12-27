@@ -220,6 +220,36 @@ test("a new page with the place that was told last shows what stood there, also 
   await Promise.all([work(), work(), work(), work()]);
 }, 120_000);
 
+test("weeks over New Year that were told on a wide page open the year of the chosen day where only the year has room", async () => {
+  const steps = ["3weeks", "year"] as const;
+  let told: { step: "3weeks"; date: string; from?: string } = { step: "3weeks", date: "2027-01-15" };
+  await pages.open({ ...told, steps }, { width: 1440, height: 900 }, async (page) => {
+    await page.evaluate(() => window.calendarPage.calendar!.roll(-2));
+    await page.waitForFunction(() => window.calendarPage.places.length > 0);
+    told = await page.evaluate(() => window.calendarPage.places.at(-1)![0] as never);
+  });
+  expect(told).toEqual({ step: "3weeks", date: "2027-01-15", from: "2026-12-28" });
+  const phone = () =>
+    [...document.querySelectorAll<HTMLElement>(".k2-tcal-heading h2, [data-from]")]
+      .filter((element) => element.getBoundingClientRect().width > 0)
+      .map((element) => element.getAttribute("data-from") ?? element.innerText);
+  let server: string[] = [];
+  await pages.open(
+    { ...told, steps },
+    { width: 390, height: 844 },
+    async (page) => expect(await page.evaluate(phone)).toEqual(["2027", "2027-01-01"]),
+    {
+      early: async (page) => {
+        server = await page.evaluate(phone);
+      },
+    },
+  );
+  expect(server).toEqual(["2027", "2027-01-01"]);
+  await pages.open({ ...told, steps }, { width: 700, height: 900 }, async (page) => {
+    expect(await page.evaluate(phone)).toEqual(["2027", "2027-01-01"]);
+  });
+}, 20_000);
+
 test("every step of the slider can be clicked, moves nothing beside it and says what is in the picture", async () => {
   await pages.open({ step: "month" }, wide, async (page) => {
     const places = () =>

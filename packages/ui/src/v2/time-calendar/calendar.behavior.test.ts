@@ -296,6 +296,96 @@ test("the place that was told last opens the same picture again, also where anot
   expect(insteadOfChosen).toBeGreaterThan(200);
 });
 
+test("weeks over New Year open the year someone looked at, on the server, in the browser and as a place given later", () => {
+  const phone = { width: 390, height: 844 };
+  const yearOf = (place: TimeCalendarPlace, steps: TimeCalendarStep[]) => {
+    const seen = [phone, { width: 700, height: 900 }].map((room) => {
+      const page = calendarAt(place, { steps }, room);
+      const first = [page.first()];
+      page.setPlace({ step: "year", date: "2030-05-05" });
+      page.setPlace(place);
+      first.push(page.first());
+      dispose();
+      return first;
+    });
+    const server = asPhone(calendarAt(place, { steps }, { width: 0, height: 0 }).calendar);
+    const first = [...seen.flat(), keyOfDay(server.from())];
+    dispose();
+    expect(first).toEqual(first.map(() => first[0]!));
+    return first[0]!.slice(0, 4);
+  };
+  const told = (step: TimeCalendarStep, date: string, from: string) => ({ step, date, from });
+  // The chosen day, when it lies in the weeks that were told, on either side of New Year.
+  expect(yearOf(told("3weeks", "2027-01-15", "2026-12-28"), ["3weeks", "year"])).toBe("2027");
+  expect(yearOf(told("3weeks", "2026-12-30", "2026-12-28"), ["3weeks", "year"])).toBe("2026");
+  // Otherwise the middle of these weeks: the 7th of January, the 31st of December, the 13th of December.
+  expect(yearOf(told("3weeks", "2027-06-15", "2026-12-28"), ["3weeks", "year"])).toBe("2027");
+  expect(yearOf(told("2weeks", "2027-06-15", "2026-12-28"), ["2weeks", "year"])).toBe("2026");
+  expect(yearOf(told("4weeks", "2027-01-08", "2026-12-07"), ["4weeks", "year"])).toBe("2026");
+  // An older address with a step that is not offered: three weeks stood in for the week.
+  expect(yearOf(told("week", "2027-01-15", "2026-12-28"), ["3weeks", "year"])).toBe("2027");
+  // The year itself, and one that stood in for the weeks.
+  expect(yearOf(told("year", "2027-01-15", "2026-01-01"), ["3weeks", "year"])).toBe("2026");
+  expect(yearOf(told("3weeks", "2030-06-15", "2027-01-01"), ["3weeks", "year"])).toBe("2027");
+});
+
+test("a told place that opens as a year at another size shows the year of the open page that gets that size", () => {
+  let seed = 2027;
+  const random = (below: number) => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return Math.floor((seed / 2_147_483_648) * below);
+  };
+  const all = ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year"] as const;
+  const offers: TimeCalendarStep[][] = [
+    ["3weeks", "year"],
+    ["2weeks", "4weeks", "year"],
+    ["day", "year"],
+    ["week", "3weeks", "year"],
+    [...all],
+  ];
+  const rooms = [
+    { width: 390, height: 844 },
+    { width: 600, height: 820 },
+    { width: 844, height: 390 },
+    { width: 1440, height: 900 },
+  ];
+  let overNewYear = 0;
+  for (let series = 0; series < 3000; series++) {
+    const offer = { steps: offers[random(offers.length)]!, weekStart: random(2) as 0 | 1 };
+    const [room, other] = [rooms[random(rooms.length)]!, rooms[random(rooms.length)]!];
+    // Close to New Year, where the first day and the chosen one can lie in two years.
+    let told: TimeCalendarPlace = { step: all[random(all.length)]!, date: keyOfDay(dayOfKey("2026-11-20") + random(80)) };
+    const page = calendarAt(told, { ...offer, onPlaceChange: (place) => (told = place) }, room);
+    const { calendar, clock } = page;
+    for (let deed = random(4); deed >= 0; deed--) {
+      const choice = random(4);
+      if (choice === 0) calendar.turn(random(2) ? 1 : -1);
+      else if (choice === 1 && ["weeks", "phone"].includes(calendar.view())) calendar.roll(random(9) - 4);
+      else if (choice === 2) calendar.choose(calendar.from() + random(calendar.visible().to - calendar.from()));
+      else if (choice === 3) calendar.open(all[random(all.length)]!);
+      clock.run(300);
+    }
+    clock.run(1000);
+    const from = told.from;
+    const place = { ...told };
+    page.resize(other.width, other.height);
+    const [view, open] = [calendar.view(), page.first()];
+    dispose();
+    if (view !== "year") continue;
+    expect({ series, place, offer, room, other, first: calendarAt(place, offer, other).first() }).toEqual({
+      series,
+      place,
+      offer,
+      room,
+      other,
+      first: open,
+    });
+    dispose();
+    if (from && from.slice(0, 4) !== open.slice(0, 4)) overNewYear++;
+  }
+  expect(overNewYear).toBeGreaterThan(20);
+});
+
 test("a calendar that was moved before anyone knew its size stays where it was moved to", () => {
   const place = { step: "3weeks", date: "2027-03-10", from: "2027-06-14" } as const;
   const { calendar, resize, first, day } = calendarAt(place, {}, { width: 0, height: 0 });
