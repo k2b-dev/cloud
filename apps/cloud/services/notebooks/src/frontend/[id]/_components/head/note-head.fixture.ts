@@ -1,9 +1,5 @@
-import { readNoteText } from "../../../../lib/note-code";
-import { countWords, hasOwnContents } from "../../../../lib/note-insights";
-import { extractNoteLinks } from "../../../../lib/note-links";
-import { extractOutline, extractTasks } from "../../../../lib/note-tasks";
+import { countWords, extractOutline, hasOwnContents } from "../../../../lib/note-insights";
 import type { NoteHeadData } from "../../../../service/note-head";
-import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 
 /** What stands under the title of a note with this text, as the server reads it, for a person who may write. */
 export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): NoteHeadData => ({
@@ -14,14 +10,7 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
   initialActivity: { data: [], nextCursor: null },
   tocItems: extractOutline(text),
   ownContents: hasOwnContents(text),
-  tasks: extractTasks(text),
   words: countWords(text),
-  fileIds: extractAttachmentIds(readNoteText(text).shown),
-  attachments: [],
-  backlinks: [],
-  backlinksTotal: 0,
-  linkedIds: extractNoteLinks(readNoteText(text).shown),
-  outgoing: [],
   versions: { items: [], total: 0 },
   yesterday: null,
   ...data,

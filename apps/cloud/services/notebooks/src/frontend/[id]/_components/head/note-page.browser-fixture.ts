@@ -10,7 +10,6 @@ import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cl
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
-import type { Backlink } from "../../../../service/links";
 import type { NoteHeadData } from "../../../../service/note-head";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
@@ -31,10 +30,6 @@ export type NotePage = {
   locale?: "en" | "de";
   mode?: "rich" | "source";
   annotations?: Annotation[];
-  /** The notes this person can open, for links written into the text. */
-  notes?: Backlink[];
-  /** The files of the notebook; without them, those of `head`. */
-  files?: NoteHeadData["attachments"];
 };
 
 /**
@@ -152,7 +147,11 @@ export const startNotePage = async () => {
           lockedAt: null,
           historyIncomplete: false,
           isLocked: false,
-          tags: [],
+          taskProgress: { total: 0, done: 0 },
+          attachments: [],
+          backlinks: [],
+          backlinksTotal: 0,
+          relations: { outgoing: [], tags: [] },
           namedBlocks: [],
         },
       },
@@ -222,11 +221,6 @@ export const startNotePage = async () => {
         });
         return Response.json({ markdown, blocks, diagnostics: [], headings });
       }
-      if (url.pathname === "/api/notebooks/book01/notes/note01/links") {
-        const asked = url.searchParams.get("ids")!.split(",");
-        return Response.json((served.notes ?? []).filter((note) => asked.includes(note.noteId)));
-      }
-      if (url.pathname === "/api/notebooks/book01/attachments") return Response.json(served.files ?? served.head?.attachments ?? []);
       if (url.pathname.endsWith("/versions")) {
         const versions = served.head?.versions ?? { items: [], total: 0 };
         return Response.json({ data: versions.items, pagination: { page: 1, per_page: 3, total: versions.total, has_next: false } });

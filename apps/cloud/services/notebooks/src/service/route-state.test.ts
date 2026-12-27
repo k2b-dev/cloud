@@ -54,7 +54,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     shortId: "note01",
     notebookId: base.notebookId,
     title: "Test",
-    contentMd: "# Test\n\nSee #cold-chain and [Glossary](note://note02).",
+    contentMd: "# Test\n\nSee #cold-chain.",
     historyIncomplete: false,
     lockedAt: null,
     parentId: null,
@@ -66,15 +66,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     yjsSnapshotAt: null,
   });
   const backlinks = spyOn(notebooksService.note.backlinks, "list").mockResolvedValue({ items: [], total: 0 });
-  const linked = {
-    noteId: "note02",
-    title: "Glossary",
-    notebookId: "book02",
-    notebookName: "Private",
-    updatedAt: timestamp,
-    icon: null,
-    sentence: null,
-  };
+  const linked = { noteId: "note02", title: "Glossary", notebookId: "book02", notebookName: "Private", updatedAt: timestamp };
   const outgoing = spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([linked]);
   const authorsRead = spyOn(notebooksService.activity, "noteAuthors").mockResolvedValue(authors);
   const activityRead = spyOn(notebooksService.activity, "list").mockResolvedValue({ items: [], nextCursor: null });
@@ -86,19 +78,12 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     if (result.kind !== "ok") throw new Error("Expected editable route state");
     expect(result.state.detail.head.noteAuthors).toEqual(authors);
     expect(authorsRead).toHaveBeenCalledWith({ noteId });
-    expect(result.state.detail.head.outgoing).toEqual([linked]);
-    expect(result.state.detail.tags).toEqual(["cold-chain"]);
+    expect(result.state.detail.relations).toEqual({ outgoing: [linked], tags: ["cold-chain"] });
     // Outgoing links follow the backlinks' access rule, including the admin bypass.
-    expect(outgoing).toHaveBeenCalledWith({
-      noteId,
-      shortIds: ["note02"],
-      userId: base.userId,
-      bypassAccess: base.bypassAccess,
-      limit: 100,
-    });
+    expect(outgoing).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
     // Backlinks are bounded the same way: the first page and the total (#4417).
     expect(backlinks).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
-    expect(result.state.detail.head.backlinksTotal).toBe(0);
+    expect(result.state.detail.backlinksTotal).toBe(0);
     expect(result.state.detail.head.initialActivity).toEqual({ data: [], nextCursor: null });
     expect(activityRead).toHaveBeenCalledWith({ notebookId: base.notebookId, noteId, userId: base.userId, bypassAccess: false, limit: 10 });
     activityRead.mockRejectedValueOnce(new Error("Activity unavailable"));

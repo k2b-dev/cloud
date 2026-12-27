@@ -2,146 +2,51 @@ import { afterAll, expect, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { TOC_SCROLL_EVENT } from "../detail/events";
-import {
-  NOTE_HEAD_EVENT,
-  type NoteHeadEventDetail,
-  SHOW_FILE_EVENT,
-  type ShowFileEventDetail,
-  TASK_TOGGLE_EVENT,
-  type TaskToggleEventDetail,
-} from "./head-events";
+import { NOTE_HEAD_EVENT, type NoteHeadEventDetail } from "./head-events";
 
 const dom = createDomTestHarness();
-const { toast } = await import("@k2b/ui");
-const { extractOutline, extractTasks } = await import("../../../../lib/note-tasks");
 const { createNoteHead } = await import("./head-store");
 const { noteHeadOf } = await import("./note-head.fixture");
 afterAll(() => dom.cleanup());
-/** How often the page said that a press was not carried out. */
-const told = () => (dom.document.body.textContent ?? "").split("Not carried out").length - 1;
 
-/** The store of an open note, and what its editor says and does. */
-const openNote = (text: string) =>
-  createRoot((dispose) => {
-    const head = createNoteHead({
+test("a heading asked for before the editor is there is shown once it is, the last one only", async () => {
+  const { head, dispose } = createRoot((dispose) => ({
+    dispose,
+    head: createNoteHead({
       notebookId: "book01",
-      data: () => noteHeadOf(text),
+      data: () => noteHeadOf("# Plan"),
       locale: () => "en",
       timeZone: "UTC",
       now: "2026-10-01T00:00:00.000Z",
       me: "user01",
       live: true,
-      writes: () => true,
-    });
-    const taken: number[] = [];
-    const onToggle = (event: Event) => {
-      event.preventDefault();
-      taken.push((event as CustomEvent<TaskToggleEventDetail>).detail.index);
-    };
-    return {
-      head,
-      taken,
-      says: (now: string, writable: boolean | null) => {
-        if (writable) window.addEventListener(TASK_TOGGLE_EVENT, onToggle);
-        window.dispatchEvent(
-          new CustomEvent<NoteHeadEventDetail>(NOTE_HEAD_EVENT, {
-            detail: {
-              noteId: "note01",
-              outline: extractOutline(now),
-              ownContents: false,
-              tasks: extractTasks(now),
-              words: 0,
-              files: [],
-              links: [],
-              writable,
-            },
-          }),
-        );
-      },
-      close: () => {
-        window.removeEventListener(TASK_TOGGLE_EVENT, onToggle);
-        dispose();
-      },
-    };
-  });
-const done = (note: ReturnType<typeof openNote>) => note.head.tasks().map((task) => task.done);
-
-test("a task checked before the editor can write shows at once and is checked in the text where it stands by then", async () => {
-  const note = openNote("- [ ] Tents\n- [ ] Lanterns\n- [ ] Lanterns");
+    }),
+  }));
   await Promise.resolve();
-  try {
-    note.head.toggleTask(2);
-    expect(done(note)).toEqual([false, false, true]);
-    note.says("- [ ] Map\n- [ ] Tents\n- [ ] Lanterns\n- [ ] Lanterns", null);
-    expect(done(note)).toEqual([false, false, false, true]);
-    expect(note.taken).toEqual([]);
-    note.says("- [ ] Tents\n- [ ] Lanterns\n- [ ] Lanterns", true);
-    expect(note.taken).toEqual([2]);
-    expect(told()).toBe(0);
-  } finally {
-    note.close();
-  }
-});
-
-test("a task somebody else checked meanwhile stays checked", async () => {
-  const note = openNote("- [ ] Tents");
-  await Promise.resolve();
-  try {
-    note.head.toggleTask(0);
-    note.says("- [x] Tents", true);
-    expect(note.taken).toEqual([]);
-    expect(done(note)).toEqual([true]);
-    expect(told()).toBe(0);
-  } finally {
-    note.close();
-  }
-});
-
-test("a press the text has no place for any more says so, and the box shows the text", async () => {
-  for (const [now, writable] of [
-    ["- [ ] Four tents", true],
-    ["- [ ] Tents\n- [ ] Tents", true],
-    ["- [ ] Tents", false],
-  ] as const) {
-    // the same words again would only renew the toast that is still open
-    toast.dismissAll();
-    const before = told();
-    const note = openNote("- [ ] Tents");
-    await Promise.resolve();
-    try {
-      note.head.toggleTask(0);
-      note.says(now, writable);
-      expect(note.taken).toEqual([]);
-      expect(done(note)).not.toContain(true);
-      expect(told()).toBeGreaterThan(before);
-    } finally {
-      note.close();
-    }
-  }
-});
-
-test("a file or a heading asked for before the editor is there is shown once it is, the last one only", async () => {
-  const note = openNote("# Plan");
   const seen: string[] = [];
   const onPlace = (event: Event) => {
     event.preventDefault();
-    seen.push(`${event.type === TOC_SCROLL_EVENT ? "heading" : "file"} ${(event as CustomEvent<ShowFileEventDetail>).detail.id}`);
+    seen.push((event as CustomEvent<{ id: string }>).detail.id);
   };
+  const speak = () =>
+    window.dispatchEvent(
+      new CustomEvent<NoteHeadEventDetail>(NOTE_HEAD_EVENT, { detail: { noteId: "note01", outline: [], ownContents: false, words: 1 } }),
+    );
   try {
-    note.head.showFile("File01");
-    note.head.openHeading("site");
+    head.openHeading("rules");
+    head.openHeading("site");
     // The editor speaks first and listens in the same turn.
-    note.says("# Plan", null);
-    for (const type of [TOC_SCROLL_EVENT, SHOW_FILE_EVENT]) window.addEventListener(type, onPlace);
+    speak();
+    window.addEventListener(TOC_SCROLL_EVENT, onPlace);
     await Promise.resolve();
-    expect(seen).toEqual(["heading site"]);
-    note.says("# Plan", true);
+    expect(seen).toEqual(["site"]);
+    speak();
     await Promise.resolve();
-    expect(seen).toEqual(["heading site"]);
-    note.head.showFile("File01");
-    expect(seen).toEqual(["heading site", "file File01"]);
+    expect(seen).toEqual(["site"]);
+    head.openHeading("rules");
+    expect(seen).toEqual(["site", "rules"]);
   } finally {
-    for (const type of [TOC_SCROLL_EVENT, SHOW_FILE_EVENT]) window.removeEventListener(type, onPlace);
-    note.close();
+    window.removeEventListener(TOC_SCROLL_EVENT, onPlace);
+    dispose();
   }
 });

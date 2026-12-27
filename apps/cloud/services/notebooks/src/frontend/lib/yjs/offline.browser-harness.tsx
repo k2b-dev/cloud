@@ -48,7 +48,11 @@ render(
           lockedAt: null,
           historyIncomplete: false,
           isLocked: false,
-          tags: [],
+          taskProgress: { total: 0, done: 0 },
+          attachments: [],
+          backlinks: [],
+          backlinksTotal: 0,
+          relations: { outgoing: [], tags: [] },
           head: noteHeadOf("Saved\n", { noteId: "Note01" }),
           namedBlocks: [],
         }}

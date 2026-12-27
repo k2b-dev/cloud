@@ -5,10 +5,8 @@ import type { NoteHeadData } from "../../../../service/note-head";
 import { TOC_SCROLL_EVENT } from "../detail/events";
 import { HeadPanels } from "../head/HeadPanels";
 import { HeadStrokes } from "../head/HeadStrokes";
-import { SHOW_FILE_EVENT, type ShowFileEventDetail } from "../head/head-events";
 import { createNoteHead } from "../head/head-store";
 import { patchHead } from "../head/patch-head";
-import { markFile } from "../head/show-file";
 import { BOOK_CONTENT_EVENT } from "./book-state";
 
 /** A heading this close to the top of the page is the one the reader is at, also right after a press on it. */
@@ -27,7 +25,7 @@ const surface = () => document.querySelector<HTMLElement>(".notebook-book-docume
 const scroller = () => document.querySelector<HTMLElement>(".notebook-book-main") ?? undefined;
 const article = () => document.getElementById("notebook-book-content");
 
-/** What Book's page has under its title, alive: the panels, the contents and the lines at the right edge. */
+/** What Book's page has under its title, alive: the panel, the contents and the lines at the right edge. */
 export function BookHead(props: Props) {
   const locale = useLocale();
   const head = createNoteHead({
@@ -38,7 +36,6 @@ export function BookHead(props: Props) {
     now: props.now,
     me: props.currentUserId,
     live: false,
-    writes: () => false,
   });
   const [current, setCurrent] = createSignal<string | null>(null);
   /** The controller draws the article; each time it did, the line and the contents are brought to what they say here. */
@@ -92,26 +89,16 @@ export function BookHead(props: Props) {
       window.location.hash = encodeURIComponent(target.anchor);
       target.element.scrollIntoView();
     };
-    const onFile = (event: Event) => {
-      const { id } = (event as CustomEvent<ShowFileEventDetail>).detail;
-      const page = article();
-      page
-        ?.querySelector(`[src*="/attachments/${CSS.escape(id)}/"], [href*="/attachments/${CSS.escape(id)}/"]`)
-        ?.scrollIntoView({ block: "center" });
-      if (page) markFile(page, id);
-    };
     soon();
     const page = scroller();
     page?.addEventListener("scroll", soon, { passive: true });
     window.addEventListener(BOOK_CONTENT_EVENT, onDrawn);
     window.addEventListener(TOC_SCROLL_EVENT, onHeading);
-    window.addEventListener(SHOW_FILE_EVENT, onFile);
     onCleanup(() => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       page?.removeEventListener("scroll", soon);
       window.removeEventListener(BOOK_CONTENT_EVENT, onDrawn);
       window.removeEventListener(TOC_SCROLL_EVENT, onHeading);
-      window.removeEventListener(SHOW_FILE_EVENT, onFile);
     });
   });
 
@@ -123,7 +110,6 @@ export function BookHead(props: Props) {
         currentUserId={props.currentUserId}
         dateConfig={props.dateConfig}
         canWrite={props.canWrite}
-        presentationMode="book"
       />
       <HeadStrokes head={head} surface={surface} scroller={scroller} current={current()} onOpen={head.openHeading} />
     </>

@@ -1,30 +1,54 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
+import { saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import type { NamedBlockSummary } from "@k2b/editor/markdown";
 import { swapPage } from "@k2b/ssr/nav";
-import { type DateContext, dates } from "@k2b/stdlib";
+import { type DateContext, dates, fileIcons } from "@k2b/stdlib";
 import { clipboard, files } from "@k2b/stdlib/browser";
-import { mutation as mutations } from "@k2b/stdlib/solid";
-import { type DetailPresencePerson, type DetailPresenceState, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Button, Canvas, type Fact, Facts, Menu, type MenuEntry, Pane, phoneQuery, Row, Section, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
+import { mutation as mutations, query } from "@k2b/stdlib/solid";
+import { type DetailPresencePerson, type DetailPresenceState, fileKindLabel, formatFileViewSize, useLocale } from "@k2b/ui";
+import {
+  Button,
+  Canvas,
+  type Fact,
+  Facts,
+  Failed,
+  List,
+  Menu,
+  type MenuEntry,
+  Pane,
+  phoneQuery,
+  Row,
+  Section,
+  useToast,
+  VirtualList,
+  type VirtualPaging,
+} from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, For, Index, Match, mapArray, onCleanup, onMount, Show, Switch } from "solid-js";
+import { apiClient } from "@/api/client";
 import { notebookCommandMessages } from "../../../../commands";
 import type { NoteLook } from "../../../../lib/note-appearance";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
+import type { Backlink } from "../../../../service/links";
+import type { NoteDetailRelations } from "../../../../service/route-state";
+import { attachmentPreviewKind, openAttachment } from "../../../lib/attachment-preview";
+import { buildAttachmentContentUrl } from "../../../lib/editor/attachment-url";
+import { shortWhen } from "../../../lib/short-when";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
-import type { Attachment } from "../editor/attachments-client";
+import { type Attachment, confirmAndDownload } from "../editor/attachments-client";
 import { CONNECT_SETTLE_MS } from "../editor/sync-state";
 import { NoteSymbolGlyph } from "../look/NoteLook";
 import { NOTE_LOOK_EVENT } from "../look/note-look";
 import { useCopyNoteLink } from "../note-link";
 import { setDetailPanelOpen } from "../settings/NotebookSettingsStore";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { type Face, FaceMark } from "./details-map";
+import { type Face, FaceMark, type IndexRow, IndexSection, LinkEntryView, type LinkRow, LinkRowLoading, TasksOnly } from "./details-map";
 import { useDuplicateNote } from "./duplicate-note";
 import {
+  ATTACHMENTS_UPDATE_EVENT,
   DETAIL_PANEL_STATE_EVENT,
   DETAIL_PANEL_TOGGLE_EVENT,
   DUPLICATE_NOTE_EVENT,
@@ -52,18 +76,31 @@ import {
   SYNC_STATE_REQUEST_EVENT,
   type SyncStateEventDetail,
   TAGS_UPDATE_EVENT,
+  TASKS_UPDATE_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "./events";
 import { openNotePdfDialog } from "./NotePdfDialog";
 import { launchNotebookNoteAssistant } from "./notebook-assistant-launch";
 import { useSaveAsTemplate } from "./save-as-template";
+import type { TaskProgress } from "./tasks";
+
+/** What the panel shows: its rows, or one of the lists it opens in place. */
+type DetailView = "main" | "linkedBy" | "linksTo" | "attachments";
+
 export type NoteDetailsProps = {
   presentationMode?: PresentationMode;
   mode: "edit" | "read";
   initiallyOpen: boolean;
-  /** The files of the text now (head/head-store.ts), for the note's size. */
-  attachments: readonly Attachment[];
-  tags: string[];
+  taskProgress: TaskProgress;
+  /** Attachments referenced from the current note's markdown — initial SSR
+   *  hydration. Live updates flow through `ATTACHMENTS_UPDATE_EVENT`. */
+  attachments: Attachment[];
+  /** The first page of the notes that link here; `backlinksTotal` counts them all, and the rest load on demand. */
+  backlinks: Backlink[];
+  backlinksTotal: number;
+  /** What the note links to and its tags. */
+  relations: NoteDetailRelations;
+  currentNotebookId: string;
   notebookId: string;
   noteId: string;
   noteTitle: string;
@@ -85,11 +122,18 @@ type SoftNavigatedDetail = {
   contentMd: string | null;
   lockedAt: string | null;
   historyIncomplete: boolean;
-  tags: string[];
+  taskProgress: TaskProgress;
+  attachments: Attachment[];
+  backlinks: Backlink[];
+  backlinksTotal: number;
+  relations: NoteDetailRelations;
   namedBlocks: NamedBlockSummary[];
   look?: NoteLook;
 };
 
+/** Backlinks per page: the server's first page (`NOTE_LINKS_PAGE`) and the API's `per_page` maximum. */
+const BACKLINKS_PAGE = 100;
+const isImage = (attachment: Attachment) => attachmentPreviewKind(attachment) === "image";
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const REFERENCE_ICONS: Partial<Record<NamedBlockSummary["type"], string>> = {
   table: "ti-table",
@@ -98,9 +142,36 @@ const REFERENCE_ICONS: Partial<Record<NamedBlockSummary["type"], string>> = {
   section: "ti-section",
 };
 
+// Incoming and outgoing links have identical rows. Incoming links page as the reader scrolls.
+const LinkRows = (props: { label: string; rows: LinkRow[]; paging?: VirtualPaging; restoreKey: string }) => {
+  // false in the server's markup, then the window's own answer once the panel is live
+  const [phone, setPhone] = createSignal(false);
+  onMount(() => {
+    const media = window.matchMedia(phoneQuery);
+    const follow = () => setPhone(media.matches);
+    follow();
+    media.addEventListener("change", follow);
+    onCleanup(() => media.removeEventListener("change", follow));
+  });
+  return (
+    <section class="nb-links" aria-label={props.label}>
+      <VirtualList
+        items={props.rows}
+        rowKey={(entry) => entry.key}
+        label={props.label}
+        restoreKey={props.restoreKey}
+        rowHeight={phone() ? 40 : 32}
+        paging={props.paging}
+        loadingRow={() => <LinkRowLoading />}
+        row={(entry) => <LinkEntryView row={entry()} />}
+      />
+    </section>
+  );
+};
+
 /**
- * The note's actions, the people here, its tags, references and properties. Its last change, links, files, tasks and
- * contents stand under its title (head/).
+ * The note's actions, the people here, its tasks, links, attachments, tags, references and properties. Its last change
+ * and its contents stand under its title (head/). Lists expand in place.
  *
  * Event flow (all through window CustomEvents, see `events.ts`):
  *  - editor toolbar / readonly footer → DETAIL_PANEL_TOGGLE_EVENT → toggles open
@@ -117,16 +188,66 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const toast = useToast();
   const copyNoteLink = useCopyNoteLink();
+  const formatCount = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const duplicateNote = useDuplicateNote(props.notebookId);
   const saveAsTemplate = useSaveAsTemplate(props.notebookId);
   const [open, setOpen] = createSignal(props.initiallyOpen);
+  const [view, setView] = createSignal<DetailView>("main");
+  const [tasks, setTasks] = createSignal<TaskProgress>(props.taskProgress);
   const [noteId, setNoteId] = createSignal(props.noteId);
   const [noteTitle, setNoteTitle] = createSignal(props.noteTitle);
   const [noteIcon, setNoteIcon] = createSignal(props.noteIcon ?? null);
   const [contentMd, setContentMd] = createSignal(props.contentMd);
   const [historyIncomplete, setHistoryIncomplete] = createSignal(props.historyIncomplete);
+  const [backlinksSnapshot, setBacklinksSnapshot] = createSignal({
+    noteId: props.noteId,
+    data: props.backlinks,
+    total: props.backlinksTotal,
+  });
+  const firstBacklinksPage = (source: ReturnType<typeof backlinksSnapshot>) => ({
+    ...source,
+    nextPage: source.data.length < source.total ? 2 : null,
+  });
+  // The server sends page one with the note. Only subsequent pages need another request.
+  const backlinkPages = query.createInfinite<ReturnType<typeof backlinksSnapshot>, ReturnType<typeof firstBacklinksPage>, number>({
+    source: backlinksSnapshot,
+    initial: { source: backlinksSnapshot(), pages: [firstBacklinksPage(backlinksSnapshot())] },
+    loadPage: async (source, { cursor, abortSignal }) => {
+      if (cursor === undefined) return firstBacklinksPage(source);
+      const page = cursor;
+      const response = await apiClient[":id"].notes[":noteId"].backlinks.$get(
+        {
+          param: { id: props.notebookId, noteId: source.noteId },
+          query: { page: String(page), per_page: String(BACKLINKS_PAGE) },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().backlinksLoadShort);
+      const result = await response.json();
+      return {
+        noteId: source.noteId,
+        data: result.data,
+        total: result.pagination.total,
+        nextPage: result.pagination.has_next ? page + 1 : null,
+      };
+    },
+    getNextCursor: (page) => page.nextPage,
+  });
+  const currentBacklinkPages = () => backlinkPages.pages().filter((page) => page.noteId === noteId());
+  const backlinks = createMemo(() => {
+    const seen = new Set<string>();
+    return currentBacklinkPages()
+      .flatMap((page) => page.data)
+      .filter((link) => {
+        if (seen.has(link.noteId)) return false;
+        seen.add(link.noteId);
+        return true;
+      });
+  });
+  const backlinksTotal = () => currentBacklinkPages().at(-1)?.total ?? backlinksSnapshot().total;
+  const [relations, setRelations] = createSignal<NoteDetailRelations>(props.relations);
   /** The tags of the note's text: the server's first, then the editor's after each pause, also after an undo. */
-  const [tags, setTags] = createSignal(props.tags);
+  const [tags, setTags] = createSignal(props.relations.tags);
   const [lockedAt, setLockedAt] = createSignal(props.lockedAt);
   const [namedBlocks, setNamedBlocks] = createSignal<NamedBlockSummary[]>(props.namedBlocks);
   // Online until the editor says otherwise: the server rendered a connected page, and Read has no live connection.
@@ -134,6 +255,41 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const offline = () => props.mode === "edit" && !sync().connected;
   const [reconnecting, setReconnecting] = createSignal(false);
   const [propertiesOpen, setPropertiesOpen] = createSignal(false);
+  const buildAttachmentSource = (currentNoteId: string, ids: string[]) => `${props.notebookId}:${currentNoteId}:${ids.join(",")}`;
+  const initialAttachmentIds = props.attachments.map((attachment) => attachment.id);
+  const [attachmentRoute, setAttachmentRoute] = createSignal({ noteId: props.noteId, ids: initialAttachmentIds });
+  const initialAttachmentSource = buildAttachmentSource(props.noteId, initialAttachmentIds);
+  const [attachmentSnapshot, setAttachmentSnapshot] = createSignal<{ source: string; attachments: Attachment[] } | null>({
+    source: initialAttachmentSource,
+    attachments: props.attachments,
+  });
+  const attachmentSource = createMemo(() => buildAttachmentSource(attachmentRoute().noteId, attachmentRoute().ids));
+  const attachmentMetadata = query.create<string, { source: string; attachments: Attachment[] }>({
+    source: attachmentSource,
+    initial: {
+      source: initialAttachmentSource,
+      data: {
+        source: initialAttachmentSource,
+        attachments: props.attachments,
+      },
+    },
+    load: async (source, { abortSignal }) => {
+      const exactSnapshot = attachmentSnapshot();
+      if (exactSnapshot?.source === source) return exactSnapshot;
+      const ids = source.split(":").at(-1)?.split(",").filter(Boolean) ?? [];
+      if (ids.length === 0) return { source, attachments: [] };
+      const response = await apiClient[":id"].attachments.$get({ param: { id: props.notebookId } }, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().loadAttachmentsFailed({ status: response.status }));
+      const byId = new Map((await response.json()).map((attachment) => [attachment.id, attachment]));
+      return { source, attachments: ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])) };
+    },
+  });
+  // The short and the full list keep one order: files first, then images.
+  const visibleAttachments = createMemo(() => {
+    const loaded = attachmentMetadata.data();
+    const attachments = loaded?.source === attachmentSource() ? loaded.attachments : [];
+    return [...attachments.filter((attachment) => !isImage(attachment)), ...attachments.filter(isImage)];
+  });
   const [participants, setParticipants] = createSignal<NotebookPresenceParticipant[]>([]);
   const [locations, setLocations] = createSignal<PresenceLocationsEventDetail>({});
   // Unknown until the workspace socket reports, so the server render and the first client render both show loading.
@@ -165,16 +321,21 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   const downloadFilename = () => `${(noteTitle() || "note").trim() || "note"}.md`;
 
+  // The panel opens on its rows, never on a list opened the last time.
   const toggleOpen = () => {
     const next = !open();
+    setView("main");
     setOpen(next);
     setDetailPanelOpen(next);
   };
 
   const closePanel = () => {
+    setView("main");
     setOpen(false);
     setDetailPanelOpen(false);
   };
+
+  const toggleList = (next: DetailView) => setView((current) => (current === next ? "main" : next));
 
   // Broadcast open state so the editor toolbar's toggle button can flip its
   // expand/collapse icon. Fires once on hydration with the initial value, then
@@ -297,6 +458,12 @@ export default function NoteDetails(props: NoteDetailsProps) {
     };
     window.addEventListener(DUPLICATE_NOTE_EVENT, onDuplicate);
     onCleanup(() => window.removeEventListener(DUPLICATE_NOTE_EVENT, onDuplicate));
+    const onTasksUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<TaskProgress>).detail;
+      if (detail && typeof detail.done === "number" && typeof detail.total === "number") {
+        setTasks(detail);
+      }
+    };
     const onPresenceUpdate = (event: Event) => {
       const detail = (event as CustomEvent<NotebookPresenceParticipant[]>).detail;
       if (!Array.isArray(detail)) return;
@@ -328,6 +495,13 @@ export default function NoteDetails(props: NoteDetailsProps) {
       if (typeof detail?.isRich === "boolean") setIsRich(detail.isRich);
     };
 
+    const onAttachmentsUpdate = (event: Event) => {
+      const ids = (event as CustomEvent<string[]>).detail ?? [];
+      const nextRoute = { noteId: noteId(), ids };
+      const nextSource = buildAttachmentSource(nextRoute.noteId, nextRoute.ids);
+      if (attachmentSnapshot()?.source !== nextSource) setAttachmentSnapshot(null);
+      setAttachmentRoute(nextRoute);
+    };
     const onNamedBlocksUpdate = (event: Event) => {
       const detail = (event as CustomEvent<NamedBlockSummary[]>).detail;
       if (Array.isArray(detail)) setNamedBlocks(detail);
@@ -351,8 +525,15 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setContentMd(detail.contentMd);
       setHistoryIncomplete(detail.historyIncomplete);
       setLockedAt(detail.lockedAt);
-      setTags(detail.tags);
+      setTasks(detail.taskProgress);
+      setBacklinksSnapshot({ noteId: detail.noteId, data: detail.backlinks, total: detail.backlinksTotal });
+      setView("main");
+      setRelations(detail.relations);
+      setTags(detail.relations.tags);
       setPropertiesOpen(false);
+      const ids = detail.attachments.map((attachment) => attachment.id);
+      setAttachmentSnapshot({ source: buildAttachmentSource(detail.noteId, ids), attachments: detail.attachments });
+      setAttachmentRoute({ noteId: detail.noteId, ids });
       setNamedBlocks(detail.namedBlocks);
     };
     const onTitleChanged = (event: Event) => {
@@ -372,7 +553,9 @@ export default function NoteDetails(props: NoteDetailsProps) {
       }
     };
 
+    window.addEventListener(TASKS_UPDATE_EVENT, onTasksUpdate);
     window.addEventListener(TAGS_UPDATE_EVENT, onTagsUpdate);
+    window.addEventListener(ATTACHMENTS_UPDATE_EVENT, onAttachmentsUpdate);
     window.addEventListener(NAMED_BLOCKS_UPDATE_EVENT, onNamedBlocksUpdate);
     window.addEventListener(PRESENCE_EVENT, onPresenceUpdate);
     window.addEventListener(PRESENCE_STATUS_EVENT, onPresenceStatus);
@@ -388,7 +571,9 @@ export default function NoteDetails(props: NoteDetailsProps) {
     window.dispatchEvent(new CustomEvent(SYNC_STATE_REQUEST_EVENT));
 
     onCleanup(() => {
+      window.removeEventListener(TASKS_UPDATE_EVENT, onTasksUpdate);
       window.removeEventListener(TAGS_UPDATE_EVENT, onTagsUpdate);
+      window.removeEventListener(ATTACHMENTS_UPDATE_EVENT, onAttachmentsUpdate);
       window.removeEventListener(NAMED_BLOCKS_UPDATE_EVENT, onNamedBlocksUpdate);
       window.removeEventListener(PRESENCE_EVENT, onPresenceUpdate);
       window.removeEventListener(PRESENCE_STATUS_EVENT, onPresenceStatus);
@@ -404,6 +589,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
   });
 
   // ── Derived view state ────────────────────────────────────────────────
+
+  const relative = (value: string) => shortWhen(value, props.dateConfig);
 
   const presenceState = (): DetailPresenceState => {
     if (offline()) return "offline";
@@ -433,6 +620,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
     }),
   );
   const cloudId = useCloudIdCopy();
+  const attachmentHref = (attachment: Attachment) => buildAttachmentContentUrl(props.notebookId, attachment.id);
+
   // ── Drawing (v2) ──────────────────────────────────────────────────────
 
   /** The head's one meta line: locked, read only or offline, the last in its colour. Nothing to say, no line. */
@@ -526,17 +715,31 @@ export default function NoteDetails(props: NoteDetailsProps) {
       },
       get value() {
         const textBytes = new TextEncoder().encode(contentMd() ?? "").length;
+        const attachmentBytes = visibleAttachments().reduce((sum, attachment) => sum + attachment.sizeBytes, 0);
         return t().sizeWithAttachments({
           text: formatFileViewSize(textBytes, locale()),
-          count: props.attachments.length,
-          attachments: formatFileViewSize(
-            props.attachments.reduce((sum, attachment) => sum + attachment.sizeBytes, 0),
-            locale(),
-          ),
+          count: visibleAttachments().length,
+          attachments: formatFileViewSize(attachmentBytes, locale()),
         });
       },
     },
   ];
+  const attachmentMenu = (attachment: Attachment): MenuEntry[] => [
+    {
+      label: t().downloadNamedAttachment({ filename: attachment.filename }),
+      icon: "download",
+      onClick: () => void confirmAndDownload(attachment.filename, attachmentHref(attachment)),
+    },
+    {
+      label: saveFilesLabel(locale(), { name: attachment.filename }),
+      icon: "cloud-upload",
+      onClick: () => void saveFiles([{ name: attachment.filename, content: attachmentHref(attachment) }]),
+    },
+  ];
+  const attachmentIcon = (attachment: Attachment) =>
+    isImage(attachment)
+      ? "photo"
+      : fileIcons.getFileIcon({ name: attachment.filename, type: "file", mimeType: attachment.mimeType }).replace(/^ti-/, "");
   /** Tags are words of the note: the editor writes the `#` at its end and opens its list; the phone's sheet closes first. */
   const addTag = () => {
     const open = () => window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT));
@@ -544,6 +747,40 @@ export default function NoteDetails(props: NoteDetailsProps) {
     closePanel();
     requestAnimationFrame(open);
   };
+  const indexRows = (): IndexRow[] => [
+    {
+      key: "linkedBy",
+      icon: "arrow-back-up",
+      label: t().linkedBy,
+      count: formatCount(backlinksTotal()),
+      onOpen: backlinksTotal() > 0 ? () => toggleList("linkedBy") : undefined,
+    },
+    {
+      key: "linksTo",
+      icon: "arrow-forward-up",
+      label: t().linksTo,
+      count: formatCount(relations().outgoing.length),
+      onOpen: relations().outgoing.length > 0 ? () => toggleList("linksTo") : undefined,
+    },
+    {
+      key: "attachments",
+      icon: "paperclip",
+      label: t().attachments,
+      count: formatCount(visibleAttachments().length),
+      onOpen: visibleAttachments().length > 0 || attachmentMetadata.error() ? () => toggleList("attachments") : undefined,
+    },
+  ];
+  const linkRow = (link: Backlink): LinkRow => ({
+    key: `${link.notebookId}:${link.noteId}`,
+    title: link.title || t().untitled,
+    href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
+    // the row stays while the clock goes on: its time is told whenever it is shown
+    get meta() {
+      return link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName;
+    },
+  });
+  const backlinkRows = createMemo(mapArray(backlinks, linkRow));
+  const outgoingRows = createMemo(mapArray(() => relations().outgoing, linkRow));
   // The details stay mounted while closed, so they follow the note through soft navigation and the toggle.
   return (
     <Show when={open()}>
@@ -631,31 +868,100 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Canvas>
         }
       >
-        <Section level={3} title={t().tags}>
-          <Canvas label={t().tags}>
+        <Show when={tasks().total > 0}>
+          <Canvas label={t().tasks}>
             <div class="nb-details">
-              <Show
-                when={tags().length > 0 || canEditText()}
-                fallback={<span class="nb-tags-hint">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
-              >
-                <span class="nb-chips">
-                  <For each={tags()}>
-                    {(tag) => (
-                      <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
-                        {tag}
-                      </a>
-                    )}
-                  </For>
-                  <Show when={canEditText()}>
-                    <button type="button" class="nb-chip nb-chip-add" onClick={addTag}>
-                      {t().addTag}
-                    </button>
-                  </Show>
-                </span>
-              </Show>
+              <TasksOnly title={t().tasks} tasks={tasks()} tasksLabel={t().noteTasks({ done: tasks().done, total: tasks().total })} />
             </div>
           </Canvas>
-        </Section>
+        </Show>
+        <Canvas label={t().noteLinks}>
+          <div class="nb-details">
+            <IndexSection
+              label={t().noteLinks}
+              rows={indexRows()}
+              tagsLabel={t().tags}
+              tags={
+                <Show
+                  when={tags().length > 0 || canEditText()}
+                  fallback={<span class="nb-tags-hint">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
+                >
+                  <span class="nb-chips">
+                    <For each={tags()}>
+                      {(tag) => (
+                        <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
+                          {tag}
+                        </a>
+                      )}
+                    </For>
+                    <Show when={canEditText()}>
+                      <button type="button" class="nb-chip nb-chip-add" onClick={addTag}>
+                        {t().addTag}
+                      </button>
+                    </Show>
+                  </span>
+                </Show>
+              }
+              expanded={view()}
+            >
+              <Switch>
+                <Match when={view() === "linkedBy"}>
+                  <Canvas label={t().linkedBy}>
+                    <div class="nb-details">
+                      <LinkRows
+                        label={t().linkedBy}
+                        rows={backlinkRows()}
+                        paging={backlinkPages}
+                        restoreKey={`notebook-backlinks:${props.notebookId}:${noteId()}`}
+                      />
+                    </div>
+                  </Canvas>
+                </Match>
+
+                <Match when={view() === "linksTo"}>
+                  <Canvas label={t().linksTo}>
+                    <div class="nb-details">
+                      <LinkRows
+                        label={t().linksTo}
+                        rows={outgoingRows()}
+                        restoreKey={`notebook-outgoing:${props.notebookId}:${noteId()}`}
+                      />
+                    </div>
+                  </Canvas>
+                </Match>
+
+                <Match when={view() === "attachments"}>
+                  <Show
+                    when={!attachmentMetadata.error()}
+                    fallback={<Failed text={t().attachmentsNotLoaded} onRetry={() => void attachmentMetadata.refresh()} />}
+                  >
+                    {/* The row that opened the list already names and counts it. */}
+                    <List label={t().attachments}>
+                      {/* k2b-ui gap: a Row has no image thumbnail (Mark thumbnail #4208); an image shows its kind's symbol. */}
+                      <For each={visibleAttachments()}>
+                        {(attachment) => (
+                          <Menu.Context items={attachmentMenu(attachment)}>
+                            <Row
+                              icon={attachmentIcon(attachment)}
+                              lines={[
+                                attachment.filename,
+                                `${fileKindLabel({ name: attachment.filename, mediaType: attachment.mimeType }, locale())} · ${formatFileViewSize(attachment.sizeBytes, locale())}`,
+                              ]}
+                              onOpen={() => openAttachment(props.notebookId, attachment, visibleAttachments())}
+                              end={
+                                <Menu label={t().attachmentActions({ filename: attachment.filename })} items={attachmentMenu(attachment)} />
+                              }
+                            />
+                          </Menu.Context>
+                        )}
+                      </For>
+                    </List>
+                  </Show>
+                </Match>
+              </Switch>
+            </IndexSection>
+          </div>
+        </Canvas>
         <Show when={namedBlocks().length > 0}>
           <Section level={3} title={t().references} count={namedBlocks().length}>
             <Index each={namedBlocks()}>

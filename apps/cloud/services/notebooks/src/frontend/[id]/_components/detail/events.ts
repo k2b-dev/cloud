@@ -14,6 +14,8 @@ export const TAB_KEY_PREFERENCE_EVENT = "notebooks.editor.tabKeyPreference";
 /** Editor → panel: current rich/raw mode after every flip (and on mount). */
 export const RICH_MODE_CHANGED_EVENT = "notebooks.editor.richModeChanged";
 export const TOC_SCROLL_EVENT = "notebooks.editor.scrollToHeading";
+/** Editor → panel: GFM task-list progress after every doc change. */
+export const TASKS_UPDATE_EVENT = "notebooks.tasks.updated";
 /** The note's detail panel (`AppWorkspace.Detail` id), for controls that open it. */
 export const NOTEBOOK_DETAIL_ID = "notebook-detail";
 /** Workspace socket → panel: participants of the opened note, including readers. */
@@ -63,6 +65,9 @@ export const EDITOR_INSERT_ATTACHMENT_EVENT = "notebooks.editor.insertAttachment
 /** Panel → editor: start a tag at the note's end and open the list of tags there. */
 export const EDITOR_ADD_TAG_EVENT = "notebooks.editor.addTag";
 
+/** Editor → panel: list of `attach://<shortId>` ids referenced in current
+ *  doc, debounced like TOC/Tasks. Detail = `string[]`. */
+export const ATTACHMENTS_UPDATE_EVENT = "notebooks.attachments.updated";
 /** Editor → panel: the tags in the note's current text, lowercased. Detail = `string[]`. */
 export const TAGS_UPDATE_EVENT = "notebooks.tags.updated";
 /** Editor → panel: current `@name` block handles in the note. */

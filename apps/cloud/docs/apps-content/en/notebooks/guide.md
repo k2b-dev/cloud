@@ -148,21 +148,10 @@ tools above the keyboard, and **Done** to close them.
 
 ### See what belongs to the note
 
-The line under the title shows who changed the note last and when, how many
-links and files it has, and how many of its tasks are done. A note without
-files shows no files, and the same holds for links and tasks. Deleted files do
-not count. What stands in code is an example and does not count either. Choose
-a part to open its panel. **Esc** closes it.
-
-| Part | What the panel shows |
-| --- | --- |
-| Last change | The newest saved versions and **All versions** if you can edit the notebook. Below them the activity, who created the note and when, its number of words and the reading time. |
-| Links | The notes that link here, each with the words around the link, then the notes this one links to. |
-| Files | Each file with its kind and size. Choose a file to preview it. The button next to it shows the file in the note, and its menu downloads it or saves a copy to Files. |
-| Tasks | Every task of the note. A task you check here is checked in the text, and the other way around. Undo in the text takes it back. |
-
-Links from and to notes you cannot open are not counted and not listed. A link
-that stands in code is not listed in the other note.
+The line under the title shows who changed the note last and when. Choose it to
+see the newest saved versions and **All versions**, if you can edit the
+notebook. Below them stand the activity, who created the note and when, its
+number of words and the reading time. **Esc** closes the panel.
 
 A note with three or more headings shows its **Contents** below that line.
 Choose a heading to go there, or choose **Contents** to close the list. A dot
@@ -175,8 +164,7 @@ place, one for each heading. Point at them, tap them, or reach them with
 **Tab** to see the list. In a window that leaves the note 880 pixels or less,
 the first button of the bar opens the contents instead.
 
-Book and notes you can only read show the same line and contents. Tasks cannot
-be checked there.
+Book and notes you can only read show the same line and contents.
 
 ### Write and format text
 
@@ -242,8 +230,9 @@ Open **⋯** in the panel for **Edit with AI**, **Copy content**, **Download
 as Markdown**, **Export as PDF**, **Version history**, **Show in graph**
 or **Duplicate**, depending on your permissions.
 
-The panel also shows the note's tags, its named tables and lists under
-**References**, and its size.
+The panel also shows how many of the note's tasks are done, the notes that link
+here and those it links to, its attachments and tags, its named tables and lists
+under **References**, and its size.
 
 Select text and choose **Comment** to discuss a passage. Open the comment
 in the margin to read replies or resolve the thread. From Book, the comment

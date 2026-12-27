@@ -1,5 +1,5 @@
 import { codeFolding, ensureSyntaxTree, foldable, foldEffect, foldedRanges, syntaxTree, unfoldEffect } from "@codemirror/language";
-import type { EditorState, Extension, Range, StateEffect } from "@codemirror/state";
+import type { EditorState, Extension, Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { escapeHtml, HtmlWidget } from "@k2b/editor/markdown";
 
@@ -9,15 +9,6 @@ function foldedAt(state: EditorState, pos: number) {
   const iter = foldedRanges(state).iter(pos);
   return iter.value && iter.from === pos ? { from: iter.from, to: iter.to } : null;
 }
-
-/** Opens every folded section around a place, for a view that leads there without moving the caret. */
-export const openSectionsAt = (state: EditorState, pos: number): StateEffect<unknown>[] => {
-  const effects: StateEffect<unknown>[] = [];
-  foldedRanges(state).between(pos, pos, (from, to) => {
-    if (from < pos && pos < to) effects.push(unfoldEffect.of({ from, to }));
-  });
-  return effects;
-};
 
 class SectionArrow extends HtmlWidget {
   constructor(

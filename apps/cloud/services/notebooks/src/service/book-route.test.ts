@@ -87,7 +87,6 @@ describe("authorized Book refresh routes", () => {
     expect(result.snapshot.head).toEqual(noteHeadOf("# Welcome\n\nOur **handbook**."));
     expect(calls.head.mock.calls[0]?.[0]).toMatchObject({
       note: { id: note.id },
-      notebookShortId: "book01",
       canWrite: false,
       userId: params.userId,
       bypassAccess: false,

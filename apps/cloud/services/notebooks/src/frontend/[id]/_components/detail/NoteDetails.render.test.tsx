@@ -19,8 +19,12 @@ const renderPanel = (overrides: Partial<Props> = {}) =>
         return createComponent(NoteDetails, {
           mode: "edit",
           initiallyOpen: true,
+          taskProgress: { done: 3, total: 4 },
           attachments: [],
-          tags: [],
+          backlinks: [],
+          backlinksTotal: 0,
+          relations: { outgoing: [], tags: [] },
+          currentNotebookId: "book01",
           namedBlocks: [],
           notebookId: "book01",
           noteId: "note01",
@@ -47,6 +51,10 @@ const inspect = (overrides: Partial<Props>, check: (document: Document) => void)
   }
 };
 const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+/** The rows of the index, by their names. */
+const indexNames = (root: ParentNode) =>
+  [...root.querySelectorAll(".nb-ix .nb-rw:not(.nb-tags)")].map((row) => text(row.querySelector(".nb-nm") ?? row));
+
 describe("the note's details, direction B, at the first render", () => {
   test("the tinted head: its sign, its name as the pane's h2, ⋯ and ×, then who is here", () => {
     inspect({}, (document) => {
@@ -74,13 +82,40 @@ describe("the note's details, direction B, at the first render", () => {
   test("a closed panel renders nothing", () => {
     inspect({ initiallyOpen: false }, (document) => expect(document.querySelector('[data-k2-part="Pane"]')).toBeNull());
   });
-  test("the column keeps the tags and the size; what stands under the note's title is not here a second time", () => {
+  test("the column keeps the tasks, the connections, the tags and the size; what stands under the title is not here a second time", () => {
     for (const canWrite of [true, false])
-      inspect({ canWrite, mode: canWrite ? "edit" : "read", tags: ["kühlkette"] }, (document) => {
-        expect([...document.querySelectorAll("h3")].map((item) => text(item))).toEqual(["Tags", "Eigenschaften"]);
-        expect(document.querySelector('a[href="/app/notebooks/book01/notes?tag=k%C3%BChlkette"]')).not.toBeNull();
-        expect(text(document.body)).not.toMatch(/Inhalt|Verlinkt von|Verweist auf|Anhänge|Aktivität|Erstellt|Kommentare|Zugriff/);
-        expect(text(document.body).includes("+ Tag")).toBe(canWrite);
+      inspect({ canWrite, mode: canWrite ? "edit" : "read" }, (document) => {
+        expect(indexNames(document)).toEqual(["Verlinkt von", "Verweist auf", "Anhänge"]);
+        expect([...document.querySelectorAll("h3")].map((item) => text(item))).toEqual(["Aufgaben3 von 4 Aufgaben", "Eigenschaften"]);
+        expect(text(document.body)).not.toMatch(/Inhalt|Aktivität|Erstellt|Kommentare|Zugriff/);
       });
+    inspect({ taskProgress: { done: 0, total: 0 } }, (document) => expect(text(document.body)).not.toContain("Aufgaben"));
+  });
+  test("the index counts what it opens; a row with nothing to open has no arrow and no button", () => {
+    inspect(
+      {
+        relations: {
+          tags: ["kühlkette"],
+          outgoing: [{ noteId: "n5", title: "Lagerplätze", notebookId: "book01", notebookName: "Handbuch", updatedAt: edited }],
+        },
+        backlinks: [{ noteId: "n2", title: "Onboarding", notebookId: "book02", notebookName: "Handbuch Versand", updatedAt: edited }],
+        backlinksTotal: 1250,
+      },
+      (document) => {
+        const linkedBy = document.querySelector('.nb-ix button[data-view="linkedBy"]');
+        expect(text(linkedBy?.querySelector(".nb-ct"))).toBe("1.250");
+        expect(text(document.querySelector('.nb-ix button[data-view="linksTo"] .nb-ct'))).toBe("1");
+        // tags lead to the notes list
+        expect(document.querySelector('.nb-tags a[href="/app/notebooks/book01/notes?tag=k%C3%BChlkette"]')).not.toBeNull();
+      },
+    );
+    inspect({}, (document) => {
+      expect(document.querySelector('.nb-ix [data-view="linkedBy"]')).toBeNull();
+      const rows = [...document.querySelectorAll(".nb-ix div.nb-rw")].filter((row) => !row.classList.contains("nb-tags"));
+      expect(rows.map((row) => text(row))).toEqual(["Verlinkt von0", "Verweist auf0", "Anhänge0"]);
+      expect(rows.every((row) => (row.querySelector(".nb-chev") as HTMLElement | null)?.style.visibility === "hidden")).toBe(true);
+      // a writer learns how to add a tag
+      expect(text(document.querySelector(".nb-tags"))).toBe("+ Tag");
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { autocompletion } from "@codemirror/autocomplete";
-import { history, historyKeymap, isolateHistory, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
-import { Annotation, Compartment, EditorState, MapMode, Transaction } from "@codemirror/state";
+import { history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
@@ -37,14 +37,13 @@ import * as Y from "yjs";
 import { apiClient } from "@/api/client";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import type { NoteLook } from "../../../../lib/note-appearance";
-import { readNoteText } from "../../../../lib/note-code";
 import { countWords, extractHeadingLines, hasOwnContents, headingAtLine, outlineSections } from "../../../../lib/note-insights";
-import { extractNoteLinks } from "../../../../lib/note-links";
-import { extractTasks } from "../../../../lib/note-tasks";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
+import type { Backlink } from "../../../../service/links";
 import type { NoteHeadData } from "../../../../service/note-head";
+import type { NoteDetailRelations } from "../../../../service/route-state";
 import { editor } from "../../../lib/editor";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
@@ -53,7 +52,6 @@ import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
 import { notebookListOptions } from "../../../lib/editor/notebook-options";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { type BlockPreviewResult, createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
-import { openSectionsAt } from "../../../lib/editor/section-folding";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { taggedCells } from "../../../lib/editor/tag-inline";
 import {
@@ -76,6 +74,7 @@ import { createEditorComments } from "../comments/EditorComments";
 import {
   ACTIVE_HEADING_EVENT,
   type ActiveHeadingEventDetail,
+  ATTACHMENTS_UPDATE_EVENT,
   EDITOR_ADD_TAG_EVENT,
   EDITOR_COPY_EVENT,
   EDITOR_DOWNLOAD_EVENT,
@@ -95,18 +94,12 @@ import {
   SYNC_STATE_EVENT,
   SYNC_STATE_REQUEST_EVENT,
   TAGS_UPDATE_EVENT,
+  TASKS_UPDATE_EVENT,
   TOC_SCROLL_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "../detail/events";
-import {
-  NOTE_HEAD_EVENT,
-  type NoteHeadEventDetail,
-  SHOW_FILE_EVENT,
-  type ShowFileEventDetail,
-  TASK_TOGGLE_EVENT,
-  type TaskToggleEventDetail,
-} from "../head/head-events";
-import { markFile } from "../head/show-file";
+import { extractTaskProgress } from "../detail/tasks";
+import { NOTE_HEAD_EVENT, type NoteHeadEventDetail } from "../head/head-events";
 import type { NoteComments } from "../NotePageControls";
 import { writeSettings } from "../settings/NotebookSettingsStore";
 import {
@@ -116,7 +109,7 @@ import {
 } from "../sidebar/navigation-visibility";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { openAttachmentPicker } from "./AttachmentPicker";
-import type { AttachmentRef } from "./attachments-client";
+import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
@@ -215,9 +208,13 @@ type SoftNavigatedDetail = {
   lockedAt: string | null;
   historyIncomplete: boolean;
   isLocked: boolean;
-  tags: string[];
+  taskProgress: ReturnType<typeof extractTaskProgress>;
+  attachments: Attachment[];
+  backlinks: Backlink[];
+  backlinksTotal: number;
+  relations: NoteDetailRelations;
   namedBlocks: ReturnType<typeof extractNamedBlockSummaries>;
-  /** What stands under the title and in its panels. */
+  /** What stands under the title and in its panel. */
   head: NoteHeadData;
   /** The note's symbol and cover. */
   look?: NoteLook;
@@ -1177,9 +1174,7 @@ function EditorInstance(
   const pendingFocusFrames = new Set<number>();
   let lastDerivedTitle = props.noteTitle;
 
-  /** Where the "[ ]" of each task the panel shows stands now; -1 once it is gone. */
-  let taskMarks: number[] = [];
-  /** What the line, the contents and the panels say about the text; the note is read once for all of them. */
+  /** What the line, the contents and the details say about the text; the note is read once for all of them. */
   const emitDerivedDocState = () => {
     const md = currentText();
     setHeadingLines(extractHeadingLines(md));
@@ -1200,69 +1195,20 @@ function EditorInstance(
     }
     // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
     // would double the cost on long notes.
-    const read = readNoteText(md);
-    const tasks = extractTasks(md, read);
-    const doc = editorView()?.state.doc;
-    taskMarks = doc
-      ? tasks.map((task) => {
-          const line = doc.line(task.line);
-          return line.from + line.text.search(/\[[ xX]\]/);
-        })
-      : [];
     window.dispatchEvent(
       new CustomEvent<NoteHeadEventDetail>(NOTE_HEAD_EVENT, {
         detail: {
           noteId: props.noteId,
-          outline: outlineSections(md, headingLines(), tasks),
+          outline: outlineSections(md, headingLines()),
           ownContents: hasOwnContents(md),
-          tasks,
           words: countWords(md),
-          files: extractAttachmentIds(read.shown),
-          links: extractNoteLinks(read.shown),
-          writable: writable() || (props.readOnly || syncEnded.ended() ? false : null),
         },
       }),
     );
+    window.dispatchEvent(new CustomEvent(TASKS_UPDATE_EVENT, { detail: extractTaskProgress(md) }));
     window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
+    window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATE_EVENT, { detail: extractAttachmentIds(md) }));
     window.dispatchEvent(new CustomEvent(NAMED_BLOCKS_UPDATE_EVENT, { detail: extractNamedBlockSummaries(md) }));
-  };
-
-  const writable = () => !!editorView() && deviceReady() && !props.readOnly && !syncEnded.ended();
-  // The tasks can be checked in their panel from here on, and no more once the sync ended.
-  createEffect(on(writable, () => queueMicrotask(() => !disposed && emitDerivedDocState()), { defer: true }));
-
-  /** The same change a press on the box in the text makes, and one step for undo. */
-  const onToggleTask = (event: Event) => {
-    const view = editorView();
-    const at = taskMarks[(event as CustomEvent<TaskToggleEventDetail>).detail.index];
-    if (!view || at === undefined || !writable()) return;
-    event.preventDefault();
-    const mark = at < 0 ? "" : view.state.sliceDoc(at, at + 3);
-    if (/^\[[ xX]\]$/.test(mark)) {
-      undoManager?.stopCapturing();
-      view.dispatch({ changes: { from: at, to: at + 3, insert: mark === "[ ]" ? "[x]" : "[ ]" }, annotations: isolateHistory.of("full") });
-      undoManager?.stopCapturing();
-    }
-    // Also after someone else took the task away: the panel shows the text as it is.
-    if (tocDebounceTimer) clearTimeout(tocDebounceTimer);
-    emitDerivedDocState();
-  };
-
-  const onShowFile = (event: Event) => {
-    const { id } = (event as CustomEvent<ShowFileEventDetail>).detail;
-    const view = editorView();
-    if (!view) return;
-    event.preventDefault();
-    // As the count under the title: a name in code is only an example.
-    const at = readNoteText(view.state.doc.toString()).shown.indexOf(`attach://${id}`);
-    if (at < 0) return;
-    view.dispatch({ effects: [...openSectionsAt(view.state, at), EditorView.scrollIntoView(at, { y: "center" })] });
-    // Drawn only once the text has moved there.
-    const line = () => {
-      const { node } = view.domAtPos(Math.min(at, view.state.doc.length));
-      return (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".cm-line") ?? null;
-    };
-    requestAnimationFrame(() => requestAnimationFrame(() => !disposed && markFile(view.contentDOM, id, line)));
   };
 
   const scheduleDerivedEmit = () => {
@@ -1279,9 +1225,7 @@ function EditorInstance(
   // Local and remote edits both reach the editor's document, before and after collaboration starts.
   addExtension(
     EditorView.updateListener.of((update) => {
-      if (!update.docChanged) return;
-      taskMarks = taskMarks.map((at) => (at < 0 ? at : (update.changes.mapPos(at, 1, MapMode.TrackDel) ?? -1)));
-      onTextUpdate();
+      if (update.docChanged) onTextUpdate();
     }),
   );
 
@@ -1605,8 +1549,6 @@ function EditorInstance(
     window.addEventListener(EDITOR_PDF_EVENT, onPdf);
     window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
     window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
-    window.addEventListener(TASK_TOGGLE_EVENT, onToggleTask);
-    window.addEventListener(SHOW_FILE_EVENT, onShowFile);
 
     themeObserver = new MutationObserver(() => {
       setIsDark(document.documentElement.classList.contains("dark"));
@@ -1644,8 +1586,6 @@ function EditorInstance(
     window.removeEventListener(EDITOR_PDF_EVENT, onPdf);
     window.removeEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
     window.removeEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
-    window.removeEventListener(TASK_TOGGLE_EVENT, onToggleTask);
-    window.removeEventListener(SHOW_FILE_EVENT, onShowFile);
     themeObserver?.disconnect();
     documentAbort.abort();
     documentClient?.dispose();

@@ -14,20 +14,17 @@ const mount = (html: string) => {
 const part = (name: string, text: string) => `<button data-nb-part="${name}" aria-haspopup="dialog"><span>${text}</span></button>`;
 const heading = (id: string, text = id) => `<li><button data-nb-heading="${id}">${text}</button></li>`;
 
-test("an open button keeps its element, focus and state while its words and the parts around it change", () => {
-  const head = mount(`<div class="nb-head"><div>${part("change", "Ada")}${part("tasks", "1 of 3 done")}</div></div>`);
-  const tasks = head.querySelector<HTMLElement>('[data-nb-part="tasks"]')!;
-  tasks.setAttribute("aria-expanded", "true");
-  tasks.focus();
-  patchHead(
-    head,
-    `<div class="nb-head"><div>${part("change", "Ben")}${part("files", "1 file")}${part("tasks", "2 of 3 done")}</div></div>`,
-  );
-  expect(head.querySelector('[data-nb-part="tasks"]')).toBe(tasks);
-  expect(tasks.textContent).toBe("2 of 3 done");
-  expect(tasks.getAttribute("aria-expanded")).toBe("true");
-  expect(tasks.ownerDocument.activeElement).toBe(tasks);
-  expect([...head.querySelectorAll("[data-nb-part]")].map((button) => button.textContent)).toEqual(["Ben", "1 file", "2 of 3 done"]);
+test("an open button keeps its element, focus and state while its words change", () => {
+  const head = mount(`<div class="nb-head"><div>${part("change", "Ada")}</div></div>`);
+  const change = head.querySelector<HTMLElement>('[data-nb-part="change"]')!;
+  change.setAttribute("aria-expanded", "true");
+  change.focus();
+  patchHead(head, `<div class="nb-head"><div>${part("change", "Ben")}</div><div>${heading("a")}</div></div>`);
+  expect(head.querySelector('[data-nb-part="change"]')).toBe(change);
+  expect(change.textContent).toBe("Ben");
+  expect(change.getAttribute("aria-expanded")).toBe("true");
+  expect(change.ownerDocument.activeElement).toBe(change);
+  expect(head.querySelectorAll("[data-nb-heading]")).toHaveLength(1);
 });
 
 test("a heading keeps its element when others come and go before it", () => {

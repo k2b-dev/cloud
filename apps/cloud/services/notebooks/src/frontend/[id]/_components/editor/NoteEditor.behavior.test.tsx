@@ -8,7 +8,6 @@ import * as Y from "yjs";
 import type { apiClient } from "@/api/client";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
-import { TASK_TOGGLE_EVENT } from "../head/head-events";
 import type { NoteEditorProps } from "./NoteEditor";
 import { NOTE_EDITOR_MAX_LENGTH } from "./table-structure";
 
@@ -162,7 +161,11 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
             lockedAt: null,
             historyIncomplete: false,
             isLocked: false,
-            tags: [],
+            taskProgress: { total: 0, done: 0 },
+            attachments: [],
+            backlinks: [],
+            backlinksTotal: 0,
+            relations: { outgoing: [], tags: [] },
             head: noteHeadOf(markdown, { noteId: "Note01" }),
             namedBlocks: [],
           }}
@@ -284,8 +287,12 @@ describe("Notebook attachment and recovery surface integration", () => {
           <NoteDetails
             mode="edit"
             initiallyOpen
+            taskProgress={{ done: 0, total: 0 }}
             attachments={[]}
-            tags={["ware"]}
+            backlinks={[]}
+            backlinksTotal={0}
+            relations={{ outgoing: [], tags: ["ware"] }}
+            currentNotebookId="Book01"
             namedBlocks={[]}
             notebookId="Book01"
             noteId="Note01"
@@ -346,25 +353,6 @@ describe("Notebook attachment and recovery surface integration", () => {
     expect(button.lastElementChild?.textContent).toBe("Ben Roth · last changed Jan 1, 10:04");
     expect(app.view.contentDOM.querySelectorAll(".nb-head")).toHaveLength(1);
     expect(app.view.state.doc.toString()).toBe("# Plan\n\nText more");
-  });
-
-  test("a task checked in the panel changes the text while someone types in its line, and one undo takes it back", async () => {
-    await using app = await mount("# Plan\n\n- [ ] Pack\n- [ ] Load");
-    const toggle = (index: number) => {
-      const event = new CustomEvent(TASK_TOGGLE_EVENT, { cancelable: true, detail: { index } });
-      window.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
-    const text = () => app.view.state.doc.toString();
-    // The panel knows the tasks as they were sent last; the line grew since.
-    app.view.dispatch({ changes: { from: text().indexOf("- [ ] Load"), insert: "Later\n" }, userEvent: "input.type" });
-    app.view.dispatch({ changes: { from: text().length, insert: " the van" }, userEvent: "input.type" });
-    expect(toggle(1)).toBe(true);
-    expect(text()).toBe("# Plan\n\n- [ ] Pack\nLater\n- [x] Load the van");
-    app.provider().undoManager!.undo();
-    expect(text()).toBe("# Plan\n\n- [ ] Pack\nLater\n- [ ] Load the van");
-    expect(toggle(0)).toBe(true);
-    expect(text()).toContain("- [x] Pack");
   });
 
   test("another note loads under the page's progress line; the open note keeps its text without a message over it", async () => {

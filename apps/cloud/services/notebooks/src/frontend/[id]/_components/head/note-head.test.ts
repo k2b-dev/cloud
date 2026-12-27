@@ -4,37 +4,13 @@ import { noteHeadOf } from "./note-head.fixture";
 
 const options = { now: "2026-11-20T12:00:00.000Z", timeZone: "Europe/Berlin", locale: "en" };
 const ada = { kind: "user" as const, id: "u-ada", displayName: "Ada Renz", avatarHash: null };
-const file = {
-  id: "File01",
-  notebookId: "book01",
-  filename: "a.pdf",
-  mimeType: "application/pdf",
-  sizeBytes: 1,
-  kind: "file" as const,
-  createdBy: null,
-  createdAt: options.now,
-};
-const link = { noteId: "note07", title: "Meeting", notebookId: "book01", notebookName: "Harbour", updatedAt: options.now };
 const html = (text: string, data: Parameters<typeof noteHeadOf>[1] = {}) => noteHeadHtml(headState(noteHeadOf(text, data)), options);
 
-test("a part without a value is missing, and each other one is a button", () => {
-  const full = html("# Plan\n- [x] a\n- [ ] b", {
-    noteAuthors: { createdBy: ada, lastEditedBy: ada },
-    backlinks: [link],
-    backlinksTotal: 3,
-    outgoing: [link],
-    attachments: [file],
-  });
-  expect([...full.matchAll(/<button type="button" class="nb-part" data-nb-part="(\w+)"/g)].map((match) => match[1])).toEqual([
-    "change",
-    "links",
-    "files",
-    "tasks",
-  ]);
-  for (const words of ["Ada Renz · last changed", "4 links", "1 file<", "1 of 2 done"]) expect(full).toContain(words);
-  const bare = html("# Plan\n\nText");
-  expect(bare.match(/data-nb-part/g)).toHaveLength(1);
-  expect(bare).not.toContain("nb-contents");
+test("the line says who changed the note last and when, as one button", () => {
+  const line = html("# Plan\n- [x] a\n[Meeting](note://note07)", { noteAuthors: { createdBy: ada, lastEditedBy: ada } });
+  expect([...line.matchAll(/<button type="button" class="nb-part" data-nb-part="(\w+)"/g)].map((match) => match[1])).toEqual(["change"]);
+  expect(line).toContain("Ada Renz · last changed");
+  expect(line).not.toContain("nb-contents");
 });
 
 test("the contents start at three headings, leave out the title, and give way to contents in the text", () => {

@@ -10,7 +10,6 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../../scripts/fixtures/caller-address";
 import notebooksApi from "../../api";
 import { ssr } from "../../config";
-import { CODE_KINDS } from "../../lib/note-code.fixture";
 import { notebooksService } from "../../service";
 import { reindexLinks } from "../../service/links";
 import "./_components/detail/ssr-test-plugin";
@@ -19,7 +18,7 @@ const { default: handler } = await import("./page");
 const suite = suiteFor("database", "nats", "valkey");
 
 suite("what stands under a note's title", () => {
-  test("a note a person may not open is in no number, list or sentence, whether they read or write here", async () => {
+  test("a note a person may not open is named nowhere on the page, whether they read or write here", async () => {
     const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
     const [team, closed] = [identity(), identity()];
     const [owner, reader, writer] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
@@ -54,30 +53,11 @@ suite("what stands under a note's title", () => {
       };
       const stock = await write(team, "# Stock list");
       const salaries = await write(closed, "# Secret salaries");
-      const attach = async (notebook: { id: string }, filename: string) => {
-        const id = testShortId();
-        await sql`INSERT INTO notebooks.attachments (notebook_id, short_id, filename, mime_type, size_bytes, kind, content)
-          VALUES (${notebook.id}::uuid, ${id}, ${filename}, 'text/plain', 3, 'file', ${Buffer.from("abc")})`;
-        return id;
-      };
-      const [rules, sample, wages] = [
-        await attach(team, "rules.txt"),
-        await attach(team, "sample.txt"),
-        await attach(closed, "secret-wages.txt"),
-      ];
-      // a file that is gone, one of another notebook and an example in code are named as well
-      const files = `[rules](attach://${rules}) [map](attach://${testShortId()}) [list](attach://${wages})\n\n\`\`\`md\n- [ ] Sample\n[sample](attach://${sample})\n\`\`\``;
       const plan = await write(
         team,
-        `# Weekly plan\n\n- [x] Open the gate\n- [ ] Close the gate\n\n${files}\n\nSee [stock](note://${stock.shortId}) and [more](note://${salaries.shortId}).\n\n## One\n\n## Two\n\n## Three`,
+        `# Weekly plan\n\n- [x] Open the gate\n- [ ] Close the gate\n\nSee [stock](note://${stock.shortId}) and [more](note://${salaries.shortId}).\n\n## One\n\n## Two\n\n## Three`,
       );
       await write(team, `# Meeting\n\nWe agreed on the [plan](note://${plan.shortId}) at noon.`);
-      // a note that names the plan only in code is no link to it; one that also links to it says the words of that link
-      for (const [kind, code] of Object.entries(CODE_KINDS)) await write(team, `# Code, ${kind}\n\n${code(plan.shortId, rules)}`);
-      const guide = await write(
-        team,
-        `# Guide\n\n${CODE_KINDS["a language"]!(stock.shortId, rules)}\n\nCount the \`boxes\` on the [stock](note://${stock.shortId}) page.`,
-      );
       await write(closed, `# Secret review\n\nHidden words before the [plan](note://${plan.shortId}) and after.`);
 
       const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -110,11 +90,6 @@ suite("what stands under a note's title", () => {
           write: await read(await pages.request(`/app/notebooks/${note}?mode=write`, { headers })),
           readonly: await read(await pages.request(`/app/notebooks/${note}?mode=readonly`, { headers })),
           book: await read(await pages.request(`/app/notebooks/${note}?mode=book`, { headers })),
-          links: await read(
-            await notebooksApi.request(`/${team.shortId}/notes/${plan.shortId}/links?ids=${stock.shortId},${salaries.shortId}`, {
-              headers,
-            }),
-          ),
           backlinks: await read(await notebooksApi.request(`/${team.shortId}/notes/${plan.shortId}/backlinks`, { headers })),
           route: await read(
             await notebooksApi.request(
@@ -127,44 +102,31 @@ suite("what stands under a note's title", () => {
 
       const byReader = await as(reader);
       const byWriter = await as(writer);
-      const hidden = [closed.shortId, "Closed room", "Secret salaries", "Secret review", "Hidden words", "secret-wages.txt"];
+      const hidden = [closed.shortId, "Closed room", "Secret salaries", "Secret review"];
       for (const [person, answers] of Object.entries({ reader: byReader, writer: byWriter }))
         for (const [name, answer] of Object.entries(answers))
           for (const words of hidden) expect(answer.includes(words), `${name} tells the ${person} "${words}"`).toBe(false);
       for (const name of ["readonly", "book"] as const) {
-        // one note links here and one is linked, as far as the reader may know
-        expect(byReader[name], name).toContain("<span>2 links</span>");
-        expect(byReader[name], name).toContain("<span>1 of 2 done</span>");
-        expect(byReader[name], name).toContain("<span>1 file</span>");
         expect(byReader[name], name).toContain("Olga Owner · last changed");
         expect(byReader[name].match(/data-nb-heading=/g)?.length, name).toBeGreaterThanOrEqual(3);
-        expect(byReader[name], name).toContain("We agreed on the plan at noon.");
       }
-      expect(JSON.parse(byReader.backlinks)).toMatchObject({
-        data: [{ title: "Meeting", sentence: "We agreed on the plan at noon." }],
-        pagination: { total: 1 },
-      });
-      const stockLinks = await notebooksService.note.backlinks.list({ noteId: stock.id, userId: reader, limit: 10 });
-      expect(stockLinks.items.find((source) => source.noteId === guide.shortId)?.sentence).toBe("Count the boxes on the stock page.");
-      expect(stockLinks.total).toBe(2);
-      for (const answers of [byReader, byWriter])
-        expect(JSON.parse(answers.links)).toMatchObject([{ noteId: stock.shortId, title: "Stock list" }]);
+      expect(JSON.parse(byReader.backlinks)).toMatchObject({ data: [{ title: "Meeting" }], pagination: { total: 1 } });
       // only a person who writes opens another note in place, and reads what stands under its title that way
       expect(JSON.parse(byReader.route)).toEqual({ kind: "fallback", reason: "readonly" });
-      expect(byWriter.write).toContain("<span>2 links</span>");
-      expect(JSON.parse(byWriter.route).state.detail.head).toMatchObject({
+      expect(JSON.parse(byWriter.route).state.detail).toMatchObject({
         backlinksTotal: 1,
-        outgoing: [{ title: "Stock list" }],
-        attachments: [{ filename: "rules.txt" }],
+        relations: { outgoing: [{ title: "Stock list" }] },
+        head: {
+          tocItems: [{ text: "Weekly plan" }, { text: "One" }, { text: "Two" }, { text: "Three" }],
+          versions: { total: expect.any(Number) },
+        },
       });
 
-      // the owner may open both notebooks and sees all four
+      // the owner may open both notebooks
       const byOwner = await as(owner);
-      expect(byOwner.write).toContain("<span>4 links</span>");
-      expect(JSON.parse(byOwner.links)).toHaveLength(2);
       expect(JSON.parse(byOwner.backlinks)).toMatchObject({ pagination: { total: 2 } });
-      expect(byOwner.backlinks).toContain("Hidden words before the plan and after.");
-      expect(JSON.parse(byOwner.route).state.detail.head).toMatchObject({ backlinksTotal: 2, versions: { total: expect.any(Number) } });
+      expect(JSON.parse(byOwner.route).state.detail).toMatchObject({ backlinksTotal: 2 });
+      expect(JSON.parse(byOwner.route).state.detail.relations.outgoing).toHaveLength(2);
     } finally {
       await sql`DELETE FROM notebooks.notebooks WHERE id IN (${team.id}::uuid, ${closed.id}::uuid)`;
       for (const id of access) await sql`DELETE FROM auth.access WHERE id = ${id}::uuid`;

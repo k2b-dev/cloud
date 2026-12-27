@@ -1,8 +1,5 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
-import { linkSentence, linkSentenceOf, SENTENCE_REACH } from "../lib/link-sentence";
-import { readNoteText } from "../lib/note-code";
-import { extractNoteLinks } from "../lib/note-links";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 
 const log = logger("notebooks:links");
@@ -24,10 +21,6 @@ export type Backlink = {
   updatedAt: string;
   /** In a page of backlinks: how many of them come from this notebook, also those on other pages. */
   notebookTotal?: number;
-  /** The note's symbol (lib/note-appearance.ts), or none. */
-  icon?: string | null;
-  /** In a page of backlinks: the words around the first link, or null where the line says no more than the link. */
-  sentence?: string | null;
 };
 
 export type NoteRelation = {
@@ -37,7 +30,6 @@ export type NoteRelation = {
   notebookId: string;
   notebookName: string;
   updatedAt: string;
-  icon: string | null;
 };
 
 // Graph view payload — nodes + edges scoped to a single notebook. The shape
@@ -80,6 +72,30 @@ export const GRAPH_WHOLE_NOTES = 500;
 export const GRAPH_AROUND_NOTES = 400;
 
 // ==========================
+// Link extraction
+// ==========================
+
+/**
+ * Matches internal note references of the form `note://<shortId>`
+ * inside a markdown body. Public IDs have six readable characters.
+ */
+export const NOTE_LINK_REGEX = /note:\/\/([0-9a-zA-Z]{6})/g;
+
+/**
+ * Pull every distinct referenced-note short-id out of a markdown body.
+ * Returns the short-id form (deduped); the caller resolves to UUIDs
+ * before persisting into `note_links` (see `reindexLinks` below).
+ */
+export const extractNoteLinks = (contentMd: string | null): string[] => {
+  if (!contentMd) return [];
+  const ids = new Set<string>();
+  for (const match of contentMd.matchAll(NOTE_LINK_REGEX)) {
+    if (match[1]) ids.add(match[1]);
+  }
+  return [...ids];
+};
+
+// ==========================
 // Index maintenance
 // ==========================
 
@@ -90,11 +106,10 @@ export const GRAPH_AROUND_NOTES = 400;
  * to canonical UUIDs against `notebooks.notes` and persist UUIDs in
  * `note_links` (which has UUID FKs both directions). Stale or
  * cross-notebook short-ids that don't resolve are silently dropped.
- * A link in code is an example and leads nowhere, so it is no link here.
  * Self-links are filtered both in JS and in the SQL `<>` guard.
  */
 export const reindexLinks = async (sourceNoteId: string, contentMd: string | null, db: typeof sql = sql): Promise<void> => {
-  const targetShortIds = extractNoteLinks(readNoteText(contentMd).shown);
+  const targetShortIds = extractNoteLinks(contentMd);
 
   await db`
     DELETE FROM notebooks.note_links
@@ -142,7 +157,6 @@ type BacklinkRow = {
   notebook_short_id: string;
   notebook_name: string;
   updated_at: Date;
-  icon: string | null;
 };
 
 /**
@@ -155,8 +169,7 @@ type BacklinkRow = {
  * only the sources of this one note, which `idx_note_links_target` finds, read by their primary keys. The order
  * follows `updated_at`, so a source edited while someone pages through the list moves to the top of its group: a
  * later page can then repeat a backlink (callers drop it by id) or skip one until the list is read again. For this
- * list that is acceptable; it needs no snapshot. The words around the link come from the page's rows alone, after the
- * access filter, so no words of a note its reader cannot open ever leave the database.
+ * list that is acceptable; it needs no snapshot.
  *
  * `bypassAccess: true` skips the access filter — used for global admins so the backlinks panel reflects the full link
  * graph for them.
@@ -191,20 +204,12 @@ export const listBacklinks = async (params: {
             AND (${boundNotebookId}::text IS NULL OR src.notebook_id::text = ${boundNotebookId})
         )`;
   const sources = sql`
-    SELECT DISTINCT src.id, src.short_id, src.title, src.icon, src.notebook_id, src.updated_at
+    SELECT DISTINCT src.id, src.short_id, src.title, src.notebook_id, src.updated_at
     FROM notebooks.note_links nl
     JOIN notebooks.notes src ON src.id = nl.source_note_id
     WHERE nl.target_note_id = ${noteId}::uuid ${titleMatch} ${readable}
   `;
-  const rows = await sql<
-    (BacklinkRow & {
-      total: number;
-      notebook_total: number;
-      target_short_id: string | null;
-      excerpt: string | null;
-      repeated: string | null;
-    })[]
-  >`
+  const rows = await sql<(BacklinkRow & { total: number; notebook_total: number })[]>`
     SELECT
       linked.id AS note_id,
       linked.short_id AS note_short_id,
@@ -213,24 +218,13 @@ export const listBacklinks = async (params: {
       linked.notebook_short_id,
       linked.notebook_name,
       linked.updated_at,
-      linked.icon,
       linked.total,
-      linked.notebook_total,
-      linked.target_short_id,
-      substring(
-        source.content_md
-        FROM GREATEST(1, strpos(source.content_md, 'note://' || linked.target_short_id) - ${SENTENCE_REACH}::int)
-        FOR ${2 * SENTENCE_REACH}::int
-      ) AS excerpt,
-      -- a source that names the note more than once may do so in code first
-      CASE WHEN length(source.content_md) - length(replace(source.content_md, 'note://' || linked.target_short_id, ''))
-        > length('note://' || linked.target_short_id) THEN source.content_md END AS repeated
+      linked.notebook_total
     FROM (
       SELECT
         sources.*,
         nb.short_id AS notebook_short_id,
         nb.name AS notebook_name,
-        target.short_id AS target_short_id,
         sources.notebook_id IS NOT DISTINCT FROM target.notebook_id AS own,
         COUNT(*) OVER ()::int AS total,
         COUNT(*) OVER (PARTITION BY sources.notebook_id)::int AS notebook_total
@@ -240,7 +234,6 @@ export const listBacklinks = async (params: {
       ORDER BY own DESC, nb.name, sources.notebook_id, sources.updated_at DESC, sources.id
       LIMIT ${params.limit} OFFSET ${offset}
     ) linked
-    JOIN notebooks.notes source ON source.id = linked.id
     ORDER BY linked.own DESC, linked.notebook_name, linked.notebook_id, linked.updated_at DESC, linked.id
   `;
   const total =
@@ -255,58 +248,51 @@ export const listBacklinks = async (params: {
       notebookId: r.notebook_short_id,
       notebookName: r.notebook_name,
       updatedAt: r.updated_at.toISOString(),
-      icon: r.icon,
-      sentence:
-        r.target_short_id && (r.repeated ? linkSentenceOf(r.repeated, r.target_short_id) : linkSentence(r.excerpt, r.target_short_id)),
       notebookTotal: r.notebook_total,
     })),
   };
 };
 
 /**
- * The notes a text links to, by the short IDs it names: newest change first and at most `limit`, without the note itself.
- * They come from the text and not from `note_links`, which follows a save a little later. Filtered by access on the
- * *target* notebook like `listBacklinks`, so a link never reveals a title its reader cannot open. `bypassAccess: true`
- * lists every target, for global admins.
+ * List the notes `noteId` links to, at most `limit`, filtered by access on the *target* notebook like
+ * `listBacklinks`, so a link never reveals a title its reader cannot open. `bypassAccess: true` lists every target,
+ * for global admins.
  */
 export const listOutgoingLinks = async (params: {
   noteId: string;
-  shortIds: readonly string[];
   userId: string | null;
-  serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   bypassAccess?: boolean;
   limit: number;
 }): Promise<Backlink[]> => {
-  if (params.shortIds.length === 0 || !(await mayReadAcrossNotebooks(params))) return [];
-  const principalMatch = buildNotebookVisibleAccessCondition({ userId: params.userId, serviceAccountId: params.serviceAccountId });
-  const boundNotebookId = params.boundNotebookId ?? null;
-  const readable = params.bypassAccess
-    ? sql``
-    : sql`
-        AND (${boundNotebookId}::uuid IS NULL OR target.notebook_id = ${boundNotebookId}::uuid)
-        AND EXISTS (
-          SELECT 1
-          FROM notebooks.notebook_access na
-          JOIN auth.access a ON a.id = na.access_id
-          WHERE na.notebook_id = target.notebook_id
-            AND ${principalMatch}
-        )`;
+  if (!params.bypassAccess) {
+    const relations = await listNoteRelations({
+      noteId: params.noteId,
+      userId: params.userId,
+      direction: "outgoing",
+      pagination: { limit: params.limit, offset: 0 },
+    });
+    return relations.map((relation) => ({
+      noteId: relation.noteId,
+      title: relation.title,
+      notebookId: relation.notebookId,
+      notebookName: relation.notebookName,
+      updatedAt: relation.updatedAt,
+    }));
+  }
   const rows = await sql<BacklinkRow[]>`
-    SELECT
+    SELECT DISTINCT
       target.id AS note_id,
       target.short_id AS note_short_id,
       target.title,
-      target.icon,
       target.notebook_id,
       nb.short_id AS notebook_short_id,
       nb.name AS notebook_name,
       target.updated_at
-    FROM notebooks.notes target
+    FROM notebooks.note_links nl
+    JOIN notebooks.notes target ON target.id = nl.target_note_id
     JOIN notebooks.notebooks nb ON nb.id = target.notebook_id
-    WHERE target.short_id = ANY(${toPgTextArray([...params.shortIds])}::text[])
-      AND target.id <> ${params.noteId}::uuid ${readable}
-    ORDER BY target.updated_at DESC, target.id
+    WHERE nl.source_note_id = ${params.noteId}::uuid
+    ORDER BY target.updated_at DESC
     LIMIT ${params.limit}
   `;
   return rows.map((row) => ({
@@ -315,7 +301,6 @@ export const listOutgoingLinks = async (params: {
     notebookId: row.notebook_short_id,
     notebookName: row.notebook_name,
     updatedAt: row.updated_at.toISOString(),
-    icon: row.icon,
   }));
 };
 
@@ -347,7 +332,6 @@ export const listNoteRelations = async (params: {
       notebook_short_id: string;
       notebook_name: string;
       updated_at: Date;
-      icon: string | null;
     }[]
   >`
     WITH related AS (
@@ -356,7 +340,6 @@ export const listNoteRelations = async (params: {
         src.id AS note_id,
         src.short_id AS note_short_id,
         src.title,
-        src.icon,
         src.notebook_id,
         src.updated_at
       FROM notebooks.note_links nl
@@ -371,7 +354,6 @@ export const listNoteRelations = async (params: {
         target.id AS note_id,
         target.short_id AS note_short_id,
         target.title,
-        target.icon,
         target.notebook_id,
         target.updated_at
       FROM notebooks.note_links nl
@@ -384,7 +366,6 @@ export const listNoteRelations = async (params: {
       related.note_id,
       related.note_short_id,
       related.title,
-      related.icon,
       related.notebook_id,
       nb.short_id AS notebook_short_id,
       nb.name AS notebook_name,
@@ -410,7 +391,6 @@ export const listNoteRelations = async (params: {
     notebookId: row.notebook_short_id,
     notebookName: row.notebook_name,
     updatedAt: row.updated_at.toISOString(),
-    icon: row.icon,
   }));
 };
 

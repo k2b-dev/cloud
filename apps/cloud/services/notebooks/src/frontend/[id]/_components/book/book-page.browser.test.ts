@@ -179,7 +179,7 @@ const SAMPLES: Record<string, Sample> = {
     noteTitle: "Blöcke",
   },
   cover: { html: bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01") + OVERVIEW.html },
-  // tasks, a link and three headings: everything a note can have under its title
+  // a last change and three headings: everything a note can have under its title
   belongs: {
     ...bookNote(
       [
@@ -189,17 +189,6 @@ const SAMPLES: Record<string, Sample> = {
       ].join("\n\n"),
       {
         ...lastChange,
-        backlinks: [
-          {
-            noteId: "note02",
-            title: "Besprechung",
-            sentence: "Das Fest beginnt um 12 Uhr.",
-            notebookId: "book01",
-            notebookName: "Handbuch Lager",
-            updatedAt: lastChange.updatedAt,
-          },
-        ],
-        backlinksTotal: 1,
         versions: null,
       },
     ),
@@ -1187,22 +1176,11 @@ for (const width of [1440, 390])
     try {
       const line = page.locator("#notebook-book-content .nb-title-meta");
       const panel = page.locator(".nb-panel");
-      expect((await line.locator(".nb-part").allTextContents()).slice(1).map((text) => text.trim())).toEqual([
-        "1 Link",
-        "1 von 2 erledigt",
-      ]);
-      await line.locator('[data-nb-part="tasks"]').click();
-      const boxes = panel.getByRole("checkbox");
-      expect(await boxes.count()).toBe(2);
-      for (const box of await boxes.all()) expect(await box.isDisabled()).toBe(true);
-      await page.keyboard.press("Escape");
-      await panel.waitFor({ state: "detached" });
-      await line.locator('[data-nb-part="links"]').focus();
+      expect(await line.locator(".nb-part").count()).toBe(1);
+      await line.locator('[data-nb-part="change"]').focus();
       await page.keyboard.press("Enter");
-      expect(await panel.getByRole("link", { name: /Besprechung/ }).getAttribute("href")).toBe(
-        "/app/notebooks/book01/notes/note02?mode=book",
-      );
-      expect(await panel.innerText()).toContain("Das Fest beginnt um 12 Uhr.");
+      expect(await panel.innerText()).toContain("Erstellt");
+      expect(await panel.locator('a[href*="mode=versions"]').count()).toBe(0);
       await page.keyboard.press("Escape");
       await panel.waitFor({ state: "detached" });
       // the way to a heading: the lines at the edge, on a narrow page the button in the bar

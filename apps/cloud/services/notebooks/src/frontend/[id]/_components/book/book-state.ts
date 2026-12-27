@@ -14,7 +14,7 @@ export type BookSnapshot = {
   locked: boolean;
   historyIncomplete: boolean;
   cursor: string | null;
-  /** What stands under the selected note's title, with its panels. */
+  /** What stands under the selected note's title, with its panel. */
   head: NoteHeadData | null;
   /** Open inline comments of the selected note; Book shows only their number. */
   openComments?: number;

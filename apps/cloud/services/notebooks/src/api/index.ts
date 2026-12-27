@@ -79,7 +79,6 @@ import { InvalidActivityCursorError, NOTEBOOK_ACTIVITY_ACTIONS } from "../servic
 import { loadBookBlockPreview } from "../service/book";
 import { loadBookRoute } from "../service/book-route";
 import { localizeNotebookSnapshotField, notebookServiceMessages } from "../service/messages";
-import { NOTE_LINKS_PAGE } from "../service/note-head";
 import type { NotePathCandidate, NotePathProblem } from "../service/note-paths";
 import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
 import type { Notebook } from "../service/notebooks";
@@ -544,8 +543,6 @@ const BacklinkSchema = z.object({
   notebookId: ResourceShortIdSchema,
   notebookName: z.string(),
   updatedAt: z.string(),
-  icon: z.string().nullable().optional().describe("The note's symbol"),
-  sentence: z.string().nullable().optional().describe("In a page of backlinks: the words around the link, or null where it stands alone"),
   notebookTotal: z.number().int().nonnegative().optional().describe("In a page of backlinks: the backlinks from this notebook"),
 });
 
@@ -692,15 +689,7 @@ const NoteHeadSchema = z.object({
     .nullable(),
   tocItems: z.array(TocItemSchema),
   ownContents: z.boolean().describe("The text draws its own contents"),
-  tasks: z.array(z.object({ line: z.number().int().positive(), text: z.string(), done: z.boolean() })),
   words: z.number().int().nonnegative(),
-  fileIds: z.array(ResourceShortIdSchema).describe("The files the text names, also those that do not exist in this notebook"),
-  attachments: z.array(AttachmentSchema),
-  backlinks: z.array(BacklinkSchema),
-  /** All readable backlinks; `backlinks` holds the first page of them. */
-  backlinksTotal: z.number().int().nonnegative(),
-  linkedIds: z.array(ResourceShortIdSchema).describe("The notes the text names, also those the reader cannot open"),
-  outgoing: z.array(BacklinkSchema),
   versions: z
     .object({
       items: z.array(NoteVersionSchema.pick({ id: true, createdAt: true, contributors: true })),
@@ -735,9 +724,13 @@ const EditableNoteRouteStateSchema = z.object({
     lockedAt: z.string().nullable(),
     historyIncomplete: z.boolean(),
     isLocked: z.boolean(),
-    tags: z.array(z.string()),
+    taskProgress: TaskProgressSchema,
+    attachments: z.array(AttachmentSchema),
+    backlinks: z.array(BacklinkSchema),
+    /** All readable backlinks; `backlinks` holds the first page of them. */
+    backlinksTotal: z.number().int().nonnegative(),
     namedBlocks: z.array(NamedBlockSummarySchema),
-    head: NoteHeadSchema.describe("What stands under the title: last change, links, files, tasks and contents"),
+    head: NoteHeadSchema.describe("What stands under the title: the last change and the contents"),
   }),
 });
 
@@ -826,17 +819,6 @@ const ListNotesQuerySchema = z.object({
 const BacklinksQuerySchema = z.object({
   ...PaginationQuerySchema.shape,
   q: z.string().max(200).optional().describe("Part of a title: only the linking notes whose title contains it, in any case"),
-});
-
-/** The most notes one request asks for; the browser's list (`head-store.ts`) keeps to it. */
-const LINKED_IDS_MAX = 500;
-const LinkedNotesQuerySchema = z.object({
-  ids: z
-    .string()
-    .max(LINKED_IDS_MAX * 7)
-    .transform((ids) => ids.split(","))
-    .pipe(z.array(ResourceShortIdSchema).max(LINKED_IDS_MAX))
-    .describe("Comma-separated note ids, as the text names them in `note://<id>`"),
 });
 
 const VersionBeforeQuerySchema = z.object({
@@ -3602,45 +3584,6 @@ const app = new Hono<AuthContext>()
       });
 
       return respond(c, ok({ data: page.items, pagination: createPagination(pagination, page.total) }));
-    },
-  )
-
-  // The notes a text names while it is written, for the links under its title
-  .get(
-    "/:id/notes/:noteId/links",
-    describeRoute({
-      tags: ["Notebooks"],
-      summary: "Look up linked notes",
-      description:
-        "The notes among `ids` that the reader can open, newest change first and at most 100, without this note itself. The open note asks when its text names a note it did not name before. Filtered by access on the linked note's notebook.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(z.array(BacklinkSchema), "Linked notes"),
-        400: jsonResponse(ErrorResponseSchema, "Invalid ids"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Note or notebook not found"),
-      },
-    }),
-    v("query", LinkedNotesQuerySchema),
-    async (c) => {
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
-      if (error) return error;
-      const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
-      if (!noteCheck.ok) return respond(c, noteCheck);
-
-      const subject = getNotebookAccessSubject(c);
-      const binding = getCollectionNotebookBinding(subject, getLocale(c));
-      if (!binding.ok) return respond(c, binding);
-      const linked = await notebooksService.note.outgoingLinks.list({
-        noteId: noteCheck.data.id,
-        shortIds: c.req.valid("query").ids,
-        userId: subject.userId,
-        serviceAccountId: subject.serviceAccountId,
-        boundNotebookId: binding.data,
-        bypassAccess: Boolean(subject.user && hasRole(subject.user, "admin")),
-        limit: NOTE_LINKS_PAGE,
-      });
-      return respond(c, ok(linked));
     },
   )
 

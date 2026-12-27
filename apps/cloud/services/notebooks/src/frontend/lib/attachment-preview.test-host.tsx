@@ -2,8 +2,7 @@ import { useLocale } from "@k2b/ui";
 import { For } from "solid-js";
 import type { Attachment } from "../[id]/_components/editor/attachments-client";
 import { notebookWorkspaceMessages } from "../[id]/messages";
-import { openAttachment } from "./attachment-preview";
-import { attachmentPreviewKind } from "./attachment-preview-kind";
+import { attachmentPreviewKind, openAttachment } from "./attachment-preview";
 
 /**
  * A stand-in list for the preview tests: one button per attachment that opens it the way a row of the attachments page
