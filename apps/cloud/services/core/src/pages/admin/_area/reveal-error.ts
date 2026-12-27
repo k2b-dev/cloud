@@ -9,9 +9,11 @@ export const revealError = (at?: () => HTMLElement | undefined) =>
     const error = at ? at() : root?.querySelector<HTMLElement>('[role="alert"]:not([data-k2-news])');
     const shown = error?.closest<HTMLElement>('[data-k2-part="Field"]') ?? error;
     if (!shown) return;
-    // a pane that scrolls further fades out at its lower edge, and words in the fade are hard to read
-    const pane = shown.closest(".k2-scroll");
-    const fade = pane ? Number.parseFloat(getComputedStyle(pane).getPropertyValue("--k2-fade")) : 0;
+    // a pane that scrolls further fades out at its lower edge, and words in the fade are hard to read; only that pane
+    // has the length of its fade
+    let fade = 0;
+    for (let around: Element | null = shown; around && !fade; around = around.parentElement)
+      fade = Number.parseFloat(getComputedStyle(around).getPropertyValue("--k2-fade")) || 0;
     if (fade) shown.style.scrollMarginBottom = `${fade}px`;
     shown.scrollIntoView({ block: "nearest" });
   });
