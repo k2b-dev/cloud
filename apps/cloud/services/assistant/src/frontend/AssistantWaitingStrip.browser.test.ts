@@ -360,7 +360,12 @@ const slowDocumentMs = 800;
 const open = async (
   view: View,
   state: State,
-  options: { theme?: "light" | "dark"; path?: string; slowChat?: ChatId; slowMessageDocument?: boolean } = {},
+  options: {
+    theme?: "light" | "dark";
+    path?: string;
+    heldChat?: { id: ChatId; answer: Promise<void> };
+    slowMessageDocument?: boolean;
+  } = {},
 ) => {
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -408,8 +413,8 @@ const open = async (
     }
     const chat = /^\/api\/ai\/conversations\/(Wart42|Tops42|Urlb42)$/.exec(url.pathname);
     if (chat) {
-      // A chat that takes a moment to open, for presses while it loads.
-      if (chat[1] === options.slowChat) await new Promise((done) => setTimeout(done, 500));
+      // A chat that opens only when the test lets it, for presses while it loads.
+      if (options.heldChat && chat[1] === options.heldChat.id) await options.heldChat.answer;
       return route.fulfill({ json: detailOf(state, chat[1] as ChatId) });
     }
     // The chat's stream stays open and quiet.
@@ -888,13 +893,19 @@ describe("Waiting for you", () => {
 
   test("a second press while the other chat opens keeps the chat it started from in the history", async () => {
     // Two entries, so the other chat's chip stands in the row beside this chat's one.
-    const { page, errors, unrouted, close } = await open(desktop, { locale: "de", scenario: "two" }, { slowChat: "Tops42" });
+    const answer = Promise.withResolvers<void>();
+    const { page, errors, unrouted, close } = await open(
+      desktop,
+      { locale: "de", scenario: "two" },
+      { heldChat: { id: "Tops42", answer: answer.promise } },
+    );
     try {
       await strip(page).waitFor();
       // By the question, since the entry drops "in Team Ops Wochenplanung" once that chat is the open one.
       const entry = strip(page).locator('[data-entry="req-routine"]');
       await entry.click();
       await entry.click();
+      answer.resolve();
       await page.waitForURL(/\?conversation=Tops42&question=tool-routine-1$/);
       await until(page, async () => (await focusedSentence(page)) === "tool-routine-1", "sentence focused");
       await page.goBack();
