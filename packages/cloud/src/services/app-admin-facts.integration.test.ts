@@ -86,6 +86,8 @@ suiteFor("database")("batched app administration facts", () => {
     `;
     await sql`INSERT INTO auth.app_access_state(app_id, configured_at)
       VALUES ('facts-a', '2025-01-01Z'), ('facts-b', NULL)`;
+    // Account 10 belongs to an app. The database refuses Manage for it now, but a row from before can still be there.
+    await sql`ALTER TABLE auth.access DISABLE TRIGGER code_access_permission`;
     await sql`
       INSERT INTO auth.access(id, user_id, group_id, service_account_id, authenticated_only, permission, created_at)
       VALUES (${id(20)}, ${id(1)}, NULL, NULL, false, 'admin', '2023-01-01Z'),
@@ -100,6 +102,7 @@ suiteFor("database")("batched app administration facts", () => {
         (${id(29)}, NULL, NULL, NULL, true, 'read', '2025-01-01Z'),
         (${id(30)}, NULL, NULL, NULL, false, 'read', '2025-01-01Z')
     `;
+    await sql`ALTER TABLE auth.access ENABLE TRIGGER code_access_permission`;
     await sql`INSERT INTO auth.app_access(app_id, access_id)
       SELECT 'facts-a', id FROM auth.access WHERE id IN ${sql(Array.from({ length: 11 }, (_, n) => id(20 + n)))}`;
     await sql`
