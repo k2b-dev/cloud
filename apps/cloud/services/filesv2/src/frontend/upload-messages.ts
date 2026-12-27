@@ -54,13 +54,16 @@ const messages = i18n.define({
           cancelled: "Cancelled",
         })[status],
       failed: "Could not be uploaded",
-      folderThere: "Not possible because a folder has this name. Rename the file or the folder",
-      fileThere: (folder: string) => `Not possible because “${folder}” is a file here, not a folder. Rename the file or the folder`,
+      // "Try again" sends the file under the name it was chosen with, so only a new name in Files makes it work.
+      folderThere:
+        "Not possible because a folder has this name. Rename the folder here and try again, or rename the file on your device and choose it again",
+      fileThere: (folder: string) =>
+        `Not possible because “${folder}” is a file here, not a folder. Rename the file here and try again, or rename the folder on your device and choose it again`,
       notFoldersTitle: (n: number) => `${n === 1 ? "Folder" : "Folders"} not created`,
       notFolders: (names: readonly string[]) =>
         names.length === 1
-          ? `“${names[0]}” is a file here. Rename the file or the folder.`
-          : `These names belong to files here: ${names.map((name) => `“${name}”`).join(", ")}. Rename the files or the folders.`,
+          ? `“${names[0]}” is a file here. Rename the file or the folder, then add the folder again.`
+          : `These names belong to files here: ${names.map((name) => `“${name}”`).join(", ")}. Rename the files or the folders, then add the folders again.`,
       offline: "No connection",
       stalled: "No response from the file server",
       serverStalled: "No response from the server",
@@ -146,14 +149,15 @@ const messages = i18n.define({
           cancelled: "Abgebrochen",
         })[status],
       failed: "Konnte nicht hochgeladen werden",
-      folderThere: "Nicht möglich, weil ein Ordner so heißt. Benenne die Datei oder den Ordner um",
+      folderThere:
+        "Nicht möglich, weil ein Ordner so heißt. Benenne den Ordner hier um und versuch es erneut, oder benenne die Datei auf deinem Gerät um und wähl sie neu aus",
       fileThere: (folder: string) =>
-        `Nicht möglich, weil „${folder}“ hier eine Datei ist und kein Ordner. Benenne die Datei oder den Ordner um`,
+        `Nicht möglich, weil „${folder}“ hier eine Datei ist und kein Ordner. Benenne die Datei hier um und versuch es erneut, oder benenne den Ordner auf deinem Gerät um und wähl ihn neu aus`,
       notFoldersTitle: () => "Ordner nicht erstellt",
       notFolders: (names: readonly string[]) =>
         names.length === 1
-          ? `„${names[0]}“ ist hier eine Datei. Benenne die Datei oder den Ordner um.`
-          : `So heißen hier schon Dateien: ${names.map((name) => `„${name}“`).join(", ")}. Benenne die Dateien oder die Ordner um.`,
+          ? `„${names[0]}“ ist hier eine Datei. Benenne die Datei oder den Ordner um und füg den Ordner dann noch einmal hinzu.`
+          : `So heißen hier schon Dateien: ${names.map((name) => `„${name}“`).join(", ")}. Benenne die Dateien oder die Ordner um und füg die Ordner dann noch einmal hinzu.`,
       offline: "Keine Verbindung",
       stalled: "Keine Antwort vom Dateiserver",
       serverStalled: "Keine Antwort vom Server",

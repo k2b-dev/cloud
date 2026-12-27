@@ -752,7 +752,7 @@ test.each([false, true])("the question leaves out a name a folder has, and the u
   const failed = dom.document.querySelector('.filesv2-upload-row[data-status="failed"]')!;
   expect(failed.textContent).toContain("Plan");
   expect(failed.querySelector(".filesv2-upload-row__reason")?.textContent).toBe(
-    "Not possible because a folder has this name. Rename the file or the folder",
+    "Not possible because a folder has this name. Rename the folder here and try again, or rename the file on your device and choose it again",
   );
   expect(calls).toContain("commit");
 });
@@ -771,7 +771,7 @@ test("an empty folder whose name a file has is not left out without a word", asy
   dom.root.querySelector(".filesv2-browser__surface")!.dispatchEvent(event);
   await flush();
   expect(calls).toEqual(["mkdir Documents/Notes", "mkdir Documents/Other"]);
-  expect(toastText(dom)).toContain("“Notes” is a file here. Rename the file or the folder.");
+  expect(toastText(dom)).toContain("“Notes” is a file here. Rename the file or the folder, then add the folder again.");
 });
 
 test("a new file with the name of a folder says so and offers no replacing", async () => {

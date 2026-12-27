@@ -182,7 +182,10 @@ replaced: Files asks again.
 
 A folder is never replaced by a file with its name, and a file is never replaced
 by a folder. Files does not count such an upload as new, and reports it as not
-possible. Rename one of the two, then choose **Try again**.
+possible. Rename the folder or file that is already in Files, then choose
+**Try again**. Or rename the one on your computer and choose it again:
+**Try again** alone still uses the old name. An empty folder is not in the list
+of the upload, so add it again after either change.
 
 Temporary connection failures retain the upload session. The current file
 waits while offline; pending files stay pending. Returning online triggers a

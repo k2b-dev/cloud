@@ -198,8 +198,10 @@ test("the same name in another case is another file and asks nothing", async () 
   expect(checks).toBe(0);
 });
 
-const FOLDER_THERE = "Not possible because a folder has this name. Rename the file or the folder";
-const fileThere = (name: string) => `Not possible because “${name}” is a file here, not a folder. Rename the file or the folder`;
+const FOLDER_THERE =
+  "Not possible because a folder has this name. Rename the folder here and try again, or rename the file on your device and choose it again";
+const fileThere = (name: string) =>
+  `Not possible because “${name}” is a file here, not a folder. Rename the file here and try again, or rename the folder on your device and choose it again`;
 const reasons = () => queue.batch.rows.map((row) => row.reason);
 
 test.each([
@@ -231,14 +233,33 @@ test("behind the answer Only the new ones, a folder's name is still not possible
   expect(reasons()).toEqual([null, FOLDER_THERE, null]);
 });
 
-test("without a question the reason is the same, and Try again works once the folder is gone", async () => {
-  storage.set("Team/Plan", "folder");
-  drop(["Plan"]);
+/** Gives what lies in the storage another name, as a person does in Files. */
+const renameThere = (from: string, to: string) => {
+  storage.set(to, storage.get(from)!);
+  storage.delete(from);
+};
+
+// Both ways out that the reasons name have to work: a new name in Files with Try again, a new local name chosen again.
+test.each([
+  ["a file where a folder has its name", "folder", "Plan", "Plan 2", FOLDER_THERE],
+  ["a folder where a file has its name", "file", "Plan/a.txt", "Plan 2/a.txt", fileThere("Plan")],
+] as const)("without a question the reason is the same, and what it says helps: %s", async (_, there, path, renamed, reason) => {
+  storage.set("Team/Plan", there);
+  drop([path]);
   expect(await settledAs("errors")).toEqual(["failed"]);
-  expect(reasons()).toEqual([FOLDER_THERE]);
-  storage.delete("Team/Plan");
+  expect(reasons()).toEqual([reason]);
+  // Try again keeps the name the file was chosen with, so it alone changes nothing
   queue.retry();
-  expect(await settledAs("done")).toEqual(["success"]);
+  expect(await settledAs("errors")).toEqual(["failed"]);
+  expect(reasons()).toEqual([reason]);
+  drop([renamed]);
+  await until(() => done.length === 1);
+  expect(done).toEqual([`new Team/${renamed}`]);
+  await settledAs("errors");
+  renameThere("Team/Plan", "Team/Plan old");
+  queue.retry();
+  await settledAs("done");
+  expect(done).toEqual([`new Team/${renamed}`, `new Team/${path}`]);
   expect(questions).toEqual([]);
 });
 
@@ -298,7 +319,7 @@ test("an empty folder whose name a file has has no row, so a message says it", a
   storage.set("Team/Empty", "file");
   drop(["a.txt"], { folders: ["Empty"] });
   expect(await settledAs("done")).toEqual(["success"]);
-  expect(toasts).toEqual(["Folder not created: “Empty” is a file here. Rename the file or the folder."]);
+  expect(toasts).toEqual(["Folder not created: “Empty” is a file here. Rename the file or the folder, then add the folder again."]);
 });
 
 test("the same files dropped twice: the second drop asks about what the first one brought", async () => {
