@@ -361,6 +361,8 @@ export const filesAdminMessages = i18n.define({
       versionsNoRule: "Correct the numbers above to see which versions stay.",
       versionsUnreadable:
         "The saved numbers cannot be read, so no version is removed at the moment. Enter new numbers, or leave the fields empty to keep what is saved.",
+      versionsChanged:
+        "Somebody changed the numbers of the versions meanwhile, so nothing was saved. The page now shows the new numbers with your changes. Check them, then save again.",
       versionsLower: "Once you save, Files removes the versions that no longer fit, also of files that nobody edits.",
       versionsBucket: ({ days }: { days: number }) =>
         `Removed versions leave the bucket only after ${days === 1 ? "1 day" : `${days} days`}, as set under “Keep deleted objects (days)”.`,
@@ -720,6 +722,8 @@ export const filesAdminMessages = i18n.define({
       versionsNoRule: "Korrigiere die Zahlen oben, um zu sehen, welche Versionen bleiben.",
       versionsUnreadable:
         "Die gespeicherten Zahlen sind nicht lesbar, deshalb wird zurzeit keine Version entfernt. Gib neue Zahlen ein, oder lass die Felder leer, um die gespeicherten zu behalten.",
+      versionsChanged:
+        "Jemand hat die Zahlen der Versionen inzwischen geändert, deshalb wurde nichts gespeichert. Die Seite zeigt jetzt die neuen Zahlen mit deinen Änderungen. Prüfe sie, dann speichere noch einmal.",
       versionsLower: "Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen, auch von Dateien, die niemand bearbeitet.",
       versionsBucket: ({ days }) =>
         `Entfernte Versionen verlassen den Bucket erst nach ${days === 1 ? "1 Tag" : `${days} Tagen`}, wie unter „Gelöschte Objekte aufbewahren (Tage)“ eingestellt.`,

@@ -66,10 +66,13 @@ export async function lockVersionNumbers(tx: typeof sql): Promise<VersionRetenti
  * Save the numbers in the caller's transaction, null for the defaults, and answer what changed. A change sends the
  * maintenance through every file from the start. The pass row comes before the lock of the writers, as nobody who holds
  * that lock waits for the row; it holds back the step that maintenance runs now, and the next step reads the new numbers.
+ * With `before`, the numbers the caller has seen, it refuses to replace others. Call it before the transaction writes
+ * the configuration: a caller who saw numbers that could not be read saw them beside the configuration as it was.
  */
 export async function saveVersionNumbers(
   tx: TransactionSQL,
   next: VersionRetention | null,
+  before?: VersionRetention | null,
 ): Promise<{ from: VersionRetention | null; to: VersionRetention } | null> {
   const to = next ?? DEFAULT_VERSION_RETENTION;
   checkVersionNumbers(to);
@@ -77,6 +80,8 @@ export async function saveVersionNumbers(
   await tx`SELECT pg_advisory_xact_lock(hashtextextended('filesv2:version-numbers', 0))`;
   const from = await readVersionNumbers(tx);
   if (from && sameNumbers(from, to)) return null;
+  if (before !== undefined && !(from && before ? sameNumbers(from, before) : from === before))
+    throw new FilesError("versions_changed", 409);
   if (next) await settings.set(VERSIONS_KEY, JSON.stringify(to), tx, { replaceUnreadable: true });
   else await settings.remove(VERSIONS_KEY, tx);
   await tx`UPDATE filesv2.version_pass SET pending = true, after_id = NULL`;

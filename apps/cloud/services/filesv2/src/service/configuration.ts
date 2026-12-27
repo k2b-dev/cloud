@@ -67,8 +67,8 @@ export async function writeConfiguration(input: ConfigurationInput, call: UserFi
   let changed: readonly string[];
   try {
     changed = await sql.begin(async (tx) => {
+      const versions = input.versions ? await saveVersionNumbers(tx, input.versions, input.versionsBefore) : null;
       await settings.set(key, JSON.stringify(next), tx, input.token ? { replaceUnreadable: true } : undefined);
-      const versions = input.versions ? await saveVersionNumbers(tx, input.versions) : null;
       await recordAudit(tx, call, "update", versions);
       return versions ? [key, VERSIONS_KEY] : [key];
     });
@@ -83,8 +83,9 @@ export async function writeConfiguration(input: ConfigurationInput, call: UserFi
 }
 export async function resetConfiguration(call: UserFilesCall): Promise<void> {
   const changed = await sql.begin(async (tx) => {
-    await settings.remove(key, tx);
+    // The numbers first, as a save does, so the two never wait for each other in a circle.
     const versions = await saveVersionNumbers(tx, null);
+    await settings.remove(key, tx);
     await recordAudit(tx, call, "reset", versions);
     return versions ? [key, VERSIONS_KEY] : [key];
   });

@@ -201,6 +201,41 @@ suite("Files version numbers and their maintenance", () => {
     expect((await ages(id)).length).toBeLessThan(40);
   });
 
+  test("numbers made from others than the saved ones are refused as a whole, so no version goes unseen", async () => {
+    const id = await file("a.txt", 40);
+    const seen = DEFAULT_VERSION_RETENTION;
+    const saved = { last: 10, days: 365, weeks: 0, months: 12 };
+    const change = async (versions: VersionRetention, versionsBefore: VersionRetention | null, extra = {}) =>
+      writeConfiguration({ ...(await configuration()), versions, versionsBefore, ...extra }, call);
+    const refused = { code: "versions_changed", status: 409 };
+    await change(saved, seen);
+    await sweepVersions({ signal });
+    const events = async () => (await sql`SELECT 1 FROM audit.events`).length;
+    expect(await events()).toBe(1);
+    // Raised here, but from numbers that are no longer saved: the days would fall from 365 to 30, or to 60.
+    await expect(change({ ...seen, last: 20 }, seen, { activityRetentionDays: 100 })).rejects.toMatchObject(refused);
+    await expect(change({ ...seen, days: 60 }, seen)).rejects.toMatchObject(refused);
+    // Numbers that could not be read when somebody looked, and can be by now.
+    await expect(change({ ...seen, last: 20 }, null)).rejects.toMatchObject(refused);
+    expect(await readVersionNumbers()).toEqual(saved);
+    // Nothing of the refused request is saved, no pass starts and the history has no entry.
+    expect((await readConfiguration()).activityRetentionDays).toBe(365);
+    expect([...(await sql`SELECT pending FROM filesv2.version_pass`)]).toEqual([{ pending: false }]);
+    expect(await events()).toBe(1);
+    await sweepVersions({ signal });
+    expect(await ages(id)).toHaveLength(40);
+    // Two people who saved the same numbers do not disturb each other.
+    await change(saved, seen);
+    // From the saved numbers it works, also when neither they nor the configuration can be read.
+    await change({ ...saved, last: 20 }, saved);
+    expect(await readVersionNumbers()).toEqual({ ...saved, last: 20 });
+    const input = await configuration();
+    await sql`UPDATE settings.entries SET value = 'unreadable' WHERE key = ${CONFIGURATION_KEY}`;
+    await expect(writeConfiguration({ ...input, versions: saved, versionsBefore: seen }, call)).rejects.toMatchObject(refused);
+    await writeConfiguration({ ...input, versions: saved, versionsBefore: null }, call);
+    expect(await readVersionNumbers()).toEqual(saved);
+  });
+
   test("a number outside its limits is refused by name and changes nothing", async () => {
     for (const [field, value] of [
       ["last", 0],
@@ -297,6 +332,31 @@ suite("Files version numbers and their maintenance", () => {
     await save(LOWEST);
     expect(await sweepVersions({ signal }, { page: 30 })).toMatchObject({ state: "idle" });
     expect(await kept()).toEqual([1, 1, 1, 1, 1, 1]);
+  });
+
+  test("lower numbers in the middle of a pass send it back to the files it has already passed", async () => {
+    const files = await Promise.all(Array.from({ length: 6 }, (_, index) => file(`file-${index}.txt`, 20)));
+    const kept = async () => (await Promise.all(files.map(ages))).map((versions) => versions.length).sort((a, b) => a - b);
+    await save({ last: 15, days: 0, weeks: 0, months: 0 });
+    let steps = 0;
+    const stop = new AbortController();
+    await sweepVersions(
+      {
+        signal: stop.signal,
+        heartbeat: async () => {
+          if (++steps === 2) stop.abort();
+        },
+      },
+      { page: 30 },
+    );
+    // The pass stands in the middle: it has a place, some files are done and others are not.
+    expect([...(await sql`SELECT pending, after_id IS NOT NULL AS placed FROM filesv2.version_pass`)]).toEqual([
+      { pending: true, placed: true },
+    ]);
+    expect(new Set(await kept())).toEqual(new Set([15, 20]));
+    await save({ last: 2, days: 0, weeks: 0, months: 0 });
+    expect(await sweepVersions({ signal }, { page: 30 })).toMatchObject({ state: "idle" });
+    expect(await kept()).toEqual([2, 2, 2, 2, 2, 2]);
   });
 
   test("a save waits for the running step and for a running upload, and nobody applies the old numbers after it", async () => {

@@ -58,10 +58,16 @@ export const validVersionNumber = (field: keyof VersionRetention, value: number)
   Number.isInteger(value) && value >= VERSION_RETENTION_LIMITS[field].min && value <= VERSION_RETENTION_LIMITS[field].max;
 /** Which rule decides about the versions of a file: the numbers, nothing at the moment (`paused`), or its file server. */
 export type VersionRule = VersionRetention | "paused" | "server";
+const VersionNumbersSchema = z.object({ last: z.number(), days: z.number(), weeks: z.number(), months: z.number() });
 export const ConfigurationInputSchema = ConfigurationSchema.extend({
   token: z.string().max(4096).optional(),
   /** Absent or null keeps the saved numbers. The server checks the limits and names the number it refuses. */
-  versions: z.object({ last: z.number(), days: z.number(), weeks: z.number(), months: z.number() }).nullish(),
+  versions: VersionNumbersSchema.nullish(),
+  /**
+   * The numbers `versions` was made from, as they were read, null when they could not be read. If others are saved by
+   * now, the whole request is refused, so nobody lowers numbers without having seen them. Absent, nothing is compared.
+   */
+  versionsBefore: VersionNumbersSchema.nullable().optional(),
 });
 export type Configuration = z.infer<typeof ConfigurationSchema>;
 export type ConfigurationInput = z.infer<typeof ConfigurationInputSchema>;

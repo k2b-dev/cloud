@@ -793,6 +793,12 @@ Without `versions`, or with `null`, the saved numbers stay. `get` returns `null`
 while they cannot be read; no version is removed then. Files on Filegate follow
 the policy of their root.
 
+`get` also writes `versionsBefore`, the numbers it read. If somebody saves other
+numbers before you run `set`, `set` saves nothing and fails with HTTP 409
+`versions_changed`. Run `get` again and repeat your change. To replace the
+numbers in any case, such as with a configuration that you keep in a file,
+remove `versionsBefore`.
+
 ```bash
 cld filesv2 admin configuration get --json > ./filesv2.json
 # Edit ./filesv2.json before submitting it.

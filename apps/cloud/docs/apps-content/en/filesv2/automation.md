@@ -412,7 +412,10 @@ versions that no longer fit.
 `versions` in the configuration holds how many versions of a file in object
 storage stay: `last` (1 to 100), `days` (0 to 365), `weeks` (0 to 260), and
 `months` (0 to 120). A file without `versions`, such as one that an older script
-wrote, keeps the saved numbers. See
+wrote, keeps the saved numbers. `versionsBefore` holds the numbers that
+`admin configuration get` read. If other numbers are saved by the time you run
+`set`, it saves nothing and returns `versions_changed` (409). Run `get` again, or
+remove `versionsBefore` to replace the numbers in any case. See
 [Decide how many versions stay](/en/docs/operations/object-store#decide-how-many-versions-stay).
 
 ## Create and reconcile directories

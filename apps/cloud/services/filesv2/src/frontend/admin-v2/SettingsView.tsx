@@ -30,7 +30,7 @@ import {
   validVersionNumber,
 } from "../../contracts";
 import { versionRuleSentences } from "../version-rule-messages";
-import { read } from "./actions";
+import { AdminActionError, read } from "./actions";
 import { Disclosure, SettingRow, State } from "./drawing";
 import { filesAdminMessages } from "./messages";
 
@@ -103,7 +103,8 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
   const versionHint = (field: keyof VersionRetention) =>
     ({ last: t().versionsLastHint, days: t().versionsDaysHint, weeks: t().versionsWeeksHint, months: t().versionsMonthsHint })[field];
   const versionError = (field: keyof VersionRetention) => t().versionsInvalid(VERSION_RETENTION_LIMITS[field]);
-  const versionsKept = () => props.configuration.versions === null && untouched(value().versions);
+  /** The saved numbers cannot be read, and nobody has entered new ones. */
+  const versionsKept = () => untouched(draft.stored().versions) && untouched(value().versions);
   const versions = () => typedVersions(value().versions);
   /** A lower number removes versions; so may any number while nobody can read the saved ones. */
   const removesVersions = () => {
@@ -111,11 +112,25 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     const saved = typedVersions(draft.stored().versions);
     return next !== null && (!saved || VERSION_RETENTION_FIELDS.some((field) => next[field] < saved[field]));
   };
+  /**
+   * Somebody saved other numbers after this page was read. It takes them over and keeps only what was typed here, so
+   * the sentence and the warning speak about the numbers that a save would really replace.
+   */
+  const takeOverVersions = async () => {
+    const result = await read(await apiClient.admin.$get({ query: { view: "settings", includeEntries: "false" } }), t().failed);
+    const shown = draft.stored();
+    const typed = value().versions;
+    const current = versionInputs(result.configuration.versions);
+    const merged = { ...current };
+    for (const field of VERSION_RETENTION_FIELDS) if (typed[field] !== shown.versions[field]) merged[field] = typed[field];
+    draft.set("versions", merged);
+    draft.saved({ ...shown, versions: current }, shown);
+  };
   const save = async (next: Draft) => {
     const days = Number(next.activityRetentionDays);
     if (!Number.isInteger(days) || days < RETENTION.min || days > RETENTION.max) throw new Error(t().retentionInvalid);
-    // Only numbers somebody changed here are sent: a page that stood open does not take back what another administrator
-    // saved meanwhile, and numbers that cannot be read stay as they are until somebody enters new ones.
+    // Numbers nobody changed here are not sent, so they stay as they are saved, also while they cannot be read. Changed
+    // ones go with the numbers this page showed: the server refuses them if somebody saved others meanwhile.
     const shown = draft.stored().versions;
     const kept = VERSION_RETENTION_FIELDS.every((field) => next.versions[field] === shown[field]);
     const versions = kept ? null : typedVersions(next.versions);
@@ -124,10 +139,17 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
       throw new Error(`${versionLabel(wrong)}: ${versionError(wrong)}`);
     }
     const { token, versions: inputs, ...stored } = { ...next, activityRetentionDays: days };
-    await read(
-      await apiClient.admin.configuration.$put({ json: { ...stored, ...(versions ? { versions } : {}), ...(token ? { token } : {}) } }),
-      t().failed,
-    );
+    const numbers = versions ? { versions, versionsBefore: typedVersions(shown) } : {};
+    try {
+      await read(await apiClient.admin.configuration.$put({ json: { ...stored, ...numbers, ...(token ? { token } : {}) } }), t().failed);
+    } catch (error) {
+      if (!(error instanceof AdminActionError) || error.code !== "versions_changed") throw error;
+      // Without the new numbers the server's own sentence stands: read the settings again.
+      await takeOverVersions().catch(() => {
+        throw error;
+      });
+      throw new Error(t().versionsChanged);
+    }
     toast(t().saved2, { status: "ok" });
     refreshCurrentPath();
     // the token is never shown again: the form goes back to empty

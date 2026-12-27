@@ -132,6 +132,10 @@ Files removes no version while it cannot read its settings, for example because
 `APP_SECRET` is wrong. Maintenance catches up when the settings are readable
 again.
 
+If somebody else saves other numbers while you change them, Files saves nothing
+and shows the new numbers together with your changes. Check them, and save
+again.
+
 With the CLI, change `versions` in the
 [Files configuration](/en/apps/filesv2/automation#configure-storage).
 Each change is in the audit log with the old and the new numbers.

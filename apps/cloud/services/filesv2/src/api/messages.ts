@@ -167,6 +167,10 @@ const messages: Record<string, [string, string]> = {
     `Versions, months: enter a whole number from ${limits.months.min} to ${limits.months.max}.`,
     `Versionen, Monate: Gib eine ganze Zahl von ${limits.months.min} bis ${limits.months.max} ein.`,
   ],
+  versions_changed: [
+    "Somebody changed the numbers of the versions meanwhile, so nothing was saved. Read the settings again before you save.",
+    "Jemand hat die Zahlen der Versionen inzwischen geändert, deshalb wurde nichts gespeichert. Lies die Einstellungen neu, bevor du speicherst.",
+  ],
   root_target_required: [
     "Use the storage-root entry ref from bases.list as the target and put the folder in path.",
     "Verwende den Wurzelverweis aus bases.list als Ziel und gib den Ordner in path an.",

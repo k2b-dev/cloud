@@ -4,7 +4,16 @@ import { basename, resolve } from "node:path";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../../packages/ui/test/browser";
-import { activityRange, adminRowId, shareRange, storageRange, templateRange, uploadRange } from "./files-admin.fixture";
+import {
+  activityRange,
+  adminRowId,
+  configuration,
+  settingsStates,
+  shareRange,
+  storageRange,
+  templateRange,
+  uploadRange,
+} from "./files-admin.fixture";
 
 // The deeds of the Files administration with its islands running: what each sends, and what it asks first. The
 // pictures of every state are FilesAdmin.browser.test.ts.
@@ -1394,11 +1403,66 @@ test("the version numbers explain themselves while somebody types and are saved 
       .getByText("Dazu bleibt die neueste Version aus jeder der letzten 4 Wochen und aus dem letzten Monat.", { exact: false })
       .waitFor();
     await saveSettings(page);
-    expect(posted("/api/filesv2/admin/configuration")[0]!.body).toMatchObject({ versions: { last: 5, days: 0, weeks: 4, months: 1 } });
+    expect(posted("/api/filesv2/admin/configuration")[0]!.body).toMatchObject({
+      versions: { last: 5, days: 0, weeks: 4, months: 1 },
+      versionsBefore: { last: 10, days: 30, weeks: 0, months: 12 },
+    });
   } finally {
     await page.close();
   }
 }, 60_000);
+
+test.each([1440, 390])(
+  "version numbers another administrator saved meanwhile are not lowered unseen (%s)",
+  async (width) => {
+    const page = await open("einstellungen");
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      // Another administrator raised the days from 30 to 365 while this page stood open.
+      let saved = { last: 10, days: 365, weeks: 0, months: 12 };
+      const refused: unknown[] = [];
+      await page.route("**/api/filesv2/admin/configuration", async (route) => {
+        const { versions, versionsBefore } = route.request().postDataJSON();
+        if (Bun.deepEquals(versionsBefore, saved)) {
+          saved = versions;
+          return route.fulfill({ json: { saved: true } });
+        }
+        refused.push(versions);
+        return route.fulfill({ status: 409, json: { code: "versions_changed", message: "Lies die Einstellungen neu." } });
+      });
+      await page.route("**/api/filesv2/admin?*", (route) =>
+        route.fulfill({ json: { ...settingsStates.einstellungen!(), configuration: { ...configuration, versions: saved } } }),
+      );
+      const group = page.getByRole("region", { name: "Versionen", exact: true });
+      const number = (name: string) => group.getByRole("spinbutton", { name, exact: true });
+      const lower = group.getByText("Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen", { exact: false });
+      const collabora = page.getByRole("textbox", { name: "Adresse" }).last();
+      await collabora.fill("https://office.example.org/");
+      await number("Letzte Versionen").fill("20");
+      expect(await lower.count()).toBe(0);
+      await page.getByRole("button", { name: "Speichern" }).click();
+      await page.getByText("Die Seite zeigt jetzt die neuen Zahlen mit deinen Änderungen", { exact: false }).waitFor();
+      expect(refused).toEqual([{ last: 20, days: 30, weeks: 0, months: 12 }]);
+      expect(saved.days).toBe(365);
+      // The page has the other administrator's days, keeps what was typed here, and has nothing to warn about.
+      expect(await number("Tage").inputValue()).toBe("365");
+      expect(await number("Letzte Versionen").inputValue()).toBe("20");
+      expect(await collabora.inputValue()).toBe("https://office.example.org/");
+      expect(await lower.count()).toBe(0);
+      // Sixty days were more than this page showed at first and are less than what is saved, so now it warns.
+      await number("Tage").fill("60");
+      await lower.waitFor();
+      await group.evaluate((node) => node.scrollIntoView({ block: "start" }));
+      await shot(page, "version-numbers-changed", width);
+      await number("Tage").fill("365");
+      await Promise.all([page.waitForEvent("domcontentloaded"), page.getByRole("button", { name: "Erneut versuchen" }).click()]);
+      expect(saved).toEqual({ last: 20, days: 365, weeks: 0, months: 12 });
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
 
 test("version numbers that cannot be read show empty, and saving without new ones keeps what is stored", async () => {
   const page = await open("einstellungen-unlesbar");

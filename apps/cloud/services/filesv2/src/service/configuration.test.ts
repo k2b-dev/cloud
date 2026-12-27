@@ -190,8 +190,8 @@ test("saved version numbers join the audit and the invalidated keys; a client wi
   expect(versionNumbers.saveVersionNumbers).not.toHaveBeenCalled();
   spyOn(versionNumbers, "saveVersionNumbers").mockResolvedValue({ from: null, to: versions });
   const invalidate = spyOn(settingsCache, "invalidateSettingsCache").mockResolvedValue();
-  await writeConfiguration({ ...input, token: "new-token", versions }, call);
-  expect(versionNumbers.saveVersionNumbers).toHaveBeenCalledWith(tx, versions);
+  await writeConfiguration({ ...input, token: "new-token", versions, versionsBefore: null }, call);
+  expect(versionNumbers.saveVersionNumbers).toHaveBeenCalledWith(tx, versions, null);
   expect(audit.record).toHaveBeenLastCalledWith(
     expect.objectContaining({
       reason: "Versions per file: not readable → last 5, days 0, weeks 0, months 12",
