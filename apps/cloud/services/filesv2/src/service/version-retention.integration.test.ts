@@ -9,7 +9,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
-import { DEFAULT_VERSION_RETENTION, type VersionRetention } from "../contracts";
+import { ConfigurationInputSchema, DEFAULT_VERSION_RETENTION, type VersionRetention } from "../contracts";
 import { migrateS3Store } from "../data/s3-store-migration";
 import * as maintenance from "../maintenance-schedule";
 import { readConfiguration, resetConfiguration, writeConfiguration } from "./configuration";
@@ -166,6 +166,39 @@ suite("Files version numbers and their maintenance", () => {
       undefined,
       { from: chosen, to: DEFAULT_VERSION_RETENTION },
     ]);
+  });
+
+  test("an older page or script that saves without the numbers, or with null, removes no version", async () => {
+    // Forty versions, of which the defaults would drop some.
+    await save({ last: 40, days: 0, weeks: 0, months: 0 });
+    const id = await file("a.txt", 40);
+    await sweepVersions({ signal });
+    // What such a client sends, read as the API reads it.
+    const older = async (extra: { versions?: null }) =>
+      writeConfiguration(ConfigurationInputSchema.parse(JSON.parse(JSON.stringify({ ...(await configuration()), ...extra }))), call);
+    const nothingGoes = async () => {
+      await sweepVersions({ signal });
+      await sql.begin((tx) => pruneAfterVersion(tx, id));
+      expect(await ages(id)).toHaveLength(40);
+      expect(await queued()).toEqual([]);
+    };
+    for (const extra of [{}, { versions: null }]) {
+      await older(extra);
+      // No new pass starts, because the numbers did not change.
+      expect([...(await sql`SELECT pending FROM filesv2.version_pass`)]).toEqual([{ pending: false }]);
+      await nothingGoes();
+      // It does not replace numbers that cannot be read either, so they never turn into the defaults.
+      const [stored] = await sql<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = ${VERSIONS_KEY}`;
+      await sql`UPDATE settings.entries SET value = 'unreadable' WHERE key = ${VERSIONS_KEY}`;
+      await older(extra);
+      expect(await readVersionNumbers()).toBeNull();
+      await nothingGoes();
+      await sql`UPDATE settings.entries SET value = ${stored!.value} WHERE key = ${VERSIONS_KEY}`;
+    }
+    // The defaults would have dropped versions of this file.
+    await save(DEFAULT_VERSION_RETENTION);
+    await sweepVersions({ signal });
+    expect((await ages(id)).length).toBeLessThan(40);
   });
 
   test("a number outside its limits is refused by name and changes nothing", async () => {
