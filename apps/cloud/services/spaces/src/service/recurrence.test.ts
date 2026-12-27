@@ -359,6 +359,26 @@ describe("a series that was cut and moves as a whole", () => {
     { day: "2027-04-05", time: "other" },
   ];
 
+  // Dates stored before they went by number can lie beside the events: an hour after a clock change, days in a month.
+  test("a date beside the events stays beside them, and no two dates meet", () => {
+    const zone = "Europe/Berlin";
+    const dateConfig = { timeZone: zone };
+    for (const rule of [...rules, "FREQ=WEEKLY;INTERVAL=2"]) {
+      const old = series(zone, "2027-02-01", "09:00", rule);
+      const events = starts(old, zone).slice(0, 12);
+      const beside = events.flatMap((event) => [-2 * 86_400_000, -3_600_000, 3_600_000].map((by) => new Date(Date.parse(event) + by)));
+      const dates = [...new Set([...events, ...beside.map((date) => date.toISOString())])].filter((date) => date >= events[0]!);
+      for (const day of ["2027-01-30", "2027-02-03", "2027-03-29", "2027-09-20"]) {
+        const nextStart = local(zone, day, "09:00");
+        const moved = movedSeriesDates({ event: old, from: old.start, nextStart, dates, dateConfig });
+        const next = starts(series(zone, day, "09:00", rule), zone);
+
+        expect(new Set(moved.values()).size, `${rule} to ${day}`).toBe(dates.length);
+        expect([...moved].filter(([, to]) => next.includes(to)).map(([from]) => from)).toEqual(events);
+      }
+    }
+  });
+
   test.each(zones.flatMap((zone) => rules.flatMap((rule) => ["00:00", "09:00"].map((time) => ({ zone, rule, time })))))(
     "$rule at $time in $zone keeps its events and the dates left out of them",
     ({ zone, rule, time }) => {

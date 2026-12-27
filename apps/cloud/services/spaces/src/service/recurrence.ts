@@ -438,8 +438,9 @@ export const endRecurrenceBefore = (
 /**
  * Where dates of a series go when its events from `from` on move to start at `nextStart`: the n-th date of the series
  * becomes the n-th date of the moved one. Moving them by the distance of the start would miss the event across a clock
- * change or into a month of another length, and an excluded date would return. A date that the series does not have
- * moves by that distance.
+ * change or into a month of another length, and an excluded date would return. A date beside the events, as another
+ * zone or an earlier move leaves it, keeps its place between the same two events: on an event it would hide that one
+ * or meet the date that belongs there.
  */
 export const movedSeriesDates = (params: {
   event: RecurringEvent;
@@ -448,28 +449,33 @@ export const movedSeriesDates = (params: {
   dates: string[];
   dateConfig?: DateContext;
 }): Map<string, string> => {
-  const moved = new Map<string, string>();
-  if (params.dates.length === 0) return moved;
+  if (params.dates.length === 0) return new Map();
   const series = withRule(params.event, unboundedRule(params.event.recurrence!.rrule));
-  const from = toDate(params.from);
+  const from = toDate(params.from).getTime();
   const nextStart = toDate(params.nextStart);
   const last = Math.max(...params.dates.map((date) => toDate(date).getTime()));
-  const starts = startsBefore(series, new Date(last + HALF_DAY), params.dateConfig);
-  const first = starts.findIndex((start) => start.getTime() > from.getTime() - HALF_DAY);
-  const ordinals = params.dates.map((date) => starts.findIndex((start) => Math.abs(start.getTime() - toDate(date).getTime()) < HALF_DAY));
+  // One more than the dates need, for the distance to the event after the last one.
+  const known = startsBefore(series, new Date(last + HALF_DAY), params.dateConfig).length;
+  const starts = startsBefore(series, FAR, params.dateConfig, known + 1).map((start) => start.getTime());
+  const first = starts.findIndex((start) => start > from - HALF_DAY);
   const next = startsBefore(
     // An event without a length would not count as one at the start of its range.
     { ...series, start: nextStart, end: new Date(nextStart.getTime() + 1), recurrence: { ...series.recurrence!, dtstart: nextStart } },
     FAR,
     params.dateConfig,
-    Math.max(0, ...ordinals.map((ordinal) => ordinal - first)) + 1,
-  );
-  params.dates.forEach((date, index) => {
-    const ordinal = ordinals[index]!;
-    const target = first >= 0 && ordinal >= first ? next[ordinal - first] : undefined;
-    moved.set(date, toIso(target ?? new Date(toDate(date).getTime() + nextStart.getTime() - from.getTime())));
-  });
-  return moved;
+    known + 1,
+  ).map((start) => start.getTime());
+  const place = (time: number): number => {
+    const ordinal = starts.findLastIndex((start) => start - HALF_DAY < time);
+    const [start, following] = [starts[ordinal], starts[ordinal + 1]];
+    const [target, followingTarget] = [next[ordinal - first], next[ordinal - first + 1]];
+    if (first < 0 || start === undefined || target === undefined) return time + nextStart.getTime() - from;
+    const beside = time - start;
+    if (beside < HALF_DAY || following === undefined || followingTarget === undefined) return target + beside;
+    // Days after the event: a shorter month must not carry the date onto the next one.
+    return target + Math.round((beside * (followingTarget - target)) / (following - start));
+  };
+  return new Map(params.dates.map((date) => [date, toIso(new Date(place(toDate(date).getTime())))]));
 };
 
 /**

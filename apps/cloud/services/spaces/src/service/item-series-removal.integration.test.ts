@@ -956,6 +956,42 @@ suite("Spaces series removal", () => {
     expect((await items.get({ id: changed }))?.recurrenceId).toBe(at("2027-03-15"));
   });
 
+  // A series that moved across a clock change before its dates went by number has a changed event an hour beside its
+  // event, and the event beside it. Whatever became of that one, neither may take the place of the other.
+  test.each(["changed", "removed"])("a changed event an hour beside a %s one of its series keeps its own place", async (other) => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const space = await board();
+    const at = (day: string, time = "09:00") => local(installationZone, day, time).toISOString();
+    const id = await series(space, { startsAt: at("2027-03-01"), rrule: "FREQ=WEEKLY;COUNT=9", dateConfig });
+    const beside = await change(space, id, at("2027-04-05"), at("2027-04-05", "14:00"), dateConfig);
+    await sql`UPDATE spaces.items SET recurrence_id = ${at("2027-04-05", "08:00")}::timestamptz WHERE id = ${beside}::uuid`;
+    if (other === "changed") await change(space, id, at("2027-04-05"), at("2027-04-05", "11:00"), dateConfig);
+    else await remove(space, id, at("2027-04-05"), "this");
+    const before = await count(space, dateConfig);
+
+    for (const day of ["2027-03-02", "2027-03-29", "2027-03-01"]) {
+      await moveSeries(space, id, local(installationZone, day, "09:00"), false, dateConfig);
+      expect(await count(space, dateConfig), day).toBe(before);
+    }
+  });
+
+  test("a date removed in the installation's zone stays removed when a person in another zone moves the series", async () => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: "UTC" };
+    const space = await board();
+    const at = (day: string) => local(installationZone, day, "09:00").toISOString();
+    const id = await series(space, { startsAt: at("2027-03-01"), rrule: "FREQ=WEEKLY;COUNT=9", dateConfig });
+    await remove(space, id, at("2027-04-05"), "this");
+    const counts = async () => [await count(space, { timeZone: installationZone }), await count(space, dateConfig)];
+    const before = await counts();
+
+    await moveSeries(space, id, local(installationZone, "2027-03-02", "09:00"), false, dateConfig);
+
+    expect(await counts()).toEqual(before);
+    expect(await exclusions(id)).toEqual([at("2027-04-06")]);
+  });
+
   // Every second day moved by two days: each changed event takes the date the next one had.
   test("changed events that take each other's dates move together", async () => {
     const space = await board();
