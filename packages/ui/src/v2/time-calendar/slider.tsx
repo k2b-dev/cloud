@@ -109,6 +109,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
 
   onMount(() => {
     props.ref({ lean });
+    calendar.endPull = end;
     const watch = new ResizeObserver(() => root.clientWidth > 0 && measure());
     watch.observe(root);
     onCleanup(() => watch.disconnect());
@@ -184,14 +185,18 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     }
     lean(place);
   };
-  const up = (event: PointerEvent) => {
-    if (!drag || event.pointerId !== drag.id) return;
+  const end = () => {
+    if (!drag?.moving) return;
     const ended = drag;
     drag = undefined;
-    if (!ended.moving) return;
     if (ended.stretching && ended.step) calendar.restBand(ended.step);
     lean(undefined);
     ended.release?.();
+  };
+  const up = (event: PointerEvent) => {
+    if (event.pointerId !== drag?.id) return;
+    end();
+    drag = undefined;
   };
 
   const keydown = (event: KeyboardEvent) => {
