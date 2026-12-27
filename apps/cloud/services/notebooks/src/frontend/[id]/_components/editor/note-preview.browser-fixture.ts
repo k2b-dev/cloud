@@ -460,7 +460,7 @@ export const startNoteServer = async () => {
       const notePage = wholePage || url.searchParams.has("lastChange");
       const details = url.searchParams.has("details");
       // The server drew the note's blocks in time, or left them to the editor.
-      const blocks = url.searchParams.has("late") ? null : blocksOf(editorText(note, readOnly), readOnly ? "readonly" : "write");
+      const blocks = url.searchParams.has("late") ? null : blocksOf(editorText(note), readOnly ? "readonly" : "write");
       const early = { blocks, complete: blocks !== null, imageSizes: IMAGE_SIZES };
       const props = {
         ...(notePage ? change : {}),

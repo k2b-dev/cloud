@@ -14,10 +14,10 @@ export type EarlyView = {
 };
 
 /**
- * A stored text as the editor shows it. A note opened for writing holds every character of the saved document at its own
- * place, so each of the two signs of a Windows line end is a line break there. For reading they are one.
+ * A stored text as the editor shows it. The editor holds every character of the saved document at its own place, so each
+ * of the two signs of a Windows line end is a line break.
  */
-export const editorText = (stored: string, readOnly: boolean): string => stored.replace(readOnly ? /\r\n?/g : /\r/g, "\n");
+export const editorText = (stored: string): string => stored.replaceAll("\r", "\n");
 
 /** The early view's HTML, with the blocks' drawings in their places. */
 export const earlyViewHtml = ({ parts }: EarlyView, blocks: BlockPreviewResult["blocks"] | undefined): string =>
