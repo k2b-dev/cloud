@@ -108,6 +108,16 @@ export default function PdfEditor(props: { site: Site }) {
     previews?.show(next);
   };
 
+  const [asking, setAsking] = createSignal(false);
+  const ask = async (question: Parameters<typeof Dialog.confirm>[0]) => {
+    setAsking(true);
+    try {
+      return await Dialog.confirm(question);
+    } finally {
+      setAsking(false);
+    }
+  };
+
   // ---- opening a file ----
 
   let nextId = 0;
@@ -148,7 +158,7 @@ export default function PdfEditor(props: { site: Site }) {
       const info = result.data;
       if (info.protection !== "none") return refuse(info.protection === "password" ? "PASSWORD_REQUIRED" : "RESTRICTED");
       if (info.dynamicForm) return refuse("UNSUPPORTED");
-      if (unsaved() && !(await Dialog.confirm({ title: t().replaceTitle, description: t().changesLost, confirm: t().replace }))) return;
+      if (unsaved() && !(await ask({ title: t().replaceTitle, description: t().changesLost, confirm: t().replace, danger: true }))) return;
       if (signal.aborted) return;
       show({ id: `f${++nextId}`, name: file.name, bytes, pages: info.pages });
     } catch {
@@ -192,8 +202,9 @@ export default function PdfEditor(props: { site: Site }) {
   };
   const back = () => setHistory(undo);
   // The key belongs to the pages. A registered shortcut takes it from text fields too, so there is none while the save
-  // dialog is open: there it takes back typing, and the PDF is made from the pages as they stand.
-  const dialogOpen = createMemo(() => saving() !== undefined);
+  // dialog is open: there it takes back typing, and the PDF is made from the pages as they stand. Behind a question the
+  // pages do not change either.
+  const dialogOpen = createMemo(() => saving() !== undefined || asking());
   createEffect(() => {
     if (dialogOpen()) return;
     const shortcut = hotkeys.create({ "mod+z": { label: t().undo, run: () => void back() } });
@@ -201,7 +212,7 @@ export default function PdfEditor(props: { site: Site }) {
   });
 
   const startOver = async () => {
-    const confirmed = await Dialog.confirm({
+    const confirmed = await ask({
       title: t().startOverTitle,
       description: t().startOverText,
       confirm: t().startOver,
@@ -259,7 +270,7 @@ export default function PdfEditor(props: { site: Site }) {
   let leaving = false;
   const unsaved = () => !leaving && history().before.length > 0 && history().now !== saved;
   askBeforeLeaving(unsaved, async () => {
-    leaving = await Dialog.confirm({ title: t().leaveTitle, description: t().changesLost, confirm: t().leave });
+    leaving = await ask({ title: t().leaveTitle, description: t().changesLost, confirm: t().leave });
     return leaving;
   });
   onMount(() => {

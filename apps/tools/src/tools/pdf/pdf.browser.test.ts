@@ -237,7 +237,7 @@ test("pages are chosen, moved, turned and taken back, and the saved PDF has them
   await visit({}, async ({ page, open, loaded }) => {
     expect(loaded.filter((path) => path.endsWith(".js")).length).toBeGreaterThan(0);
     const before = loaded.length;
-    await addLetters(page, open);
+    await openLetters(page, open);
     await drawn(page, 5);
     console.log(`${browserName} loads for the first file: ${loaded.slice(before).join(", ")}`);
     expect(await order(page)).toBe("a1 a2 a3 a4 a5");
@@ -286,7 +286,7 @@ test("pages are chosen, moved, turned and taken back, and the saved PDF has them
 
 test("a changed arrangement is asked about before the page is left through a link", async () => {
   await visit({}, async ({ page, open }) => {
-    await addLetters(page, open);
+    await openLetters(page, open);
     await tile(page, "Page 1: page 1 of a.pdf").focus();
     await page.keyboard.press("r");
     const link = page.getByRole("link", { name: "Speed test" }).first();
@@ -303,7 +303,7 @@ test("a changed arrangement is asked about before the page is left through a lin
 
 test("the undo key takes back a step on the pages, and typing in the name of the new PDF", async () => {
   await visit({}, async ({ page, open }) => {
-    await addLetters(page, open);
+    await openLetters(page, open);
     // as the shortcut itself decides between the two keys
     const key = `${await page.evaluate(() => (/mac/i.test(navigator.userAgent) ? "Meta" : "Control"))}+z`;
     await tile(page, "Page 1: page 1 of a.pdf").focus();
@@ -357,6 +357,9 @@ test("while another PDF is read the open one can be changed, and nothing is lost
     expect(await order(page)).toBe("a2 a1 a3 a4 a5");
     await back.click();
     await release();
+    await question.waitFor();
+    // behind the question the undo key changes nothing
+    await page.keyboard.press(`${await page.evaluate(() => (/mac/i.test(navigator.userAgent) ? "Meta" : "Control"))}+z`);
     await question.getByRole("button", { name: "Cancel" }).click();
     await question.waitFor({ state: "hidden" });
     // the change is still there, and so is the step before it
@@ -385,7 +388,7 @@ test("while another PDF is read the open one can be changed, and nothing is lost
 
 test("what was downloaded is not called lost, until the pages change again", async () => {
   await visit({}, async ({ page, open }) => {
-    await addLetters(page, open);
+    await openLetters(page, open);
     await save(page);
     await download(page);
     // the toast, which a screen reader also hears
@@ -450,7 +453,7 @@ test("of several files none opens, a file that is no PDF is named, and the open 
 
 test("a finger drags a page after a short rest and only chooses it with a tap", async () => {
   await visit({ viewport: { width: 390, height: 844 }, hasTouch: true }, async ({ page, open }) => {
-    await addLetters(page, open);
+    await openLetters(page, open);
     await drawn(page, 3);
     await tile(page, "Page 2: page 2 of a.pdf").tap();
     expect(await tile(page, "Page 2: page 2 of a.pdf").getAttribute("aria-selected")).toBe("true");
@@ -570,7 +573,7 @@ test("an embedded font and a picture are painted in the painting worker", async 
 test("a browser that cannot paint in a worker shows no preview and never paints on the page", async () => {
   const init = () => Reflect.deleteProperty(globalThis, "OffscreenCanvas");
   await visit({ init }, async ({ page, open }) => {
-    await addLetters(page, open);
+    await openLetters(page, open);
     await page.getByText("No preview").first().waitFor();
     expect(await page.locator(".pdf-grid img").count()).toBe(0);
     await tile(page, "Page 1: page 1 of a.pdf").click();
@@ -897,7 +900,7 @@ test("nothing is cut off and the grid starts and ends where the other parts do",
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const)
       await visit({ viewport: { width, height: 900 }, colorScheme, hasTouch: width === 390 }, async ({ page, open }) => {
-        await addLetters(page, open);
+        await openLetters(page, open);
         await drawn(page, 3);
         await tiles(page).nth(1).click();
         await settled(page);
