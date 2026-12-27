@@ -9,6 +9,9 @@ import { migrateCloudAi } from "./migrate";
 const id = (kind: number, n: number) => `${kind.toString(16).padStart(8, "0")}-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 const member = id(1, 0),
   owner = id(1, 1);
+// The foreign keys through which deleting a group removes its memberships and edges, in the order of the migration.
+const groupCascades = ["user_groups_v2_group_id_fkey", "group_groups_v2_parent_group_id_fkey", "group_groups_v2_child_group_id_fkey"];
+const rollback = new Error("roll back the deleted group");
 type Plan = { "Node Type": string; "Actual Rows": number; Plans?: Plan[] };
 const nodes = (plan: Plan): Plan[] => [plan, ...(plan.Plans ?? []).flatMap(nodes)];
 
@@ -65,12 +68,24 @@ suiteFor("database", "valkey")("AI live group reachability", () => {
     return { id: projectId, shortId };
   };
   const clear = () => sql`DELETE FROM events.outbox`;
-  const recipients = async () => {
-    const rows = await sql<{ project: string; user: string; count: number }[]>`SELECT payload->'d'->>'projectId' AS project,
+  const recipients = async (db = sql) => {
+    const rows = await db<{ project: string; user: string; count: number }[]>`SELECT payload->'d'->>'projectId' AS project,
       substr(ordering_key,3) AS "user", count(*)::int AS count FROM events.outbox
       WHERE kind='live' AND app_id='core' AND payload->'d'->>'type'='ai.invalidated'
       GROUP BY 1,2 ORDER BY 1,2`;
     return rows;
+  };
+  // PostgreSQL fires the cascades of one delete in the order of their trigger names, compared as text.
+  const cascadesInFiringOrder = (db: typeof sql) => db<{ trigger: string; foreignKey: string }[]>`
+    SELECT t.tgname AS trigger, c.conname AS "foreignKey" FROM pg_trigger t JOIN pg_constraint c ON c.oid=t.tgconstraint
+    WHERE t.tgrelid='auth.groups'::regclass AND t.tgisinternal AND t.tgtype & 8 <> 0 -- 8: fires on DELETE
+      AND c.conrelid IN ('auth.user_groups_v2'::regclass,'auth.group_groups_v2'::regclass)
+    ORDER BY t.tgname`;
+  // The names PostgreSQL gives end in a growing number, so their order depends on the age of the server. Fixed names do not.
+  const orderCascades = async (db: typeof sql, foreignKeys: string[]) => {
+    for (const { trigger, foreignKey } of await cascadesInFiringOrder(db))
+      await db`ALTER TRIGGER ${db(trigger)} ON auth.groups RENAME TO ${db(`cascade_${foreignKeys.indexOf(foreignKey)}`)}`;
+    expect((await cascadesInFiringOrder(db)).map((cascade) => cascade.foreignKey)).toEqual(foreignKeys);
   };
   // EXPLAIN the SELECT from the installed function, so the guard checks the production traversal rather than a copy.
   const traversalRows = async (functionName: string, marker: string, parameter: string, value: string) => {
@@ -158,11 +173,21 @@ suiteFor("database", "valkey")("AI live group reachability", () => {
     await sql`DELETE FROM auth.group_groups_v2 WHERE parent_group_id=${parent}::uuid AND child_group_id=${g.leaf}::uuid`;
     expect(await recipients()).toEqual([{ project: otherProject.shortId, user: member, count: 1 }]);
     await clear();
-    await sql`DELETE FROM auth.groups WHERE id=${g.leaf}::uuid`;
-    expect(await recipients()).toEqual([
-      { project: rootProject.shortId, user: member, count: 1 },
-      { project: rootProject.shortId, user: owner, count: 3 },
-    ]);
+    // How often each person is told depends on the order of the cascades; who is told must not.
+    for (const foreignKeys of [groupCascades, groupCascades.toReversed()]) {
+      const deletion = sql.begin(async (tx) => {
+        await orderCascades(tx, foreignKeys);
+        await tx`DELETE FROM auth.groups WHERE id=${g.leaf}::uuid`;
+        expect((await recipients(tx)).map(({ project, user }) => ({ project, user }))).toEqual([
+          { project: rootProject.shortId, user: member },
+          { project: rootProject.shortId, user: owner },
+        ]);
+        throw rollback; // The next order starts from the same groups.
+      });
+      await deletion.catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
+    }
   });
 
   test("rerunning the migration replaces an existing function body without changing its signature", async () => {
