@@ -53,7 +53,7 @@ test("a card without a mark has no empty place for one, so its words keep the sa
   );
   expect([...html.matchAll(/class="k2-tile-button-visual"/g)]).toHaveLength(1);
   expect(html).toContain('class="k2-mk"');
-  expect(html).not.toContain("data-picture");
+  expect(html).not.toContain("k2-tile-button-picture");
 });
 
 test("a picture stands before the words, hidden from assistive technology, and takes the place of the mark", () => {

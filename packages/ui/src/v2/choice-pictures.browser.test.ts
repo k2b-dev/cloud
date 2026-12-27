@@ -48,7 +48,7 @@ const layout = (page: Page) =>
   page.evaluate(() =>
     Object.fromEntries(
       [...document.querySelectorAll("section")].flatMap((section) => {
-        const cards = [...section.querySelectorAll<HTMLElement>("[data-picture]")];
+        const cards = [...section.querySelectorAll<HTMLElement>(".k2-tile-button:has(.k2-tile-button-picture)")];
         if (!cards.length) return [];
         const lines = new Map<number, number>();
         for (const card of cards) {
@@ -85,7 +85,7 @@ for (const width of [680, 440, 358])
   test(`at ${width} px no picture leaves its card and all pictures of a question stand on one height`, () =>
     withPage(width, async (page) => {
       const found = await page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>("[data-picture]")].flatMap((card) => {
+        [...document.querySelectorAll<HTMLElement>(".k2-tile-button:has(.k2-tile-button-picture)")].flatMap((card) => {
           const ground = card.querySelector(".k2-tile-button-picture")!.getBoundingClientRect();
           const wrong = [...card.querySelectorAll('.k2-tile-button-scene :is([class^="k2-pic-"], .k2-av, .k2-mk)')].filter((shape) => {
             const box = shape.getBoundingClientRect();
@@ -114,13 +114,18 @@ test("a picture card is a native radio: arrows choose, the focus shows, the pict
       const group = page.getByRole("radiogroup", { name: "source" });
       const send = group.getByRole("radio", { name: "Your system sends", exact: true });
       const fetch = group.getByRole("radio", { name: "Pulse fetches", exact: true });
-      const boxes = () => group.locator("label").evaluateAll((cards) => cards.map((card) => JSON.stringify(card.getBoundingClientRect())));
+      const boxes = async () => {
+        await settled(page);
+        return group.locator("label").evaluateAll((cards) => cards.map((card) => JSON.stringify(card.getBoundingClientRect())));
+      };
       const before = await boxes();
-      const edge = (at: number) =>
-        group
+      const edge = async (at: number) => {
+        await settled(page);
+        return group
           .locator("label")
           .nth(at)
           .evaluate((card) => ({ outline: getComputedStyle(card).outlineStyle, chosen: getComputedStyle(card, "::after").boxShadow }));
+      };
       const quiet = await edge(1);
       expect(quiet.outline).toBe("none");
       await page.keyboard.press("Tab");
@@ -149,12 +154,14 @@ test("a TileButton with a picture answers with one click and shows pointer, focu
     680,
     async (page) => {
       const one = page.getByRole("button", { name: "Only this event The others stay.", exact: true });
-      const looks = () =>
-        one.evaluate((tile) => ({
+      const looks = async () => {
+        await settled(page);
+        return one.evaluate((tile) => ({
           edge: getComputedStyle(tile, "::after").boxShadow,
           ground: getComputedStyle(tile.querySelector(".k2-tile-button-picture")!).backgroundColor,
           outline: getComputedStyle(tile).outlineStyle,
         }));
+      };
       const rest = await looks();
       expect(rest.outline).toBe("none");
       await one.hover();
@@ -171,6 +178,7 @@ test("a TileButton with a picture answers with one click and shows pointer, focu
       expect((await looks()).outline).toBe("solid");
       await page.keyboard.press("Enter");
       expect(await page.locator("output").innerText()).toBe("Only this event, Only this event");
+      await settled(page);
       const pressed = page.getByRole("button", { name: "Delete all By month" });
       expect(await pressed.getAttribute("aria-pressed")).toBe("true");
       expect(await pressed.evaluate((tile) => getComputedStyle(tile, "::after").boxShadow)).toContain("2px");

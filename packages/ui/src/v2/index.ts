@@ -301,6 +301,7 @@ export { PeriodPanel, type PeriodPanelProps, PeriodPicker, type PeriodPickerProp
 // whether the window is the v2 phone (below 1024 px), for the few deeds that differ there; layout belongs to v2.css
 export { phoneQuery, usePhone } from "./phone";
 export { Picker, type PickerProps } from "./picker";
+export { Picture } from "./picture";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // Work that runs on while the person goes on (an upload): a floating card with its progress and the pieces worth a look.
 export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./progress-tray";
@@ -337,7 +338,6 @@ export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type
 export type { TableEditor, TableSaveResult } from "./table-draft";
 export { createTableLayout, type LayoutColumn, readTableLayout, type TableLayout, type TableLayoutValue } from "./table-layout";
 export { tableOrder } from "./table-order";
-export { Picture } from "./picture";
 export { TileButton, type TileButtonProps } from "./tile-button";
 export { tipText } from "./tips";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";

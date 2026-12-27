@@ -9611,14 +9611,14 @@
 /* A card with a picture above its words (`picture` of a Choice's option or of a TileButton), drawn from the shapes of
    `Picture` below. The room of its group decides, not the window: cards stand below each other with their picture beside
    the words until they have room beside each other. Two cards of a Choice are few enough for the picture on top there too. */
-.k2-ui :is(.k2-choices[data-pictures], .k2-inline[data-wrap]:has(> .k2-tile-button[data-picture])) {
+.k2-ui :is(.k2-choices[data-pictures], .k2-inline[data-wrap]:has(> .k2-tile-button .k2-tile-button-picture)) {
   container: k2-pictures / inline-size;
   display: flex;
   flex-flow: row wrap;
   align-items: stretch;
   gap: 12px;
 }
-.k2-ui .k2-tile-button[data-picture] {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture) {
   /* what the picture stands on: a shape that lies over a line is filled with it */
   --k2-pic-ground: var(--k2-n50);
   /* beside the words; the groups below put it on top */
@@ -9638,15 +9638,15 @@
   background: var(--k2-surface);
   box-shadow: none;
 }
-.k2-ui .k2-choices[data-pictures="2"] > .k2-tile-button[data-picture] {
+.k2-ui .k2-choices[data-pictures="2"] > .k2-tile-button:has(.k2-tile-button-picture) {
   --k2-pic-wrap: wrap;
   --k2-pic-width: 100%;
   --k2-pic-height: 84px;
   --k2-pic-zoom: 1;
 }
 @container k2-pictures (width >= 416px) {
-  .k2-ui .k2-choices:is([data-pictures="2"], [data-pictures="4"]) > .k2-tile-button[data-picture],
-  .k2-ui .k2-inline[data-wrap] > .k2-tile-button[data-picture] {
+  .k2-ui .k2-choices:is([data-pictures="2"], [data-pictures="4"]) > .k2-tile-button:has(.k2-tile-button-picture),
+  .k2-ui .k2-inline[data-wrap] > .k2-tile-button:has(.k2-tile-button-picture) {
     --k2-pic-wrap: wrap;
     --k2-pic-width: 100%;
     --k2-pic-height: 104px;
@@ -9657,7 +9657,7 @@
 }
 /* three in one line; tiles of an Inline up to four */
 @container k2-pictures (width >= 624px) {
-  .k2-ui .k2-choices[data-pictures="3"] > .k2-tile-button[data-picture] {
+  .k2-ui .k2-choices[data-pictures="3"] > .k2-tile-button:has(.k2-tile-button-picture) {
     --k2-pic-wrap: wrap;
     --k2-pic-width: 100%;
     --k2-pic-height: 104px;
@@ -9665,17 +9665,17 @@
     --k2-pic-pad: 14px;
     flex-basis: calc((100% - 24px) / 3);
   }
-  .k2-ui .k2-inline[data-wrap] > .k2-tile-button[data-picture] {
+  .k2-ui .k2-inline[data-wrap] > .k2-tile-button:has(.k2-tile-button-picture) {
     flex-basis: 147px;
   }
 }
 @container k2-pictures (width >= 836px) {
-  .k2-ui .k2-choices[data-pictures="4"] > .k2-tile-button[data-picture] {
+  .k2-ui .k2-choices[data-pictures="4"] > .k2-tile-button:has(.k2-tile-button-picture) {
     flex-basis: calc((100% - 36px) / 4);
   }
 }
 /* the edge lies over the picture, which fills the card up to it */
-.k2-ui .k2-tile-button[data-picture]::after {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture)::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -9700,35 +9700,35 @@
   width: 100%;
   zoom: var(--k2-pic-zoom);
 }
-.k2-ui .k2-tile-button[data-picture] .k2-tile-button-copy {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture) .k2-tile-button-copy {
   flex: 1 1 0;
   padding: 12px 14px 14px;
 }
-.k2-ui .k2-tile-button[data-picture] .k2-tile-button-title {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture) .k2-tile-button-title {
   font-weight: 600;
 }
-.k2-ui .k2-tile-button[data-picture] > .k2-mark {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture) > .k2-mark {
   margin: 12px 14px 0 -4px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-tile-button[data-picture]:where(:not(:disabled, [aria-disabled="true"], [data-disabled])):hover {
+  .k2-ui .k2-tile-button:has(.k2-tile-button-picture):where(:not(:disabled, [aria-disabled="true"], [data-disabled])):hover {
     background: var(--k2-surface);
   }
-  .k2-ui .k2-tile-button[data-picture]:where(:not(:disabled, [aria-disabled="true"], [data-disabled])):hover::after {
+  .k2-ui .k2-tile-button:has(.k2-tile-button-picture):where(:not(:disabled, [aria-disabled="true"], [data-disabled])):hover::after {
     box-shadow: inset 0 0 0 1px var(--k2-n400);
   }
 }
-.k2-ui .k2-tile-button[data-picture]:where(:not(:disabled, [aria-disabled="true"], [data-disabled])):active {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture):where(:not(:disabled, [aria-disabled="true"], [data-disabled])):active {
   --k2-pic-ground: var(--k2-n100);
 }
-.k2-ui .k2-tile-button[data-picture]:is([data-checked], [aria-pressed="true"], [aria-current]) {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture):is([data-checked], [aria-pressed="true"], [aria-current]) {
   --k2-pic-ground: var(--k2-blue-tint);
 }
-.k2-ui .k2-tile-button[data-picture]:is([data-checked], [aria-pressed="true"], [aria-current])::after {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture):is([data-checked], [aria-pressed="true"], [aria-current])::after {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
 /* a chosen card already has a blue edge, so the focus stands around it */
-.k2-ui .k2-tile-button[data-picture]:is(:focus-visible, [data-keyed], :has(.k2-mark-input:focus-visible)) {
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture):is(:focus-visible, [data-keyed], :has(.k2-mark-input:focus-visible)) {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
   box-shadow: none;

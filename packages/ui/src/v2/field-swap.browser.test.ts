@@ -47,7 +47,7 @@ for (const width of [1440, 390])
       await page.getByRole("radio", { name: "Fetch" }).check();
       expect(await places(page)).toEqual(server);
       expect(await top(page.getByRole("combobox", { name: "How often" }))).toBe(name);
-      expect(await page.getByText("You get a key.").isVisible()).toBe(false);
+      await page.getByText("You get a key.").waitFor({ state: "hidden" });
       const address = page.getByRole("textbox", { name: "Address" });
       await address.fill("wrong");
       await page.getByText("Not an address").waitFor({ state: "visible" });

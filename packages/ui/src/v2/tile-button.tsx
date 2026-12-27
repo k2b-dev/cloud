@@ -127,7 +127,6 @@ export const TileOption = (props: {
       onFocusOut={() => setKeyed(false)}
       data-k2-part="TileButton"
       data-label-hidden={props.labelHidden ? "" : undefined}
-      data-picture={"picture" in props.content ? "" : undefined}
       data-k2-tip={props.labelHidden ? tipText(props.content.label) : undefined}
       data-checked={props.checked ? "" : undefined}
       data-disabled={props.content.disabled ? "" : undefined}
@@ -211,7 +210,7 @@ export function TileButton<T extends string = string>(incoming: TileButtonProps<
   }
   return (
     <ButtonPart
-      tile={{ current: props.current, picture: "picture" in props }}
+      tile={{ current: props.current }}
       href={props.href}
       onNavigate={props.onNavigate}
       onClick={props.onClick}
