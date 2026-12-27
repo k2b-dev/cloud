@@ -473,7 +473,8 @@ export const writeLayers = async (copiers: readonly Copier[], out: PDFContext, p
       if (own(key).some((layer) => source.get(layer) && !known.has(layer))) copier.lose(`OCProperties.D.${key}`);
     if (!result) {
       result = copier.dictionary(from, new Set([OCGS, D]));
-      result.set(OCGS, copier.list(all, true));
+      // Some viewers stop at an empty place in the list, so one file keeps its places.
+      if (listed) result.set(OCGS, copier.list(all, copiers.length > 1));
       if (!settings) continue;
       const view = PDFDict.withContext(out);
       for (const [key, value] of source.entries(settings)) {
@@ -505,32 +506,46 @@ export const writeLayers = async (copiers: readonly Copier[], out: PDFContext, p
   }
   return result;
 };
+/** How a label can count. Viewers throw away the whole list of labels when one entry has anything else. */
+const STYLES: ReadonlySet<PDFName> = new Set(["D", "R", "r", "A", "a"].map(name));
+const LARGEST = 2 ** 31 - 1;
 type Label = { style?: PDFName; prefix?: PDFString | PDFHexString; number: number };
 export const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
-  const ranges = source
-    .tree(source.catalog.get(name("PageLabels")), "Nums")
-    .flatMap(([key, value]) => (key instanceof PDFNumber ? [{ from: key.asNumber(), dict: source.dict(value) }] : []))
+  const entries = source.tree(source.catalog.get(name("PageLabels")), "Nums");
+  /** Entries of labels that the result does not take over. */
+  const lost = new Set<string>();
+  // Viewers do not look at a key that is no position of a page.
+  const ranges = entries
+    .flatMap(([key, value]) => {
+      const from = key instanceof PDFNumber ? key.asNumber() : -1;
+      if (!Number.isInteger(from) || from < 0 || from >= pages.length) return [];
+      const [found, dict] = [source.get(value), source.dict(value)];
+      const [style, prefix, start] = ["S", "P", "St"].map((key) => source.get(dict?.get(name(key))));
+      if ((found && !dict) || (style && !(style instanceof PDFName)) || (prefix && !isText(prefix)))
+        throw source.damaged("A page label is damaged.");
+      const first = start instanceof PDFNumber ? start.asNumber() : start ? 0 : 1;
+      const counts = Number.isInteger(first) && first > 0 && first <= LARGEST;
+      if (!counts) lost.add("PageLabels.St");
+      if (style && !STYLES.has(style)) lost.add("PageLabels.S");
+      return [{ from, style: style && STYLES.has(style) ? style : undefined, prefix, first: counts ? first : 1 }];
+    })
     .sort((a, b) => a.from - b.from);
   let position = -1;
   const labels = pages.map((_, index): Label => {
     while (ranges[position + 1] && ranges[position + 1]!.from <= index) position++;
     const range = ranges[position];
     // A file without a list shows 1, 2, 3. Pages in front of the first entry of a list show nothing.
-    if (!range) return ranges.length > 0 ? { number: index + 1 } : { style: name("D"), number: index + 1 };
-    const [style, prefix] = ["S", "P"].map((key) => source.get(range.dict?.get(name(key))));
-    if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
-    return {
-      style,
-      prefix,
-      number: (source.number(range.dict?.get(name("St"))) ?? 1) + index - range.from,
-    };
+    if (!range) return entries.length > 0 ? { number: index + 1 } : { style: name("D"), number: index + 1 };
+    return { style: range.style, prefix: range.prefix, number: range.first + index - range.from };
   });
-  return { listed: ranges.length > 0, labels };
+  return { listed: entries.length > 0, labels, lost };
 });
 /** Each page keeps the number that a reader shows for it. */
 export const writeLabels = (picks: readonly { copier: Copier; index: number }[], out: PDFContext): PDFDict | undefined => {
   const any = picks.some(({ copier }) => labelsOf(copier.source, copier.all).listed);
   if (!any) return undefined;
+  for (const copier of new Set(picks.map((pick) => pick.copier)))
+    for (const entry of labelsOf(copier.source, copier.all).lost) copier.lostEntries.add(entry);
   const list = PDFArray.withContext(out);
   let before: Label | undefined;
   for (const [position, { copier, index }] of picks.entries()) {
