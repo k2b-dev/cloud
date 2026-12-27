@@ -329,7 +329,7 @@ databaseSuite()("the facts about a service account", () => {
         const principal = { sub: accountId, principal_type: "service_account" as const, ...subject };
 
         const code = row.kind === "code";
-        // An account at an object may use only the app of that object.
+        // The account of an object runs its orders in the app of that object.
         const app = row.binding?.[0] ?? "grids";
         const [mandate] = await sql<{ id: string }[]>`INSERT INTO auth.mandates
           (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy)
