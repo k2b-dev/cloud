@@ -291,5 +291,6 @@ test("the browser keeps every rule of the shipped sheet that it keeps of the pla
   };
   const kept = await count(plain);
   expect(kept).toBeGreaterThan(500);
-  expect(await count(shipped)).toBe(kept);
+  // and the rule that keeps WebKit up to date (`PLACE_MARKS`)
+  expect(await count(shipped)).toBe(kept + 1);
 }, 60_000);

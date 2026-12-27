@@ -14,7 +14,7 @@ import { launchBrowser, launchHookMs } from "../../test/browser";
 // one, several in a row, empty, with only a space, one in another, first, last), and asks the browser for every rule
 // that ships in another form whether both forms match the same elements. The seed is fixed: every run asks the same.
 const TREES = 1500;
-const STEPS = 60;
+const PAGES = 400;
 const SEED = 7048;
 
 type Tree = { tag: string; classes: string[]; attributes: [string, string][]; children: (Tree | string)[] };
@@ -113,7 +113,14 @@ const shipped = selectors(shippedV2Css(source));
 /** The rules that ship in another form than the model's: [model, shipped]. */
 const pairs = model.flatMap((selector, index) => (selector === shipped[index] ? [] : [[still(selector), still(shipped[index]!)] as const]));
 const written = selectors(source).filter((_, index) => model[index] !== shipped[index]);
-const chains = written.flatMap((selector) => selectorParser().astSync(selector).nodes);
+/** The selectors of each of these rules as written. */
+const chainsOf = written.map((selector) => selectorParser().astSync(selector).nodes);
+const chains = chainsOf.flat();
+/** A tree that holds what one of these selectors asks for, in one of three without wrappers. */
+const plantOf = (chains: Selector[]): Tree => {
+  const seed = chain(compounds(pick(chains)));
+  return { ...element(), children: random() < 0.33 ? seed : wrap(seed, seed) };
+};
 /** Trees that hold what the written rules ask for, with wrappers. */
 const plant = (count: number): Tree[] => {
   const seeds = Array.from({ length: count }, () => chain(compounds(pick(chains))));
@@ -149,7 +156,8 @@ const open = async () => {
 type Harness = { build: (tree: Tree | string) => Element };
 
 test("the form that ships matches the same elements as the form the model describes, in random trees with wrappers", async () => {
-  expect(shipped.length).toBe(model.length);
+  // the last rule only keeps WebKit up to date and matches nothing (`PLACE_MARKS`)
+  expect(shipped.length).toBe(model.length + 1);
   expect(pairs.length).toBeGreaterThan(20);
   const page = await open();
   try {
@@ -180,59 +188,221 @@ test("the form that ships matches the same elements as the form the model descri
 }, 60_000);
 
 // A match on a tree that stands still says nothing about a page that changes: a browser asks a rule again only where it
-// knows that a change can matter, and the shipped form narrows that. So two pages, one with each form, go through the
-// same changes, and after each one every element has the same rules in both.
-test("after every change of a page, the form that ships has restyled the same elements as the model's", async () => {
-  const start = plant(60);
-  const changes = Array.from({ length: STEPS }, () => ({ at: random(), place: random(), kind: random(), tree: pick(plant(4)) }));
-  const run = async (form: 0 | 1) => {
-    const page = await open();
-    try {
-      // settled: nothing here moves or loads; each look comes right after its change, which is the question
-      return await page.evaluate(
-        ({ start, changes, rules }) => {
-          const { build } = window as unknown as Harness;
-          for (const index of rules.keys()) CSS.registerProperty({ name: `--rule-${index}`, syntax: "*", inherits: false });
-          const sheet = document.createElement("style");
-          sheet.textContent = rules.map((rule, index) => `${rule}{--rule-${index}:1}`).join("\n");
-          document.head.append(sheet);
-          document.body.append(...start.map(build));
-          const look = () => {
-            void document.body.offsetHeight;
-            return [...document.body.querySelectorAll("*")].map((element) => {
-              const style = getComputedStyle(element);
-              return rules.flatMap((_, index) => (style.getPropertyValue(`--rule-${index}`) ? [index] : [])).join(" ");
-            });
-          };
-          const seen = [look()];
-          for (const { at, place, kind, tree } of changes) {
-            const all = [...document.body.querySelectorAll("*")];
-            const wrappers = all.filter((element) => element.localName.startsWith("solid-"));
-            const from = kind < 0.6 && wrappers.length ? wrappers : all;
-            const target = from[Math.floor(at * from.length)]!;
-            const child = target.children[Math.floor(place * (target.children.length + 1))] ?? null;
-            if (kind < 0.1 || kind > 0.95) target.replaceChildren();
-            else if (kind < 0.3 || kind > 0.85) child?.remove();
-            else target.insertBefore(build(tree).firstChild!, child);
-            seen.push(look());
-          }
-          return seen;
-        },
-        { start, changes, rules: asked.map((pair) => pair[form]) },
-      );
-    } finally {
-      await page.close();
+// knows that a change can matter. So the tests below change a page and compare it after each change with a fresh copy
+// of itself in another document, which the browser has to read anew. They use the whole shipped sheet, because in
+// WebKit one rule can keep another up to date (`PLACE_MARKS` in scripts/v2-island-css.ts).
+const changedAt = model.flatMap((selector, index) => (selector === shipped[index] ? [] : [index]));
+/** The shipped sheet; each rule in another form than the model's also says where it applies, on every width. */
+const marked = () => {
+  const root = postcss.parse(shippedV2Css(source));
+  let index = -1;
+  root.walkRules((rule) => {
+    if (/keyframes$/i.test((rule.parent as postcss.AtRule).name ?? "")) return;
+    index++;
+    const at = changedAt.indexOf(index);
+    if (at < 0) return;
+    rule.selector = still(rule.selector);
+    rule.append({ prop: `--rule-${at}`, value: "1" });
+    for (let around = rule.parent; around?.type === "atrule"; around = around.parent as typeof around) {
+      const query = around as postcss.AtRule;
+      if (query.name === "media" || query.name === "container") Object.assign(query, { name: "media", params: "all" });
     }
-  };
-  // every third rule, so that the test stays short
-  const asked = pairs.filter((_, index) => index % 3 === 0);
-  const [expected, actual] = [await run(0), await run(1)];
-  const rules = new Set(expected.flat().flatMap((rules) => rules.split(" ").filter(Boolean)));
-  const changed = expected.filter((step, index) => index > 0 && step.join() !== expected[index - 1]!.join()).length;
-  console.log(`island-css live: ${asked.length} rules, ${rules.size} matched, ${changed} of ${STEPS} changes changed a match`);
-  const wrong = expected.findIndex((step, index) => step.join("|") !== actual[index]!.join("|"));
-  expect(wrong, "the first change after which the pages differ").toBe(-1);
-  // the changes do reach the rules
-  expect(rules.size).toBeGreaterThan(asked.length / 4);
-  expect(changed).toBeGreaterThan(STEPS / 4);
+  });
+  return root.toString();
+};
+type Live = {
+  build: (tree: Tree | string) => Element;
+  look: () => void;
+  outdated: (rules?: number[]) => { rules: number[]; applied: number[][] };
+};
+
+/** A page with the shipped sheet that can tell which rules it applies differently from a fresh copy of itself. */
+const live = async () => {
+  const page = await open();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(
+    ({ css, count }) => {
+      const frame = document.createElement("iframe");
+      frame.style.cssText = "position:absolute;width:1440px;height:900px";
+      document.documentElement.append(frame);
+      const copy = frame.contentDocument!;
+      copy.body.className = "k2-ui";
+      const every = Array.from({ length: count }, (_, rule) => rule);
+      for (const doc of [document, copy]) {
+        const sheet = doc.createElement("style");
+        sheet.textContent = css;
+        doc.head.append(sheet);
+        const view = doc.defaultView as unknown as typeof globalThis;
+        for (const rule of every) view.CSS.registerProperty({ name: `--rule-${rule}`, syntax: "*", inherits: false });
+      }
+      const applied = (doc: Document, rules: number[]) => {
+        // settled: nothing here moves or loads; each look comes right after its change, which is the question
+        void doc.body.offsetHeight;
+        return [...doc.body.querySelectorAll("*")].map((element) => {
+          const style = doc.defaultView!.getComputedStyle(element);
+          return rules.filter((rule) => style.getPropertyValue(`--rule-${rule}`));
+        });
+      };
+      const outdated = (rules = every) => {
+        const shown = applied(document, rules);
+        copy.body.replaceChildren(...[...document.body.childNodes].map((node) => copy.importNode(node, true)));
+        const fresh = applied(copy, rules);
+        const wrong = fresh.flatMap((right, at) => rules.filter((rule) => right.includes(rule) !== shown[at]!.includes(rule)));
+        return { rules: [...new Set(wrong)], applied: fresh };
+      };
+      Object.assign(window, { look: () => void applied(document, every), outdated });
+    },
+    { css: marked(), count: pairs.length },
+  );
+  return page;
+};
+const named = (rules: number[]) => rules.map((rule) => written[rule]);
+
+const row = '<div class="k2-row"><span class="k2-row-main">Zeile</span></div>';
+const notice = '<div class="k2-notice"><span class="k2-notice-text">Hinweis</span></div>';
+const bar = '<div class="k2-bar"><div class="k2-bar-start"><button class="k2-btn">Mehr</button></div></div>';
+const field = '<div class="k2-field"><div class="k2-flabel"><label>Feld</label></div><div class="k2-input"><input></div></div>';
+const island = (content: string) => `<solid-island>${content}</solid-island>`;
+/** What stands on the page, where something comes, and what comes. */
+const PLACES: [name: string, html: string, into: string, added: string][] = [
+  ["a row after the notice that ends a section", `<div class="k2-sec">${notice}</div>`, ".k2-sec", row],
+  ["a field after the notice that ends a section", `<div class="k2-sec">${notice}</div>`, ".k2-sec", field],
+  ["a list after the notice that ends a section", `<div class="k2-sec">${notice}</div>`, ".k2-sec", `<div class="k2-list">${row}</div>`],
+  ["a field after an island with that notice", `<div class="k2-sec">${island(notice)}</div>`, ".k2-sec", field],
+  ["a field after that notice in its island", `<div class="k2-sec">${island(notice)}</div>`, "solid-island", field],
+  ["a second bar in a band", `<div class="k2-band">${bar}</div>`, ".k2-band", bar],
+  ["a bar after the notice of a band", `<div class="k2-band">${notice}</div>`, ".k2-band", bar],
+  [
+    "a second button in a notice with a title",
+    '<div class="k2-notice" data-title="" data-deeds=""><span class="k2-notice-text"><b>Titel</b><button class="k2-btn">Mehr</button></span></div>',
+    ".k2-notice-text",
+    '<button class="k2-btn">Weniger</button>',
+  ],
+  [
+    "a row before the chosen row in an island",
+    `<div class="k2-list">${row}${island(row.replace(">", " data-selected=''>"))}</div>`,
+    "solid-island",
+    row,
+  ],
+];
+
+test("a page shows what a fresh page shows after something comes and goes at an end", async () => {
+  const page = await live();
+  try {
+    // settled: nothing here moves or loads; each look comes right after its change, which is the question
+    const result = await page.evaluate((places) => {
+      const { look, outdated } = window as unknown as Live;
+      return places.flatMap(([name, html, into, added]) =>
+        (["prepend", "append"] as const).flatMap((end) => {
+          document.body.innerHTML = html;
+          look();
+          const template = document.createElement("template");
+          template.innerHTML = added;
+          const element = template.content.firstElementChild!;
+          document.querySelector(into)![end](element);
+          const came = outdated().rules;
+          element.remove();
+          const went = outdated().rules;
+          return came.length || went.length ? [{ name, end, came, went }] : [];
+        }),
+      );
+    }, PLACES);
+    expect(result.map((each) => ({ ...each, came: named(each.came), went: named(each.went) }))).toEqual([]);
+  } finally {
+    await page.close();
+  }
 }, 60_000);
+
+test("every rule in another form stays up to date while elements come and go around each element it asks about", async () => {
+  state = SEED;
+  const trees = chainsOf.map((chains) => Array.from({ length: 60 }, () => plantOf(chains)));
+  const page = await live();
+  try {
+    // settled: as above
+    const result = await page.evaluate(
+      ({ trees, matchers }) => {
+        const { build, look, outdated } = window as unknown as Live;
+        const wrong: { rule: number; change: string }[] = [];
+        const unasked: number[] = [];
+        const steady: number[] = [];
+        for (const [rule, matcher] of matchers.entries()) {
+          let asked = 0;
+          const seen = new Set<string>();
+          for (const tree of trees[rule]!) {
+            if (asked === 2) break;
+            document.body.replaceChildren(build(tree));
+            if (!document.querySelector(matcher)) continue;
+            asked++;
+            look();
+            const check = (change: string) => {
+              const { rules, applied } = outdated([rule]);
+              if (rules.length) wrong.push({ rule, change });
+              seen.add(String(applied.filter((rules) => rules.length).length));
+            };
+            for (const element of [...document.body.querySelectorAll("*")].slice(0, 14)) {
+              const name = `<${element.localName} class="${element.className}">`;
+              const parent = element.parentElement!;
+              const next = element.nextSibling;
+              const comes = (added: Element, before: Node | null, what: string) => {
+                parent.insertBefore(added, before);
+                check(`${what} ${name} came`);
+                added.remove();
+                check(`${what} ${name} went`);
+              };
+              comes(document.createElement("div"), element, "an element before");
+              comes(document.createElement("div"), next, "an element after");
+              comes(document.createElement("solid-island"), next, "an empty wrapper after");
+              comes(element.cloneNode(true) as Element, element, "a copy before");
+              element.remove();
+              check(`${name} went`);
+              parent.insertBefore(element, next);
+              check(`${name} came back`);
+            }
+          }
+          if (!asked) unasked.push(rule);
+          else if (seen.size < 2) steady.push(rule);
+        }
+        return { wrong, unasked, steady };
+      },
+      { trees, matchers: pairs.map((pair) => pair[1]) },
+    );
+    expect(result.wrong.slice(0, 10).map((each) => ({ ...each, rule: written[each.rule] }))).toEqual([]);
+    // a rule that never matches, or matches the same after every change, is not checked
+    expect(named(result.unasked)).toEqual([]);
+    expect(named(result.steady)).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 120_000);
+
+test("random pages stay up to date through random changes", async () => {
+  state = SEED;
+  const tree = () => plantOf(pick(chainsOf));
+  const pages = Array.from({ length: PAGES }, () => ({
+    trees: [tree(), tree()],
+    changes: Array.from({ length: 4 }, () => ({ at: random(), place: random(), goes: random() < 0.4, tree: tree() })),
+  }));
+  const page = await live();
+  try {
+    // settled: as above
+    const wrong = await page.evaluate((pages) => {
+      const { build, look, outdated } = window as unknown as Live;
+      return pages.flatMap(({ trees, changes }, index) => {
+        document.body.replaceChildren(...trees.map(build));
+        look();
+        const rules = changes.flatMap(({ at, place, goes, tree }) => {
+          const all = [document.body, ...document.body.querySelectorAll("*")];
+          const target = all[Math.floor(at * all.length)]!;
+          const child = target.children[Math.floor(place * (target.children.length + 1))] ?? null;
+          if (goes) child?.remove();
+          else target.insertBefore(build(tree), child);
+          return outdated().rules;
+        });
+        return rules.length ? [{ page: index, rules }] : [];
+      });
+    }, pages);
+    expect(wrong.map((each) => ({ page: each.page, rules: named(each.rules) }))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 120_000);

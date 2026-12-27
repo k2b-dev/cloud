@@ -396,10 +396,19 @@ const paths = (parsed: Parsed, context: Context): string[] => {
 };
 
 /**
- * v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none, and
- * `:has()` stands in the form that costs WebKit least.
+ * Two selectors that match nothing and keep WebKit's look up to date. When an element comes or goes, WebKit asks
+ * `.a:has(> .b:last-child)` again for the neighbour that was or becomes last, but only below a parent it has marked as
+ * "my children ask for the last place". `:has()` sets that mark from the anchor, above the parent, and WebKit clears it
+ * when it styles the parent next, so the anchor keeps an outdated look, also with v2.css as written. A selector that asks
+ * the children themselves sets the mark for good, whether it matches or not.
  */
-export const shippedV2Css = (css: string, parts = v2Parts()): string => transparentIslands(css, parts, true);
+export const PLACE_MARKS = ".k2-ui :first-child:not(*),.k2-ui :last-child:not(*){color:inherit}";
+
+/**
+ * v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none,
+ * `:has()` stands in the form that costs WebKit least, and `PLACE_MARKS` ends the sheet.
+ */
+export const shippedV2Css = (css: string, parts = v2Parts()): string => `${transparentIslands(css, parts, true)}\n${PLACE_MARKS}\n`;
 
 /**
  * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then as written

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
-import { shippedV2Css, transparentIslands } from "./v2-island-css";
+import { PLACE_MARKS, shippedV2Css, transparentIslands } from "./v2-island-css";
 import { v2Parts } from "./v2-parts";
 import { selectorNodes } from "./v2-unkeyed-has";
 
@@ -10,12 +10,16 @@ const W = ":where(solid-island,solid-client)";
 const none = new Set<string>();
 const source = readFileSync(resolve(import.meta.dir, "../src/v2/v2.css"), "utf8");
 const shipped = shippedV2Css(source);
+/** The shipped sheet without the marks at its end, which the model does not have. */
+const rules = shipped.replace(PLACE_MARKS, "");
 
 test("in the shipped sheet, a place in a wrapper names the wrapper's tag and the element's class inside :has()", () => {
   expect(shippedV2Css(".a + .c{x:1}", none)).toContain(`${W}:has(>.a:where(solid-island>.a:last-child,solid-client>.a:last-child))+.c`);
   expect(shippedV2Css(".a:has(+ .b){x:1}", none)).toContain(`+${W}>.b:where(solid-island>.b:first-child,solid-client>.b:first-child)`);
   const around = ":where(:not(solid-island>*):not(solid-client>*),solid-island:first-child>*,solid-client:first-child>*)";
-  expect(shippedV2Css(".a:has(> .b:first-child){x:1}", none)).toBe(`.a:has(>.b:first-child${around},>${W}>.b:first-child${around}){x:1}`);
+  expect(shippedV2Css(".a:has(> .b:first-child){x:1}", none)).toStartWith(
+    `.a:has(>.b:first-child${around},>${W}>.b:first-child${around}){x:1}`,
+  );
   // outside of `:has()` no new element asks for it
   expect(shippedV2Css(".a + .c{x:1}", none)).toContain(`.a+${W}>.c:where(:first-child)`);
 });
@@ -37,7 +41,7 @@ const weights = (css: string): number[] =>
 test("every selector of the shipped sheet weighs what the model's weighs", () => {
   const expected = weights(transparentIslands(source, v2Parts()));
   expect(expected.length).toBeGreaterThan(4000);
-  expect(weights(shipped)).toEqual(expected);
+  expect(weights(rules)).toEqual(expected);
 }, 30_000);
 
 // WebKit asks such a compound again for every element that any page inserts (#7048).
