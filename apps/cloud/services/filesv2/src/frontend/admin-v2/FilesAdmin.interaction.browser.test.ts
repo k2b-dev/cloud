@@ -1537,7 +1537,7 @@ const settingsWords = {
     lower: "Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen",
     changed: "Nicht gespeichert: Die Zahlen der Versionen haben sich geändert.",
     noAnswer: "Nicht gespeichert: Es kam keine Antwort.",
-    unsure: "Speichere noch einmal.",
+    unsure: "also speichere noch einmal.",
     server: "Nicht gespeichert: The server's own sentence.",
   },
   en: {
@@ -1551,7 +1551,7 @@ const settingsWords = {
     lower: "Once you save, Files removes the versions that no longer fit",
     changed: "Not saved: The numbers of the versions have changed.",
     noAnswer: "Not saved: No answer came.",
-    unsure: "Save once more.",
+    unsure: "so save once more.",
     server: "Not saved: The server's own sentence.",
   },
 } as const;

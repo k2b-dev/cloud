@@ -367,7 +367,7 @@ export const filesAdminMessages = i18n.define({
       versionsChangedSaved:
         "Somebody changed the numbers of the versions meanwhile. The page now shows what is saved. There is nothing left to save.",
       noAnswer: "No answer came.",
-      saveUnsure: "Files did not confirm the save, so it is not certain that everything is saved. Save once more.",
+      saveUnsure: "It is not certain that everything is saved, so save once more.",
       versionsLower: "Once you save, Files removes the versions that no longer fit, also of files that nobody edits.",
       versionsBucket: ({ days }: { days: number }) =>
         `Removed versions leave the bucket only after ${days === 1 ? "1 day" : `${days} days`}, as set under “Keep deleted objects (days)”.`,
@@ -733,7 +733,7 @@ export const filesAdminMessages = i18n.define({
       versionsChangedSaved:
         "Jemand hat die Zahlen der Versionen inzwischen geändert. Die Seite zeigt jetzt, was gespeichert ist. Es ist nichts mehr zu speichern.",
       noAnswer: "Es kam keine Antwort.",
-      saveUnsure: "Dateien hat das Speichern nicht bestätigt, deshalb ist nicht sicher, ob alles gespeichert ist. Speichere noch einmal.",
+      saveUnsure: "Es ist nicht sicher, ob alles gespeichert ist, also speichere noch einmal.",
       versionsLower: "Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen, auch von Dateien, die niemand bearbeitet.",
       versionsBucket: ({ days }) =>
         `Entfernte Versionen verlassen den Bucket erst nach ${days === 1 ? "1 Tag" : `${days} Tagen`}, wie unter „Gelöschte Objekte aufbewahren (Tage)“ eingestellt.`,
