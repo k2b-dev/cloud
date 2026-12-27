@@ -69,16 +69,23 @@ these three cases:
   and has a log, one step took many times as long as in green runs, and no test
   and no check of the job had failed by then. In
   [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
-  the download of the repository took 13 min 39 s instead of 13 to 18 s. All 131
-  checks that had run were green, and the job stopped at its limit of 21 minutes.
+  the download of the repository took 13 min 39 s instead of less than 25 s. All
+  131 checks that had run were green, and the job stopped at its limit of 21
+  minutes.
 
   Prove this case first, with a comment in
   [#6685](https://github.com/k2b-dev/cloud/issues/6685) that names the run, the
   step, the measured time and the usual time. The usual time is what the same
   step took in recent green runs, not an estimate. Without this comment, start
   nothing. A job in which something is red never counts, however slow the machine
-  was. A job that is slow in every step because the change made it slow does not
-  count either. The comparison with green runs shows that.
+  was.
+
+  The comment must prove that the machine was slow. A slow step that the change
+  cannot affect, such as the download of the repository, proves it. A slow step
+  that runs code, tests or checks of the repository does not prove it alone. The
+  comment must then also show that the machine was slow, for example with other
+  steps of the same job that the change cannot affect and that took many times as
+  long. Otherwise look for a hang in the change first.
 
 In all three cases, start the job again once, on the same commit. Putting the
 pull request into the merge queue again after such a run is this one start; there
