@@ -9004,7 +9004,7 @@
   flex: none;
   color: var(--k2-text);
 }
-.k2-ui .k2-btn[data-even-digits] {
+.k2-ui .k2-btn-label.k2-even {
   font-variant-numeric: tabular-nums;
 }
 /* A neutral fill with a matching edge keeps the same box as the other variants and their focus rings. */

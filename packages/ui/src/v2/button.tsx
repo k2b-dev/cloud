@@ -386,7 +386,6 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
       data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
-      data-even-digits={props.evenDigits ? "" : undefined}
       data-menu={props.menu ? "" : undefined}
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
@@ -401,7 +400,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class={props.tile ? "k2-tile-button-body" : "k2-btn-label"}>{label()}</span>
+          <span class={props.tile ? "k2-tile-button-body" : `k2-btn-label${props.evenDigits ? " k2-even" : ""}`}>{label()}</span>
         </Show>
         <Show when={props.menu}>
           <Icon name="chevron-down" />
