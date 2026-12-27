@@ -124,8 +124,6 @@ const showSide = async (tab: Page, view: View, which: "Tabellen" | "Gemerkt" | "
   await tab.locator(".sq-seg").getByText(which, { exact: true }).click();
 };
 const isFocused = (target: Locator) => target.evaluate((element) => element === document.activeElement);
-/** The tables follow a search a few at a time; the tree says so until the last one did. */
-const treeDone = (tab: Page) => tab.locator(".sq-tree:not([aria-busy])").waitFor({ timeout: 20_000 });
 /** Whether the note that an answer is from before an edit shows whole: the answer's line cuts what has no room in it. */
 const noteShows = async (tab: Page) => {
   await settled(tab);
@@ -745,11 +743,8 @@ describe("Grids v2 SQL console", () => {
     const sideways = () => page.tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     return { ...page, sideways };
   };
-  /** Types into the search of the tables and waits until every table followed. */
-  const searchTables = async (tab: Page, word: string) => {
-    await tab.getByRole("searchbox", { name: "Tabelle oder Feld", exact: true }).fill(word);
-    await treeDone(tab);
-  };
+  /** Types into the search of the tables. */
+  const searchTables = (tab: Page, word: string) => tab.getByRole("searchbox", { name: "Tabelle oder Feld", exact: true }).fill(word);
 
   for (const view of [wide, phone]) {
     test(`the worst case keeps its shape: the result cuts long values, the page never scrolls sideways (${view.name})`, async () => {
@@ -857,30 +852,6 @@ describe("Grids v2 SQL console", () => {
     }, 30_000);
   }
 
-  test("a letter in the search of 200 tables reaches the first at once and the others slice by slice", async () => {
-    const { context, tab, errors } = await openWorst(wide);
-    try {
-      // the clock runs 10 ms with each look, so a slice of the search is a few tables on every machine
-      const atOnce = await tab.evaluate(() => {
-        let now = 0;
-        performance.now = () => (now += 10);
-        const input = document.querySelector<HTMLInputElement>(".sq-find input")!;
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "feld");
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        const groups = document.querySelectorAll('.sq-tree [role="group"]');
-        return { tables: groups.length, busy: document.querySelector(".sq-tree")!.getAttribute("aria-busy") };
-      });
-      expect(atOnce.busy).toBe("true");
-      expect(atOnce.tables).toBeGreaterThan(0);
-      expect(atOnce.tables).toBeLessThan(20);
-      await treeDone(tab);
-      expect(await tab.locator(".sq-tree .fl").count()).toBe(199 * 6);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 30_000);
-
   // the way of the approved mockup: find a table, open it, put a column in, run, and take the query back from the history
   for (const view of [wide, phone]) {
     test(`a table is found and opened, its column goes into the query, and the run comes back from the history (${view.name})`, async () => {
@@ -957,7 +928,6 @@ describe("Grids v2 SQL console", () => {
         if (view === phone) expect((await nothing.boundingBox())!.y).toBeLessThan(view.height / 2);
         await shoot(tab, `sql-nothing-${view.name}`);
         await search.fill("");
-        await treeDone(tab);
         expect(await side.locator(".tb").count()).toBe(6);
         expect(await line.getAttribute("aria-expanded")).toBe("false");
         await line.click();

@@ -1,6 +1,6 @@
 /**
  * Passing tests that used more than half of their time limit, for the notice of `scripts/run-tests.ts`. The runner
- * names a file in `CLOUD_TEST_TIMES`; `test-work.ts` times each test and writes these lines into it. Bun tells no test
+ * names a file in `CLOUD_TEST_TIMES`; `test-times-preload.ts` times each test and writes these lines into it. Bun tells no test
  * its limit, so it is put together here as Bun does: the test's own, else the file's `setDefaultTimeout`, else
  * `--timeout`, else 5 s. A limit given to `describe` changes nothing in Bun.
  */
