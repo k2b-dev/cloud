@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../test/browser";
+import { launchBrowser, marksOnceOver, recordMarks, settled } from "../../../test/browser";
 
 // Live dictation in the assistant composer with a scripted source: where text lands, what replaces the footer and
 // whether anything moves are results of layout and focus in a real engine.
@@ -190,12 +190,14 @@ describe("live dictation in the composer", () => {
       expect(await box(page, ".k2b-chat-composer")).toEqual(composer);
       // The stop button has the focus, so a second press of Enter or Space ends it.
       expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Stop dictation");
+      // The tint of new words ends by itself, so it is recorded from before they arrive.
+      await page.evaluate(recordMarks, { selector: ".k2b-chat-composer:has(.k2b-dictation-fresh)", name: "class" });
       await page.evaluate(() => {
         emit({ type: "text", text: "We" });
         emit({ type: "text", text: " move the setup" });
       });
       await page.waitForFunction(() => draft() === "Write a short mail to Jana: We move the setup");
-      expect(await page.locator(".k2b-dictation-fresh").count()).toBeGreaterThan(0);
+      expect((await marksOnceOver(page, { lasting: 1_000 })).length).toBe(1);
       expect(await page.locator(".k2b-dictation-mark").count()).toBe(1);
       // Send waits while dictation runs, also through Enter in the field.
       await page.locator("textarea").press("Enter");

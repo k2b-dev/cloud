@@ -57,6 +57,25 @@ const label = (page: Page) =>
     return { opacity: style.opacity, transitionDuration: style.transitionDuration, caret: [box.left, box.top, box.width, box.height] };
   });
 
+/** Moves the other person's caret and reads its name in the same step: the name goes again by itself. */
+const moved = (page: Page, index: number) =>
+  page.evaluate(
+    async ({ index, idleClass }) => {
+      await window.remoteCursorHarness.moveTo(index);
+      const caret = document.querySelector(".cm-remoteCaret")!;
+      const style = getComputedStyle(caret.querySelector(".cm-remoteCaretLabel")!);
+      const box = caret.getBoundingClientRect();
+      return {
+        idle: caret.classList.contains(idleClass),
+        opacity: style.opacity,
+        transitionDuration: style.transitionDuration,
+        dotPointerEvents: getComputedStyle(caret.querySelector(".cm-remoteCaretDot")!).pointerEvents,
+        caret: [box.left, box.top, box.width, box.height],
+      };
+    },
+    { index, idleClass: REMOTE_CARET_IDLE_CLASS },
+  );
+
 // An invisible dot must not take presses meant for the text under it.
 const dotPointerEvents = (page: Page) => page.$eval(".cm-remoteCaretDot", (dot) => getComputedStyle(dot).pointerEvents);
 
@@ -68,11 +87,11 @@ describe("remote caret labels", () => {
     const page = await open();
     try {
       // Start the activity window now rather than at page load, so a slow launch cannot make the caret idle first.
-      await page.evaluate(() => window.remoteCursorHarness.moveTo(31));
-      const active = await label(page);
+      const active = await moved(page, 31);
+      expect(active.idle).toBe(false);
       expect(active.opacity).toBe("1");
       expect(active.transitionDuration).toBe("0s");
-      expect(await dotPointerEvents(page)).toBe("none");
+      expect(active.dotPointerEvents).toBe("none");
 
       await waitForIdle(page);
       expect(await dotPointerEvents(page)).toBe("auto");
@@ -88,11 +107,9 @@ describe("remote caret labels", () => {
       expect((await label(page)).opacity).toBe("1");
       await page.mouse.move(400, 200);
 
-      await page.evaluate(() => window.remoteCursorHarness.moveTo(12));
-      expect(await page.$eval(".cm-remoteCaret", (caret, idleClass) => caret.classList.contains(idleClass), REMOTE_CARET_IDLE_CLASS)).toBe(
-        false,
-      );
-      expect((await label(page)).opacity).toBe("1");
+      const again = await moved(page, 12);
+      expect(again.idle).toBe(false);
+      expect(again.opacity).toBe("1");
     } finally {
       await page.close();
     }

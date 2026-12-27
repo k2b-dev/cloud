@@ -266,6 +266,16 @@ describe("command outcomes", () => {
       await page.keyboard.press("Enter");
       await page.locator(".k2b-dropdown__search > input:focus").waitFor();
       await page.keyboard.type("val");
+      // A confirmation goes by itself, and typing clears one that has shown for a while: the test holds the time,
+      // while the page keeps the browser's real animation frames.
+      await page.clock.install({ time: new Date("2026-12-06T09:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-12-06T09:00:01Z"));
+      await page.evaluate(() => {
+        const builtins: unknown = Reflect.get(globalThis, "__pwClock")?.builtins;
+        if (!builtins || typeof builtins !== "object") throw new Error("slash: Playwright's clock keeps no builtins");
+        window.requestAnimationFrame = Reflect.get(builtins, "requestAnimationFrame");
+        window.cancelAnimationFrame = Reflect.get(builtins, "cancelAnimationFrame");
+      });
       await page.keyboard.press("Enter");
       const line = page.locator(".k2b-command-outcome[data-state='success']");
       await line.waitFor();
@@ -283,7 +293,7 @@ describe("command outcomes", () => {
       expect(state.focus).toBe("TEXTAREA");
       await page.keyboard.type("D");
       expect(await line.isVisible()).toBe(true);
-      // The exact least time is covered with a frozen clock in command-context.behavior.test.tsx.
+      await page.clock.runFor(1_200);
       await line.waitFor({ state: "detached" });
       expect(await text.inputValue()).toBe("Guten Tag, D");
       expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA");
