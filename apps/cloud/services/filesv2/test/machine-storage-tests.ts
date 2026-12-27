@@ -10,30 +10,30 @@ import * as settings from "@k2b/cloud/services/settings";
 import { Filegate, FilegateError } from "@k2b/filegate";
 import { Hono } from "hono";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { useTestAppRegistry } from "../../../../../../scripts/fixtures/app-registry";
-import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
-import { bindProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
-import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
-import { activityFilegate } from "../../test/activity-filegate";
-import { testCall } from "../../test/files-call";
-import { assertPrivateDatabase } from "../../test/private-database";
-import api from "../api";
-import { filesCapabilities } from "../capabilities";
-import { app } from "../config";
-import type { ConfigurationInput, DownloadLease, EntriesResult, EntryResult, OfficeEditorLaunch, TagPage } from "../contracts";
-import { entryRef } from "../data/references";
-import { uploads } from "../data/uploads";
-import { fileActions, fileQueries } from "../file-capabilities";
-import { migrate } from "../migrate";
-import { publicApi } from "../public";
-import { entryRefId } from "../resource-ref";
-import { filesService as service } from ".";
-import { verifyEditorToken } from "./collabora";
-import { FilesRoot } from "./filegate-facade";
-import { readFilePreview } from "./previews";
-import { S3_ROOT, S3RootClient } from "./s3-root";
-import { S3_SEGMENT_BYTES as SEGMENT } from "./s3-sessions";
-import { templateService } from "./templates";
+import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
+import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId } from "../../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import api from "../src/api";
+import { filesCapabilities } from "../src/capabilities";
+import { app } from "../src/config";
+import type { ConfigurationInput, DownloadLease, EntriesResult, EntryResult, OfficeEditorLaunch, TagPage } from "../src/contracts";
+import { entryRef } from "../src/data/references";
+import { uploads } from "../src/data/uploads";
+import { fileActions, fileQueries } from "../src/file-capabilities";
+import { migrate } from "../src/migrate";
+import { publicApi } from "../src/public";
+import { entryRefId } from "../src/resource-ref";
+import { filesService as service } from "../src/service";
+import { verifyEditorToken } from "../src/service/collabora";
+import { FilesRoot } from "../src/service/filegate-facade";
+import { readFilePreview } from "../src/service/previews";
+import { S3_ROOT, S3RootClient } from "../src/service/s3-root";
+import { S3_SEGMENT_BYTES as SEGMENT } from "../src/service/s3-sessions";
+import { templateService } from "../src/service/templates";
+import { activityFilegate } from "./activity-filegate";
+import { testCall } from "./files-call";
+import { assertPrivateDatabase } from "./private-database";
 
 useTestAppRegistry(["filesv2"]);
 
@@ -203,11 +203,11 @@ export function machineStorageTests(store: "filegate" | "s3"): void {
     await assertPrivateDatabase();
     // Use real Core schemas and public services; no stand-in authentication or grant resolver.
     for (const name of ["auth", "rail-preferences", "rail-shortcuts", "settings", "audit", "logging"]) {
-      const path = `../../../core/src/migrate/core/${name}.ts`;
+      const path = `../../core/src/migrate/core/${name}.ts`;
       const module = await import(path);
       await module.migrate();
     }
-    const { migrate: migrateOAuth } = await import("../../../oauth/src/migrate");
+    const { migrate: migrateOAuth } = await import("../../oauth/src/migrate");
     await migrateOAuth();
     await migrate();
     const [clock] = await sql<{ now: Date }[]>`SELECT now() AS now`;
@@ -461,9 +461,9 @@ export function machineStorageTests(store: "filegate" | "s3"): void {
     await service.revokeStorage(call(), storage.id, grant.id);
   });
   test("Read editor credentials stay read-only through API, SSR and WOPI on personal and shared storage", async () => {
-    const { wopiApi } = await import("../api/wopi");
-    await import("../../test/solid-ssr-preload");
-    const { stubRailSnapshot } = await import("../../../../../../tests/fixtures/rail-snapshot");
+    const { wopiApi } = await import("../src/api/wopi");
+    await import("./solid-ssr-preload");
+    const { stubRailSnapshot } = await import("../../../../../tests/fixtures/rail-snapshot");
     const layoutSettings = await import("@k2b/cloud/server/middleware/settings");
     const panelConsent = await import("@k2b/cloud/ssr/panel-consent");
     const stops = [
@@ -471,7 +471,7 @@ export function machineStorageTests(store: "filegate" | "s3"): void {
       spyOn(layoutSettings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
       spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
     ];
-    const { default: frontend } = await import("../frontend");
+    const { default: frontend } = await import("../src/frontend");
     const pages = new Hono<AuthContext & { Variables: { runtime: import("@k2b/cloud/contracts").CloudRuntime } }>()
       .use(async (c, next) => {
         c.set("runtime", { apps: [] });
@@ -615,14 +615,14 @@ export function machineStorageTests(store: "filegate" | "s3"): void {
             await Bun.sleep(10);
           } while (true);
           const { setupPreviews, createPreviewsStore } = await import("@k2b/cloud/services/previews/store");
-          const { filePreviewSource } = await import("./previews");
+          const { filePreviewSource } = await import("../src/service/previews");
           await setupPreviews(sql);
           const rootPath = baseId === shared.baseId ? `${prefix}/users/machine-${owner.data.id}` : `${prefix}/users/${administrator}`;
           const node = await stored.stat(`${rootPath}/${path}`);
           const source = filePreviewSource(document.base, path, node);
           const cache = createPreviewsStore(sql, "filesv2");
           await cache.put(source, "failed", {}, "EXTRACTION_FAILED");
-          const processIdentity = await import("../../../../../../scripts/fixtures/platform");
+          const processIdentity = await import("../../../../../scripts/fixtures/platform");
           processIdentity.bindProcessApplicationId("filesv2");
           try {
             expect((await request(issued.data.token, `/bases/${baseId}/preview/retry`, "POST", { path })).status).toBe(200);
@@ -1604,7 +1604,7 @@ export function machineStorageTests(store: "filegate" | "s3"): void {
       if (!created.ok) throw new Error(created.error.code);
       const input = { ownerId: created.data.id, area: "cloud" as const };
       const listed = async () => (await service.machineStorage(call())).items.filter((item) => item.owner.id === created.data.id);
-      const { errorMessage } = await import("../api/messages");
+      const { errorMessage } = await import("../src/api/messages");
       try {
         await settings.remove("storage.bucket");
         await expect(service.createMachineStorage(call(), input)).rejects.toMatchObject({ code: "not_configured" });

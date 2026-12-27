@@ -1,5 +1,5 @@
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
-import { machineStorageTests } from "./machine-access.test-fixture";
+import { machineStorageTests } from "../../test/machine-storage-tests";
 
 suiteFor(
   "s3",
