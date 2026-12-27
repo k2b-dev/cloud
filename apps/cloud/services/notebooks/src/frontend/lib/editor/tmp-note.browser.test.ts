@@ -1,9 +1,9 @@
-import { old } from "../../../../../../../../packages/ui/tmp-variants";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../../../../../../../packages/ui/test/browser";
+import { launchBrowser } from "../../../../../../../../packages/ui/test/browser";
+import { old } from "../../../../../../../../packages/ui/tmp-variants";
 import { renderNotebookBook } from "../../../lib/book-renderer";
 import type { ReadingColumnHarness } from "./reading-column.browser-harness";
 
@@ -26,7 +26,10 @@ const lineBreakDocument = [
 // An image that never arrives shows the place its size suffix reserves. It has its own page, whose load event never fires.
 const pendingImageDocument = [prose, "", "![Ausstehend](/pending.png =800x200)", "", "Ende der Notiz."].join("\n");
 const markdown = [
-  ...Array.from({ length: 600 }, (_, i) => (i % 10 ? `Absatz ${i}. ${prose}\n\n- [ ] Punkt ${i}\n- **Punkt** ${i}` : `## Abschnitt ${i}`) + "\n"),
+  ...Array.from(
+    { length: 600 },
+    (_, i) => (i % 10 ? `Absatz ${i}. ${prose}\n\n- [ ] Punkt ${i}\n- **Punkt** ${i}` : `## Abschnitt ${i}`) + "\n",
+  ),
   "# Gemeinsam schreiben",
   "",
   "## Planung der Woche",
@@ -204,30 +207,44 @@ const open = async (
   return page;
 };
 const settle = (page: Page) => page.evaluate(() => (window as unknown as { harness: ReadingColumnHarness }).harness.settle());
-const measure = (page: Page) => page.evaluate(() => (window as unknown as { harness: ReadingColumnHarness }).harness.measure());
-const closeTo = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1);
-
+const _measure = (page: Page) => page.evaluate(() => (window as unknown as { harness: ReadingColumnHarness }).harness.measure());
+const _closeTo = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1);
 
 test("tmp note letter", async () => {
-  const now = css; const main = old(css);
+  const now = css;
+  const main = old(css);
   const out: Record<string, string[]> = { main: [], now: [] };
-  for (let pass = 0; pass < 3; pass++) for (const [name, text] of [["main", main], ["now", now]] as const) {
-    css = text;
-    const page = await open("write", 1280, false, { title: true });
-    await page.locator(".cm-content").first().evaluate((el) => (el as HTMLElement).focus());
-    const times = await page.evaluate(async () => {
-      const res: number[] = [];
-      for (let i = 0; i < 12; i++) {
-        const start = performance.now();
-        document.execCommand("insertText", false, i === 6 ? " " : "x"); await Promise.resolve(); void document.body.offsetHeight;
-        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-        void document.body.offsetHeight; res.push(performance.now() - start);
-      }
-      return res.sort((a, b) => a - b);
-    });
-    out[name]!.push(`${times[6]!.toFixed(0)}/${times[11]!.toFixed(0)}`);
-    if (!pass) console.log("elements", await page.evaluate(() => [document.querySelectorAll("*").length, document.getElementById("note-source")!.textContent!.length]));
-    await page.close();
-  }
+  for (let pass = 0; pass < 3; pass++)
+    for (const [name, text] of [
+      ["main", main],
+      ["now", now],
+    ] as const) {
+      css = text;
+      const page = await open("write", 1280, false, { title: true });
+      await page
+        .locator(".cm-content")
+        .first()
+        .evaluate((el) => (el as HTMLElement).focus());
+      const times = await page.evaluate(async () => {
+        const res: number[] = [];
+        for (let i = 0; i < 12; i++) {
+          const start = performance.now();
+          document.execCommand("insertText", false, i === 6 ? " " : "x");
+          await Promise.resolve();
+          void document.body.offsetHeight;
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+          void document.body.offsetHeight;
+          res.push(performance.now() - start);
+        }
+        return res.sort((a, b) => a - b);
+      });
+      out[name]!.push(`${times[6]!.toFixed(0)}/${times[11]!.toFixed(0)}`);
+      if (!pass)
+        console.log(
+          "elements",
+          await page.evaluate(() => [document.querySelectorAll("*").length, document.getElementById("note-source")!.textContent!.length]),
+        );
+      await page.close();
+    }
   console.log("NOTE one letter until painted, median/highest of 12 in ms:", JSON.stringify(out));
 }, 240_000);

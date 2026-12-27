@@ -8,7 +8,7 @@ import { shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
 import { v2Parts } from "../../scripts/v2-parts";
 import { launchBrowser, launchHookMs } from "../../test/browser";
 
-// The shipped sheet writes `:has()` in a form that WebKit asks less often (`TAGGED` and `besideWrappers` in
+// The shipped sheet writes `:has()` in a form that WebKit asks less often (`TAGGED` in
 // scripts/v2-island-css.ts, #7048). That may change what a page costs, never what a rule matches. So this
 // builds many trees out of the rules' own selectors, puts wrappers around and between their elements at random (none,
 // one, several in a row, empty, with only a space, one in another, first, last), and asks the browser for every rule

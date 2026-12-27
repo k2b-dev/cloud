@@ -50,9 +50,8 @@ import { v2Parts } from "./v2-parts";
 // compound there that asks a place under its class or tag, also inside `:where()` and `:not()`, and looks up only what a
 // new element has. `:where(:last-child)` and `W:first-child`, whose tags stand in a `:where()`, name neither, so it
 // asked them again for every new element of any page, and a match (every last child) restyled below each anchor. The
-// shipped sheet asks the same places by the wrappers' tags and the element's own class (`TAGGED`), and ways through a wrapper beside the
-// anchor only when one stands there (`besideWrappers`). Both match the same elements as the forms of the model
-// (`src/v2/island-css-match.browser.test.ts`).
+// shipped sheet asks the same places by the wrappers' tags and the element's own class (`TAGGED`), which match the
+// same elements (`src/v2/island-css-match.browser.test.ts`).
 // A form this cannot make transparent
 // (`:nth-*`, `:*-of-type`, `:empty`, a sibling relation inside `:has()` after its first step, also inside `:is()`,
 // a `:has()` before a sibling relation unless it stands on an inner part, two sibling relations in a row, an escaped
@@ -90,7 +89,7 @@ const PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-let
 
 /**
  * `internal`: the comment before the rule begins `one primitive:`, so its `+` relates two parts of one primitive.
- * `shipped`: `:has()` in the form that costs WebKit least (`TAGGED`, `besideWrappers`).
+ * `shipped`: `:has()` in the form that costs WebKit least (`TAGGED`).
  */
 type Context = {
   inHas: boolean;
@@ -124,26 +123,6 @@ const namesSomething = (selector: Selector): boolean => {
     if (node.type === "tag") return !/^solid-(island|client)$/i.test(node.value);
     return node.type === "pseudo" && /^:(is|where|matches|-webkit-any)$/i.test(node.value) && node.nodes.every(namesSomething);
   });
-};
-
-/**
- * A `:has()` that asks its ways through wrappers beside the anchor only when a wrapper stands there. For `:has(+ .b)`
- * WebKit walks all later siblings of the anchor, for a way into a wrapper everything in them too, once per argument:
- * the rows of a long list paid for it with the square of their number. Every such way starts with a wrapper, so one
- * cheap question first saves the others. It stands in a `:where()`, so the selector keeps its weight.
- */
-const besideWrappers = (alternatives: string[]): string => {
-  const has = (list: string[]) => (list.length ? [`:has(${list.join(",")})`] : []);
-  const behind = (relation: "+" | "~") =>
-    alternatives.filter((way) => way.startsWith(`${relation}${WRAPPER}`) || way.startsWith(`${relation}${EMPTY}`));
-  const [next, later] = [behind("+"), behind("~")];
-  const rest = alternatives.filter((way) => !next.includes(way) && !later.includes(way));
-  const ways = [
-    ...has(rest),
-    ...has(next).map((ways) => `:where(:has(+solid-island,+solid-client))${ways}`),
-    ...has(later).map((ways) => `:where(:has(~solid-island,~solid-client))${ways}`),
-  ];
-  return ways.length === 1 ? ways[0]! : `:is(${ways.join(",")})`;
 };
 
 // A plain list of classes has the same specificity as each member. Do not split mixed lists or :where().
@@ -224,7 +203,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
         // change inside it, on every page (cloud's shell-restyle test). A rule that must see past the wrapper says
         // "the last but popovers" with `:nth-last-child(1 of S)` instead of `:not(:has(~ :not(S)))`.
         for (const argument of node.nodes) alternatives.push(...relativeAlternatives(argument, inner));
-        body += context.shipped ? besideWrappers(alternatives) : `:has(${alternatives.join(",")})`;
+        body += `:has(${alternatives.join(",")})`;
         continue;
       }
       body += String(node).trim();

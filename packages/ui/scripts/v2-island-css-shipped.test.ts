@@ -20,15 +20,6 @@ test("in the shipped sheet, a place in a wrapper names the wrapper's tag and the
   expect(shippedV2Css(".a + .c{x:1}", none)).toContain(`.a+${W}>.c:where(:first-child)`);
 });
 
-test("ways through a wrapper beside the anchor are asked only when a wrapper stands there", () => {
-  const next = ":where(:has(+solid-island,+solid-client)):has(+";
-  expect(shippedV2Css(".a:has(+ .b){x:1}", none)).toStartWith(`.a:is(:has(+.b),${next}`);
-  expect(shippedV2Css(".a:has(~ .b, > .c){x:1}", none)).toBe(
-    `.a:is(:has(~.b,>.c,>${W}>.c),:where(:has(~solid-island,~solid-client)):has(~${W}>.b)){x:1}`,
-  );
-  expect(shippedV2Css(".a:has(> .c){x:1}", none)).toBe(`.a:has(>.c,>${W}>.c){x:1}`);
-});
-
 /** The weight of a selector as one number: ids, classes and tags. */
 const weight = (node: Node): number => {
   if (node.type === "id") return 1_000_000;
