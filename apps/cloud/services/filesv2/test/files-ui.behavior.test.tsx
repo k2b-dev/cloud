@@ -55,6 +55,7 @@ const configuration: PublicConfiguration = {
   },
   freeipa: { enabled: true, root: "freeipa", prefix: "", homes: "users", groups: "groups", archive: "archive" },
   collabora: { url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
+  versions: { last: 10, days: 30, weeks: 0, months: 12 },
 };
 const directory: DirectoryResult = {
   base: {

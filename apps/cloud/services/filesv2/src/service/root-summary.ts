@@ -1,8 +1,8 @@
-import type { RootInfo } from "@k2b/filegate";
 import type { RootSummary } from "../contracts";
+import type { FilesRootInfo } from "./s3-root";
 
 /** Cached index totals and partial walks cannot stand in for observed root totals. */
-export function rootSummary(info: RootInfo): RootSummary {
+export function rootSummary(info: FilesRootInfo): RootSummary {
   const observed = info.stats?.complete === true && info.stats.freshness === "observed" ? info.stats : null;
   return {
     name: info.name,
