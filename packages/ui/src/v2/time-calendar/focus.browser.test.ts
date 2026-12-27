@@ -51,7 +51,8 @@ const works = async (page: Page) => {
 };
 /**
  * Waits until the picture has not moved for a while, the weeks or the hours that zooming led to. A band that stretches or
- * straightens itself is not there yet, and after a gesture it stands still for up to 0.8 seconds before it does.
+ * straightens itself is not there yet, and after a gesture it stands still for up to 0.8 seconds before it does. As long as
+ * a gesture lasts, the slider leans with it and glides to its step only afterwards, on a busy machine much later.
  */
 const rested = async (page: Page, cause: string) => {
   // settled: this is the wait itself
@@ -60,12 +61,13 @@ const rested = async (page: Page, cause: string) => {
       const at = () => {
         const shown = document.querySelector<HTMLElement>(".k2-tcal-band, .k2-tcal-hours-scroll")!;
         const { scrollLeft, scrollTop, scrollHeight, style, dataset } = shown;
-        return `${shown.className} ${scrollLeft} ${scrollTop} ${scrollHeight} ${style.gridAutoRows} ${dataset.free}`;
+        const leans = document.querySelector(".k2-tcal-slider")!.hasAttribute("data-dragging");
+        return `${shown.className} ${scrollLeft} ${scrollTop} ${scrollHeight} ${style.gridAutoRows} ${leans} ${dataset.free}`;
       };
       for (let [before, since, end] = [at(), performance.now(), performance.now() + 8000]; performance.now() < end; ) {
         await new Promise((done) => setTimeout(done, 50));
         if (at() !== before) [before, since] = [at(), performance.now()];
-        else if (performance.now() - since > still && before.endsWith("undefined")) return;
+        else if (performance.now() - since > still && before.endsWith("false undefined")) return;
       }
       throw new Error(`the picture never came to rest: ${at()}`);
     },

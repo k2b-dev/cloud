@@ -274,6 +274,8 @@
 }
 .k2-ui .k2-tcal-step[data-point][aria-checked="true"] > span {
   opacity: 1;
+  /* its own color: while the one of the step fades and is handed down, Safari begins the fade of the word again and again */
+  color: var(--k2-seg-chosen-ink);
   transition: opacity 0.1s 0.03s;
 }
 .k2-ui .k2-tcal-step[data-point]::before {
