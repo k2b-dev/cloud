@@ -32,6 +32,13 @@ export type LightboxItem = {
   /** Path, media type and size help choose the renderer. The name supplies the default path. */
   file?: FileViewFile;
   /**
+   * Which file this item is a state of, for a file that is made again while it shows, such as a draft: an identity of
+   * your own that stays the same through all its states and that no other file has, such as `invoice:42`. When a new item
+   * with the same identity takes the place of the shown one, the viewer keeps the shown state, its page, place, scale
+   * and turn until the newer one is drawn. Without it a new item is another file, also with the same name or address.
+   */
+  stateOf?: string;
+  /**
    * An address for an image, video, audio file, PDF or spreadsheet. A function resolves the address
    * when the file opens. A retry, an expired video address and a new tab request a fresh one. Loaders
    * receive a signal that aborts when the person changes files or closes the viewer; a new tab keeps its own.
@@ -92,6 +99,12 @@ export type LightboxProps = (Overlay | Embedded) & {
   items: readonly LightboxItem[];
   /** The page of a PDF in view, from 1, so another view of the file can go on there (`LightboxItem.page`). */
   onPageChange?: (page: number) => void;
+  /**
+   * The item that stands on the stage now, of every kind: also one with `content`, and a file without a preview, which
+   * stands there with its details. It is `undefined` once an item could not be shown, and while another file or a state
+   * of another kind loads, because the item before is gone by then.
+   */
+  onShown?: (item: LightboxItem | undefined) => void;
   /** A control before the viewer's own commands, such as a Select button in a file chooser. */
   actions?: (item: LightboxItem) => JSX.Element;
   /** Show the page column of a PDF at first. The default opens it beside the pages of a wide viewer, over 1120 px. */
@@ -124,7 +137,8 @@ const loadFrame = () =>
  * expands from there and returns without reopening the document. `compact` leaves out its head, for a column that
  * names the file itself.
  *
- * Pass a stable item per file so returning to it restores the PDF position, zoom and rotation. Use `src`
+ * Pass a stable item per file so returning to it restores the PDF position, zoom and rotation. For a file that is made
+ * again while it shows, pass one item per state with the same `stateOf`. Use `src`
  * for pictures, media, PDF or original CSV, TSV and XLSX bytes. Use `load` for text or in-memory bytes
  * and `preview` for a converted PDF. Pass each loader's abort signal through to the underlying request.
  * `content` displays an existing view. Other files show details and any download action.
