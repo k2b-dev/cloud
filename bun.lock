@@ -261,6 +261,21 @@
         "typescript": "catalog:",
       },
     },
+    "apps/cloud/services/files": {
+      "name": "@k2b/cloud-app-files",
+      "version": "0.0.0",
+      "dependencies": {
+        "@k2b/cloud": "workspace:*",
+        "@k2b/stdlib": "workspace:*",
+        "hono": "catalog:",
+        "hono-openapi": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "apps/cloud/services/filesv2": {
       "name": "@k2b/cloud-app-filesv2",
       "version": "0.0.0",
@@ -1427,6 +1442,8 @@
     "@k2b/cloud-app-core": ["@k2b/cloud-app-core@workspace:apps/cloud/services/core"],
 
     "@k2b/cloud-app-dashboard": ["@k2b/cloud-app-dashboard@workspace:apps/cloud/services/dashboard"],
+
+    "@k2b/cloud-app-files": ["@k2b/cloud-app-files@workspace:apps/cloud/services/files"],
 
     "@k2b/cloud-app-filesv2": ["@k2b/cloud-app-filesv2@workspace:apps/cloud/services/filesv2"],
 

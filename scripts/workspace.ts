@@ -25,9 +25,10 @@ export const siteRoots = ["apps/cloud/pwas", "apps/notes", "apps/tools"];
 
 /**
  * Private workspaces that nobody releases yet: no image, no npm package and no part of a Cloud release, so a change
- * needs no entry in `.changeset/`. A workspace leaves this list with the pull request that releases it.
+ * needs no entry in `.changeset/`. An application on this list runs in development only: `compose.prod.yml` leaves it
+ * out, and `bun scripts/check.ts app-set` holds that. A workspace leaves this list with the pull request that releases it.
  */
-export const unreleasedWorkspaces = ["apps/tools", "packages/luma"];
+export const unreleasedWorkspaces = ["apps/tools", "packages/luma", "apps/cloud/services/files"];
 
 const servicesDir = "apps/cloud/services/";
 const librariesDir = "packages/";
@@ -90,6 +91,10 @@ export const appIds = (root = workspaceRoot): string[] => {
   return [...ordered, ...ids.filter((id) => !ordered.includes(id)).toSorted()];
 };
 
+/** Applications of a Cloud release, in the order of `appIds()`. The others run in development only. */
+export const releasedAppIds = (root = workspaceRoot): string[] =>
+  appIds(root).filter((id) => !unreleasedWorkspaces.includes(packageDir(id)));
+
 /** Applications with an HTTP entrypoint; runner is an outbound-only lease consumer. */
 export const httpAppIds = (root = workspaceRoot): string[] => appIds(root).filter((id) => id !== "runner");
 
@@ -121,9 +126,9 @@ export const releaseUnits = (root = workspaceRoot): ReleaseUnit[] =>
 
 export type ReleaseImage = { image: string; dockerfile: string; appId?: string };
 
-/** Every image of one Cloud release: all applications plus the website and the Cloud Login PWA. */
+/** Every image of one Cloud release: its applications plus the website and the Cloud Login PWA. */
 export const releaseImages = (): ReleaseImage[] => [
-  ...appIds().map((appId) => ({
+  ...releasedAppIds().map((appId) => ({
     image: imageName(appId),
     dockerfile: appId === "runner" ? "apps/cloud/services/runner/Dockerfile" : "apps/cloud/Dockerfile",
     appId,
