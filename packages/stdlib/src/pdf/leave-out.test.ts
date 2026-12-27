@@ -237,16 +237,20 @@ describe("nothing of a page that is left out stays hidden in the result", () => 
       expect(contents(bytes)).toMatch(new RegExp(`/${key} [^D ]`));
     expect(contents(bytes)).toContain("/Helvetica-Bold");
   });
-  test("a tag that the tree lists a second time, or above itself, stays in both places", async () => {
+  test("a tag that the tree lists a second time, or above itself, stays in both places, and one of two pages keeps its part", async () => {
     const draft = new Draft("tags");
     const { pdf: raw } = draft;
     draft.page();
     draft.page();
     const { pages } = draft;
-    const [root, top, first, second] = [raw.reserve(), raw.reserve(), raw.reserve(), raw.reserve()];
+    const [root, top, first, second, both] = [raw.reserve(), raw.reserve(), raw.reserve(), raw.reserve(), raw.reserve()];
     raw.set(first, `<< /Type /StructElem /S /P /P ${top} 0 R /Pg ${pages[0]} 0 R /K [0 ${top} 0 R] >>`);
     raw.set(second, `<< /Type /StructElem /S /P /P ${top} 0 R /Pg ${pages[1]} 0 R /K [0 ${top} 0 R] >>`);
-    raw.set(top, `<< /Type /StructElem /S /Document /P ${root} 0 R /K [${first} 0 R ${second} 0 R ${first} 0 R ${second} 0 R] >>`);
+    raw.set(
+      top,
+      `<< /Type /StructElem /S /Document /P ${root} 0 R /K [${first} 0 R ${second} 0 R ${first} 0 R ${second} 0 R ${both} 0 R] >>`,
+    );
+    raw.set(both, `<< /Type /StructElem /S /H1 /P ${top} 0 R /Pg ${pages[0]} 0 R /K [77 << /Type /MCR /Pg ${pages[1]} 0 R /MCID 8 >>] >>`);
     raw.set(root, `<< /Type /StructTreeRoot /K [${top} 0 R] >>`);
     const bytes = draft.build(`/StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >>`);
     for (const page of [0, 1]) {
@@ -255,8 +259,10 @@ describe("nothing of a page that is left out stays hidden in the result", () => 
       expect(await compareObjects(bytes, result.bytes, [page], [])).toEqual([]);
       const all = (await PDFDocument.load(result.bytes)).context.enumerateIndirectObjects().map(([, value]) => String(value));
       const kids = (kind: string) => all.find((text) => text.includes(kind))?.match(/\/K \[([^\]]*)\]/)?.[1];
-      expect(kids("/S /Document")?.match(/ R/g)).toHaveLength(2);
+      expect(kids("/S /Document")?.match(/ R/g)).toHaveLength(3);
       expect(kids("/S /P")).toContain(" R");
+      expect(kids("/S /H1")?.includes("77")).toBe(page === 0);
+      expect(kids("/S /H1")?.includes("MCID 8")).toBe(page === 1);
     }
   });
   test("a font keeps everything that a viewer needs to draw it, and a picture what pdfTeX says about it", async () => {

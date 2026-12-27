@@ -105,6 +105,8 @@ class Ownership {
   readonly gone = new Set<PDFObject>();
   /** What lies only on pages that are left out. A field can stay without its place, for those below it. */
   readonly unplaced = new Set<PDFObject>();
+  /** Lists of tags whose bare numbers count the parts of a page that is left out. */
+  readonly elsewhere = new Set<PDFObject>();
   private readonly goneFields = new Set<string>();
   private readonly cuts = new Map<PDFDict, ReadonlySet<string> | undefined>();
   constructor(
@@ -195,6 +197,8 @@ class Ownership {
         if (isGone) gone.add(tag);
         return isGone ? "goes" : "stays";
       }
+      const content = file.get(tag.get(name("K")));
+      if (content instanceof PDFArray && page && gone.has(page)) this.elsewhere.add(content);
       path.add(tag);
       const kids = file.list(tag.get(name("K"))).map((kid) => visit(kid, page, path));
       path.delete(tag);
@@ -654,7 +658,9 @@ class SideBySide {
     const first = file.get(old.asArray()[0]);
     const view = first instanceof PDFNumber && (path.includes("Dest") || path.includes("D"));
     let items = old.asArray();
-    if (items.length !== now.size()) items = items.filter((item) => file.get(item) && !this.isGone(item) && !this.isHollow(item));
+    const isElsewhere = (item: PDFObject) => this.from.elsewhere.has(old) && file.get(item) instanceof PDFNumber;
+    if (items.length !== now.size())
+      items = items.filter((item) => file.get(item) && !this.isGone(item) && !this.isHollow(item) && !isElsewhere(item));
     if (items.length !== now.size()) {
       if (!this.isTold(path, undefined)) this.say(path, `had ${items.length} items that stay and has ${now.size()}`);
       return;
