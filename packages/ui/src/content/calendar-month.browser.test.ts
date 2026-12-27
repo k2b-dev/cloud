@@ -363,7 +363,7 @@ describe(`continuous month in ${browserName}`, () => {
       await scrollRow(page, "2026-11-09");
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
-      expect(await page.evaluate(() => window.marks)).toEqual([pulse, pulse]);
+      expect(await marksOnceOver(page, 2)).toEqual([pulse, pulse]);
     } finally {
       await page.close();
     }
