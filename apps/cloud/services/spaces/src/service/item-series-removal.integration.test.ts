@@ -24,9 +24,12 @@ const created = { spaces: [] as string[], users: [] as string[], accounts: [] as
 /** The zone of the installation, without writing the setting other test files read. */
 let installationZone = "UTC";
 const readSetting = settings.get;
-const settingsSpy = spyOn(settings, "get").mockImplementation(async <T>(key: string) =>
-  key === "app.timezone" ? (installationZone as T) : readSetting<T>(key),
-);
+const settingsSpy = spyOn(settings, "get").mockImplementation(async <T>(key: string) => {
+  if (key === "app.timezone") return installationZone as T;
+  // One request a second per caller, so that a request that shares its caller fails on every machine, not only a fast one.
+  if (key === "security.rate_limit_per_second") return 1 as T;
+  return readSetting<T>(key);
+});
 afterAll(() => settingsSpy.mockRestore());
 
 beforeEach(() => {
@@ -165,6 +168,13 @@ const commented = async (seriesId: string) =>
 
 const shortId = async (id: string) =>
   (await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE id = ${id}::uuid`)[0]!.short_id;
+
+/** Every request of a test comes from an address of its own: the route limits how often one caller may ask. */
+let callers = 0;
+const caller = () => {
+  callers += 1;
+  return { "x-forwarded-for": `198.51.100.${callers}` };
+};
 
 /** An API token of an agent that may write in the Space; the Space's deletion and the afterEach leave nothing of it. */
 const apiToken = async (space: Board) => {
@@ -464,7 +474,7 @@ suite("Spaces series removal", () => {
     const post = (body: unknown) =>
       spacesApi.request(`/${space.short_id}/items/${row!.short_id}/recurrence/remove`, {
         method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        headers: { ...caller(), authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify(body),
       });
 
@@ -497,7 +507,7 @@ suite("Spaces series removal", () => {
             const own = changed ? await change(space, id, target, moved, berlin) : null;
             const token = await apiToken(space);
             const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE id = ${own ?? id}::uuid`;
-            const headers = { authorization: `Bearer ${token}`, cookie: `cloud.timezone=${encodeURIComponent(zone)}` };
+            const headers = { ...caller(), authorization: `Bearer ${token}`, cookie: `cloud.timezone=${encodeURIComponent(zone)}` };
             const path = `/${space.short_id}/items/${row!.short_id}`;
             const response =
               action === "delete"
@@ -589,6 +599,7 @@ suite("Spaces series removal", () => {
           if (position === "last remaining") for (const date of all.slice(0, 2)) await remove(space, id, date, "this");
           const own = way.startsWith("scope") ? null : await change(space, id, target, moved, berlin);
           const headers = {
+            ...caller(),
             authorization: `Bearer ${await apiToken(space)}`,
             cookie: `cloud.timezone=${encodeURIComponent(request.zone)}`,
             "content-type": "application/json",
