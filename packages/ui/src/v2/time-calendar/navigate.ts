@@ -1,6 +1,6 @@
 import { addMonths, columnOf, type Day, firstOfMonth, monthLength, monthOfDay, partsOfDay, startOfWeek, type WeekStart } from "./days";
 import { focusMonth, topWeekFor } from "./measures";
-import type { ViewName } from "./steps";
+import { type ViewName, viewOf, WEEKS_OF } from "./steps";
 import type { TimeCalendarStep } from "./types";
 
 /** The kind of picture a step shows, without where it stands. */
@@ -51,6 +51,19 @@ export const firstDayFor = (lens: Lens, day: Day): Day => {
 /** A first day from outside, such as from an address, moved to where this picture can begin. */
 export const properFirst = (lens: Lens, from: Day): Day =>
   lens.view === "weeks" || lens.view === "phone" ? startOfWeek(from, lens.weekStart) : firstDayFor(lens, from);
+
+/**
+ * The first day of the picture that a place opens with. `from` is the first day that was really on the screen, also when
+ * there was no room for the chosen step and another one stood in for it. So it is taken as it is, whatever step shows now.
+ * Only a year cannot begin there: weeks that show January often begin in December. It is the year of the day someone looked
+ * at in the picture of `step`, as when an open page gets narrow.
+ */
+export const openingFirst = (lens: Lens, { step, day, from }: { step: TimeCalendarStep; day: Day; from: Day | undefined }): Day => {
+  if (from === undefined) return firstDayFor(lens, day);
+  if (lens.view !== "year" || step === "year") return properFirst(lens, from);
+  const told: Lens = { ...lens, step, view: viewOf(step, { phone: false, times: true }), weeks: WEEKS_OF[step] ?? 6 };
+  return firstDayFor(lens, dayLookedAt(told, { from, day }));
+};
 
 const shows = (lens: Lens, from: Day, day: Day) => day >= from && day < from + daysInView(lens, from);
 

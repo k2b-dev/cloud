@@ -49,6 +49,15 @@ export const shownStep = (chosen: TimeCalendarStep, offered: readonly ScaleStep[
   return offered.reduce((best, step) => (Math.abs(SCALE.indexOf(step) - at) < Math.abs(SCALE.indexOf(best) - at) ? step : best));
 };
 
+/**
+ * The step whose picture a told place most likely comes from: the one a page with room for all of them shows. The year
+ * never says anything else than its own beginning, so where it would stand in, the place comes from the chosen step.
+ */
+export const toldStep = (chosen: TimeCalendarStep, options: { steps?: readonly TimeCalendarStep[]; times: boolean }): TimeCalendarStep => {
+  const shown = shownStep(chosen, offeredSteps({ width: Infinity, height: Infinity }, options));
+  return shown === "year" ? chosen : shown;
+};
+
 export const viewOf = (step: TimeCalendarStep, options: { phone: boolean; times: boolean }): ViewName => {
   if (step === "list" || step === "year") return step;
   if (options.phone) return "phone";

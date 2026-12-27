@@ -1,7 +1,8 @@
 import type { Calendar } from "./calendar";
 import { bandSize, columnsOf } from "./measures";
-import { firstDayFor, type Lens } from "./navigate";
-import { offeredSteps, shownStep } from "./steps";
+import { daysInView, type Lens, openingFirst } from "./navigate";
+import { offeredSteps, shownStep, toldStep, viewOf } from "./steps";
+import { readDay } from "./zone";
 
 /** The width the first picture of a phone counts with; CSS stretches it to the real one. */
 const PHONE = { width: 390, height: 700 };
@@ -15,16 +16,22 @@ export const drawsBoth = (calendar: Calendar): boolean =>
  * soon as the size is known.
  */
 export const asPhone = (calendar: Calendar): Calendar => {
-  const offered = () => offeredSteps(PHONE, { steps: calendar.props.steps, times: calendar.times() });
+  const options = () => ({ steps: calendar.props.steps, times: calendar.times() });
+  const offered = () => offeredSteps(PHONE, options());
   const step = () => shownStep(calendar.chosen(), offered());
   const band = () => bandSize(step(), PHONE.height, true);
-  const lens = (): Lens => ({ ...calendar.lens(), view: "phone", step: step(), weeks: band().weeks });
+  const view = () => viewOf(step(), { phone: true, times: calendar.times() });
+  const lens = (): Lens => ({ ...calendar.lens(), view: view(), step: step(), weeks: band().weeks });
+  const from = () => {
+    const step = toldStep(calendar.chosen(), options());
+    return openingFirst(lens(), { step, day: calendar.day(), from: readDay(calendar.props.place.from) });
+  };
   return {
     ...calendar,
     size: () => ({ ...PHONE, head: 0 }),
     phone: () => true,
-    view: () => "phone",
-    picture: () => "phone",
+    view,
+    picture: view,
     offered,
     step,
     band,
@@ -32,6 +39,7 @@ export const asPhone = (calendar: Calendar): Calendar => {
     weeks: () => band().weeks,
     wholeMonth: () => step() === "month",
     columns: () => columnsOf(PHONE.width, "phone"),
-    from: () => firstDayFor(lens(), calendar.day()),
+    from,
+    visible: () => ({ from: from(), to: from() + daysInView(lens(), from()) }),
   };
 };

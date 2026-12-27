@@ -23,6 +23,7 @@
     "test:finance-conformance": "bun scripts/finance-conformance.ts",
     "datev:fixtures": "bun scripts/datev-xml-fixtures.ts",
     "test:einvoice-external": "bun scripts/einvoice-external.ts",
+    "test:pdf-collection": "bun scripts/pdf-collection.ts",
     "bench:dates": "bun benchmarks/dates.ts"
   },
   "exports": {
@@ -31,6 +32,7 @@
     "./browser": "./src/browser/index.ts",
     "./solid": "./src/solid/index.ts",
     "./bun": "./src/bun/index.ts",
+    "./pdf": "./src/pdf/index.ts",
     "./finance": "./src/finance/index.ts",
     "./finance/validate": "./src/finance/validate.ts"
   },
@@ -46,7 +48,8 @@
     "ibantools": "^4.5.4",
     "libxml2-wasm": "0.6.0",
     "saxes": "^6.0.0",
-    "pdf-lib": "1.17.1"
+    "pdf-lib": "1.17.1",
+    "@cantoo/pdf-lib": "2.11.1"
   },
   "peerDependenciesMeta": {
     "solid-js": {
@@ -69,14 +72,19 @@
     },
     "pdf-lib": {
       "optional": true
+    },
+    "@cantoo/pdf-lib": {
+      "optional": true
     }
   },
   "devDependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
     "@types/bun": "1.4.2",
     "ibantools": "4.5.4",
     "lean-qr": "2.7.4",
     "libxml2-wasm": "0.6.0",
     "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
     "saxes": "6.0.0",
     "solid-js": "1.9.18",
     "typescript": "7.0.2",

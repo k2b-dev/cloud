@@ -60,9 +60,15 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
     undefined,
     { equals: (a, b) => a[0] === b[0] && a[1] === b[1] },
   );
-  const isToday = createMemo(() => {
-    const { from, to } = calendar.visible();
+  const showsToday = (picture: Calendar) => {
+    const { from, to } = picture.visible();
     return calendar.today() >= from && calendar.today() < to;
+  };
+  /** Whether today is in the picture. The first one says it for both widths, because CSS chooses between them. */
+  const here = createMemo(() => {
+    const wide = showsToday(calendar);
+    if (!drawsBoth(calendar) || showsToday(asPhone(calendar)) === wide) return wide ? "" : undefined;
+    return wide ? "wide" : "narrow";
   });
   const [slow, setSlow] = createSignal(false);
   const listed = () => calendar.view() === "list";
@@ -84,7 +90,7 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
     createEffect(
       on(
         () => title().forms[0]!.filter(Boolean).join(", "),
-        (words) => onCleanup(calendar.clock.after(READ, () => announce(words))),
+        (words) => onCleanup(calendar.clock.after(READ, () => calendar.isHidden() || announce(words))),
         { defer: true },
       ),
     );
@@ -136,7 +142,7 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
           type="button"
           class="k2-tcal-today"
           title={calendar.words().date(calendar.today(), { weekday: "long" })}
-          data-here={isToday() ? "" : undefined}
+          data-here={here()}
           onClick={() => calendar.goToNow()}
         >
           {t().today}

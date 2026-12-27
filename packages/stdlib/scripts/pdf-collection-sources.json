@@ -1,0 +1,264 @@
+[
+  {
+    "name": "minimal-document",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/001-trivial/minimal-document.pdf",
+    "sha256": "f723638db6e763cf4ccadad38a3d38a02d9ecab95dab1f0bbf00e801991b5f92",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "002-trivial-libre-office-writer",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/002-trivial-libre-office-writer/002-trivial-libre-office-writer.pdf",
+    "sha256": "fc67ce4f76ffb44e818ebe4f673dbeb6002ad93a59f3856ff14fb1d3625f10a5",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "pdflatex-4-pages",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/004-pdflatex-4-pages/pdflatex-4-pages.pdf",
+    "sha256": "f17a09190ad8a04964d78115d8ba7fc7a298557274fa14932ba58612342b7dec",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "libreoffice-writer-password",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/005-libreoffice-writer-password/libreoffice-writer-password.pdf",
+    "sha256": "3e333bff0196d0c5320f40cdd1b7a3abd21b316de79de3c0f9083accdaef9358",
+    "license": "CC-BY-SA-4.0",
+    "refused": "PASSWORD_REQUIRED"
+  },
+  {
+    "name": "pdflatex-outline",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/006-pdflatex-outline/pdflatex-outline.pdf",
+    "sha256": "17b5a4dac75613b82749c7538fc93991a385a5d419cc9832fdba24c1726a031a",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "imagemagick-images",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/007-imagemagick-images/imagemagick-images.pdf",
+    "sha256": "0f2076573bfed1107300a2383b88bbbbc2b85a57f06b3ff478a0faa7ded57b4e",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "pdflatex-forms",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/010-pdflatex-forms/pdflatex-forms.pdf",
+    "sha256": "fc6265298caafffeee9dd2d7f3ae2e53ab9f61ec0561369429d442f731d339da",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "google-doc-document",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/011-google-doc-document/google-doc-document.pdf",
+    "sha256": "69f6b7f493b1bc55d518942976cbeadc4ec0a36f6d8a6dc24feffc516d35b2c9",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "libreoffice-form",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/012-libreoffice-form/libreoffice-form.pdf",
+    "sha256": "9105eeef8c8cafdb141b7edd768a5e08adffe320d1d4f89e1a7112a2b37d1c57",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "mistitled_outlines_example",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/014-outlines/mistitled_outlines_example.pdf",
+    "sha256": "362dc3cc03538e864841a08d2b7365daf926651a2fe2c343669e03c8ac33b1af",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "habibi-rotated",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/015-arabic/habibi-rotated.pdf",
+    "sha256": "56329f1e3cff5358f1f2aadcfac03467cce51b36b2e2daab9c14cef26f7ea536",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "libre-office-link",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/016-libre-office-link/libre-office-link.pdf",
+    "sha256": "bc38b458acd125c09fb7603cf0cca5d8737eea9fe353c2aef2c42b3db9cf9076",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "crazyones-pdfa",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/021-pdfa/crazyones-pdfa.pdf",
+    "sha256": "f05f2738a1fa8c1d2e1147881fe1a62516a7f8caaf784067790731f56df626c4",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "pdfkit",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/022-pdfkit/pdfkit.pdf",
+    "sha256": "8820ba44cd62264fd561e921aacc214cee7ba76723f525d591cdb2104a87f0dd",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "annotated_pdf",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/024-annotations/annotated_pdf.pdf",
+    "sha256": "c327f921abfba23a5c42d5c429ba99ded1cf5511521003aba6d2aff9c940d9cc",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "with-attachment",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/025-attachment/with-attachment.pdf",
+    "sha256": "1c7e5f3bb3bbf9a2424cac84f46b17e5b62af0719d63b445c280c76634b316ba",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "multicolumn",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/026-latex-multicolumn/multicolumn.pdf",
+    "sha256": "bdb495e95b3e1afae95013099dc59b0cea047f1fa70f677ee9cb33f10faa1c6c",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "cropped-rotated-scaled",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/027-cropped-rotated-scaled/cropped-rotated-scaled.pdf",
+    "sha256": "cc195eac510b81123de4f55ac9f8185f2120975a7b75a106460b98615737aacd",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "ocg_map_test",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/029-optional-content-groups/ocg_map_test.pdf",
+    "sha256": "0d2b6fbcc9e58bda84d4f910d63499451b1825841572ef35616e24ab27f20182",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "tagged",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/030-tagged-pdf/tagged.pdf",
+    "sha256": "20fed4503acd72cc1646b1214f24a6b56b579199eb30e2351e0578c3dc324c79",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "javascript-clock",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/034-javascript-clock/javascript-clock.pdf",
+    "sha256": "072281f59d92586a7e708679a1e7d3cde50e20082eaab3c9ce186b7305ed9c60",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "libreoffice-shared-pictures",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/028-image-references-deduplication/wrong-references.pdf",
+    "sha256": "16cb8e10bd59e30b4d350f11d0ed9c7d0bd7e7bb962a46022c89836e2aa44f63",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "name": "rotated-shared-annotations-1",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/rotated-shared-annotations-1.pdf",
+    "sha256": "600c0ac18588034e0af3d6f0fc28c75da064414e6e33fd0c9da979665c86548d",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "form-fields-and-annotations-shared",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/form-fields-and-annotations-shared.pdf",
+    "sha256": "10ff29590d32e1b81c9ac07ccfcc7535314932edf80238817f7ae68e682a28f0",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "button-set",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/button-set.pdf",
+    "sha256": "693b57f6d13ed03ea23906c4b4ddb494ca22739998258fc49f93d7d7113a8ec5",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "resolved-field-conflicts",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/resolved-field-conflicts.pdf",
+    "sha256": "4abf5dd9c40fb000da5786aa58d81e9af067817d8e9bf95506a570f4033b4608",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "form-filled-by-acrobat",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/form-filled-by-acrobat.pdf",
+    "sha256": "465e30fe69d3b53d883ea1f01ea56a225ff0498f231ecda6f6fc986b9c5676ff",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "hybrid-xref",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/hybrid-xref.pdf",
+    "sha256": "df1ae8b9cb2378aaeda6fdc11146dd37328737fd050941390d2c6bd188eea0e4",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "lin1",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/lin1.pdf",
+    "sha256": "5bddf40fd6be12cadf33aca857a7dad2c58b9c3e4d3da0dc1676f44d71515543",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "11-pages-with-labels",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/11-pages-with-labels.pdf",
+    "sha256": "3eae6c878c9ad7fdbab6b9748ff208f0ca47508aa7f578b44a7909b2431ec77b",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "outlines-with-actions",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/outlines-with-actions.pdf",
+    "sha256": "a52a99fd3b4425001b04ed427f96e27e520f8dce25e3b7f51e4a964a6731b232",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "digitally-signed",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/digitally-signed.pdf",
+    "sha256": "05e969415b03d9782b0b132f147b86cb42eafddf6176aaf2710334a9cc643c3c",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "boxes2",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/boxes2.pdf",
+    "sha256": "de7ea8d200c62a11e60e505a360345a0c2fd147a1d337eeaed0997323df67d2f",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "V4-aes",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/V4-aes.pdf",
+    "sha256": "1d8a812844b8d8c7ba085a627eb3b7ab52aa651c6143ca07315084220a113240",
+    "license": "Apache-2.0",
+    "refused": "RESTRICTED"
+  },
+  {
+    "name": "bad24",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/bad24.pdf",
+    "sha256": "07d22200bcdf4f0a54a865409a888adcb09e02be54e956c89116d19dcafbf574",
+    "license": "Apache-2.0",
+    "refused": "DAMAGED"
+  },
+  {
+    "name": "append-xref-loop",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/append-xref-loop.pdf",
+    "sha256": "7c67daccc433f574fbaf815d0d376cc79f40f95082ef1b231af436e9f7d27091",
+    "license": "Apache-2.0",
+    "refused": "DAMAGED"
+  },
+  {
+    "name": "shared-images",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/shared-images.pdf",
+    "sha256": "0626ae028f41391b85b6d2e938e5409d28c99c88a597c1daf50fed40377a9edb",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "shared-form-images",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/shared-form-images.pdf",
+    "sha256": "42c4999f2aa81df1fb97ab308ddf12bd35039f1944db5e1b2dfca4d036f5d3f7",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "MustangBeispiel20221026",
+    "url": "https://raw.githubusercontent.com/ZUGFeRD/mustangproject/de54a260b790e0a9757dfa7bd62e9a805041d394/library/src/test/resources/MustangBeispiel20221026.pdf",
+    "sha256": "98a694e3eaca6c7e37a85cba73a640977c121c01549e09182836b433d8d53a18",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "MustangGnuaccountingBeispielRE-20170509_505PDF14",
+    "url": "https://raw.githubusercontent.com/ZUGFeRD/mustangproject/de54a260b790e0a9757dfa7bd62e9a805041d394/library/src/test/resources/MustangGnuaccountingBeispielRE-20170509_505PDF14.pdf",
+    "sha256": "8e1bd0841d1b0dea66a44e20fc1c35bd46bfb83acb62c2c1dcf9fe2b1c8f8cd2",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "E08_01_Elektron_Anlage_XML_fx",
+    "url": "https://raw.githubusercontent.com/ZUGFeRD/mustangproject/de54a260b790e0a9757dfa7bd62e9a805041d394/library/src/test/resources/ZF252_Beispiele/3.%20EN16931/E08_Elektron_Anlage_XML/E08_01_Elektron_Anlage_XML_fx.pdf",
+    "sha256": "cf68418a7b5cc5cfa9ef6de3346b582c0d937aa51db61ab50edf74f1898e6545",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "X04_01_Sammelrechnung_3_Bestellungen_fx",
+    "url": "https://raw.githubusercontent.com/ZUGFeRD/mustangproject/de54a260b790e0a9757dfa7bd62e9a805041d394/library/src/test/resources/ZF252_Beispiele/4.%20EXTENDED/X04_Sammelrechnung_3_Bestellungen/X04_01_Sammelrechnung_3_Bestellungen_fx.pdf",
+    "sha256": "e7fbe773cfa5fe7f9c1ccef88445bd856af37642491800a8761a59903c6c6fd0",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "ORDER-X_EX01_ORDER_FULL_DATA-COMFORT",
+    "url": "https://raw.githubusercontent.com/ZUGFeRD/mustangproject/de54a260b790e0a9757dfa7bd62e9a805041d394/library/src/test/resources/ORDER-X_EX01_ORDER_FULL_DATA-COMFORT.pdf",
+    "sha256": "f3b42e875c3d8a6e48f48a925fa6725533c355babde8fb4302a72fd046cc3c9b",
+    "license": "Apache-2.0"
+  }
+]

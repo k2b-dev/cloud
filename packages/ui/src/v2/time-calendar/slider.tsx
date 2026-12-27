@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, un
 import { useCalendar } from "./calendar";
 import { isStill } from "./glide";
 import { weeksAt } from "./measures";
+import { asPhone, drawsBoth } from "./phone-first";
 import {
   LOW_HEIGHT,
   type ScaleStep,
@@ -39,6 +40,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const [near, setNear] = createSignal<ScaleStep>();
   const listed = () => calendar.step() === "list";
   const checked = createMemo(() => near() ?? (listed() ? undefined : (calendar.step() as ScaleStep)));
+  /** The step that the first picture of a phone shows, as long as nobody knows the width. */
+  const onPhone = createMemo(() => (drawsBoth(calendar) ? asPhone(calendar).step() : undefined));
   // Before the size is known these are all steps, and CSS hides the ones without room.
   const steps = calendar.offered;
   const stop = () => {
@@ -201,6 +204,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
         data-step={item.step}
         data-point={item.at === undefined ? undefined : ""}
         aria-checked={checked() === item.step}
+        data-narrow-checked={onPhone() === item.step ? "" : undefined}
         aria-label={name()}
         title={item.at === undefined ? undefined : name()}
         tabindex={stop() === item.step ? 0 : -1}

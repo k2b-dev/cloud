@@ -22,6 +22,10 @@ export type CalendarScene = {
   locale?: string;
   step?: TimeCalendarPlace["step"];
   date?: string;
+  /** Where the picture begins, as an address has it after someone rolled on. */
+  from?: string;
+  /** The page gives every place back it hears of, together with this, as one that remembers how tall an hour was. */
+  remembers?: Partial<TimeCalendarPlace>;
   /** Views that only draw days (`trial`), or the real ones. */
   views?: "trial" | "real";
   steps?: TimeCalendarProps["steps"];
@@ -88,7 +92,12 @@ const real = views.map(spied);
 
 export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const { scene } = props;
-  const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: scene.step ?? "week", date: scene.date ?? "2027-03-17" });
+  const [place, setPlace] = createSignal<TimeCalendarPlace>({
+    step: scene.step ?? "week",
+    date: scene.date ?? "2027-03-17",
+    ...(scene.from !== undefined && { from: scene.from }),
+    ...scene.remembers,
+  });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
   const [weekStart, setWeekStart] = createSignal(scene.weekStart);
@@ -158,6 +167,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
             ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
                 page.known = next;
                 page.places.push([next, history]);
+                if (scene.remembers) page.setPlace({ ...next, ...scene.remembers });
               })
             : undefined
         }
