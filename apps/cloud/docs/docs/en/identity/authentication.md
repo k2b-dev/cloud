@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-11-11
+updated: 2026-12-26
 ---
 
 # Request identity
@@ -177,6 +177,82 @@ service-account grants.
 An agent has no user and no resource binding. Read
 `serviceAccount.kind` before treating a userless actor as an API key at a resource; see
 [Agents](/en/docs/identity/service-accounts).
+
+## Ask who calls
+
+`actor` mixes three questions. `auth.getCaller(c)` answers them one by one,
+without another database query.
+
+```ts
+const { account, person, credential } = auth.getCaller(c);
+
+await saveHistory({
+  accountKind: account.kind,
+  accountId: account.id,
+  signedInWith: credential?.kind ?? null,
+});
+if (!person) return c.json({ message: "Drafts belong to a person" }, 400);
+const drafts = await loadDrafts(person.id);
+```
+
+A capability gets the same facts from `requestCaller`:
+
+```ts
+import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { err, fail, ok, requestCaller } from "@k2b/cloud/server";
+
+const historyEntry = (context: CapabilityExecutionContext) => {
+  if (!context.authority) return fail(err.forbidden("Request authority required"));
+  const { account, credential } = requestCaller(context.authority);
+  return ok({ accountKind: account.kind, accountId: account.id, signedInWith: credential?.kind ?? null });
+};
+```
+
+Cloud supplies `context.authority` to every review, execution, and stream
+handler that serves a person or a service account. It is missing only when your
+own code calls the handler with a context that it built without one. Refuse
+such a call.
+
+Save the kind and the id of the account, never its `name`. For Code of a
+resource, `name` is the title of that resource, such as the name of a mailbox,
+and only people who manage the resource may see it. Look the names up when you
+show the history:
+
+```ts
+import { resolveDisplayNames } from "@k2b/cloud/server";
+
+const nameHistory = async (entries: { accountKind: "person" | "service_account"; accountId: string }[], locale: string) => {
+  const principals = entries.map(({ accountKind, accountId }) => ({
+    principal:
+      accountKind === "person"
+        ? { type: "user" as const, userId: accountId }
+        : { type: "service_account" as const, serviceAccountId: accountId },
+  }));
+  const named = await resolveDisplayNames(principals, { locale });
+  return entries.map((entry, index) => ({ ...entry, name: named[index]?.displayName ?? null }));
+};
+```
+
+Code of a resource is then called by its type, such as "Code of a mailbox".
+`name` is null for an account that no longer exists.
+
+| Fact | Answers |
+| --- | --- |
+| `account` | Who acts: a person or a service account, with `id`, `name`, and `avatarHash`. A history saves its kind and `id`, because `name` can be a title that not everyone may see. The account of a person's API key also has `ownerName`, only for display |
+| `person` | The user whose rights apply. Null for every account with rights of its own, such as a key of an object or of the organization, or Code of an object |
+| `credential` | How the request signed in: `session` (browser), `mobile` (Cloud app), `oauth`, or `api_key`. `id` is the key or OAuth client. `scopes` is the upper limit, and null means no limit. `expiresAt` is the end of the sign-in, and null for a key without an end |
+| `relayedBy` | The application that passed the request on, such as `core` for a capability call. Null when the browser, phone, or program sent it directly |
+| `mandate` | `id` and `revision` of the lasting order behind the call, such as an approved version of Code. `credential` is then null, because nobody signed in |
+
+When Core or an application passes a request on, only `relayedBy` changes.
+
+Cloud also runs the reader of an event's place itself, to learn which accounts
+may read there. `account` and `person` then name the account it asks about.
+`credential`, `relayedBy`, and `mandate` are null, because nobody signed in and
+nobody sent a request.
+
+These facts describe the request and grant nothing. Rights are decided only by
+`accessSubject`, see [Authorization](/en/docs/identity/authorization).
 
 ## Retain service-account authority
 

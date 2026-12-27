@@ -84,6 +84,8 @@ export const probeAuthority = (authority: RequestAuthority): InvocationAuthority
     credential_kind: provenance.credentialKind,
     ...(actor.kind === "user" && actor.sessionKind === "app" ? { session_kind: "app" as const } : {}),
     ...(actor.kind === "service_account" && actor.credentialId ? { credential_id: actor.credentialId } : {}),
+    ...(provenance.oauthClientId ? { oauth_client_id: provenance.oauthClientId } : {}),
+    ...(provenance.credentialExpiresAt ? { credential_expires_at: provenance.credentialExpiresAt } : {}),
     scopes: authority.scopes,
     ...(provenance.mandateId
       ? {

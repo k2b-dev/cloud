@@ -60,6 +60,7 @@ export type CapabilityExecutionContext = {
    * Resolved request authority, supplied by the framework for execution, review
    * and streams. Optional for existing in-process callers; authority-aware
    * services fail closed when it is absent. Preserve its credential limits.
+   * `requestCaller(authority)` from `@k2b/cloud/server` names the acting account, the person and the sign-in.
    */
   authority?: RequestAuthority;
   actor: RequestActor;

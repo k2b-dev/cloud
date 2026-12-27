@@ -92,6 +92,8 @@ type DbCredentialRow = {
 type DbCredentialWithSecretRow = DbCredentialRow & {
   activity_due: boolean;
   secret_hash: string;
+  service_account_title: string | null;
+  service_account_avatar_hash: string | null;
 } & DbCredentialServiceAccountFields;
 
 type DbCredentialServiceAccountFields = {
@@ -820,6 +822,8 @@ const findActiveByTokenPrefix = async (tokenPrefix: string): Promise<DbCredentia
       c.revoked_at,
       c.revoked_by,
       sa.name AS service_account_name,
+      sa.title AS service_account_title,
+      sa.avatar_hash AS service_account_avatar_hash,
       sa.kind AS service_account_kind,
       sa.status AS service_account_status,
       sa.delegated_user_id,
@@ -971,7 +975,11 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
   }
   row = current;
 
-  const serviceAccount = mapServiceAccount(row);
+  const serviceAccount = {
+    ...mapServiceAccount(row),
+    title: row.service_account_title,
+    avatarHash: row.service_account_avatar_hash,
+  };
   if (!serviceAccountMayHoldCredentials(serviceAccount.kind)) return null;
   // Only an account with access `owner` acts with the rights of a person; everything else has its own.
   const { owner, access } = serviceAccount;

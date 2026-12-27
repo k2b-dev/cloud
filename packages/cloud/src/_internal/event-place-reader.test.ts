@@ -3,6 +3,7 @@ import { err } from "@k2b/stdlib";
 import { z } from "zod";
 import { adminAuthority } from "../../../../scripts/fixtures/app-status";
 import type { CapabilityAppExecutionContext, CapabilityDefinitions, CapabilityExecutionContext } from "../contracts/capabilities";
+import { type RequestCaller, requestCaller } from "../server/caller";
 import { createPermissionContext, defineFactLoader, defineRule, type PermissionContext } from "../server/services/permission-context";
 import * as readers from "../services/identity/resource-readers";
 import { serviceAccounts } from "../services/service-accounts";
@@ -57,6 +58,7 @@ test("an event place without a batch hook uses its ordinary reader and returns o
   });
   mocks.push(accountLookup);
   const seen: CapabilityExecutionContext[] = [];
+  const callers: RequestCaller[] = [];
   const permissionContexts = new Set<PermissionContext>();
   let factLoads = 0;
   const loader = defineFactLoader({
@@ -93,6 +95,7 @@ test("an event place without a batch hook uses its ordinary reader and returns o
           expect(input).toEqual({ id: "known-place" });
           seen.push(projected);
           if (!projected.authority) throw new Error("Missing projected authority");
+          callers.push(requestCaller(projected.authority));
           const permissions = createPermissionContext(projected.authority, { signal: projected.signal });
           permissionContexts.add(permissions);
           expect((await permissions.require(rule, input.id, "read")).ok).toBe(true);
@@ -123,6 +126,12 @@ test("an event place without a batch hook uses its ordinary reader and returns o
     { type: "service_account", serviceAccountId: accountPrincipal.serviceAccountId },
   ]);
   expect(seen[1]?.actor).toMatchObject({ kind: "service_account", serviceAccount: { kind: "code" }, scopes: ["read"] });
+  // Cloud asks here itself: the reader still learns who, but nobody signed in and nobody passed a request on.
+  const nobodySignedIn = { credential: null, relayedBy: null, mandate: null };
+  expect(callers).toMatchObject([
+    { account: { kind: "person", id: userPrincipal.userId }, person: { id: userPrincipal.userId }, ...nobodySignedIn },
+    { account: { kind: "service_account", id: accountPrincipal.serviceAccountId }, person: null, ...nobodySignedIn },
+  ]);
   expect(seen.every((value) => !value.query && !value.idempotencyKey)).toBe(true);
   throwForAccounts = true;
   expect(await invoke()).toEqual({ ok: true, data: { data: { readable: [userPrincipal] } } });
