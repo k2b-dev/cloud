@@ -154,12 +154,12 @@ export const mixed = (seed: number): Mixed => {
 
   // Tags. Content has a page of its own, the one of the tag, or that of a tag above. Rarely, it has none, or one that is not there.
   // In every third file, one part of the tree has something in it that no program should write there.
-  const mayBeOdd = seed % 3 === 0;
+  const oddity = seed % 3 === 0 ? pick(["entry", "entry", "entry", "twice", "unnamed", "unnamed"]) : undefined;
   let odd = false;
   let turn = below(30);
   /** `holder`: what the entry stands in. Many of these entries belong into another part of the tree. */
   const strange = (holder: "root" | "tag" | "part" | "attributes" | "namespace"): string => {
-    if (!mayBeOdd || turn-- !== 0) return "";
+    if (oddity !== "entry" || turn-- !== 0) return "";
     odd = true;
     const text = `(${mark("odd")})`;
     if (holder === "tag" && is(0.5)) return `/${pick(["Obj", "Stm", "StmOwn"])} ${picture()}`;
@@ -216,13 +216,13 @@ export const mixed = (seed: number): Mixed => {
     ];
     const kids = Array.from({ length: below(4) }, () => placed(pick(parts)()));
     const [twice] = kids.filter((kid) => made.has(kid));
-    if (mayBeOdd && !odd && twice && is(0.03)) {
+    if (oddity === "twice" && !odd && twice && is(0.2)) {
       odd = true;
       kids.push(twice);
     }
     const k = kids.length === 1 && is(0.5) ? `/K ${kids[0]}` : kids.length === 0 && is(0.5) ? "" : `/K ${list(kids)}`;
     const id = is(0.4) ? mark("heading") : undefined;
-    const isUnnamed = id !== undefined && mayBeOdd && !odd && is(0.03);
+    const isUnnamed = id !== undefined && oddity === "unnamed" && is(0.3);
     if (isUnnamed) odd = true;
     const entries = [
       `/Type /StructElem /S /${pick(["P", "Figure", "TD", "TH", "Span"])} /P ${above}`,

@@ -161,8 +161,9 @@ have. If something in the tree is not in the table or has another kind of value,
 file stays, and the notice is `document_entry_removed` with `StructTreeRoot`. This also happens if a tag has a
 picture where only the parts of a tag can have one, if a tag stands at two places, or if the list of names
 (`IDTree`) and a tag do not agree on the name. The result no longer says that it has tags (`Marked`),
-and a screen reader reads it like a file that never had any. Of 84 public test files with tags, at least 80 keep them. Those are files from Word, PowerPoint, Excel, LibreOffice,
-InDesign, Acrobat, macOS, browsers, LaTeX and Typst, among others.
+and a screen reader reads it like a file that never had any. Of 85 public test files with tags, 84 keep
+them. Those are files from Word, PowerPoint, Excel, LibreOffice, InDesign, Acrobat, macOS, browsers, LaTeX
+and Typst, among others.
 
 Attributes that several tags share (`ClassMap`) stay if a remaining tag uses them. The others go without a
 notice.
@@ -178,7 +179,8 @@ notice tells that a tag named a picture which no remaining page shows. The pictu
 heading of a table goes, the cells below it no longer name it, and the notice is
 `document_entry_removed` with `StructElem.Headers`. If a list goes on with one that is gone, the entry is
 `StructElem.ContinuedFrom`. When Acrobat joins files, it writes the title and other data of each file into the
-tags (`Info` and `Metadata`). They go, with a notice for each kind.
+tags (`Info` and `Metadata`). They go, with a notice for each kind. So does its own entry `ADBE_FT` if it leads
+to something else.
 
 Radio buttons and check boxes can have a text for each button in one list (`Opt`). It loses the same items as
 the list of the buttons. If the chosen button is gone, the value becomes `Off`, and the notice is
@@ -502,9 +504,10 @@ Another test puts each kind of action that can name a page, or something on it, 
 where an action can stand. An action that lost its target must be reported, and what follows it must
 still run.
 
-A generator mixes the forms by chance: fonts, pictures, comments, fields with three levels, chains of
-actions, tags, layers and bookmarks, each written in one of the ways that programs use. The tests take
-pages out of 160 of these files, always the same ones, and compare each result as described below.
+A generator mixes the forms by chance: fonts, pictures, comments, fields with three levels, buttons
+with texts, chains of actions, tags, layers and bookmarks, each written in one of the ways that programs
+use. In every third file, something in the tree of tags is wrong. The tests take pages out of 400 of these
+files, always the same ones, and compare each result as described below.
 
 After every function, another test compares the result with the file object by object. It uses
 none of the code that writes the result. Every text and every picture in the result must

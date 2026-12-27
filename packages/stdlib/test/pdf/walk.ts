@@ -38,8 +38,8 @@ const OWN_RULES = new Set(
 const OF_FIELD = new Set("AA DA DR DS DV FT Ff I Kids Lock MaxLen Opt Parent Q RV SV T TI TM TU V".split(" "));
 /** What a result may say that the file does not. */
 const NEW = new Set(["Type", "Rotate", "Parent", "Length", ...["Resources", "MediaBox", "CropBox"]]);
-/** What Acrobat says in a tag about a file that became a part of this one. No result has it. */
-const ABOUT = ["Info", "Metadata"];
+/** What Acrobat writes in a tag for itself, for example about a file that became a part of this one. */
+const ABOUT = ["Info", "Metadata", "ADBE_FT"];
 const GROUPS = ["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"];
 const NAME_LISTS = ["AP", "Pages", "Templates", "Renditions", "IDS", "URLS", "AlternatePresentations"];
 
@@ -131,6 +131,8 @@ class Ownership {
   constructor(
     readonly file: File,
     picks: readonly number[],
+    /** The result has tags. Without them, nothing of the tree has a place in it. */
+    private readonly keepsTags: boolean,
   ) {
     this.pages = file.pages;
     this.kept = new Set(picks.map((index) => this.pages[index]!));
@@ -684,7 +686,7 @@ class Ownership {
       } else if (keyOf(key) !== "XFA") add(value);
       if (keyOf(key) === "Fields") this.below(value, "Kids", all);
     }
-    this.taggedParts(all);
+    if (this.keepsTags) this.taggedParts(all);
     this.bookmarks(file.at(catalog, "Outlines", "First"), all);
     return all;
   }
@@ -1085,7 +1087,8 @@ class SideBySide {
       }
       this.seen.set(old, now);
     }
-    if (path.length > 60 || this.isPart(old)) return;
+    // What names an older catalog of the file leads to the one catalog of the result.
+    if (path.length > 60 || this.isPart(old) || now === this.result.document.catalog) return;
     if (old instanceof PDFRawStream) {
       if (!(now instanceof PDFRawStream) || hashOf(old) !== hashOf(now)) return this.say(path, "has another content");
       return this.dictionary(old.dict, now.dict, path);
@@ -1163,7 +1166,8 @@ export const compareObjects = async (
   notices: readonly PdfLeftOutNotice[],
 ): Promise<string[]> => {
   const [file, result] = [await File.open(before), await File.open(after)];
-  const own = new Ownership(file, picks);
+  const tree = result.at(result.document.catalog, "StructTreeRoot");
+  const own = new Ownership(file, picks, tree !== undefined);
   const problems: string[] = [...own.odd].map((what) => `must be refused: ${what}`);
   if (own.partial) {
     const everything = own.everything();
@@ -1176,7 +1180,6 @@ export const compareObjects = async (
       if (!written.has(token)) problems.push(`starts after another action and is gone: ${token.slice(0, 100)}`);
   }
   const told = new Notices(notices);
-  const tree = result.at(result.document.catalog, "StructTreeRoot");
   if (own.oddTags && tree) problems.push(`the tags must go: ${own.oddTags}`);
   if (own.partial && tree) {
     if (own.placeless && !told.names(["K"])) problems.push("content of a tag lies on no page, and is gone without a notice");

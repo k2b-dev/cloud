@@ -39,7 +39,7 @@ type Kind =
   | "properties"
   /** Numbers, names and texts, alone or in a list. Nothing leads on from here. */
   | "plain"
-  /** What Acrobat writes: a font, or what a file said about itself before it became a part of this one. It goes, and a notice names it. */
+  /** What Acrobat writes for itself, such as a font or the title of a file that became a part of this one. If it leads on, it goes, and a notice names it. */
   | "plain or dropped"
   /** Lists by number or by name. `tags.ts` looks at each pair. */
   | "pairs";
@@ -52,6 +52,7 @@ const TAG: Row = {
   ...{ Type: "name", S: "name", P: "tag", ID: "code", Ref: "tags", Pg: "page", K: "kids", A: "attributes", C: "classes", R: "number" },
   ...{ T: "text", Lang: "code", Alt: "text", E: "text", ActualText: "text", AF: "files", NS: "namespace" },
   ...{ PhoneticAlphabet: "name", Phoneme: "text", Info: "plain or dropped", Metadata: "plain or dropped" },
+  ADBE_FT: "plain or dropped",
 };
 /** A part of the content of a page. */
 const CONTENT: Row = { Type: "name", Pg: "page", Stm: "drawing", MCID: "number" };

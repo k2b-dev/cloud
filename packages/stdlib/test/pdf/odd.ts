@@ -863,13 +863,13 @@ ODD["texts of buttons that stand above two fields"] = () =>
 ODD["what Acrobat says about the file that a part came from, and a font in the attributes"] = () =>
   one(
     [1],
-    [removed("StructElem.Info"), removed("StructElem.Metadata"), removed("StructElem.font-family")],
+    [removed("StructElem.Info"), removed("StructElem.Metadata"), removed("StructElem.ADBE_FT"), removed("StructElem.font-family")],
     write(({ add, draft, pages }) => {
       const about = `<< /Title (${SECRET}) >>`;
       const metadata = `${draft.pdf.stream("/Type /Metadata /Subtype /XML", `<x>${SECRET}</x>`)} 0 R`;
       const style = `/A << /O /ADBE_FT-Style /font-family ${draft.font} 0 R /font-weight 400 >>`;
       const inner = add(`<< /Type /StructElem /S /P /Pg ${pages[0]} /K 0 /Alt (${KEPT}) ${style} >>`);
-      const part = add(`<< /Type /StructElem /S /Part /K [${inner}] /Info ${about} /Metadata ${metadata} >>`);
+      const part = add(`<< /Type /StructElem /S /Part /K [${inner}] /Info ${about} /Metadata ${metadata} /ADBE_FT ${about} >>`);
       return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${part}] >>` };
     }),
     { has: [KEPT, "/font-weight 400"], lacks: [SECRET, "/font-family"] },
