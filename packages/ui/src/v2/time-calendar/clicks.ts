@@ -116,9 +116,12 @@ export const watchClicks = (
     return day && does(day, () => calendar.choose(dayOfKey(day.dataset.day!)));
   };
 
-  /** Whoever clicks on something else is done with what was moved last, and what they clicked on stays in view instead. */
+  /**
+   * Whoever clicks on something else is done with what was moved last, and what they clicked on stays in view instead. The
+   * ring of a task belongs to it, although it stands beside its element.
+   */
   const goOn = ({ dataset }: HTMLElement) => {
-    if (calendar.moved()) calendar.setMoved(dataset.entry);
+    if (calendar.moved()) calendar.setMoved(dataset.entry ?? dataset.check);
   };
 
   const press = watchPress(root, calendar.clock, (event) => {

@@ -173,3 +173,32 @@ test("a held finger drops an event on six others, and takes it again at once", a
     });
   }
 }, 60_000);
+
+test("a task dropped on a full time stays in view when its own ring is clicked", async () => {
+  const day = "2027-03-11";
+  const events: TimeCalendarEvent[] = [
+    { id: "hand", title: "Rechnung prüfen", start: "2027-03-10T08:00", kind: "task" },
+    ...Array.from({ length: 5 }, (_, at) => ({ id: `other ${at}`, title: `Termin ${at}`, start: `${day}T10:00`, end: `${day}T11:00` })),
+  ];
+  const scene = { views: "real", step: "week", date: "2027-03-10", events, edits: "apply", checks: true } satisfies CalendarScene;
+  await pages.open(scene, { width: 1126, height: 820 }, async (page) => {
+    const box = (await stands(page))!;
+    const [old, goal] = [await atTime(page, "2027-03-10", 8, 0), await atTime(page, day, 10, 0)];
+    const from = { x: box.left + 50, y: box.top + box.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + goal.x - old.x, from.y + goal.y - old.y, { steps: 6 });
+    await page.mouse.up();
+    await nextFrames(page);
+    const shown = () =>
+      page.locator("[data-front] [data-entry]").evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.entry));
+    const before = await shown();
+    expect([before.includes("hand"), await page.locator("[data-front] .k2-tcal-hour-more").count()]).toEqual([true, 1]);
+    const ring = (await page.locator("[data-front] [data-check='hand']").boundingBox())!;
+    await page.mouse.click(ring.x + ring.width / 2, ring.y + ring.height / 2);
+    await nextFrames(page);
+    const heard = await page.evaluate(() => window.calendarPage.checks.map(({ id, done }) => `${id} ${done}`));
+    expect([heard, await shown()]).toEqual([["hand true"], before]);
+    expect(await page.locator("[data-front] [data-entry='hand']").getAttribute("data-done")).toBe("");
+  });
+}, 20_000);
