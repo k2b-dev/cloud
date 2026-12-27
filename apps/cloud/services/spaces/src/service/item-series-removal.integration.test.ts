@@ -705,6 +705,83 @@ suite("Spaces series removal", () => {
     }
   });
 
+  const movedTo = [
+    ["Europe/Berlin", "+02:00"],
+    ["America/New_York", "-04:00"],
+    ["UTC", "+00:00"],
+  ].flatMap(([zone, offset]) => ["09:00", "14:00"].map((time) => ({ zone: zone!, offset: offset!, time })));
+
+  test.each(movedTo)("an ended all-day series moved to $time keeps its events in $zone", async ({ zone, offset, time }) => {
+    installationZone = zone;
+    const dateConfig = { timeZone: zone };
+    const space = await board();
+    const at = (day: number, clock: string) => new Date(`2027-06-${day}T${clock}:00${offset}`).toISOString();
+    const id = await series(space, {
+      startsAt: at(10, "00:00"),
+      endsAt: at(11, "00:00"),
+      allDay: true,
+      rrule: "FREQ=DAILY;COUNT=5",
+      dateConfig,
+    });
+    await remove(space, id, at(13, "00:00"), "following");
+
+    const moved = await items.update({
+      id,
+      data: { startsAt: at(10, time), endsAt: at(10, "15:00"), allDay: false },
+      dateConfig,
+      expectedSpaceId: space.id,
+      access: space.user.authority,
+    });
+
+    expect(moved.ok).toBe(true);
+    expect(await calendar(space, dateConfig)).toEqual([10, 11, 12].map((day) => `Standup ${at(day, time)}`));
+  });
+
+  test("an ended series that becomes all day keeps its events", async () => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const space = await board();
+    const id = await series(space, { rrule: "FREQ=DAILY;COUNT=5", dateConfig });
+    await remove(space, id, "2027-03-05T09:00:00.000Z", "following");
+
+    await items.update({
+      id,
+      data: { startsAt: "2027-03-01T23:00:00.000Z", endsAt: "2027-03-02T23:00:00.000Z", allDay: true },
+      dateConfig,
+      expectedSpaceId: space.id,
+      access: space.user.authority,
+    });
+
+    expect(await calendar(space, dateConfig)).toEqual([1, 2, 3].map((day) => `Standup 2027-03-0${day}T23:00:00.000Z`));
+  });
+
+  test("splitting an ended all-day series to a time of day keeps its events", async () => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const space = await board();
+    const at = (day: number, clock: string) => new Date(`2027-06-${day}T${clock}:00+02:00`).toISOString();
+    const id = await series(space, {
+      startsAt: at(10, "00:00"),
+      endsAt: at(11, "00:00"),
+      allDay: true,
+      rrule: "FREQ=DAILY;COUNT=9",
+      dateConfig,
+    });
+    await remove(space, id, at(16, "00:00"), "following");
+
+    await items.splitRecurring({
+      id,
+      data: { recurrenceId: at(13, "00:00"), startsAt: at(13, "09:00"), endsAt: at(13, "10:00"), allDay: false },
+      createdBy: space.user.id,
+      dateConfig,
+    });
+
+    expect(await calendar(space, dateConfig)).toEqual([
+      ...[10, 11, 12].map((day) => `Standup ${at(day, "00:00")}`),
+      ...[13, 14, 15].map((day) => `Standup ${at(day, "09:00")}`),
+    ]);
+  });
+
   test("a series stored with an end at a time of day reads as before", async () => {
     installationZone = "Europe/Berlin";
     const space = await board();
