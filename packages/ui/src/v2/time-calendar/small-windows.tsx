@@ -175,7 +175,18 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const t = () => calendar.words().messages;
   const day = props.shown.day;
   const key = keyOfDay(day);
-  const [answer, setAnswer] = createSignal<readonly Entry[]>();
+  const omitted = createMemo(() => calendar.props.omitted?.[key] ?? 0);
+  /** What `loadDay` said, and which of the calls it answers. */
+  const [answer, setAnswer] = createSignal<{ readonly entries: readonly Entry[]; readonly call: number }>();
+  let calls = 0;
+  const given = createMemo<ReadonlySet<string>>(() => new Set(calendar.props.events.map((event) => event.id)));
+  /** The events that the application took away, each with the last call before that: only a later answer knows about it. */
+  const taken = createMemo(
+    on(given, (given, before, last: ReadonlyMap<string, number> = new Map()) => {
+      const gone = [...(before ?? [])].filter((id) => !given.has(id));
+      return gone.length > 0 ? new Map([...last, ...gone.map((id) => [id, calls] as const)]) : last;
+    }),
+  );
   const [state, setState] = createSignal<"ready" | "loading" | "failed">("ready");
   let list!: HTMLDivElement;
   const surface = () => list.closest<HTMLElement>(".k2-tcal-window")!;
@@ -183,18 +194,23 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   let request: AbortController | undefined;
   const load = () => {
     const from = calendar.props.loadDay;
-    if (!from || !(calendar.props.omitted?.[key] ?? 0)) return;
     request?.abort();
+    if (!from || !omitted()) return setState("ready");
     const mine = new AbortController();
     request = mine;
     setState("loading");
     // `then` on a promise of its own, so that an error thrown at once ends the same way as a refused answer
+    let call = 0;
     Promise.resolve()
-      .then(() => from(key, mine.signal))
+      .then(() => {
+        if (mine.signal.aborted) return [];
+        call = ++calls;
+        return from(key, mine.signal);
+      })
       .then(
         (events) => {
           if (mine.signal.aborted) return;
-          setAnswer(events.flatMap((event) => readEntry(event, calendar.zone()) ?? []));
+          setAnswer({ entries: events.flatMap((event) => readEntry(event, calendar.zone()) ?? []), call });
           setState("ready");
         },
         () => !mine.signal.aborted && setState("failed"),
@@ -204,6 +220,8 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
     load();
     surface().addEventListener("keydown", keys);
   });
+  // Another count: something of the rest is gone, or came to it.
+  createEffect(on(omitted, load, { defer: true }));
   onCleanup(() => request?.abort());
   const retry = () => {
     // The button goes away while it loads, and the focus would go with it.
@@ -211,21 +229,20 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
     if (state() === "failed") load();
     else calendar.retry();
   };
-  const entries = createMemo(() => {
-    const known = calendar.index().day(day);
-    const more = answer()?.filter((entry) => entry.first <= day && entry.until >= day);
-    if (!more) return known;
-    // The answer is the whole day. What changed since, such as a ring, is in the calendar already.
-    const changed = calendar.changed();
-    const ids = new Set(more.map((entry) => entry.id));
-    const now = more.map((entry) => {
-      const newer = changed.get(entry.id);
-      return calendar.index().get(entry.id) ?? (newer && readEntry(newer, calendar.zone())) ?? entry;
-    });
-    return [...now, ...known.filter((entry) => !ids.has(entry.id))].sort(entryOrder(calendar.words().locale));
+  /** What only the answer knows. The calendar cannot tell when such an event goes away, unless the count of the rest changes. */
+  const rest = createMemo(() => {
+    const loaded = answer();
+    if (!loaded || !omitted()) return [];
+    return loaded.entries.filter(({ id }) => !given().has(id) && (taken().get(id) ?? -1) < loaded.call);
   });
-  calendar.lendEntries((id) => entries().find((entry) => entry.id === id));
-  onCleanup(() => calendar.lendEntries(undefined));
+  // The calendar decides about everything it has, also about a ring that is only being saved.
+  const entries = createMemo(() => {
+    const { day: known, get } = calendar.index();
+    const more = rest().filter((entry) => !get(entry.id) && entry.first <= day && entry.until >= day);
+    return more.length > 0 ? [...known(day), ...more].sort(entryOrder(calendar.words().locale)) : known(day);
+  });
+  createEffect(() => calendar.lendEntries(rest()));
+  onCleanup(() => calendar.lendEntries([]));
   const ids = createMemo(() => entries().map((entry) => entry.id));
   const title = () => calendar.words().date(day, { weekday: "long", year: false });
   const missing = () => !calendar.isLoaded(day);

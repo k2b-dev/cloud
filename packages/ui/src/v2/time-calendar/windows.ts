@@ -13,9 +13,9 @@ export type CalendarWindows = {
   placeWindow: () => void;
   /** The window that shows says how it is placed. */
   followWindow: (place: (() => void) | undefined) => void;
-  /** Entries that only a window knows, such as those of a day that loaded for its list. */
-  lendEntries: (find: ((id: string) => Entry | undefined) | undefined) => void;
-  lentEntry: (id: string) => Entry | undefined;
+  /** Entries that only a window knows, by their id: those of a day that loaded for its list. */
+  readonly lent: Accessor<ReadonlyMap<string, Entry>>;
+  lendEntries: (entries: readonly Entry[]) => void;
 };
 
 /**
@@ -25,7 +25,7 @@ export type CalendarWindows = {
 export const createWindows = (opening: () => void): CalendarWindows => {
   const [shown, setShown] = createSignal<SmallWindow>();
   let place: (() => void) | undefined;
-  let lent: ((id: string) => Entry | undefined) | undefined;
+  const [lent, setLent] = createSignal<ReadonlyMap<string, Entry>>(new Map());
   let goBack: (() => HTMLElement | undefined) | undefined;
   return {
     window: shown,
@@ -48,9 +48,9 @@ export const createWindows = (opening: () => void): CalendarWindows => {
     followWindow: (next) => {
       place = next;
     },
-    lendEntries: (find) => {
-      lent = find;
+    lent,
+    lendEntries: (entries) => {
+      setLent(new Map(entries.map((entry) => [entry.id, entry])));
     },
-    lentEntry: (id) => lent?.(id),
   };
 };

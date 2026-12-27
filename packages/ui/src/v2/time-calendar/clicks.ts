@@ -13,7 +13,7 @@ const closest = (target: EventTarget | null, name: string): HTMLElement | undefi
  * its day, a week opens, and a free day is chosen. Elements only say in `data-*` what they are.
  */
 export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveChange) => {
-  const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lentEntry(id);
+  const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lent().get(id);
   const find = (id: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-entry="${CSS.escape(id)}"]`) ?? undefined;
   const dayCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"]`) ?? undefined;
   const focusCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"][tabindex]`) ?? undefined;

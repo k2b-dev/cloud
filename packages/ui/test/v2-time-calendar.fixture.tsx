@@ -64,6 +64,7 @@ export type CalendarPage = {
   setPlace: (place: TimeCalendarPlace) => void;
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
+  setOmitted: (omitted: Record<string, number> | undefined) => void;
   setOpen: (id: string | undefined) => void;
   setWeekStart: (day: 0 | 1) => void;
   setSteps: (steps: TimeCalendarProps["steps"]) => void;
@@ -100,6 +101,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
+  const [omitted, setOmitted] = createSignal(scene.omitted);
   const [weekStart, setWeekStart] = createSignal(scene.weekStart);
   const [steps, setSteps] = createSignal(scene.steps);
   const clock = scene.manual ? manualClock() : undefined;
@@ -119,6 +121,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     },
     setLoad,
     setEvents,
+    setOmitted,
     setOpen,
     setWeekStart,
     setSteps,
@@ -156,7 +159,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         times={given() ? own(scene.times) : undefined}
         place={given() ? place() : own(page.known)}
         load={given() ? load() : undefined}
-        omitted={given() ? own(scene.omitted) : undefined}
+        omitted={given() ? omitted() : undefined}
         loadDay={given() ? own(loadDay) : undefined}
         open={given() ? open() : undefined}
         card={given() ? own(scene.card) : undefined}

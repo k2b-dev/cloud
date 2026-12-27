@@ -195,7 +195,10 @@ export type TimeCalendarProps = {
   onNeed?: (range: TimeCalendarRange, signal: AbortSignal) => void;
   /** Entries per day that the first picture left out of `events`; "+n more" counts them. */
   omitted?: Readonly<Record<string, number>>;
-  /** All entries of one day, for the list behind "+n more" while `omitted` names that day. */
+  /**
+   * All entries of one day, for the list behind "+n more" while `omitted` names that day. An open list asks again when that
+   * number changes.
+   */
   loadDay?: (date: string, signal: AbortSignal) => Promise<readonly TimeCalendarEvent[]>;
 
   /** The id of the open entry, which is marked and kept in the picture. */
