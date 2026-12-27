@@ -243,7 +243,14 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
   document.addEventListener(
     "keydown",
     (event) => {
-      if (event.key !== " " || event.repeat || !(event.target instanceof Element)) return;
+      if (![" ", "Enter"].includes(event.key) || event.repeat || !(event.target instanceof Element)) return;
+      // An image and the result of a formula are no buttons of the browser. The editor presses them as the key goes down.
+      const own = event.target.matches(".cm-image-widget, [role=button]") ? actionOf(event.target) : null;
+      if (own) {
+        event.preventDefault();
+        return act(own);
+      }
+      if (event.key !== " ") return;
       const action = event.target.matches("button, summary, input") ? actionOf(event.target) : null;
       if (!action) return;
       giveUp();

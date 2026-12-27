@@ -545,16 +545,42 @@ for (const width of [1440, 390])
         }
       }, 30_000);
 
+for (const by of ["a click", "Enter", "Space"])
+  test(`the result of a formula in Markdown and an image do in the early view what they do in the editor: ${by}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = collectErrors(page);
+    const press = (element: Locator) => (by === "a click" ? element.click() : element.press(by));
+    try {
+      await page.addInitScript(() => {
+        const writeText = async (text: string) => void Reflect.set(window, "copied", text);
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      });
+      const markdown = await openEarly(page, "press&page&mode=source");
+      await press(markdown.preview.locator(".cm-formula-preview"));
+      await markdown.takeOver();
+      await page.waitForFunction(() => Reflect.get(window, "copied") === "2");
+      await page.unrouteAll();
+      const rich = await openEarly(page, "kinds&page");
+      await press(rich.preview.locator(".cm-image-widget").first());
+      await rich.takeOver();
+      await page.getByRole("dialog").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 40_000);
+
 /** What looks like a button in a note's text, and only takes the caret there when it is pressed. */
-const CARET_ONLY = ".cm-mermaid-block, .cm-math-block, .cm-data-block, .cm-info-block, .cm-horizontal-rule";
-for (const query of ["kinds&page&comments", "press&page&comments"])
+const CARET_ONLY = ".cm-notice-card-widget, .k2b-ste-cell";
+for (const query of ["kinds&page&comments", "press&page&comments", "kinds&page&mode=source", "press&page&mode=source"])
   test(`whatever looks as if it could be pressed is known to the early view: ${query}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     try {
       const { preview } = await openEarly(page, query);
+      // settled: `openEarly` has waited for the frames after the last change.
       const unknown = await preview.evaluate((view, caretOnly) => {
         const { pressable, passages } = window.notebookEarlyInput!;
-        return [...view.querySelectorAll<HTMLElement>("[data-line] *")].flatMap((element) => {
+        return [...view.querySelectorAll<HTMLElement>("[data-line], [data-line] *")].flatMap((element) => {
           const own = getComputedStyle(element).cursor === "pointer" && getComputedStyle(element.parentElement!).cursor !== "pointer";
           if (!own && !element.matches('[role="button"], [role="link"], [tabindex="0"]')) return [];
           return element.closest(`${pressable}, ${passages}, ${caretOnly}`) ? [] : [element.outerHTML.slice(0, 160)];
