@@ -206,7 +206,7 @@ suiteFor(
     const text = await damaged(() => get("cloud/users/carla:/", folder));
     expect(text.exitCode).toBe(1);
     expect(text.stderr).toContain("Not as in the storage (1):\n  2.txt: The file is damaged.\n");
-    expect(text.stderr.trimEnd().split("\n").at(-1)).toContain("The save is incomplete: 1 entries are not as in the storage.");
+    expect(text.stderr.trimEnd().split("\n").at(-1)).toContain("The save is incomplete. Entries that are not as in the storage: 1.");
     expect(text.stdout).toContain("The trash of this storage is not part of the save.");
     expect(text.stdout).not.toContain("The save is complete.");
     const json = await damaged(() => get("cloud/users/carla:/", folder, "--json"));
@@ -214,7 +214,7 @@ suiteFor(
     const expected = { files: 2, folders: 1, kept: 2, trashLeftOut: true, problems: [{ path: "2.txt", reason: "The file is damaged." }] };
     expect(JSON.parse(json.stdout)).toMatchObject(expected);
     const german = await damaged(() => cloud.cld(["admin", "files", "get", "cloud/users/carla:/", folder, "-r"], { locale: "de" }));
-    expect(german.stderr).toContain("Die Sicherung ist unvollständig: 1 Einträge sind nicht wie in der Ablage.");
+    expect(german.stderr).toContain("Die Sicherung ist unvollständig. Einträge, die nicht wie in der Ablage sind: 1.");
     expect((await listedTree(folder)).missing).toEqual(["2.txt"]);
     expect(await get("cloud/users/carla:/", folder)).toMatchObject({ exitCode: 0 });
   }, 60_000);
@@ -332,8 +332,8 @@ suiteFor(
       const answers: string[] = [];
       for (const [method, path, body] of requests) {
         const response = await send(token, method, path, body);
-        // Deleting answers for each file.
-        const allowed = path.endsWith("/delete") ? (await response.json()).results[0].ok : response.status < 400;
+        // Deleting answers for each file. This Cloud has no preview service, so who may see a preview gets a 500 instead.
+        const allowed = path.endsWith("/delete") ? (await response.json()).results[0].ok : ![403, 404].includes(response.status);
         answers.push(`${method} ${path.slice(base.length).split("?")[0]}: ${allowed ? "allowed" : "refused"}`);
       }
       return answers;

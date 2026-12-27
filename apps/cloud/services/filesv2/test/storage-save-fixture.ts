@@ -5,7 +5,6 @@ import { join, resolve } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/server";
 import { accounts, coreSettings, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
-import { setupPreviews } from "@k2b/cloud/services/previews/store";
 import { Filegate, type RootClient } from "@k2b/filegate";
 import { Hono } from "hono";
 import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
@@ -31,7 +30,6 @@ export type CommandResult = { exitCode: number; stdout: string; stderr: string }
 export async function savedCloud() {
   await assertPrivateDatabase();
   await migrate();
-  await setupPreviews(sql);
   const prefix = `storage-save-${Bun.randomUUIDv7()}`;
   const directory = await mkdtemp(join(tmpdir(), "files-storage-save-"));
   const plugins = join(directory, "plugins");

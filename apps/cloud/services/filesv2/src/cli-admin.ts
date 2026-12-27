@@ -634,8 +634,8 @@ export function adminCommands(locale?: string) {
           const size = `${(saved.bytes / 1024 ** 2).toFixed(1)} MiB`;
           ctx.print(
             t({
-              en: `Saved: ${saved.files} files (${size}) and ${saved.folders} folders in ${saved.folder}. ${saved.kept} files were complete before this run.\nList: ${saved.list}`,
-              de: `Gesichert: ${saved.files} Dateien (${size}) und ${saved.folders} Ordner in ${saved.folder}. ${saved.kept} Dateien waren vor diesem Lauf schon vollständig.\nListe: ${saved.list}`,
+              en: `Saved in ${saved.folder}\nFiles: ${saved.files} (${size}), complete before this run: ${saved.kept}\nFolders: ${saved.folders}\nList: ${saved.list}`,
+              de: `Gesichert in ${saved.folder}\nDateien: ${saved.files} (${size}), schon vor diesem Lauf vollständig: ${saved.kept}\nOrdner: ${saved.folders}\nListe: ${saved.list}`,
             }),
           );
           if (saved.trashLeftOut)
@@ -649,8 +649,8 @@ export function adminCommands(locale?: string) {
         if (saved.problems.length)
           throw new Error(
             t({
-              en: `The save is incomplete: ${saved.problems.length} entries are not as in the storage.`,
-              de: `Die Sicherung ist unvollständig: ${saved.problems.length} Einträge sind nicht wie in der Ablage.`,
+              en: `The save is incomplete. Entries that are not as in the storage: ${saved.problems.length}.`,
+              de: `Die Sicherung ist unvollständig. Einträge, die nicht wie in der Ablage sind: ${saved.problems.length}.`,
             }),
           );
         if (ctx.options.output === "text") ctx.print(t({ en: "The save is complete.", de: "Die Sicherung ist vollständig." }));
