@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, missedByFinger, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
-import { readInside, statePdf, stateShows, watched, watchPages } from "../../../../../../packages/ui/test/lightbox-states";
+import { readInside, statePdf, stateShows, watchedPages, watchPages } from "../../../../../../packages/ui/test/lightbox-states";
 import { pdfFixture } from "../../../../../../packages/ui/test/pdf-fixture";
 import { checkSmallViewer } from "../../../../../../scripts/fixtures/small-viewer";
 import { buildHarness } from "./tools/image-intake/browser-harness";
@@ -637,7 +637,7 @@ test("a PDF that is created again keeps page, place and scale, in the preview an
   const kept = async (viewer: string, state: number, number: number) => {
     answer.resolve();
     await stateShows(page, viewer, state);
-    const seen = await watched(page);
+    const seen = await watchedPages(page);
     expect({ bare: seen.bare, mixed: seen.mixed }).toEqual({ bare: [], mixed: [] });
     expect(seen.places).toEqual([expect.objectContaining({ page: number, jump: String(number) })]);
   };

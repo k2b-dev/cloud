@@ -8,7 +8,8 @@ import { createSmallViewer } from "./small-viewer";
  * `window.answer` lets a held state load, `window.refuse` makes it fail. `stateOf: null` leaves the identity out.
  */
 type Options = { pages?: number; stateOf?: string | null; hold?: boolean };
-const held = new Map<number, { answer: () => void; refuse: () => void }>();
+/** The loads the test holds back: the small and the large view each load a state. */
+const held = new Map<number, { answer: () => void; refuse: () => void }[]>();
 const item = (state: number, { pages = 6, stateOf = "draft:1", hold = false }: Options = {}): LightboxItem => ({
   name: "Draft.pdf",
   ...(stateOf === null ? {} : { stateOf }),
@@ -17,20 +18,20 @@ const item = (state: number, { pages = 6, stateOf = "draft:1", hold = false }: O
     const address = `/state.pdf?state=${state}&pages=${pages}`;
     if (!hold) return Promise.resolve(address);
     return new Promise((resolve, reject) => {
-      held.set(state, { answer: () => resolve(address), refuse: () => reject(new Error("offline")) });
+      held.set(state, [...(held.get(state) ?? []), { answer: () => resolve(address), refuse: () => reject(new Error("offline")) }]);
       signal.addEventListener("abort", () => reject(signal.reason));
     });
   },
 });
 const [shown, setShown] = createSignal<LightboxItem>();
-const viewer = createSmallViewer(shown);
 Object.assign(window, {
   give: (state: number, options?: Options) => setShown(item(state, options)),
-  answer: (state: number) => held.get(state)?.answer(),
-  refuse: (state: number) => held.get(state)?.refuse(),
+  answer: (state: number) => held.get(state)?.forEach((load) => load.answer()),
+  refuse: (state: number) => held.get(state)?.forEach((load) => load.refuse()),
 });
-render(
-  () => (
+const Pane = () => {
+  const viewer = createSmallViewer(shown);
+  return (
     <section style={{ display: "flex", "flex-direction": "column", width: "min(640px, 100%)", height: "640px" }}>
       <header style={{ height: "40px" }}>
         <viewer.Expand />
@@ -39,6 +40,6 @@ render(
         <viewer.Preview />
       </div>
     </section>
-  ),
-  document.body,
-);
+  );
+};
+render(() => <Pane />, document.body);

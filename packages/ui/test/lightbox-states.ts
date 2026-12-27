@@ -5,16 +5,16 @@ import { pdfFixture } from "./pdf-fixture";
 export const stateMark = (state: number) => `V${String(state).padStart(2, "0")}`;
 
 /** The document of `pdfFixture`, whose pages say which state they belong to: "V07 p3" instead of "Page 3". */
-export const statePdf = (state: number, pages: number, landscapeEvery = 0) =>
+export const statePdf = (state: number, pages: number, landscapeEvery?: number, lines?: number) =>
   // as many characters as before, so every offset in the file stays right
   Buffer.from(
-    Buffer.from(pdfFixture(pages, landscapeEvery))
+    Buffer.from(pdfFixture(pages, landscapeEvery, lines))
       .toString("latin1")
       .replaceAll("(Page ", `(${stateMark(state)} p`),
     "latin1",
   );
 
-/** What a person saw in every frame between `watchPages` and `watched`. */
+/** What a person saw in every frame between `watchPages` and `watchedPages`. */
 export type Watched = {
   frames: number;
   /** Frames in which a page in view was not drawn, no page was in view, or a loading state or a notice showed. */
@@ -27,7 +27,7 @@ export type Watched = {
   states: string[];
 };
 
-/** Looks at the pages of the viewer `selector` in every frame until `watched` ends it. */
+/** Looks at the pages of the viewer `selector` in every frame until `watchedPages` ends it. */
 export const watchPages = (page: Page, selector: string) =>
   page.evaluate((selector) => {
     const seen: Watched = { frames: 0, bare: [], mixed: [], places: [], states: [] };
@@ -61,7 +61,7 @@ export const watchPages = (page: Page, selector: string) =>
         page: Number(first.dataset.pdfPage) + 1,
         above: Math.round(view.top - box.top),
         beside: Math.round(view.left - box.left),
-        scale: root.querySelector(".k2-lightbox-percent")?.textContent ?? "",
+        scale: root.querySelector(".k2-lightbox-percent")?.textContent?.replace(/\s/g, "") ?? "",
         jump: root.querySelector<HTMLInputElement>(".k2-lightbox-jump")?.value ?? "",
       };
       const last = seen.places.at(-1);
@@ -76,29 +76,28 @@ export const watchPages = (page: Page, selector: string) =>
     });
   }, selector);
 
-export const watched = (page: Page) => page.evaluate(() => (window as unknown as { endWatch: () => Watched }).endWatch());
+export const watchedPages = (page: Page) => page.evaluate(() => (window as unknown as { endWatch: () => Watched }).endWatch());
 
-/** Resolves once the pages in view belong to this state. */
+/** Resolves once this state is drawn: its text can stand on a page before the page itself. */
 export const stateShows = (page: Page, selector: string, state: number) =>
   page.waitForFunction(
     ([selector, mark]) => {
-      const area = document.querySelector(`${selector} .k2-lightbox-pdf`);
+      const area = document.querySelector(`${selector} .k2-lightbox-content[data-state=ready] .k2-lightbox-pdf`);
       const view = area?.getBoundingClientRect();
-      return (
-        view &&
-        [...area!.querySelectorAll("[data-pdf-page]")].some((sheet) => {
-          const box = sheet.getBoundingClientRect();
-          return box.bottom > view.top + 1 && box.top < view.bottom - 1 && sheet.textContent?.includes(`${mark} p`);
-        })
-      );
+      if (!area || !view) return false;
+      const inView = [...area.querySelectorAll("[data-pdf-page]")].filter((sheet) => {
+        const box = sheet.getBoundingClientRect();
+        return box.bottom > view.top + 1 && box.top < view.bottom - 1;
+      });
+      return inView.length > 0 && inView.every((sheet) => sheet.querySelector("img") && sheet.textContent?.includes(`${mark} p`));
     },
     [selector, stateMark(state)] as const,
   );
 
-/** Enlarges the pages and scrolls into the middle of page `number`, a little to the right; resolves once that is drawn. */
+/** Enlarges the pages and scrolls into the middle of page `number`, a little to the right; resolves once all in view is sharp. */
 export const readInside = async (page: Page, selector: string, number: number) => {
   const viewer = page.locator(selector);
-  for (let press = 0; press < 3; press++) await viewer.getByRole("button", { name: /^(Zoom in|Vergrößern)$/ }).click();
+  for (let press = 0; press < 4; press++) await viewer.getByRole("button", { name: /^(Zoom in|Vergrößern)$/ }).click();
   await viewer.locator(".k2-lightbox-pdf").evaluate((area, number) => {
     const sheet = area.querySelector(`[data-pdf-page="${number - 1}"]`)!.getBoundingClientRect();
     area.scrollTop += sheet.top - area.getBoundingClientRect().top + sheet.height * 0.4;
@@ -106,11 +105,21 @@ export const readInside = async (page: Page, selector: string, number: number) =
   }, number);
   await page.waitForFunction(
     ([selector, number]) => {
-      const sheet = document.querySelector(`${selector} [data-pdf-page="${Number(number) - 1}"]`);
-      const image = sheet?.querySelector("img");
-      const width = image?.getBoundingClientRect().width ?? 0;
-      return width > 0 && image!.naturalWidth >= Math.floor(width) && sheet!.textContent?.includes(`p${number}`);
+      const area = document.querySelector(`${selector} .k2-lightbox-pdf`)!;
+      const view = area.getBoundingClientRect();
+      const inView = [...area.querySelectorAll<HTMLElement>("[data-pdf-page]")].filter((sheet) => {
+        const box = sheet.getBoundingClientRect();
+        return box.bottom > view.top + 1 && box.top < view.bottom - 1;
+      });
+      return (
+        inView[0]?.dataset.pdfPage === String(number - 1) &&
+        inView.every((sheet) => {
+          const image = sheet.querySelector("img");
+          const width = image?.getBoundingClientRect().width ?? 0;
+          return width > 0 && image!.naturalWidth >= Math.floor(width) && /V\d\d/.test(sheet.textContent ?? "");
+        })
+      );
     },
-    [selector, String(number)] as const,
+    [selector, number] as const,
   );
 };

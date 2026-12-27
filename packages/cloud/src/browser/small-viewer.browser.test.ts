@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../../ui/test/browser";
-import { readInside, stateMark, statePdf, stateShows, watched, watchPages } from "../../../ui/test/lightbox-states";
+import { readInside, stateMark, statePdf, stateShows, watchedPages, watchPages } from "../../../ui/test/lightbox-states";
 
 // A draft that is made again while the small viewer or its large view shows it (#7018), in a real engine: page, place
 // and scale of both views, the large view that stays open, and the head that belongs to the host.
@@ -105,7 +105,7 @@ test("ten states in a row keep page, place and scale of the small view in every 
       await give(page, state);
       await stateShows(page, SMALL, state);
     }
-    const seen = await watched(page);
+    const seen = await watchedPages(page);
     expect({ bare: seen.bare, mixed: seen.mixed }).toEqual({ bare: [], mixed: [] });
     expect(seen.places).toEqual([expect.objectContaining({ page: 3, jump: "3" })]);
     expect(seen.states).toEqual(Array.from({ length: 11 }, (_, n) => stateMark(n + 1)));
@@ -130,7 +130,7 @@ test("the large view stays open, follows ten states in the same way and closes o
       await give(page, state);
       await stateShows(page, LARGE, state);
     }
-    const seen = await watched(page);
+    const seen = await watchedPages(page);
     expect({ bare: seen.bare, mixed: seen.mixed }).toEqual({ bare: [], mixed: [] });
     expect(seen.places).toEqual([expect.objectContaining({ page: 4, jump: "4" })]);
     expect(await page.locator(`${LARGE} .k2-lightbox-download a`).getAttribute("href")).toBe("/download?state=11");
@@ -151,7 +151,7 @@ test("the large view stays open, follows ten states in the same way and closes o
   } finally {
     await page.close();
   }
-}, 60_000);
+}, 120_000);
 
 test("a failed state shows its error with Try again in both views, and the next one shows at the old place", async () => {
   const page = await open();

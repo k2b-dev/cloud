@@ -85,7 +85,15 @@ type Opened = {
   print?: () => Promise<void>;
 };
 
-const sheetOf = async (draw: PdfDocumentHandle["draw"], index: number, width: number, signal: AbortSignal): Promise<Drawn | null> => {
+const release = (picture: HTMLImageElement) => URL.revokeObjectURL(picture.src);
+/** Draws a page; its address stays until `release`, or at the latest until the document ends (`until`). */
+const sheetOf = async (
+  draw: PdfDocumentHandle["draw"],
+  index: number,
+  width: number,
+  signal: AbortSignal,
+  until = signal,
+): Promise<Drawn | null> => {
   const image = await draw(index, width, signal);
   if (!image) return null;
   const picture = new Image(image.width, image.height);
@@ -95,8 +103,14 @@ const sheetOf = async (draw: PdfDocumentHandle["draw"], index: number, width: nu
     picture.onload = picture.onerror = resolve;
     picture.src = image.url;
   });
-  URL.revokeObjectURL(image.url);
-  return signal.aborted ? null : { width: image.width, picture };
+  if (signal.aborted || until.aborted) {
+    release(picture);
+    return null;
+  }
+  // only the address: the picture itself can go long before its document
+  const { url } = image;
+  until.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+  return { width: image.width, picture };
 };
 /** The width a page is drawn at; one drawn at `width` is too small (blurred) or far too large (memory) for it. */
 const target = (page: PdfPageSize, scale: number) => pageImageWidth(page.width * scale, window.devicePixelRatio, page.height / page.width);
@@ -400,7 +414,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       if (fits(existing, wanted)) continue;
       let image: Drawn | null;
       try {
-        image = await sheetOf(shown.handle.draw, index, wanted, run.signal);
+        image = await sheetOf(shown.handle.draw, index, wanted, run.signal, shown.stop.signal);
       } catch (error) {
         if (run.signal.aborted || gone) return;
         if (existing) continue;
@@ -409,13 +423,16 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         return report(error);
       }
       if (!image || gone) return;
+      if (existing) release(existing.picture);
       setImages((previous) => {
         const next = new Map(previous);
         next.set(index, image);
         // Memory stays bounded: drawn pages out of view go first, oldest first, past the limit.
-        for (const key of next.keys()) {
+        for (const [key, { picture }] of next) {
           if (next.size <= KEPT_IMAGES) break;
-          if (!near().has(key)) next.delete(key);
+          if (near().has(key)) continue;
+          release(picture);
+          next.delete(key);
         }
         return next;
       });
@@ -564,6 +581,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     drawRun?.abort();
     idleText?.();
     idleText = undefined;
+    // the document before can stay a while for its print, its pages do not
+    for (const { picture } of images().values()) release(picture);
     batch(() => {
       setDoc(opened);
       setImages(made.drawn);
@@ -845,8 +864,12 @@ function Thumbnail(props: { document: Opened; index: number; ratio: number; angl
         setPicture(made);
         if (!visible || made) return;
         const run = new AbortController();
-        onCleanup(() => run.abort());
-        void sheetOf(opened.later, props.index, 2 * THUMB.width, run.signal).then(
+        onCleanup(() => {
+          run.abort();
+          const drawn = untrack(picture);
+          if (drawn) release(drawn);
+        });
+        void sheetOf(opened.later, props.index, 2 * THUMB.width, run.signal, opened.stop.signal).then(
           (drawn) => drawn && setPicture(drawn.picture),
           () => {
             /* The page number still opens the full page. */

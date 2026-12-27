@@ -4,7 +4,7 @@ import { basename, resolve } from "node:path";
 import { files } from "@k2b/stdlib/browser";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../test/browser";
-import { readInside, stateMark, statePdf, stateShows, watched, watchPages } from "../../test/lightbox-states";
+import { readInside, stateMark, statePdf, stateShows, watchedPages, watchPages } from "../../test/lightbox-states";
 
 // #7018: a file that is made again while the v2 Lightbox shows it. Items with the same `stateOf` are its states; the
 // shown one stays, with its page, place, scale and turn, until the newer one is drawn. The test decides when each state
@@ -20,6 +20,8 @@ type State = {
   pages?: number;
   /** Every n-th page is in landscape. */
   landscape?: number;
+  /** Lines of text on a page; 70 fill it. */
+  lines?: number;
   kind?: "pdf" | "svg" | "csv" | "xlsx" | "mp4";
   name?: string;
   /** The identity; `null` leaves the property out. */
@@ -60,14 +62,14 @@ const built = await Bun.build({
       answer: (state) => held[state].answer(),
       refuse: (state) => held[state].refuse(new Error("offline")),
     });
-    const item = (state, { pages = 3, landscape = 0, kind = "pdf", name = "Offer 1047." + kind, stateOf = "offer:1047", hold } = {}) => ({
+    const item = (state, { pages = 3, landscape = 0, lines = 6, kind = "pdf", name = "Offer 1047." + kind, stateOf = "offer:1047", hold } = {}) => ({
       name,
       ...(stateOf === null ? {} : { stateOf }),
       downloadUrl: "/download?state=" + state,
       src: (signal) => {
         harness.asked.push(state);
         harness.signals[state] = signal;
-        const address = "/state." + kind + "?" + new URLSearchParams({ state, pages, landscape });
+        const address = "/state." + kind + "?" + new URLSearchParams({ state, pages, landscape, lines });
         if (!hold) return Promise.resolve(address);
         return new Promise((resolve, reject) => {
           held[state] = { answer: () => resolve(address), refuse: reject };
@@ -85,7 +87,9 @@ const built = await Bun.build({
       render(() => createComponent(Lightbox, {
         get items() { return items(); },
         embedded,
-        ...(embedded ? {} : { get index() { return index(); }, onIndexChange: setIndex, onClose: () => {} }),
+        get index() { return embedded ? undefined : index(); },
+        onIndexChange: setIndex,
+        onClose: () => {},
       }), document.getElementById("app"));
     };
     harness.give = (state, options) => { setItems([item(state, options)]); mount(); };
@@ -130,7 +134,7 @@ const workbook = (state: number, sheets: readonly string[]) =>
       },
       ...sheets.map((_, n) => ({
         filename: `xl/worksheets/sheet${n + 1}.xml`,
-        source: `<worksheet><sheetData>${Array.from({ length: 200 }, (_, row) => `<row r="${row + 1}"><c r="A${row + 1}"><v>${state * 1000 + row}</v></c></row>`).join("")}</sheetData></worksheet>`,
+        source: `<worksheet><sheetData>${Array.from({ length: 200 }, (_, row) => `<row r="${row + 1}"><c r="A${row + 1}"><v>${state * 100 + row}</v></c></row>`).join("")}</sheetData></worksheet>`,
       })),
     ],
     { compressionLevel: 0 },
@@ -194,7 +198,10 @@ const open = async ({ embedded = false, width = 1440, dark = false, clock = fals
     const state = Number(url.searchParams.get("state"));
     const pages = Number(url.searchParams.get("pages"));
     if (path === "state.pdf")
-      return route.fulfill({ body: statePdf(state, pages, Number(url.searchParams.get("landscape"))), contentType: "application/pdf" });
+      return route.fulfill({
+        body: statePdf(state, pages, Number(url.searchParams.get("landscape")), Number(url.searchParams.get("lines"))),
+        contentType: "application/pdf",
+      });
     if (path === "state.svg")
       return route.fulfill({
         body: `<svg xmlns="http://www.w3.org/2000/svg" width="${pages * 400}" height="800"><rect width="100%" height="100%" fill="hsl(${state * 60} 40% 60%)"/></svg>`,
@@ -258,11 +265,11 @@ describe("a newer state of the shown file", () => {
           await give(page, state, { pages: 6 });
           await stateShows(page, root, state);
         }
-        const seen = await watched(page);
+        const seen = await watchedPages(page);
         expect(seen.bare).toEqual([]);
         expect(seen.mixed).toEqual([]);
         // not one frame showed another page, another place or another scale
-        expect(seen.places).toEqual([expect.objectContaining({ page: 3, jump: "3", scale: "173%" })]);
+        expect(seen.places).toEqual([expect.objectContaining({ page: 3, jump: "3", scale: "207%" })]);
         expect(seen.states).toEqual(Array.from({ length: 11 }, (_, n) => stateMark(n + 1)));
         expect(errors).toEqual([]);
       } finally {
@@ -283,9 +290,9 @@ describe("a newer state of the shown file", () => {
       await watchPages(page, root);
       await page.evaluate(() => window.states.answer(2));
       await stateShows(page, root, 2);
-      const seen = await watched(page);
+      const seen = await watchedPages(page);
       expect(seen.bare).toEqual([]);
-      expect(seen.places).toEqual([expect.objectContaining({ page: 5, jump: "5", scale: "173%" })]);
+      expect(seen.places).toEqual([expect.objectContaining({ jump: "5", scale: "207%" })]);
       const turn = await page.locator('[data-pdf-page="4"] .k2-lightbox-pdf-turn').getAttribute("style");
       expect(turn).toContain("rotate(90deg)");
     } finally {
@@ -304,17 +311,23 @@ describe("a newer state of the shown file", () => {
         await give(page, state, options);
         await stateShows(page, root, state);
         await settled(page);
-        const seen = await watched(page);
+        const seen = await watchedPages(page);
         expect({ bare: seen.bare, mixed: seen.mixed }).toEqual({ bare: [], mixed: [] });
         // the old place, then the new one: nothing between them
         expect(seen.places.length).toBeLessThanOrEqual(2);
         return seen.places.at(-1)!;
       };
-      expect(await place(2, { pages: 2 })).toMatchObject({ page: 2, jump: "2", scale: "173%" });
-      const before = await place(3, { pages: 9 });
-      expect(before).toMatchObject({ page: 2, jump: "2", scale: "173%" });
-      // every page in landscape: the same page at the same share of its height
-      expect(await place(4, { pages: 9, landscape: 1 })).toMatchObject({ page: 2, scale: "173%" });
+      const last = await place(2, { pages: 2 });
+      expect(last).toMatchObject({ jump: "2", scale: "207%" });
+      // the last page from its top, with the room above it that every page gets
+      const [sheet, area] = await Promise.all([
+        page.locator('[data-pdf-page="1"]').boundingBox(),
+        page.locator(".k2-lightbox-pdf").boundingBox(),
+      ]);
+      expect(sheet!.y - area!.y).toBeGreaterThanOrEqual(0);
+      expect(sheet!.y - area!.y).toBeLessThan(40);
+      expect(await place(3, { pages: 9 })).toEqual(last);
+      expect(await place(4, { pages: 9, landscape: 1 })).toMatchObject({ jump: "2", scale: "207%" });
     } finally {
       await page.context().close();
     }
@@ -360,7 +373,7 @@ describe("a newer state of the shown file", () => {
       expect(await count.textContent()).toBe("2 / 30");
       expect(await field.inputValue()).toBe("of page");
       expect(await field.evaluate((input) => document.activeElement === input)).toBe(true);
-      const seen = await watched(page);
+      const seen = await watchedPages(page);
       expect(seen.bare).toEqual([]);
       expect(seen.places.length).toBe(1);
       // a word that only the next state has
@@ -427,7 +440,7 @@ describe("a newer state of the shown file", () => {
       });
       await stateShows(page, root, 11);
       await settled(page);
-      const seen = await watched(page);
+      const seen = await watchedPages(page);
       expect(seen.bare).toEqual([]);
       expect(seen.places.length).toBe(1);
       expect(seen.states).toEqual([stateMark(1), stateMark(11)]);
@@ -437,21 +450,21 @@ describe("a newer state of the shown file", () => {
   });
 
   test("a hundred changes leave one document and no address behind", async () => {
-    const { page, root } = await open();
+    const { page, root } = await open({ embedded: true });
     const live = () => page.evaluate(() => ({ workers: window.states.live.workers, addresses: window.states.live.addresses.size }));
-    /** The shown document, its address for the browser's own viewer and its pages for the printer. */
-    const one = { workers: 1, addresses: 1 + 2 };
+    /** The shown document, its address for the browser's own viewer, and its page on the screen and for the printer. */
+    const one = { workers: 1, addresses: 1 + 1 + 1 };
     const holdsOne = () =>
       page.waitForFunction((one) => {
         const { workers, addresses } = window.states.live;
         return workers === one.workers && addresses.size === one.addresses;
       }, one);
     try {
-      await give(page, 1, { pages: 2 });
+      await give(page, 1, { pages: 1 });
       await stateShows(page, root, 1);
       await holdsOne();
       for (let state = 2; state <= 101; state++) {
-        await give(page, state, { pages: 2 });
+        await give(page, state, { pages: 1 });
         // two of three show; the others give way on their way
         if (state % 3) await stateShows(page, root, state);
       }
@@ -471,7 +484,7 @@ describe("a newer state of the shown file", () => {
       await stateShows(page, root, 1);
       await readInside(page, root, 3);
       await watchPages(page, root);
-      const [before] = (await watched(page)).places;
+      const [before] = (await watchedPages(page)).places;
       await page.locator(".k2-lightbox-pdf").focus();
       await give(page, 2, { pages: 4, hold: "listens" });
       await page.evaluate(() => window.states.refuse(2));
@@ -485,7 +498,7 @@ describe("a newer state of the shown file", () => {
       const same = async () => {
         await settled(page);
         await watchPages(page, root);
-        const seen = await watched(page);
+        const seen = await watchedPages(page);
         expect(seen.places).toEqual([before!]);
       };
       await same();
@@ -517,7 +530,7 @@ describe("a newer state of the shown file", () => {
       await settled(page);
       await page.evaluate(() => window.states.answer(3));
       await stateShows(page, root, 3);
-      expect((await watched(page)).bare).toEqual([]);
+      expect((await watchedPages(page)).bare).toEqual([]);
     } finally {
       await page.context().close();
     }
@@ -646,11 +659,11 @@ describe("a newer state of the shown file", () => {
 
       await give(page, 1, { kind: "xlsx", stateOf: "workbook" });
       await viewer.getByRole("button", { name: "Pine" }).click();
-      await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 1000" }).waitFor();
+      await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 100" }).waitFor();
       await give(page, 2, { kind: "xlsx", stateOf: "workbook" });
-      await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 2000" }).waitFor();
+      await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 200" }).waitFor();
       await give(page, 3, { kind: "xlsx", stateOf: "workbook" });
-      await viewer.getByRole("table", { name: "Oak" }).getByRole("button", { name: "A1 3000" }).waitFor();
+      await viewer.getByRole("table", { name: "Oak" }).getByRole("button", { name: "A1 300" }).waitFor();
     } finally {
       await page.context().close();
     }
@@ -665,11 +678,11 @@ describe("a newer state of the shown file", () => {
       const { page, root, viewer } = await open({ width, dark, motion: true });
       const kept = (step: string) => shot(page, `states-${dark ? "dark" : "light"}-${width}-${step}.png`);
       try {
-        await give(page, 1, { pages: 5 });
+        await give(page, 1, { pages: 5, lines: 70 });
         await stateShows(page, root, 1);
         await readInside(page, root, 2);
         await kept("1-before");
-        await give(page, 2, { pages: 5, hold: "listens" });
+        await give(page, 2, { pages: 5, lines: 70, hold: "listens" });
         await page.locator(".k2-lightbox-newer").waitFor();
         await kept("2-line");
         await page.evaluate(() => window.states.answer(2));
@@ -712,7 +725,7 @@ describe("another file", () => {
         await page.evaluate(() => window.states.answer(2));
         await stateShows(page, root, 2);
         expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("1");
-        expect(await page.locator(".k2-lightbox-percent").textContent()).toBe("100%");
+        expect(await page.locator(".k2-lightbox-percent").textContent()).toMatch(/^100\s%$/);
       } finally {
         await page.context().close();
       }

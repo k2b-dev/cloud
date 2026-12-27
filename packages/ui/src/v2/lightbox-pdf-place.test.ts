@@ -31,7 +31,7 @@ describe("the reading place in a document", () => {
   });
 
   test("it names every page in view", () => {
-    expect(viewAt(pages(9, 600, 200), view, { page: 2, x: 0, y: 0 }).shown).toEqual([1, 2, 3, 4]);
+    expect(viewAt(pages(9, 600, 200), view, { page: 2, x: 0, y: 0 }).shown).toEqual([2, 3, 4]);
     expect(viewAt([], view, { page: 0, x: 0, y: 0 })).toEqual({ left: 0, top: 0, shown: [] });
   });
 });

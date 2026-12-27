@@ -172,24 +172,25 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     createMemo(() => {
       const made = pdf();
       const address = props.initialPreviewUrl;
-      if (!made && !address) return;
+      const source = made
+        ? {
+            // the viewer ends the signal once it no longer shows this PDF
+            src: async (signal: AbortSignal) => {
+              const url = URL.createObjectURL(made);
+              signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+              return url;
+            },
+            onDownload: () => downloadBlob(made, filename()),
+          }
+        : address && { src: address, downloadUrl: address };
+      if (!source) return;
       return {
         // the tool holds one document; each PDF it makes is a newer state of it
         stateOf: "markdown-pdf",
         get name() {
           return markdownPdfFilename(filename());
         },
-        ...(made
-          ? {
-              // the viewer ends the signal once it no longer shows this PDF
-              src: async (signal: AbortSignal) => {
-                const url = URL.createObjectURL(made);
-                signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
-                return url;
-              },
-              onDownload: () => downloadBlob(made, filename()),
-            }
-          : { src: address, downloadUrl: address }),
+        ...source,
       };
     }),
   );
