@@ -11,6 +11,7 @@ import {
   PDFRef,
   type PDFString,
 } from "@cantoo/pdf-lib";
+import { Account, type Why, whyOf } from "./account";
 import { ACTIONS } from "./entries";
 import { type Files, pageOfTag, streamsOf } from "./files";
 import type { FramePart } from "./frame";
@@ -68,7 +69,7 @@ const namedPlaces = perSource((source: Source) => {
   return { old: index(old), texts: index(texts) };
 });
 
-/** The same dictionary with other values. `undefined` takes a value away. */
+/** The same dictionary with other values. `undefined` takes a value away. The caller says why, because the result differs. */
 export const altered = (source: Source, dict: PDFDict, changes: readonly [PDFName, PDFObject | undefined][]) => {
   const out = PDFDict.fromMapWithContext(new Map(source.entries(dict)), dict.context);
   for (const [key, value] of changes)
@@ -104,7 +105,7 @@ export const pageOf = (source: Source, pages: readonly SourcePage[], value: PDFO
 };
 
 /** What an action names and the result does not have. `all`: one of its entries lost everything, so it cannot do its work. */
-type Loss = { kind: "none" } | { kind: "all" } | { kind: "some"; rest: PDFDict };
+type Loss = { kind: "none" } | { kind: "all" } | { kind: "some"; rest: PDFDict; changed: readonly PDFName[] };
 const NOTHING: Loss = { kind: "none" };
 const EVERYTHING: Loss = { kind: "all" };
 
@@ -122,6 +123,8 @@ export class Copier {
   frame: ReadonlyMap<PDFRef, FramePart> = new Map();
   /** Parts of the old frame that something refers to and that have no counterpart in the result. */
   readonly lostEntries = new Set<string>();
+  /** Why something of this file is not in the result, or not as it was. */
+  readonly account = new Account();
   /** Not the first file: its tags, articles and form are not taken over, and another file may use the same names. */
   appended = false;
   /** The result holds pages of other files as well. */
@@ -163,6 +166,16 @@ export class Copier {
   lacksPage(value: PDFObject) {
     return this.anyPage.has(value) && !this.kept.has(value as PDFRef);
   }
+  /** A part of the document that is gone, named as in the standard. The caller of `append` gets a notice for it. */
+  lose(part: string): Why {
+    this.lostEntries.add(part);
+    return whyOf(part);
+  }
+  /** Gives an object that the result does not have. */
+  private without(value: PDFObject): typeof PDFNull {
+    this.account.value(value, this.quiet ? "=back" : this.lose("Private"));
+    return PDFNull;
+  }
   /** Copies everything that was referred to so far. */
   async drain(pace: Pace) {
     for (let next = this.queue.pop(); next; next = this.queue.pop()) {
@@ -182,9 +195,8 @@ export class Copier {
       return copy;
     }
     if (value instanceof PDFDict) {
-      if (!this.isFrame(value)) return this.dropsFile(value) ? PDFNull : this.dictionary(value);
-      if (!this.quiet) this.lostEntries.add("Private");
-      return PDFNull;
+      if (this.isFrame(value)) return this.without(value);
+      return this.dropsFile(value) ? PDFNull : this.dictionary(value);
     }
     if (value instanceof PDFRawStream) {
       if (this.source.roles.has(value.dict, "xobject", "pattern")) this.source.checkBox(value.dict.get(BBOX));
@@ -201,7 +213,9 @@ export class Copier {
   }
   private reportStray(ref: PDFRef) {
     const file = this.attachments.stray.get(ref);
-    if (file !== undefined) this.strayFiles.add(file);
+    if (file === undefined) return;
+    this.strayFiles.add(file);
+    this.account.value(ref, "attachments_removed");
   }
   /** The description of a file that nothing in the document shows. */
   isLostFile(file: PDFDict): boolean {
@@ -212,6 +226,7 @@ export class Copier {
   private dropsFile(value: PDFDict) {
     if (!this.isLostFile(value)) return false;
     for (const ref of streamsOf(this.source, value)) this.reportStray(ref);
+    this.account.value(value, "attachments_removed");
     return true;
   }
   private isFrame(value: PDFDict) {
@@ -235,7 +250,8 @@ export class Copier {
   }
   /** Only the role of an object gives its keys a meaning. In data and in lists with chosen names, all of them stay. */
   dictionary(original: PDFDict, skip?: ReadonlySet<PDFName>): PDFDict {
-    const { roles } = this.source;
+    const { source: file, account } = this;
+    const { roles } = file;
     const acts = roles.has(original, "action");
     const [hasPlace, numbered] = [roles.has(original, "annotation", "bookmark"), roles.has(original, "page", "annotation", "xobject")];
     const drawn = !roles.has(original, "annotation", "action") && roles.has(original, ...DRAWN);
@@ -248,11 +264,15 @@ export class Copier {
     for (const [key, value] of this.source.entriesToCopy(from)) {
       if (skip?.has(key)) continue;
       this.source.grow(key.asString().length);
-      const tag =
-        (numbered && (key === STRUCT_PARENT || key === STRUCT_PARENTS)) ||
-        (key === SE && roles.has(original, "bookmark")) ||
-        (goTo && key === SD);
-      if (this.appended && tag) continue;
+      if (this.appended && ((key === SE && roles.has(original, "bookmark")) || (goTo && key === SD))) {
+        account.entry(original, key, this.lose(TAGS));
+        continue;
+      }
+      // The number of a list in the tags. Without the tags, it means nothing.
+      if (this.appended && numbered && (key === STRUCT_PARENT || key === STRUCT_PARENTS) && file.get(value) instanceof PDFNumber) {
+        account.entry(original, key, file.catalog.has(name(TAGS)) ? this.lose(TAGS) : "=numbers");
+        continue;
+      }
       // Without the other page, this one would look different.
       if (drawn && value instanceof PDFRef && this.source.roles.frame.has(value))
         throw this.source.damaged("A page uses a part of the document in its content.");
@@ -260,8 +280,10 @@ export class Copier {
       let current = value;
       if ((hasPlace && key === DEST) || (goTo && key === D)) {
         const place = this.place(value);
-        if (!place) {
+        // The file itself may not know the name.
+        if (!place || place === PDFNull) {
           this.lostLinks++;
+          account.entry(original, key, "links_removed");
           continue;
         }
         current = place;
@@ -269,10 +291,15 @@ export class Copier {
         if (key === NEXT && this.source.get(value) instanceof PDFArray) {
           const list = this.source.array(value).flatMap((item) => this.action(item) ?? []);
           if (list.length > 0) out.set(key, this.list(list));
+          else if (this.source.array(value).length > 0) account.entry(original, key, "links_removed");
+          else account.entry(original, key, "=empty");
           continue;
         }
         const action = this.action(value);
-        if (!action) continue;
+        if (!action) {
+          account.entry(original, key, "links_removed");
+          continue;
+        }
         current = action;
       }
       const kids = key === KIDS && roles.leadsOn(original, KIDS) && this.source.get(current) instanceof PDFArray;
@@ -293,14 +320,20 @@ export class Copier {
   }
   private reference(ref: PDFRef): PDFObject {
     const place = this.frame.get(ref);
+    const { roles } = this.source;
+    // An older catalog, for example. The reference leads to the new one, which does not say the same.
+    if (roles.past.has(ref) && (place?.whole || roles.frame.get(ref) === CATALOG)) this.account.value(ref, this.lose("Private"));
     if (this.leadsNowhere(ref)) {
       this.reportStray(ref);
+      if (this.attachments.stray.has(ref)) return PDFNull;
       const target = this.source.peekValue(ref);
-      const old = this.source.roles.past.has(ref) || this.lacksPage(ref);
-      if (!this.quiet && (old || (!place && target instanceof PDFDict && this.isFrame(target)))) this.lostEntries.add("Private");
-      // The notice about the tags of an appended file says it already.
-      if (place && !place.whole && !this.isGone(ref) && !(this.appended && place.part === TAGS)) this.lostEntries.add(place.part);
-      return PDFNull;
+      if (target instanceof PDFDict && this.dropsFile(target)) return PDFNull;
+      if (place && !this.lacksPage(ref)) {
+        this.account.value(ref, this.lose(place.part));
+        if (roles.past.has(ref) && !this.quiet) this.lose("Private");
+        return PDFNull;
+      }
+      return this.without(ref);
     }
     const known = this.copies.get(ref);
     if (known) return known;
@@ -327,8 +360,13 @@ export class Copier {
   private withoutTag(first: PDFObject): PDFObject | undefined {
     const tag = this.appended && !this.anyPage.has(first) ? this.source.dict(first) : undefined;
     if (!tag || !this.source.roles.has(tag, "tag", "tags")) return first;
-    const page = pageOfTag(this.source, first, this.tagPages);
+    const page = this.pageOfTag(first);
+    // The page takes the place of the tag.
+    this.account.value(first, this.lose(TAGS));
     return page && this.kept.has(page) ? page : undefined;
+  }
+  pageOfTag(tag: PDFObject) {
+    return pageOfTag(this.source, tag, this.tagPages);
   }
   /** The target of a link as the result needs it, or undefined when the result or the file itself does not have its page. */
   place(value: PDFObject): PDFObject | undefined {
@@ -345,9 +383,9 @@ export class Copier {
     if (page === found.get(0) && !(this.appended && (named || holder?.has(SD)))) return value;
     if (named && !this.appended) return value;
     const direct = PDFArray.withContext(this.out);
-    // The page, the kind of view and up to four numbers.
-    for (let index = 0; index < Math.min(6, found.size()); index++) direct.push(index === 0 ? page : found.get(index));
+    for (const [index, item] of this.source.array(found).entries()) direct.push(index === 0 ? page : item);
     if (!holder) return direct;
+    if (this.appended && holder.has(SD)) this.account.entry(holder, SD, this.lose(TAGS));
     return altered(this.source, holder, [
       [D, direct],
       [SD, this.appended ? undefined : holder.get(SD)],
@@ -365,9 +403,11 @@ export class Copier {
     if (!link || /^([a-z][a-z\d+.-]*:|www\..*\.)/i.test(link)) return source;
     const base = this.source.address(start) ?? "";
     // Other viewers look for such a file beside the document. An address of the web would send them somewhere else.
-    if (!toFile && !link.includes("\ufffd") && URL.canParse(link, base))
+    if (!toFile && !link.includes("\ufffd") && URL.canParse(link, base)) {
+      this.account.entry(source, URI, "=address");
       return altered(this.source, source, [[URI, PDFHexString.fromBytes(new TextEncoder().encode(new URL(link, base).href))]]);
-    this.lostEntries.add("URI");
+    }
+    this.lose("URI");
     return source;
   }
   /** The address of a link. Damaged files can have a name there. pdf.js then takes it with its slash. */
@@ -394,7 +434,10 @@ export class Copier {
     if (isText(key)) {
       const next = this.fileKeys?.get(key);
       if (!next) return !this.shared;
-      if (next.renamed) this.replaced.set(target, altered(this.source, target, [[N, next.key]]));
+      if (next.renamed) {
+        this.account.entry(target, N, "=renamed");
+        this.replaced.set(target, altered(this.source, target, [[N, next.key]]));
+      }
       return true;
     }
     // The file lies on a page, which the action names by its position or by a named place.
@@ -402,7 +445,10 @@ export class Copier {
     if (!place) return true;
     const page = pageOf(this.source, this.all, place);
     const position = page && this.kept.get(page);
-    if (position !== undefined) this.replaced.set(target, altered(this.source, target, [[P, PDFNumber.of(position)]]));
+    if (position !== undefined) {
+      this.account.entry(target, P, "=moved");
+      this.replaced.set(target, altered(this.source, target, [[P, PDFNumber.of(position)]]));
+    }
     return position !== undefined;
   }
   /**
@@ -416,11 +462,16 @@ export class Copier {
     if (loss.kind === "none") return value;
     this.lostLinks++;
     if (loss.kind === "some") {
+      for (const key of loss.changed) this.account.entry(action, key, "links_removed");
       this.replaced.set(action, loss.rest);
       return value;
     }
     const next = action.get(NEXT);
-    if (!next) return undefined;
+    if (!next) {
+      this.account.value(action, "links_removed");
+      return undefined;
+    }
+    for (const [key] of this.source.entries(action)) if (key !== NEXT) this.account.entry(action, key, "links_removed");
     const link = PDFDict.withContext(this.out);
     link.set(S, name("GoTo"));
     link.set(NEXT, next);
@@ -464,7 +515,7 @@ export class Copier {
     if (changes.length === 0) return NOTHING;
     // A script works without its target.
     if (all && !action.has(name("JS"))) return EVERYTHING;
-    return { kind: "some", rest: altered(source, action, changes) };
+    return { kind: "some", rest: altered(source, action, changes), changed: changes.map(([key]) => key) };
   }
   /**
    * A value of an action without what the result does not have. `names`: texts in it are names of fields. Only the first

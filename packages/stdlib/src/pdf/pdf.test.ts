@@ -99,7 +99,10 @@ describe("text comments that viewers draw with a font of the form", async () => 
         const said = two.open && (one.form || two.form);
         expect({ change: change.name, notices }).toEqual({
           change: change.name,
-          notices: said ? [{ code: "comment_look_changed", document: 1 }] : [],
+          notices: [
+            ...(two.form ? [{ code: "document_entry_removed", document: 1, entry: "AcroForm.DR" } as const] : []),
+            ...(said ? [{ code: "comment_look_changed", document: 1 } as const] : []),
+          ],
         });
         const read = await readPdfjs(bytes);
         expect({ change: change.name, ...read }).toEqual({ change: change.name, ...expected(change, notices, read) });
@@ -372,7 +375,11 @@ describe("what the result cannot keep", () => {
   });
   test("a name that leads nowhere does not find a place in another file", async () => {
     const { bytes, notices } = data(await pdf.append([file("bookmarks"), file("page-files")]));
-    expect(notices).toEqual([{ code: "metadata_removed", document: 1 }]);
+    // One link and one bookmark.
+    expect(notices).toEqual([
+      { code: "links_removed", document: 1, count: 2 },
+      { code: "metadata_removed", document: 1 },
+    ]);
     const read = await readPdfjs(bytes);
     expect(read.bookmarks.at(-1)).toBe("0 leads nowhere -> undefined");
     expect(read.pages[4]!.annotations[0]!.target).toBeUndefined();
@@ -458,6 +465,7 @@ describe("what the result cannot keep", () => {
     expect(both.notices).toContainEqual({ code: "multiple_invoices", document: 1, files: ["factur-x.xml", "factur-x.xml"] });
     expect((await readPdfjs(both.bytes)).attachments).toHaveLength(2);
     expect(await notices(pdf.append([file("page-files"), file("plain")]))).toEqual([
+      { code: "links_removed", document: 0, count: 2 },
       { code: "standard_unverified", document: 0, standard: "PDF/UA-1" },
     ]);
   });

@@ -97,8 +97,7 @@ const CASES: Record<string, Case> = {
   DSS: { value: "<< /Type /DSS /VRI << >> >>" },
   DPartRoot: { value: "<< /Type /DPartRoot /NodeNameList [/mark] >>" },
   Lang: { value: "(de-DE)" },
-  // The notice about the tags of a file speaks for this as well.
-  MarkInfo: { value: "<< /Marked true >>", notices: [[{ code: "document_entry_shared", document: 0, entry: "MarkInfo" }], []] },
+  MarkInfo: { value: "<< /Marked true >>" },
   OutputIntents: { value: "[<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (mark) >>]" },
   ViewerPreferences: { value: "<< /PrintScaling /None /DisplayDocTitle true >>" },
   AA: { value: `<< /WP ${SCRIPT} >>`, notices: runs("AA") },
@@ -190,7 +189,9 @@ describe("entries that stand once in a file", () => {
     });
   test("pages, fields and scripts are never the same in two files", () => {
     const general = [...ENTRIES].flatMap(([entry, row]) => (row.general ? [entry] : []));
-    expect(general.join()).toBe("Extensions,PageLayout,PageMode,NeedsRendering,Lang,MarkInfo,OutputIntents,ViewerPreferences");
+    expect(general.join()).toBe(
+      "Extensions,PageLayout,PageMode,NeedsRendering,Lang,MarkInfo,OutputIntents,ViewerPreferences,AcroForm.DA,AcroForm.Q,AcroForm.NeedAppearances",
+    );
   });
   test("one file keeps its unknown entries and all of its settings", async () => {
     for (const [entry, { value }] of [...unknown, ["URI", CASES.URI!] as const]) {
@@ -226,6 +227,7 @@ describe("entries that stand once in a file", () => {
     expect((await append(view, usual)).notices).toEqual([]);
     expect((await append(plain, usual, design)).notices).toEqual([
       { code: "document_entry_shared", document: 1, entry: "OCProperties.D.Intent" },
+      { code: "document_entry_removed", document: 2, entry: "OCProperties.D.Intent" },
     ]);
   });
 });
@@ -425,7 +427,10 @@ describe("only the first file can have form fields", () => {
       `/AcroForm << /Fields [${level} 0 R] /CO [${field} 0 R] /NeedAppearances true /DA (/Mark 7 Tf) /Q 1 /DR << /Font << /Mark ${draft.font} 0 R >> /Encoding << >> >> >>`,
     );
     const result = await append(bytes, linking("other", ["/S /ResetForm"], { catalog: "/AcroForm << /Fields [] /Q 2 >>" }));
-    expect(result.notices).toEqual([{ code: "links_removed", document: 1, count: 1 }]);
+    expect(result.notices).toEqual([
+      { code: "links_removed", document: 1, count: 1 },
+      { code: "document_entry_removed", document: 1, entry: "AcroForm.Q" },
+    ]);
     const [before, after] = [await read(bytes, "AcroForm"), await read(result.bytes, "AcroForm")];
     expect(before.value).toContain("/TM (in exported data)");
     expect(after.value).toBe(before.value!);

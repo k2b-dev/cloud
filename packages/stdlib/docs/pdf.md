@@ -82,13 +82,17 @@ for each of these pages, even if only one of them draws it.
 notice has a `code` and `document`, the position of the file in the call, counted from 0.
 An empty list means that nothing in the table below happened.
 
+Before a function returns, it compares each file with the result. If something is gone or
+different and no notice names it, there is no result, and the call ends with `UNSUPPORTED`.
+[Changes without a notice](#changes-without-a-notice) lists the few exceptions.
+
 | `code` | Further values | Meaning |
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
 | `comment_look_changed` | | Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form, and only the first file keeps its form. |
 | `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a tag of an appended file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
-| `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. When you append, this is also for actions that could act on another file: one that resets, sends, fills or hides form fields and stands in an appended file, one that finds a movie by its title, and every kind of action that the PDF standard does not know. An action that names several things keeps the rest. Actions that start after a lost one still run. |
+| `links_removed` | `count` | These links and other actions, also those of bookmarks, named something that is not in the result, such as an article or a tag without a page in an appended file. When you append, this is also for a link to a named place that its own file does not have. When you append, this is also for actions that could act on another file: one that resets, sends, fills or hides form fields and stands in an appended file, one that finds a movie by its title, and every kind of action that the PDF standard does not know. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, another file uses the same name, or one list of the file has the name twice for different pages. Links and bookmarks of the file still work. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
@@ -122,6 +126,8 @@ can bring them. This table says what happens to each part:
 | Scripts and actions that run when the document opens, closes, is saved or printed (`OpenAction`, `AA`, `Names.JavaScript`) | Those of the first file run for the whole document. Those of the other files are gone. | `document_entry_shared` |
 | A list of files that viewers show in place of the pages (`Collection`) | From the first file. People first see this list and not the other pages. | `document_entry_shared` |
 | A statement about what the document does not have (`Legal`) | From the first file. Nobody checked whether it is true for the other files. | `document_entry_shared` |
+| Name of the list of layers, the program that made it and which layers it shows (`Name`, `Creator` and `ListMode` in `OCProperties.D`), and other views of the layers (`OCProperties.Configs`) | From the first file with layers. Every layer keeps its own name and is on or off as before. | `document_entry_removed` for the other files |
+| Fonts and settings of a form without fields (`AcroForm.DR`, `AcroForm.DA`, `AcroForm.Q`, `AcroForm.NeedAppearances`) | From the first file | `document_entry_removed` for the other files |
 | Which uses, such as viewing or design, switch layers on and off (`OCProperties.D.Intent`) | From the first file with layers. Layers of the other files may show or hide something else. | `document_entry_shared` |
 | Second description of the form (XFA), rights of a signed file (`Perms`), and settings and entries of pages that the PDF standard does not know | Gone, also from the first file | `xfa_removed` or `document_entry_removed` |
 
@@ -198,6 +204,21 @@ exceptions, each with a notice:
   When you append, all of this also holds for the lists of bookmarks and layers of the other
   files, and for `URI`.
 
+### Changes without a notice
+
+These things differ in the result, but a person who reads it misses nothing:
+
+- The lists of pages, bookmarks, names and page numbers have a new order inside.
+- An empty list or an empty setting can be missing.
+- A reference that only leads back to a page which another program took out is empty.
+- When you append, a relative link gets its full address, and a link names the new key of an
+  attached file or the new number of a page.
+- The numbers that connect a page with tags go from an appended file that has no tags.
+- The mark that asks programs to only add to a signed file (`SigFlags`) goes, because the result
+  is a new file.
+- If an appended file says the same as the first one in a setting that names nothing in its
+  file, only one of the two is there.
+
 ## Handle errors
 
 Every function returns a [`Result`](./core.md#result). An error has a stable `code`, a
@@ -209,7 +230,7 @@ result.
 | `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
-| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also when something in the file would be lost or changed and no notice can name it. The message then says where it stands. |
 | `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
 | `FORM_NOT_FIRST` | 422 | One file has form fields and is not the first one. Put this file, `document`, first. |
@@ -413,11 +434,19 @@ names something of its own file, and the test appends every such file to itself.
 of action have such a table and such tests as well. Further tests go through every key that
 a form field can have, and through every place where a PDF names a page by its number.
 
+Nothing may disappear without a word, so three things look for it. The code writes down at each
+place what it leaves out or changes, with the notice for it. Before it returns the result, a
+comparison that does not know how the result was made goes through both and refuses what has no
+notice. A test then takes parts out of the copy on purpose, and each time the call must end with
+`UNSUPPORTED`. Another test walks through everything that the pages, bookmarks, names and settings
+of each file reach, and looks for it in the result. It shares no code with the functions. It runs
+on every file in both orders, as it is and with an unknown entry in every dictionary.
+
 Another test puts each kind of action that can name a page, or something on it, into every place
 where an action can stand, and appends the file. An action that lost its target must be
 reported.
 
-`bun run test:pdf-collection` adds 43 public files and Poppler as a second reader. It
+`bun run test:pdf-collection` adds 44 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:
 
 - A page that did not turn must be the same in every pixel.

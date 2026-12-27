@@ -10,12 +10,13 @@ import {
   PDFRawStream,
   type PDFRef,
 } from "@cantoo/pdf-lib";
+import { checkAccount, removed } from "./account";
 import type { PdfAttachmentInfo, PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
 import { addedEntries, countsForAll, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
-import { hasOpenComments, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
+import { hasOpenComments, labelsOf, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
 import { isText, name, Pace, partsOf, Refusal, Source, type SourcePage } from "./source";
 import { writeFile } from "./write";
 
@@ -141,18 +142,17 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
   });
 };
 
-/** Entries whose loss has a notice of its own. */
-const OWN_CODES = new Map([
-  ["StructTreeRoot", "tags_removed"],
-  ["Metadata", "metadata_removed"],
-  ["AcroForm.XFA", "xfa_removed"],
-] as const);
 const DPARTS = name("DPartRoot");
-/** What a page of an appended file loses, with the entry of the catalog that lists it. */
+/** What a page of an appended file loses, with the entry of the catalog that lists it. The catalog does not always do so. */
 const PAGE_PARTS = new Map([
   [name("B"), "Threads"],
   [name("DPart"), "DPartRoot"],
 ]);
+const [TABS, TAGS, MARKS] = [name("Tabs"), name("StructTreeRoot"), name("MarkInfo")];
+/** What the mark for tags can say. The notice about the tags of a file speaks for it. */
+const MARK_ENTRIES = new Set(["Marked", "UserProperties", "Suspects"]);
+const isEmpty = (value: PDFObject | undefined) =>
+  !value || ((value instanceof PDFArray || value instanceof PDFDict) && partsOf(value).length === 0);
 const INVOICES = new Set(["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"]);
 
 const readText = (source: Source, value: PDFObject | undefined) => {
@@ -256,11 +256,11 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     const range = name("PrintPageRange");
     if (settings?.has(range) && moved) {
       first.replaced.set(settings, altered(base, settings, [[range, undefined]]));
-      first.lostEntries.add("ViewerPreferences.PrintPageRange");
+      first.account.entry(settings, range, first.lose("ViewerPreferences.PrintPageRange"));
     }
     // Each part of a mailing says only at which page it starts and ends. Other pages could now stand in between.
     if (moved && (base.catalog.has(DPARTS) || opened[0]!.pages.some((page) => page.dict.has(name("DPart"))))) {
-      first.lostEntries.add("DPartRoot");
+      first.account.entry(base.catalog, DPARTS, first.lose("DPartRoot"));
       skipped.push(DPARTS);
     }
     const catalog = first.dictionary(base.catalog, new Set(skipped));
@@ -276,7 +276,10 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     if (start) {
       const place = base.get(start) instanceof PDFArray ? first.place(start) : first.action(start);
       if (place) set("OpenAction", first.copy(place));
-      else if (base.get(start) instanceof PDFArray) first.lostLinks++;
+      else {
+        first.account.entry(base.catalog, name("OpenAction"), "links_removed");
+        if (base.get(start) instanceof PDFArray) first.lostLinks++;
+      }
     }
     set("Outlines", await writeBookmarks(copiers, out, notify, pace, () => placeOf("Outlines")));
     set(
@@ -296,22 +299,23 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const page = pages[pick.index]!;
       const copier = copiers[pick.document]!;
       const appended = pick.document > 0;
-      const byTags = source.get(page.dict.get(name("Tabs"))) === name("S");
+      const byTags = source.get(page.dict.get(TABS)) === name("S");
       // Nobody knows whether another entry fits the page in its new place, or what it does next to pages of other files.
       const unknown = source
         .entries(strict ? page.dict : undefined)
         .flatMap(([key]) => (PAGE_ENTRIES.has(source.nameOf(key)) ? [] : [key]));
-      for (const key of unknown) copier.lostEntries.add(`Page.${source.nameOf(key)}`);
-      // The catalog does not always list what only the pages of the file name.
-      for (const [key, entry] of appended ? PAGE_PARTS : [])
-        if (partsOf(source.get(page.dict.get(key))).length > 0) copier.lostEntries.add(entry);
+      for (const key of unknown) copier.account.entry(page.dict, key, copier.lose(`Page.${source.nameOf(key)}`));
+      for (const [key, entry] of PAGE_PARTS)
+        if (page.dict.has(key) && (appended || (moved && entry === "DPartRoot")))
+          copier.account.entry(page.dict, key, isEmpty(source.get(page.dict.get(key))) ? "=empty" : copier.lose(entry));
+      if (appended && byTags) copier.account.entry(page.dict, TABS, source.catalog.has(TAGS) ? copier.lose("StructTreeRoot") : "=numbers");
       const dict = copier.dictionary(
         page.dict,
         new Set([
           ...unknown,
           ...["Parent", "Annots"].map(name),
           ...(appended ? PAGE_PARTS.keys() : moved ? [name("DPart")] : []),
-          ...(appended && byTags ? [name("Tabs")] : []),
+          ...(appended && byTags ? [TABS] : []),
         ]),
       );
       for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.inherited(value));
@@ -371,7 +375,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     set("Dests", places);
     set("AF", files);
   });
-  const layers = await step(undefined, () => writeLayers(copiers, out, notify, pace));
+  const layers = await step(undefined, () => writeLayers(copiers, out, pace));
   if (layers) {
     out.assign(placeOf("OCProperties"), layers);
     catalog.set(name("OCProperties"), placeOf("OCProperties"));
@@ -387,6 +391,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   if (seen.includes(true) || !hasOnlyShownFiles(out, written)) throw new Refusal("DAMAGED", "The file hides an attached file.");
 
   const entries = opened.map(({ source }) => entriesOf(source));
+  const values = entries.map((list) => new Map(list.map(({ entry, value }) => [entry, value])));
   const layered = opened.findIndex(({ source }) => source.dict(source.catalog.get(name("OCProperties"))));
   for (const [document, { source }] of opened.entries())
     await step(document, async () => {
@@ -397,28 +402,32 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const lost = [...[...files.all].flatMap(([file, name]) => (kept.has(file) ? [] : [name])), ...copier.strayFiles];
       for (const file of lost) source.grow(file.length);
       if (lost.length > 0) notify({ code: "attachments_removed", document, files: lost });
-      const said = new Set<string>();
-      const dropped = (entry: string) => {
-        const code = OWN_CODES.get(entry as "Metadata");
-        if (!said.has(entry)) notify(code ? { code, document } : { code: "document_entry_removed", document, entry });
-        said.add(entry);
-      };
-      for (const entry of copier.lostEntries) dropped(entry);
       const added = { bookmarks: document === 0 && catalog.has(name("Outlines")), layers: document === layered, top: !strict, several };
-      for (const entry of await addedEntries(source, added, pace)) dropped(entry);
-      if (document > 0 && source.entries(source.dict(source.trailer.get(name("Info")))).length > 0) dropped("Metadata");
-      for (const [entry, value] of entries[document]!) {
+      for (const entry of await addedEntries(source, added, pace)) copier.lose(entry);
+      if (document > 0 && source.entries(source.dict(source.trailer.get(name("Info")))).length > 0) copier.lose("Metadata");
+      const marks = source.entries(source.dict(source.catalog.get(MARKS)));
+      const plainMarks = marks.length > 0 && marks.every(([key]) => MARK_ENTRIES.has(source.nameOf(key)));
+      for (const { entry, dict, key, value } of entries[document]!) {
         const decision = decisionOf(entry, strict);
-        // The notice about the tags of a file speaks for this as well.
-        if (decision === "each" || (entry === "MarkInfo" && document > 0)) continue;
-        if (decision === "gone" || (document > 0 && !sameValue(entry, value, entries[0]!.get(entry)))) dropped(entry);
+        // The file has no fields, so the mark says nothing, and no field is in the order.
+        if (entry === "AcroForm.SigFlags" && document > 0) copier.account.entry(dict, key, "=signing");
+        if (entry === "AcroForm.CO" && document > 0) copier.account.entry(dict, key, isEmpty(value) ? "=empty" : copier.lose(entry));
+        if (decision === "each") continue;
+        if (document > 0 && entry === "MarkInfo" && plainMarks && source.catalog.has(TAGS))
+          copier.account.entry(dict, key, copier.lose("StructTreeRoot"));
+        else if (decision === "gone" || (document > 0 && !sameValue(entry, value, values[0]!.get(entry))))
+          copier.account.entry(dict, key, copier.lose(entry));
+        else if (document > 0) copier.account.entry(dict, key, "=same");
         else if (
           document === 0 &&
           decision === "all" &&
-          entries.slice(1).some((other) => !sameValue(entry, value, other.get(entry))) &&
+          values.slice(1).some((other) => !sameValue(entry, value, other.get(entry))) &&
           countsForAll(source, entry, value)
         )
           copier.widened.add(entry);
+      }
+      for (const entry of copier.lostEntries) {
+        notify(removed(document, entry));
       }
       for (const entry of copier.widened) notify({ code: "document_entry_shared", document, entry });
     });
@@ -445,6 +454,19 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
         });
     }
   });
+
+  const sides = copiers.map((copier, document) => ({
+    source: copier.source,
+    pages: copier.all,
+    account: copier.account,
+    labels: labelsOf(copier.source, copier.all),
+    attached: copier.attached,
+    pageFor: (page: PDFObject) => refs[kept[document]!.get(page as PDFRef) ?? -1],
+    pageOfTag: (tag: PDFObject) => copier.pageOfTag(tag),
+  }));
+  await step(undefined, () =>
+    checkAccount(sides, { out, catalog, pages: picks.map((pick, at) => ({ ...pick, ref: refs[at]! })) }, notices, pace),
+  );
 
   const packed = base.packed;
   const [major, minor] = opened.map(({ source }) => source.version).reduce((a, b) => (b[0] * 10 + b[1] > a[0] * 10 + a[1] ? b : a));

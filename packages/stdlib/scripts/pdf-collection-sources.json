@@ -260,5 +260,11 @@
     "url": "https://raw.githubusercontent.com/ZUGFeRD/mustangproject/de54a260b790e0a9757dfa7bd62e9a805041d394/library/src/test/resources/ORDER-X_EX01_ORDER_FULL_DATA-COMFORT.pdf",
     "sha256": "f3b42e875c3d8a6e48f48a925fa6725533c355babde8fb4302a72fd046cc3c9b",
     "license": "Apache-2.0"
+  },
+  {
+    "name": "8.2.5.20-t02-pass-b",
+    "url": "https://raw.githubusercontent.com/veraPDF/veraPDF-corpus/bb75f4f0073d9350dfd058c0162a367e6fadf25e/PDF_UA-2/8.2%20Logical%20structure/8.2.5%20Additional%20requirements%20for%20specific%20structure%20types/8.2.5.20%20Link%20and%20Reference/8.2.5.20-t02-pass-b.pdf",
+    "sha256": "045fc93ca051f5aaa7a3013068ef40d61d95813ac832c376a62c178b4422175b",
+    "license": "CC-BY-4.0"
   }
 ]

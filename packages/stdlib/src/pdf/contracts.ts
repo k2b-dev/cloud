@@ -6,7 +6,8 @@ import type { Result, ServiceError } from "../result";
  * - `PASSWORD_REQUIRED`: the file opens only with a password.
  * - `RESTRICTED`: the file opens without a password but is protected with an owner password.
  * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file, or the file
- *   is packed or protected in a way that the library does not know, for example with a certificate.
+ *   is packed or protected in a way that the library does not know, for example with a certificate. Also when something
+ *   would be lost or changed that no notice can name.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
  * - `FORM_NOT_FIRST`: one file has form fields and is not the first one. It works when this file, `document`, comes first.
  * - `SEVERAL_FORMS`: more than one file has form fields. Only one can. `document` is the second of them.
@@ -58,7 +59,7 @@ export type PdfNotice = { document: number } & (
     }
   | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
   | /** Bookmarks whose page or other target is not in the result. */ { code: "bookmarks_removed"; count: number }
-  | /** Links and actions that lost what they name, for example a page or an article, or that could act on another file. */ {
+  | /** Links and actions that lost what they name, for example a page or an article, or that could act on another file. A bookmark counts too. */ {
       code: "links_removed";
       count: number;
     }

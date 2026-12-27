@@ -21,6 +21,7 @@ import { comments, invoice, large, readable, type Sample } from "../test/pdf/col
 import { appending, type Change, changes, expected, mayLookDifferent, remainingFiles } from "../test/pdf/compare";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { type ReadPdf, readPdfjs } from "../test/pdf/readers";
+import { missing } from "../test/pdf/walk";
 import sourceList from "./pdf-collection-sources.json";
 
 type PublicSample = { name: string; url: string; sha256: string; license: string; refused?: string };
@@ -89,6 +90,8 @@ const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[
     for (const [at, annotation] of page.annotations.entries())
       compare(`page ${index + 1} annotation ${at + 1}`, annotation, found?.annotations[at]);
   }
+  if (change.files.length > 1)
+    problems.push(...(await missing(change.files, { bytes, notices })).map((part) => `gone without a notice: ${part}`));
   if (!seen) return problems;
   const drawn = await readPoppler(bytes);
   if (drawn.pages.length !== change.picks.length) return [...problems, `Poppler: ${drawn.pages.length} pages`];

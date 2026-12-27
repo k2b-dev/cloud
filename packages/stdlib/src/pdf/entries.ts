@@ -4,7 +4,7 @@ import { name, type Pace, type Source } from "./source";
 /**
  * What becomes of an entry that stands once in a file and can count for all of its pages:
  * - `each`: kept for every file. It is written anew from all files, or moved to the pages and links. The form is kept from
- *   the first file. No other file can have fields, so its form does nothing and goes without a notice.
+ *   the first file. No other file can have fields, so an empty form goes without a notice.
  * - `first`: kept from the first file. It changes nothing for the pages of the other files.
  * - `all`: kept from the first file, and it now counts for the other files as well. A notice says so.
  * - `gone`: left out. A notice says so.
@@ -70,10 +70,11 @@ const ROWS: Row[] = [
   ["AcroForm.Fields", "each"],
   ["AcroForm.CO", "each"],
   ["AcroForm.SigFlags", "each"],
-  ["AcroForm.DR", "each"], // Comments of another file may need its fonts. `comment_look_changed` says so.
-  ["AcroForm.DA", "each"],
-  ["AcroForm.Q", "each"],
-  ["AcroForm.NeedAppearances", "each"],
+  // For all fields of the first file. Comments of another file may need its fonts. `comment_look_changed` says so.
+  ["AcroForm.DR", "first", "own"],
+  ["AcroForm.DA", "first", "general"],
+  ["AcroForm.Q", "first", "general"],
+  ["AcroForm.NeedAppearances", "first", "general"],
   ["AcroForm.XFA", "gone"],
 ];
 export const ENTRIES = new Map(ROWS.map(([entry, decision, value]) => [entry, { decision, general: value === "general" }]));
@@ -151,13 +152,15 @@ export const PAGE_ENTRIES: ReadonlySet<string> = new Set([
   "DPart",
 ]);
 
-/** The entries that a file has, named as in the table. */
-export const entriesOf = (source: Source): Map<string, PDFObject> => {
-  const found = new Map<string, PDFObject>();
+/** An entry with its name as in the table, and the dictionary that it stands in. */
+export type Entry = { entry: string; dict: PDFDict; key: PDFName; value: PDFObject };
+/** The entries that a file has. */
+export const entriesOf = (source: Source): Entry[] => {
+  const found: Entry[] = [];
   const add = (dict: PDFDict | undefined, path = "") => {
-    for (const [key, entry] of source.entries(dict)) {
-      const value = source.get(entry);
-      if (value) found.set(path + source.nameOf(key), value);
+    for (const [key, item] of source.entries(dict)) {
+      const value = source.get(item);
+      if (dict && value) found.push({ entry: path + source.nameOf(key), dict, key, value });
     }
   };
   add(source.catalog);
@@ -176,7 +179,8 @@ const WRITTEN = {
   OCProperties: "OCGs D Configs",
   "OCProperties.D": "Name Creator BaseState ON OFF Intent AS Order ListMode RBGroups Locked",
   URI: "Base",
-  PageLabels: "Kids Nums Limits Type S P St",
+  PageLabels: "Kids Nums Limits",
+  Label: "Type S P St",
   "Names.Dests": "Kids Names Limits",
   "Names.EmbeddedFiles": "Kids Names Limits",
 };
@@ -194,11 +198,14 @@ export const addedEntries = async (
   pace: Pace,
 ): Promise<ReadonlySet<string>> => {
   const found = new Set<string>();
-  const seen = new Set<PDFDict>();
-  const look = (part: keyof typeof WRITTEN, dict: PDFDict | undefined) => {
-    if (!dict || seen.has(dict)) return false;
-    seen.add(dict);
-    for (const [key] of source.entries(dict)) if (!KNOWN.get(part)!.has(source.nameOf(key))) found.add(`${part}.${source.nameOf(key)}`);
+  const seen = new Map<string, Set<PDFDict>>();
+  const look = (part: keyof typeof WRITTEN, dict: PDFDict | undefined, shown: string = part) => {
+    const known = seen.get(part) ?? new Set();
+    seen.set(part, known);
+    if (!dict || known.has(dict)) return false;
+    known.add(dict);
+    for (const [key, value] of source.entries(dict))
+      if (!KNOWN.get(part)!.has(source.nameOf(key)) && source.get(value)) found.add(`${shown}.${source.nameOf(key)}`);
     return true;
   };
   const { catalog } = source;
@@ -226,7 +233,7 @@ export const addedEntries = async (
       if (pace.due) await pace.pause();
     }
   }
-  for (const [, label] of source.tree(trees[0][1], "Nums")) look("PageLabels", source.dict(label));
+  for (const [, label] of source.tree(trees[0][1], "Nums")) look("Label", source.dict(label), "PageLabels");
   return found;
 };
 

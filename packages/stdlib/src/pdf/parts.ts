@@ -10,6 +10,7 @@ import {
   type PDFRef,
   type PDFString,
 } from "@cantoo/pdf-lib";
+import type { Why } from "./account";
 import type { PdfFieldInfo, PdfNotice } from "./contracts";
 import { allPages, type Copier, pageOf, placesOf } from "./copy";
 import { decisionOf } from "./entries";
@@ -32,6 +33,7 @@ const NEXT = name("Next");
 const FIRST = name("First");
 const PREV = name("Prev");
 const LAST = name("Last");
+const INTENT = name("Intent");
 const COUNT = name("Count");
 const DEST = name("Dest");
 const RECT = name("Rect");
@@ -183,11 +185,17 @@ export const writeForm = async (copier: Copier, out: PDFContext, notify: Notify,
     }
     return copies;
   };
+  const known = new Set(listed);
+  for (const value of source.array(from.get(name("Fields")))) if (!known.has(value)) copier.account.elsewhere.add(value);
   form.set(name("Fields"), await list(listed));
-  const order = await list(source.array(from.get(name("CO"))));
-  if (order.size() > 0) form.set(name("CO"), order);
+  const [CO, SIG_FLAGS] = [name("CO"), name("SigFlags")];
+  const wanted = source.array(from.get(CO));
+  const order = await list(wanted);
+  if (order.size() > 0) form.set(CO, order);
+  else copier.account.entry(from, CO, wanted.some((value) => source.get(value)) ? copier.lose("AcroForm.CO") : "=empty");
   // Without the mark that the file may only grow: it was written anew.
-  if (signed) form.set(name("SigFlags"), PDFNumber.of(1));
+  if (signed) form.set(SIG_FLAGS, PDFNumber.of(1));
+  copier.account.entry(from, SIG_FLAGS, "=signing");
   return form;
 };
 
@@ -221,6 +229,8 @@ const readBookmarks = async (copier: Copier, root: PDFDict | undefined, pace: Pa
       // A title that stood only for bookmarks below it.
       const empty = !place && !action && !page && kids.length === 0 && source.dict(dict.get(FIRST)) !== undefined;
       if (lost || empty) count++;
+      if (lost) for (const key of [DEST, A]) if (dict.has(key)) copier.account.entry(dict, key, "bookmarks_removed");
+      if ((lost || empty) && kids.length === 0) copier.account.value(dict, "bookmarks_removed");
       if ((!lost && !empty) || kids.length > 0) items.push({ dict, open: (source.number(dict.get(COUNT)) ?? 0) > 0, lost, page, kids });
     }
     if (other(source.node(level?.get(LAST)), last)) throw source.damaged("Some bookmarks are not in the list of bookmarks.");
@@ -258,7 +268,10 @@ export const writeBookmarks = async (
         item.dict,
         new Set([...["Parent", "Prev", "Next", "First", "Last", "Count"].map(name), ...(item.lost ? [DEST, A] : [])]),
       );
-      if (item.page && !item.lost) dict.set(DEST, arrayOf(out, [copier.copy(item.page), name("Fit")]));
+      if (item.page && !item.lost) {
+        copier.account.entry(item.dict, DEST, "=written");
+        dict.set(DEST, arrayOf(out, [copier.copy(item.page), name("Fit")]));
+      }
       dict.set(name("Parent"), parent);
       const below: PDFRef[] = [];
       const inside = await write(copier, item.kids, ref, below);
@@ -347,7 +360,7 @@ export const writeNames = async (
 ): Promise<{ names?: PDFDict; places?: PDFDict; files?: PDFArray }> => {
   const attached: [PDFString | PDFHexString, PDFObject][] = [];
   const places: [PDFString | PDFHexString, PDFObject][] = [];
-  const old = PDFDict.withContext(out);
+  const byName = PDFDict.withContext(out);
   /** Names of the files before this one. Some readers compare the bytes and some the text, and look into both lists. */
   const used = { bytes: new Set<string>(), texts: new Set<string>() };
   const associated = PDFArray.withContext(out);
@@ -374,22 +387,31 @@ export const writeNames = async (
     let count = 0;
     const kept: Key[] = [];
     const lists = placesOf(source);
+    const old = source.dict(source.catalog.get(name("Dests")));
+    const leave = (key: Key, why: Why) => {
+      if (!(key instanceof PDFName)) copier.account.value(key, why);
+      else if (old) copier.account.entry(old, key, why);
+    };
     for (const list of [lists.old, lists.texts]) {
       const seen = new ByName<PDFObject>(source);
       for (const [key, value] of list) {
         if (pace.due) await pace.pause();
         const twin = seen.add(key, value);
         // The same name once more in one list. Readers find only one of the two places.
-        if (twin && pageOf(source, copier.all, twin) === pageOf(source, copier.all, value)) continue;
+        if (twin && pageOf(source, copier.all, twin) === pageOf(source, copier.all, value) && String(twin) === String(value)) {
+          leave(key, "=same");
+          continue;
+        }
         const taken = twin || used.bytes.has(source.bytes(key)) || used.texts.has(source.shown(key));
         const place = taken ? undefined : copier.place(value);
-        if (!place) {
+        if (!place || place === PDFNull) {
           count++;
+          leave(key, "destinations_removed");
           continue;
         }
         kept.push(key);
         source.grow(key.sizeInBytes());
-        if (key instanceof PDFName) old.set(key, copier.copy(place));
+        if (key instanceof PDFName) byName.set(key, copier.copy(place));
         else places.push([key, copier.copy(place)]);
       }
     }
@@ -404,7 +426,7 @@ export const writeNames = async (
   if (places.length > 0) names?.set(name("Dests"), nameTree(places, out));
   return {
     names: names && partsOf(names).length > 0 ? names : undefined,
-    places: partsOf(old).length > 0 ? old : undefined,
+    places: partsOf(byName).length > 0 ? byName : undefined,
     files: associated.size() > 0 ? associated : undefined,
   };
 };
@@ -414,12 +436,7 @@ export const writeNames = async (
  * Viewers then show all layers, and so does the result: without a view, or with these layers switched on in that of another
  * file.
  */
-export const writeLayers = async (
-  copiers: readonly Copier[],
-  out: PDFContext,
-  notify: Notify,
-  pace: Pace,
-): Promise<PDFDict | undefined> => {
+export const writeLayers = async (copiers: readonly Copier[], out: PDFContext, pace: Pace): Promise<PDFDict | undefined> => {
   let result: PDFDict | undefined;
   const list = (dict: PDFDict, key: string) => {
     const found = dict.get(name(key));
@@ -430,7 +447,7 @@ export const writeLayers = async (
   };
   /** The first file with layers, and the uses for which it switches layers on and off. */
   let base: { copier: Copier; intent: string } | undefined;
-  for (const [document, copier] of copiers.entries()) {
+  for (const copier of copiers) {
     const { source } = copier;
     const from = source.dict(source.catalog.get(name("OCProperties")));
     if (!from) continue;
@@ -442,6 +459,18 @@ export const writeLayers = async (
     const intent = String(source.get(settings?.get(name("Intent"))) ?? "/View");
     base ??= { copier, intent };
     if (intent !== base.intent) base.copier.widened.add("OCProperties.D.Intent");
+    const first = base.copier.source;
+    const shared = first.dict(first.dict(first.catalog.get(name("OCProperties")))?.get(D));
+    // One view has one name, one author and one kind of list.
+    for (const key of base.copier === copier ? [] : ["Name", "Creator", "ListMode", "Intent"].map(name)) {
+      const value = source.get(settings?.get(key));
+      if (!settings || !value) continue;
+      const same = key === INTENT ? intent === base.intent : String(value) === String(first.get(shared?.get(key)));
+      copier.account.entry(settings, key, same ? "=same" : copier.lose(`OCProperties.D.${source.nameOf(key)}`));
+    }
+    const known = new Set(all);
+    for (const key of base.copier === copier ? [] : ["ON", "OFF"])
+      if (own(key).some((layer) => source.get(layer) && !known.has(layer))) copier.lose(`OCProperties.D.${key}`);
     if (!result) {
       result = copier.dictionary(from, new Set([OCGS, D]));
       result.set(OCGS, copier.list(all, true));
@@ -454,8 +483,8 @@ export const writeLayers = async (
       result.set(D, view);
       continue;
     }
-    const known = result.get(D);
-    const view = known instanceof PDFDict ? known : PDFDict.withContext(out);
+    const before = result.get(D);
+    const view = before instanceof PDFDict ? before : PDFDict.withContext(out);
     if (settings) result.set(D, view);
     const off = new Set(own("OFF"));
     const on = new Set(own("ON"));
@@ -471,13 +500,13 @@ export const writeLayers = async (
       if (pace.due) await pace.pause();
       for (const value of own(key)) list(view, key).push(copier.copy(value));
     }
-    if (source.array(from.get(name("Configs"))).length > 0)
-      notify({ code: "document_entry_removed", document, entry: "OCProperties.Configs" });
+    const configs = source.get(from.get(name("Configs")));
+    if (configs && !(configs instanceof PDFArray && configs.size() === 0)) copier.lose("OCProperties.Configs");
   }
   return result;
 };
 type Label = { style?: PDFName; prefix?: PDFString | PDFHexString; number: number };
-const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
+export const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
   const ranges = source
     .tree(source.catalog.get(name("PageLabels")), "Nums")
     .flatMap(([key, value]) => (key instanceof PDFNumber ? [{ from: key.asNumber(), dict: source.dict(value) }] : []))

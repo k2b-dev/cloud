@@ -53,8 +53,13 @@ Always handle `notices`. Write the texts in the application. Codes of `PdfNotice
 With `comment_look_changed` text comments of that file may get another font, so ask the
 person to look at the result.
 
+Every function compares the files with the result before it returns. Something that is gone or
+different and that no notice names ends the call with `UNSUPPORTED`.
+
 The first file of `append` keeps its title, settings, scripts, tags and form. Attached
 files, bookmarks, links, layers and page labels come from all files.
+Settings of a form without fields and the name of the list of layers come from the first file only,
+with an entry such as `AcroForm.DR` or `OCProperties.D.Name` for the others.
 Entries of the document and of pages that the PDF standard does not know are gone from all
 files, also from the first one, with `document_entry_removed`.
 `document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
@@ -71,7 +76,8 @@ mailing (`DPartRoot`) and entries that the PDF standard does not know go, each w
 `document_entry_removed`.
 
 `links_removed` counts all actions that lost their target, not only jumps to a page. The
-usual reason is an article or a tag of an appended file. An action of an
+usual reason is an article or a tag of an appended file, or a named place that the file itself does
+not have. An action of an
 appended file that resets, sends, fills or hides fields goes as well, because only the first
 file has fields. A page that
 another program took out before, but left in the file, is not in the result. `append` also
