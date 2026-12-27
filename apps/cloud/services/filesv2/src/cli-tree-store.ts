@@ -1,21 +1,24 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { CloudCliText } from "@k2b/cloud/cli";
 import { z } from "zod";
 
 /**
- * A saved storage on disk. The tree lies below `files`, so no name in the storage can meet the list beside it. `.work`
+ * A saved storage on disk. The tree lies below `files`, so no name in the storage can meet the list beside it. `work`
  * holds what an interrupted command needs to go on: its database and the files that are still arriving.
  */
-export const treeLayout = (folder: string) => ({
-  folder,
-  files: join(folder, "files"),
-  list: join(folder, "list.jsonl"),
-  work: join(folder, ".work"),
-  partial: join(folder, ".work", "partial"),
-  save: join(folder, ".work", "save.sqlite"),
-});
+export const treeLayout = (folder: string) => {
+  const work = join(folder, ".cloud-files-save");
+  return {
+    folder,
+    files: join(folder, "files"),
+    list: join(folder, "list.jsonl"),
+    work,
+    partial: join(work, "partial"),
+    state: join(work, "state.sqlite"),
+  };
+};
 export type TreeLayout = ReturnType<typeof treeLayout>;
 
 export const LIST_FORMAT = "cloud-files-save";
@@ -50,7 +53,7 @@ export const unsafeSegment = (segment: string, platform: NodeJS.Platform = proce
   segment === ".." ||
   /[/\0]/.test(segment) ||
   (platform === "win32" && (/[<>:"\\|?*\x01-\x1f]|[ .]$/.test(segment) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(segment)));
-export const unsafePath = (path: string) => path.split("/").some((segment) => unsafeSegment(segment));
+const unsafePath = (path: string) => path.split("/").some((segment) => unsafeSegment(segment));
 
 export class TreeListError extends Error {
   constructor(readonly text: CloudCliText) {
@@ -130,18 +133,18 @@ export type TreeRow = {
   size: number;
   sha256: string | null;
   stamp: string | null;
-  /** SHA-256 of each checked part, for files that one request cannot read back whole. */
-  parts: string | null;
   reason: string | null;
   /** The run that met this entry last. */
   run: number;
   /** The local file when it was hashed; the same file unchanged is not read again. */
   local: string | null;
   inode: string | null;
-  state: string | null;
+  /** 1 when this run wrote the local file, so this run may take it back. */
+  written: number;
 };
+type NewRow = Partial<Omit<TreeRow, "path" | "run">> & Pick<TreeRow, "kind">;
 
-/** The working state of one command, on disk, so a large tree never has to fit into memory and a second run continues. */
+/** The working state of one save, on disk, so a large tree never has to fit into memory and a second run continues. */
 export class TreeStore {
   readonly #db: Database;
   readonly run: number;
@@ -157,17 +160,23 @@ export class TreeStore {
       db.run("PRAGMA locking_mode = EXCLUSIVE");
       db.run("PRAGMA journal_mode = WAL");
       db.run("PRAGMA synchronous = NORMAL");
-      db.run("CREATE TABLE IF NOT EXISTS facts (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
-      db.run(`CREATE TABLE IF NOT EXISTS entries (
-        path TEXT PRIMARY KEY, kind TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, sha256 TEXT, stamp TEXT, parts TEXT,
-        reason TEXT, run INTEGER NOT NULL DEFAULT 0, local TEXT, inode TEXT, state TEXT) WITHOUT ROWID`);
-      db.run("CREATE INDEX IF NOT EXISTS entries_inode ON entries(inode) WHERE inode IS NOT NULL");
-      db.run("CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY) WITHOUT ROWID");
-      db.run("CREATE TABLE IF NOT EXISTS problems (path TEXT PRIMARY KEY, reason TEXT NOT NULL) WITHOUT ROWID");
-      const run = Number(db.query<{ value: string }, []>("SELECT value FROM facts WHERE key = 'run'").get()?.value ?? 0) + 1;
-      db.run("INSERT OR REPLACE INTO facts VALUES ('run', ?)", [String(run)]);
-      db.run("DELETE FROM folders");
-      db.run("DELETE FROM problems");
+      const run = db.transaction(() => {
+        if (db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version !== 1) {
+          db.run("CREATE TABLE facts (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
+          db.run(`CREATE TABLE entries (
+            path TEXT PRIMARY KEY, kind TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT, stamp TEXT, reason TEXT,
+            run INTEGER NOT NULL, local TEXT, inode TEXT, written INTEGER NOT NULL) WITHOUT ROWID`);
+          db.run("CREATE INDEX entries_inode ON entries(inode) WHERE inode IS NOT NULL");
+          db.run("CREATE TABLE folders (path TEXT PRIMARY KEY) WITHOUT ROWID");
+          db.run("CREATE TABLE problems (path TEXT PRIMARY KEY, reason TEXT NOT NULL) WITHOUT ROWID");
+          db.run("PRAGMA user_version = 1");
+        }
+        db.run("INSERT INTO facts VALUES ('run', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1");
+        db.run("UPDATE entries SET written = 0 WHERE written <> 0");
+        db.run("DELETE FROM folders");
+        db.run("DELETE FROM problems");
+        return Number(db.query<{ value: string }, []>("SELECT value FROM facts WHERE key = 'run'").get()!.value);
+      })();
       return new TreeStore(db, run);
     } catch (error) {
       db.close();
@@ -178,10 +187,6 @@ export class TreeStore {
   close() {
     this.#db.close();
   }
-  /** Ends the work for good: the state is no longer needed. */
-  static remove(file: string) {
-    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${file}${suffix}`, { force: true });
-  }
   /** `Database.query` keeps the compiled statement of each text. */
   #query<Row = unknown>(sql: string) {
     return this.#db.query<Row, SQLQueryBindings[]>(sql);
@@ -189,56 +194,44 @@ export class TreeStore {
   transaction<T>(run: () => T): T {
     return this.#db.transaction(run)();
   }
-  fact(key: string): string | undefined {
-    return this.#query<{ value: string }>("SELECT value FROM facts WHERE key = ?").get(key)?.value;
+  /** What the folder holds a save of, once a run began to fill it. */
+  source(): string | undefined {
+    return this.#query<{ value: string }>("SELECT value FROM facts WHERE key = 'source'").get()?.value;
   }
-  setFact(key: string, value: string | undefined) {
-    if (value === undefined) this.#query("DELETE FROM facts WHERE key = ?").run(key);
-    else this.#query("INSERT OR REPLACE INTO facts VALUES (?, ?)").run(key, value);
+  setSource(value: string) {
+    this.#query("INSERT OR REPLACE INTO facts VALUES ('source', ?)").run(value);
   }
   get(path: string): TreeRow | null {
     return this.#query<TreeRow>("SELECT * FROM entries WHERE path = ?").get(path);
   }
-  put(path: string, row: Partial<Omit<TreeRow, "path" | "run">> & Pick<TreeRow, "kind">) {
+  put(path: string, row: NewRow, run = this.run) {
     this.#query(
-      `INSERT OR REPLACE INTO entries (path, kind, size, sha256, stamp, parts, reason, run, local, inode, state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO entries (path, kind, size, sha256, stamp, reason, run, local, inode, written)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       path,
       row.kind,
       row.size ?? 0,
       row.sha256 ?? null,
       row.stamp ?? null,
-      row.parts ?? null,
       row.reason ?? null,
-      this.run,
+      run,
       row.local ?? null,
       row.inode ?? null,
-      row.state ?? null,
+      row.written ?? 0,
     );
   }
   clear() {
     this.#db.run("DELETE FROM entries");
   }
-  setState(path: string, state: string) {
-    this.#query("UPDATE entries SET state = ? WHERE path = ?").run(state, path);
-  }
-  /** Marks everything below a folder as out of reach and returns how many files that are. */
-  block(folder: string): number {
-    // "0" is the character after "/", so the range is exactly what lies below the folder.
-    const below = [`${folder}/`, `${folder}0`];
-    this.#query("UPDATE entries SET state = 'blocked' WHERE path > ? AND path < ?").run(...below);
-    this.#query("UPDATE entries SET state = 'blocked' WHERE path = ?").run(folder);
-    return this.#query<{ files: number }>(
-      "SELECT count(*) FILTER (WHERE kind = 'file') AS files FROM entries WHERE path > ? AND path < ?",
-    ).get(...below)!.files;
-  }
   remove(path: string) {
     this.#query("DELETE FROM entries WHERE path = ?").run(path);
   }
-  /** Another saved entry that is the same local file or folder. */
-  sharing(inode: string, path: string): string | null {
-    return this.#query<{ path: string }>("SELECT path FROM entries WHERE inode = ? AND path <> ? LIMIT 1").get(inode, path)?.path ?? null;
+  /** Other entries whose local file or folder had this number when they were saved. */
+  withInode(inode: string, path: string): string[] {
+    return this.#query<{ path: string }>("SELECT path FROM entries WHERE inode = ? AND path <> ? ORDER BY path")
+      .all(inode, path)
+      .map((row) => row.path);
   }
   queue(path: string) {
     this.#query("INSERT OR IGNORE INTO folders VALUES (?)").run(path);
@@ -249,26 +242,18 @@ export class TreeStore {
   folderDone(path: string) {
     this.#query("DELETE FROM folders WHERE path = ?").run(path);
   }
+  /** The first reason stays: what is found out later about the same path only follows from it. */
   problem(path: string, reason: string) {
-    this.#query("INSERT OR REPLACE INTO problems VALUES (?, ?)").run(path, reason);
+    this.#query("INSERT OR IGNORE INTO problems VALUES (?, ?)").run(path, reason);
   }
   problems(): { path: string; reason: string }[] {
     return this.#query<{ path: string; reason: string }>("SELECT path, reason FROM problems ORDER BY path").all();
   }
-  hasProblem(path: string): boolean {
-    return this.#query("SELECT 1 FROM problems WHERE path = ?").get(path) !== null;
-  }
-  hasProblems(): boolean {
-    return this.#query("SELECT 1 FROM problems LIMIT 1").get() !== null;
-  }
   /** Rows in path order, a page at a time, so callers may wait and write between pages. */
-  *pages(where: "" | "kind = 'file'" | "kind = 'folder'" | "kind = 'missing'", size = 100): Generator<TreeRow[]> {
+  *pages(size = 100): Generator<TreeRow[]> {
     let after = "";
     for (;;) {
-      const rows = this.#query<TreeRow>(`SELECT * FROM entries WHERE path > ? ${where && `AND ${where}`} ORDER BY path LIMIT ?`).all(
-        after,
-        size,
-      );
+      const rows = this.#query<TreeRow>("SELECT * FROM entries WHERE path > ? ORDER BY path LIMIT ?").all(after, size);
       if (rows.length === 0) return;
       yield rows;
       after = rows.at(-1)!.path;

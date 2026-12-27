@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/server";
 import { accounts, coreSettings, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { setupPreviews } from "@k2b/cloud/services/previews/store";
 import { Filegate, type RootClient } from "@k2b/filegate";
 import { Hono } from "hono";
 import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
@@ -12,6 +13,7 @@ import api from "../src/api";
 import { migrate } from "../src/migrate";
 import { publicApi } from "../src/public";
 import { filesService as service } from "../src/service";
+import { S3_ROOT, S3RootClient } from "../src/service/s3-root";
 import { activityFilegate } from "./activity-filegate";
 import { testCall } from "./files-call";
 import { assertPrivateDatabase } from "./private-database";
@@ -26,11 +28,12 @@ export type CommandResult = { exitCode: number; stdout: string; stderr: string }
  * A Cloud with both stores and the real `cld` command beside it: Files answers over HTTP with its own accounts, keys,
  * database, file server and bucket, and a test can step in front of single requests.
  */
-export async function storageMove() {
+export async function savedCloud() {
   await assertPrivateDatabase();
   await migrate();
-  const prefix = `storage-move-${Bun.randomUUIDv7()}`;
-  const directory = await mkdtemp(join(tmpdir(), "files-storage-move-"));
+  await setupPreviews(sql);
+  const prefix = `storage-save-${Bun.randomUUIDv7()}`;
+  const directory = await mkdtemp(join(tmpdir(), "files-storage-save-"));
   const plugins = join(directory, "plugins");
   await installFirstPartyModules(plugins, ["filesv2"]);
   const gateway = await activityFilegate();
@@ -75,7 +78,7 @@ export async function storageMove() {
     "linux.identity_config",
     JSON.stringify({ enabled: true, rangeStart: 200_000, rangeEnd: 201_000, homeTemplate: "/home/{username}", loginShell: "/bin/bash" }),
   );
-  const admin = await person("move-admin", true);
+  const admin = await person("save-admin", true);
   const adminKey = await key(admin, ["admin"]);
 
   let intercept: Intercept | undefined;
@@ -155,7 +158,8 @@ export async function storageMove() {
     person,
     prefix,
     requests,
-    root,
+    /** The two stores themselves, past every check of Files. */
+    stores: { filegate: root, s3: new S3RootClient(S3_ROOT) },
     server,
     start,
     /** Runs `during` while `handler` sees every request first. */
@@ -170,16 +174,46 @@ export async function storageMove() {
     async stop() {
       await server.stop(true);
       await root.remove(prefix, true).catch(() => undefined);
-      await gateway.stop(20_000);
+      await gateway.stop();
       await rm(directory, { recursive: true, force: true });
     },
   };
 }
-export type StorageMove = Awaited<ReturnType<typeof storageMove>>;
+export type SavedCloud = Awaited<ReturnType<typeof savedCloud>>;
 
 /** A tree by path: the SHA-256 of a file, null for a folder. */
 export type Tree = Map<string, string | null>;
 export const contentHash = (content: string | Uint8Array) => sha256(typeof content === "string" ? Buffer.from(content) : content);
+/** Fills a folder of a store and returns what a save must bring back. */
+export async function fillStore(
+  store: Pick<RootClient, "mkdir" | "put">,
+  place: string,
+  entries: Record<string, string | Uint8Array | null>,
+): Promise<Tree> {
+  const tree: Tree = new Map();
+  const paths = Object.keys(entries).sort();
+  for (const path of paths) {
+    const segments = path.split("/");
+    for (let depth = 1; depth <= segments.length; depth++) {
+      const folder = segments.slice(0, depth).join("/");
+      if (tree.has(folder) || (depth === segments.length && entries[path] !== null)) continue;
+      await store.mkdir(`${place}/${folder}`);
+      tree.set(folder, null);
+    }
+  }
+  const files = paths.filter((path) => entries[path] !== null);
+  await Promise.all(
+    Array.from({ length: 16 }, async () => {
+      for (let path = files.shift(); path !== undefined; path = files.shift()) {
+        const content = entries[path]!;
+        const bytes = typeof content === "string" ? Buffer.from(content) : content;
+        await store.put(`${place}/${path}`, new Blob([new Uint8Array(bytes)]));
+        tree.set(path, contentHash(bytes));
+      }
+    }),
+  );
+  return tree;
+}
 
 export async function localTree(folder: string): Promise<Tree> {
   const tree: Tree = new Map();
@@ -206,10 +240,3 @@ export async function listedTree(folder: string): Promise<{ tree: Tree; missing:
   return { tree, missing };
 }
 export const sorted = (tree: Tree) => [...tree].sort(([a], [b]) => (a < b ? -1 : 1));
-
-/** Names that no compression shortens, so an index entry is as long as the path. The seed fixes them. */
-export function longName(seed: string, length = 250): string {
-  let name = "";
-  for (let block = 0; name.length < length; block++) name += createHash("sha512").update(`${seed}:${block}`).digest("base64url");
-  return name.slice(0, length).replace(/^[-_]/, "x");
-}

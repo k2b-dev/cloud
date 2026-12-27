@@ -740,7 +740,8 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     }
     const binding = await deps.bindings.path(state.root.name, base);
     confirmedLocation(state.config, state.root.name, base, binding, input.locationKey);
-    if (binding && (await machineStorage.owner(binding.id))) throw new FilesError("machine_storage_owned", 409);
+    // An administrator reads machine storage like that of a person. Nothing here deletes from it.
+    if (permanent && binding && (await machineStorage.owner(binding.id))) throw new FilesError("machine_storage_owned", 409);
     const locationKey = storageLocationKey(state.config, state.root.name, base, binding?.id);
     return { ...state, base, target: joinPath(base, relative), relative, name, kind, archiveId, locationKey };
   }

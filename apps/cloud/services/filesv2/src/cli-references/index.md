@@ -633,10 +633,8 @@ Root statistics cover the whole root, including when a prefix is configured.
 An unknown state does not prove an identity or directory was deleted.
 
 `--kind machines` returns `{items, next}`. Each item has `address`, `name` and
-`identityId` of the machine account, `path`, `backend` (`filegate` or `s3`),
-`status` and `actions`. `--search` and `--status` filter within one page there,
-so follow `next` to the end. `address` is null for a retired storage whose
-account has a newer one.
+`identityId` of the machine account, `baseId` and `state`. `address` is what the
+file commands below take. `--search` and `--status` do not work with it.
 
 Before `admin adopt`, inspect the inventory entry and verify its `identityId`,
 `path`, and `actions.adopt`. Adoption binds an existing directory to its
@@ -664,38 +662,28 @@ Unlike `ls`, `admin files ls` shows the reserved `trash` folder. It returns
 relative to `basePath`. Downloads use the same direct lease and no-overwrite
 rules as `get`.
 
-### Save a whole storage and upload it again
+### Save a whole storage
 
 ```bash
 cld filesv2 admin files get cloud/users/alex:/ ./save/alex --recursive
+cld filesv2 admin files get cloud/machines/<account-uuid>:/ ./save/scanner --recursive
 cld filesv2 admin files get freeipa/archive/<archive-uuid>:/ ./save/archive --recursive --json
-cld filesv2 admin files put ./save/alex cloud/users/alex:/ --recursive
-cld filesv2 admin files put ./save/alex cloud/users/alex:/ --recursive --replace --json
 ```
 
 `get --recursive` writes the tree to `files/` in the folder and `list.jsonl`
 beside it, with path, size and SHA-256 of every file and with every folder. It
-never overwrites a local file and leaves out the trash. An entry that it cannot
-save is named with its reason; the command goes on and exits non-zero. JSON
-output is `{source, folder, list, files, folders, bytes, kept, missing}`.
+never overwrites a local file. It names every entry in which the folder differs
+from the storage, goes on with the rest, and exits non-zero. JSON output is
+`{source, folder, list, files, folders, bytes, kept, trashLeftOut, problems}`;
+`problems` holds `{path, reason}` for each of these entries. Report success only
+when the command exits zero.
 
-`put --recursive` takes only such a folder. It compares the folder with the list
-before it sends anything. It then creates the storage of the local account, local
-group or machine account when there is none, or when the earlier one is retired.
-It skips files with the same content, uploads four files at a time, and has Cloud
-read the stored content back. A different file at the destination is named and
-stays unless you pass `--replace`; its old content then becomes a version if
-`base.versioningEnabled` is true. JSON
-output is `{target, base, backend, created, files, folders, bytes, uploaded,
-replaced, same, problems, extra}`. `extra` names entries that only the storage
-has; they stay. Report success only when the command exits zero. Destinations
-under `freeipa/` and archives are refused.
-
-Run the same command again after an interruption. Do not change the folder in
-between. Earlier versions, trash, favorites, shares, public links and permissions
-on paths of machine storage are not part of a save. Moving a storage takes it
-offline for its owner, so agree the time with the user first. The steps are in
-the documentation under "Move a Files storage to object storage".
+Run the same command again after an interruption or to load what was named. Do not
+change the folder in between. A save sends one request for each file, so 100,000
+files need at least 28 minutes at the default limit. Earlier versions, trash,
+shares, public links, permissions, favorites and tags are not part of a save.
+Machine storage can only be read this way, not changed. The steps for all storages
+are in the documentation under "Save files before an update".
 
 ### Create, archive, or retire a directory
 
@@ -712,7 +700,6 @@ directory under the archive path, which is relative to the storage's configured
 prefix; omit `--archive-path` to use the configured archive. Retirement leaves
 the data and Unix permissions in place, blocks access through Files, and
 prevents automatic recreation; administrators can still browse and save it.
-`cloud/machines/<account-id>` can be retired as well, but not archived.
 
 Lifecycle responses include `{id, state, path}`. `state: "pending"` means the
 operation is not complete; keep the ID and inspect inventory or the archive

@@ -1,0 +1,193 @@
+---
+title: Save files before an update
+navTitle: Save files before an update
+section: Operations
+order: 1152
+description: Save every Files storage to a disk before an update, check that nothing is missing, and continue after an interruption.
+tags: [operations, files, storage, backup, cli]
+updated: 2026-12-27
+---
+
+# Save files before an update
+
+A storage is everything that one person, one group or one machine account keeps
+in Files. `cld` saves a storage with all its folders and files to a folder on
+your computer. It works for storage on the file server (Filegate), for storage in
+object storage, and for archives.
+
+Save every storage before a large update of Files. The save holds only the
+current files, so it does not replace a backup of the database and the stores.
+
+## What is not saved
+
+- earlier versions of files
+- the trash
+- shares and public links
+- permissions, also those on paths of a machine storage
+- favorites and tags
+
+A person may have a folder named `trash` somewhere deeper in the storage. That
+folder is saved like any other.
+
+## Before you start
+
+- **An administrator account.** Cloud checks the role for every file. An API key
+  needs the scope `read`. A machine account cannot save a storage this way, even
+  its own.
+- **The Cloud CLI** with the Files module, see
+  [Automate Files](/en/apps/filesv2/automation#use-the-cli). Replace `work` in
+  the examples with your profile.
+- **A connection to the store.** The files come straight from the public address
+  of the file server or of the object storage.
+- **A disk with enough room.** A Linux disk takes every name. Most Windows and
+  macOS disks take `Report.txt` and `report.txt` for one file. The command then
+  saves the first and names the second as missing.
+
+Ask people not to change files while you save. The command compares the storage
+with the save at the end and names what changed in the meantime.
+
+### How long it takes
+
+The command sends one request for each file, and one for every 50 entries of a
+folder, twice. Cloud allows 60 requests a second for one account by default.
+100,000 files therefore need at least 28 minutes, however small they are. Large
+files need the time of their download on top. The command loads four files at a
+time and waits by itself when it reaches the limit.
+
+## Save one storage
+
+```bash
+cld --profile work filesv2 admin files get cloud/users/alex:/ ./save/alex --recursive
+```
+
+| Whose storage | Address |
+| --- | --- |
+| A person | `cloud/users/<name>` |
+| A group | `cloud/groups/<name>` |
+| A machine account | `cloud/machines/<account-id>` |
+| An archive | `cloud/archive/<archive-id>` |
+
+Write `freeipa` instead of `cloud` for accounts and groups from FreeIPA. For a
+part of a storage, add its path after `:/`, for example
+`cloud/groups/team:/Projects`.
+
+The folder then holds:
+
+- `files/`, the tree as it is in the storage
+- `list.jsonl`, with the path, size and SHA-256 of every file and with every
+  folder, also the empty ones
+
+The command never overwrites a local file and never writes outside the folder.
+
+## Save all storages
+
+`admin inventory` lists the storages of people, groups and machine accounts, and
+`admin archives list` lists the archives. Each prints one page and the start of
+the next one. This script reads all pages, writes down every address, and saves
+one storage after the other. It needs `jq`.
+
+```bash
+#!/usr/bin/env bash
+# Usage: ./save-files.sh <profile> <folder>
+set -euo pipefail
+profile=$1
+target=$2
+mkdir -p "$target"
+
+pages() {
+  local page next=""
+  while :; do
+    page=$(cld --profile "$profile" filesv2 admin "$@" ${next:+--after "$next"} --json) || return 1
+    # A listing that a problem cut short is no listing.
+    jq -e '.issue == null' <<<"$page" > /dev/null \
+      || { echo "Cannot list $*: $(jq -r '.issue' <<<"$page")" >&2; return 1; }
+    jq -c '.items[]' <<<"$page" || return 1
+    next=$(jq -r '.next // empty' <<<"$page") || return 1
+    [ -n "$next" ] || break
+  done
+}
+
+# Remove freeipa here if your Cloud does not use it.
+for storage in cloud freeipa; do
+  for kind in users groups; do
+    items=$(pages inventory --storage "$storage" --kind "$kind")
+    jq -r --arg place "$storage/$kind" \
+      'select(.actions.browse) | "\($place)/\(.name)"' <<<"$items"
+    jq -r --arg place "$storage/$kind" \
+      'select((.actions.browse | not) and .status != "missing")
+       | "Look at this one yourself: \($place)/\(.name) (\(.status))"' <<<"$items" >&2
+  done
+  items=$(pages archives list --storage "$storage")
+  jq -r --arg place "$storage/archive" '"\($place)/\(.id)"' <<<"$items"
+done > "$target/storages.txt"
+items=$(pages inventory --kind machines)
+jq -r '.address' <<<"$items" >> "$target/storages.txt"
+
+failed=0
+while read -r address; do
+  echo "== $address"
+  cld --profile "$profile" filesv2 admin files get "$address:/" "$target/$address" \
+    --recursive < /dev/null || { echo "INCOMPLETE: $address" >&2; failed=1; }
+done < "$target/storages.txt"
+exit "$failed"
+```
+
+If the script ends before it saves the first storage, a listing failed. Correct
+the reason it prints and start again.
+
+## Check the save
+
+1. **The command ends without an error**, and its last line is "The save is
+   complete." In a script, check that the exit code is 0. With any other exit
+   code the save is incomplete.
+2. **`list.jsonl` exists.** It appears only at the end. A folder without it holds
+   an interrupted save.
+3. **The script names no storage** as `INCOMPLETE`, and `storages.txt` holds as
+   many storages as you expect.
+
+To check a save again later, for example after you copied it to another disk,
+compare the files with the list:
+
+```bash
+cd ./save/alex/files
+jq -j 'select(.type == "file") | "\(.sha256)  ./\(.path)\u0000"' ../list.jsonl \
+  | sha256sum --check --zero --quiet
+```
+
+This prints nothing if every file is there and unchanged. It needs `jq` and
+`sha256sum` from a Linux computer.
+
+In the Files administration, the history shows every downloaded file with your
+name.
+
+## When an entry is named
+
+The command goes on after a file that it cannot save. At the end it names every
+entry in which the folder differs from the storage, and ends with an error. With
+`--json`, the entries are in `problems`. The command compares both sides
+again in every run, so run it again after you removed the cause.
+
+| The command says | What to do |
+| --- | --- |
+| It changed or was added while it was saved | Run the same command again. It loads only these files. |
+| The folder already holds a different file | The file changed in the storage after an earlier save. The local file stays as it is. Save into a new folder, or move the local file away and run the command again. |
+| It is no longer in the storage, but still in the folder | It was deleted or moved in the storage after an earlier save. Save into a new folder if you need the current state. |
+| It lies in the folder, but not in the storage | Somebody put it there. Move it away. |
+| This computer takes the name for the same as another one | Save to a Linux disk, or rename one of the two in the storage. |
+| This computer cannot store the name | Save to a Linux disk, or shorten the name in the storage. |
+| Something else already lies at this place | Save into a new folder. |
+| The download failed, or another reason from Cloud | Run the command again. If the file is named again, open it in the Files administration and look at it on the store. |
+
+A folder that could not be read is named once, with everything in it.
+
+## Continue after an interruption
+
+Run the same command again. This also helps after Ctrl-C, a lost connection, a
+restart of your computer, or when the store stopped answering. The command skips
+every file that is complete and loads a file that was cut off from its beginning.
+The list at the end is the same as after a run without interruption, if nobody
+changed the storage in between.
+
+Do not open, rename or sort files in the folder before the save is complete. The
+command keeps its own state in `.cloud-files-save` in the folder and removes it at
+the end.

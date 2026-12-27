@@ -1,0 +1,422 @@
+import { afterEach, expect, mock, test } from "bun:test";
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import type { CloudCliContext } from "@k2b/cloud/cli";
+import { hc } from "hono/client";
+import type { AdminBrowseResult, AdminEntry } from "./contracts";
+
+/**
+ * A disk that keeps names as they are written but takes some for the same, as Windows, macOS and external disks do:
+ * capital letters, composed letters, and a dot at the end. Only paths below a folder that a test names behave so.
+ */
+let forgiving: { root: string; names: Map<string, string> } | null = null;
+const onDisk = (path: string, create = false): string => {
+  if (!forgiving || !path.startsWith(`${forgiving.root}/`)) return path;
+  const parent = onDisk(dirname(path));
+  const key = join(parent, basename(path).normalize("NFC").toLowerCase().replace(/\.+$/, ""));
+  const known = forgiving.names.get(key);
+  if (known) return known;
+  const actual = join(parent, basename(path));
+  if (create) forgiving.names.set(key, actual);
+  return actual;
+};
+const real = { ...fs };
+mock.module("node:fs", () => ({
+  ...real,
+  lstatSync: (path: string, options: { bigint: true }) => real.lstatSync(onDisk(path), options),
+  linkSync: (from: string, to: string) => real.linkSync(from, onDisk(to, true)),
+  mkdirSync: (path: string, options: fs.MakeDirectoryOptions) => real.mkdirSync(onDisk(path, true), options),
+}));
+const waits: number[] = [];
+const wait = await import("./cli-wait");
+mock.module("./cli-wait", () => ({
+  ...wait,
+  pause: async (ms: number, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    waits.push(ms);
+  },
+}));
+const { saveTree } = await import("./cli-tree-get");
+
+const folders: string[] = [];
+const servers: ReturnType<typeof Bun.serve>[] = [];
+const newFolder = async () => {
+  const folder = await mkdtemp(join(tmpdir(), "files-save-"));
+  folders.push(folder);
+  return folder;
+};
+afterEach(async () => {
+  forgiving = null;
+  waits.length = 0;
+  for (const server of servers.splice(0)) await server.stop(true);
+  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
+});
+
+type Stored = { content: string; revision: string };
+type Answer = Response | undefined | Promise<Response | undefined>;
+/** A storage in memory behind the two routes that a save calls. `entries`, `lease` and `content` step in front of an answer. */
+function storage(files: Record<string, string>, pageSize = 50) {
+  const stored = new Map<string, Stored>(Object.entries(files).map(([path, content]) => [path, { content, revision: "1" }]));
+  const emptyFolders = new Set<string>();
+  const hooks: {
+    entries?: (path: string, after: string | null) => Answer;
+    lease?: (path: string) => Answer;
+    content?: (path: string) => Answer;
+  } = {};
+  const requests = { entries: [] as string[], leases: [] as string[], other: [] as string[] };
+  const list = (folder: string): AdminEntry[] => {
+    const prefix = folder ? `${folder}/` : "";
+    const found = new Map<string, AdminEntry>();
+    const directory = (name: string) =>
+      found.set(name, { name, path: prefix + name, directory: true, size: 0, modified: "2026-05-15T12:00:00Z" });
+    for (const [path, { content, revision }] of stored) {
+      if (!path.startsWith(prefix)) continue;
+      const name = path.slice(prefix.length);
+      if (name.includes("/")) directory(name.slice(0, name.indexOf("/")));
+      else
+        found.set(name, {
+          name,
+          path,
+          directory: false,
+          size: Buffer.byteLength(content),
+          modified: "2026-05-15T12:00:00Z",
+          revision,
+        });
+    }
+    for (const path of emptyFolders)
+      if (path.startsWith(prefix) && !path.slice(prefix.length).includes("/")) directory(path.slice(prefix.length));
+    return [...found.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+  };
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = decodeURIComponent(new URL(request.url).pathname.slice(1));
+      return (await hooks.content?.(path)) ?? new Response(stored.get(path)?.content ?? null, { status: stored.has(path) ? 200 : 404 });
+    },
+  });
+  servers.push(server);
+  const cloud = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/filesv2/admin/entries" && (init?.method ?? "GET") === "GET") {
+      const path = url.searchParams.get("path") ?? "";
+      const after = url.searchParams.get("after");
+      requests.entries.push(path);
+      const answer = await hooks.entries?.(path, after);
+      if (answer) return answer;
+      const items = list(path);
+      const start = Number(after ?? 0);
+      const next = start + pageSize < items.length ? String(start + pageSize) : null;
+      return Response.json({ items: items.slice(start, start + pageSize), next } satisfies Pick<AdminBrowseResult, "items" | "next">);
+    }
+    if (url.pathname === "/api/filesv2/admin/download" && init?.method === "POST") {
+      const { path }: { path: string } = JSON.parse(String(init.body));
+      requests.leases.push(path);
+      const url = `${server.url}${path.split("/").map(encodeURIComponent).join("/")}`;
+      return (await hooks.lease?.(path)) ?? Response.json({ url, method: "GET", expires: "2099-01-01T00:00:00Z" });
+    }
+    requests.other.push(`${init?.method} ${url.pathname}`);
+    return new Response(null, { status: 404 });
+  };
+  const ctx: CloudCliContext = {
+    args: [],
+    flags: {},
+    options: { profile: "test", server: "http://cloud.test", token: "token", output: "json", locale: "en" },
+    getDefault: async () => undefined,
+    setDefault: async () => undefined,
+    createApiClient: ((base: string) => hc(`http://cloud.test${base}`, { fetch: cloud })) as CloudCliContext["createApiClient"],
+    fetch: async () => {
+      throw new Error("Unexpected fetch");
+    },
+    readJson: async (response) => {
+      const body = await response.json();
+      if (!response.ok) throw new Error(`${response.status} ${body.message}`);
+      return body;
+    },
+    print: () => {},
+    write: async () => {},
+    error: () => {},
+    json: () => {},
+    jsonLine: () => {},
+    table: () => {},
+  };
+  const save = (output: string, path = "") =>
+    saveTree(ctx, { locator: { area: "cloud", kind: "users", name: "alex" }, path, source: `cloud/users/alex:/${path}`, output });
+  return { stored, emptyFolders, hooks, requests, save };
+}
+const refusal = (status: number, message = "refused") => Response.json({ message }, { status });
+const listOf = async (folder: string) =>
+  (await readFile(join(folder, "list.jsonl"), "utf8"))
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+const reasons = (saved: { problems: { path: string; reason: string }[] }) =>
+  Object.fromEntries(saved.problems.map(({ path, reason }) => [path, reason]));
+
+test("two names that this computer takes for one file: the first is saved and the second named, also when both arrive at once", async () => {
+  const files = {
+    "Bericht.txt": "eins",
+    // Nothing but the disk itself knows that these are the same, so both downloads run at the same time.
+    "Bericht.txt.": "zwei",
+    "Gleich.txt": "gleich",
+    "Gleich.txt.": "gleich",
+    "Ordner/a.txt": "a",
+    "ordner/b.txt": "b",
+    "Übung.txt": "zusammengesetzt",
+    "U\u0308bung.txt": "zerlegt",
+    "README.txt": "groß",
+    "readme.txt": "klein",
+  };
+  const cloud = storage(files);
+  const folder = await newFolder();
+  forgiving = { root: join(folder, "files"), names: new Map() };
+  const both = Promise.withResolvers<void>();
+  const arriving = new Set<string>();
+  let together = 0;
+  cloud.hooks.content = async (path) => {
+    if (!path.startsWith("Bericht") && !path.startsWith("Gleich")) return undefined;
+    arriving.add(path);
+    together = Math.max(together, arriving.size);
+    if (arriving.size === 4) both.resolve();
+    await both.promise;
+    return undefined;
+  };
+  const saved = await cloud.save(folder);
+  expect(together).toBe(4);
+
+  const names = await readdir(join(folder, "files"));
+  const listed = await listOf(folder);
+  const files1 = listed.filter((line) => line.type === "file");
+  // Each local file stands in the list once, with the hash of the bytes that lie there.
+  expect(files1.map((line) => line.path).sort()).toEqual([...names.filter((name) => name !== "Ordner"), "Ordner/a.txt"].sort());
+  for (const line of files1) {
+    const bytes = await readFile(join(folder, "files", line.path));
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(line.sha256);
+    expect(bytes.toString()).toBe(files[line.path as keyof typeof files]);
+  }
+  // Every other name is a named gap: nothing is lost in silence.
+  const missing = Object.keys(files).filter((path) => !files1.some((line) => line.path === path) && path !== "ordner/b.txt");
+  expect(saved.problems.map(({ path }) => path).sort()).toEqual([...missing, "ordner"].sort());
+  for (const { reason } of saved.problems) expect(reason).toContain("this computer takes the name for the same as");
+  // Where the command itself knows that names are alike, the first one always wins.
+  expect(reasons(saved)).toMatchObject({
+    "readme.txt": 'this computer takes the name for the same as "README.txt", which is saved already',
+    ordner: 'this computer takes the name for the same as "Ordner", which is saved already (the folder with everything in it)',
+  });
+  // A second run finds the same.
+  expect((await cloud.save(folder)).problems).toEqual(saved.problems);
+  expect(await listOf(folder)).toEqual(listed);
+});
+
+test("10,000 files are read page by page, each page only after the files of the page before", async () => {
+  const total = 10_000;
+  const cloud = storage(Object.fromEntries(Array.from({ length: total }, (_, index) => [`${String(index).padStart(5, "0")}.txt`, "x"])));
+  let refused = 0;
+  let mostAhead = 0;
+  const pages: number[] = [];
+  cloud.hooks.entries = (_path, after) => {
+    const start = Number(after ?? 0);
+    pages.push(start);
+    if (pages.length <= total / 50) mostAhead = Math.max(mostAhead, start - refused);
+    return undefined;
+  };
+  // Without content: the sizes and the disk are the subject of other tests.
+  cloud.hooks.lease = () => {
+    refused++;
+    return refusal(409, "The file is damaged.");
+  };
+  const folder = await newFolder();
+  const saved = await cloud.save(folder);
+  expect(pages).toHaveLength((2 * total) / 50);
+  expect(mostAhead).toBeLessThanOrEqual(4);
+  // Not one of them is lost, neither in the answer nor in the list.
+  expect(saved.problems).toHaveLength(total);
+  expect((await listOf(folder)).filter((line) => line.type === "missing")).toHaveLength(total);
+}, 20_000);
+
+test("a server with too many requests is waited for, and a lease that ran out is asked for again", async () => {
+  const cloud = storage({ "a.txt": "a", "b/c.txt": "c" });
+  const busy = { entries: 6, lease: 6, content: 6 };
+  const refuse = (kind: keyof typeof busy) =>
+    busy[kind]-- > 0 ? new Response("{}", { status: 429, headers: { "retry-after": "7" } }) : undefined;
+  cloud.hooks.entries = () => refuse("entries");
+  cloud.hooks.lease = () => refuse("lease");
+  let expired = 2;
+  cloud.hooks.content = () => refuse("content") ?? (expired-- > 0 ? new Response("expired", { status: 403 }) : undefined);
+  const folder = await newFolder();
+  const saved = await cloud.save(folder);
+  expect(saved).toMatchObject({ files: 2, folders: 1, problems: [] });
+  expect(waits).toEqual(Array.from({ length: 18 }, () => 7_000));
+  expect(cloud.requests.leases.length).toBe(2 + 6 + 6 + 2);
+});
+
+test("a store that does not answer, or a role that ended, stops the save instead of naming every file as missing", async () => {
+  const files = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`${index + 10}.txt`, "x"]));
+  const cloud = storage(files);
+  cloud.hooks.content = (path) => (path > "13" ? new Response(null, { status: 503 }) : undefined);
+  const folder = await newFolder();
+  await expect(cloud.save(folder)).rejects.toThrow(
+    "The file server or the object storage does not answer. It is incomplete. Run the same command again to continue.",
+  );
+  expect(await readdir(folder)).not.toContain("list.jsonl");
+  cloud.hooks.content = undefined;
+  let allowed = 5;
+  const role = () => (allowed-- > 0 ? undefined : refusal(403, "Only administrators may do this."));
+  cloud.hooks.lease = role;
+  cloud.hooks.entries = role;
+  await expect(cloud.save(folder)).rejects.toThrow("Only administrators may do this. It is incomplete.");
+  cloud.hooks.lease = undefined;
+  cloud.hooks.entries = undefined;
+  expect(await cloud.save(folder)).toMatchObject({ files: 20, problems: [] });
+  // One file that nobody may read is still only one file.
+  cloud.stored.set("99.txt", { content: "x", revision: "1" });
+  cloud.hooks.lease = (path) => (path === "99.txt" ? refusal(403, "The file server refuses the file.") : undefined);
+  expect(reasons(await cloud.save(folder))).toEqual({ "99.txt": "The file server refuses the file." });
+});
+
+test("what changes or comes while the storage is saved is named, and the next run completes the save", async () => {
+  const cloud = storage({ "a.txt": "alt", "b.txt": "bleibt", "sub/c.txt": "c" });
+  // The same size, so only the storage's own mark tells the difference.
+  cloud.hooks.content = (path) => {
+    if (path !== "sub/c.txt") return undefined;
+    cloud.stored.set("a.txt", { content: "neu", revision: "2" });
+    cloud.stored.set("neu.txt", { content: "neu", revision: "1" });
+    cloud.stored.set("neu/d.txt", { content: "d", revision: "1" });
+    return undefined;
+  };
+  const folder = await newFolder();
+  const first = await cloud.save(folder);
+  expect(reasons(first)).toEqual({
+    "a.txt": "it changed while it was saved",
+    "neu.txt": "it was added while the storage was saved",
+    neu: "it was added while the storage was saved (the folder with everything in it)",
+  });
+  expect((await listOf(folder)).filter((line) => line.type === "missing").map((line) => line.path)).toEqual(["a.txt", "neu", "neu.txt"]);
+  expect((await readdir(join(folder, "files"))).sort()).toEqual(["b.txt", "sub"]);
+  cloud.hooks.content = undefined;
+  expect(await cloud.save(folder)).toMatchObject({ files: 5, kept: 2, problems: [] });
+  expect(await readFile(join(folder, "files", "a.txt"), "utf8")).toBe("neu");
+});
+
+test("a second save after the storage changed keeps every local file and names the difference", async () => {
+  const cloud = storage({ "a.txt": "alt", "b.txt": "b", "weg.txt": "weg", "Ordner/c.txt": "c" });
+  cloud.emptyFolders.add("leer");
+  const folder = await newFolder();
+  expect(await cloud.save(folder)).toMatchObject({ files: 4, folders: 2, problems: [] });
+  cloud.stored.set("a.txt", { content: "neu und länger", revision: "2" });
+  cloud.stored.set("d.txt", { content: "d", revision: "1" });
+  cloud.stored.delete("weg.txt");
+  // Written again with the same content: the storage has a new mark, and nothing differs.
+  cloud.stored.set("b.txt", { content: "b", revision: "2" });
+  // The folder cannot be read this time, so nothing is known about what an earlier run saved there.
+  cloud.hooks.entries = (path) => (path === "Ordner" ? refusal(409, "The folder is damaged.") : undefined);
+  await writeFile(join(folder, "files", "eigene.txt"), "von hier");
+  const second = await cloud.save(folder);
+  expect(reasons(second)).toEqual({
+    "a.txt": "the folder already holds a different file with this name, which was not replaced",
+    "eigene.txt": "it lies in the folder, but not in the storage",
+    Ordner: "The folder is damaged. (the folder with everything in it)",
+    "weg.txt": "it is no longer in the storage, but still in the folder",
+  });
+  expect(await readFile(join(folder, "files", "a.txt"), "utf8")).toBe("alt");
+  expect(await readFile(join(folder, "files", "weg.txt"), "utf8")).toBe("weg");
+  const listed = await listOf(folder);
+  expect(listed.filter((line) => line.type === "file").map((line) => line.path)).toEqual(["Ordner/c.txt", "b.txt", "d.txt"]);
+  expect(listed.filter((line) => line.type === "missing").map((line) => line.path)).toEqual(["Ordner", "a.txt"]);
+});
+
+test("no name and no link leads out of the folder, and nothing there is written over", async () => {
+  const cloud = storage({ "Verweis/ziel.txt": "ziel", "da.txt": "aus der Ablage", "link.txt": "l", "ok.txt": "ok" });
+  const [folder, outside] = [await newFolder(), await newFolder()];
+  await mkdir(join(folder, "files"));
+  await writeFile(join(outside, "fremd.txt"), "fremd");
+  await symlink(outside, join(folder, "files", "Verweis"));
+  await symlink(join(outside, "fremd.txt"), join(folder, "files", "link.txt"));
+  await writeFile(join(folder, "files", "da.txt"), "von hier");
+  const saved = await cloud.save(folder);
+  expect(Object.keys(reasons(saved)).sort()).toEqual(["Verweis", "da.txt", "link.txt"]);
+  expect(await readdir(outside)).toEqual(["fremd.txt"]);
+  expect(await readFile(join(outside, "fremd.txt"), "utf8")).toBe("fremd");
+  expect(await readFile(join(folder, "files", "da.txt"), "utf8")).toBe("von hier");
+
+  // A link that takes the place of a folder while a file for it is on its way.
+  const late = storage({ "sub/a.txt": "a" });
+  const second = await newFolder();
+  late.hooks.content = async () => {
+    await rm(join(second, "files", "sub"), { recursive: true });
+    await symlink(outside, join(second, "files", "sub"));
+    return undefined;
+  };
+  expect(reasons(await late.save(second))).toMatchObject({ "sub/a.txt": expect.stringContaining("was not replaced") });
+  expect(await readdir(outside)).toEqual(["fremd.txt"]);
+
+  // Names that would leave the folder, or that no disk takes.
+  const names = storage({ "ok.txt": "ok", ["ä".repeat(200)]: "zu lang für 255 Bytes" });
+  names.hooks.entries = (path) =>
+    path === ""
+      ? Response.json({
+          items: ["..", "ok.txt", "ä".repeat(200)].map((name) => ({
+            name,
+            path: name,
+            directory: name === "..",
+            size: Buffer.byteLength(names.stored.get(name)?.content ?? ""),
+            modified: "2026-05-15T12:00:00Z",
+            revision: "1",
+          })),
+          next: null,
+        })
+      : undefined;
+  const third = await names.save(await newFolder());
+  expect(third.files).toBe(1);
+  expect(Object.values(reasons(third))).toEqual([
+    "this computer cannot store the name (the folder with everything in it)",
+    "this computer cannot store the name",
+  ]);
+  // A path that does not belong to the folder that was asked for is an answer that nobody trusts.
+  names.hooks.entries = () =>
+    Response.json({ items: [{ name: "x", path: "../x", directory: false, size: 1, modified: "2026-05-15T12:00:00Z" }], next: null });
+  await expect(names.save(await newFolder())).rejects.toThrow("Cloud sent an unexpected answer.");
+});
+
+test("a file of somebody else is refused as list and never removed", async () => {
+  const cloud = storage({ "a.txt": "a" });
+  const folder = await newFolder();
+  await writeFile(join(folder, "list.jsonl"), "Einkaufsliste\n");
+  await expect(cloud.save(folder)).rejects.toThrow();
+  expect(await readFile(join(folder, "list.jsonl"), "utf8")).toBe("Einkaufsliste\n");
+  const own = await newFolder();
+  await cloud.save(own);
+  await expect(cloud.save(own, "b")).rejects.toThrow("This folder holds the save of cloud/users/alex:/. Use a new folder");
+});
+
+test("the trash of the storage stays out and the answer says so; a folder of a person with this name is saved", async () => {
+  const cloud = storage({ "trash/alt.txt": "gelöscht", "Projekt/trash/entwurf.txt": "bleibt", "a.txt": "a" });
+  const folder = await newFolder();
+  expect(await cloud.save(folder)).toMatchObject({ files: 2, trashLeftOut: true, problems: [] });
+  expect(await readdir(join(folder, "files"))).not.toContain("trash");
+  expect(await readFile(join(folder, "files", "Projekt", "trash", "entwurf.txt"), "utf8")).toBe("bleibt");
+  expect(cloud.requests.entries).not.toContain("trash");
+  await expect(cloud.save(await newFolder(), "trash")).rejects.toThrow("The trash of a storage is not saved.");
+  // A file is no trash.
+  const odd = storage({ trash: "eine Datei" });
+  expect(await odd.save(await newFolder())).toMatchObject({ files: 1, trashLeftOut: false, problems: [] });
+  expect([...cloud.requests.other, ...odd.requests.other]).toEqual([]);
+});
+
+test("a file number that went to another file after an interruption is no second name", async () => {
+  const cloud = storage({ "a.txt": "a", "b.txt": "b", "c.txt": "c" });
+  const folder = await newFolder();
+  cloud.hooks.lease = (path) => (path === "c.txt" ? Promise.resolve(refusal(401, "Sign in again.")) : undefined);
+  await expect(cloud.save(folder)).rejects.toThrow("Sign in again.");
+  cloud.hooks.lease = undefined;
+  // The disk gives the number of a removed file to the next new one.
+  const { Database } = await import("bun:sqlite");
+  const state = new Database(join(folder, ".cloud-files-save", "state.sqlite"), { create: true });
+  const inode = state.query<{ inode: string }, []>("SELECT inode FROM entries WHERE path = 'b.txt'").get();
+  state.query("UPDATE entries SET inode = ? WHERE path = 'a.txt'").run(inode?.inode ?? null);
+  state.close();
+  expect(await cloud.save(folder)).toMatchObject({ files: 3, problems: [] });
+});

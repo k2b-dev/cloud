@@ -458,12 +458,9 @@ access must also be restricted. Administrative file addresses are
 `<storage>/<users|groups>/<name>:/path`, `cloud/machines/<account-id>:/path` or
 `<storage>/archive/<archive-id>:/path`.
 
-`admin files get <storage>:/ <folder> --recursive` saves a whole storage, and
-`admin files put <folder> <storage>:/ --recursive` uploads it and compares both
-sides. After you retire a storage, the upload creates a new one for the same
-account or group. Follow
-[Move a Files storage to object storage](/en/docs/operations/files-move-to-object-storage)
-step by step.
+`admin files get <storage>:/ <folder> --recursive` saves a whole storage with a
+list of its checksums. See
+[Save files before an update](/en/docs/operations/files-save-before-update).
 
 Permanent CLI deletion needs `--yes` and `--confirm-path` matching the complete
 path returned by inventory or the administrator browser. Never derive it from

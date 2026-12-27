@@ -24,13 +24,10 @@ adds no operator UID range, account allocator or human impersonation rule.
 Ownership claims survive account deletion and prevent path reuse. The human
 account lifecycle scanner does not archive these directories.
 
-`cld filesv2 admin inventory --kind machines` lists these storages, and
-`cld filesv2 admin directories retire cloud/machines/<account-id> --yes` stops
-access to one and keeps its files. To save a machine storage to a folder and
-upload it again, see
-[Move a Files storage to object storage](/en/docs/operations/files-move-to-object-storage).
-Permissions on its paths are not part of a save. Grant them again after an
-upload.
+`cld filesv2 admin inventory --kind machines` lists these storages. An
+administrator can read and save them, see
+[Save files before an update](/en/docs/operations/files-save-before-update), but
+cannot change them. The history names the administrator for every file.
 
 Back up the Files database together with the existing Filegate data and state.
 Machine ownership, exact storage bindings, path grants and upload reservations

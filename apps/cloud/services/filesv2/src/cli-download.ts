@@ -1,15 +1,34 @@
 import { createWriteStream } from "node:fs";
-import { link, lstat, mkdtemp, rm, stat } from "node:fs/promises";
+import { link, lstat, mkdtemp, open, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { type CloudCliContext, cliText } from "@k2b/cloud/cli";
+import { localDiskFailure } from "./cli-tree-common";
+import { pause, retryAfter } from "./cli-wait";
 import type { ArchiveDownload, DownloadLease } from "./contracts";
+
+/** Without a byte for this long, a download counts as broken off. */
+const STALL_MS = 60_000;
 
 class TransferLimitError extends Error {}
 class LeaseRequestError extends Error {
   constructor(cause: unknown) {
     super("lease request failed", { cause });
+  }
+}
+
+/**
+ * Why no content arrived: the store did not answer (`outage`), refused with `status`, or the transfer broke off. The
+ * message never carries the lease, which is a bearer URL.
+ */
+export class TransferError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "outage" | "refused" | "broken",
+    readonly status: number | null,
+  ) {
+    super(message);
   }
 }
 
@@ -19,24 +38,28 @@ type RequestLease = (signal: AbortSignal) => Promise<DownloadLease | ArchiveDown
  * Only the lease request uses Cloud authentication; file bytes come straight
  * from Filegate. `consume` receives the body and returns the byte count it
  * stored. Every failure is reported without the lease, which is a bearer URL.
+ * With `patient`, a store that answers 429 is waited for instead of counted as a failure.
  */
 async function transfer(
   ctx: Pick<CloudCliContext, "options">,
   requestLease: RequestLease,
   consume: (body: ReadableStream<Uint8Array>, signal: AbortSignal) => Promise<number>,
+  options: { signal?: AbortSignal; patient?: boolean } = {},
 ): Promise<number> {
   const controller = new AbortController();
+  const cancelled = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const abort = () => controller.abort();
   process.once("SIGINT", abort);
   process.once("SIGTERM", abort);
+  let failure: Pick<TransferError, "kind" | "status"> = { kind: "broken", status: null };
   try {
     let response: Response | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
-      controller.signal.throwIfAborted();
-      const requestSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
+      cancelled.throwIfAborted();
+      const requestSignal = AbortSignal.any([cancelled, AbortSignal.timeout(60_000)]);
       // Cloud API errors carry no lease and explain themselves; only a cancelled request is reported as a failed download.
       const lease = await requestLease(requestSignal).catch((error: unknown) => {
-        throw controller.signal.aborted ? error : new LeaseRequestError(error);
+        throw cancelled.aborted ? error : new LeaseRequestError(error);
       });
       const url = new URL(lease.url);
       if (
@@ -56,10 +79,19 @@ async function transfer(
           credentials: "omit",
           redirect: "error",
           headers: { "Accept-Encoding": "identity" },
-          signal: AbortSignal.any([controller.signal, headersController.signal]),
+          signal: AbortSignal.any([cancelled, headersController.signal]),
+        }).catch((error: unknown) => {
+          failure = { kind: "outage", status: null };
+          throw error;
         });
       } finally {
         clearTimeout(headersTimeout);
+      }
+      if (response.status === 429 && options.patient) {
+        await response.body?.cancel();
+        await pause(retryAfter(response), cancelled);
+        attempt--;
+        continue;
       }
       if ([401, 403, 429, 502, 503, 504].includes(response.status) && attempt < 2) {
         await response.body?.cancel();
@@ -69,22 +101,27 @@ async function transfer(
     }
     if (!response || response.status !== 200 || !response.body) {
       await response?.body?.cancel();
+      if (response) failure = { kind: [429, 502, 503, 504].includes(response.status) ? "outage" : "refused", status: response.status };
       throw new Error();
     }
-    const bytes = await consume(response.body, controller.signal);
+    const bytes = await consume(response.body, cancelled);
     const length = response.headers.get("content-length");
     if (length !== null && (!/^\d+$/.test(length) || Number(length) !== bytes)) throw new Error();
-    controller.signal.throwIfAborted();
+    cancelled.throwIfAborted();
     return bytes;
   } catch (error) {
     if (error instanceof TransferLimitError) throw error;
     if (error instanceof LeaseRequestError) throw error.cause;
+    // A full or broken local disk is not a failed download.
+    if (localDiskFailure(error)) throw error;
     // Fetch errors, redirect targets and response bodies may contain the bearer lease.
-    throw new Error(
+    throw new TransferError(
       cliText(ctx, {
         en: "Filegate download failed or was interrupted. No output file was saved; request a new download to retry.",
         de: "Der Filegate-Download ist fehlgeschlagen oder wurde abgebrochen. Es wurde keine Zieldatei gespeichert; starte den Download erneut.",
       }),
+      failure.kind,
+      failure.status,
     );
   } finally {
     process.off("SIGINT", abort);
@@ -92,25 +129,49 @@ async function transfer(
   }
 }
 
-/** Streams a leased download into the new file `part`. The hash is the one of the bytes that were written. */
+/**
+ * Streams a leased download into the new file `part` and waits until the disk has it. The hash is the one of the bytes
+ * that were written.
+ */
 export async function downloadPart(
   ctx: Pick<CloudCliContext, "options">,
   part: string,
   requestLease: RequestLease,
+  options: { signal?: AbortSignal; patient?: boolean } = {},
 ): Promise<{ bytes: number; sha256: string }> {
   let sha256 = "";
-  const bytes = await transfer(ctx, requestLease, async (body, signal) => {
-    const hash = new Bun.CryptoHasher("sha256");
-    const hashed = new Transform({
-      transform(chunk: Uint8Array, _encoding, done) {
-        hash.update(chunk);
-        done(null, chunk);
-      },
-    });
-    await pipeline(body, hashed, createWriteStream(part, { flags: "wx", mode: 0o600 }), { signal });
-    sha256 = hash.digest("hex");
-    return (await stat(part)).size;
-  });
+  const bytes = await transfer(
+    ctx,
+    requestLease,
+    async (body, signal) => {
+      const hash = new Bun.CryptoHasher("sha256");
+      const stalled = new AbortController();
+      const watch = setTimeout(() => stalled.abort(), STALL_MS);
+      const hashed = new Transform({
+        transform(chunk: Uint8Array, _encoding, done) {
+          watch.refresh();
+          hash.update(chunk);
+          done(null, chunk);
+        },
+      });
+      try {
+        await pipeline(body, hashed, createWriteStream(part, { flags: "wx", mode: 0o600 }), {
+          signal: AbortSignal.any([signal, stalled.signal]),
+        });
+      } finally {
+        clearTimeout(watch);
+      }
+      sha256 = hash.digest("hex");
+      const written = await open(part, "r+");
+      try {
+        await written.sync();
+        return (await written.stat()).size;
+      } finally {
+        await written.close();
+      }
+    },
+    options,
+  );
   return { bytes, sha256 };
 }
 

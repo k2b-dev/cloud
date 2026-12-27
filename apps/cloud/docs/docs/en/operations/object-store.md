@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-23
+updated: 2026-12-27
 ---
 
 # Object store operations
@@ -34,11 +34,11 @@ set **New storage** to **Object storage**. Files then creates storage in the
 bucket after Filegate confirms that no directory exists at that path. The
 Filegate root of the Cloud storages must still answer.
 
-Existing storage stays where it is. No setting moves or copies it. To move one
-storage yourself, see
-[Move a Files storage to object storage](/en/docs/operations/files-move-to-object-storage).
-If you clear the bucket settings, new storage goes to Filegate, and files in the
-bucket are unavailable until you restore the settings.
+Existing storage stays where it is. No setting moves or copies it. To keep a copy
+of a storage outside Cloud, see
+[Save files before an update](/en/docs/operations/files-save-before-update). If you clear
+the bucket settings, new storage goes to Filegate, and files in the bucket are
+unavailable until you restore the settings.
 
 Files creates storage automatically only when automatic creation is on for the
 Cloud area. The setting is off by default.
@@ -46,9 +46,7 @@ Cloud area. The setting is off by default.
 A name keeps its storage. While Files has a record of a storage, also of an
 archived or deleted one, another account or group with the same name gets no
 storage in either store, even after you change the paths for homes and groups.
-The step is refused with `binding_conflict`. After you retire a storage, an
-administrator can create a new one for the same account or group with
-`cld filesv2 admin files put`; the retired one and its record stay.
+The step is refused with `binding_conflict`.
 
 Permanent deletion by name needs the key of the storage that was shown
 (`locationKey` in the inventory) when the storage is in object storage. Before

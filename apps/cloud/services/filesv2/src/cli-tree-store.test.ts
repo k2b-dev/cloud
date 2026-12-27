@@ -45,18 +45,16 @@ test("no name in a list leads out of its folder", async () => {
   expect(["a\\b", "c:x", "NUL.txt", "end."].map((name) => unsafeSegment(name, "linux"))).toEqual([false, false, false, false]);
 });
 
-test("a blocked folder holds back exactly what lies in it, and one command works with a folder at a time", async () => {
+test("one command works with a folder at a time, and the next one finds what the last one stored", async () => {
   const path = join(await newFolder(), "state.sqlite");
   const store = TreeStore.open(path)!;
-  for (const name of ["a/1", "a/b/2", "a-c/3", "a0", "ab/4"]) store.put(name, { kind: "file", state: "present" });
-  store.put("a", { kind: "folder", state: "present" });
-  expect(store.block("a")).toBe(2);
-  const blocked = [...store.pages("")].flat().filter((row) => row.state === "blocked");
-  expect(blocked.map((row) => row.path)).toEqual(["a", "a/1", "a/b/2"]);
+  store.put("a/1.txt", { kind: "file", size: 3, inode: "1:2", written: 1 });
   expect(TreeStore.open(path)).toBeNull();
   store.close();
   const next = TreeStore.open(path)!;
   expect(next.run).toBe(2);
-  expect(next.get("ab/4")?.kind).toBe("file");
+  // Only the run that wrote a file may take it back.
+  expect(next.get("a/1.txt")).toMatchObject({ kind: "file", size: 3, run: 1, written: 0 });
+  expect(next.withInode("1:2", "b.txt")).toEqual(["a/1.txt"]);
   next.close();
 });

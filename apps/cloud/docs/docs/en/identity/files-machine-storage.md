@@ -5,7 +5,7 @@ section: Identity and access
 order: 354
 description: Give agents and standalone service accounts independent storage and explicit path permissions.
 tags: [identity, files, service-accounts, authorization]
-updated: 2026-10-23
+updated: 2026-12-27
 ---
 
 # Files machine storage
@@ -38,6 +38,11 @@ requires write access to that folder.
 | Read | Browse, search, preview and download the granted path. |
 | Read and write | Read, create, upload, rename, move and change file versions. |
 | Read, write and share | Read and write, plus create public download links or upload inboxes. |
+
+Cloud administrators can list and download the files of a machine storage without
+a grant, for example to
+[save them](/en/docs/operations/files-save-before-update). The history records
+every download. They change files only with a grant of their own.
 
 Cloud administrators manage storage grants. Removing the last grant is allowed:
 this deliberately leaves the storage inaccessible until an administrator grants
