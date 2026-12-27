@@ -396,7 +396,7 @@ test("nothing a person enters is in an address, a request, stored data or the de
     await page.locator(".luma-name").filter({ hasText: "strand-5309.png" }).waitFor();
     await open(page, "/de/pdf/");
     const pdfs = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "PDF-Dateien hinzufügen" }).first().click();
+    await page.getByRole("button", { name: "PDF öffnen" }).first().click();
     const contract = Buffer.from(await words(["kennzahl-6642", "zwei"]));
     await (await pdfs).setFiles([{ name: "vertrag-5521.pdf", mimeType: "application/pdf", buffer: contract }]);
     await page.locator(".pdf-grid img").first().waitFor();

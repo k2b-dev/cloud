@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { PDFDocument, PDFName, PDFString, rgb, StandardFonts } from "@cantoo/pdf-lib";
+import { PDFDocument, PDFHexString, PDFName, PDFString, rgb, StandardFonts } from "@cantoo/pdf-lib";
 
 /**
  * The PDF files the tests open. They are made here from nothing but made-up words and drawn shapes, so no file of
@@ -42,6 +42,46 @@ export async function invoice() {
   const doc = await PDFDocument.load(await words(["INVOICE"]));
   await doc.attach(new TextEncoder().encode("<invoice>made up</invoice>"), "factur-x.xml", { mimeType: "text/xml" });
   return doc.save();
+}
+
+/** Three pages, and on the first one a link to the last. */
+export async function linked() {
+  const doc = await PDFDocument.load(await words(["A1", "A2", "A3"]));
+  const [first, , last] = doc.getPages();
+  const link = { Type: "Annot", Subtype: "Link", Rect: [40, 400, 200, 480], Dest: [last!.ref, "Fit"] };
+  first!.node.addAnnot(doc.context.register(doc.context.obj(link)));
+  return doc.save();
+}
+
+/** Two pages with a signed field, and the rights that the signature gives. The signature itself is made up. */
+export async function signed(field = "Signature") {
+  const doc = await PDFDocument.load(await words(["SIGNED", "SECOND"]));
+  const { context } = doc;
+  const page = doc.getPage(0);
+  const signature = context.register(
+    context.obj({
+      Type: "Sig",
+      Filter: "Adobe.PPKLite",
+      SubFilter: "adbe.pkcs7.detached",
+      ByteRange: [0, 1, 2, 3],
+      Contents: PDFHexString.of("00"),
+    }),
+  );
+  const widget = context.register(
+    context.obj({
+      Type: "Annot",
+      Subtype: "Widget",
+      FT: "Sig",
+      T: PDFString.of(field),
+      V: signature,
+      Rect: [40, 60, 240, 100],
+      P: page.ref,
+    }),
+  );
+  page.node.addAnnot(widget);
+  doc.catalog.set(PDFName.of("AcroForm"), context.obj({ Fields: [widget], SigFlags: 3 }));
+  doc.catalog.set(PDFName.of("Perms"), context.obj({ DocMDP: signature }));
+  return doc.save({ updateFieldAppearances: false });
 }
 
 export async function protectedByPassword() {

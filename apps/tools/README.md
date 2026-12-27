@@ -1,7 +1,8 @@
 # Tools
 
 Tools is a website with small tools that run in the browser. It has a photo
-editor, a picture converter, a PDF tool, tools for text, codes, and security, and a speed test, in German and English. It is part of the
+editor, a picture converter, a PDF tool, tools for text, codes, and security, and a
+speed test, in German and English. It is part of the
 [k2b monorepo](../../README.md) and has not been launched yet.
 
 The site needs no Cloud, database, or account. What a person enters stays in the
@@ -110,17 +111,19 @@ worker, which reads a large photo again for a sharp crop or zoom. A decoder that
 
 ## The PDF tool
 
-`src/tools/pdf/` changes the order and direction of pages and puts PDF files together
-with [`@k2b/stdlib/pdf`](../../packages/stdlib/docs/pdf.md); it writes no PDF bytes of
-its own. [pdf.js](https://github.com/mozilla/pdf.js) draws the pictures of the pages,
-only for those near the view.
+`src/tools/pdf/` changes the order and direction of the pages of one PDF with
+[`@k2b/stdlib/pdf`](../../packages/stdlib/docs/pdf.md); it writes no PDF bytes of its
+own. [pdf.js](https://github.com/mozilla/pdf.js) draws the pictures of the pages, only
+for those near the view.
 
 Both run in workers, so the page keeps reacting and **Cancel** ends a function that
 hangs. The workers start from `blob:` addresses with their code as text (see
 `bundle.ts`), because such a worker keeps the content security policy of the page.
-A worker loaded from a file of the site would have none. Their code loads only when
-somebody opens a file. The page has `wasmWorker` for the decoders of scanned pages
-(JBIG2 and JPEG 2000). The licenses of both libraries are in `licenses.txt`.
+A worker loaded from a file of the site would have none. At most three run at a time:
+two of pdf.js for the open file, and one that reads or saves a file and then ends.
+Their code loads only when somebody opens a file. The page has `wasmWorker` for the
+decoders of scanned pages (JBIG2 and JPEG 2000). The licenses of both libraries are in
+`licenses.txt`.
 
 ## Check it
 

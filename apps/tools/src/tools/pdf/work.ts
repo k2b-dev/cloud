@@ -1,75 +1,51 @@
-import type { PdfInfo, PdfResult } from "@k2b/stdlib/pdf";
+import type { PdfFile, PdfInfo, PdfResult } from "@k2b/stdlib/pdf";
 import { workerSource } from "./bundle" with { type: "macro" };
-import type { Composed } from "./compose";
-import type { Plan } from "./document";
+import type { Plan } from "./compose";
 
-/** The page's side of the PDF worker: one job at a time, and a cancel that also ends a hanging function. */
+/** The page's side of the PDF worker. */
 
-export type Request =
-  | { type: "inspect"; bytes: Uint8Array<ArrayBuffer> }
-  | { type: "compose"; files: Uint8Array<ArrayBuffer>[]; plan: Plan };
+export type Request = { type: "inspect"; bytes: Uint8Array<ArrayBuffer> } | { type: "compose"; bytes: Uint8Array<ArrayBuffer>; plan: Plan };
 
 export type Reply =
   | { type: "inspected"; result: PdfResult<PdfInfo> }
   | { type: "step"; done: number; total: number }
-  | { type: "composed"; result: Composed }
+  | { type: "composed"; result: PdfResult<PdfFile> }
   | { type: "failed" };
 
 export type Done = Extract<Reply, { type: "inspected" | "composed" }>;
 
 const source = workerSource();
 
-export const createPdfWorker = () => {
-  let worker: Worker | undefined;
-  let address: string | undefined;
-  const end = () => {
-    worker?.terminate();
-    worker = undefined;
-    if (address) URL.revokeObjectURL(address);
-    address = undefined;
-  };
-  const start = () => {
-    address = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-    return new Worker(address, { type: "module" });
-  };
-  let queue: Promise<unknown> = Promise.resolve();
-  const send = (request: Request, signal: AbortSignal, onStep?: (done: number, total: number) => void) =>
-    new Promise<Done>((resolve, reject) => {
-      signal.throwIfAborted();
-      worker ??= start();
-      const current = worker;
-      const stop = () => {
-        end();
-        reject(signal.reason);
-      };
-      const finish = () => {
-        signal.removeEventListener("abort", stop);
-        current.onmessage = current.onerror = null;
-      };
-      // a worker that broke, such as out of memory, is replaced by the next job
-      const broken = () => {
-        finish();
-        end();
-        reject(new Error("The PDF worker failed"));
-      };
-      signal.addEventListener("abort", stop, { once: true });
-      current.onerror = broken;
-      current.onmessage = ({ data }: MessageEvent<Reply>) => {
-        if (data.type === "step") return onStep?.(data.done, data.total);
-        if (data.type === "failed") return broken();
-        finish();
-        resolve(data);
-      };
-      current.postMessage(request);
-    });
-  return {
-    run: (request: Request, signal: AbortSignal, onStep?: (done: number, total: number) => void): Promise<Done> => {
-      const next = queue.then(() => send(request, signal, onStep));
-      queue = next.catch(() => {});
-      return next;
-    },
-    dispose: end,
-  };
-};
-
-export type PdfWorker = ReturnType<typeof createPdfWorker>;
+/**
+ * Runs one job in a worker of its own and ends that worker with the answer, a failure or a cancel, which also ends a
+ * function that hangs. So no worker and no copy of a file stays behind.
+ */
+export const runPdf = (request: Request, signal: AbortSignal, onStep?: (done: number, total: number) => void) =>
+  new Promise<Done>((resolve, reject) => {
+    signal.throwIfAborted();
+    const address = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    const worker = new Worker(address, { type: "module" });
+    const end = () => {
+      worker.terminate();
+      URL.revokeObjectURL(address);
+      signal.removeEventListener("abort", cancelled);
+    };
+    const cancelled = () => {
+      end();
+      reject(signal.reason);
+    };
+    // the worker broke, such as out of memory
+    const failed = () => {
+      end();
+      reject(new Error("The PDF worker failed"));
+    };
+    signal.addEventListener("abort", cancelled);
+    worker.onerror = failed;
+    worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+      if (data.type === "step") return onStep?.(data.done, data.total);
+      if (data.type === "failed") return failed();
+      end();
+      resolve(data);
+    };
+    worker.postMessage(request);
+  });

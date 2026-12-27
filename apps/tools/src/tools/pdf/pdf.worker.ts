@@ -8,7 +8,7 @@ const post = (reply: Reply) => postMessage(reply);
 onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
     if (data.type === "inspect") post({ type: "inspected", result: await pdf.inspect(data.bytes) });
-    else post({ type: "composed", result: await compose(data.files, data.plan, (done, total) => post({ type: "step", done, total })) });
+    else post({ type: "composed", result: await compose(data.bytes, data.plan, (done, total) => post({ type: "step", done, total })) });
   } catch {
     post({ type: "failed" });
   }

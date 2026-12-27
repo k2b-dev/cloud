@@ -1,4 +1,5 @@
 import { files as fileTools, isComposingKey } from "@k2b/stdlib/browser";
+import type { PdfErrorCode, PdfNotice, PdfPageInfo } from "@k2b/stdlib/pdf";
 import { hotkeys } from "@k2b/stdlib/solid";
 import {
   announce,
@@ -23,25 +24,19 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { askBeforeLeaving } from "../../frame/leave-page";
 import ToolScreen from "../../frame/ToolScreen";
 import type { Site } from "../../site";
-import type { ComposeNotice } from "./compose";
 import {
-  addSource,
-  arrive,
-  emptyHistory,
   type History,
-  heldForms,
   type Layout,
   movePages,
-  mustWait,
   type PageRef,
-  planOf,
+  pagesOf,
   rotatePages,
-  type Source,
   type Step,
+  startWith,
   step,
   stepPages,
   suggestedName,
@@ -51,17 +46,16 @@ import {
 import { errorTexts, noticeText, pdfMessages, standsOut } from "./messages";
 import PageGrid from "./PageGrid";
 import type { Picture, Previews, Wanted } from "./previews";
-import type { PdfWorker } from "./work";
 
 const MAX_BYTES = 100 * 1024 * 1024;
-const MAX_PAGES = 5000;
 
-type Opened = Source & { bytes: Uint8Array<ArrayBuffer> };
-type Refused = { id: string; name: string; text: () => string };
+type Opened = { id: string; name: string; bytes: Uint8Array<ArrayBuffer>; pages: readonly PdfPageInfo[] };
 type Saving =
   | { phase: "making"; done: number; total: number }
-  | { phase: "ready"; bytes: Uint8Array<ArrayBuffer>; notices: ComposeNotice[]; files: readonly string[]; of: Layout }
+  | { phase: "ready"; bytes: Uint8Array<ArrayBuffer>; notices: readonly PdfNotice[]; file: string; of: Layout }
   | { phase: "failed"; text: string };
+
+const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 
 export default function PdfEditor(props: { site: Site }) {
   const locale = useLocale();
@@ -69,18 +63,12 @@ export default function PdfEditor(props: { site: Site }) {
   const language = () => (locale().startsWith("de") ? "de" : "en");
   const toast = useToast();
 
-  const [history, setHistory] = createSignal<History>(emptyHistory);
-  const layout = () => history().now;
-  const pages = () => layout().pages;
-  // every file that was added, also one a step back took away again
-  const [opened, setOpened] = createSignal<ReadonlyMap<string, Opened>>(new Map());
-  const source = (id: string) => opened().get(id);
-  const files = createMemo(() => layout().sources.map((id) => source(id)!));
-  const [refused, setRefused] = createSignal<readonly Refused[]>([]);
-  /** Files with form fields that could not simply follow the others. One put first stays here for a step back. */
-  const [held, setHeld] = createSignal<readonly Opened[]>([]);
-  const forms = createMemo(() => heldForms(files(), held()));
-  const [reading, setReading] = createSignal<{ done: number; total: number }>();
+  const [opened, setOpened] = createSignal<Opened>();
+  const [history, setHistory] = createSignal<History>(startWith([]));
+  const pages = () => history().now;
+  /** Why the last choice did not open. What was open before is still there. */
+  const [refused, setRefused] = createSignal<string>();
+  const [reading, setReading] = createSignal(false);
   const [pictures, setPictures] = createSignal<ReadonlyMap<string, Picture>>(new Map());
   const [saving, setSaving] = createSignal<Saving>();
   const [name, setName] = createSignal("");
@@ -88,150 +76,107 @@ export default function PdfEditor(props: { site: Site }) {
   const selection = createCollectionSelection({ ids: () => pages().map((page) => page.key), checklist: true });
   const chosen = () => selection.selected().size;
 
-  let worker: Promise<PdfWorker> | undefined;
-  /** The code of the worker loads with the first file. A load that failed is tried again with the next one. */
-  const pdfWorker = () => {
-    worker ??= import("./work").then(
-      (module) => module.createPdfWorker(),
-      (error: unknown) => {
-        worker = undefined;
-        throw error;
-      },
-    );
-    return worker;
-  };
+  // ---- the pictures of the open file ----
+
   const [noPictures, setNoPictures] = createSignal(false);
   let previews: Previews | undefined;
-  let loading: Promise<void> | undefined;
+  /** The workers of the file before: the next pair starts when they have ended. */
+  let closing: Promise<void> | undefined;
   let wanted: readonly Wanted[] = [];
-  const loadPreviews = () => {
+  const dropPictures = () => {
+    if (previews) closing = previews.dispose();
+    previews = undefined;
+  };
+  const drawPictures = async (file: Opened) => {
     setNoPictures(false);
-    loading ??= import("./previews").then(
-      (module) => {
-        previews = module.createPreviews({
-          bytes: (id) => (layout().sources.includes(id) ? source(id)?.bytes : undefined),
-          width: () => Math.round(200 * Math.min(devicePixelRatio, 2)),
-          onChange: setPictures,
-        });
-        previews.show(wanted);
-      },
-      () => {
-        loading = undefined;
-        setNoPictures(true);
-      },
-    );
+    try {
+      const { createPreviews } = await import("./previews");
+      await closing;
+      if (opened() !== file) return;
+      previews = createPreviews({
+        bytes: file.bytes,
+        width: () => Math.round(200 * Math.min(devicePixelRatio, 2)),
+        onChange: setPictures,
+      });
+      previews.show(wanted);
+    } catch {
+      if (opened() === file) setNoPictures(true);
+    }
   };
   const want = (next: readonly Wanted[]) => {
     wanted = next;
     previews?.show(next);
   };
 
-  // ---- opening files ----
+  // ---- opening a file ----
 
   let nextId = 0;
-  let intake = new AbortController();
-  /** A chosen file that is not read yet; `since` counts the steps that the person took after choosing it. */
-  type Chosen = { file: File; since: number };
-  const queue: Chosen[] = [];
-  let current: Chosen | undefined;
-  let working = false;
-  const refuse = (id: string, fileName: string, text: () => string) => setRefused((all) => [...all, { id, name: fileName, text }]);
-  const totalBytes = () => [...files(), ...forms().waiting].reduce((sum, file) => sum + file.size, 0);
-
-  /** A file with form fields can only be the first one; the page says so before the person arranges anything. */
-  const take = (file: Opened, since: number) => {
-    setOpened((all) => new Map(all).set(file.id, file));
-    loadPreviews();
-    if (mustWait(files(), file)) return setHeld((all) => [...all, file]);
-    setHistory((history) => arrive(history, file, since));
-  };
-
-  const read = async (chosen: Chosen, signal: AbortSignal) => {
-    const { file } = chosen;
-    const id = `f${++nextId}`;
-    const say = (code: keyof (typeof errorTexts)["en"]) => () => errorTexts[language()][code](file.name);
-    if (totalBytes() + file.size > MAX_BYTES) return refuse(id, file.name, say("TOO_LARGE"));
-    let bytes: Uint8Array<ArrayBuffer>;
-    try {
-      bytes = new Uint8Array(await file.arrayBuffer());
-      signal.throwIfAborted();
-      const done = await (await pdfWorker()).run({ type: "inspect", bytes }, signal);
-      if (done.type !== "inspected") return;
-      const result = done.result;
-      if (!result.ok) return refuse(id, file.name, say(result.error.code));
-      const info = result.data;
-      if (info.protection !== "none")
-        return refuse(id, file.name, say(info.protection === "password" ? "PASSWORD_REQUIRED" : "RESTRICTED"));
-      if (info.dynamicForm) return refuse(id, file.name, say("UNSUPPORTED"));
-      const count = [...files(), ...forms().waiting].reduce((sum, each) => sum + each.pages.length, 0);
-      if (count + info.pages.length > MAX_PAGES) return refuse(id, file.name, say("TOO_MANY_PAGES"));
-      take({ id, name: file.name, size: file.size, pages: info.pages, form: info.fields.length > 0, bytes }, chosen.since);
-    } catch {
-      if (!signal.aborted) refuse(id, file.name, () => t().workerFailed);
-    }
-  };
-
-  const pump = async () => {
-    if (working) return;
-    working = true;
-    const signal = intake.signal;
-    let done = 0;
-    while (queue.length > 0 && !signal.aborted) {
-      setReading({ done: done + 1, total: done + queue.length });
-      current = queue.shift()!;
-      await read(current, signal);
-      current = undefined;
-      done += 1;
-    }
-    working = false;
-    setReading();
-    // a cancel may have been followed by new files
-    if (queue.length > 0) void pump();
-  };
-  const addFiles = (list: File[]) => {
-    queue.push(...list.map((file) => ({ file, since: 0 })));
-    void pump();
-  };
-  const refuseDropped = (list: File[]) => {
-    for (const file of list) refuse(`f${++nextId}`, file.name, () => t().notPdf({ file: file.name }));
-  };
+  let attempt = new AbortController();
   const cancelReading = () => {
-    queue.length = 0;
-    intake.abort();
-    intake = new AbortController();
-    setReading();
+    attempt.abort();
+    setReading(false);
+  };
+  /** Shows this file, or none, in place of the open one. */
+  const show = (file?: Opened) => {
+    closeSave();
+    selection.clear();
+    dropPictures();
+    saved = undefined;
+    batch(() => {
+      setOpened(file);
+      setHistory(startWith(file ? pagesOf(file.id, file.pages) : []));
+    });
+    if (file) void drawPictures(file);
+  };
+  /** The open file stays until the new one has been read and the person has let go of unsaved changes. */
+  const open = async (file: File) => {
+    cancelReading();
+    attempt = new AbortController();
+    const { signal } = attempt;
+    setRefused();
+    if (file.size > MAX_BYTES) return setRefused(t().tooBig({ file: file.name }));
+    const refuse = (code: PdfErrorCode) => setRefused(errorTexts[language()][code](file.name));
+    setReading(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const { runPdf } = await import("./work");
+      const done = await runPdf({ type: "inspect", bytes }, signal);
+      if (signal.aborted || done.type !== "inspected") return;
+      setReading(false);
+      const { result } = done;
+      if (!result.ok) return refuse(result.error.code);
+      const info = result.data;
+      if (info.protection !== "none") return refuse(info.protection === "password" ? "PASSWORD_REQUIRED" : "RESTRICTED");
+      if (info.dynamicForm) return refuse("UNSUPPORTED");
+      if (unsaved() && !(await Dialog.confirm({ title: t().replaceTitle, description: t().changesLost, confirm: t().replace }))) return;
+      if (signal.aborted) return;
+      show({ id: `f${++nextId}`, name: file.name, bytes, pages: info.pages });
+    } catch {
+      if (signal.aborted) return;
+      setReading(false);
+      setRefused(t().workerFailed({ file: file.name }));
+    }
+  };
+  const drop = (files: File[]) => {
+    const file = files[0];
+    if (!file) return;
+    if (files.length > 1) return setRefused(t().oneAtATime);
+    if (!isPdf(file)) return setRefused(t().notPdf({ file: file.name }));
+    void open(file);
   };
   const choose = async () => {
+    let file: File;
     try {
-      addFiles(await fileTools.showFileDialog({ accept: "application/pdf,.pdf", multiple: true }));
+      file = await fileTools.showFileDialog({ accept: "application/pdf,.pdf" });
     } catch {
-      // the person closed the dialog
+      return; // the person closed the dialog
     }
-  };
-
-  /** A step of the person, or a step back. Files that are still being read go beneath it. */
-  const act = (next: (history: History) => History, steps: 1 | -1 = 1) => {
-    const before = history();
-    const after = setHistory(next);
-    if (after === before) return;
-    for (const chosen of current ? [current, ...queue] : queue) chosen.since = Math.max(0, chosen.since + steps);
-  };
-  const putFirst = (file: Opened) => act((history) => step(history, addSource(history.now, file, true)));
-  /** Forgets what a removed file left behind: its bytes, its open document and its pictures. */
-  const forget = () => {
-    const needed = new Set([...history().before, history().now].flatMap((each) => each.sources));
-    for (const file of held()) needed.add(file.id);
-    setOpened((all) => new Map([...all].filter(([id]) => needed.has(id))));
-    previews?.keep(layout().sources);
-  };
-  const leaveOut = (file: Opened) => {
-    setHeld((all) => all.filter((each) => each.id !== file.id));
-    forget();
+    await open(file);
   };
 
   // ---- changing pages ----
 
-  const change = (next: (current: Layout) => Layout) => act((history) => step(history, next(history.now)));
+  const change = (next: (current: Layout) => Layout) => setHistory((history) => step(history, next(history.now)));
   const move = (keys: ReadonlySet<string>, index: number) => {
     change((current) => movePages(current, keys, index));
     announce(t().moved({ count: keys.size, position: pages().findIndex((page) => keys.has(page.key)) + 1 }));
@@ -245,10 +190,7 @@ export default function PdfEditor(props: { site: Site }) {
     change((current) => rotatePages(current, keys, by));
     announce(t().turned({ count: keys.size }));
   };
-  const back = () => {
-    act(undo, -1);
-    forget();
-  };
+  const back = () => setHistory(undo);
   // The key belongs to the pages. A registered shortcut takes it from text fields too, so there is none while the save
   // dialog is open: there it takes back typing, and the PDF is made from the pages as they stand.
   const dialogOpen = createMemo(() => saving() !== undefined);
@@ -267,14 +209,8 @@ export default function PdfEditor(props: { site: Site }) {
       cancel: t().cancel,
     });
     if (!confirmed) return;
-    cancelReading();
-    previews?.dispose();
-    previews = loading = undefined;
-    selection.clear();
-    setHistory(emptyHistory);
-    setOpened(new Map());
-    setHeld([]);
-    setRefused([]);
+    show();
+    setRefused();
   };
 
   // ---- saving ----
@@ -287,34 +223,25 @@ export default function PdfEditor(props: { site: Site }) {
   };
   const save = async () => {
     closeSave();
+    const file = opened();
+    if (!file) return;
     const abort = new AbortController();
     making = abort;
-    const of = layout();
-    const plan = planOf(of);
-    const chosenFiles = plan.files.map((id) => source(id)!);
-    const first = chosenFiles[0]!;
-    setName(suggestedName(first.name, chosenFiles.length > 1 ? t().suffixCombined : t().suffixEdited));
+    const of = pages();
+    setName(suggestedName(file.name, t().suffixEdited));
     setSaving({ phase: "making", done: 0, total: 1 });
     try {
-      const done = await (await pdfWorker()).run(
-        { type: "compose", files: chosenFiles.map((file) => file.bytes), plan },
-        abort.signal,
-        (step, total) => setSaving({ phase: "making", done: step, total }),
+      const { runPdf } = await import("./work");
+      const plan = of.map(({ page, turn }) => ({ page, turn }));
+      const done = await runPdf({ type: "compose", bytes: file.bytes, plan }, abort.signal, (step, total) =>
+        setSaving({ phase: "making", done: step, total }),
       );
-      if (done.type !== "composed" || abort.signal.aborted) return;
-      const result = done.result;
-      if (result.ok)
-        return setSaving({
-          phase: "ready",
-          bytes: result.bytes,
-          notices: result.notices,
-          files: chosenFiles.map((file) => file.name),
-          of,
-        });
-      const file = result.error.file === undefined ? t().newPdf : chosenFiles[result.error.file]!.name;
-      setSaving({ phase: "failed", text: errorTexts[language()][result.error.code](file) });
+      if (abort.signal.aborted || done.type !== "composed") return;
+      const { result } = done;
+      if (result.ok) setSaving({ phase: "ready", ...result.data, file: file.name, of });
+      else setSaving({ phase: "failed", text: errorTexts[language()][result.error.code](file.name) });
     } catch {
-      if (!abort.signal.aborted) setSaving({ phase: "failed", text: t().workerFailed });
+      if (!abort.signal.aborted) setSaving({ phase: "failed", text: t().workerFailed({ file: file.name }) });
     }
   };
   /** The arrangement that the person has in a downloaded file. A step back can lead to it again. */
@@ -330,9 +257,9 @@ export default function PdfEditor(props: { site: Site }) {
 
   // A changed arrangement exists only in this tab. Once the person said to leave, nothing asks a second time.
   let leaving = false;
-  const unsaved = () => !leaving && history().before.length > 1 && history().now !== saved;
+  const unsaved = () => !leaving && history().before.length > 0 && history().now !== saved;
   askBeforeLeaving(unsaved, async () => {
-    leaving = await Dialog.confirm({ title: t().leaveTitle, description: t().leaveText, confirm: t().leave });
+    leaving = await Dialog.confirm({ title: t().leaveTitle, description: t().changesLost, confirm: t().leave });
     return leaving;
   });
   onMount(() => {
@@ -352,26 +279,21 @@ export default function PdfEditor(props: { site: Site }) {
   });
   onCleanup(() => {
     cancelReading();
-    closeSave();
-    previews?.dispose();
-    void worker?.then((each) => each.dispose());
+    show();
   });
 
   // ---- drawing ----
 
-  const facts = (page: PageRef, index: number) => {
-    const file = source(page.source)!;
-    const info = file.pages[page.page - 1]!;
-    const number = layout().sources.indexOf(page.source) + 1;
+  const facts = (file: Opened, page: PageRef, index: number) => {
+    const { width, height, rotation } = file.pages[page.page - 1]!;
     return {
-      width: info.width,
-      height: info.height,
-      rotation: info.rotation,
-      label: files().length > 1 ? `${index + 1} · ${t().fileNumber({ number })}` : String(index + 1),
+      width,
+      height,
+      rotation,
+      label: String(index + 1),
       name: t().pageName({ number: index + 1, file: file.name, page: page.page }),
     };
   };
-  const lead = () => `${t().pageCount({ count: pages().length })} · ${t().fileCount({ count: files().length })}`;
   const makingOf = () => {
     const current = saving();
     return current?.phase === "making" ? current : undefined;
@@ -385,56 +307,50 @@ export default function PdfEditor(props: { site: Site }) {
     if (current?.phase !== "ready") return [];
     return current.notices
       .filter((notice) => standsOut(notice.code) === strong)
-      .map((notice) => noticeText(language(), notice, notice.file === undefined ? t().newPdf : current.files[notice.file]!));
+      .map((notice) => noticeText(language(), notice, current.file));
   };
 
   return (
     <ToolScreen
       site={props.site}
       primary={
-        pages().length > 0
-          ? { label: t().save, icon: "download", onClick: () => void save() }
-          : { label: t().addFirst, icon: "file-plus", onClick: () => void choose() }
+        opened()
+          ? { label: t().save, icon: "download", disabled: reading(), onClick: () => void save() }
+          : { label: t().open, icon: "file-plus", busy: reading(), onClick: () => void choose() }
       }
       end={
         <Show
-          when={pages().length > 0}
+          when={opened()}
           fallback={
-            <>
-              <Show when={history().before.length > 0}>
-                <Button variant="ghost" icon="arrow-back-up" onClick={back}>
-                  {t().undo}
-                </Button>
-              </Show>
-              <Button variant="primary" floats icon="file-plus" onClick={() => void choose()}>
-                {t().addFirst}
-              </Button>
-            </>
+            <Button variant="primary" floats icon="file-plus" busy={reading()} onClick={() => void choose()}>
+              {t().open}
+            </Button>
           }
         >
-          <Button variant="ghost" danger icon="trash" onClick={() => void startOver()}>
+          {/* what would answer a question of its own waits until the new file is there or cancelled */}
+          <Button variant="ghost" danger icon="trash" disabled={reading()} onClick={() => void startOver()}>
             {t().startOver}
           </Button>
           <Button variant="ghost" icon="arrow-back-up" disabled={history().before.length === 0} onClick={back}>
             {t().undo}
           </Button>
-          <Button icon="file-plus" onClick={() => void choose()}>
-            {t().add}
+          <Button icon="file-plus" busy={reading()} onClick={() => void choose()}>
+            {t().open}
           </Button>
-          <Button variant="primary" floats icon="download" onClick={() => void save()}>
+          <Button variant="primary" floats icon="download" disabled={reading()} onClick={() => void save()}>
             {t().save}
           </Button>
         </Show>
       }
     >
-      <FileDropTarget label={t().dropHint} accept="application/pdf,.pdf" onFiles={addFiles} onReject={refuseDropped} />
+      <FileDropTarget label={t().dropHint} onFiles={drop} />
       <Pane
         label={t().gridLabel}
         scrollKey="tools-pdf"
         status={
-          pages().length > 0 && (
+          opened() && (
             <StatusRow
-              lead={lead()}
+              lead={t().pageCount({ count: pages().length })}
               facts={[{ after: t().staysLocal }]}
               select={{
                 label: t().selectAll,
@@ -446,93 +362,45 @@ export default function PdfEditor(props: { site: Site }) {
         }
       >
         <Show when={reading()}>
-          {(current) => (
-            <Bar
-              start={<Progress value={current().done - 1} of={current().total} label={t().readingProgress(current())} />}
-              end={<Button onClick={cancelReading}>{t().cancel}</Button>}
-            />
-          )}
+          <Bar start={<Progress value={0} of={1} label={t().reading} />} end={<Button onClick={cancelReading}>{t().cancel}</Button>} />
         </Show>
-        <For each={forms().waiting}>
-          {(file) => (
-            <Show
-              when={forms().blocker}
-              fallback={
-                <Notice
-                  tone="warn"
-                  title={t().formTitle({ file: file.name })}
-                  actions={[{ label: t().leaveOut, onClick: () => leaveOut(file) }]}
-                  primary={{ label: t().putFirst, onClick: () => putFirst(file) }}
-                >
-                  {forms().only
-                    ? `${t().formText} ${t().formOnlyOne({
-                        files: forms()
-                          .waiting.map((each) => each.name)
-                          .join(", "),
-                      })}`
-                    : t().formText}
-                </Notice>
-              }
-            >
-              {(blocker) => (
-                <Notice tone="bad" title={t().notAdded} actions={[{ label: t().close, onClick: () => leaveOut(file) }]}>
-                  {t().twoForms({ file: file.name, first: blocker().name })}
-                </Notice>
-              )}
-            </Show>
-          )}
-        </For>
-        <For each={refused()}>
-          {(file) => (
-            <Notice
-              tone="bad"
-              title={t().notAdded}
-              actions={[{ label: t().close, onClick: () => setRefused((all) => all.filter((each) => each.id !== file.id)) }]}
-            >
-              {file.text()}
+        <Show when={refused()}>
+          {(text) => (
+            <Notice tone="bad" title={t().notOpened} actions={[{ label: t().close, onClick: () => setRefused() }]}>
+              {text()}
             </Notice>
           )}
-        </For>
+        </Show>
         <Show
-          when={pages().length > 0}
-          fallback={
-            <Empty
-              fill={!forms().waiting.length && !refused().length}
-              illustration={<Illustration name="upload" />}
-              text={`${t().dropHint} ${t().staysLocal}.`}
-            />
-          }
+          when={opened()}
+          keyed
+          fallback={<Empty fill={!refused()} illustration={<Illustration name="upload" />} text={`${t().dropHint} ${t().staysLocal}.`} />}
         >
-          <Show when={files().length > 1}>
-            <Section title={t().filesTitle} count={files().length}>
-              <For each={files()}>
-                {(file, index) => (
-                  <Row
-                    mark={{ icon: "file-type-pdf" }}
-                    lines={[`${index() + 1} · ${file.name}`, t().pageCount({ count: file.pages.length })]}
-                  />
-                )}
-              </For>
-            </Section>
-          </Show>
-          {/* it stays while pages are chosen, so nothing moves under the pointer */}
-          <Section title={t().gridLabel}>
-            <Text type="meta" muted>
-              {t().moveHint}
-            </Text>
-          </Section>
-          <PageGrid
-            pages={pages()}
-            facts={facts}
-            selection={selection}
-            picture={(key) => (noPictures() ? { failed: true } : pictures().get(key))}
-            onWanted={want}
-            onMove={move}
-            onRotate={rotate}
-            label={t().gridLabel}
-            noPicture={t().noPicture}
-            dragLabel={(count) => t().dragging({ count })}
-          />
+          {(file) => (
+            <>
+              <Section title={t().fileTitle}>
+                <Row mark={{ icon: "file-type-pdf" }} lines={[file.name]} />
+              </Section>
+              {/* it stays while pages are chosen, so nothing moves under the pointer */}
+              <Section title={t().gridLabel}>
+                <Text type="meta" muted>
+                  {t().moveHint}
+                </Text>
+              </Section>
+              <PageGrid
+                pages={pages()}
+                facts={(page, index) => facts(file, page, index)}
+                selection={selection}
+                picture={(key) => (noPictures() ? { failed: true } : pictures().get(key))}
+                onWanted={want}
+                onMove={move}
+                onRotate={rotate}
+                label={t().gridLabel}
+                noPicture={t().noPicture}
+                dragLabel={(count) => t().dragging({ count })}
+              />
+            </>
+          )}
         </Show>
         <SelectionBar
           count={chosen()}
@@ -591,7 +459,7 @@ export default function PdfEditor(props: { site: Site }) {
               </ul>
             </Prose>
           </Show>
-          <Field label={t().nameLabel} hint={t().originalsStay} error={validName(name()) ? undefined : t().nameInvalid}>
+          <Field label={t().nameLabel} hint={t().originalStays} error={validName(name()) ? undefined : t().nameInvalid}>
             {/* several lines, so a long name is seen whole; a name has no line breaks */}
             <Input
               multiline

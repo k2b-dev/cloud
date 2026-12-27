@@ -1,72 +1,68 @@
 import { describe, expect, test } from "bun:test";
 import { PDFDocument } from "@cantoo/pdf-lib";
-import { compose, composeSteps } from "./compose";
-import type { Plan } from "./document";
+import { compose, composeSteps, type Plan } from "./compose";
 import * as fixtures from "./fixtures";
 import { readBack } from "./read-back";
 
-const page = (file: number, number: number, turn: 0 | 90 | 180 | 270 = 0) => ({ file, page: number, turn });
+const page = (page: number, turn: 0 | 90 | 180 | 270 = 0) => ({ page, turn });
+const made = async (file: Uint8Array<ArrayBuffer>, plan: Plan) => {
+  const result = await compose(file, plan);
+  if (!result.ok) throw new Error(result.error.code);
+  return result.data;
+};
 
 describe("the new PDF", () => {
-  test("puts files together, changes the order and turns pages, and reports each step", async () => {
-    const [a, b] = [await fixtures.words(["A1", "A2"]), await fixtures.words(["B1", "B2"], [[842, 595]])];
-    const plan: Plan = { files: ["a", "b"], pages: [page(1, 2, 90), page(0, 1), page(1, 1, 270), page(0, 2, 90)] };
+  test("has the pages in the new order and turned, and reports each step", async () => {
+    const file = await fixtures.words(["A1", "A2", "A3", "A4"], [fixtures.A4, [842, 595]]);
+    const plan = [page(4, 90), page(1), page(3, 270), page(2, 90)];
     const steps: [number, number][] = [];
-    const before = a.slice();
-    const made = await compose([a, b], plan, (done, total) => steps.push([done, total]));
-    if (!made.ok) throw new Error(made.error.code);
-    const { pages } = await readBack(made.bytes);
-    expect(pages.map(({ text, rotation }) => [text, rotation])).toEqual([
-      ["B2", 90],
-      ["A1", 0],
-      ["B1", 270],
-      ["A2", 90],
+    const before = file.slice();
+    const result = await compose(file, plan, (done, total) => steps.push([done, total]));
+    if (!result.ok) throw new Error(result.error.code);
+    const { pages } = await readBack(result.data.bytes);
+    expect(pages.map(({ text, rotation, width }) => [text, rotation, width])).toEqual([
+      ["A4", 90, 842],
+      ["A1", 0, 595],
+      ["A3", 270, 595],
+      ["A2", 90, 842],
     ]);
-    expect(pages.map(({ width }) => width)).toEqual([842, 595, 842, 595]);
-    expect(composeSteps(plan)).toBe(4);
-    expect(steps).toEqual([0, 1, 2, 3, 4].map((done) => [done, 4]));
-    expect(a).toEqual(before);
+    expect(composeSteps(plan)).toBe(3);
+    expect(steps).toEqual([0, 1, 2, 3].map((done) => [done, 3]));
+    expect(file).toEqual(before);
   });
 
-  test("one unchanged file is saved as it is", async () => {
-    const bytes = await fixtures.words(["A1", "A2"]);
-    const made = await compose([bytes], { files: ["a"], pages: [page(0, 1), page(0, 2)] });
-    expect(made).toEqual({ ok: true, bytes, notices: [] });
+  test("of an unchanged file is the file itself", async () => {
+    const bytes = await fixtures.signed();
+    expect(await compose(bytes, [page(1), page(2)])).toEqual({ ok: true, data: { bytes, notices: [] } });
   });
 
-  test("keeps the attached invoice and names the file a finding is about", async () => {
-    const made = await compose([await fixtures.words(["A1"]), await fixtures.invoice()], {
-      files: ["a", "b"],
-      pages: [page(0, 1), page(1, 1)],
-    });
-    if (!made.ok) throw new Error(made.error.code);
-    expect((await readBack(made.bytes)).attachments).toEqual(["factur-x.xml"]);
-    for (const notice of made.notices) expect(notice.file).toBeDefined();
+  test("keeps links to their page, the attached invoice and the form", async () => {
+    const linked = await made(await fixtures.linked(), [page(3, 90), page(2), page(1)]);
+    const read = await readBack(linked.bytes);
+    expect(read.pages.map(({ text }) => text)).toEqual(["A3", "A2", "A1"]);
+    // the link on A1 led to A3, which now is the first page
+    expect(read.links).toEqual([{ from: 3, to: 1 }]);
+    expect(linked.notices).toEqual([]);
+    expect((await readBack((await made(await fixtures.invoice(), [page(1, 180)])).bytes)).attachments).toEqual(["factur-x.xml"]);
+    const form = await PDFDocument.load((await made(await fixtures.form("FORM"), [page(1, 90)])).bytes);
+    expect(
+      form
+        .getForm()
+        .getFields()
+        .map((field) => field.getName()),
+    ).toEqual(["FORM.name"]);
   });
 
-  test("a form file can be the first one", async () => {
-    const made = await compose([await fixtures.form("FORM"), await fixtures.words(["A1"])], {
-      files: ["f", "a"],
-      pages: [page(1, 1), page(0, 1)],
-    });
-    if (!made.ok) throw new Error(made.error.code);
-    expect((await readBack(made.bytes)).pages.map(({ text }) => text)).toEqual(["A1", "FORM"]);
-    const fields = (await PDFDocument.load(made.bytes)).getForm().getFields();
-    expect(fields.map((field) => field.getName())).toEqual(["FORM.name"]);
+  test("tells once what it does not keep, also after several steps", async () => {
+    const { notices } = await made(await fixtures.signed("Approval"), [page(2, 90), page(1, 180)]);
+    expect(notices).toEqual([
+      { code: "signature_invalidated", field: "Approval" },
+      { code: "document_entry_removed", entry: "Perms" },
+    ]);
   });
 
-  test("a form file at a later place is refused by name", async () => {
-    const [a, f] = [await fixtures.words(["A1"]), await fixtures.form("FORM")];
-    const plan: Plan = { files: ["a", "f"], pages: [page(0, 1), page(1, 1)] };
-    expect(await compose([a, f], plan)).toEqual({ ok: false, error: { code: "FORM_NOT_FIRST", file: 1 } });
-    expect(await compose([f, f], plan)).toEqual({ ok: false, error: { code: "SEVERAL_FORMS", file: 1 } });
-  });
-
-  test("a broken file is named by its place", async () => {
-    const made = await compose([await fixtures.words(["A1"]), await fixtures.cutOff()], {
-      files: ["a", "b"],
-      pages: [page(0, 1), page(1, 1)],
-    });
-    expect(made).toEqual({ ok: false, error: { code: "DAMAGED", file: 1 } });
+  test("is not made from a broken file", async () => {
+    const result = await compose(await fixtures.cutOff(), [page(1, 90)]);
+    expect(result.ok ? undefined : result.error.code).toBe("DAMAGED");
   });
 });

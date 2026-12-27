@@ -58,7 +58,7 @@ export default function PageGrid(props: PageGridProps) {
     props.onWanted(
       indexes.flatMap((index) => {
         const page = props.pages[index];
-        return page ? [{ key: page.key, source: page.source, page: page.page }] : [];
+        return page ? [{ key: page.key, page: page.page }] : [];
       }),
     );
   });
@@ -87,7 +87,7 @@ export default function PageGrid(props: PageGridProps) {
       removeEventListener("resize", later);
     });
   });
-  // pages added or a notice gone above the grid move it
+  // a notice gone above the grid moves it
   createEffect(on(keys, later));
 
   /** The pages a gesture on this page acts on: all chosen ones when it is chosen, else it alone. */
