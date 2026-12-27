@@ -1325,6 +1325,14 @@ test("while something stands in front of the pages, no key changes them", async 
     expect(await order(page)).toBe(moved);
     await page.evaluate(() => document.getElementById("field")!.remove());
 
+    // a tick box takes no typing, so the key stays the pages'
+    const all = page.getByRole("checkbox", { name: "Select all pages" });
+    await all.focus();
+    await page.keyboard.press(key);
+    expect(await order(page)).toBe("a1 a2 a3 a4 a5");
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Alt+ArrowRight");
+
     // a tooltip and a toast are no windows: the key is the pages' again
     await page.getByRole("button", { name: "Start over" }).focus();
     await page.getByRole("button", { name: "Search tools" }).first().hover();
@@ -1357,13 +1365,19 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
       }
       expect(await end()).toBe(true);
       await last.locator("img").waitFor();
+      // one page is chosen, so the bar with its actions stands at the bottom
+      await last.click();
+      const bar = page.getByRole("toolbar", { name: /selection/i });
+      await bar.waitFor();
       await settled(page);
       const place = async () => Math.round((await last.boundingBox())!.y);
       const before = await place();
       /** The words are on the screen, with nothing over them. */
       const toasts = page.locator(".k2-toasts");
+      // wherever the tool writes it, but not the copy that only a screen reader gets
+      const notices = page.locator('.k2-toasts, [data-k2-part="Notice"]');
       const inSight = async (text: string) => {
-        const words = toasts.getByText(text);
+        const words = notices.getByText(text);
         await words.waitFor();
         await settled(page);
         expect(
@@ -1375,6 +1389,8 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
           `${width}: ${text}`,
         ).toBe(true);
         expect(await place(), `${width}: ${text}`).toBe(before);
+        const [notice, acts] = [(await words.boundingBox())!, (await bar.boundingBox())!];
+        expect(notice.y + notice.height, `${width}: above the bar`).toBeLessThanOrEqual(acts.y);
       };
       await drop(page, [{ name: "cut.pdf", bytes: cut }]);
       await inSight("cut.pdf is damaged or cut off");

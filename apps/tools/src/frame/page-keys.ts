@@ -14,8 +14,10 @@ const windowOpen = () =>
       element.checkVisibility({ visibilityProperty: true }),
   );
 
+/** A text field, or a list to choose from, takes keys itself; a tick box or a button does not. */
 const inText = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select") !== null);
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.closest("input:not([type=checkbox], [type=radio], [type=button]), textarea, select") !== null);
 
 /**
  * Whether a pressed key is for what stands on the page, and so may act as a tool's shortcut there. In a text field it
