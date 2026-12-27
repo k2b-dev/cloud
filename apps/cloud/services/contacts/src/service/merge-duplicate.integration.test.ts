@@ -257,6 +257,128 @@ suite("Merging two contacts", () => {
     expect(unwrap(await merge(keep, remove)).bankAccounts).toMatchObject([{ ...what, ...details[1], bic: details[0].bic }]);
   });
 
+  /** Every detail of every entry as "list what detail=value": what a merge must still have afterwards. */
+  const detailsOf = (contact: Contact) =>
+    lists.flatMap((list) =>
+      contact[list].flatMap((entry) =>
+        Object.keys(entries[list].details[0])
+          .filter((name) => name !== "location")
+          .concat(list === "bankAccounts" ? ["accountHolderName"] : [])
+          .flatMap((name) => {
+            const value: unknown = Reflect.get(entry, name);
+            return value ? [`${list} ${Reflect.get(entry, identity[list])} ${name}=${value}`] : [];
+          }),
+      ),
+    );
+  const identity = { emails: "email", phones: "phone", websites: "url", addresses: "line1", bankAccounts: "iban" } as const;
+
+  test("two equal entries of one contact with different details stay two, whichever contact has them", async () => {
+    const twice: CreateContactInput = {
+      emails: [
+        { ...entries.emails.what, label: "Büro" },
+        { ...entries.emails.what, label: "Rechnungen" },
+      ],
+      phones: [
+        { ...entries.phones.what, label: "Büro" },
+        { ...entries.phones.what, label: "Fax" },
+      ],
+      websites: [
+        { ...entries.websites.what, label: "Studio" },
+        { ...entries.websites.what, label: "Portfolio" },
+      ],
+      addresses: [
+        { ...entries.addresses.what, recipientName: "Buchhaltung" },
+        { ...entries.addresses.what, recipientName: "Lager" },
+      ],
+      bankAccounts: [
+        { ...entries.bankAccounts.what, note: "Miete" },
+        { ...entries.bankAccounts.what, accountHolderName: "Malin Adler", note: "Spesen" },
+      ],
+    };
+    const other: CreateContactInput = { firstName: "M.", jobTitle: "Designer" };
+    for (const [stays, goes] of [
+      [twice, other],
+      [other, twice],
+      // both have the same two
+      [twice, twice],
+    ] as const) {
+      const [keep, remove] = [await create({ firstName: "Malin", ...stays }), await create({ firstName: "M.", ...goes })];
+      const merged = unwrap(await merge(keep, remove));
+      for (const list of lists) expect<unknown>(merged[list]).toMatchObject(twice[list]!);
+      for (const list of lists) expect(merged[list]).toHaveLength(2);
+    }
+  });
+
+  test("of several equal entries the one that says nothing different gets the details", async () => {
+    const { what } = entries.bankAccounts;
+    const keep = await create({
+      firstName: "Malin",
+      bankAccounts: [
+        { ...what, note: "Miete" },
+        { ...what, note: "Spesen" },
+      ],
+    });
+    const remove = await create({ firstName: "M.", bankAccounts: [{ ...what, note: "Spesen", bic: "BYLADEM1001" }] });
+    expect(unwrap(await merge(keep, remove)).bankAccounts).toMatchObject([
+      { note: "Miete", bic: null },
+      { note: "Spesen", bic: "BYLADEM1001" },
+    ]);
+  });
+
+  test("two entries of the contact that goes do not lose a detail to each other in an entry that has neither", async () => {
+    const { what } = entries.addresses;
+    const keep = await create({ firstName: "Malin", addresses: [what] });
+    const remove = await create({
+      firstName: "M.",
+      addresses: [
+        { ...what, recipientName: "Buchhaltung" },
+        { ...what, recipientName: "Lager" },
+      ],
+    });
+    const { addresses } = unwrap(await merge(keep, remove));
+    expect(addresses.map((address) => address.recipientName)).toEqual(["Buchhaltung", "Lager"]);
+  });
+
+  test("in random merges the only details that go are those where the entry that stays has its own", async () => {
+    // the same numbers on every run
+    let seed = 7005;
+    const random = (below: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % below;
+    };
+    const some = (list: (typeof lists)[number]) =>
+      Array.from({ length: random(4) }, () => ({
+        ...entries[list].what,
+        ...(random(3) === 0 ? { [identity[list]]: `${Reflect.get(entries[list].what, identity[list])}0` } : {}),
+        ...Object.fromEntries(
+          Object.keys(entries[list].details[0])
+            .filter((name) => name !== "location" && random(2) === 0)
+            .map((name) => [name, `${name} ${random(3)}`]),
+        ),
+      }));
+    // a bank account takes only a real number, so its entries are all of one
+    const contact = (): CreateContactInput =>
+      Object.fromEntries(
+        lists.map((list) => [list, some(list).map((entry) => (list === "bankAccounts" ? { ...entry, iban: IBAN } : entry))]),
+      );
+    const IBAN = entries.bankAccounts.what.iban;
+    let compared = 0;
+    for (let round = 0; round < 60; round += 1) {
+      const [keep, remove] = [await create({ firstName: "Malin", ...contact() }), await create({ firstName: "M.", ...contact() })];
+      const merged = unwrap(await merge(keep, remove));
+      const [own, others, after] = [detailsOf(keep), detailsOf(remove), detailsOf(merged)];
+      // nothing of the entry that stays goes, not even once of twice
+      for (const detail of new Set(own))
+        expect(after.filter((entry) => entry === detail).length).toBeGreaterThanOrEqual(own.filter((entry) => entry === detail).length);
+      // and what goes of the other one was said differently by the entry that stays
+      const subject = (detail: string) => detail.slice(0, detail.indexOf("="));
+      const gone = others.filter((detail) => !after.includes(detail));
+      for (const detail of gone) expect(own.map(subject)).toContain(subject(detail));
+      compared += own.length + others.length;
+    }
+    expect(compared).toBeGreaterThan(1000);
+  });
+
   test("the point of an address in another state is not taken over", async () => {
     const { what, details } = entries.addresses;
     const keep = await create({ firstName: "Malin", addresses: [{ ...what, stateRegion: "Hamburg" }] });

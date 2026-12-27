@@ -1864,14 +1864,37 @@ const fillFrom = <T extends object>(own: T, other: T): T => ({
   ...Object.fromEntries(Object.entries(other).filter(([name]) => isEmpty(own[name as keyof T]))),
 });
 
-/** Each entry once: of equal ones the first stays and is completed from the others. */
-const uniteBy = <T extends object>(items: T[], key: (item: T) => string, complete: (own: T, other: T) => T = fillFrom): T[] => {
-  const united = new Map<string, T>();
-  for (const item of items) {
-    const own = united.get(key(item));
-    united.set(key(item), own ? complete(own, item) : item);
+/** Two details that say the same, however they are written. */
+const sameDetail = (one: unknown, other: unknown) => String(one).trim().toLowerCase() === String(other).trim().toLowerCase();
+
+/**
+ * The entries of both contacts. Two entries of the same contact stay two, such as one number as "Office" and as "Fax".
+ * An entry of the removed contact goes into an equal one of the contact that stays, first into one that says nothing
+ * different: that one gets what it lacks and keeps its own. It stands on its own where none is equal, and where it would
+ * lose a detail to another entry of the removed contact.
+ *
+ * Entries are equal when `key` is; `what` names the values that say which entry it is, all others are its details.
+ */
+const uniteEntries = <T extends object>(
+  kept: T[],
+  removed: T[],
+  what: readonly (keyof T)[],
+  key: (item: T) => string,
+  complete: (own: T, other: T) => T = fillFrom,
+): T[] => {
+  const united = [...kept];
+  const added: T[] = [];
+  for (const entry of removed) {
+    const details = (Object.keys(entry) as (keyof T)[]).filter((name) => !what.includes(name) && !isEmpty(entry[name]));
+    const equal = [...kept.keys()].filter((at) => key(kept[at]!) === key(entry));
+    const free = (at: number, name: keyof T) => isEmpty(united[at]![name]) || sameDetail(united[at]![name], entry[name]);
+    const at =
+      equal.find((at) => details.every((name) => free(at, name))) ??
+      equal.find((at) => details.every((name) => free(at, name) || !isEmpty(kept[at]![name])));
+    if (at === undefined) added.push(entry);
+    else united[at] = complete(united[at]!, entry);
   }
-  return [...united.values()];
+  return [...united, ...added];
 };
 
 // What a merge writes of each entry. `Required` makes the type check fail when an entry gets a detail that is missing here.
@@ -1921,17 +1944,29 @@ export const mergeDuplicate = async (config: {
   const [keep, duplicate] = current.data;
   if (!keep || !duplicate) return fail(err.notFound("Contact"));
 
-  const emails = uniteBy([...keep.emails, ...duplicate.emails].map(emailInput), (item) => item.email.trim().toLowerCase());
-  const phones = uniteBy([...keep.phones, ...duplicate.phones].map(phoneInput), (item) => item.phone.replace(/[^0-9+]/g, ""));
-  const websites = uniteBy([...keep.websites, ...duplicate.websites].map(websiteInput), (item) => item.url.trim().toLowerCase());
-  const addresses = uniteBy(
-    [...keep.addresses, ...duplicate.addresses].map(addressInput),
-    (item) =>
-      [item.line1, item.line2, item.postalCode, item.city, item.countryCode].map((value) => value?.trim().toLowerCase() ?? "").join("|"),
+  const emails = uniteEntries(keep.emails.map(emailInput), duplicate.emails.map(emailInput), ["email"], (item) =>
+    item.email.trim().toLowerCase(),
+  );
+  const phones = uniteEntries(keep.phones.map(phoneInput), duplicate.phones.map(phoneInput), ["phone"], (item) =>
+    item.phone.replace(/[^0-9+]/g, ""),
+  );
+  const websites = uniteEntries(keep.websites.map(websiteInput), duplicate.websites.map(websiteInput), ["url"], (item) =>
+    item.url.trim().toLowerCase(),
+  );
+  const place = ["line1", "line2", "postalCode", "city", "countryCode"] as const;
+  const addresses = uniteEntries(
+    keep.addresses.map(addressInput),
+    duplicate.addresses.map(addressInput),
+    // a found point says nothing of its own: it follows from the address
+    [...place, "location"],
+    (item) => place.map((name) => item[name]?.trim().toLowerCase() ?? "").join("|"),
     completeAddress,
   );
-  const bankAccounts = uniteBy([...keep.bankAccounts, ...duplicate.bankAccounts].map(bankAccountInput), (item) =>
-    item.iban.replaceAll(" ", "").toUpperCase(),
+  const bankAccounts = uniteEntries(
+    keep.bankAccounts.map(bankAccountInput),
+    duplicate.bankAccounts.map(bankAccountInput),
+    ["iban"],
+    (item) => item.iban.replaceAll(" ", "").toUpperCase(),
   );
   const merged = await sql.begin(async (tx) => {
     const locked = await tx<{ id: string; parent_contact_id: string | null; updated_at: Date }[]>`
