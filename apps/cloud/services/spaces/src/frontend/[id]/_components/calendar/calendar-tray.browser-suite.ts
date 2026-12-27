@@ -7,7 +7,7 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceItem, SpaceTag } from "@/contracts";
-import { browserName, launchBrowser, marksOnceOver, mostAtOnce, recordMarks } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, mostAtOnce } from "../../../../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { COLLAPSE_MS, LEAVE_DELAY_MS } from "../shared/leaving";
 import type { CalendarTray } from "../workspace/workspace-types";
@@ -659,6 +659,9 @@ describe(`Spaces task tray in ${browserName}`, () => {
   test("a refused tray completion retries at the box without a stale toast action", async () => {
     const page = await open(desktop);
     try {
+      // The checked-off row leaves by itself, so the test holds the time.
+      await page.clock.install({ time: NOW });
+      await page.clock.pauseAt(new Date("2026-10-08T12:21:00.000Z"));
       completions.splice(0);
       const path = "**/api/spaces/Space1/items/Late01/completed";
       await page.route(path, (route) =>
@@ -675,15 +678,17 @@ describe(`Spaces task tray in ${browserName}`, () => {
         "Schließen",
       ]);
       await page.unroute(path);
-      // The checked-off row leaves by itself, so the tick is recorded from before the click. A click, not `check()`:
-      // that reads the box again, which may be gone by then.
-      await page.evaluate(recordMarks, { selector: '[data-spaces-tray-item="Late01"] [data-done]', name: "data-spaces-tray-item" });
+      // A click, not `check()`: that reads the box again, which a slow run may have taken away.
       await box.click();
-      expect(await marksOnceOver(page, { lasting: 500 })).toEqual(["Late01"]);
+      // The row's time to leave starts with the tick. It is checked once the refresh after the completion is in.
+      await page.getByRole("button", { name: "Rückgängig" }).waitFor();
+      await page.clock.runFor(600);
+      expect(await page.locator('[data-spaces-tray-item="Late01"]:not(.sp-tray-collapse) [data-done]').count()).toBe(1);
       // The old 503 toast cannot replay its click while the successful task leaves, or after it left.
       expect(await failure.getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label")))).toEqual([
         "Schließen",
       ]);
+      await page.clock.runFor(300);
       await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
       expect(completions).toEqual([{ itemId: "Late01", completed: true }]);
     } finally {

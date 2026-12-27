@@ -291,9 +291,13 @@ describe("command outcomes", () => {
       expect(state.line.bottom).toBe(state.composer.top - 6);
       expect(state.composer.top).toBe(before);
       expect(state.focus).toBe("TEXTAREA");
-      await page.keyboard.type("D");
+      // It stays while the person does nothing, and typing early only shortens that to 1.2 s from when it appeared.
+      await page.clock.runFor(500);
       expect(await line.isVisible()).toBe(true);
-      await page.clock.runFor(1_200);
+      await page.keyboard.type("D");
+      await page.clock.runFor(600);
+      expect(await line.isVisible()).toBe(true);
+      await page.clock.runFor(100);
       await line.waitFor({ state: "detached" });
       expect(await text.inputValue()).toBe("Guten Tag, D");
       expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA");

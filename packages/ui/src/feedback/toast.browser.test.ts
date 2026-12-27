@@ -441,6 +441,9 @@ test("Alt+T focuses the stack, Tab reaches each close button by name, and Escape
       toast.error("No connection to the server.", { title: "Could not save", duration: 0 });
     });
     await arrived(page);
+    // Most of the success toast's 300 ms pass before the focus arrives.
+    await page.clock.runFor(200);
+    expect(await page.locator(".k2b-toast:not([data-closing])").count()).toBe(2);
     await page.keyboard.press("Alt+t");
     await page.waitForFunction(() => document.activeElement?.matches("[data-k2b-toast-container]"));
     // Focus pauses timers immediately; the frame that expands the stack also makes older slots tabbable.

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { REMOTE_CARET_IDLE_CLASS, REMOTE_CARET_LABEL_IDLE_MS } from "@k2b/editor/collab";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, marksOnceOver, recordMarks } from "../../../../../../../../packages/ui/test/browser";
 import { solidTestPlugin } from "../../../../../../../../packages/ui/test/solid-test-plugin";
 // Fading, hover, and reduced motion are computed styles, so this runs the editor theme in a real browser.
 import type {} from "./remote-cursors.browser-harness";
@@ -57,6 +57,9 @@ const label = (page: Page) =>
     return { opacity: style.opacity, transitionDuration: style.transitionDuration, caret: [box.left, box.top, box.width, box.height] };
   });
 
+/** The caret while its name shows: it ends by itself, so it is recorded from before the move. */
+const shownName = { selector: `.cm-remoteCaret:not(.${REMOTE_CARET_IDLE_CLASS})`, name: "class" };
+
 /** Moves the other person's caret and reads its name in the same step: the name goes again by itself. */
 const moved = (page: Page, index: number) =>
   page.evaluate(
@@ -87,6 +90,7 @@ describe("remote caret labels", () => {
     const page = await open();
     try {
       // Start the activity window now rather than at page load, so a slow launch cannot make the caret idle first.
+      await page.evaluate(recordMarks, shownName);
       // settled: the moment right after the move is the subject
       const active = await moved(page, 31);
       expect(active.idle).toBe(false);
@@ -94,7 +98,8 @@ describe("remote caret labels", () => {
       expect(active.transitionDuration).toBe("0s");
       expect(active.dotPointerEvents).toBe("none");
 
-      await waitForIdle(page);
+      // The name stays for a while, then the caret is idle.
+      expect(await marksOnceOver(page, { lasting: 2_000 })).toHaveLength(1);
       expect(await dotPointerEvents(page)).toBe("auto");
       await page.waitForFunction(() => getComputedStyle(document.querySelector(".cm-remoteCaretLabel")!).opacity === "0");
       const idle = await label(page);
@@ -108,10 +113,12 @@ describe("remote caret labels", () => {
       expect((await label(page)).opacity).toBe("1");
       await page.mouse.move(400, 200);
 
+      await page.evaluate(recordMarks, shownName);
       // settled: the moment right after the move is the subject
       const again = await moved(page, 12);
       expect(again.idle).toBe(false);
       expect(again.opacity).toBe("1");
+      expect(await marksOnceOver(page, { lasting: 2_000 })).toHaveLength(1);
     } finally {
       await page.close();
     }
