@@ -369,7 +369,7 @@ app.get("/", c => c.json({
   });
   console.log(`Code stdlib with finance: ${Buffer.byteLength(first.bundle)} bundled bytes`);
   // Measured with files in pieces on 2026-12-27. Keep reviewing growth against the unchanged 1 MiB budget.
-  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(984873);
+  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(985832);
   const oversized = await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } });
   expect(oversized.ok).toBe(false);
   if (oversized.ok) throw new Error("Expected bundle limit refusal");

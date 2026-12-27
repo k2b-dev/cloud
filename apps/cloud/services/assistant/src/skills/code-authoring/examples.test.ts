@@ -11,6 +11,7 @@ import {
   type GeneratedCodeSdk,
   generateCodeSdk,
 } from "@k2b/cloud/code";
+import type { RunnerJsonValue } from "@k2b/cloud/code/runner";
 import {
   type CapabilityManifest,
   CapabilityManifestSchema,
@@ -22,6 +23,7 @@ import { z } from "zod";
 import { CHECKER_TEST_TIMEOUT } from "../../../../../../../scripts/fixtures/checker-isolate";
 import { acceptanceChecker } from "../../../../core/src/code/acceptance.test-fixture";
 import { codeOperationPolicyRow, codePolicyPreset, isCodeAiOperation } from "../../../../core/src/code/policy-contracts";
+import { streamPieces } from "../../../../runner/src/pieces";
 
 setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
@@ -285,7 +287,11 @@ test("every fixture runs against the example above it with the fake bridge and m
                 input: run.input,
               }
             : run.input;
-        const value = await module[run.entrypoint]!(input, bridge);
+        const value = await module[run.entrypoint]!(input, {
+          // The runner cuts the content of a file into pieces before they reach the bridge.
+          call: (operation: string, value: RunnerJsonValue, body?: ReadableStream<Uint8Array>) =>
+            body ? streamPieces(value, body, bridge.call) : bridge.call(operation, value),
+        });
         outcome = { ok: true, error: null, value: value ?? null };
       } catch (error) {
         outcome = { ok: false, error: error instanceof Error ? error.message : String(error), value: null };

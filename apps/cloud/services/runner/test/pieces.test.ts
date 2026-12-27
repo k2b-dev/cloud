@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { CODE_FILE_PIECES_OPERATION, type CodeFilePieces } from "@k2b/cloud/code";
+import { CODE_FILE_PIECES_OPERATION, type CodeFilePieces, CodeFilePiecesSchema } from "@k2b/cloud/code";
 import { type RunnerBridge, RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import type { RunnerEngine } from "../src/engine";
-import { createRunnerPieces } from "../src/pieces";
+import { createRunnerPieces, streamPieces } from "../src/pieces";
 import { Runner } from "../src/runner";
 import { config, lease, source } from "./fixtures";
 
@@ -67,6 +67,65 @@ test("pieces are neither calls of the run nor sent with its calls, and a refusal
     runner.stop();
     await running;
   }
+});
+
+test("the content of a file is cut into full pieces, and the next bytes wait until Core has the last ones", async () => {
+  const content = Buffer.from("Grüße 😀;".repeat(20_000));
+  let taken = 0;
+  let stored = Buffer.alloc(0);
+  const sizes: number[] = [];
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        // At most the rest of one chunk and one full piece are on their way.
+        expect(taken - stored.byteLength).toBeLessThan(65_536 + 10_007);
+        if (taken === content.byteLength) return controller.close();
+        const bytes = content.subarray(taken, taken + 10_007);
+        taken += bytes.byteLength;
+        controller.enqueue(new Uint8Array(bytes));
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const answer = await streamPieces({ op: "stream", id }, body, async (operation, input) => {
+    expect(operation).toBe(CODE_FILE_PIECES_OPERATION);
+    const step = CodeFilePiecesSchema.parse(input);
+    if (step.op !== "append") throw new Error("unexpected step");
+    expect(step).toMatchObject({ id, piece: sizes.length });
+    await Bun.sleep(1);
+    const bytes = Buffer.from(step.chunk, "base64");
+    sizes.push(bytes.byteLength);
+    stored = Buffer.concat([stored, bytes]);
+    return null;
+  });
+  expect(answer).toEqual({ pieces: sizes.length });
+  expect(sizes.slice(0, -1).every((size) => size === 65_536)).toBe(true);
+  expect(stored.equals(content)).toBe(true);
+});
+
+test("a refused piece and a broken stream end the file, and an empty file has no pieces", async () => {
+  let cancelled = false;
+  const endless = new ReadableStream<Uint8Array>(
+    {
+      pull: (controller) => controller.enqueue(new Uint8Array(65_536)),
+      cancel: () => {
+        cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  await expect(
+    streamPieces({ op: "stream", id }, endless, async () => {
+      throw new Error("refused");
+    }),
+  ).rejects.toThrow("refused");
+  expect(cancelled).toBe(true);
+  const broken = new ReadableStream<Uint8Array>({ pull: (controller) => controller.error(new Error("connection lost")) });
+  await expect(streamPieces({ op: "stream", id }, broken, async () => null)).rejects.toThrow("connection lost");
+  expect(await streamPieces({ op: "stream", id }, new Blob().stream(), async () => null)).toEqual({ pieces: 0 });
+  await expect(streamPieces({ op: "open", id }, new Blob(["x"]).stream(), async () => null)).rejects.toMatchObject({
+    code: "code_invalid_call",
+  });
 });
 
 test("giving up a file answers at once and is repeated until Core has heard it", async () => {

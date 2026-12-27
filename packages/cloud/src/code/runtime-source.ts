@@ -9,8 +9,8 @@ class CodeError extends Error {
     this.details = details;
   }
 }
-async function invoke(operation, input) {
-  try { return await bridge.call(operation, input); }
+async function invoke(operation, input, body) {
+  try { return await bridge.call(operation, input, body); }
   catch (error) {
     if (error instanceof CodeError) throw error;
     const code = typeof error?.code === "string" ? error.code : "code_bridge_unavailable";
@@ -92,7 +92,7 @@ const logger = Object.freeze(Object.fromEntries(["info", "warn", "error", "step"
   if (!bridge?.logger) throw new CodeError("code_sdk_bridge_unbound");
   return bridge.logger[method](...args);
 }])));
-// A file in pieces: one chunk of the run is on its way at a time, and the source continues only after its answer.
+// The steps of all files in pieces go out one after the other. Only the content of a file streams beside them.
 let fileTurn = Promise.resolve();
 const fileStep = step => {
   const answer = fileTurn.then(() => invoke(CODE_FILE_PIECES_OPERATION, step));
@@ -129,16 +129,17 @@ async function* csvPieces(source, { columns, delimiter, bom }, decimal, refuse) 
     writer = csvWriter({ columns: list, delimiter, bom }, decimal);
     return writer.header;
   };
-  if (names) yield begin(names);
-  let number = 0;
+  // Rows leave together, because a step per row costs many times the memory of its text.
+  let text = names ? begin(names) : "", number = 0;
   for await (const entry of source) {
     const row = plain(entry, ++number);
     const own = Object.keys(row);
-    if (!writer) yield begin(own);
+    if (!writer) text = begin(own);
     if (own.some(name => !known.has(name))) throw refuse("column", number);
-    yield writer.row(row);
+    text += writer.row(row);
+    if (text.length >= 16384) { yield text; text = ""; }
   }
-  if (!writer) yield begin([]);
+  yield writer ? text : begin([]);
 }
 async function writeFile(capability, field, { [field]: given, columns, ...input }) {
   const file = await fileStep({ op: "open", capability, input });
@@ -147,12 +148,26 @@ async function writeFile(capability, field, { [field]: given, columns, ...input 
     const source = field === "pieces" && typeof given === "string" ? [given] : given;
     if (!source || typeof source !== "object" || (typeof source[Symbol.asyncIterator] !== "function" && typeof source[Symbol.iterator] !== "function"))
       throw refuse("source");
-    let pieces = 0, bytes = 0;
-    for await (const chunk of fileChunks(field === "rows" ? csvPieces(source, { ...input, columns }, file.decimal, refuse) : textPieces(source, refuse))) {
-      await fileStep({ op: "append", id: file.id, piece: pieces, chunk: chunk.toBase64() });
-      pieces++;
-      bytes += chunk.length;
+    let bytes = 0, failure;
+    const content = (async function* () {
+      try {
+        for await (const chunk of fileChunks(field === "rows" ? csvPieces(source, { ...input, columns }, file.decimal, refuse) : textPieces(source, refuse))) {
+          bytes += chunk.length;
+          yield chunk;
+        }
+      } catch (error) { failure = { error }; throw error; }
+    })();
+    let pieces;
+    try {
+      // The source continues only when the other side has taken the last chunk.
+      pieces = (await invoke(CODE_FILE_PIECES_OPERATION, { op: "stream", id: file.id }, chunkStream(content))).pieces;
+    } catch (error) {
+      // A source that is still waiting for something must not hold back the refusal.
+      void content.return().catch(() => {});
+      throw failure ? failure.error : error;
     }
+    // On the way out of the sandbox a broken stream can look like one that ended.
+    if (failure) throw failure.error;
     const { ticket } = await fileStep({ op: "finish", id: file.id, pieces, bytes });
     return await invoke(capability, { call: { capability, target: null, refs: {}, input: { ...input, [field]: ticket } }, metadata: {} });
   } catch (error) {
@@ -391,36 +406,44 @@ const inlineJson = value => {
 async function* fileChunks(source) {
   const encoder = new TextEncoder();
   let buffer = new Uint8Array(manifest.fileChunkBytes), used = 0;
-  // A character may lie on the border of two texts: its first half waits for the second one.
-  let half = "";
-  const parts = function* (value) {
-    if (typeof value !== "string") {
-      if (half) yield encoder.encode(half);
-      half = "";
-      yield value;
-      return;
-    }
-    const text = half + value;
-    half = "";
-    // Encode strings in bounded pieces, preserving surrogate pairs across piece boundaries.
-    for (let start = 0; start < text.length;) {
-      let end = Math.min(start + 16384, text.length);
-      if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
-      if (end === start) { half = text[start]; return; }
-      yield encoder.encode(text.slice(start, end)); start = end;
-    }
-  };
+  const full = () => { const chunk = buffer; buffer = new Uint8Array(manifest.fileChunkBytes); used = 0; return chunk; };
   const chunks = function* (bytes) {
     for (let offset = 0; offset < bytes.length;) {
       const size = Math.min(buffer.length - used, bytes.length - offset);
       buffer.set(bytes.subarray(offset, offset + size), used); used += size; offset += size;
-      if (used === buffer.length) { yield buffer; buffer = new Uint8Array(manifest.fileChunkBytes); used = 0; }
+      if (used === buffer.length) yield full();
+    }
+  };
+  // A character may lie on the border of two texts: its first half waits for the second one.
+  let half = "";
+  const parts = function* (value) {
+    if (typeof value !== "string") {
+      if (half) yield* chunks(encoder.encode(half));
+      half = "";
+      yield* chunks(value);
+      return;
+    }
+    const text = half + value;
+    half = "";
+    // Encode strings straight into the chunk in bounded pieces, preserving surrogate pairs across piece boundaries.
+    for (let start = 0; start < text.length;) {
+      let end = Math.min(start + 16384, text.length);
+      if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+      if (end === start) { half = text[start]; return; }
+      const { read, written } = encoder.encodeInto(text.slice(start, end), buffer.subarray(used));
+      start += read; used += written;
+      if (used === buffer.length) yield full();
+      else if (start < end) {
+        // The next character is longer than the rest of the chunk and is divided between two chunks.
+        const next = String.fromCodePoint(text.codePointAt(start));
+        yield* chunks(encoder.encode(next)); start += next.length;
+      }
     }
   };
   for await (const value of source) {
     if (typeof value !== "string" && !(value instanceof Uint8Array))
       throw new CodeError("code_file_body", 500, "A file chunk must be text or a Uint8Array.");
-    for (const bytes of parts(value)) yield* chunks(bytes);
+    yield* parts(value);
   }
   if (half) yield* chunks(encoder.encode(half));
   if (used) yield buffer.subarray(0, used);
@@ -437,13 +460,15 @@ function fileStream(body) {
     try { while (true) { const part = await reader.read(); if (part.done) return; yield part.value; } }
     finally { await closeReader(); }
   } } : body;
-  const chunks = fileChunks(source);
+  return chunkStream(fileChunks(source), closeReader);
+}
+function chunkStream(chunks, close) {
   return new ReadableStream({
     async pull(controller) {
       try { const part = await chunks.next(); if (part.done) controller.close(); else controller.enqueue(part.value); }
       catch (error) { controller.error(error); }
     },
-    async cancel() { await closeReader(); await chunks.return(); },
+    async cancel() { await close?.(); await chunks.return(); },
   }, { highWaterMark: 0 });
 }
 const __codeSdk = Object.freeze({

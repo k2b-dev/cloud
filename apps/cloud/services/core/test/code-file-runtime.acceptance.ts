@@ -365,8 +365,12 @@ export default app;`;
       );
       expect(large.state).toBe("succeeded");
       expect(imports.imported).toEqual([{ name: "large.txt", bytes: LARGE_BYTES, sha256: largeHash() }]);
-      // The pieces are not calls: the run shows one file with its name and size, and what became of it.
-      expect(large.calls.map(({ call }) => call.capability)).toEqual(["core.file.text.from-pieces.v1", "imports.import"]);
+      // The pieces are not calls: the run shows one file with its name and size, what became of it and, as for every file, that it was read.
+      expect(large.calls.map(({ call }) => call.capability)).toEqual([
+        "core.file.text.from-pieces.v1",
+        "imports.import",
+        "core.file.text.from-pieces.v1",
+      ]);
       expect(JSON.stringify(large.calls)).toContain(`"size":${LARGE_BYTES}`);
       expect(JSON.stringify(large.calls)).not.toContain("Grüße");
       expect(large.script).toBeGreaterThan(0);

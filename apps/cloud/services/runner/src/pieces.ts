@@ -1,4 +1,4 @@
-import { type CodeFilePieces, CodeFilePiecesSchema } from "@k2b/cloud/code";
+import { CODE_FILE_PIECES_OPERATION, CODE_REQUEST_LIMITS, type CodeFilePieces, CodeFilePiecesSchema } from "@k2b/cloud/code";
 import {
   type RunnerBridge,
   RunnerCallError,
@@ -7,6 +7,38 @@ import {
   type RunnerJsonValue,
   RunnerLeaseLostError,
 } from "@k2b/cloud/code/runner";
+import { z } from "zod";
+
+const StreamSchema = z.object({ op: z.literal("stream"), id: z.uuid() }).strict();
+/** Cuts the content of one file into the pieces that Core stores. The next bytes are read only after Core has the last piece. */
+export async function streamPieces(
+  input: RunnerJsonValue,
+  body: ReadableStream<Uint8Array>,
+  call: (operation: string, input: RunnerJsonValue) => Promise<RunnerJsonValue>,
+): Promise<RunnerJsonValue> {
+  const step = StreamSchema.safeParse(input);
+  if (!step.success) throw new RunnerCallError("code_invalid_call");
+  const piece = Buffer.alloc(CODE_REQUEST_LIMITS.fileChunkBytes);
+  let used = 0;
+  let pieces = 0;
+  const send = async () => {
+    const chunk = piece.toString("base64", 0, used);
+    await call(CODE_FILE_PIECES_OPERATION, { op: "append", id: step.data.id, piece: pieces, chunk });
+    pieces++;
+    used = 0;
+  };
+  for await (const bytes of body) {
+    for (let offset = 0; offset < bytes.byteLength; ) {
+      const size = Math.min(piece.byteLength - used, bytes.byteLength - offset);
+      piece.set(bytes.subarray(offset, offset + size), used);
+      used += size;
+      offset += size;
+      if (used === piece.byteLength) await send();
+    }
+  }
+  if (used > 0) await send();
+  return { pieces };
+}
 
 /** Files that a script writes in pieces. They pass beside its calls: neither counted as calls nor recorded with them. */
 export function createRunnerPieces(

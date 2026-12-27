@@ -221,3 +221,97 @@ export async function main(input, cloud) {
     await engine.close();
   }
 }, 20_000);
+
+test("a refusal in the middle ends an endless generator with Core's words, and the script goes on", async () => {
+  const engine = new WorkerdEngine();
+  const stop = new AbortController();
+  const run = lease({ input: null });
+  const said: unknown[] = [];
+  const steps: string[] = [];
+  let ahead = 0;
+  let stored = 0;
+  const source = `${piecesSdk("personal").runtime}
+export async function main(input, cloud) {
+  __codeSdk.bind(cloud);
+  const write = pieces => core.file.text.fromPieces.v1({ name: "a.txt", mediaType: "text/plain", pieces });
+  const endless = async function* () {
+    try {
+      for (let index = 1; ; index++) {
+        if (index % 8 === 0) await cloud.call("produced", index * 65536);
+        yield "x".repeat(65536);
+      }
+    } finally { await cloud.call("closed", null); }
+  };
+  await write(endless()).catch(error => cloud.call("said", [error.name, error.code, error.status, error.message]));
+  // The other files of the script are not affected, also when they are written at the same time and inside each other.
+  await Promise.all(["a", "b", "c"].map(letter => write((async function* () {
+    yield letter.repeat(100000);
+    if (letter === "c") await write(["d"]);
+    yield letter;
+  })())));
+  await write((function* () { yield "x"; throw new Error("source failed"); })()).catch(error => cloud.call("said", error.message));
+}`;
+  const files = new Map<string, number>();
+  let opened = 0;
+  let underWay = 0;
+  const step = async (input: CodeFilePieces): Promise<RunnerCallResponse> => {
+    steps.push(input.op);
+    if (input.op === "open") {
+      const id = `66666666-6666-4666-8666-${String(++opened).padStart(12, "0")}`;
+      files.set(id, 0);
+      return { ok: true, data: { id, decimal: ",", messages } };
+    }
+    if (input.op === "append") {
+      const size = Buffer.from(input.chunk, "base64").byteLength;
+      if (opened === 1) {
+        await Bun.sleep(5);
+        stored += size;
+        if (stored > 10 * MiB) return { ok: false, error: { code: "code_file_size_limit", status: 413, message: "Die Datei ist zu groß." } };
+      }
+      files.set(input.id, (files.get(input.id) ?? 0) + size);
+    }
+    if (input.op === "abort") files.delete(input.id);
+    return { ok: true, data: input.op === "finish" ? { ticket: `owner.${input.id}` } : null };
+  };
+  const pieces = createRunnerPieces(
+    {
+      pieces: async ({ step: input }) => {
+        expect(++underWay).toBe(1);
+        try {
+          return await step(input);
+        } finally {
+          underWay--;
+        }
+      },
+    },
+    { runId: run.runId, generation: 1, token: run.token },
+    stop.signal,
+    5,
+  );
+  try {
+    await engine.load(
+      run,
+      source,
+      limits,
+      async (operation, input) => {
+        if (operation === CODE_FILE_PIECES_OPERATION) return pieces(input);
+        if (operation === "produced") ahead = Math.max(ahead, Number(input) - stored);
+        else if (operation === "said" || operation === "closed") said.push(operation === "said" ? input : "closed");
+        return { id: "opaque", name: "a.txt", mediaType: "text/plain", size: 1 };
+      },
+      stop.signal,
+    );
+    expect(await engine.run(run, stop.signal)).toBe("succeeded");
+    expect(said).toContainEqual(["CodeError", "code_file_size_limit", 413, "Die Datei ist zu groß."]);
+    expect(said).toContain("source failed");
+    expect(said).toContain("closed");
+    expect([...files.values()].sort((a, b) => a - b)).toEqual([1, 100_001, 100_001, 100_001]);
+    expect(steps.filter((op) => op === "abort")).toHaveLength(2);
+    console.log(`The generator was at most ${Math.round(ahead / 1024)} KiB ahead of Core`);
+    // Only the buffers of the connection lie between the generator and Core. Measured: 2.5 MiB, for a file of any size.
+    expect(ahead).toBeLessThan(4 * MiB);
+  } finally {
+    stop.abort();
+    await engine.close();
+  }
+}, 30_000);

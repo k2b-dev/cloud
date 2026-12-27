@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { CODE_FILE_PIECES_OPERATION, type CodeFilePieces, CodeFilePiecesSchema, generateCodeSdk } from "@k2b/cloud/code";
+import { z } from "zod";
 import { csvDecimal, generatedFileQueries, renderCsv } from "./capabilities";
 import { filePiecesMessages } from "./pieces-messages";
 
@@ -13,6 +14,7 @@ const sandboxTexts = (language: string) => {
   const { source, piece, row, column, columns } = filePiecesMessages.resolve([language]).t;
   return { source, piece, row, column, columns };
 };
+const StreamSchema = z.object({ op: z.literal("stream"), id: z.uuid() }).strict();
 type Row = Record<string, string | number | boolean | null | undefined>;
 
 let steps: CodeFilePieces[] = [];
@@ -30,28 +32,51 @@ beforeAll(async () => {
   const runtime = await import(`data:text/javascript;base64,${Buffer.from(sdk.runtime).toString("base64")}`);
   core = runtime.core;
   runtime.__codeSdk.bind({
-    call: async (operation: string, input: unknown) => {
+    call: async (operation: string, input: unknown, body?: ReadableStream<Uint8Array>) => {
       if (operation !== CODE_FILE_PIECES_OPERATION) {
         calls.push({ operation, input });
         return ref;
       }
-      const step = CodeFilePiecesSchema.parse(input);
-      steps.push(step);
-      await answer(step);
-      if (step.op === "open") {
-        const id = crypto.randomUUID();
-        files.set(id, []);
-        return { id, decimal: csvDecimal(locale), messages: sandboxTexts(locale) };
+      if (body) {
+        const { id } = StreamSchema.parse(input);
+        let pieces = 0;
+        // workerd ends the request body of a stream that broke, instead of failing the request.
+        const received = async function* () {
+          const reader = body.getReader();
+          try {
+            while (true) {
+              const part = await reader.read().catch(() => ({ done: true as const, value: undefined }));
+              if (part.done) return;
+              yield part.value;
+            }
+          } finally {
+            await reader.cancel().catch(() => undefined);
+          }
+        };
+        for await (const bytes of received())
+          await take({ op: "append", id, piece: pieces++, chunk: Buffer.from(bytes).toString("base64") });
+        return { pieces };
       }
-      if (step.op === "append") {
-        const file = files.get(step.id)!;
-        expect(step.piece).toBe(file.length);
-        file.push(new Uint8Array(Buffer.from(step.chunk, "base64")));
-      }
-      if (step.op === "abort") files.delete(step.id);
-      return step.op === "finish" ? { ticket: `owner.${step.id}` } : null;
+      return take(CodeFilePiecesSchema.parse(input));
     },
   });
+  // The runner cuts the content of a file into these steps.
+  const take = async (step: CodeFilePieces) => {
+    steps.push(step);
+    await answer(step);
+    if (step.op === "open") {
+      const id = crypto.randomUUID();
+      files.set(id, []);
+      return { id, decimal: csvDecimal(locale), messages: sandboxTexts(locale) };
+    }
+    if (step.op === "append") {
+      const file = files.get(step.id)!;
+      expect(step.piece).toBe(file.length);
+      file.push(new Uint8Array(Buffer.from(step.chunk, "base64")));
+    }
+    if (step.op === "abort") files.delete(step.id);
+    return step.op === "finish" ? { ticket: `owner.${step.id}` } : null;
+  };
 });
 function reset(options: { locale?: string; answer?: typeof answer } = {}) {
   steps = [];
@@ -178,15 +203,20 @@ test("the generator waits for the store and never runs ahead of it", async () =>
   expect(ahead).toBeLessThan(80_000);
 });
 
-test("files written at the same time send one piece at a time and stay apart", async () => {
-  let underWay = 0;
-  reset({
-    answer: async () => {
-      expect(++underWay).toBe(1);
-      await Bun.sleep(1);
-      underWay--;
-    },
-  });
+test("a file can be written while the source of another one runs", async () => {
+  reset();
+  await text(
+    (async function* () {
+      yield "a".repeat(70_000);
+      await text(["b".repeat(70_000)]);
+      yield "a".repeat(70_000);
+    })(),
+  );
+  expect([...files.values()].map((chunks) => Buffer.concat(chunks).toString())).toEqual(["a".repeat(140_000), "b".repeat(70_000)]);
+});
+
+test("files written at the same time stay apart", async () => {
+  reset({ answer: () => Bun.sleep(1) });
   await Promise.all(["a", "b", "c"].map((letter) => text([letter.repeat(100_000), letter.repeat(100_000)])));
   expect([...files.values()].map((chunks) => Buffer.concat(chunks).toString())).toEqual(["a", "b", "c"].map((l) => l.repeat(200_000)));
 });

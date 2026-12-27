@@ -2,7 +2,7 @@ import { ChatRunReplySchema, CODE_FILE_PIECES_OPERATION, decodeChatValue, encode
 import type { RunnerJsonValue } from "@k2b/cloud/code/runner";
 import { LIMITS } from "../contracts";
 
-type Host = { call: (operation: string, input: RunnerJsonValue) => Promise<RunnerJsonValue> };
+type Host = { call: (operation: string, input: RunnerJsonValue, body?: ReadableStream<Uint8Array>) => Promise<RunnerJsonValue> };
 let host: Host;
 let receive: ((event: { data: unknown }) => void) | undefined;
 let finish: () => void;
@@ -67,7 +67,7 @@ export async function run(input: { context: unknown; files: unknown }, cloud: Ho
   init(input.context, input.files);
   // A file in pieces goes past the ordered mailbox, so its generator can call applications in between.
   Object.defineProperty(globalThis, "__artifactFilePieces", {
-    value: (step: RunnerJsonValue) => host.call(CODE_FILE_PIECES_OPERATION, step),
+    value: (step: RunnerJsonValue, body?: ReadableStream<Uint8Array>) => host.call(CODE_FILE_PIECES_OPERATION, step, body),
   });
   const execute = Reflect.get(globalThis, "__artifactExecute");
   if (typeof execute !== "function") throw new Error("code_chat_runtime_missing");

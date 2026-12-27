@@ -1,6 +1,7 @@
 import { chmod, chown, lstat, mkdtemp, readFile, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  CODE_FILE_LIMITS,
   CODE_FILE_PIECES_OPERATION,
   CODE_OUTPUT_OPERATION,
   CODE_REQUEST_LIMITS,
@@ -13,6 +14,7 @@ import { z as schema } from "zod";
 import { readBytes } from "./bridge";
 import { allocateRunnerIdentities } from "./identities";
 import { runnerOutputLimits } from "./output";
+import { streamPieces } from "./pieces";
 
 /** Only bridge calls can leave a sandbox. No run token or app key crosses this interface. */
 export type SandboxCall = (operation: string, input: RunnerJsonValue) => Promise<RunnerJsonValue>;
@@ -40,8 +42,12 @@ type Loaded = {
   call: SandboxCall;
   signal: AbortSignal;
   calls: number;
-  /** Output batches and file pieces each have one place beside the script's calls. */
-  pending: Set<string>;
+  /** An output batch has one place beside the script's calls. */
+  output: boolean;
+  /** Files in pieces: every open file may stream beside the script's calls, and one step may be on its way. */
+  files: number;
+  /** Core receives the pieces of a run one after the other. */
+  piece: Promise<unknown>;
   modules?: Record<string, string>;
   group?: Group;
 };
@@ -75,7 +81,18 @@ export class WorkerdEngine implements RunnerEngine {
   ) {
     signal.throwIfAborted();
     if (this.#loaded.has(lease.runId)) throw new Error("runner_already_loaded");
-    this.#loaded.set(lease.runId, { lease, source, config, call, signal, calls: 0, pending: new Set(), modules });
+    this.#loaded.set(lease.runId, {
+      lease,
+      source,
+      config,
+      call,
+      signal,
+      calls: 0,
+      output: false,
+      files: 0,
+      piece: Promise.resolve(),
+      modules,
+    });
   }
   async #spawn(config: RunnerConfig, retire: () => void): Promise<Group> {
     if (process.platform !== "linux" || process.getuid?.() !== 0) throw new Error("runner_isolation_requires_root");
@@ -93,27 +110,44 @@ export class WorkerdEngine implements RunnerEngine {
     try {
       server = Bun.serve({
         unix: bridgeSocket,
-        maxRequestBodySize: config.bridgeBytes,
+        // Calls are read up to bridgeBytes. Core refuses a file that becomes too large long before this end.
+        maxRequestBodySize: 2 * CODE_FILE_LIMITS.fileBytes,
         fetch: async (request, server) => {
           server.timeout(request, 0);
           if (request.method !== "POST" || new URL(request.url).pathname !== "/call" || request.headers.get("Authorization") !== capability)
             return new Response(null, { status: 403 });
           try {
-            const bytes = await readBytes(new Response(request.body), config.bridgeBytes, request.signal);
-            const call = CallSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+            const head = request.headers.get("X-Code-Call");
+            const text = head ?? new TextDecoder().decode(await readBytes(new Response(request.body), config.bridgeBytes, request.signal));
+            const call = CallSchema.parse(JSON.parse(text));
+            const content = head === null ? null : (request.body ?? new Blob().stream());
             const loaded = this.#loaded.get(call.runId);
             if (!members.has(call.runId) || !loaded || loaded.signal.aborted) return new Response(null, { status: 409 });
+            const files = call.operation === CODE_FILE_PIECES_OPERATION;
+            const output = call.operation === CODE_OUTPUT_OPERATION;
+            if (content && !files) return new Response(null, { status: 400 });
             // Reject overload immediately; there is no unbounded per-worker queue of HTTP calls.
-            const aside = call.operation === CODE_OUTPUT_OPERATION || call.operation === CODE_FILE_PIECES_OPERATION;
-            if (aside ? loaded.pending.has(call.operation) : loaded.calls >= config.bridgeConcurrency)
+            if (files ? loaded.files > CODE_FILE_LIMITS.files : output ? loaded.output : loaded.calls >= config.bridgeConcurrency)
               return Response.json({ ok: false, error: { code: "runner_bridge_busy" } });
-            if (aside) loaded.pending.add(call.operation);
+            if (files) loaded.files++;
+            else if (output) loaded.output = true;
             else loaded.calls++;
+            const piece = (operation: string, input: RunnerJsonValue) => {
+              const answer = loaded.piece.then(() => {
+                loaded.signal.throwIfAborted();
+                return loaded.call(operation, input);
+              });
+              loaded.piece = answer.catch(() => undefined);
+              return answer;
+            };
             let result: RunnerJsonValue;
             try {
-              result = await loaded.call(call.operation, call.input);
+              result = content
+                ? await streamPieces(call.input, content, piece)
+                : await (files ? piece : loaded.call)(call.operation, call.input);
             } finally {
-              if (aside) loaded.pending.delete(call.operation);
+              if (files) loaded.files--;
+              else if (output) loaded.output = false;
               else loaded.calls--;
             }
             const body = JSON.stringify({ ok: true, data: result });
@@ -144,6 +178,9 @@ export class WorkerdEngine implements RunnerEngine {
         join(directory, "config.capnp"),
         `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
+  # Short-lived objects may fill 8 MiB instead of 16 MiB before V8 collects them. A script that passes on much
+  # data in small parts, such as the rows of a large file, then stays about 10 MiB further below processMemoryBytes.
+  v8Flags = ["--max-semi-space-size=8"],
   services = [
     (name = "host", worker = (
       compatibilityDate = "2026-10-01", compatibilityFlags = ["experimental"],

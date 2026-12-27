@@ -3,13 +3,15 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import consoleSource from "console-source";
 
 export class Cloud extends WorkerEntrypoint {
-  async call(operation, input) {
+  async call(operation, input, body) {
     let result;
     try {
+      const call = JSON.stringify({ runId: this.ctx.props.runId, operation, input });
       const response = await this.env.BRIDGE.fetch("http://bridge/call", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: this.env.CAPABILITY },
-        body: JSON.stringify({ runId: this.ctx.props.runId, operation, input }),
+        headers: { "Content-Type": "application/json", Authorization: this.env.CAPABILITY, ...(body && { "X-Code-Call": call }) },
+        // The content of a file passes through as a stream, so this process never holds it.
+        body: body ?? call,
       });
       if (!response.ok) throw new Error("runner_bridge_unavailable");
       result = await response.json();
@@ -57,7 +59,7 @@ export default {
                 const bundle = await import('./bundle.js');
                 if (typeof bundle[name] !== 'function') throw new Error('missing_entrypoint');
                 const result = await bundle[name](input, Object.freeze(Object.create(null, {
-                  call: {value: (operation, input) => this.env.cloud.call(operation, input)},
+                  call: {value: (operation, input, body) => this.env.cloud.call(operation, input, body)},
                   logger: {value: output?.logger},
                 })));
                 if (result?.kind === 'file' && result.body instanceof ReadableStream) {

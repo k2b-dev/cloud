@@ -1,8 +1,9 @@
 /// <reference path="../../../runner/src/workerd.d.ts" />
 import { createContext, runInContext } from "node:vm";
 import type { ChatRunInput } from "@k2b/cloud/code/chat-run";
-import type { RunnerBridge, RunnerJobLease } from "@k2b/cloud/code/runner";
+import type { RunnerBridge, RunnerJobLease, RunnerJsonValue } from "@k2b/cloud/code/runner";
 import type { RunnerEngine, SandboxCall } from "../../../runner/src/engine";
+import { streamPieces } from "../../../runner/src/pieces";
 import { Runner } from "../../../runner/src/runner";
 import { config } from "../../../runner/test/fixtures";
 import { handleRunnerMessage } from "./runner-code-host";
@@ -68,7 +69,10 @@ export async function runChatRunnerFixture(input: ChatRunInput, hooks: RuntimeHo
       let abort: () => void = () => {};
       try {
         await Promise.race([
-          run(lease.input, { call: bridgeCall }),
+          run(lease.input, {
+            call: (operation: string, value: RunnerJsonValue, body?: ReadableStream<Uint8Array>) =>
+              body ? streamPieces(value, body, bridgeCall) : bridgeCall(operation, value),
+          }),
           new Promise<never>((_, reject) => {
             abort = () => reject(stopped.reason);
             stopped.addEventListener("abort", abort, { once: true });
