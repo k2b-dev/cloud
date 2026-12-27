@@ -178,7 +178,11 @@ uploads them. **Only the new ones** leaves the existing files as they are.
 there, choose **Skip** or **Replace**. With versions switched on for the storage,
 the old content of a replaced file usually stays as a version; without versions
 it is gone. A file that someone else adds while the question is open is not
-replaced: Files asks again. A folder is never replaced by a file with its name.
+replaced: Files asks again.
+
+A folder is never replaced by a file with its name, and a file is never replaced
+by a folder. Files does not count such an upload as new, and reports it as not
+possible. Rename one of the two, then choose **Try again**.
 
 Temporary connection failures retain the upload session. The current file
 waits while offline; pending files stay pending. Returning online triggers a
@@ -313,7 +317,9 @@ With **Upload**, the folder becomes an upload inbox: it receives files without
 granting download access. You set how large one file and all files together may
 be. Public uploads never replace existing files. Uploaded names are hidden by
 default; you can choose to show names of successful uploads through that inbox.
-This never reveals pre-existing folder contents.
+Visitors never get a list of the other files in the folder. If a file they
+upload has a name that is already taken, it gets a new name, which they see. So
+they can find out that the name is taken.
 
 Before sharing, check the selected content and expiry. Choose 1, 7, 30, or
 90 days, or **No expiry**; the default is 30 days. An internal note stays

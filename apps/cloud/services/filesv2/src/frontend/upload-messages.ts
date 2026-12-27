@@ -55,6 +55,12 @@ const messages = i18n.define({
         })[status],
       failed: "Could not be uploaded",
       folderThere: "Not possible because a folder has this name. Rename the file or the folder",
+      fileThere: (folder: string) => `Not possible because “${folder}” is a file here, not a folder. Rename the file or the folder`,
+      notFoldersTitle: (n: number) => `${n === 1 ? "Folder" : "Folders"} not created`,
+      notFolders: (names: readonly string[]) =>
+        names.length === 1
+          ? `“${names[0]}” is a file here. Rename the file or the folder.`
+          : `These names belong to files here: ${names.map((name) => `“${name}”`).join(", ")}. Rename the files or the folders.`,
       offline: "No connection",
       stalled: "No response from the file server",
       serverStalled: "No response from the server",
@@ -141,6 +147,13 @@ const messages = i18n.define({
         })[status],
       failed: "Konnte nicht hochgeladen werden",
       folderThere: "Nicht möglich, weil ein Ordner so heißt. Benenne die Datei oder den Ordner um",
+      fileThere: (folder: string) =>
+        `Nicht möglich, weil „${folder}“ hier eine Datei ist und kein Ordner. Benenne die Datei oder den Ordner um`,
+      notFoldersTitle: () => "Ordner nicht erstellt",
+      notFolders: (names: readonly string[]) =>
+        names.length === 1
+          ? `„${names[0]}“ ist hier eine Datei. Benenne die Datei oder den Ordner um.`
+          : `So heißen hier schon Dateien: ${names.map((name) => `„${name}“`).join(", ")}. Benenne die Dateien oder die Ordner um.`,
       offline: "Keine Verbindung",
       stalled: "Keine Antwort vom Dateiserver",
       serverStalled: "Keine Antwort vom Server",
@@ -186,7 +199,9 @@ const messages = i18n.define({
   },
 });
 
-export function uploadFailureReason(error: unknown, t: ReturnType<typeof messages.resolve>["t"]): string {
+export type UploadMessages = ReturnType<typeof messages.resolve>["t"];
+
+export function uploadFailureReason(error: unknown, t: UploadMessages): string {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return t.offline;
   if (error instanceof UploadTransferError) {
     if (error.kind === "stalled") return error.origin === "cloud" ? t.serverStalled : t.stalled;

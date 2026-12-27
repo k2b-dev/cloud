@@ -148,6 +148,7 @@ const advance = async (ms: number) => {
 const group = (value: Partial<FilesUploadGroup> = {}): FilesUploadGroup => ({
   baseId: "home",
   root: "",
+  notFolders: new Set(),
   folders: [],
   files: [],
   versioned: false,

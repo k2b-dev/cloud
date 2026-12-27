@@ -14,6 +14,8 @@ type Problem = { at: "password" | "file" | "total" | "foot"; text: string };
 
 const MIB = 1024 * 1024;
 const PASSWORD_MIN = 8;
+/** A limit in whole bytes, as the server takes it: 1.1 MiB is no whole number of them. */
+const bytes = (mib: string) => Math.max(1, Math.round(Number(mib) * MIB));
 
 type ShareRequest = {
   baseId: string;
@@ -65,7 +67,7 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
   };
   const limitError = (value: string) => {
     if (!(Number(value) > 0)) return t().numberMissing;
-    return Number.isSafeInteger(Number(value) * MIB) ? undefined : t().numberTooLarge;
+    return Number.isSafeInteger(bytes(value)) ? undefined : t().numberTooLarge;
   };
   /** The first thing the server would refuse, at its field. */
   const mistake = (): Problem | undefined => {
@@ -73,7 +75,7 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
     if (kind() === "download") return undefined;
     const file = limitError(fileLimit());
     if (file) return { at: "file", text: file };
-    const total = limitError(totalLimit()) ?? (Number(totalLimit()) < Number(fileLimit()) ? t().totalTooSmall : undefined);
+    const total = limitError(totalLimit()) ?? (bytes(totalLimit()) < bytes(fileLimit()) ? t().totalTooSmall : undefined);
     return total ? { at: "total", text: total } : undefined;
   };
   const refusal = (error: unknown): Problem => {
@@ -103,8 +105,8 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
           publicNote: note().trim() || undefined,
           expiresIn: validity(),
           // the limits and the names belong to uploads; what was set for them does not travel with a download
-          maxFileSize: inbox ? Number(fileLimit()) * MIB : 100 * MIB,
-          maxTotalSize: inbox ? Number(totalLimit()) * MIB : 1024 * MIB,
+          maxFileSize: inbox ? bytes(fileLimit()) : 100 * MIB,
+          maxTotalSize: inbox ? bytes(totalLimit()) : 1024 * MIB,
           showUploadNames: inbox && showNames(),
           password: password() || undefined,
         },

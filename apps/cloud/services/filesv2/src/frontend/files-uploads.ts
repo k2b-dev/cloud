@@ -1,12 +1,12 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
-import { prompts } from "@k2b/ui";
+import { prompts, toast } from "@k2b/ui";
 import { apiClient } from "../api/client";
 import { BATCH_LIMIT } from "../contracts";
 import { UploadTransferError, uploadRequestFailure, uploadResponseFailure } from "../upload-transfer";
 import { useFilesMessages } from "./messages";
 import type { ReplaceAnswer, ReplaceQuestion } from "./ReplaceDialog";
-import { uploadFailureReason, useUploadMessages } from "./upload-messages";
-import { createUploadQueue, type UploadQueue } from "./upload-queue";
+import { type UploadMessages, uploadFailureReason, useUploadMessages } from "./upload-messages";
+import { createUploadQueue, type UploadItem, type UploadQueue } from "./upload-queue";
 import { requestSignal, UploadConflict, uploadFile } from "./uploads";
 
 /** One pick or drop into one storage folder. An answer about existing names holds for the files it counted. */
@@ -17,6 +17,8 @@ export type FilesUploadGroup = {
   folders: readonly string[];
   /** Every file of the group, below the root. */
   files: readonly string[];
+  /** Those of `folders` that cannot be made because a file has their name; nothing can go into them. */
+  notFolders: Set<string>;
   /** Whether the storage keeps what a replaced file held as a version. */
   versioned: boolean;
   /** What happens to a file whose name exists, unless it is in `replace`. */
@@ -30,6 +32,10 @@ export type FilesUploads = UploadQueue<FilesUploadGroup>;
 
 const below = (root: string, path: string) => (root ? `${root}/${path}` : path);
 const nameOf = (path: string) => path.split("/").at(-1)!;
+const inside = (path: string, folder: string) => path.startsWith(`${folder}/`);
+/** The folder on the way to this path that cannot be made. */
+const blockedBy = (group: FilesUploadGroup, path: string) => [...group.notFolders].find((folder) => inside(path, folder));
+export type NamesTaken = { files: Set<string>; folders: Set<string> };
 
 /** Asks whether existing files are replaced; null when the question was dismissed, its signal aborted or it could not load. */
 export async function askReplace(question: ReplaceQuestion): Promise<ReplaceAnswer | null> {
@@ -42,7 +48,7 @@ export async function askReplace(question: ReplaceQuestion): Promise<ReplaceAnsw
  * The check of the folder batch looks each path up and creates nothing: a file there is a conflict, a folder exists.
  */
 export async function namesTaken(baseId: string, root: string, files: readonly string[], fallback: string, signal: AbortSignal) {
-  const taken = { files: new Set<string>(), folders: new Set<string>() };
+  const taken: NamesTaken = { files: new Set(), folders: new Set() };
   const byPath = new Map(files.map((file) => [below(root, file), file]));
   const paths = [...byPath.keys()];
   for (let start = 0; start < paths.length; start += BATCH_LIMIT) {
@@ -65,10 +71,43 @@ export async function namesTaken(baseId: string, root: string, files: readonly s
   return taken;
 }
 
-/** The question of a group about the files in its way: those it has not put there itself and nobody agreed to replace. */
-export const replaceQuestion = (group: FilesUploadGroup, taken: ReadonlySet<string>, signal: AbortSignal): ReplaceQuestion => ({
-  names: [...taken].map(nameOf),
-  total: group.files.filter((file) => !group.replace.has(file)).length,
+/** As `namesTaken`; null where the server refuses to check these paths, such as one that is too long. */
+const lookUp = (group: FilesUploadGroup, paths: readonly string[], fallback: string, signal: AbortSignal) =>
+  namesTaken(group.baseId, group.root, paths, fallback, signal).catch((error) => {
+    if (error instanceof UploadTransferError && error.kind === "final") return null;
+    throw error;
+  });
+
+/** Makes these folders of a group, parents first, and notes in `notFolders` those whose name a file has. */
+export async function makeFolders(group: FilesUploadGroup, folders: readonly string[], fallback: string, signal: AbortSignal) {
+  const notFolders = new Set([...group.notFolders].filter((folder) => !folders.includes(folder)));
+  let found: NamesTaken | null = null;
+  for (const folder of folders) {
+    if (found?.folders.has(folder) || [...notFolders].some((other) => inside(folder, other))) continue;
+    if (!found?.files.has(folder)) {
+      const response = await apiClient.bases[":baseId"].directories
+        .$post({ param: { baseId: group.baseId }, json: { path: below(group.root, folder) } }, { init: { signal: requestSignal(signal) } })
+        .catch((error) => {
+          throw uploadRequestFailure(error, fallback, signal);
+        });
+      if (response.ok) continue;
+      if ((response.status as number) !== 409) throw await uploadResponseFailure(response, fallback);
+      // The name is taken, by a folder or by a file: one look tells it for all folders.
+      found = await lookUp(group, folders, fallback, signal);
+    }
+    if (found?.files.has(folder)) notFolders.add(folder);
+  }
+  group.notFolders = notFolders;
+}
+
+/**
+ * The question of a group about the files in its way: those it has not put there itself and nobody agreed to replace.
+ * A file that cannot arrive, because a folder has its name or a file the name of its folder, is neither new nor there:
+ * the question leaves it out, and the upload says why it failed.
+ */
+export const replaceQuestion = (group: FilesUploadGroup, taken: NamesTaken, signal: AbortSignal): ReplaceQuestion => ({
+  names: [...taken.files].map(nameOf),
+  total: group.files.filter((file) => !group.replace.has(file) && !taken.folders.has(file) && !blockedBy(group, file)).length,
   versioned: group.versioned,
   signal,
 });
@@ -79,25 +118,44 @@ export const keepAnswer = (group: FilesUploadGroup, taken: ReadonlySet<string>, 
   else for (const file of taken) group.replace.add(file);
 };
 
+/** How the server refuses to replace what may be a folder by now. */
+const refusesFolder = (error: unknown) =>
+  error instanceof UploadTransferError && error.kind === "final" && (error.code === "not_file" || error.code === "path_conflict");
+
+/** Says which folders were not made because a file has their name. */
+export const toastNotFolders = (folders: readonly string[], u: UploadMessages) =>
+  toast.error(u.notFolders(folders.map(nameOf)), { title: u.notFoldersTitle(folders.length) });
+
 /** The upload queue of the Files workspace: Cloud authorizes each file, the bytes go straight to Filegate. */
 export function createFilesUploads(): FilesUploads {
   const t = useFilesMessages();
   const u = useUploadMessages();
+  /** Files that failed because of their folder: another try looks at the folder again. */
+  const refused = new WeakSet<UploadItem>();
   return createUploadQueue<FilesUploadGroup>({
     prepare: async (group, signal) => {
-      for (const folder of group.folders) {
-        const response = await apiClient.bases[":baseId"].directories
-          .$post(
-            { param: { baseId: group.baseId }, json: { path: below(group.root, folder) } },
-            { init: { signal: requestSignal(signal) } },
-          )
-          .catch((error) => {
-            throw uploadRequestFailure(error, t().unavailable, signal);
-          });
-        if (!response.ok && (response.status as number) !== 409) throw await uploadResponseFailure(response, t().unavailable);
-      }
+      await makeFolders(group, group.folders, t().unavailable, signal);
+      // A folder without files has no row that could say it.
+      const lost = [...group.notFolders].filter((folder) => !group.files.some((file) => inside(file, folder)));
+      if (lost.length) toastNotFolders(lost, u());
     },
     upload: async (group, item, { signal, onProgress, onPhase, alive }) => {
+      let folder = blockedBy(group, item.path);
+      if (folder !== undefined && refused.has(item)) {
+        const again = group.folders.filter((other) => other === folder || inside(other, folder!));
+        await makeFolders(group, again, t().unavailable, signal);
+        folder = blockedBy(group, item.path);
+      }
+      if (folder !== undefined) {
+        refused.add(item);
+        throw new Error(u().fileThere(nameOf(folder)));
+      }
+      /** A folder with this name is no file that could be replaced or kept: the upload is not possible. */
+      const refuseFolder = async () => {
+        const own = await lookUp(group, [item.path], t().unavailable, signal);
+        signal.throwIfAborted();
+        if (own?.folders.has(item.path)) throw new Error(u().folderThere);
+      };
       for (;;) {
         const onConflict = group.replace.has(item.path) ? "overwrite" : "error";
         try {
@@ -112,33 +170,33 @@ export function createFilesUploads(): FilesUploads {
           group.stored.add(item.path);
           return { status: "uploaded", path: result.entry.path };
         } catch (error) {
-          if (!(error instanceof UploadConflict)) throw error;
-          if (group.existing === "skip") return { status: "skipped" };
+          const taken = error instanceof UploadConflict;
+          if (!taken && !(onConflict === "overwrite" && refusesFolder(error))) throw error;
           onPhase(null);
-          const open = group.files.filter((file) => !group.stored.has(file) && !group.replace.has(file));
-          const taken = await namesTaken(group.baseId, group.root, open, t().unavailable, signal).catch((failure) => {
-            if (failure instanceof UploadTransferError && failure.kind === "final") return null;
-            throw failure;
-          });
-          signal.throwIfAborted();
-          if (!taken) {
-            // The server refused to check these paths, such as one that is too long: the question is about this file alone.
-            const alone = await askReplace({ names: [nameOf(item.path)], total: 1, versioned: group.versioned, signal });
-            signal.throwIfAborted();
-            if (!alone) return { status: "cancel" };
-            if (alone === "skip") return { status: "skipped" };
-            group.replace.add(item.path);
-            continue;
+          if (!taken || group.existing === "skip") {
+            await refuseFolder();
+            if (!taken) throw error;
+            return { status: "skipped" };
           }
-          if (taken.folders.has(item.path)) throw new Error(u().folderThere);
+          const open = group.files.filter((file) => !group.stored.has(file) && !group.replace.has(file));
+          const found = await lookUp(group, open, t().unavailable, signal);
+          signal.throwIfAborted();
+          if (!found || found.folders.has(item.path)) await refuseFolder();
           // the server just refused this name, whatever the check could see of it
-          const inTheWay = new Set(open.filter((file) => file === item.path || taken.files.has(file)));
+          const inTheWay = new Set(open.filter((file) => file === item.path || found?.files.has(file)));
+          // Where the server refuses the check, the other files are unknown: the question and its answer are about this one.
+          const question = found
+            ? replaceQuestion(group, { ...found, files: inTheWay }, signal)
+            : { names: [nameOf(item.path)], total: 1, versioned: group.versioned, signal };
           // A cancel or the workspace leaving closes the question with the upload.
-          const decided = await askReplace(replaceQuestion(group, inTheWay, signal));
+          const decided = await askReplace(question);
           signal.throwIfAborted();
           if (!decided) return { status: "cancel" };
-          keepAnswer(group, inTheWay, decided);
-          if (decided === "skip") return { status: "skipped" };
+          if (found || decided === "overwrite") keepAnswer(group, inTheWay, decided);
+          if (decided === "overwrite") continue;
+          // a folder may have taken the name while the question stood
+          await refuseFolder();
+          return { status: "skipped" };
         }
       }
     },

@@ -17,6 +17,7 @@ const existingNames = new Set<string>();
 const starts: { path: string; onConflict: string; idempotencyKey: string }[] = [];
 let holdDirectories = false;
 let restoreTimeout = () => {};
+const existingFolders = new Set<string>();
 const checked: string[][] = [];
 let checkFails = false;
 const questions: (ReplaceQuestion & { answer: (value: ReplaceAnswer | null) => void })[] = [];
@@ -38,6 +39,7 @@ mock.module("../src/api/client", () => ({
                 signal?.throwIfAborted();
                 signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
               });
+            if (existingNames.has(input.json.path)) return Response.json({ code: "path_conflict", message: "exists" }, { status: 409 });
             return Response.json({ base: initial.base, entry: { name: "", path: input.json.path, directory: true } });
           },
           // the check before a question: which of these files are there
@@ -49,7 +51,9 @@ mock.module("../src/api/client", () => ({
               return Response.json({
                 base: initial.base,
                 results: input.json.paths.map((path) =>
-                  existingNames.has(path) ? { path, state: "failed", error: "path_conflict" } : { path, state: "planned" },
+                  existingNames.has(path)
+                    ? { path, state: "failed", error: "path_conflict" }
+                    : { path, state: existingFolders.has(path) ? "existing" : "planned" },
                 ),
               });
             },
@@ -65,7 +69,8 @@ mock.module("../src/api/client", () => ({
             starts.push(input.json);
             if (openStatus === 429)
               return Response.json({ message: "Rate limit exceeded" }, { status: 429, headers: { "Retry-After": "5" } });
-            if (existingNames.has(input.json.path)) return Response.json({ code: "path_conflict", message: "exists" }, { status: 409 });
+            if (existingNames.has(input.json.path) || existingFolders.has(input.json.path))
+              return Response.json({ code: "path_conflict", message: "exists" }, { status: 409 });
             if (openStatus !== 200) return Response.json({ code: "path_conflict", message: "exists" }, { status: openStatus });
             return Response.json({
               id: "s1",
@@ -171,6 +176,7 @@ afterEach(async () => {
   commitCode = "";
   starts.length = 0;
   existingNames.clear();
+  existingFolders.clear();
   checked.length = 0;
   checkFails = false;
   questions.length = 0;
@@ -720,6 +726,69 @@ test("the question counts what the storage holds, not the part of the folder the
   await flush();
   expect(calls[0]).toBe("open Documents/a.txt 0 overwrite");
   expect(calls).not.toContain("open Documents/b.txt 0 overwrite");
+});
+
+test.each([false, true])("the question leaves out a name a folder has, and the upload says why (check fails: %s)", async (fails) => {
+  const dom = await mountBrowser(() => ({
+    ...initial,
+    items: [
+      { ...file, name: "Plan", path: "Documents/Plan", directory: true },
+      { ...file, name: "b.txt", path: "Documents/b.txt" },
+    ],
+  }));
+  existingFolders.add("Documents/Plan");
+  existingNames.add("Documents/b.txt");
+  checkFails = fails;
+  pickFiles(
+    dom,
+    ["Plan", "b.txt", "n.txt"].map((name) => new File([], name)),
+  );
+  await flush();
+  expect(questions).toHaveLength(1);
+  expect(questions[0]).toMatchObject({ names: ["b.txt"], total: 2 });
+  checkFails = false;
+  questions[0]!.answer("skip");
+  await flush();
+  const failed = dom.document.querySelector('.filesv2-upload-row[data-status="failed"]')!;
+  expect(failed.textContent).toContain("Plan");
+  expect(failed.querySelector(".filesv2-upload-row__reason")?.textContent).toBe(
+    "Not possible because a folder has this name. Rename the file or the folder",
+  );
+  expect(calls).toContain("commit");
+});
+
+const toastText = (dom: ReturnType<typeof createDomTestHarness>) =>
+  [...dom.document.querySelectorAll(".k2b-toast__description")].map((node) => node.textContent);
+
+test("an empty folder whose name a file has is not left out without a word", async () => {
+  const dom = await mountBrowser();
+  existingNames.add("Documents/Notes");
+  const event = new dom.window.Event("drop", { bubbles: true, cancelable: true });
+  const entries = [directoryEntry("Notes", [directoryEntry("2026", [])]), directoryEntry("Other", [])];
+  Object.defineProperty(event, "dataTransfer", {
+    value: { items: entries.map((entry) => ({ webkitGetAsEntry: () => entry })), files: [], types: ["Files"] },
+  });
+  dom.root.querySelector(".filesv2-browser__surface")!.dispatchEvent(event);
+  await flush();
+  expect(calls).toEqual(["mkdir Documents/Notes", "mkdir Documents/Other"]);
+  expect(toastText(dom)).toContain("“Notes” is a file here. Rename the file or the folder.");
+});
+
+test("a new file with the name of a folder says so and offers no replacing", async () => {
+  const dom = await mountBrowser();
+  existingFolders.add("Documents/Plan");
+  menuButton(dom.root, "New").click();
+  await flush();
+  [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent?.includes("New file"))!.click();
+  await flush();
+  const dialog = dom.document.querySelector("dialog")!;
+  const name = dialog.querySelector<HTMLInputElement>("input")!;
+  name.value = "Plan";
+  name.dispatchEvent(new Event("input", { bubbles: true }));
+  dialog.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await flush();
+  expect(questions).toEqual([]);
+  expect(toastText(dom)).toContain("New file is not possible because a folder has this name. Choose another name.");
 });
 
 test("a listed name that has left the storage since asks nothing", async () => {

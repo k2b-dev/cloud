@@ -141,6 +141,39 @@ test("each choice sends what it sent before, untouched and filled in", async () 
   }
 }, 60_000);
 
+test("a limit with a decimal part is sent in whole bytes and stays as it was typed", async () => {
+  const away = { status: 503, json: { code: "unavailable", message: "No." } };
+  const { page, dialog, sent } = await open(folder, { answers: [away, away, away, away, away] });
+  try {
+    await card(dialog, "Upload").check();
+    const file = dialog.getByRole("spinbutton", { name: "Per file up to" });
+    const total = dialog.getByRole("spinbutton", { name: "In total up to" });
+    for (const [each, all, eachBytes, allBytes] of [
+      ["1.1", "2.7", 1153434, 2831155],
+      ["0.3", "0.3", 314573, 314573],
+      ["1.5", "10.2", 1572864, 10695475],
+      ["0.0000001", "1", 1, 1048576],
+    ] as const) {
+      await file.fill(each);
+      await total.fill(all);
+      const count = sent.length;
+      await create(dialog).click();
+      while (sent.length === count) await settled(page);
+      expect(sent.at(-1)).toMatchObject({ maxFileSize: eachBytes, maxTotalSize: allBytes });
+      await page.waitForFunction(() => document.querySelector(".k2-dialog-status")?.textContent?.includes("failed"));
+      expect([await file.inputValue(), await total.inputValue()]).toEqual([each, all]);
+    }
+    // the total is compared as it is sent
+    await file.fill("1.2");
+    await total.fill("1.1");
+    await create(dialog).click();
+    await dialog.getByText("Must be at least the limit per file.").waitFor();
+    expect(sent).toHaveLength(4);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 for (const width of widths)
   test(`${width} px: nothing moves while a person chooses, types, errs and tries again`, async () => {
     const { page, dialog, sent, errors } = await open(folder, {
@@ -160,7 +193,7 @@ for (const width of widths)
       await card(dialog, "Upload").check();
       await still("upload");
       expect(await status(dialog)).toBe("Uploads never replace existing files.");
-      expect(await dialog.getByText("Others put files into it but do not see what is inside.").count()).toBe(1);
+      expect(await dialog.getByText("Others put files into it. They do not see a list of the files.").count()).toBe(1);
       await dialog.getByRole("checkbox").check();
       expect(await dialog.getByText("Others put files into it and see the names of uploads.").count()).toBe(1);
       await still("names shown");

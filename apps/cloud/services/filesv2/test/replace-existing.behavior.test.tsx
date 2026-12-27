@@ -1,9 +1,10 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { FolderBatchInputSchema } from "../src/contracts";
 import type { FilesUploadGroup, FilesUploads } from "../src/frontend/files-uploads";
 import type { ReplaceAnswer, ReplaceQuestion } from "../src/frontend/ReplaceDialog";
+import type { UploadAnnouncement } from "../src/frontend/upload-batch";
 
 /*
  * Which files a question about existing names counts and which it lets the upload replace, against a small storage that
@@ -12,8 +13,14 @@ import type { ReplaceAnswer, ReplaceQuestion } from "../src/frontend/ReplaceDial
 const storage = new Map<string, "file" | "folder">();
 /** What the storage was asked to do, one line per file that got there. */
 const done: string[] = [];
+const made: string[] = [];
+const inFile = (path: string) => storage.get(path.split("/").slice(0, -1).join("/")) === "file";
+const notDirectory = () => Response.json({ code: "not_directory", message: "The selected path is not a directory." }, { status: 400 });
 let checks = 0;
 let refuseCheck = false;
+/** Names the check refuses, and with them every other path of the same check. */
+let refused = "";
+const toasts: string[] = [];
 const questions: (ReplaceQuestion & { answer: (value: ReplaceAnswer | null) => void })[] = [];
 mock.module("../src/frontend/ReplaceDialog", () => ({
   openReplaceDialog: (question: ReplaceQuestion) => new Promise<ReplaceAnswer | null>((answer) => questions.push({ ...question, answer })),
@@ -24,7 +31,9 @@ mock.module("../src/api/client", () => ({
       ":baseId": {
         directories: {
           $post: async ({ json }: { json: { path: string } }) => {
+            if (inFile(json.path)) return notDirectory();
             if (storage.has(json.path)) return Response.json({ code: "path_conflict", message: "exists" }, { status: 409 });
+            made.push(json.path);
             storage.set(json.path, "folder");
             return Response.json({});
           },
@@ -33,7 +42,8 @@ mock.module("../src/api/client", () => ({
               const input = FolderBatchInputSchema.parse(json);
               expect(input.dryRun).toBe(true);
               checks++;
-              if (refuseCheck) return Response.json({ code: "invalid_path", message: "The path is invalid." }, { status: 400 });
+              if (refuseCheck || (refused && input.paths.includes(refused)))
+                return Response.json({ code: "invalid_path", message: "The path is invalid." }, { status: 400 });
               return Response.json({
                 results: input.paths.map((path) => {
                   const there = storage.get(path);
@@ -46,6 +56,7 @@ mock.module("../src/api/client", () => ({
         },
         uploads: {
           $post: async ({ json }: { json: { path: string; size: number; onConflict: "error" | "overwrite" } }) => {
+            if (inFile(json.path)) return notDirectory();
             const there = storage.get(json.path);
             if (there && json.onConflict === "error") return Response.json({ code: "path_conflict", message: "exists" }, { status: 409 });
             if (there === "folder") return Response.json({ code: "not_file", message: "not a file" }, { status: 409 });
@@ -76,9 +87,16 @@ mock.module("../src/api/client", () => ({
 }));
 const dom = createDomTestHarness();
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
+const { toast } = await import("@k2b/ui");
 const { createFilesUploads } = await import("../src/frontend/files-uploads");
 const nativeFetch = globalThis.fetch;
 let queue: FilesUploads;
+/** The end of each upload, as the spoken status counts it. */
+const ends: UploadAnnouncement[] = [];
+spyOn(toast, "error").mockImplementation((message, options) => {
+  toasts.push(`${options?.title}: ${message}`);
+  return { dismiss: () => {} } as ReturnType<typeof toast.error>;
+});
 let dispose = () => {};
 
 beforeEach(() => {
@@ -89,6 +107,7 @@ beforeEach(() => {
   createRoot((end) => {
     dispose = end;
     queue = createFilesUploads();
+    queue.listen((said) => said.kind === "finished" && ends.push(said));
   });
 });
 afterEach(() => {
@@ -96,6 +115,10 @@ afterEach(() => {
   globalThis.fetch = nativeFetch;
   storage.clear();
   done.length = 0;
+  made.length = 0;
+  toasts.length = 0;
+  ends.length = 0;
+  refused = "";
   questions.length = 0;
   checks = 0;
   refuseCheck = false;
@@ -109,9 +132,29 @@ const until = async (condition: () => boolean) => {
 };
 /** One drop into the folder "Team". */
 const drop = (files: string[], value: Partial<FilesUploadGroup> = {}) => {
-  const folders = [...new Set(files.flatMap((file) => (file.includes("/") ? [file.split("/").slice(0, -1).join("/")] : [])))];
+  const folders = [
+    ...new Set(
+      files.flatMap((file) =>
+        file
+          .split("/")
+          .slice(0, -1)
+          .map((_, index, all) => all.slice(0, index + 1).join("/")),
+      ),
+    ),
+  ];
   queue.add(
-    { baseId: "home", root: "Team", folders, files, versioned: true, existing: "ask", replace: new Set(), stored: new Set(), ...value },
+    {
+      baseId: "home",
+      root: "Team",
+      folders,
+      notFolders: new Set(),
+      files,
+      versioned: true,
+      existing: "ask",
+      replace: new Set(),
+      stored: new Set(),
+      ...value,
+    },
     { key: "Team", label: "Team" },
     files.map((path) => ({ path, file: new File([], path.split("/").at(-1)!) })),
   );
@@ -155,17 +198,107 @@ test("the same name in another case is another file and asks nothing", async () 
   expect(checks).toBe(0);
 });
 
-test("a folder with the name of a file is never offered for replacing; the file says why it stays out", async () => {
+const FOLDER_THERE = "Not possible because a folder has this name. Rename the file or the folder";
+const fileThere = (name: string) => `Not possible because “${name}” is a file here, not a folder. Rename the file or the folder`;
+const reasons = () => queue.batch.rows.map((row) => row.reason);
+
+test.each([
+  ["skip", ["failed", "skipped", "success"], ["new Team/c.txt"], 1],
+  ["overwrite", ["failed", "success", "success"], ["replaced Team/b.txt", "new Team/c.txt"], 0],
+] as const)(
+  "a file whose name a folder has counts neither as new nor as there, and says why it stays out (%s)",
+  async (value, rows, stored, skipped) => {
+    storage.set("Team/Plan", "folder");
+    storage.set("Team/b.txt", "file");
+    drop(["Plan", "b.txt", "c.txt"]);
+    expect(await asked(1)).toEqual({ names: ["b.txt"], total: 2, versioned: true });
+    answer(value);
+    expect(await settledAs("errors")).toEqual([...rows]);
+    expect(reasons()).toEqual([FOLDER_THERE, null, null]);
+    expect(done).toEqual([...stored]);
+    expect(ends.at(-1)).toMatchObject({ failed: 1, skipped });
+    expect(storage.get("Team/Plan")).toBe("folder");
+  },
+);
+
+test("behind the answer Only the new ones, a folder's name is still not possible and not skipped", async () => {
+  storage.set("Team/a.txt", "file");
   storage.set("Team/Plan", "folder");
+  drop(["a.txt", "Plan", "c.txt"]);
+  expect(await asked(1)).toEqual({ names: ["a.txt"], total: 2, versioned: true });
+  answer("skip");
+  expect(await settledAs("errors")).toEqual(["skipped", "failed", "success"]);
+  expect(reasons()).toEqual([null, FOLDER_THERE, null]);
+});
+
+test("without a question the reason is the same, and Try again works once the folder is gone", async () => {
+  storage.set("Team/Plan", "folder");
+  drop(["Plan"]);
+  expect(await settledAs("errors")).toEqual(["failed"]);
+  expect(reasons()).toEqual([FOLDER_THERE]);
+  storage.delete("Team/Plan");
+  queue.retry();
+  expect(await settledAs("done")).toEqual(["success"]);
+  expect(questions).toEqual([]);
+});
+
+test.each(["skip", "overwrite"] as const)(
+  "a folder that takes a name after the question is answered is not possible either (%s)",
+  async (value) => {
+    storage.set("Team/a.txt", "file");
+    drop(["a.txt", "b.txt", "c.txt"]);
+    await asked(1);
+    storage.set("Team/a.txt", "folder");
+    storage.set("Team/c.txt", "folder");
+    answer(value);
+    expect(await settledAs("errors")).toEqual(["failed", "success", "failed"]);
+    expect(reasons()).toEqual([FOLDER_THERE, null, FOLDER_THERE]);
+    expect(questions).toHaveLength(1);
+  },
+);
+
+test("one path the check refuses does not hide that a folder has the name of another", async () => {
+  storage.set("Team/Plan", "folder");
+  refused = "Team/refused.txt";
+  drop(["Plan", "refused.txt"]);
+  expect(await settledAs("errors")).toEqual(["failed", "success"]);
+  expect(reasons()).toEqual([FOLDER_THERE, null]);
+  expect(questions).toEqual([]);
+});
+
+test.each(["skip", "overwrite"] as const)("a folder whose name a file has takes no file, and the others arrive (%s)", async (value) => {
+  storage.set("Team/Photos", "file");
   storage.set("Team/b.txt", "file");
-  drop(["Plan", "b.txt", "c.txt"]);
-  // the question that follows is about the file, not about the folder
-  expect(await asked(1)).toEqual({ names: ["b.txt"], total: 3, versioned: true });
-  answer("overwrite");
-  expect(await settledAs("errors")).toEqual(["failed", "success", "success"]);
-  expect(queue.batch.rows[0]!.reason).toBe("Not possible because a folder has this name. Rename the file or the folder");
-  expect(done).toEqual(["replaced Team/b.txt", "new Team/c.txt"]);
-  expect(storage.get("Team/Plan")).toBe("folder");
+  drop(["b.txt", "Photos/a.jpg", "Photos/2026/b.jpg", "Other/c.txt"]);
+  expect(await asked(1)).toEqual({ names: ["b.txt"], total: 2, versioned: true });
+  answer(value);
+  expect(await settledAs("errors")).toEqual([value === "skip" ? "skipped" : "success", "failed", "failed", "success"]);
+  expect(reasons()).toEqual([null, fileThere("Photos"), fileThere("Photos"), null]);
+  expect(made).toEqual(["Team/Other"]);
+  expect(storage.get("Team/Photos")).toBe("file");
+  expect(toasts).toEqual([]);
+});
+
+test("a folder inside a folder whose name a file has blocks only its own files; Try again looks once more", async () => {
+  storage.set("Team/Photos", "folder");
+  storage.set("Team/Photos/2026", "file");
+  drop(["Photos/a.jpg", "Photos/2026/b.jpg", "Photos/2026/May/c.jpg"]);
+  expect(await settledAs("errors")).toEqual(["success", "failed", "failed"]);
+  expect(reasons()).toEqual([null, fileThere("2026"), fileThere("2026")]);
+  queue.retry();
+  expect(await settledAs("errors")).toEqual(["success", "failed", "failed"]);
+  storage.delete("Team/Photos/2026");
+  queue.retry();
+  expect(await settledAs("done")).toEqual(["success", "success", "success"]);
+  expect(done).toEqual(["new Team/Photos/a.jpg", "new Team/Photos/2026/b.jpg", "new Team/Photos/2026/May/c.jpg"]);
+  expect(questions).toEqual([]);
+});
+
+test("an empty folder whose name a file has has no row, so a message says it", async () => {
+  storage.set("Team/Empty", "file");
+  drop(["a.txt"], { folders: ["Empty"] });
+  expect(await settledAs("done")).toEqual(["success"]);
+  expect(toasts).toEqual(["Folder not created: “Empty” is a file here. Rename the file or the folder."]);
 });
 
 test("the same files dropped twice: the second drop asks about what the first one brought", async () => {
