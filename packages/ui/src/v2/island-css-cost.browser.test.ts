@@ -46,8 +46,8 @@ const limit = browserName === "webkit" ? 6 : 3;
 // Single insertions (#7048): a redraw in one go hides what each new element costs, because WebKit asks a rule once per
 // change. Before #7048 a letter in the SQL console held the page for a second while the redraw above stayed within its
 // limit. The ratios of 40 rows put in one by one, on 27.12.2026 on CI runners and on the test VM:
-//   WebKit    before 6.2–7.9 / 7.1–7.9   named places in `:has()` 1.7–2.1 / 2.0–2.1
-//   Chromium  before – / 2.5–2.6         named places in `:has()` 2.4–2.5 / 2.5–2.6
+//   WebKit    before 6.2–7.9 / 7.1–7.9   named places in `:has()` 1.7–2.1 / 1.4–2.1
+//   Chromium  before – / 2.5–2.6         named places in `:has()` 2.4–2.5 / 2.1–2.8
 // 4.5 is more than twice what WebKit needs now and well below the lowest from before. Chromium never paid for it: its
 // limit only catches a sheet clearly costlier than today's.
 const insertLimit = browserName === "webkit" ? 4.5 : 4;
