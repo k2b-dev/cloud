@@ -78,11 +78,9 @@ export type SliderWords = Readonly<Record<"day" | "week" | "month" | "year" | "p
 export type SliderForm = "points" | "words" | { readonly equal: number };
 export type SliderSlot = { readonly step: ScaleStep; readonly left: number; readonly width: number };
 
-const RIM = 2;
-
 /**
- * Where each step stands. All points together take the same room whether one of them is chosen or not, so the slider
- * never changes its width and nothing beside it moves.
+ * Where each step stands, from the left edge of the first one. All points together take the same room whether one of them
+ * is chosen or not, so the slider never changes its width and nothing beside it moves.
  */
 export const sliderSlots = (
   steps: readonly ScaleStep[],
@@ -91,8 +89,8 @@ export const sliderSlots = (
   form: SliderForm = "points",
 ): SliderSlot[] => {
   if (typeof form === "object") {
-    const width = Math.floor((form.equal - 2 * RIM) / steps.length);
-    return steps.map((step, index) => ({ step, left: RIM + index * width, width }));
+    const width = Math.floor(form.equal / steps.length);
+    return steps.map((step, index) => ({ step, left: index * width, width }));
   }
   const wide = words.point + 20;
   const points = steps.filter((step) => WEEKS_OF[step]).length;
@@ -100,7 +98,7 @@ export const sliderSlots = (
   const small = 15;
   const all = wide + (points - 1) * small;
   const between = chosen && WEEKS_OF[chosen] && steps.includes(chosen);
-  let left = RIM;
+  let left = 0;
   return steps.map((step) => {
     const width = !WEEKS_OF[step]
       ? words[step as "day"] + 24
@@ -119,7 +117,7 @@ export const sliderSlots = (
 
 export const sliderWidth = (slots: readonly SliderSlot[]): number => {
   const last = slots.at(-1);
-  return last ? last.left + last.width + RIM : 0;
+  return last ? last.left + last.width : 0;
 };
 
 /** The white face at a place on the axis, also between two steps: 1.5 lies halfway from the second to the third. */
