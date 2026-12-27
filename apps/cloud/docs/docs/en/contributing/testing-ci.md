@@ -78,7 +78,7 @@ these three cases:
   step took in recent green runs, not an estimate. Without this comment, start
   nothing. A job in which something is red never counts, however slow the machine
   was. A job that is slow in every step because the change made it slow does not
-  count either: the comparison with green runs shows that.
+  count either. The comparison with green runs shows that.
 
 In all three cases, start the job again once, on the same commit. Putting the
 pull request into the merge queue again after such a run is this one start; there
