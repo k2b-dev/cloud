@@ -652,15 +652,22 @@ export const recordProviderFailure = async (resource: string, error: unknown): P
   return Number(openForMs);
 };
 
+/** Whether `lock` probes a provider that timed out before and has not answered since. */
+export const probesProvider = (lock: Lock): boolean => probeLease === lock;
+
 /**
  * Records that the provider of `resource` answered: a sync, body download, or rediscovery under
  * its lease completed, IMAP push connected, or the verification of a replaced connection
  * succeeded. Closes the breaker and forgets its window, so waiting jobs run at their next try
- * and the parked waiter next in line is woken.
+ * and the parked waiter next in line is woken. It also ends this process's probe of the mailbox,
+ * so the next mailbox can probe before the lease is released.
  * Valkey errors are ignored: a breaker that stays open closes at the end of its window.
  */
 export const recordProviderReachable = async (resource: string): Promise<void> => {
   const closed = Number(await redis.send("DEL", [leaseLineKeys(resource)[2]]).catch(() => 0));
+  // The probe has its answer. Work that goes on under the same lease, such as the check of a
+  // mailbox's other folders, no longer keeps other mailboxes from probing theirs.
+  if (probeLease !== null && probeLease !== "taking" && probeLease.resource === resource) probeLease = null;
   // Waiters that parked before the breaker opened wait for a release that a closed breaker does
   // not bring; the waiter next in line goes on now.
   if (closed > 0) await wakeParkedProviderWaiter(resource);

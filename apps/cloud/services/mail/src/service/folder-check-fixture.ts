@@ -61,6 +61,8 @@ export const useCheckedMailboxes = () => {
     statuses: [] as StatusRead[],
     /** How long the server takes for an answer. */
     answerMs: 1,
+    /** Folders whose new messages the server is sending now, and the most at one time. */
+    fetching: { now: 0, most: 0 },
     /** Runs before the server answers a STATUS; it may throw what the server or the connection fails with. */
     onStatus: null as ((account: string, path: string) => Promise<void> | void) | null,
     context: undefined as unknown as MailRequestContext,
@@ -221,7 +223,10 @@ export const useCheckedMailboxes = () => {
       }),
       spyOn(imapSmtpConnector, "countDraftMessages").mockResolvedValue(0),
       spyOn(imapSmtpConnector, "fetchEnvelopeBatch").mockImplementation(async (config, request) => {
+        state.fetching.now += 1;
+        state.fetching.most = Math.max(state.fetching.most, state.fetching.now);
         await Bun.sleep(state.answerMs);
+        state.fetching.now -= 1;
         const uids = [...folderOf(config.username, request.folderPath).entries.keys()]
           .filter((uid) => (request.uids ? request.uids.includes(uid) : uid >= (request.lowUid ?? 1) && uid <= request.highUid))
           .sort((left, right) => right - left);
