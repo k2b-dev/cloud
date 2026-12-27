@@ -91,6 +91,14 @@ suiteFor(
     await sql`UPDATE auth.service_accounts SET name = 'Backup script' WHERE id = ${accountId}::uuid`;
     return { accountId, headers: { authorization: `Bearer ${created.data.token}` } };
   };
+  /** An account of the person that has rights of its own, and its key. */
+  const rightsOfItsOwn = async (personId: string, name: string) => {
+    const account = await serviceAccounts.createOwnOfPerson({ name, userId: personId, createdBy: personId });
+    if (!account.ok) throw new Error(account.error.message);
+    const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name, scopes: ["read", "write"] });
+    if (!key.ok) throw new Error(key.error.message);
+    return { accountId: account.data.id, headers: { authorization: `Bearer ${key.data.token}` } };
+  };
   const browserOf = async (personId: string) => ({
     cookie: `session_token=${await createTestSession(personId)}`,
     "sec-fetch-mode": "cors",
@@ -270,6 +278,62 @@ suiteFor(
         expect((await entry(action)).actor).toMatchObject({ userId: null, account: { kind: "service_account", id } });
         expect(await read(action)).toBe(name);
       }
+  });
+
+  test("an account of a person with rights of its own: its owner and the account, also after two applications passed the call on", async () => {
+    const { accountId, headers } = await rightsOfItsOwn(anna, "Night backup");
+    const [{ uid } = { uid: "" }] = await sql<{ uid: string }[]>`SELECT uid FROM auth.users WHERE id = ${anna}::uuid`;
+    for (const action of await follow("own", headers)) {
+      expect((await entry(action)).actor).toMatchObject({ userId: anna, uid, account: { kind: "service_account", id: accountId } });
+      expect(await read(action)).toBe("Anna Berger via Night backup");
+    }
+    // A history of an application stores what the caller says, and that names no person.
+    const [named] = await resolveHistoryActors([{ account: { kind: "service_account", id: accountId }, personId: null }], { locale: "en" });
+    expect(historyActorLabel(named!, "en")).toBe("Anna Berger via Night backup");
+  });
+
+  test.each([
+    ["the account goes, then the person", "nora.vogt", true],
+    ["the person goes", "emil.roth", false],
+  ] as const)("an administrator finds what an account of a person with rights of its own did: %s", async (_, signIn, accountFirst) => {
+    const person = await createPerson("Nora Vogt");
+    await sql`UPDATE auth.users SET uid = ${signIn} WHERE id = ${person}::uuid`;
+    const name = `Export of ${signIn.split(".")[0]}`;
+    const { accountId, headers } = await rightsOfItsOwn(person, name);
+    // Every way in which an application names a caller without a person.
+    const forms: AuditActor[] = [
+      {},
+      { uid: name },
+      { uid: accountId },
+      { uid: `service-account:${accountId}`, provider: "service_account" },
+    ];
+    const prefix = `test.history.ownlog.${signIn}`;
+    work = async () => {
+      for (const [index, actor] of forms.entries()) await write(`${prefix}.${index}`, actor);
+      return null;
+    };
+    expect((await get(headers)).status).toBe(200);
+    const found = async (filter: { search: string } | { actor: string } | { serviceAccountId: string }) => {
+      const { items } = await audit.list({ filter, pagination: { page: 1, perPage: 100 } });
+      const ours = items.filter(({ action }) => action.startsWith(prefix));
+      const shown = await auditActors(ours, "en");
+      return ours.map((event) => historyActorLabel(shown.get(event.id)!, "en"));
+    };
+    const everyForm = (label: string) => forms.map(() => label);
+    const ofPerson = [{ search: signIn }, { actor: signIn }, { actor: person }];
+    const ofAccount = [{ search: accountId }, { actor: accountId }, { serviceAccountId: accountId }];
+    const both = `${signIn} via ${name}`;
+    for (const filter of [...ofPerson, ...ofAccount, { search: name }]) expect(await found(filter)).toEqual(everyForm(both));
+    if (accountFirst) {
+      expect((await serviceAccounts.delete({ id: accountId })).ok).toBe(true);
+      for (const filter of [...ofPerson, ...ofAccount, { search: name }]) expect(await found(filter)).toEqual(everyForm(both));
+    }
+    // The person takes the name of the account along. The entry still says who was behind it.
+    await sql`DELETE FROM auth.users WHERE id = ${person}::uuid`;
+    for (const filter of [...ofPerson, ...ofAccount]) expect(await found(filter)).toEqual(everyForm(signIn));
+    expect(await found({ search: name })).toEqual([]);
+    const kept = await sql`SELECT to_jsonb(kept)::text AS row FROM auth.deleted_service_accounts kept`;
+    expect(JSON.stringify(kept)).not.toContain(name);
   });
 
   test("Code of an object: its title only for somebody who manages the object, in no other way", async () => {

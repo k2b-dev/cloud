@@ -49,6 +49,12 @@ databaseSuite()("the names of deleted service accounts", () => {
       VALUES (${`Key ${++number}`}, 'user_delegated', ${personId}::uuid) RETURNING id`;
     return account!.id;
   };
+  const ownOf = async (personId: string) => {
+    const [account] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts(name, owned_by_user_id, account_access)
+      VALUES (${`Own ${++number}`}, ${personId}::uuid, 'own') RETURNING id`;
+    return account!.id;
+  };
   const accountOfObject = async (name: string) => {
     const [account] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id)
@@ -70,6 +76,7 @@ databaseSuite()("the names of deleted service accounts", () => {
   test("a role without a right on the kept names deletes accounts and people, and reads after one grant", async () => {
     const anna = await createPerson();
     const gone = await keyOf(anna);
+    const goneOwn = await ownOf(anna);
     const ben = await createPerson();
     const bens = await keyOf(ben);
     const object = await accountOfObject("Import");
@@ -80,12 +87,12 @@ databaseSuite()("the names of deleted service accounts", () => {
     const application = createSql({ max: 1 });
     try {
       await application.unsafe(`SET ROLE ${role}`);
-      for (const id of [gone, bens, object]) expect(await deleteAccount(application, id)).toHaveLength(1);
-      expect(await keptOf(anna)).toHaveLength(1);
-      // A second account that goes only with the person.
-      const cascaded = await keyOf(anna);
+      for (const id of [gone, goneOwn, bens, object]) expect(await deleteAccount(application, id)).toHaveLength(1);
+      expect(await keptOf(anna)).toHaveLength(2);
+      // Two more accounts that go only with the person.
+      const [cascaded, cascadedOwn] = [await keyOf(anna), await ownOf(anna)];
       expect(await deletePerson(application, anna)).toHaveLength(1);
-      expect(await sql`SELECT 1 FROM auth.service_accounts WHERE id = ${cascaded}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM auth.service_accounts WHERE id IN (${cascaded}::uuid, ${cascadedOwn}::uuid)`).toHaveLength(0);
       expect(await keptOf(anna)).toHaveLength(0);
       expect(await keptOf(ben)).toHaveLength(1);
 
@@ -121,6 +128,32 @@ databaseSuite()("the names of deleted service accounts", () => {
       }
     } finally {
       await application.close({ timeout: 0 });
+    }
+  });
+
+  test("a role that changes people needs to read the service accounts, and nothing more", async () => {
+    const person = await createPerson();
+    await ownOf(person);
+    const [group] = await sql<{ id: string }[]>`
+      INSERT INTO auth.groups(cn, name, provider) VALUES (${role}, ${role}, 'local') RETURNING id`;
+    const [entry] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id, permission) VALUES (${person}::uuid, 'read') RETURNING id`;
+    await sql.unsafe(`REVOKE ALL ON auth.service_accounts FROM ${role}`).simple();
+    const application = createSql({ max: 1 });
+    const changes: Record<string, () => PromiseLike<unknown>> = {
+      "remove a permission": () => application`DELETE FROM auth.access WHERE id = ${entry!.id}::uuid`,
+      "join a group": () => application`INSERT INTO auth.user_groups_v2(user_id, group_id) VALUES (${person}::uuid, ${group!.id}::uuid)`,
+      expire: () => application`UPDATE auth.users SET account_expires = now() + interval '1 day' WHERE id = ${person}::uuid`,
+      lock: () => application`UPDATE auth.users SET status = 'locked' WHERE id = ${person}::uuid`,
+      delete: () => application`DELETE FROM auth.users WHERE id = ${person}::uuid`,
+    };
+    try {
+      await application.unsafe(`SET ROLE ${role}`);
+      for (const [name, change] of Object.entries(changes)) expect(await refused(change()), name).toBe("42501");
+      await sql.unsafe(`GRANT SELECT ON auth.service_accounts TO ${role}`).simple();
+      for (const [name, change] of Object.entries(changes)) expect(await refused(change()), name).toBeNull();
+    } finally {
+      await application.close({ timeout: 0 });
+      await sql.unsafe(`GRANT ALL ON auth.service_accounts TO ${role}`).simple();
     }
   });
 

@@ -10,6 +10,7 @@ import type { SQL } from "bun";
  * - The title of an object is never kept, because nobody can check afterwards who managed that object. An account of
  *   Code keeps its technical name without the id of the object, which is enough for the general label.
  * - Its columns do not repeat the names of the facts in `auth.service_accounts`, which have to stay unique in the database.
+ * - `kind` is empty for an account of a person with rights of its own, as in `auth.service_accounts`.
  * - The accounts of a person leave together with the person: a name that somebody gave a key can say something about them.
  * - The functions run with the rights of their owner, so whoever may delete an account or a person needs no right on this
  *   table. Nobody else can put them on a table of their own and write names that way.
@@ -21,7 +22,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     CREATE TABLE IF NOT EXISTS auth.deleted_service_accounts (
       id UUID PRIMARY KEY,
       name TEXT NOT NULL,
-      kind TEXT NOT NULL,
+      kind TEXT,
       person_id UUID,
       access TEXT NOT NULL,
       deleted_at TIMESTAMPTZ NOT NULL DEFAULT now()

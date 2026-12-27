@@ -280,11 +280,13 @@ A history says who did something and with what:
 | Who acted | The history shows |
 | --- | --- |
 | A person in the browser or in an app | **Anna** |
-| An API key of a person | **Anna** · via Backup script |
+| An API key of a person, or an account of a person with rights of its own | **Anna** · via Backup script |
 | An API key of an object, or an agent | Invoices |
 | Code of an object | Code of a mailbox |
 
-An account with rights of its own stands alone, also when a person created it.
+An account of an object or of the organization stands alone, also when a person
+created it. For an account of a person with rights of its own, `requestCaller` gives
+no person. Store what it gives: Cloud finds the owner when you show the history.
 Two keys of one person may have the same name.
 
 An entry stores ids and never a name: the kind and the id of the account, and the

@@ -9,7 +9,7 @@ export type HistoryAccount = HistoryPerson & { deleted?: true };
 
 /** Who did something, named for one viewer by `resolveHistoryActors`. At least one of the two is there. */
 export type HistoryActorNames = {
-  /** The person whose rights applied. Null for an account with rights of its own. */
+  /** The person who acted or owns the account. Null for an account of an object or of the organization. */
   person: HistoryPerson | null;
   /** The service account that acted. Null when the person acted. */
   account: HistoryAccount | null;
