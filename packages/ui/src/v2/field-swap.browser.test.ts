@@ -11,8 +11,10 @@ const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 let browser: Browser;
 let bundle: string;
 let markup: string;
+let press: { bundle: string; markup: string };
 beforeAll(async () => {
   [browser, bundle, markup] = await Promise.all([launchBrowser(), demoBundle("../v2-field-swap"), serverMarkup("../v2-field-swap")]);
+  press = { bundle: await demoBundle("../v2-field-swap-press"), markup: await serverMarkup("../v2-field-swap-press") };
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -126,3 +128,118 @@ test("in a wide pane the place ends where the fields around it end", async () =>
     await page.close();
   }
 });
+
+declare global {
+  interface Window {
+    __pressed?: EventTarget | null;
+    __show?: (pair: "low" | "high", trio: "first" | "second" | "third") => void;
+    find(text: string, caseSensitive?: boolean, backwards?: boolean, wrap?: boolean): boolean;
+  }
+}
+
+// The versions lie on each other, so a hidden one could take what is meant for the one shown. Two and three versions, low
+// and high in turn; each shows once (v2-field-swap-press.demo.tsx).
+const swaps = { pair: ["low", "high"], trio: ["first", "second", "third"] } as const;
+for (const { by, width } of [
+  { by: "mouse", width: 1440 },
+  { by: "finger", width: 390 },
+])
+  test(`every field of the version shown takes a press by ${by} over its whole area, and no other version is reached`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 1400 }, hasTouch: by === "finger" });
+    page.setDefaultTimeout(2000);
+    const errors = pageErrors(page);
+    try {
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${press.markup}</div></body></html>`,
+      );
+      await page.addScriptTag({ content: press.bundle });
+      await page.waitForFunction(() => window.__mounted === true && !!window.__show);
+      // a press is only noted: no list opens over the fields, and no field scrolls
+      await page.evaluate(() => {
+        for (const type of ["pointerdown", "mousedown", "touchend", "click"])
+          window.addEventListener(
+            type,
+            (event) => {
+              if (type === "pointerdown") window.__pressed = event.target;
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            },
+            { capture: true, passive: false },
+          );
+      });
+      for (const [at, trio] of swaps.trio.entries()) {
+        const pair = swaps.pair[at % 2]!;
+        await page.evaluate(([pair, trio]) => window.__show!(pair, trio), [pair, trio] as const);
+        await settled(page);
+        const shown = [pair, trio];
+        const hidden = [...swaps.pair, ...swaps.trio].filter((name) => !shown.some((other) => other === name));
+
+        // each field and each control in it, at nine points up to its edges (the corners are round)
+        const parts = page.locator(".k2-fswap-version").locator(".k2-field, .k2-input, .k2-btn").filter({ visible: true });
+        const boxes = await parts.evaluateAll((parts) =>
+          parts.map((part) => {
+            const { left, top, width, height } = part.getBoundingClientRect();
+            return { left, top, width, height };
+          }),
+        );
+        expect(boxes.length).toBeGreaterThanOrEqual(4);
+        const missed: string[] = [];
+        for (const [index, box] of boxes.entries())
+          for (const across of [0.04, 0.5, 0.96])
+            for (const down of [0.1, 0.5, 0.9]) {
+              const [x, y] = [box.left + box.width * across, box.top + box.height * down];
+              await page.evaluate(() => {
+                window.__pressed = undefined;
+              });
+              if (by === "finger") await page.touchscreen.tap(x, y);
+              else await page.mouse.click(x, y);
+              const hit = await parts.nth(index).evaluate((part) => {
+                const target = window.__pressed;
+                if (!(target instanceof Element)) return "nothing";
+                // between the label and the control of a field the press falls on the version itself; at the corner of a
+                // control Chromium gives a finger's press to the label, which leads to the same control
+                const own = part.matches(".k2-field") ? part.closest(".k2-fswap-version")! : (part.closest(".k2-field") ?? part);
+                return own.contains(target) ? undefined : target.outerHTML.slice(0, 60);
+              });
+              if (hit) missed.push(`${index} at ${across} ${down}: ${hit}`);
+            }
+        expect({ shown, missed }).toEqual({ shown, missed: [] });
+
+        // not seen, not found by the search in the page, not said by a screen reader
+        await settled(page);
+        const seen = await page.locator(".k2-fswap-version:has(> fieldset:disabled)").evaluateAll((versions) => ({
+          versions: versions.length,
+          visible: versions
+            .flatMap((version) => [version, ...version.querySelectorAll("*")])
+            .filter((element) => getComputedStyle(element).visibility !== "hidden").length,
+        }));
+        expect({ shown, ...seen }).toEqual({ shown, versions: 3, visible: 0 });
+        const words = (await page.locator(".k2-fswap").evaluateAll((places) => places.map((place) => place.textContent))).join(" ");
+        const said = (await Promise.all((await page.locator(".k2-fswap").all()).map((place) => place.ariaSnapshot()))).join(" ");
+        const found = async (text: string) => page.evaluate((text) => window.find(text, true, false, true), text);
+        for (const name of [...shown, ...hidden]) {
+          const text = words.includes(`${name} text`) ? `${name} text` : `${name} stars`;
+          const reached = shown.some((other) => other === name);
+          expect({ text, found: await found(text), said: said.includes(text) }).toEqual({ text, found: reached, said: reached });
+        }
+
+        // Tab goes from the button before them to the one after them and stops only in what shows
+        await page.getByRole("button", { name: "Before" }).focus();
+        const stops = new Set<string>();
+        for (let step = 0; step < 20; step++) {
+          await page.keyboard.press("Tab");
+          const stop = await page.evaluate(() => {
+            const active = document.activeElement;
+            const version = active?.closest(".k2-fswap-version");
+            return version ? (version.textContent ?? "").split(" ")[0]! : (active?.textContent ?? "");
+          });
+          stops.add(stop);
+          if (stop === "After") break;
+        }
+        expect([...stops]).toEqual([...shown, "After"]);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);

@@ -10869,15 +10869,16 @@
   row-gap: 12px;
   min-width: 0;
 }
-/* the group that takes a hidden version out of the form draws nothing: its fields stand in the version itself. What is
-   not seen is not reached either, by a pointer, by Tab or by a screen reader. */
+/* A version that does not show is hidden as a whole, its own box too: the versions lie on each other, so that box would
+   take every press meant for the one shown. Hidden, nothing in it is reached by a pointer, by Tab, by the search in the
+   page or by a screen reader, also no part that shows itself whatever stands around it (the chosen stars of a rating). */
+.k2-ui .k2-fswap-version:has(> fieldset:disabled),
+.k2-ui .k2-fswap-version:has(> fieldset:disabled) * {
+  visibility: hidden !important;
+}
+/* the group that takes a hidden version out of the form draws nothing: its fields stand in the version itself */
 .k2-ui .k2-fswap-version > fieldset {
   display: contents;
-}
-/* also for parts that show themselves whatever stands around them, such as the chosen stars of a rating */
-.k2-ui .k2-fswap-version > fieldset:disabled,
-.k2-ui .k2-fswap-version > fieldset:disabled * {
-  visibility: hidden !important;
 }
 .k2-ui .k2-fswap-version > fieldset > .k2-frow {
   padding: 0;

@@ -175,7 +175,7 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
         <For each={versions()}>
           {([version, content]) => (
             <div class="k2-fswap-version">
-              {/* a disabled group takes its fields out of the form (`inert` does not) and hides them; it means nothing by itself */}
+              {/* a disabled group takes its fields out of the form (`inert` does not), and v2.css hides the version by it */}
               <fieldset role="none" disabled={version !== props.shown}>
                 {content}
               </fieldset>
