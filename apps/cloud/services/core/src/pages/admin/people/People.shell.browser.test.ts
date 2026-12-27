@@ -13,6 +13,7 @@ import { launchBrowser, launchHookMs, settled } from "../../../../../../../../pa
 import { dialogPlaces } from "../../../../../../../../packages/ui/test/dialog-places";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
+import { pinPageClock } from "../../me/account-pages.test-fixture";
 import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "./directory-shell.test-fixture";
 import type { PeopleScreenProps } from "./PeopleScreen";
 import type { OpenPerson } from "./PersonRecordPane";
@@ -605,7 +606,7 @@ describe("Personen in the Cloud shell", () => {
     test(`${width} px: a new person or guest is sent as chosen, and nothing in the dialog moves`, async () => {
       const { context, tab, errors } = await openPeople("", all, width, page([]), { "/api/accounts/entities": DIRECTORY });
       try {
-        await tab.clock.setFixedTime(new Date(PEOPLE_NOW));
+        await tab.evaluate(pinPageClock, Date.parse(PEOPLE_NOW));
         let refusal: { status: number; json: unknown } = { status: 500, json: { message: "Unerwartet" } };
         const sent = await answering(tab, () => refusal);
         await tab.getByRole("button", { name: "Neue Person" }).first().click();
@@ -708,7 +709,7 @@ describe("Personen in the Cloud shell", () => {
       const id = milan.record!.id;
       const { context, tab, errors } = await openPeople("", { ...all, open: milan }, width, page([]));
       try {
-        await tab.clock.setFixedTime(new Date(PEOPLE_NOW));
+        await tab.evaluate(pinPageClock, Date.parse(PEOPLE_NOW));
         let refusal: { status: number; json: unknown } = { status: 400, json: { message: "Guest accounts need an email address." } };
         const sent = await answering(tab, () => refusal);
         await tab.getByRole("button", { name: "Bearbeiten" }).click();
