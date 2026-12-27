@@ -355,9 +355,11 @@ A resource-bound service account must pass three checks:
 
 1. its `appId`, `resourceType`, and `resourceId` match the requested resource;
 2. its service-account principal has a matching access grant;
-3. its credential scope allows the operation.
+3. its credential scope allows the operation. A new API key has no scopes, so
+   only the grant limits it.
 
-The effective permission is the lower of the resource grant and the scope.
+With scopes, the effective permission is the lower of the resource grant and the
+scope.
 
 ```text
 resource grant: admin
@@ -372,7 +374,8 @@ fails closed without it. The context applies the credential ceiling to the
 result, including any floor.
 
 User and user-delegated actors use their user grants. Standalone, agent and
-resource-bound accounts are capped by their credential scopes. Code invocations
+resource-bound accounts are capped by their credential scopes, if the credential
+has any. An empty list allows them nothing. Code invocations
 use their verified mandate and exact account grants; Code accounts have no credentials.
 Standalone, agent and Code accounts have no resource binding; resource-bound
 accounts must match the application, resource type and exact resource ID.

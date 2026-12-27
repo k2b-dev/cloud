@@ -2,6 +2,7 @@ import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import type { Context } from "hono";
 import type { ChatContext } from "./service/access";
+import { credentialSuffix } from "./service/resource-access";
 
 export type ChatRequestContext = ChatContext & { caller: CapabilityCaller; credentialPrincipal: string };
 const contexts = new WeakMap<Request, ChatRequestContext>();
@@ -21,11 +22,7 @@ export const chatRequestContext = <Env extends AuthContext>(c: Context<Env>): Ch
   const principal = accessSubject.type === "user" ? `user:${accessSubject.userId}` : `service_account:${accessSubject.serviceAccountId}`;
   const scopes = c.get("credentialScopes") ?? [];
   const suffix =
-    c.get("credentialKind") === "session"
-      ? c.get("sessionKind") === "app"
-        ? ":app"
-        : ""
-      : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
+    c.get("credentialKind") === "session" ? (c.get("sessionKind") === "app" ? ":app" : "") : credentialSuffix(c.get("actor"), scopes);
   const context: ChatRequestContext = {
     actor: c.get("actor"),
     authority: auth.getAuthority(c),

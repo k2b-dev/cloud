@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # API surface
@@ -226,6 +226,7 @@ Use the capability guide to choose the narrow API:
 - [Saved maps](/en/docs/platform/saved-map-documents): `GeoDocumentSchema`, pin/link schemas and `serializeGeoDocument` from `@k2b/cloud/geo/document` save Geo results and complete routes as Notebook blocks.
 - [Places and maps](/en/docs/platform/places-and-maps): `geoClient` from `@k2b/cloud/server` calls Core with a `CapabilityCaller`; `geoContract`, `geoRouteContract`, geo input/result schemas, route plans/updates, and provenance types come from `@k2b/cloud/contracts`.
 - [Object store](/en/docs/platform/object-store): `storage` from `@k2b/cloud/services` supplies app-bound private documents and permanent public image URLs.
+- [API keys](/en/docs/identity/resource-api-keys#create-a-resource-api-key): `serviceAccountCredentials.createServiceAccountWithKey({ owner, name, expiresAt? })` from `@k2b/cloud/services` creates an account, its API key without scopes and its first access in one transaction, for a person, an object or the organization. `serviceAccountCredentials.replaceApiKey({ credentialId, owner, expiresAt? })` ends a key and returns a new one for the same account. `NewServiceAccountOwner` and `ServiceAccountKeyOwner` describe the owner. `ServiceAccountCredential.scopes` from this package is `null` for a key without scopes, and `unscoped` on a service-account actor says the same.
 - [One-time links](/en/docs/identity/one-time-links): `links.create(input, { tx }?)`, `links.peek(token, { purpose }, { tx }?)`, and `links.redeem(token, { purpose }, { tx }?)` from `@k2b/cloud/services` share single-use credentials within an application package; synchronous `appKey(name): string` from `@k2b/cloud/server` derives app-specific signing keys.
 - [Outgoing mail](/en/docs/platform/outgoing-mail): `mail.profiles()`, `mail.send()`, `mail.enqueue()`, `mail.list()`, `mail.readableApps()`, and audited `mail.content(id, context)` from `@k2b/cloud/services`, with mail contracts and `PlatformPermission` from `@k2b/cloud/contracts`.
 - [Notifications](/en/docs/platform/notifications)

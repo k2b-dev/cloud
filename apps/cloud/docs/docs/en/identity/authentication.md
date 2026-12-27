@@ -271,7 +271,9 @@ reload resource permissions and keep the captured scopes as an upper bound.
 Inside a SQL transaction, pass its connection as `{ query }` in the optional
 second argument so revalidation uses that transaction's current client and policy state.
 For an API key, also check the current credential's status, account binding,
-expiry and scope cap through `serviceAccountCredentials.getOverview`.
+expiry and scope cap through `serviceAccountCredentials.getOverview`. There,
+`scopes` is `null` for a key without scopes. Retain `actor.unscoped` together with
+the captured scopes, because an empty list alone allows nothing.
 
 ## Get a user only when required
 

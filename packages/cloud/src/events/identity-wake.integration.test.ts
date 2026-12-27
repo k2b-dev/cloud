@@ -184,7 +184,7 @@ suiteFor(
     expect(await wakesOf(() => sql.begin((db) => serviceAccountCredentials.revoke({ credentialId: second, system }, { db })))).toBe(0);
 
     const id = await user();
-    const holder = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: id });
+    const holder = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: id });
     if (!holder.ok) throw new Error(holder.error.message);
     const own = await apiKey(holder.data.id);
     const owner = await accountUsers.get({ id });

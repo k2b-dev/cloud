@@ -725,7 +725,7 @@ const tokenFromCredential = (credential: {
   id: string;
   name: string;
   tokenPrefix: string;
-  scopes: string[];
+  scopes: string[] | null;
   expiresAt: string | null;
   lastUsedAt: string | null;
   createdAt: string;
@@ -733,7 +733,7 @@ const tokenFromCredential = (credential: {
   id: credential.id,
   name: credential.name,
   tokenPrefix: credential.tokenPrefix,
-  scopes: credential.scopes,
+  scopes: credential.scopes ?? [],
   expiresAt: credential.expiresAt,
   lastUsedAt: credential.lastUsedAt,
   createdAt: credential.createdAt,

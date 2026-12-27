@@ -6,7 +6,7 @@ import { z } from "zod";
 import { listApps } from "../_internal/registry";
 import { CapabilityAppIdSchema } from "../contracts/capabilities";
 import { SaveServiceAccountAvatarSchema } from "../contracts/profile";
-import { AI_INFERENCE_SCOPE } from "../contracts/shared";
+import { AI_INFERENCE_SCOPE, apiKeyAnswer } from "../contracts/shared";
 import { type AuthContext, auth, err, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { clearServiceAccountAvatar, getServiceAccountAvatarState, updateServiceAccountAvatar } from "../services/accounts/avatar";
@@ -397,12 +397,14 @@ export const createAdminIdentityRoutes = (
         respond(
           c,
           // The raw token intentionally appears only in this one create response.
-          () =>
-            service.credentials.createStandaloneApiToken({
+          async () => {
+            const created = await service.credentials.createStandaloneApiToken({
               serviceAccountId: c.req.valid("param").id,
               actor: c.get("user"),
               ...c.req.valid("json"),
-            }),
+            });
+            return created.ok ? ok({ ...created.data, credential: apiKeyAnswer(created.data.credential, "own") }) : created;
+          },
           201,
         ),
     )
@@ -421,12 +423,11 @@ export const createAdminIdentityRoutes = (
           // a person's own keys stay with the person, and only agents get new keys here.
           if (!account || !(account.kind === "standalone" || account.kind === "agent" || account.kind === "resource_bound"))
             return fail(err.notFound("Service account"));
-          return ok(
-            await service.credentials.listOverview({
-              pagination: c.req.valid("query"),
-              filter: { serviceAccountId: account.id, serviceAccountKind: account.kind },
-            }),
-          );
+          const page = await service.credentials.listOverview({
+            pagination: c.req.valid("query"),
+            filter: { serviceAccountId: account.id, serviceAccountKind: account.kind },
+          });
+          return ok({ ...page, items: page.items.map((key) => apiKeyAnswer(key, "own")) });
         }),
     )
     .delete(

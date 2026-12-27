@@ -14,18 +14,43 @@ export const credentialScopeCeiling = (
   input: {
     credentialKind: InvocationProvenance["credentialKind"];
     accountKind: ServiceAccount["kind"] | undefined;
-    scopes: readonly string[];
+    /** `null`: the credential has no scopes of its own and sets no limit. Only an API key can be like that. */
+    scopes: readonly string[] | null;
   },
   appId: string | null,
 ): PermissionLevel => {
-  if (input.credentialKind === "api_key" && input.accountKind === "user_delegated" && input.scopes.length === 0) return "admin";
+  if (
+    input.credentialKind === "api_key" &&
+    (input.scopes === null || (input.accountKind === "user_delegated" && input.scopes.length === 0))
+  )
+    return "admin";
+  const scopes = input.scopes ?? [];
   return PERMISSION_LEVELS.reduce<PermissionLevel>(
     (level, candidate) =>
-      input.scopes.some((scope) => scope === candidate || (appId !== null && (scope === `${appId}:${candidate}` || scope === `${appId}:*`)))
+      scopes.some((scope) => scope === candidate || (appId !== null && (scope === `${appId}:${candidate}` || scope === `${appId}:*`)))
         ? candidate
         : level,
     "none",
   );
+};
+
+/**
+ * The scopes with which the credential signed in: `null` for an API key without scopes of its own. An actor whose list
+ * was narrowed afterwards keeps the narrower list.
+ */
+export const signedInScopes = ({ actor, scopes }: Pick<RequestAuthority, "actor" | "scopes">): string[] | null =>
+  actor.kind === "service_account" && actor.unscoped && actor.scopes.length === 0 && scopes.length === 0 ? null : scopes;
+
+/**
+ * An API key that sets no limit, so only the access of its account counts: every key without scopes of its own, and the
+ * key of a person from before, which says the same with an empty list. The empty list of any other key allows nothing.
+ */
+export const isUnlimitedApiKey = (authority: RequestAuthority): boolean => {
+  const { actor } = authority;
+  const kind = authority.credentialKind === "invocation" ? actor.delegation?.credentialKind : authority.credentialKind;
+  if (kind !== "api_key" || actor.kind !== "service_account") return false;
+  const scopes = signedInScopes(authority);
+  return scopes === null || (actor.serviceAccount.kind === "user_delegated" && scopes.length === 0);
 };
 
 /** Actors retain raw scopes for durable authorization; invocation provenance identifies their source. */
@@ -41,7 +66,7 @@ export const actorCredentialScopeCeiling = (input: RequestActor | RequestAuthori
     {
       credentialKind: actor.delegation?.credentialKind ?? (actor.credentialId ? "api_key" : "oauth"),
       accountKind: actor.serviceAccount.kind,
-      scopes: actor.scopes,
+      scopes: signedInScopes({ actor, scopes: actor.scopes }),
     },
     appId,
   );
@@ -57,7 +82,7 @@ export const hasCredentialScope = (authority: RequestAuthority | undefined, appI
     {
       credentialKind: kind,
       accountKind: authority.actor.kind === "service_account" ? authority.actor.serviceAccount.kind : undefined,
-      scopes: authority.scopes,
+      scopes: signedInScopes(authority),
     },
     appId,
   );

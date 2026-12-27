@@ -126,11 +126,13 @@ export { serviceAccountUsesOwnGrants, serviceAccountMayHoldCredentials, STANDALO
 export { serviceAccountCredentials } from "./service-account-credentials";
 export type {
   AuthenticatedServiceAccountCredential,
+  NewServiceAccountOwner,
   ServiceAccountCredential,
   ServiceAccountCredentialKind,
   ServiceAccountCredentialOverview,
   ServiceAccountCredentialOwner,
   ServiceAccountCredentialStatus,
+  ServiceAccountKeyOwner,
 } from "./service-account-credentials";
 export { isServiceAccountOAuthAuthorityCurrent, oauthTokens } from "./oauth-tokens";
 export type { AuthenticatedOAuthToken } from "./oauth-tokens";

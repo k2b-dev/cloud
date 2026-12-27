@@ -66,13 +66,14 @@ export const accessKey = (principal: string, ref: ResourceRef, locale = "en") =>
   `chat:access:v3:${JSON.stringify([principal, ref.type, ref.id, locale])}`;
 export const authorizationKey = (principal: string, ref: ResourceRef) =>
   `chat:authorization:v1:${JSON.stringify([principal, ref.type, ref.id])}`;
+/** The same partition as the id of Cloud's LiveViewer: a key without scopes is not a key with an empty list. */
+export const credentialSuffix = (actor: ChatContext["actor"], scopes: readonly string[]) =>
+  actor.kind === "service_account" && actor.unscoped ? ":unscoped" : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
 export const contextPrincipal = (context: ChatContext) => {
   if (context.credentialPrincipal) return context.credentialPrincipal;
   const subject = context.accessSubject;
   const principal = subject.type === "user" ? `user:${subject.userId}` : `service_account:${subject.serviceAccountId}`;
-  return context.actor.kind === "service_account"
-    ? `${principal}:scopes=${[...new Set(context.actor.scopes)].sort().join(",")}`
-    : principal;
+  return context.actor.kind === "service_account" ? principal + credentialSuffix(context.actor, context.actor.scopes) : principal;
 };
 // Identity hints discard authority; inactive discussion keys do not call their owner.
 const invalidationKey = (principal: string, ref: ResourceRef) => `${authorizationKey(principal, ref)}:generation`;

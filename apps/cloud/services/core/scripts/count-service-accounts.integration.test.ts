@@ -29,7 +29,8 @@ type KeyFixture = {
   name?: string;
   kind?: string;
   status?: string;
-  scopes?: string[];
+  /** `null`: a new key, which has no scopes and counts like the full key from before. */
+  scopes?: string[] | null;
   used?: string;
   expires?: string;
 };
@@ -66,7 +67,7 @@ const addAccount = async (fixture: AccountFixture, ...own: KeyFixture[]) => {
     await sql`INSERT INTO auth.service_account_credentials(id, service_account_id, name, kind, status, scopes, created_at, last_used_at,
         expires_at, revoked_at, token_prefix, secret_hash, public_key, fingerprint)
       VALUES (${key(keys)}::uuid, ${account(accounts)}::uuid, ${entry.name ?? `Key ${keys}`}, ${kind}, ${status},
-        ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(entry.scopes ?? [])}::text::jsonb)),
+        CASE WHEN ${entry.scopes !== null} THEN ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(entry.scopes ?? [])}::text::jsonb)) END,
         '2020-06-01T10:00:00Z'::timestamptz + ${keys} * interval '1 day', ${entry.used ?? null}::timestamptz, ${entry.expires ?? null}::timestamptz,
         ${status === "revoked" ? PAST : null}::timestamptz, ${prefix}, ${hash}, ${publicKey}, ${fingerprint})`;
   }
@@ -382,7 +383,7 @@ databaseSuite()("count-service-accounts", () => {
     // The organization
     const organization = await addAccount(
       { kind: "standalone", name: "Backup" },
-      { scopes: FULL },
+      { scopes: null },
       { name: "Models", scopes: ["ai:inference"], used: "2026-05-03T08:00:00Z" },
       { name: "Only admin", scopes: ["admin"], used: "2026-05-05T08:00:00Z" },
       { name: "Admin and read", scopes: ["read", "admin"] },

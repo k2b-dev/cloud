@@ -466,9 +466,11 @@ export const listSpaceApiKeys = async (spaceId: string): Promise<SpaceApiKey[]> 
 
   return keys.items.map((item) => {
     const accessPermission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    const permission = resolveSpaceApiKeyPermission(accessPermission, item.scopes);
+    // Spaces compares scopes by name, so a key without scopes opens nothing here yet.
+    const scopes = item.scopes ?? [];
+    const permission = resolveSpaceApiKeyPermission(accessPermission, scopes);
     const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, permission };
+    return { ...credential, scopes, permission };
   });
 };
 

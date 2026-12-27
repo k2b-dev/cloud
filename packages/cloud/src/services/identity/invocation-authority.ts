@@ -1,3 +1,4 @@
+import { signedInScopes } from "../../server/credential-scope";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import type { CloudInvocationClaims, InvocationAuthority } from "./invocation-token";
 
@@ -17,6 +18,12 @@ export const originalSignIn = (authority: RequestAuthority): { oauthClientId?: s
     oauthClientId: typeof clientId === "string" ? clientId : null,
     expiresAt: typeof exp === "number" ? new Date(exp * 1_000).toISOString() : null,
   };
+};
+
+/** `null` stays `null` on the way: an application that does not know it refuses the whole call. */
+const claimedScopes = (authority: RequestAuthority): string[] | null => {
+  const scopes = signedInScopes(authority);
+  return scopes && [...new Set(scopes)].sort();
 };
 
 export const invocationAuthorityFromRequest = (authority: RequestAuthority): InvocationAuthority => {
@@ -39,7 +46,7 @@ export const invocationAuthorityFromRequest = (authority: RequestAuthority): Inv
       ...(authority.credentialKind === "session" && authority.actor.sessionKind === "app" ? { session_kind: "app" as const } : {}),
       ...(signIn.oauthClientId ? { oauth_client_id: signIn.oauthClientId } : {}),
       ...(signIn.expiresAt ? { credential_expires_at: signIn.expiresAt } : {}),
-      scopes: [...new Set(authority.scopes)].sort(),
+      scopes: claimedScopes(authority),
     };
   }
 
@@ -58,7 +65,7 @@ export const invocationAuthorityFromRequest = (authority: RequestAuthority): Inv
       ...(actor.credentialId ? { credential_id: actor.credentialId } : {}),
       ...(actor.oauthClientId ? { oauth_client_id: actor.oauthClientId } : {}),
       ...(actor.credentialExpiresAt ? { credential_expires_at: actor.credentialExpiresAt } : {}),
-      scopes: [...new Set(authority.scopes)].sort(),
+      scopes: claimedScopes(authority),
     };
   }
 
@@ -74,7 +81,7 @@ export const invocationAuthorityFromRequest = (authority: RequestAuthority): Inv
     ...(actor.credentialId ? { credential_id: actor.credentialId } : {}),
     ...(actor.oauthClientId ? { oauth_client_id: actor.oauthClientId } : {}),
     ...(actor.credentialExpiresAt ? { credential_expires_at: actor.credentialExpiresAt } : {}),
-    scopes: [...new Set(authority.scopes)].sort(),
+    scopes: claimedScopes(authority),
   };
 };
 
@@ -102,7 +109,7 @@ export const authorityFromParentInvocation = (parent: CloudInvocationClaims): In
   ...(parent.credential_id ? { credential_id: parent.credential_id } : {}),
   ...(parent.oauth_client_id ? { oauth_client_id: parent.oauth_client_id } : {}),
   ...(parent.credential_expires_at ? { credential_expires_at: parent.credential_expires_at } : {}),
-  scopes: [...parent.scopes],
+  scopes: parent.scopes && [...parent.scopes],
   ...(parent.mandate_id
     ? {
         mandate_id: parent.mandate_id,

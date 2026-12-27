@@ -1,4 +1,5 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
+import type { SQL } from "bun";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
@@ -94,6 +95,14 @@ export const serviceAccountFacts = (row: ServiceAccountFactsRow): ServiceAccount
         },
 });
 
+/**
+ * An app looks after this account `sa`, so it gets no API key. Exempt is only the account with which an app itself
+ * signs in. The database refuses such a key too (`check_service_account_credential_owner`).
+ */
+export const managedWithoutApiKeysSql = () =>
+  sql`(sa.managed_by_app IS NOT NULL AND (sa.owned_by_type = 'cloud.app' AND sa.owned_by_id = sa.managed_by_app
+    AND sa.managed_for_type IS NULL) IS NOT TRUE)`;
+
 /** Joins as `u` the person whose current rights the account `sa` uses. An account with access of its own has none. */
 export const serviceAccountPersonJoin = () => sql`LEFT JOIN auth.users u ON sa.account_access = 'owner' AND u.id = sa.owned_by_user_id`;
 
@@ -164,27 +173,20 @@ export const get = async (params: { id: string }): Promise<ServiceAccount | null
   return row ? mapServiceAccount(row) : null;
 };
 
-/** The account behind a person's own API keys. */
-export const getUserDelegated = async (params: { userId: string }): Promise<ServiceAccount | null> => {
-  const [row] = await sql<DbServiceAccount[]>`
-    SELECT ${accountSql()}
-    FROM auth.service_accounts sa
-    WHERE sa.kind = 'user_delegated' AND sa.delegated_user_id = ${params.userId}::uuid
-    LIMIT 1
-  `;
-  return row ? mapServiceAccount(row) : null;
-};
-
-export const createUserDelegated = async (params: {
-  name: string;
-  delegatedUserId: string;
-  createdBy?: string | null;
-}): Promise<Result<ServiceAccount>> => {
+/** An account that acts with all rights of its person. A person can have any number of them, one for each API key. */
+export const createUserDelegated = async (
+  params: {
+    name: string;
+    delegatedUserId: string;
+    createdBy?: string | null;
+  },
+  db: SQL = sql,
+): Promise<Result<ServiceAccount>> => {
   const name = trimRequired(params.name);
   if (!name) return fail(err.badInput("Service account name is required"));
 
   try {
-    const [row] = await sql<DbServiceAccount[]>`
+    const [row] = await db<DbServiceAccount[]>`
       INSERT INTO auth.service_accounts AS sa (name, kind, delegated_user_id, owned_by_user_id, account_access, created_by)
       VALUES (${name}, 'user_delegated', ${params.delegatedUserId}::uuid, ${params.delegatedUserId}::uuid, 'owner', ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}
@@ -202,7 +204,7 @@ type ResourceBoundInput = { name: string; appId: string; resourceType: string; r
  * An app looks after one account of its own, the oldest one. `claim` asks for that place also when another account may
  * have appeared meanwhile. `null`: somebody else got the place first.
  */
-const insertResourceBound = async (params: ResourceBoundInput, claim: boolean): Promise<Result<ServiceAccount> | null> => {
+const insertResourceBound = async (params: ResourceBoundInput, claim: boolean, db: SQL = sql): Promise<Result<ServiceAccount> | null> => {
   const name = trimRequired(params.name);
   const appId = trimRequired(params.appId);
   const resourceType = trimRequired(params.resourceType);
@@ -223,7 +225,7 @@ const insertResourceBound = async (params: ResourceBoundInput, claim: boolean): 
           AND other.app_id = ${appId} AND other.resource_type = 'cloud.app' AND other.resource_id = ${appId}) THEN ${appId} END`;
 
   try {
-    const [row] = await sql<DbServiceAccount[]>`
+    const [row] = await db<DbServiceAccount[]>`
       INSERT INTO auth.service_accounts AS sa
         (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app, created_by)
       VALUES (${name}, 'resource_bound', ${appId}, ${resourceType}, ${resourceId}, ${owner.type},
@@ -239,17 +241,20 @@ const insertResourceBound = async (params: ResourceBoundInput, claim: boolean): 
 };
 
 /** Always adds an account. The first one at an app is the one that the app looks after. */
-export const createResourceBound = async (params: ResourceBoundInput): Promise<Result<ServiceAccount>> =>
-  (await insertResourceBound(params, false)) ??
+export const createResourceBound = async (params: ResourceBoundInput, db: SQL = sql): Promise<Result<ServiceAccount>> =>
+  (await insertResourceBound(params, false, db)) ??
   // Another first account of the app was faster. Now it is visible, so this one counts as created by hand.
-  (await insertResourceBound(params, false)) ??
+  (await insertResourceBound(params, false, db)) ??
   fail(err.internal("Failed to create service account"));
 
-export const createStandalone = async (params: {
-  name: string;
-  kind: StandaloneServiceAccountKind;
-  createdBy?: string | null;
-}): Promise<Result<ServiceAccount>> => {
+export const createStandalone = async (
+  params: {
+    name: string;
+    kind: StandaloneServiceAccountKind;
+    createdBy?: string | null;
+  },
+  db: SQL = sql,
+): Promise<Result<ServiceAccount>> => {
   const name = trimRequired(params.name);
   if (!name) return fail(err.badInput("Service account name is required"));
   if (name.length > MAX_NAME_LENGTH) return fail(err.badInput(`Service account name must be ${MAX_NAME_LENGTH} characters or fewer`));
@@ -257,7 +262,7 @@ export const createStandalone = async (params: {
     return fail(err.badInput("Service account kind must be standalone or agent"));
 
   try {
-    const [row] = await sql<DbServiceAccount[]>`
+    const [row] = await db<DbServiceAccount[]>`
       INSERT INTO auth.service_accounts AS sa (name, kind, account_access, created_by)
       VALUES (${name}, ${params.kind}, 'own', ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}

@@ -49,6 +49,7 @@ const actionSections = [
     label: "serviceAccounts",
     entries: [
       ["service_account_credential.create", "createApiKeyAudit", "ti ti-key"],
+      ["service_account_credential.replace", "replaceApiKeyAudit", "ti ti-refresh"],
       ["service_account_credential.revoke", "revokeApiKeyAudit", "ti ti-key-off"],
       ["service_account_credential.authenticate", "useApiKeyAudit", "ti ti-login"],
     ],

@@ -11,7 +11,7 @@ import type { CapabilityExecutionContext, CloudRuntime } from "@k2b/cloud/contra
 import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import * as cloudPermissions from "@k2b/cloud/server";
 import { type AuthContext, auth, userFromActor } from "@k2b/cloud/server";
-import { get as getSetting, serviceAccountCredentials } from "@k2b/cloud/services";
+import { get as getSetting, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
@@ -297,7 +297,7 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
 
     // The same real platform function used by createUserApiToken creates the delegated account;
     // createApiToken lets this fixture explicitly request read+write scopes.
-    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: administrator.id });
+    const delegated = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: administrator.id });
     if (!delegated.ok) throw new Error(delegated.error.message);
     accounts.push(delegated.data.id);
     delegatedAdmin = await apiToken(delegated.data.id, ["read", "write"]);
@@ -579,7 +579,7 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
   });
 
   test("book creation requires a write credential before making changes", async () => {
-    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: owner.id });
+    const delegated = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: owner.id });
     if (!delegated.ok) throw new Error(delegated.error.message);
     accounts.push(delegated.data.id);
     const state = () => sql`SELECT
@@ -616,7 +616,7 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
   test("account and read-authorized mutations reject Read credentials before domain queries", async () => {
     const administrator = await capabilityContext(admin);
     if (!administrator.user) throw new Error("Missing administrator");
-    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: administrator.user.id });
+    const delegated = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: administrator.user.id });
     if (!delegated.ok) throw new Error(delegated.error.message);
     const token = await apiToken(delegated.data.id, ["openid", "read"]);
     const meter = await meterSql();
@@ -641,7 +641,7 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
 
   test("delegated Read credentials retain reads and deny writes without effects", async () => {
     const target = await book("Delegated scope", owner);
-    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: owner.id });
+    const delegated = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: owner.id });
     if (!delegated.ok) throw new Error(delegated.error.message);
     accounts.push(delegated.data.id);
     const token = await apiToken(delegated.data.id, ["openid", "read"]);

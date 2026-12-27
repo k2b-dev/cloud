@@ -25,13 +25,14 @@ const authorityOf = async (token: string): Promise<RequestAuthority> => {
       kind: "service_account",
       serviceAccount: key.serviceAccount,
       delegatedUser: null,
-      scopes: key.credential.scopes,
+      scopes: key.credential.scopes ?? [],
+      ...(key.credential.scopes === null && { unscoped: true as const }),
       credentialId: key.credential.id,
       credentialExpiresAt: key.credential.expiresAt,
     },
     accessSubject: { type: "service_account", serviceAccountId: key.serviceAccount.id },
     credentialKind: "api_key",
-    scopes: key.credential.scopes,
+    scopes: key.credential.scopes ?? [],
   };
 };
 

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { LIVE_LIMITS, type LiveViewer } from "@k2b/cloud/events";
-import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
@@ -582,7 +582,9 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     }
     const limitedUser = limited.actor.kind === "user" ? limited.actor.user : null;
     if (!limitedUser) throw new Error("Expected fixture user");
-    const delegatedAccount = unwrap(await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: limitedUser.id }));
+    const delegatedAccount = unwrap(
+      await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: limitedUser.id }),
+    );
     accountIds.push(delegatedAccount.id);
     const delegated: BookCaller = {
       actor: { kind: "service_account", serviceAccount: delegatedAccount, delegatedUser: limitedUser, scopes: ["openid", "read"] },
@@ -827,7 +829,7 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     }
     if (cloudAdmin.actor.kind !== "user") throw new Error("Expected admin user");
     const serviceAccount = unwrap(
-      await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: cloudAdmin.actor.user.id }),
+      await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: cloudAdmin.actor.user.id }),
     );
     accountIds.push(serviceAccount.id);
     const delegated: BookCaller = {

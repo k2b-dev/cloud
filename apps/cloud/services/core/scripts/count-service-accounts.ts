@@ -113,7 +113,10 @@ async function load(tx: SQL): Promise<Data> {
     FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id = sa.delegated_user_id
     ORDER BY sa.created_at, sa.id`;
   const keys = await tx<KeyRow[]>`
-    SELECT id::text AS id, service_account_id::text AS service_account_id, name, kind, status, scopes,
+    SELECT id::text AS id, service_account_id::text AS service_account_id, name, kind, status,
+      -- A new key has no scopes (NULL) and no limit. Here it counts like the full key from before.
+      COALESCE(scopes, CASE (SELECT sa.kind FROM auth.service_accounts sa WHERE sa.id = service_account_id)
+        WHEN 'user_delegated' THEN ARRAY[]::text[] ELSE ARRAY['read', 'write', 'admin'] END) AS scopes,
       status = 'active' AND (expires_at IS NULL OR expires_at > now()) AS live,
       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created,
       to_char(last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS last_used,

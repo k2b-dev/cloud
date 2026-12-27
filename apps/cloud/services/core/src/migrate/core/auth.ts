@@ -3,6 +3,7 @@ import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/ident
 import { addColumns, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import { migrateAccountAdminSchema } from "./account-admins";
 import { migrateAccountSources } from "./account-sources";
+import { migrate as migrateApiKeys } from "./api-keys";
 import { migrateAppBootstrap } from "./app-bootstrap";
 import { migrateAppKeys } from "./app-keys";
 import { migrateAppMigration } from "./app-migration";
@@ -722,12 +723,6 @@ export const migrate = async (): Promise<void> => {
     WHERE delegated_user_id IS NOT NULL
   `.simple();
   await sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS uniq_service_accounts_user_delegated
-    ON auth.service_accounts(delegated_user_id)
-    WHERE kind = 'user_delegated'
-      AND delegated_user_id IS NOT NULL
-  `.simple();
-  await sql`
     CREATE INDEX IF NOT EXISTS idx_service_accounts_resource
     ON auth.service_accounts(app_id, resource_type, resource_id)
     WHERE app_id IS NOT NULL AND resource_type IS NOT NULL AND resource_id IS NOT NULL
@@ -895,7 +890,7 @@ export const migrate = async (): Promise<void> => {
       status TEXT NOT NULL DEFAULT 'active',
       token_prefix TEXT NOT NULL UNIQUE,
       secret_hash TEXT NOT NULL,
-      scopes TEXT[] NOT NULL DEFAULT '{}',
+      scopes TEXT[] DEFAULT '{}',
       expires_at TIMESTAMPTZ,
       last_used_at TIMESTAMPTZ,
       created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -920,13 +915,22 @@ export const migrate = async (): Promise<void> => {
     WHERE status = 'active'
   `.simple();
   await migrateAppKeys();
+  await migrateApiKeys();
   await sql`
+    -- Exempt is only the account with which an app itself signs in.
+    CREATE OR REPLACE FUNCTION auth.is_managed_without_keys(account auth.service_accounts) RETURNS boolean AS $$
+      SELECT account.managed_by_app IS NOT NULL AND (account.owned_by_type = 'cloud.app'
+        AND account.owned_by_id = account.managed_by_app AND account.managed_for_type IS NULL) IS NOT TRUE
+    $$ LANGUAGE sql IMMUTABLE;
     CREATE OR REPLACE FUNCTION auth.check_service_account_credential_owner() RETURNS trigger AS $$
     DECLARE account auth.service_accounts%ROWTYPE;
     BEGIN
       SELECT * INTO account FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
       IF account.kind = 'code' THEN
         RAISE EXCEPTION 'Code accounts cannot hold credentials' USING ERRCODE = '23514';
+      END IF;
+      IF auth.is_managed_without_keys(account) THEN
+        RAISE EXCEPTION 'An app manages this account, so it cannot hold credentials' USING ERRCODE = '23514';
       END IF;
       IF NEW.kind = 'app_key' AND NOT (
         account.kind = 'resource_bound' AND account.resource_type = 'cloud.app'
@@ -943,7 +947,7 @@ export const migrate = async (): Promise<void> => {
     CREATE OR REPLACE FUNCTION auth.check_service_account_credential_transition() RETURNS trigger AS $$
     BEGIN
       IF EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = NEW.id AND (
-        NEW.kind = 'code' OR (c.kind = 'app_key' AND NOT (
+        NEW.kind = 'code' OR auth.is_managed_without_keys(NEW) OR (c.kind = 'app_key' AND NOT (
           NEW.kind = 'resource_bound' AND NEW.resource_type = 'cloud.app' AND NEW.resource_id = NEW.app_id
         ))
       )) THEN
@@ -953,7 +957,8 @@ export const migrate = async (): Promise<void> => {
     END;
     $$ LANGUAGE plpgsql;
     CREATE OR REPLACE TRIGGER service_account_credential_transition
-      BEFORE UPDATE OF kind, app_id, resource_type, resource_id ON auth.service_accounts
+      BEFORE UPDATE OF kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, managed_by_app, managed_for_type
+      ON auth.service_accounts
       FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_transition();
   `.simple();
   await migrateAppMigration();

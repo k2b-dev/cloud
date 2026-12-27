@@ -12,6 +12,7 @@ import type { AppMeta } from "../contracts/app";
 import { AppAccessRuleSchema, type FixedAppAccessRule } from "../contracts/app-access";
 import { sql } from "../runtime/clients";
 import { userFromActor } from "../server/actor";
+import { isUnlimitedApiKey } from "../server/credential-scope";
 import { type AuthContext, auth, type RequestAuthority } from "../server/middleware/auth";
 import { buildAccessPrincipalCondition } from "../server/services/access";
 import { logger } from "./logging";
@@ -54,16 +55,8 @@ export const credentialAllows = (authority: RequestAuthority, appId: string): bo
   }
   const credentialKind = authority.credentialKind === "invocation" ? actor.delegation?.credentialKind : authority.credentialKind;
   if (authority.scopes.includes("ai:inference")) return false;
-  // Full personal API keys intentionally carry no scopes. Resource/standalone
-  // keys retain their caps; app-prefixed scopes are already used by applications.
-  if (credentialKind === "session" || credentialKind === "mandate") return true;
-  if (
-    credentialKind === "api_key" &&
-    actor.kind === "service_account" &&
-    actor.serviceAccount.kind === "user_delegated" &&
-    authority.scopes.length === 0
-  )
-    return true;
+  // Keys with scopes retain their caps; app-prefixed scopes are already used by applications.
+  if (credentialKind === "session" || credentialKind === "mandate" || isUnlimitedApiKey(authority)) return true;
   return authority.scopes.some((scope) =>
     ["read", "write", "admin", `${appId}:read`, `${appId}:write`, `${appId}:admin`, `${appId}:*`].includes(scope),
   );

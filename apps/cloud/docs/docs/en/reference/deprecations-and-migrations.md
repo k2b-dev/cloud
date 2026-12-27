@@ -5,10 +5,33 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Deprecations and migrations
+
+## New API keys have no scopes
+
+A key that a person creates for themselves, and a new **Full access** key of an
+agent, has no scopes of its own. Only the access of its account limits it. Keys
+from before keep their scopes and their rights, and there is no manual step.
+
+- **Your application compares scopes by name.** It refuses such a key, because
+  `actor.scopes` is an empty list. Use a
+  [permission context](/en/docs/identity/permission-context), or check
+  `actor.unscoped`.
+- **Your application reads `serviceAccountCredentials` from
+  `@k2b/cloud/services`.** `scopes` can now be `null`. This means "no limit", while
+  an empty list allows nothing outside the key of a person.
+- **Your application looks up the account of a person's API keys.** A person now
+  has one account for each new key. `serviceAccounts.getUserDelegated()` and
+  `serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount()` are gone.
+- **You update an installation.** Update Core and the applications together. An
+  application with an older `@k2b/cloud` refuses new keys. After a person has a
+  second key, an older Core does not start on this database, because it wants to
+  allow one account per person again.
+
+See [Agents](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
 
 ## Service accounts name their owner
 

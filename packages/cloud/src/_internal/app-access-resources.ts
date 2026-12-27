@@ -5,6 +5,7 @@ import type { AppMeta } from "../contracts/app";
 import { type AppAccessDeclaration, type AppAccessRule, AppAccessRuleSchema, type ResourceAppAccessAdapter } from "../contracts/app-access";
 import type { AppRegistryEntry } from "../contracts/registry";
 import { sql } from "../runtime/clients";
+import { signedInScopes } from "../server/credential-scope";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { coreOrigin } from "../services/identity/core-origin";
 import { invocationAuthorityFromRequest } from "../services/identity/invocation-authority";
@@ -86,7 +87,7 @@ export const probeAuthority = (authority: RequestAuthority): InvocationAuthority
     ...(actor.kind === "service_account" && actor.credentialId ? { credential_id: actor.credentialId } : {}),
     ...(provenance.oauthClientId ? { oauth_client_id: provenance.oauthClientId } : {}),
     ...(provenance.credentialExpiresAt ? { credential_expires_at: provenance.credentialExpiresAt } : {}),
-    scopes: authority.scopes,
+    scopes: signedInScopes(authority),
     ...(provenance.mandateId
       ? {
           mandate_id: provenance.mandateId,

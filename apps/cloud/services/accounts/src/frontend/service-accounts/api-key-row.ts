@@ -28,7 +28,7 @@ export type KeySource = {
   name: string;
   status: "active" | "revoked";
   tokenPrefix: string;
-  scopes: readonly string[];
+  scopes: readonly string[] | null;
   expiresAt: string | Date | null;
   lastUsedAt: string | Date | null;
   createdAt: string | Date;

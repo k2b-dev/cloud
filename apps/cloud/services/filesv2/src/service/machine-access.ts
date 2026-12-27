@@ -85,7 +85,7 @@ export async function currentCredential(actor: Extract<RequestActor, { kind: "se
       credential.serviceAccountId !== account.id ||
       credential.status !== "active" ||
       (credential.expiresAt && Date.parse(credential.expiresAt) <= Date.now()) ||
-      actor.scopes.some((scope) => !credential.scopes.includes(scope))
+      actor.scopes.some((scope) => !credential.scopes?.includes(scope))
     )
       throw new FilesError("forbidden", 403);
   }

@@ -1,8 +1,12 @@
 import { accounts } from "../../packages/cloud/src/services/accounts";
 import { serviceAccountCredentials } from "../../packages/cloud/src/services/service-account-credentials";
+import { serviceAccounts } from "../../packages/cloud/src/services/service-accounts";
 import { session } from "../../packages/cloud/src/services/session";
 
-/** Use the production personal-key issuer, including its empty-scope full-access contract. */
+/**
+ * One key from the production personal-key issuer, which has no scopes and an account of its own, and
+ * two limited keys from before that share the account `accountId`.
+ */
 export const personalApiKeys = async (userId: string, sessionToken: string) => {
   const user = await accounts.users.get({ id: userId });
   const authenticated = await session.authenticate(sessionToken);
@@ -13,23 +17,24 @@ export const personalApiKeys = async (userId: string, sessionToken: string) => {
     name: "Full access control",
   });
   if (!full.ok) throw new Error(full.error.message);
-  const read = await serviceAccountCredentials.createApiToken({
-    serviceAccountId: full.data.credential.serviceAccountId,
-    name: "Read control",
-    scopes: ["read"],
-  });
-  const write = await serviceAccountCredentials.createApiToken({
-    serviceAccountId: full.data.credential.serviceAccountId,
-    name: "Write control",
-    scopes: ["write"],
-  });
-  if (!read.ok) throw new Error(read.error.message);
-  if (!write.ok) throw new Error(write.error.message);
-  if (full.data.credential.scopes.length) throw new Error("Full personal key must retain its stored scope contract");
+  if (full.data.credential.scopes !== null) throw new Error("A full personal key has no scopes");
+  const shared = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: userId });
+  if (!shared.ok) throw new Error(shared.error.message);
+  const accountId = shared.data.id;
+  const limited = async (scope: "read" | "write") => {
+    const key = await serviceAccountCredentials.createApiToken({
+      serviceAccountId: accountId,
+      name: `${scope === "read" ? "Read" : "Write"} control`,
+      scopes: [scope],
+    });
+    if (!key.ok) throw new Error(key.error.message);
+    return key.data.token;
+  };
+  const [read, write] = [await limited("read"), await limited("write")];
   return {
-    accountId: full.data.credential.serviceAccountId,
+    accountId,
     full: { authorization: `Bearer ${full.data.token}` },
-    read: { authorization: `Bearer ${read.data.token}` },
-    write: { authorization: `Bearer ${write.data.token}` },
+    read: { authorization: `Bearer ${read}` },
+    write: { authorization: `Bearer ${write}` },
   };
 };

@@ -1,6 +1,6 @@
 import { beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -238,7 +238,7 @@ sharingSuite("venue named machine grants at the REST boundary", () => {
       const id = crypto.randomUUID();
       await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
         VALUES (${id}::uuid, ${`venue-create-${id}`}, 'local', 'user', 'Venue creator')`;
-      const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: id });
+      const delegated = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: id });
       if (!delegated.ok) throw new Error(delegated.error.message);
       const machine = await insertAccount(`Venue create ${id}`);
       const slugs: string[] = [];
@@ -291,7 +291,7 @@ sharingSuite("venue named machine grants at the REST boundary", () => {
     const id = crypto.randomUUID();
     await sql`INSERT INTO auth.users (id, uid, provider, profile)
       VALUES (${id}::uuid, ${`venue-calendar-${id}`}, 'local', 'user')`;
-    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: id });
+    const delegated = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: id });
     if (!delegated.ok) throw new Error(delegated.error.message);
     try {
       const cookie = `session_token=${await createTestSession(id)}`;
@@ -329,7 +329,7 @@ sharingSuite("venue named machine grants at the REST boundary", () => {
     const slug = `delegated-${venueId}`;
     await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
       VALUES (${id}::uuid, ${`venue-delegated-${id}`}, 'local', 'user', 'Venue owner')`;
-    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: id });
+    const delegated = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: id });
     if (!delegated.ok) throw new Error(delegated.error.message);
     try {
       await sql`INSERT INTO venue.venues (id, short_id, name, slug, public_enabled)
