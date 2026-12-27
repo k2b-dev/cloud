@@ -11,8 +11,8 @@ export type CalendarWindows = {
   closeWindow: (back?: boolean) => void;
   /** Puts it beside what it belongs to again, because that moved. */
   placeWindow: () => void;
-  /** The window that shows says how it is placed. */
-  followWindow: (place: (() => void) | undefined) => void;
+  /** A window that shows says how it is placed, until the returned function runs. The one for something new can stand below another. */
+  followWindow: (place: () => void) => () => void;
   /** Entries that only a window knows, such as those of a day that loaded for its list. */
   lendEntries: (find: ((id: string) => Entry | undefined) | undefined) => void;
   lentEntry: (id: string) => Entry | undefined;
@@ -24,7 +24,7 @@ export type CalendarWindows = {
  */
 export const createWindows = (opening: () => void): CalendarWindows => {
   const [shown, setShown] = createSignal<SmallWindow>();
-  let place: (() => void) | undefined;
+  const places = new Set<() => void>();
   let lent: ((id: string) => Entry | undefined) | undefined;
   let goBack: (() => HTMLElement | undefined) | undefined;
   return {
@@ -40,9 +40,12 @@ export const createWindows = (opening: () => void): CalendarWindows => {
       setShown(undefined);
       if (back) goBack?.()?.focus({ preventScroll: true });
     },
-    placeWindow: () => place?.(),
-    followWindow: (next) => {
-      place = next;
+    placeWindow() {
+      for (const place of places) place();
+    },
+    followWindow(place) {
+      places.add(place);
+      return () => places.delete(place);
     },
     lendEntries: (find) => {
       lent = find;

@@ -1,5 +1,6 @@
-import { coveredForEscape } from "../../internal/open-layers";
+import { noteOpened } from "../../internal/open-layers";
 import type { Clock } from "./clock";
+import { isInFront } from "./layers";
 import type { Point } from "./zoom";
 
 /** Something the pointer lifted and now carries. */
@@ -49,6 +50,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     target: EventTarget | null;
     pressed: Pressed;
     carried?: Carried;
+    /** Stands for what is carried in the order of all that opened. It is never in the page. */
+    layer?: Element;
     time: number;
     stop: () => void;
   };
@@ -92,6 +95,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       return;
     }
     current.carried = carried;
+    current.layer = document.createElement("i");
+    noteOpened(current.layer);
     current.time = clock.now();
     try {
       root.setPointerCapture(current.id);
@@ -165,8 +170,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     event.stopPropagation();
   };
   const escape = (event: KeyboardEvent) => {
-    // Something that opened meanwhile, such as a question of the page, takes the key first.
-    if (event.key !== "Escape" || !state?.carried || coveredForEscape(root)) return;
+    // Something that opened meanwhile, such as a question of the page or a card, takes the key first.
+    if (event.key !== "Escape" || !state?.layer || !isInFront(state.layer)) return;
     event.preventDefault();
     event.stopPropagation();
     cancel();

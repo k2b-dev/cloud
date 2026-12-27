@@ -121,12 +121,13 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
       event.preventDefault();
       event.stopPropagation();
     };
-    if (editing.open()) return;
+    // It stands in front of the window for something new, when both are open.
     if (calendar.window()) {
       // An entry without an address is no link, so the browser does not press it.
       if (event.key === "Enter" || event.key === " ") pressEntry(event);
       return;
     }
+    if (editing.open()) return;
     if (editing.keys(event)) return done();
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
     if (inBand(event, event.target) || inHours(event, event.target)) return done();
