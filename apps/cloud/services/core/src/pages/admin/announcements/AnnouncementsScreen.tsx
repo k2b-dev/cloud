@@ -6,6 +6,7 @@ import { dates } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  announce,
   Bar,
   Button,
   Choice,
@@ -16,8 +17,8 @@ import {
   Input,
   Menu,
   type NavProps,
-  Notice,
   Pane,
+  Picture,
   Select,
   StatusRow,
   Table,
@@ -68,6 +69,7 @@ const MomentField = (props: {
   name: string;
   label: string;
   hint: string;
+  error?: string;
   empty: string;
   value: string;
   timeZone: string;
@@ -88,7 +90,7 @@ const MomentField = (props: {
     return current ? dates.instantToZonedInput(current, props.timeZone) : undefined;
   };
   return (
-    <Field name={props.name} label={props.label} hint={props.hint}>
+    <Field name={props.name} label={props.label} hint={props.hint} error={props.error}>
       <Button icon="calendar-event" disabled={props.disabled} onClick={() => setOpen(true)}>
         {shown()}
       </Button>
@@ -126,6 +128,19 @@ const MomentField = (props: {
   );
 };
 
+/** Which fields the server refuses, by the rules of `CreateAnnouncementSchema` and the announcement service. */
+const refusedFields = (draft: Draft): Refused => {
+  const from = Date.parse(draft.publishedAt);
+  const until = Date.parse(draft.expiresAt);
+  return {
+    title: draft.title.trim().length > 180,
+    body: draft.body.trim().length > 20_000,
+    publishedAt: Boolean(draft.publishedAt) && Number.isNaN(from),
+    expiresAt: Boolean(draft.expiresAt) && (Number.isNaN(until) || until <= from),
+  };
+};
+type Refused = { title?: boolean; body?: boolean; publishedAt?: boolean; expiresAt?: boolean };
+
 /**
  * Announcements and banners on v2: the list with its key figures, and the open entry beside it as a form that creates,
  * saves or deletes it through the announcements API. What is open lives in the address (`?entry=`).
@@ -149,7 +164,23 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
   const busy = () => saveMutation.loading() || removeMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const [tried, setTried] = createSignal(false);
-  const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+  /** The fields the last save was refused for; a field leaves it as soon as it changes. */
+  const [refused, setRefused] = createSignal<Refused>({});
+  const change = (patch: Partial<Draft>) => {
+    setDraft((current) => ({ ...current, ...patch }));
+    // the end is refused because of the beginning too
+    const dates = "publishedAt" in patch || "expiresAt" in patch ? { publishedAt: false, expiresAt: false } : {};
+    setRefused((current) => ({
+      ...current,
+      ...("title" in patch ? { title: false } : {}),
+      ...("body" in patch ? { body: false } : {}),
+      ...dates,
+    }));
+  };
+  const fail = (words: string) => {
+    setError(words);
+    announce(words, { assertive: true });
+  };
   const message = async (response: { json(): Promise<unknown> }, fallback: string) => {
     const body = await response.json().catch(() => null);
     return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
@@ -163,6 +194,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
       if (!value.title.trim() || !value.body.trim()) return;
 
       setError(null);
+      setRefused({});
       const current = intent.entry;
       try {
         const payload = {
@@ -184,12 +216,19 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               { json: { ...payload, expiresAt: toIso(value.expiresAt) } },
               { init: { signal: abortSignal } },
             );
+        if (response.status === 400) {
+          const fields = refusedFields(value);
+          if (Object.values(fields).some(Boolean)) {
+            setRefused(fields);
+            return;
+          }
+        }
         if (!response.ok) throw new Error(await message(response, current ? t().updateFailed : t().createFailed));
         toast(current ? t().updated : t().created, { status: "ok" });
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(failure instanceof Error ? failure.message : t().updateFailed);
+        fail(failure instanceof Error ? failure.message : t().updateFailed);
         throw failure;
       }
     },
@@ -212,7 +251,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(failure instanceof Error ? failure.message : t().deleteFailed);
+        fail(failure instanceof Error ? failure.message : t().deleteFailed);
         throw failure;
       }
     },
@@ -290,6 +329,30 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             detail
             label={creating() ? t().newAnnouncement : t().editAnnouncement}
             back={{ label: t().announcements, href: ANNOUNCEMENTS_PATH }}
+            footFixed
+            foot={
+              <>
+                <Show when={entry()}>
+                  <Button
+                    variant="text"
+                    danger
+                    icon="trash"
+                    disabled={busy()}
+                    mutation={removeMutation}
+                    failed={false}
+                    action={() => void remove()}
+                  >
+                    {t().delete}
+                  </Button>
+                </Show>
+                <Button href={ANNOUNCEMENTS_PATH} disabled={busy()}>
+                  {t().cancel}
+                </Button>
+                <Button variant="primary" mutation={saveMutation} busy={removeMutation.loading()} failed={false} action={() => void save()}>
+                  {creating() ? t().create : t().save}
+                </Button>
+              </>
+            }
             head={
               <Bar
                 start={<Text type="body">{creating() ? t().newAnnouncement : (entry()?.title ?? "")}</Text>}
@@ -297,24 +360,42 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               />
             }
           >
-            <Show when={error()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
-            <Field name="kind" label={t().type} hint={draft().kind === "banner" ? t().bannerDescription : t().announcementDescription}>
+            <Field name="kind" hint={t().announcementReach}>
               <Choice
+                cards
                 name="kind"
+                label={t().type}
                 value={draft().kind}
                 disabled={busy()}
                 options={[
-                  { value: "announcement", label: t().announcement },
-                  { value: "banner", label: t().banner },
+                  {
+                    value: "announcement",
+                    label: t().announcement,
+                    meta: t().announcementEffect,
+                    picture: <Picture.Page shows="window" />,
+                  },
+                  { value: "banner", label: t().banner, meta: t().bannerEffect, picture: <Picture.Page shows="banner" /> },
                 ]}
                 onChange={(value) => change({ kind: value === "banner" ? "banner" : "announcement" })}
               />
             </Field>
-            <Field name="title" label={t().title} hint={t().titleDescription} error={required(draft().title)} required>
+            <Field
+              name="title"
+              label={t().title}
+              hint={t().titleDescription}
+              error={refused().title ? t().titleTooLong : required(draft().title)}
+              required
+            >
               <Input value={draft().title} disabled={busy()} onInput={(value) => change({ title: value })} />
             </Field>
-            <Field name="body" label={t().body} hint={t().bodyDescription} error={required(draft().body)} required>
-              <Input multiline value={draft().body} disabled={busy()} onInput={(value) => change({ body: value })} />
+            <Field
+              name="body"
+              label={t().body}
+              hint={t().bodyDescription}
+              error={refused().body ? t().bodyTooLong : required(draft().body)}
+              required
+            >
+              <Input multiline rows={4} value={draft().body} disabled={busy()} onInput={(value) => change({ body: value })} />
             </Field>
             <Field name="tone" label={t().tone} hint={t().toneDescription}>
               <Select
@@ -335,6 +416,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 name="publishedAt"
                 label={t().publishDate}
                 hint={t().publishDateDescription}
+                error={refused().publishedAt ? t().publishDateInvalid : undefined}
                 empty={t().publishNow}
                 value={draft().publishedAt}
                 timeZone={props.timeZone}
@@ -345,39 +427,25 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 name="expiresAt"
                 label={t().expiryDate}
                 hint={t().expiryDateDescription}
-                empty={t().noExpiry}
+                error={refused().expiresAt ? t().expiryTooEarly : undefined}
+                empty={t().noEnd}
                 value={draft().expiresAt}
                 timeZone={props.timeZone}
                 disabled={busy()}
                 onChange={(value) => change({ expiresAt: value })}
               />
             </Field.Row>
-            <Bar
-              start={
-                <Show when={entry()}>
-                  <Button
-                    variant="text"
-                    danger
-                    icon="trash"
-                    disabled={busy()}
-                    mutation={removeMutation}
-                    failed={false}
-                    action={() => void remove()}
-                  >
-                    {t().delete}
-                  </Button>
-                </Show>
-              }
-              end={
-                <>
-                  <Button href={ANNOUNCEMENTS_PATH} disabled={busy()}>
-                    {t().cancel}
-                  </Button>
-                  <Button mutation={saveMutation} busy={removeMutation.loading()} failed={false} action={() => void save()}>
-                    {creating() ? t().create : t().save}
-                  </Button>
-                </>
-              }
+            {/* what went wrong as a whole, in a room of its own from the start, so nothing moves when it comes */}
+            <Field.Swap
+              shown={error() ? "failed" : "quiet"}
+              versions={{
+                quiet: null,
+                failed: (
+                  <Text tone="bad" icon="alert-circle">
+                    {error() ?? t().updateFailed}
+                  </Text>
+                ),
+              }}
             />
           </Pane>
         ) : undefined}

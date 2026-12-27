@@ -280,20 +280,19 @@ test("a failed reply keeps its text with Try again, and only the author deletes"
 test("requesting changes asks for a text that names who gets it, keeps the draft, and sends the outcome", async () => {
   await goto(review);
   await settled(page);
-  await button("Änderungen anfordern …").click();
+  await button("Zurückgeben …").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByText("Lea Muster bekommt deine Nachricht.", { exact: false }).waitFor();
+  await dialog.getByText("Lea Muster kann nachbessern und eine neue Version einreichen.", { exact: false }).waitFor();
   await dialog.getByText("3 Kommentare am Code gehen mit.").waitFor();
-  for (const name of ["Ablehnen …", "Änderungen anfordern …"])
-    expect(await dialog.getByRole("radio", { name, exact: true }).count()).toBe(1);
-  await dialog.getByRole("button", { name: "Änderungen anfordern" }).click();
-  await dialog.getByText("Schreib kurz, was sich ändern soll.").waitFor();
+  for (const name of ["Ablehnen", "Zurückgeben"]) expect(await dialog.getByRole("radio", { name, exact: true }).count()).toBe(1);
+  await dialog.getByRole("button", { name: "Zurückgeben" }).click();
+  await dialog.getByText("Fehlt noch.").waitFor();
   expect(fixture.requests).toEqual([]);
   await dialog.getByRole("textbox").fill("Bitte nur Rückrufwünsche.");
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
-  await button("Änderungen anfordern …").click();
+  await button("Zurückgeben …").click();
   expect(await page.getByRole("dialog").getByRole("textbox").inputValue()).toBe("Bitte nur Rückrufwünsche.");
-  await page.getByRole("dialog").getByRole("button", { name: "Änderungen anfordern" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Zurückgeben" }).click();
   await reload();
   await main().getByText("Jana Probe hat Änderungen an Version 3 angefordert.").waitFor();
   expect(fixture.requests).toEqual([
@@ -316,9 +315,9 @@ test("a refused decision keeps the dialog with its text; approving sends the bin
   await goto(`${review}&state=dialogfail`);
   await button("Ablehnen …").click();
   const dialog = page.getByRole("dialog");
-  expect(await dialog.getByRole("radio", { name: "Ablehnen …", exact: true }).isChecked()).toBe(true);
+  expect(await dialog.getByRole("radio", { name: "Ablehnen", exact: true }).isChecked()).toBe(true);
   await dialog.getByRole("textbox").fill("Nicht bei uns.");
-  await dialog.getByRole("button", { name: "Version 3 ablehnen" }).click();
+  await dialog.getByRole("button", { name: "Ablehnen" }).click();
   await dialog.getByText("Nicht entschieden. Dein Text bleibt hier.", { exact: false }).waitFor();
   expect(await dialog.getByRole("textbox").inputValue()).toBe("Nicht bei uns.");
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
@@ -393,7 +392,7 @@ test("a review opens as its own page on the phone, with the way back to the list
   expect(await back.getAttribute("href")).toBe("/admin/code?sec=approvals");
   // The decisions stand at the review's foot on the phone too (mockup code-admin v13): both, the approve once on the page.
   const deck = main().locator(".ca-deck");
-  await deck.getByRole("button", { name: "Änderungen anfordern …", exact: true }).waitFor();
+  await deck.getByRole("button", { name: "Zurückgeben …", exact: true }).waitFor();
   expect(await main().getByRole("button", { name: "Version 3 freigeben" }).filter({ visible: true }).count()).toBe(1);
   await deck.getByRole("button", { name: "Version 3 freigeben" }).waitFor();
   await back.click();

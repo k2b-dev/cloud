@@ -5,7 +5,7 @@ section: AI
 order: 1020
 description: Configure models and providers without exposing credentials to application clients.
 tags: [ai, models, providers]
-updated: 2026-11-17
+updated: 2026-12-27
 ---
 
 # Models and providers
@@ -46,13 +46,16 @@ connections require an explicit URL. IDs cannot change after creation.
 
 ## Choose the data boundary
 
-The data boundary says where a provider may process data:
+The data boundary says where the requests to a provider go. When you add a
+provider under **Administration → AI → Providers**, **Where do the requests
+go?** asks for it, and each answer shows a picture of it. You state the
+boundary; Cloud does not check it against the address.
 
 | `dataBoundary` | Administration label | Who uses its models |
 | --- | --- | --- |
-| `private` | Private | Everyone the model is shared with, including apps with private data |
-| `hosted` | Hosted | Everyone the model is shared with; private data stays on private models |
-| `restricted` | No privacy commitment | Only application server code that names a model ID |
+| `private` | Private | Everyone the model is shared with, including apps that ask only for private models |
+| `hosted` | Hosted | Everyone the model is shared with, except apps that ask only for private models |
+| `restricted` | No promise | Only application server code that names a model ID |
 
 Choose `restricted` for a provider that makes no data-protection commitment,
 such as a free API tier that may train on its inputs. Cloud keeps its models
@@ -67,7 +70,8 @@ away from every use by a person:
 - the provider accepts only chat models; audio models fail with
   `restricted_boundary`.
 
-The boundary is fixed for `restricted`: a provider never changes to or from
+The boundary is fixed for `restricted`, and the dialog says so next to the
+question as soon as you choose it: a provider never changes to or from
 it, and such an update fails with `boundary_fixed`. Running chats and
 background tasks keep a model they already resolved, so a later change could
 not take effect safely. Create a new provider for another boundary. Private
@@ -82,7 +86,9 @@ application calls which model.
 Supply a key separately with `cld admin ai providers key local --key-file key.txt --yes`.
 Keys and additional headers are encrypted and write-only. Reads return
 `credentialSet` and `requestHeaderNames`. A stored key does not mean the
-connection has been tested successfully. Extra headers are supported for vLLM
+connection has been tested successfully. In the dialog, **Test connection**
+checks the address and the key before you save. A refused key or address is
+marked at its field, and everything you entered stays. Extra headers are supported for vLLM
 and OpenAI-compatible connections. Changing the connection type or base URL
 clears the stored key and additional headers and resets the connection status.
 Enter the key again and test the connection after either change.

@@ -475,7 +475,11 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
         </Show>
         {detail()}
       </Pane.Split>
-      <AddProviderDialog open={adding() === "provider"} onClose={() => setAdding(null)} />
+      <AddProviderDialog
+        open={adding() === "provider"}
+        onClose={() => setAdding(null)}
+        existing={providers().map((provider) => provider.id)}
+      />
       <Show when={addModelsFor()}>
         {(entry) => (
           <AddModelsDialog

@@ -9202,6 +9202,10 @@
   align-items: baseline;
   text-align: start;
 }
+/* a deed's own words (Button reserve) stand in the middle of that place, as they do in every other button */
+.k2-ui .k2-btn-label[data-reserve="center"] {
+  justify-items: center;
+}
 .k2-ui .k2-btn-label[data-reserve]::after {
   grid-area: 1 / 1;
 }
@@ -10935,6 +10939,10 @@
 }
 .k2-ui .k2-fswap-version > .k2-frow {
   padding: 0;
+}
+/* what folds in a version keeps its own edge, so its title starts where the fields do */
+.k2-ui .k2-fswap-version > .k2-disc {
+  margin-inline: calc(-1 * var(--k2-edge));
 }
 /* as a cell of a row, the one field of a version stands on the row's lines: labels, controls and hints. Several fields
    stand below each other, and the height they need more goes under the controls of the row, not between them. */

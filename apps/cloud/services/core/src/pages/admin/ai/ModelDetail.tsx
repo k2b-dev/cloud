@@ -693,55 +693,66 @@ export default function ModelDetail(props: {
             </>
           }
         >
-          <Choice
-            name="model-access"
-            label={t().access}
-            value={draft().restricted ? "restricted" : "all"}
-            disabled={saving()}
-            options={[
-              { value: "all", label: t().accessAll },
-              { value: "restricted", label: t().accessRestricted },
-            ]}
-            onChange={(value) => update({ restricted: value === "restricted" })}
-          />
-          <Show when={draft().restricted}>
-            <For each={draft().grants}>
-              {(grant, index) => (
-                <Row
-                  avatar={{ name: principalLabel(grant, locale()) }}
-                  lines={[principalLabel(grant, locale())]}
-                  end={
-                    <Button
-                      danger
-                      variant="ghost"
-                      icon="x"
-                      label={t().delete}
-                      disabled={saving()}
-                      onClick={() => update({ grants: draft().grants.filter((_, position) => position !== index()) })}
-                    />
-                  }
-                />
-              )}
-            </For>
-            {/* one pick adds one row above; the picker holds nothing itself */}
-            <PrincipalPicker
-              label={t().addPrincipalLabel}
-              single
-              value={[]}
-              existing={draft().grants.map((grant) => grant.principal)}
-              allowServiceAccounts
+          <Field label={t().accessQuestion}>
+            <Choice
+              cards
+              name="model-access"
+              value={draft().restricted ? "restricted" : "all"}
               disabled={saving()}
-              onChange={([picked]) => {
-                if (picked)
-                  update({
-                    grants: [
-                      ...draft().grants,
-                      { principal: picked.principal, displayName: picked.display.displayName, avatarHash: picked.display.avatarHash },
-                    ],
-                  });
-              }}
+              options={[
+                { value: "all", label: t().accessAll, meta: t().accessAllEffect, mark: { icon: "users" } },
+                { value: "restricted", label: t().accessRestricted, meta: t().accessRestrictedEffect, mark: { icon: "user-check" } },
+              ]}
+              onChange={(value) => update({ restricted: value === "restricted" })}
             />
-          </Show>
+          </Field>
+          {/* the picker keeps its room while everyone may use the model, so the choice moves nothing below it */}
+          <Field.Swap
+            shown={draft().restricted ? "restricted" : "all"}
+            versions={{
+              all: null,
+              restricted: (
+                <>
+                  <For each={draft().grants}>
+                    {(grant, index) => (
+                      <Row
+                        avatar={{ name: principalLabel(grant, locale()) }}
+                        lines={[principalLabel(grant, locale())]}
+                        end={
+                          <Button
+                            danger
+                            variant="ghost"
+                            icon="x"
+                            label={t().delete}
+                            disabled={saving()}
+                            onClick={() => update({ grants: draft().grants.filter((_, position) => position !== index()) })}
+                          />
+                        }
+                      />
+                    )}
+                  </For>
+                  {/* one pick adds one row above; the picker holds nothing itself */}
+                  <PrincipalPicker
+                    label={t().addPrincipalLabel}
+                    single
+                    value={[]}
+                    existing={draft().grants.map((grant) => grant.principal)}
+                    allowServiceAccounts
+                    disabled={saving()}
+                    onChange={([picked]) => {
+                      if (picked)
+                        update({
+                          grants: [
+                            ...draft().grants,
+                            { principal: picked.principal, displayName: picked.display.displayName, avatarHash: picked.display.avatarHash },
+                          ],
+                        });
+                    }}
+                  />
+                </>
+              ),
+            }}
+          />
         </Show>
       </Section>
 

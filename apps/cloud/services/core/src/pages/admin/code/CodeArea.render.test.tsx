@@ -145,7 +145,7 @@ test("a review shows access, policy and the three decisions beside the list", ()
     "Im Code",
     "Cloud prüft Zugriffe und Auslöser, nicht das Verhalten.",
     "3 von 3 Beispielen erfolgreich",
-    "Änderungen anfordern …",
+    "Zurückgeben …",
     "Version 3 freigeben",
     "Mit Gustav erklären",
     "Kommentare am Code",
@@ -164,10 +164,10 @@ test("a review shows access, policy and the three decisions beside the list", ()
 test("the first version has no changes view, and a decided version says what happened and freezes its comments", () => {
   const first = render({ sec: "approvals", id: data.FIXTURE_VERSIONS.lieferzeit1 });
   expect(first).not.toContain(">Änderungen<");
-  expect(text(first)).toContain("Änderungen anfordern …");
+  expect(text(first)).toContain("Zurückgeben …");
   const changes = text(render(review, "changes"));
   expect(changes).toContain("Du hast Änderungen an Version 3 angefordert.");
-  expect(changes).not.toContain("Änderungen anfordern …");
+  expect(changes).not.toContain("Zurückgeben …");
   expect(changes).not.toContain("Version 3 freigeben");
   expect(changes).toContain("Bitte nur für Mails mit einem Rückrufwunsch eine Aufgabe anlegen");
   expect(text(render(review, "rejected"))).toContain("Version 3 lässt sich nicht mehr einschalten.");

@@ -74,6 +74,8 @@ A button without words needs a `label`. It is the button's name and its tip. If 
 
 **Variants.** `secondary` is the default. `ghost` and `text` are for quiet actions. `ai` marks an action the assistant does with the person, such as “Investigate” on a failed run, and may stand beside the primary one. Write only the verb: assistive technology adds “Assistant” by itself.
 
+**Words that follow a choice.** Pass the other words as `reserve` where the button names what a choice above it does, such as “Send back” and “Reject”. The button is as wide as the longest from the start, so nothing beside it moves.
+
 **Tip.** A button without words shows its `label` in a tip: on hover after a moment, on the next button at once, and on keyboard focus at once. A press, Escape or an open menu closes it, and a touch never opens it. Use `tip` for shorter words, such as `label="Open invoice IN-1840"` with `tip="Open"` in a list. On a button with words, `tip` adds what the words leave out. For a symbol you draw yourself, set `aria-label` and `data-k2-tip={tipText()}`; never use the browser's `title`. Older code that still has a `title` on a button or link without visible words gets the same tip: the page takes the `title` over on the first hover or focus and uses it as the name where there is none.
 
 **Links.** Give a button that leads to an address an `href`, never an `onClick`. It is then a real link that also opens in a new tab. Add `onNavigate` when the page changes only a part of itself, such as another view of the same list.

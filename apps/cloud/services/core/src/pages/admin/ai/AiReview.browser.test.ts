@@ -396,7 +396,7 @@ test("provider conflicts render, merge and discard without reading a cleared acc
   await button("Discard my changes").waitFor();
   await button("Discard my changes").click();
   expect(await page.getByRole("textbox", { name: /^Name/ }).inputValue()).toBe(provider.label);
-  expect(await page.getByRole("textbox", { name: /^Base URL/ }).inputValue()).toBe(provider.baseUrl);
+  expect(await page.getByRole("textbox", { name: /^Address/ }).inputValue()).toBe(provider.baseUrl);
   expect(requests[1]).toEqual(expect.objectContaining({ revision: 4, label: "My connection", baseUrl: provider.baseUrl }));
 });
 
@@ -540,15 +540,15 @@ test("partial provider creation retries only pending key and header writes", asy
   await dialog.getByRole("radio").first().check();
   await page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
   await dialog.getByRole("textbox", { name: /^Name/ }).fill("Demo");
-  await dialog.getByRole("textbox", { name: /^Base URL/ }).fill("https://demo.example.org/v1");
-  await dialog.getByLabel(/^API key/).fill("fictional-key");
+  await dialog.getByRole("textbox", { name: /^Address/ }).fill("https://demo.example.org/v1");
+  await dialog.getByLabel(/^Key/).fill("fictional-key");
   await dialog.getByRole("button", { name: "Advanced" }).click();
   await dialog.getByRole("button", { name: "Add header" }).click();
   await dialog.getByPlaceholder("Name", { exact: true }).fill("x-demo");
   await dialog.getByPlaceholder("Value", { exact: true }).fill("fictional-value");
   for (let attempt = 1; attempt <= 3; attempt++) {
     await dialog.getByRole("button", { name: "Save and choose models" }).click();
-    await dialog.getByText(attempt === 1 ? "Synthetic key failure" : "Synthetic header failure", { exact: true }).waitFor();
+    await dialog.getByText(attempt === 1 ? "Synthetic key failure" : "Synthetic header failure").waitFor();
   }
   expect(posts).toBe(1);
   expect(keys).toBe(2);
@@ -663,7 +663,7 @@ for (const kind of ["provider", "models", "variant", "delete"] as const) {
         await page.getByRole("dialog").getByRole("textbox", { name: /^Name/ }).fill("Demo");
         await page
           .getByRole("dialog")
-          .getByRole("textbox", { name: /^Base URL/ })
+          .getByRole("textbox", { name: /^Address/ })
           .fill("https://demo.example.org/v1");
         await page.getByRole("dialog").getByRole("button", { name: "Save and choose models" }).click();
       } else if (kind === "models") {
@@ -823,7 +823,7 @@ test("model conflict retry retains a locally changed access mode", async () => {
   expect(requests[1]).toEqual(expect.objectContaining({ label: "Remote name", access: { expectedRevision: 1, entries: [] } }));
 });
 
-test("the boundary choice offers no privacy commitment without moving the test; that boundary stays fixed and apps-only", async () => {
+test("the boundary choice offers a provider without a promise without moving the test; that boundary stays fixed and apps-only", async () => {
   await page.route("**/api/admin/core/ai/providers", async (route) => {
     await json(route, { ...catalog.providers.find((entry) => entry.id === "gemini-api")!, id: "demo", revision: 1 });
   });
@@ -832,17 +832,17 @@ test("the boundary choice offers no privacy commitment without moving the test; 
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("radio").first().check();
   await dialog.getByRole("textbox", { name: /^Name/ }).fill("Gemini");
-  await dialog.getByRole("textbox", { name: /^Base URL/ }).fill("https://generativelanguage.example.org/v1beta/openai/");
+  await dialog.getByRole("textbox", { name: /^Address/ }).fill("https://generativelanguage.example.org/v1beta/openai/");
   const testButton = dialog.getByRole("button", { name: "Test connection" });
   await settled(page);
   const before = await testButton.boundingBox();
-  await dialog.getByRole("radio", { name: "No privacy commitment" }).check();
-  await dialog.getByText(/makes no data-protection commitment/).waitFor({ state: "visible" });
+  await dialog.getByRole("radio", { name: "No promise" }).check();
+  await dialog.getByText("Cannot be changed later.").waitFor({ state: "visible" });
   expect(await testButton.boundingBox()).toEqual(before);
   await dialog.getByRole("radio", { name: "Hosted" }).check();
   await settled(page);
   expect(await testButton.boundingBox()).toEqual(before);
-  await dialog.getByRole("radio", { name: "No privacy commitment" }).check();
+  await dialog.getByRole("radio", { name: "No promise" }).check();
   const created = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/admin/core/ai/providers"));
   await dialog.getByRole("button", { name: "Save and choose models" }).click();
   expect((await created).postDataJSON()).toEqual(expect.objectContaining({ dataBoundary: "restricted" }));

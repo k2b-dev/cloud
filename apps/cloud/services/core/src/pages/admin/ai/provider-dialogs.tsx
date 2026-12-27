@@ -14,6 +14,7 @@ import {
   Input,
   Loading,
   Notice,
+  Picture,
   Text,
   useLocale,
   useToast,
@@ -41,28 +42,54 @@ const useT = () => {
   return () => aiAreaMessages.resolve([locale()]).t;
 };
 
-const testLine = (t: AiAreaMessages, result: TestResult | null, busy: boolean): { tone?: "ok" | "bad"; text: string } => {
+const testLine = (t: AiAreaMessages, result: TestResult | null, busy: boolean): { tone?: "ok" | "bad"; text: string } | undefined => {
   if (busy) return { text: t.testBusy };
-  if (!result) return { text: t.testIdle };
+  if (!result) return undefined;
   if (result.status === "ok") return { tone: "ok", text: `${t.stOk}${result.latencyMs ? ` · ${Math.round(result.latencyMs)} ms` : ""}` };
   if (result.status === "key_rejected") return { tone: "bad", text: t.testFailKey };
   if (result.status === "unreachable") return { tone: "bad", text: t.testFailNet };
-  return { tone: "bad", text: result.message };
+  return { tone: "bad", text: aboutAddress(result.message) ? t.addressInvalidHelp : result.message };
 };
 
-const boundaryHelp = (t: AiAreaMessages, boundary: Boundary) =>
-  boundary === "private"
-    ? t.boundaryHelpPrivate
-    : boundary === "restricted"
-      ? `${t.boundaryHelpRestricted} ${t.boundaryChosenOnce}`
-      : t.boundaryHelpHosted;
+/** The server's check names the field it refuses first ("baseUrl: Invalid URL"). */
+const aboutAddress = (message: string) => message.startsWith("baseUrl:");
 
-const boundaryOptions = (t: AiAreaMessages, options: readonly Boundary[]) =>
-  options.map((value) => ({ value, label: value === "hosted" ? t.hosted : value === "private" ? t.private : t.boundaryRestricted }));
+/** The picture and the effect of each data boundary; what a boundary does today is decided in `packages/cloud/src/ai/settings.ts`. */
+const boundaryCard = (t: AiAreaMessages, boundary: Boundary) => {
+  if (boundary === "private")
+    return {
+      value: boundary,
+      label: t.private,
+      meta: t.boundaryEffectPrivate,
+      picture: (
+        <Picture.House>
+          <Picture.Sign icon="server-2" />
+        </Picture.House>
+      ),
+    };
+  const hosted = boundary === "hosted";
+  return {
+    value: boundary,
+    label: hosted ? t.hosted : t.boundaryRestricted,
+    meta: hosted ? t.boundaryEffectHosted : t.boundaryEffectRestricted,
+    picture: (
+      <>
+        <Picture.House>
+          <Picture.Sheet />
+        </Picture.House>
+        <Picture.Arrow from="left" />
+        <Picture.Sign
+          icon="server-2"
+          corner={hosted ? <Picture.Seal icon="shield-check" tone="ok" /> : <Picture.Seal icon="shield-off" tone="warn" />}
+        />
+      </>
+    ),
+  };
+};
 
 /**
- * The data boundary as a choice; each option says what it means in its own words, so switching never changes the
- * dialog's height and nothing below or above it moves.
+ * Where the requests of a provider go, as cards with a picture. The one choice that stays for good says so beside the
+ * question while it is chosen, and to assistive technology when it is chosen.
  */
 export function BoundaryField(props: {
   t: AiAreaMessages;
@@ -72,17 +99,31 @@ export function BoundaryField(props: {
   onChange: (value: Boundary) => void;
 }) {
   return (
-    <Choice
-      name="data-boundary"
-      label={props.t.dataBoundary}
-      value={props.value}
-      disabled={props.disabled}
-      options={boundaryOptions(props.t, props.options).map((option) => ({
-        ...option,
-        label: `${option.label} – ${boundaryHelp(props.t, option.value)}`,
-      }))}
-      onChange={(value) => props.onChange(props.options.find((option) => option === value) ?? props.value)}
-    />
+    <Field
+      label={
+        <>
+          {props.t.boundaryQuestion}{" "}
+          <span aria-live="polite">
+            <Show when={props.value === "restricted"}>
+              <Text type="meta" tone="warn">
+                {props.t.boundaryChosenOnce}
+              </Text>
+            </Show>
+          </span>
+        </>
+      }
+      labelText={props.t.boundaryQuestion}
+      hint={props.t.boundaryDeclared}
+    >
+      <Choice
+        cards
+        name="data-boundary"
+        value={props.value}
+        disabled={props.disabled}
+        options={props.options.map((boundary) => boundaryCard(props.t, boundary))}
+        onChange={(value) => props.onChange(props.options.find((option) => option === value) ?? props.value)}
+      />
+    </Field>
   );
 }
 
@@ -145,7 +186,12 @@ export function HeaderRows(props: {
 }
 
 /** B1: one dialog for a new provider: type, connection, a test, then the model list on the provider's page. */
-export function AddProviderDialog(props: { open: boolean; onClose: () => void }) {
+export function AddProviderDialog(props: {
+  open: boolean;
+  onClose: () => void;
+  /** The IDs of the providers there are: the server takes each one once. */
+  existing: readonly string[];
+}) {
   const t = useT();
   let nameField: HTMLInputElement | HTMLTextAreaElement | undefined;
   const [created, setCreated] = createSignal<AiProvider | null>(null);
@@ -159,8 +205,10 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
   const [test, setTest] = createSignal<TestResult | null>(null);
   const testing = () => runTestMutation.loading();
   const saving = () => saveMutation.loading();
-  const [error, setError] = createSignal("");
+  const [failure, setFailure] = createSignal<{ words: string; field?: "name" | "address" }>();
   const info = () => (type() ? aiProviderTypeInfo(type()!) : null);
+  /** The type whose fields the form shows; before a choice the one with the most, so the form's room is there already. */
+  const shape = () => info() ?? aiProviderTypeInfo("openai-compatible");
   const providerId = () => id() || aiSlug(name() || (type() ? aiProviderTypeLabel(t(), type()!) : ""));
   const headerRecord = () =>
     Object.fromEntries(
@@ -179,6 +227,7 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
     setType(next);
     setBoundary(aiProviderTypeInfo(next).boundary);
     setTest(null);
+    setFailure(undefined);
     queueMicrotask(() => nameField?.focus());
   };
 
@@ -189,6 +238,7 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
       if (!current) return;
 
       setTest(null);
+      setFailure(undefined);
       try {
         const response = await aiAdminApi.providers.test.$post(
           {
@@ -204,7 +254,7 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
         setTest(await readAiAdmin<TestResult>(response, t().testFailNet));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setTest({ status: "error", message: failure instanceof Error ? failure.message : t().testFailNet });
+        setTest({ status: "error", message: failure instanceof AiAdminError ? failure.message : t().testFailed });
         throw failure;
       }
     },
@@ -230,7 +280,11 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
       const current = intent.type;
       if (!current || !intent.canSave) return;
 
-      setError("");
+      setFailure(undefined);
+      if (!created() && props.existing.includes(intent.providerId)) {
+        setFailure({ words: t().nameTakenHelp({ id: intent.providerId }), field: "name" });
+        return;
+      }
       try {
         let provider =
           created() ??
@@ -283,20 +337,42 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
         return reloadAiArea(aiAreaHref({ sec: "providers", p: provider.id }, { o: "models" }));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(failure instanceof Error ? failure.message : t().saveFailed);
+        const said = failure instanceof AiAdminError ? failure.message : "";
+        if (created()) setFailure({ words: [t().providerCreatedRetry, said].filter(Boolean).join(" ") });
+        else if (aboutAddress(said)) setFailure({ words: t().addressInvalidHelp, field: "address" });
+        else setFailure({ words: said || t().saveFailed });
         throw failure;
       }
     },
   });
   const save = async () => saveMutation.mutate();
 
-  const line = () => testLine(t(), test(), testing());
+  const line = () => {
+    const failed = failure();
+    return failed ? { tone: "bad" as const, text: failed.words } : testLine(t(), test(), testing());
+  };
+  const addressError = () => {
+    const result = test();
+    if (failure()?.field === "address" || (result?.status === "error" && aboutAddress(result.message))) return t().addressInvalid;
+    return result?.status === "unreachable" ? t().addressSilent : undefined;
+  };
   return (
     <Dialog
+      wide
       title={t().provDlgNew}
       open={props.open}
       onOpenChange={close}
       dismissible={!saving()}
+      // what the test found and why saving failed: its room stands in the foot from the start, so the words move nothing
+      status={
+        <Show when={line()} keyed>
+          {(said) => (
+            <Text tone={said.tone} icon={said.tone === "bad" ? "alert-circle" : said.tone === "ok" ? "check" : undefined}>
+              {said.text}
+            </Text>
+          )}
+        </Show>
+      }
       foot={
         <>
           <Button disabled={saving()} onClick={() => close(false)}>
@@ -315,136 +391,138 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
         </>
       }
     >
-      <Show
-        when={type()}
-        fallback={
-          // k2b-ui gap: a choice of options with a sign and a sentence each (choice tiles); the type's sentence stands in its label
-          <Choice
-            name="provider-type"
-            label={t().type}
-            options={AI_PROVIDER_TYPES.map((entry) => ({
-              value: entry.id,
-              label: `${aiProviderTypeLabel(t(), entry.id)} – ${aiProviderTypeDescription(t(), entry.id)}`,
-            }))}
-            onChange={(value) => {
-              const next = AI_PROVIDER_TYPES.find((entry) => entry.id === value);
-              if (next) choose(next.id);
-            }}
-          />
-        }
-      >
-        {(chosen) => (
-          <Bar
-            start={
-              <Text>
-                <Text weight="strong">{aiProviderTypeLabel(t(), chosen())}</Text> · {aiProviderTypeDescription(t(), chosen())}
-              </Text>
-            }
-            end={
-              <Button variant="text" disabled={saving() || Boolean(created())} onClick={() => setType(null)}>
-                {t().change}
-              </Button>
-            }
-          />
-        )}
-      </Show>
-      <Show when={info()}>
-        {(current) => (
-          <>
-            <Field label={t().name} required>
-              <Input
-                ref={(element) => {
-                  nameField = element;
-                }}
-                value={name()}
-                disabled={saving() || Boolean(created())}
-                placeholder={current().id === "openai-compatible" ? t().namePh : aiProviderTypeLabel(t(), current().id)}
-                onInput={setName}
-              />
-            </Field>
-            <Field
-              label={t().baseUrl}
-              required={current().url === "required"}
-              hint={current().url === "required" ? t().urlRequired : t().urlOptional}
-              error={test()?.status === "unreachable" ? t().testFailNet : undefined}
-            >
-              <Input
-                type="url"
-                value={url()}
-                spellcheck={false}
-                autocapitalize="off"
-                disabled={saving() || Boolean(created())}
-                placeholder={
-                  current().urlPlaceholder ?? (current().url === "required" ? "https://api.example.org/v1" : t().providerDefaultUrl)
-                }
-                onInput={(value) => {
-                  setUrl(value);
-                  setTest(null);
+      {/* the list of types stands in the room of the form that follows it, so choosing one moves no button */}
+      <Field.Swap
+        shown={type() ? "form" : "type"}
+        versions={{
+          type: (
+            <Show when={!type()}>
+              {/* k2b-ui gap: a choice of options with a sign and a sentence each (choice tiles); the type's sentence stands in its label */}
+              <Choice
+                name="provider-type"
+                label={t().type}
+                options={AI_PROVIDER_TYPES.map((entry) => ({
+                  value: entry.id,
+                  label: `${aiProviderTypeLabel(t(), entry.id)} – ${aiProviderTypeDescription(t(), entry.id)}`,
+                }))}
+                onChange={(value) => {
+                  const next = AI_PROVIDER_TYPES.find((entry) => entry.id === value);
+                  if (next) choose(next.id);
                 }}
               />
-            </Field>
-            <Show when={current().key !== "none"}>
-              <Field
-                label={t().apiKey}
-                optional={current().key === "optional" ? t().keyOptional : undefined}
-                error={test()?.status === "key_rejected" ? t().keyRejected : undefined}
-              >
-                <Input
-                  type="password"
-                  autocomplete="off"
-                  value={key()}
-                  disabled={saving()}
-                  placeholder={current().id === "openrouter" ? "sk-or-…" : "sk-…"}
-                  onInput={(value) => {
-                    setKey(value);
-                    setTest(null);
-                  }}
-                />
-              </Field>
             </Show>
-            <Inline>
-              <Button
-                icon={test() && test()!.status !== "ok" ? "refresh" : "plug-connected"}
-                disabled={saving()}
-                mutation={runTestMutation}
-                failed={false}
-                action={() => void runTest()}
+          ),
+          form: (
+            <>
+              <Field
+                label={t().type}
+                action={{ label: t().change, disabled: saving() || Boolean(created()), onClick: () => setType(null) }}
               >
-                {test() && test()!.status !== "ok" ? t().retry : t().testConn}
-              </Button>
-              <Text type="meta" tone={line().tone}>
-                {line().text}
-              </Text>
-            </Inline>
-            <BoundaryField
-              t={t()}
-              value={boundary()}
-              options={["hosted", "private", "restricted"]}
-              disabled={saving() || Boolean(created())}
-              onChange={setBoundary}
-            />
-            <Disclosure title={t().advanced}>
-              <Show when={current().headers}>
-                <HeaderRows t={t()} headers={headers()} onChange={setHeaders} disabled={saving()} />
-              </Show>
-              <Field label={t().providerId} hint={t().modelIdHelp}>
-                <Input
-                  value={providerId()}
-                  spellcheck={false}
-                  autocapitalize="off"
-                  disabled={saving() || Boolean(created())}
-                  onInput={(value) => setId(aiSlug(value))}
-                />
+                <Text>
+                  <Text weight="strong">{aiProviderTypeLabel(t(), shape().id)}</Text> · {aiProviderTypeDescription(t(), shape().id)}
+                </Text>
               </Field>
-            </Disclosure>
-          </>
-        )}
-      </Show>
-      <Show when={error()}>
-        <Notice tone="bad" title={created() ? t().providerCreatedRetry : t().saveFailed}>
-          {error()}
-        </Notice>
-      </Show>
+              <Field.Row>
+                <Field label={t().name} hint={t().nameHint} error={failure()?.field === "name" ? t().nameTaken : undefined} required>
+                  <Input
+                    ref={(element) => {
+                      nameField = element;
+                    }}
+                    value={name()}
+                    disabled={saving() || Boolean(created())}
+                    placeholder={shape().id === "openai-compatible" ? t().namePh : aiProviderTypeLabel(t(), shape().id)}
+                    onInput={(value) => {
+                      setName(value);
+                      setFailure(undefined);
+                    }}
+                  />
+                </Field>
+                <Field
+                  label={t().baseUrl}
+                  required={shape().url === "required"}
+                  hint={shape().url === "required" ? t().urlRequired : t().urlOptional}
+                  error={addressError()}
+                >
+                  <Input
+                    type="url"
+                    value={url()}
+                    spellcheck={false}
+                    autocapitalize="off"
+                    disabled={saving() || Boolean(created())}
+                    placeholder={
+                      shape().urlPlaceholder ?? (shape().url === "required" ? "https://api.example.org/v1" : t().providerDefaultUrl)
+                    }
+                    onInput={(value) => {
+                      setUrl(value);
+                      setTest(null);
+                      setFailure(undefined);
+                    }}
+                  />
+                </Field>
+              </Field.Row>
+              <Field.Row>
+                <Field
+                  label={t().apiKey}
+                  optional={shape().key === "optional" ? t().optional : undefined}
+                  hint={shape().key === "none" ? undefined : t().keyHint}
+                  error={test()?.status === "key_rejected" ? t().keyRefused : undefined}
+                >
+                  <Show when={shape().key !== "none"} fallback={<Text muted>{t().keyNotNeeded}</Text>}>
+                    <Input
+                      type="password"
+                      autocomplete="off"
+                      value={key()}
+                      disabled={saving()}
+                      placeholder={shape().id === "openrouter" ? "sk-or-…" : "sk-…"}
+                      onInput={(value) => {
+                        setKey(value);
+                        setTest(null);
+                      }}
+                    />
+                  </Show>
+                </Field>
+                <Field hint={t().testIdle}>
+                  <Inline>
+                    <Button
+                      icon="plug-connected"
+                      disabled={saving()}
+                      mutation={runTestMutation}
+                      failed={false}
+                      action={() => void runTest()}
+                    >
+                      {t().testConn}
+                    </Button>
+                  </Inline>
+                </Field>
+              </Field.Row>
+              <BoundaryField
+                t={t()}
+                value={boundary()}
+                options={["private", "hosted", "restricted"]}
+                disabled={saving() || Boolean(created())}
+                onChange={setBoundary}
+              />
+              <Disclosure title={t().advanced}>
+                <Show when={shape().headers}>
+                  <HeaderRows t={t()} headers={headers()} onChange={setHeaders} disabled={saving()} />
+                </Show>
+                <Field label={t().providerId} hint={t().modelIdHelp}>
+                  <Input
+                    value={providerId()}
+                    spellcheck={false}
+                    autocapitalize="off"
+                    disabled={saving() || Boolean(created())}
+                    onInput={(value) => {
+                      setId(aiSlug(value));
+                      setFailure(undefined);
+                    }}
+                  />
+                </Field>
+              </Disclosure>
+            </>
+          ),
+        }}
+      />
     </Dialog>
   );
 }

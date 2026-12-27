@@ -298,7 +298,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
           <BoundaryField
             t={t()}
             value={draft().dataBoundary}
-            options={["hosted", "private"]}
+            options={["private", "hosted"]}
             disabled={saving()}
             onChange={(dataBoundary) => update({ dataBoundary })}
           />
