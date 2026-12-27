@@ -48,6 +48,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
     const touch = matchMedia("(pointer: coarse)");
     /** The calendar was hidden since it was measured last. */
     let missed = false;
+    let focus: ReturnType<typeof keepFocus> | undefined;
     const measure = () => {
       const [width, height] = [root.clientWidth, root.clientHeight];
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
@@ -59,6 +60,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       if (!missed) return;
       missed = false;
       calendar.appear();
+      focus?.appear();
     };
     const watch = new ResizeObserver(measure);
     calendar.isHidden = () => {
@@ -136,10 +138,10 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
     calendar.cover = (window) => listen(window, ({ target }) => ({ scrolls: scrollsWithin(window, target) }));
     const clicks = watchClicks(root, calendar, save);
     const unwatchKeys = watchKeys(root, calendar, clicks);
-    const releaseFocus = keepFocus(root, clicks);
+    focus = keepFocus(root, calendar, clicks);
     onCleanup(() => {
       unwatchKeys();
-      releaseFocus();
+      focus?.dispose();
       clicks.dispose();
       watch.disconnect();
       touch.removeEventListener("change", measure);

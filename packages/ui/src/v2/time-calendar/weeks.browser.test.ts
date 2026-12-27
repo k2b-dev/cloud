@@ -970,7 +970,7 @@ test("the open card follows its event at every change, also at the first one sin
           places.push(card?.at);
           // the focus does not get lost with the card
           const held = await page.evaluate(() => document.activeElement?.closest(".k2-tcal-area, .k2-tcal-window") !== null);
-          if (!hidden) expect(held).toBe(true);
+          expect([step, what, earlier, hidden, held]).toEqual([step, what, earlier, hidden, true]);
         });
       }
       // beside its event in the same place, whatever came before

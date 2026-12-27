@@ -66,23 +66,24 @@ const rested = async (page: Page) => {
   });
   await settled(page);
 };
-/** Moves the weeks below the pointer, which is on them and not on the small window. */
-const move = async (page: Page, how: "wheel" | "pinch in" | "pinch out") => {
-  await page.mouse.move(300, 800);
+type At = { x: number; y: number };
+/** Moves the weeks below the pointer, which is on them and not on the small window, or presses on something at `at`. */
+const move = async (page: Page, how: "wheel" | "pinch in" | "pinch out", at?: At) => {
+  if (!at) await page.mouse.move(300, 800);
   if (how === "wheel") {
     for (let turn = 0; turn < 4; turn++) await page.mouse.wheel(0, 40);
     return;
   }
   // settled: the fingers move, and what follows is waited for by whoever calls this
   await page.evaluate(
-    async (deltaY) => {
+    async ({ deltaY, x, y }) => {
       for (let turn = 0; turn < 8; turn++) {
         await new Promise(requestAnimationFrame);
-        const step = { ctrlKey: true, deltaY, clientX: 300, clientY: 800, bubbles: true, cancelable: true };
-        document.elementFromPoint(300, 800)!.dispatchEvent(new WheelEvent("wheel", step));
+        const step = { ctrlKey: true, deltaY, clientX: x, clientY: y, bubbles: true, cancelable: true };
+        document.elementFromPoint(x, y)!.dispatchEvent(new WheelEvent("wheel", step));
       }
     },
-    9 * (how === "pinch in" ? -1 : 1),
+    { deltaY: 9 * (how === "pinch in" ? -1 : 1), ...(at ?? { x: 300, y: 800 }) },
   );
 };
 
@@ -135,11 +136,26 @@ const DATA = {
   "everything gone": (page: Page) => setEvents(page, []),
 } as const;
 const MOTION = {
-  wheel: (page: Page) => move(page, "wheel"),
-  "pinch in": (page: Page) => move(page, "pinch in"),
-  "pinch out": (page: Page) => move(page, "pinch out"),
+  wheel: (page: Page, at?: At) => move(page, "wheel", at),
+  "pinch in": (page: Page, at?: At) => move(page, "pinch in", at),
+  "pinch out": (page: Page, at?: At) => move(page, "pinch out", at),
   "another step": (page: Page) => setPlace(page, "2weeks"),
   "another start of the week": (page: Page) => page.evaluate(() => window.calendarPage.setWeekStart(0)),
+  "a place years away": (page: Page) =>
+    page.evaluate(() => window.calendarPage.setPlace({ step: window.calendarPage.calendar!.chosen(), date: "2031-05-14" })),
+  "another width": (page: Page) => page.setViewportSize({ width: 700, height: 900 }),
+  "another height": (page: Page) => page.setViewportSize({ width: 1440, height: 470 }),
+  "hidden for a moment": async (page: Page) => {
+    const show = (display: string) =>
+      page.evaluate((display) => {
+        document.querySelector<HTMLElement>("#root")!.style.display = display;
+      }, display);
+    await show("none");
+    await settled(page);
+    await page.waitForTimeout(100);
+    await show("");
+    await settled(page);
+  },
 } as const;
 /** Where it has to be then, if that is not only somewhere in the calendar. */
 const WHERE: Partial<Record<string, string>> = {
@@ -161,9 +177,9 @@ for (const step of STEPS) {
     ["new events", DATA],
     ["motion", MOTION],
   ] as const) {
-    test(`the focus stays in the calendar and the next key works, whatever takes it away: ${kind}, ${step}`, async () => {
-      const wrong: string[] = [];
-      for (const [thing, { events, focus }] of Object.entries(THINGS)) {
+    for (const [thing, { events, focus }] of Object.entries(THINGS)) {
+      test(`the focus stays in the calendar and the next key works, whatever takes it away: ${kind}, ${step}, ${thing}`, async () => {
+        const wrong: string[] = [];
         for (const [cause, run] of Object.entries(causes)) {
           await pages.open(scene({ step, opens: true, events: [...events] }), SIZE, async (page) => {
             const name = `${step} ${thing} ${cause}`;
@@ -189,6 +205,60 @@ for (const step of STEPS) {
             if (!(await works(page))) wrong.push(`${name}: j does nothing`);
           });
         }
+        expect(wrong).toEqual([]);
+      }, 60_000);
+    }
+  }
+}
+
+/** What can be pressed, and what the click has done then. Nothing is left to do for what someone took away. */
+const PRESSED = {
+  event: {
+    events: shopEvents(),
+    target: costs,
+    does: async (page: Page) => (await shownWindow(page).locator("h4").allInnerTexts()).join(),
+    done: "Kalkulation für den Herbst",
+    gone: ["event gone", "everything gone"],
+  },
+  "+n more": {
+    events: full,
+    target: more,
+    does: async (page: Page) =>
+      (await shownWindow(page)
+        .getAttribute("data-kind", { timeout: 1000 })
+        .catch(() => "")) ?? "",
+    done: "day",
+    gone: [],
+  },
+  ring: {
+    events: [...shopEvents(), { id: "task", title: "Rechnung prüfen", start: "2027-03-08T14:00", kind: "task" }],
+    target: (page: Page) => page.locator('.k2-tcal-area [data-check="task"]'),
+    does: (page: Page) => page.evaluate(() => window.calendarPage.checks.map(({ id }) => id).join()),
+    done: "task",
+    gone: ["event gone", "event moved", 'event behind "+n more"', '"+n more" gone', "everything gone"],
+  },
+} as const;
+for (const step of STEPS) {
+  for (const [thing, { events, target, does, done, gone }] of Object.entries(PRESSED)) {
+    test(`a click counts and the next key works, whatever happens between pressing and letting go: ${step}, ${thing}`, async () => {
+      const wrong: string[] = [];
+      for (const [cause, run] of Object.entries({ ...DATA, ...MOTION })) {
+        await pages.open(scene({ step, opens: true, checks: true, events: [...events] }), SIZE, async (page) => {
+          const box = (await target(page).boundingBox())!;
+          const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          await pressAcrossRebuild(page, target(page), () => run(page, at));
+          const name = `${step} ${thing} ${cause}`;
+          const right = (gone as readonly string[]).includes(cause) ? "" : done;
+          const seen = [await does(page)];
+          if (cause in MOTION) {
+            await rested(page);
+            seen.push(await does(page));
+          }
+          if (seen.some((what) => what !== right)) wrong.push(`${name}: ${JSON.stringify(seen)} instead of ${JSON.stringify(right)}`);
+          if (await shownWindow(page).count()) await page.keyboard.press("Escape");
+          if ((await focused(page)) === "the page") wrong.push(`${name}: the focus is lost`);
+          else if (!(await works(page))) wrong.push(`${name}: j does nothing`);
+        });
       }
       expect(wrong).toEqual([]);
     }, 90_000);
@@ -222,6 +292,19 @@ test("a click elsewhere closes a small window and keeps the focus where it went"
     await page.locator('.k2-tcal-area [data-entry="early0"]').focus();
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     await setEvents(page, shopEvents());
+    await settled(page);
+    expect(await focused(page)).toBe("the page");
+    // also not when the calendar was hidden and something else had the focus meanwhile
+    const show = (display: string) =>
+      page.evaluate((display) => {
+        document.querySelector<HTMLElement>("#root")!.style.display = display;
+      }, display);
+    await costs(page).focus();
+    await show("none");
+    await settled(page);
+    await page.locator("#beside").focus();
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await show("");
     await settled(page);
     expect(await focused(page)).toBe("the page");
   });

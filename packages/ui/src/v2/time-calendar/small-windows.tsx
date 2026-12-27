@@ -9,7 +9,10 @@ import { entryMessages } from "./entry-messages";
 import { eventTone, toneStyle } from "./tones";
 
 /** The one small window that lies on the picture. */
-export type SmallWindow =
+export type SmallWindow = {
+  /** Where it was pressed. The window opens there when what it belongs to has left the picture before the button was let go. */
+  readonly pressed?: DOMRect;
+} & (
   | {
       readonly kind: "card";
       readonly entry: Entry;
@@ -20,7 +23,8 @@ export type SmallWindow =
       /** Stands beside its entry instead of below it. */
       readonly beside?: boolean;
     }
-  | { readonly kind: "day"; readonly day: Day; readonly anchor: () => DOMRect | undefined };
+  | { readonly kind: "day"; readonly day: Day; readonly anchor: () => DOMRect | undefined }
+);
 
 /** Room to the edge of the page, and between a window and what it belongs to. */
 const EDGE = 8;
@@ -64,7 +68,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     onCleanup(standAbove(root, () => root.matches(":popover-open")));
     let placed = false;
     const place = () => {
-      const anchor = props.shown.anchor();
+      const anchor = props.shown.anchor() ?? (placed ? undefined : props.shown.pressed);
       // What it belongs to rolled so far away that it is not drawn any more: the window stays where it was.
       if (!anchor) return placed ? undefined : calendar.closeWindow(true);
       placed = true;

@@ -1,3 +1,4 @@
+import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
 
 /** What has the focus, and how to find it or its day again once its element is gone. */
@@ -15,9 +16,10 @@ type Held = {
  * Keeps the focus in the calendar when its element leaves the page: new events took it away or pushed it behind
  * "+n more", its week rolled away, or the picture is another one. The browser would give it to the page, and no key would
  * work any more. It watches the page itself, because an effect can run before the last change of the elements is there.
- * Someone who takes the focus elsewhere, also to nothing at all, keeps it there.
+ * Someone who takes the focus elsewhere, also to nothing at all, keeps it there. A calendar that the page hides loses the
+ * focus as well, and has it again when it appears, unless something else got it meanwhile.
  */
-export const keepFocus = (root: HTMLElement, clicks: Clicks): (() => void) => {
+export const keepFocus = (root: HTMLElement, calendar: Calendar, clicks: Clicks) => {
   let held: Held | undefined;
   const entriesOf = (window: HTMLElement) => [...window.querySelectorAll<HTMLElement>("[data-entry]")];
   const hold = (element: HTMLElement) => {
@@ -56,19 +58,36 @@ export const keepFocus = (root: HTMLElement, clicks: Clicks): (() => void) => {
     hold(target);
     watch.observe(root, { childList: true, subtree: true });
   };
+  const drop = () => {
+    held = undefined;
+    watch.disconnect();
+  };
   const gone = () =>
     queueMicrotask(() => {
       restore(watch.takeRecords());
       // Another window of the browser is in front: the element still has it.
       if (!held || document.activeElement === held.element) return;
-      held = undefined;
-      watch.disconnect();
+      if (document.activeElement === document.body && calendar.isHidden()) return;
+      drop();
     });
+  const elsewhere = ({ target }: FocusEvent) => {
+    if (target instanceof Node && !root.contains(target)) drop();
+  };
   root.addEventListener("focusin", entered);
   root.addEventListener("focusout", gone);
-  return () => {
-    watch.disconnect();
-    root.removeEventListener("focusin", entered);
-    root.removeEventListener("focusout", gone);
+  document.addEventListener("focusin", elsewhere);
+  return {
+    /** The page shows the calendar again. */
+    appear() {
+      if (!held || document.activeElement !== document.body) return;
+      // A window that closed meanwhile could not give the focus to something that did not show.
+      (nextOf(held) ?? clicks.nearest(held.id, held.day))?.focus({ preventScroll: true });
+    },
+    dispose() {
+      drop();
+      root.removeEventListener("focusin", entered);
+      root.removeEventListener("focusout", gone);
+      document.removeEventListener("focusin", elsewhere);
+    },
   };
 };
