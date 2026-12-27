@@ -1718,17 +1718,17 @@ describe("Grids durable destruction jobs", () => {
     // Records the heartbeat's timer so the test can tick it, instead of waiting a third of the lease for it.
     const timers = spyOn(globalThis, "setInterval");
     const running = runDestruction(f.input.id, 1, { ...context(), heartbeat: async () => pulsed() });
-    // Ends a wait with its reason, so that a broken run fails here and still reaches the cleanup below.
-    const reach = (step: Promise<void>, missing: string) => {
-      const deadline = AbortSignal.timeout(10_000);
-      return Promise.race([
+    // One deadline for both waits: well past the 15 s for which rsql once stalled in CI (#7017), and early
+    // enough for the cleanup below to run within the test's 30 s.
+    const overdue = new Promise<void>((resolve) => AbortSignal.timeout(20_000).addEventListener("abort", () => resolve(), { once: true }));
+    // Ends a wait with its reason, so that a broken run fails here and still reaches the cleanup.
+    const reach = (step: Promise<void>, missing: string) =>
+      Promise.race([
         step,
-        running.then(() => {
-          throw new Error(`The run ended: ${missing}`);
+        Promise.race([running, overdue]).then(() => {
+          throw new Error(missing);
         }),
-        new Promise<never>((_resolve, reject) => deadline.addEventListener("abort", () => reject(new Error(missing)), { once: true })),
       ]);
-    };
     try {
       await reach(accepted, "the storage step was not reached");
       const beats = timers.mock.calls.filter(([, ms]) => ms === DESTRUCTION_LEASE_MS / 3);

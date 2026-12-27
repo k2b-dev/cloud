@@ -323,8 +323,11 @@ try {
 }
 ```
 
-Give each wait for the effect of the tick a deadline below the test's limit and
-an error that says what is missing, so that the test reaches its cleanup.
+Give the waits for the effect of the tick one shared deadline and an error that
+says what is missing. Choose it long enough that a stall of the machine or of a
+test server does not end it (rsql once answered nothing for 15 s in CI), and
+early enough before the test's limit that the cleanup still runs, such as 20 s of
+30 s.
 
 When the duration or the firing of the timer is what the test is about, such as
 a request timeout or a server deadline, the real timer fires: a call by hand
