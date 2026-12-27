@@ -1171,8 +1171,8 @@ test.skipIf(browserName === "webkit")(
 );
 
 for (const width of [1440, 390])
-  test(`${width}: what belongs to the note opens from the line under its title, without tools for writing`, async () => {
-    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=belongs");
+  test(`${width}: a reader opens the last change and a heading from what stands under the title, without the versions`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=belongs&reader=1");
     try {
       const line = page.locator("#notebook-book-content .nb-title-meta");
       const panel = page.locator(".nb-panel");
