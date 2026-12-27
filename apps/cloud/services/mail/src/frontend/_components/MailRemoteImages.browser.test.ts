@@ -83,7 +83,7 @@ let imageRequests = 0;
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 // The icon font the row's tile, chevron, and menu icons draw with.
 const iconsUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");

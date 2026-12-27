@@ -16,6 +16,7 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | --- | --- |
 | `packages/` | The npm libraries `cloud`, `ui`, `editor`, `ssr`, and `stdlib` |
 | `packages/luma/` | The photo editor and what it calculates. It is private and not released yet |
+| `apps/` | Cloud in `apps/cloud/`, the standalone web apps, and the tools website |
 | `apps/cloud/services/` | The Cloud apps, the gateway, and other services, one folder each |
 | `apps/cloud/cli/`, `apps/cloud/pwas/` | The `cld` command and Cloud Login |
 | `apps/cloud/docs/` | The website and the documentation |
@@ -23,9 +24,17 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | `apps/cloud/deploy/` | The files an operator needs to run Cloud: `compose.prod.yml`, `.env.prod.example`, and the security profiles of the Code runner |
 | `apps/notes/`, `apps/speedtest/` | The standalone web apps |
 | `apps/tools/` | The tools website. It needs no Cloud and is not released yet |
-| `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer |
+| `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer, except `verify-cloud`, which is only for work on this repository |
+| `scripts/` | Commands for development, tests, and the release |
 | `scripts/checks/` | Repository rules, one file each. `bun scripts/check.ts --help` lists them |
+| `tests/` | Tests that span several packages. The tests of one package are in its own folder |
+| `patches/` | Our changes to npm packages, applied by `bun install` |
+| `.changeset/` | What the next release says about each change, see [below](#describe-the-change-for-the-release) |
+| `.github/` | The issue forms, and the actions and scripts that the workflows share |
 | `.github/workflows/` | The checks of a pull request (`ci.yml`), the nightly run (`nightly.yml`), and the release (`main.yml`, `release.yml`) |
+
+Nothing else belongs at the top of the repository. The rule `root-entries` lists what may be
+there and why, and fails for anything else that Git tracks.
 
 The skills [`cloud-dev`](skills/cloud-dev/SKILL.md) and
 [`cloud-ui`](skills/cloud-ui/SKILL.md) hold the design rules for Cloud apps,
@@ -121,9 +130,10 @@ for the remaining cases. That page also says
   `git diff --check origin/main...HEAD`, which finds stray spaces and conflict markers.
 - Say what you saw that shows the change works, and what you could not check. For a
   visible change, add pictures in light mode.
-- For a fix, answer "How do we prevent this next time?" with a check, a test, or a
-  convention, or say why there is none, and
-  [add a lesson](apps/cloud/docs/docs/en/contributing/lessons-learned.md#add-a-lesson).
+- For a fix, name the kind of mistake, so that the next person finds it in other places
+  too. Add a test that fails without the fix; if no test is possible, say why. Then
+  answer "How do we prevent this next time?" with that test, a check, or a convention
+  that reviews apply, or say why nothing can.
 - Everything here is public. Use demo data in pictures and examples, and leave out
   names of people and customers, host names, local paths, and passwords.
 

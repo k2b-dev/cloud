@@ -67,7 +67,10 @@ beforeAll(async () => {
     const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
     fonts = fonts.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
   }
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const styles = [
+    resolve(import.meta.dir, "../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
+  ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

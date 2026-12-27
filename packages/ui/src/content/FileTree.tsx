@@ -363,10 +363,15 @@ export default function FileTree(props: FileTreeProps) {
                       })
                     }
                     onInput={(event) => setRenameDraft(event.currentTarget.value)}
-                    onKeyDown={(event) => {
+                    // on the field itself: a dialog around it hears Escape before Solid's delegated handlers
+                    on:keydown={(event) => {
                       event.stopPropagation();
-                      if (event.key === "Enter" && !isComposingKey(event)) void commitRename(node, event.currentTarget.value);
-                      if (event.key === "Escape") cancelRename(node);
+                      if (isComposingKey(event)) return;
+                      if (event.key === "Enter") void commitRename(node, event.currentTarget.value);
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        cancelRename(node);
+                      }
                     }}
                     onBlur={(event) => void commitRename(node, event.currentTarget.value)}
                   />

@@ -1,4 +1,5 @@
 import { LumaError } from "./error";
+import { loadFonts } from "./fonts";
 import { outputSize, type Size } from "./geometry";
 import { backgroundFor, canRead, decode, inTurn, type Photo, safePixels } from "./photo";
 import { releaseCanvas, render } from "./render";
@@ -109,8 +110,9 @@ export const savePhoto = async (photo: Photo, input: EditState, options: SaveOpt
   const size = outputSize(photo, state, maxEdge);
   if (format === "image/webp" && Math.max(size.width, size.height) > longestWebp)
     throw new LumaError("too-large", { maxEdge: longestWebp });
+  await loadFonts(state);
 
-  return inTurn(photo, async () => {
+  return inTurn(async () => {
     signal?.throwIfAborted();
     const canvas = document.createElement("canvas");
     try {

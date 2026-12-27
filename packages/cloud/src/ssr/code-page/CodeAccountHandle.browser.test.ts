@@ -41,7 +41,7 @@ beforeAll(async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Handle harness build failed");
   harness = await build.outputs[0]!.text();
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Handle stylesheet build failed");
   css = await styles.outputs[0]!.text();
   const iconPath = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));

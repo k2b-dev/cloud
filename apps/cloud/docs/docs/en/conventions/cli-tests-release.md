@@ -5,7 +5,7 @@ section: Conventions
 order: 1286
 description: Look up CLI, testing, and release rules with their canonical owners and checks.
 tags: [conventions, cli, testing, release, audit]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # CLI, test, and release conventions
@@ -60,4 +60,4 @@ for the complete contract.
 | REL-03 | Built-in apps: give runtime-contract changes a `minor` release entry and a note on the matching Operations page. | Configuration, route, permission, data-format, and deployment changes land in the next Cloud release with operational guidance. | Manual: compare the runtime diff with the release entry and the matching Operations note. | [Runtime contract releases](/en/docs/contributing/release-process#branch-and-merge) |
 | REL-04 | Built-in apps: derive the application set from the workspace through `scripts/workspace.ts` and keep both Compose files aligned with it. | Image names, the release set, and the CI matrix share one application source. | `bun scripts/check.ts app-set`; Manual: compare `workspaces.packages` with `apps/cloud/compose.dev.yml` and `apps/cloud/deploy/compose.prod.yml` and inspect workflow application lists for workspace derivation. | [Application set](/en/docs/operations/monorepo-development#add-a-built-in-application) |
 | REL-05 | Built-in apps: show PR screenshots in light mode with demo data and only changed or decision-relevant states, using dark mode only for dark-rendering changes. | Public review exposes no person's data and uses a comparable baseline theme. | Manual: inspect each PR screenshot's theme, data, and relevance to the change or decision. | [PR screenshots](/en/docs/contributing/release-process#branch-and-merge) |
-| REL-06 | Built-in apps: answer “How do we prevent this next time?” in a fix PR and add a separate dated file under `apps/cloud/docs/docs/en/contributing/lessons/` with what happened, root cause, error class, and guard. | Each PR adds its own lesson without editing the shared generated page. | Manual: compare the fix PR with its lesson file and verify suspected causes and pending guards are labelled as the guide requires. | [Add a lesson](/en/docs/contributing/lessons-learned#add-a-lesson) |
+| REL-06 | Built-in apps: in a fix PR, name the kind of mistake, add a test that fails without the fix or say why none is possible, and answer “How do we prevent this next time?”. | The same kind of mistake can come back in another place. | Manual: run the new test without the fix, or read why there is none. | [What a fix needs](/en/docs/contributing/lessons-learned) |

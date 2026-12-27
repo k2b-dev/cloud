@@ -75,11 +75,13 @@ beforeAll(async () => {
     .default;
   // The page head's order: the app's stylesheet, then Cloud's global one.
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map(async (path) => {
-      const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });
-      if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}.`);
-      return output.outputs[0]!.text();
-    }),
+    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css")].map(
+      async (path) => {
+        const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });
+        if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}.`);
+        return output.outputs[0]!.text();
+      },
+    ),
   );
   stylesheets.track = ["@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
   // Hiding the scrollbar emulates an overlay scrollbar that takes no width.

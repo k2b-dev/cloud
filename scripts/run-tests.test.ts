@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
-import { join, relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { filesIntegrationCommand } from "../apps/cloud/services/filesv2/scripts/test-integration";
 import { testShardCounts } from "./affected-workspaces";
@@ -13,6 +14,7 @@ import {
   listIntegrationFiles,
   listOwnedIntegrationFiles,
   listTestFiles,
+  type Options,
   parseArgs,
   planShards,
   runTestCommand,
@@ -99,8 +101,56 @@ describe("root test orchestration", () => {
     expect(byName.get("@k2b/cloud-app-accounts")?.command).toEqual(["bun", "run", "test"]);
     // A package without a test script of its own; the gateway runs no SSR pages and keeps none.
     expect(byName.get("@k2b/cloud-app-gateway")?.command).toEqual(["bun", "test", "--preload", preload, behaviorIgnore]);
-    expect(byName.get("workspace root tests")?.command).toEqual(["bun", "test", "--preload", preload, behaviorIgnore]);
     expect(byName.get("workspace root scripts")?.command).toEqual(["bun", "test", "--preload", preload, behaviorIgnore]);
+    // The project below tests/ runs once, with its own script, which builds @k2b/ui first.
+    const ssrProject = "--path-ignore-patterns=fixtures/ui-ssr/**";
+    expect(byName.get("workspace root tests")?.command).toEqual(["bun", "test", "--preload", preload, behaviorIgnore, ssrProject]);
+    expect(byName.get("@k2b/ui-ssr-fixture")).toEqual({
+      name: "@k2b/ui-ssr-fixture",
+      cwd: join(workspaceRoot, "tests/fixtures/ui-ssr"),
+      command: ["bun", "run", "test"],
+    });
+  });
+
+  test("a folder leaves every kind of test of a workspace inside it to that workspace", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cloud-inner-workspace-"));
+    try {
+      // joined, or the runner would take this file for a browser and an integration test
+      const imports = (...path: string[]) => `import "${["..", ...path].join("/")}";`;
+      const files = {
+        "package.json": JSON.stringify({ workspaces: { packages: ["tests/fixtures/inner"] } }),
+        "tests/fixtures/inner/package.json": JSON.stringify({ name: "inner" }),
+        "scripts/README.md": "",
+        ...Object.fromEntries(
+          ["tests/fixtures/inner", "tests"].flatMap((dir) => [
+            [`${dir}/a.test.ts`, ""],
+            [`${dir}/b.behavior.test.ts`, ""],
+            [`${dir}/c.browser.test.ts`, imports("packages", "ui", "test", "browser")],
+            [`${dir}/d.integration.test.ts`, imports("scripts", "fixtures", "test-infra")],
+          ]),
+        ),
+      };
+      for (const [path, source] of Object.entries(files)) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), source);
+      }
+      const names = async (options: Options) => (await discoverTestSuites(root, options)).map((suite) => suite.name);
+      expect(await names({ integration: false })).toEqual([
+        "inner",
+        "inner behavior",
+        "workspace root tests",
+        "workspace root tests behavior",
+      ]);
+      expect(await names({ integration: false, browser: true })).toEqual([
+        "inner c.browser.test.ts",
+        "workspace root tests c.browser.test.ts",
+      ]);
+      expect(await names({ integration: true })).toEqual(["inner d.integration.test.ts", "workspace root tests d.integration.test.ts"]);
+      const behavior = (await discoverTestSuites(root)).find((suite) => suite.name === "workspace root tests behavior");
+      expect(behavior?.command.filter((part) => part.endsWith(".test.ts"))).toEqual([join(root, "tests/b.behavior.test.ts")]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("runs every workspace's behavior tests from the root in browser mode with the Solid DOM preload", async () => {

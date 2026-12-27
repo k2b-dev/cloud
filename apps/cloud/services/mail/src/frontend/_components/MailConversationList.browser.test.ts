@@ -133,7 +133,7 @@ const previewFor = (id: string): MailConversationPreview =>
 const harness = await buildHarness();
 const css =
   (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** Milliseconds the preview endpoint waits before it answers. */
 let previewDelay = 0;

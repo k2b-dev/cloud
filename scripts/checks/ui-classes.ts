@@ -31,7 +31,7 @@ export const rule: Rule = {
   description: "Markup outside @k2b/ui names only k2b-* classes that a shipped stylesheet defines",
   run: async ({ workspaceRoot }) => {
     const defined = new Set<string>(HOOK_CLASSES);
-    for (const file of [...listPackageFiles(workspaceRoot, /\.css$/), join(workspaceRoot, "styles.css")]) {
+    for (const file of listPackageFiles(workspaceRoot, /\.css$/)) {
       let source: string;
       try {
         source = readFileSync(file, "utf8");

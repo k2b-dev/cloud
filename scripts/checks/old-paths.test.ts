@@ -20,6 +20,9 @@ test("reports files and texts that use the folders from before the move", async 
       [old("packages", "mail", "src/new.ts")]: "export {};",
       "compose.yml": "services: {}",
       "deploy.md": `docker compose ${"-f"} compose.dev.yml ps\nseccomp=./${old("apps/cloud/services", "runner", "seccomp.json")}\ndocker compose -f compose.prod.yml pull\ndocker compose -f apps/cloud/compose.dev.yml ps`,
+      "tests/screen.test.ts": `resolve(import.meta.dir, "${old("..", "styles.css")}")\nresolve(import.meta.dir, "${old("..", "packages/ui/styles.css")}")`,
+      "packages/ui/styles.css": "",
+      "packages/ui/src/look.test.ts": `"${old("..", "styles.css")}"`,
     };
     for (const [path, source] of Object.entries(files)) {
       const file = join(root, path);
@@ -41,6 +44,7 @@ test("reports files and texts that use the folders from before the move", async 
       `notes.md:2 pwas${"/"} is now apps/cloud/pwas or apps/notes`,
       `notes.md:3 ${old("packages", "cloud-cli")} is now apps/cloud/cli`,
       `${old("packages", "mail", "src/new.ts")}: ${old("packages", "mail")} is now apps/cloud/services/mail`,
+      `tests/screen.test.ts:1 "${old("..", "styles.css")}" leads to no file; Cloud's shared stylesheet is packages/cloud/src/styles/global.css`,
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

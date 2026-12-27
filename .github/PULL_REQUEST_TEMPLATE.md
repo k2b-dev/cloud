@@ -11,7 +11,7 @@ Closes #
 
 ## How do we prevent this next time? (guard: check/test/convention, or why none)
 
-<!-- A fix also adds its own apps/cloud/docs/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md. Do not edit the shared lessons-learned.md page. -->
+<!-- For a fix: CONTRIBUTING.md, "Open a pull request", says what to write here. -->
 
 ## Checklist
 

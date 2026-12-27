@@ -96,7 +96,7 @@ export const buildV2Browser = async () => {
   // Cloud global.css already includes the shipped v2 sheet. Load it once, as in production.
   const css = [
     "@layer properties, theme, base, components, utilities;",
-    await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")),
+    await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css")),
     await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
   ].join("\n");
   built = { css, harness, icons, plex };

@@ -1,3 +1,0 @@
-/* Proxy entrypoint at workspace root so Tailwind's oxide scanner
-   finds the root package.json and scans ALL packages for utility classes. */
-@import "./packages/cloud/src/styles/global.css";

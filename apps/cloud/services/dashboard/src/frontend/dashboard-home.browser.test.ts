@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { WidgetResponse, WidgetStreamLine } from "@k2b/cloud/contracts";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, offLook, settled } from "../../../../../../packages/ui/test/browser";
 import type { DashboardBoardEntry, DashboardCatalogWidget, DashboardSettings } from "../shared";
 
 import type { DashboardHomeProps } from "./dashboard-home";
@@ -203,7 +203,10 @@ beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../packages/cloud"))))
     .default;
   // as a Cloud page links them: the app's own sheet first, the shared one after it (#4411)
-  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
+  const stylesheets = [
+    resolve(import.meta.dir, "../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css"),
+  ];
   // the page's content is the v2 scope, as `Layout ui="v2"` makes it
   const v2 = await Bun.file(resolve(ui, "src/v2/v2.css")).text();
   const outputs = await Promise.all(
@@ -916,12 +919,28 @@ describe("the dashboard on v2 in a browser", () => {
     }
   }, 30_000);
 
-  test("an empty board offers the gallery in its room", async () => {
+  test("an empty board offers the gallery in its room, with the sizes as a quiet segmented control", async () => {
     for (const view of [desktop, phone]) {
       const { page, close } = await open(view, { props: { ...baseProps, board: [], kept: [] } });
       try {
         await page.locator(".k2-board-empty").getByRole("button", { name: "Add widget" }).click();
-        await page.getByRole("dialog", { name: "Add widget" }).waitFor();
+        const sizes = page.getByRole("dialog", { name: "Add widget" }).getByRole("radiogroup").first();
+        await sizes.waitFor();
+        await settled(page);
+        expect(await offLook(sizes.getByRole("radio"))).toEqual([]);
+        // as high as the button beside it and in one line with it, so it covers no words of its row
+        const [track, add] = await sizes.evaluate((element) =>
+          [element, element.nextElementSibling!]
+            .map((part) => part.getBoundingClientRect())
+            .map((box) => [box.height, box.top + box.height / 2]),
+        );
+        expect(track![0]).toBe(add![0]!);
+        expect(Math.abs(track![1]! - add![1]!)).toBeLessThanOrEqual(1);
+        // a finger still gets 44 px in height
+        if (view.touch) {
+          const short = (await missedByFinger(sizes.getByRole("radio"))).filter((miss) => !/up 21\.5, down 21\.5/.test(miss));
+          expect(short).toEqual([]);
+        }
       } finally {
         await close();
       }

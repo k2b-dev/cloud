@@ -9,6 +9,8 @@ const registrations = new Set([
   "packages/ui/test/solid-dom-preload.ts",
   // The public app smoke starts this file as its own Bun process with the app's production plugin.
   "packages/cloud/src/_internal/public-surface-ssr.test-fixture.ts",
+  // The project's own `dev` command starts its server with this file; no test loads it.
+  "tests/fixtures/ui-ssr/src/preload.ts",
 ]);
 /** Files that still register the SSR compiler and write JSX of their own; each one has its issue. */
 const ownJsxPending = new Set([
@@ -82,7 +84,7 @@ export const rule: Rule = {
   name: "test-solid-plugins",
   description: "tests share the island-aware SSR compiler; process-wide compile modes belong to sanctioned test helpers",
   run: async ({ workspaceRoot }) =>
-    ["packages", "apps", "fixtures", "scripts", "tests"]
+    ["packages", "apps", "scripts", "tests"]
       .flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx?$/))
       .filter((file) => testFile.test(relative(workspaceRoot, file)))
       .flatMap((file) => checkSource(relative(workspaceRoot, file), readFileSync(file, "utf8")))

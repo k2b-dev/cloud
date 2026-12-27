@@ -6,10 +6,7 @@
 .dex/
 .fallow/
 /.playwright-cli/
-/.agents/*
-!/.agents/skills/
-/.agents/skills/*
-!/.agents/skills/verify-cloud/
+/.agents/
 /skills-lock.json
 
 # Local scratch notes

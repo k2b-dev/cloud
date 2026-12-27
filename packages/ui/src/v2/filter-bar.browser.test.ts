@@ -389,6 +389,7 @@ test("a value an app takes in late keeps its statement, and Escape right after t
     await page.locator(".k2-fpop").waitFor({ state: "detached" });
     expect(await page.locator(".k2-stmt").count()).toBe(4);
     // once the state comes, the editor stays shut and the statement says its value
+    await page.evaluate(() => window.__arrive!());
     await page.getByRole("button", { name: "Filter Lagerort ist Halle B bearbeiten" }).waitFor();
     await page.waitForTimeout(400);
     expect(await page.locator(".k2-fpop").count()).toBe(0);

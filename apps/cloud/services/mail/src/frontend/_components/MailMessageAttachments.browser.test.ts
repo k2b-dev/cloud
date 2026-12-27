@@ -67,7 +67,7 @@ const attachments: MailAttachmentsHarnessAttachment[] = Object.entries(files).ma
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** Milliseconds the attachment endpoint waits before it answers. */
 let delay = 0;

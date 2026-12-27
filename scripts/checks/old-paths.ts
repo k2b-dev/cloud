@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { appIds, packageDir } from "../workspace";
 import type { Finding, Rule } from "./rule";
 
@@ -14,6 +15,8 @@ const history = [
 // compose.prod.yml name no folder, because an operator may run them in a copy of apps/cloud/deploy.
 const runnerProfiles = "apps/cloud/services/runner/(?:seccomp|apparmor)[.]";
 const composeFiles = "compose -f (?:[.]/)?compose[.](?:dev|test-s3|sync-test|scale-test)[.]yml";
+// Tests read a `styles.css` in the top folder by a path of their own. It is gone, and the failing import would not say where to go.
+const stylesheet = "[\"'`]([.][.]/)+styles[.]css[\"'`]";
 const topFolder = /^(?:Dockerfile.*|compose.*[.]ya?ml|[.]env[.].*example)$/;
 
 export const rule: Rule = {
@@ -39,15 +42,24 @@ export const rule: Rule = {
         const target = match.startsWith("apps") ? "in apps/cloud/deploy" : "in apps/cloud or scripts/fixtures";
         findings.push({ file: join(workspaceRoot, path), line, message: `${match} is now ${target}` });
       }
+      for (const [quoted] of text.matchAll(new RegExp(stylesheet, "g")))
+        if (!existsSync(join(workspaceRoot, dirname(path), quoted.slice(1, -1))))
+          findings.push({
+            file: join(workspaceRoot, path),
+            line,
+            message: `${quoted} leads to no file; Cloud's shared stylesheet is packages/cloud/src/styles/global.css`,
+          });
     };
     for (const path of git("ls-files", "-z").split("\0")) {
       report(path, path);
       if (topFolder.test(path))
         findings.push({ file: join(workspaceRoot, path), message: `${path} belongs in apps/cloud, apps/cloud/deploy or scripts/fixtures` });
     }
-    for (const hit of git("grep", "-InzE", `docs[-]site|pwas[/]|${moved}|${runnerProfiles}|${composeFiles}`.replaceAll("(?:", "(")).split(
-      "\n",
-    )) {
+    for (const hit of git(
+      "grep",
+      "-InzE",
+      `docs[-]site|pwas[/]|${moved}|${runnerProfiles}|${composeFiles}|${stylesheet}`.replaceAll("(?:", "("),
+    ).split("\n")) {
       const [path = "", line, text = ""] = hit.split("\0");
       report(path, text, Number(line));
     }

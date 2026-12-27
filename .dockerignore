@@ -41,6 +41,8 @@ apps/cloud/Dockerfile*
 .dex
 .playwright-cli
 tests
+# The install in every image needs the manifest of each workspace.
+!tests/fixtures/*/package.json
 skills
 .agents
 

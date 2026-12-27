@@ -36,7 +36,7 @@ const allowed: Record<string, number> = {
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
   "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
-  "internal/open-layers.ts": 1_008, // 806 B: the Lightbox stands above an open dialog, shared with the v1 surfaces, and a popover stays open below one, measured 25.12.2026
+  "internal/open-layers.ts": 2_110, // 1,688 B: the Lightbox stands above an open dialog, shared with the v1 surfaces, a popover stays open below one, and the one order in which everything opened, so the last gets Escape first, measured 26.12.2026
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
@@ -70,6 +70,7 @@ const islandModules = async (source: string, lazyFrom?: string): Promise<Record<
       outdir: join(directory, "out"),
       target: "browser",
       conditions: ["browser", "production"],
+      define: { "process.env.NODE_ENV": '"production"' }, // as `@k2b/ssr` builds for production
       minify: true,
       splitting: true,
       metafile: true,
@@ -147,6 +148,16 @@ test("an island of v2 alone (every export, and useLocale) bundles no v1 module",
   console.info("v2 island: modules outside v2 and intl", outside);
   expect(Object.keys(outside).sort()).toEqual(Object.keys(allowed).sort());
   for (const [module, bytes] of Object.entries(outside)) expect(bytes, module).toBeLessThanOrEqual(allowed[module] ?? 0);
+}, 60_000);
+
+test("a production island with a table carries neither the watch of its inputs nor its warning", async () => {
+  const tables = await Promise.all([
+    islandModules(`import { Table } from ${v2Index};\nconsole.log(Table);\n`),
+    islandModules(`import { DataTable } from ${JSON.stringify(join(src, "index.ts"))};\nconsole.log(DataTable);\n`),
+  ]);
+  expect(tables[0]["v2/content.tsx"]).toBeGreaterThan(0);
+  expect(tables[1]["content/DataTable.tsx"]).toBeGreaterThan(0);
+  for (const modules of tables) expect(modules["internal/cell-input-watch.ts"]).toBeUndefined();
 }, 60_000);
 
 test("v1 illustrations, inline actions and announcements load the shared parts without v2", async () => {

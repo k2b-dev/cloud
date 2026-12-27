@@ -12,13 +12,13 @@ import {
   MobileShell,
   Navigation,
   QrScanner,
-  SegmentedControl,
   TabBar,
   type TabBarItem,
   TextInput,
 } from "@k2b/ui";
 import { createSignal, For, Show } from "solid-js";
 import { DemoCard } from "../DemoCard";
+import { PreviewChoice } from "../showcase/Preview";
 
 /** The host owns opening and dismissal; the same controller works inline or in a sheet. */
 export function NavigationDemo() {
@@ -328,7 +328,7 @@ export function InstallGuideDemo() {
 <InstallGuide appName="Northwind" install={install} url={location.href} />`}
     >
       <div class="ui-install-guide-demo">
-        <SegmentedControl label="Platform" options={platforms} value={platform} onValueChange={setPlatform} size="sm" />
+        <PreviewChoice label="Variant" options={platforms} value={platform()} onChange={setPlatform} />
         <Show keyed when={platform()}>
           {(current) => <InstallGuide appName="Northwind" install={previewPrompt(current)} url="https://cloud.example/pwa/" />}
         </Show>

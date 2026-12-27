@@ -35,7 +35,7 @@ roles, the terms, and the way from an issue to `main`. Rules in this file take p
 - **Evidence:** show a changed screen in a real browser, in light mode, 1440 and 390 px
   wide. See [Browser testing](apps/cloud/docs/docs/en/contributing/testing-browsers.md).
   To start, use and record the applications you changed, follow the skill
-  [`verify-cloud`](.agents/skills/verify-cloud/SKILL.md).
+  [`verify-cloud`](skills/verify-cloud/SKILL.md).
 - **Critical changes** need an approval of exactly the commit that lands.
   [`factory.json`](factory.json) lists the paths of these kinds: the `AGENTS.md` and
   `CLAUDE.md` of every folder, the

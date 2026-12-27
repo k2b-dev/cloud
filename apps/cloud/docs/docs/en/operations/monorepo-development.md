@@ -5,7 +5,7 @@ section: Operations
 order: 1110
 description: Develop a built-in application inside the Cloud monorepo.
 tags: [development, monorepo, docker]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Monorepo development
@@ -135,7 +135,7 @@ bun run dev:instance remove            # only this stack, with its volumes and i
 
 `start` writes a project name, a prefix for the container names, and free ports to
 the checkout's `.env`, so each instance needs its own checkout. The
-[`verify-cloud`](https://github.com/k2b-dev/cloud/blob/main/.agents/skills/verify-cloud/SKILL.md)
+[`verify-cloud`](https://github.com/k2b-dev/cloud/blob/main/skills/verify-cloud/SKILL.md)
 skill shows how to try a change on such a stack.
 
 ## Serve the stack under another address
@@ -314,7 +314,7 @@ the boundary changed by the task:
 | --- | --- |
 | `apps/cloud/services/<app>/src` | Restart the owning application |
 | `apps/cloud/services/gateway/src` | Restart `gateway` and `gateway-ops` |
-| `packages/cloud/src`, `packages/cloud/scripts`, or root `styles.css` | Restart all running Cloud services |
+| `packages/cloud/src` or `packages/cloud/scripts` | Restart all running Cloud services |
 | `packages/ui/src`, `packages/ssr/src`, or `packages/stdlib/src` | Rebuild only the consumers needed for the task |
 | Dependencies, package manifests, or Dockerfiles | Rebuild affected applications |
 

@@ -311,7 +311,7 @@ Put it directly in a `Section` or a `Pane`, without a plain element around it. G
 - **Height:** pass a number in pixels, or `"fill"` to take the rest of a [Pane](/en/ui/v2/frame/pane). With `"fill"` it takes one child and is at least 240 px high.
 - **States:** put `Loading`, `Empty` or `Failed` inside a `Canvas` with a `height`. It keeps that height, so the page does not move when the drawing arrives.
 - **Border:** the `Canvas` draws none. Do not add a frame around a chart.
-- **Colour:** set `appAccent` when buttons and choices inside should use the colour of the app.
+- **Colour:** set `appAccent` when primary buttons inside should use the colour of the app.
 - **Scrolling:** a drawing with a `height` scrolls itself. Without one, set `sticky` when parts of the drawing should stay in view while the page scrolls (`position: sticky`).
 
 <Props of="Canvas" />

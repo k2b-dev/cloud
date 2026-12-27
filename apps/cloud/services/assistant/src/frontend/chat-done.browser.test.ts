@@ -84,7 +84,10 @@ beforeAll(async () => {
   scripts.set("/harness.js", entryOutput);
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
   const styles: string[] = [];
-  for (const path of [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")]) {
+  for (const path of [
+    resolve(import.meta.dir, "../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css"),
+  ]) {
     const built = await Bun.build({ entrypoints: [path], plugins: [tailwind], minify: true });
     if (!built.success) throw new AggregateError(built.logs, "Could not compile workspace styles.");
     styles.push(await built.outputs[0]!.text());

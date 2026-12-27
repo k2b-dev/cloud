@@ -108,7 +108,10 @@ beforeAll(async () => {
   const tailwind = (
     await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
   ).default;
-  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../../styles.css")], plugins: [tailwind] });
+  const build = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css")],
+    plugins: [tailwind],
+  });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css =
     (await build.outputs[0]!.text()) +

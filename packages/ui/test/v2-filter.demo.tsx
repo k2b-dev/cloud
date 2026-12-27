@@ -155,6 +155,8 @@ declare global {
   interface Window {
     __lookup?: { calls: { query: string; aborted: () => boolean }[]; answer: () => void; fail: () => void };
     __changes?: string[];
+    /** With `_late` in the address: the app has loaded the last change and takes it in. */
+    __arrive?: () => void;
     /** How often the consignor names were resolved, and the codes asked for. */
     __resolves?: string[][];
     /** Set before mounting: the consignor names wait for `__releaseNames()`, as a slow server would. */
@@ -314,7 +316,7 @@ export function Demo(props: { search?: string; stores?: boolean }) {
         : undefined;
   const change = (next: State) => {
     if (!isServer) window.__changes = [...(window.__changes ?? []), articleQuery.serialize(next).toString()];
-    if (late) setTimeout(() => setState(next), 300);
+    if (late) window.__arrive = () => setState(next);
     else setState(next);
   };
   const value = () => rows().reduce((sum, article) => sum + article.price, 0);

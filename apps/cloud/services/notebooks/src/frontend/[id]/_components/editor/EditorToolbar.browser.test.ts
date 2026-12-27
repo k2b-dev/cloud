@@ -58,7 +58,7 @@ beforeAll(async () => {
   const bundle = await buildHarness();
   // The sidebar harness uses these same shipped styles, including @k2b/ui via global.css.
   const css =
-    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
+    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
     // the v2 tokens the note's pill uses (note.port.css), as the note page loads them
     (await Bun.file(Bun.resolveSync("@k2b/ui/v2.css", import.meta.dir)).text());

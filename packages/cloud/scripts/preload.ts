@@ -55,7 +55,7 @@ Bun.plugin((app?.plugin ?? plugin)());
 const publicDir = resolve(root, "public");
 await mkdir(publicDir, { recursive: true });
 
-const globalCssEntry = resolve(root, "styles.css");
+const globalCssEntry = resolve(root, "packages/cloud/src/styles/global.css");
 
 // The same stylesheets as the production build: without the vendor copies of `:is()` rules that never apply.
 const finishCss = async (result: Awaited<ReturnType<typeof Bun.build>>) => {
@@ -136,7 +136,7 @@ const watchDevCss = (label: string, paths: string[], build: () => Promise<void>)
 
 // global.css + branding are only served by core (Traefik routes them there).
 // A standalone app consumes both from the prebuilt core container, so the
-// workspace entrypoint is absent there and this block simply does not run.
+// stylesheet of the workspace is absent there and this block simply does not run.
 if (appId === "core" && existsSync(globalCssEntry)) {
   await buildGlobalCss();
   await buildV2Css();
@@ -176,7 +176,7 @@ if (existsSync(appCssPath)) {
 await buildBrowserPerformance(publicDir, appId);
 
 if (appId === "core" && existsSync(globalCssEntry)) {
-  watchDevCss("global.css", [globalCssEntry, resolve(frameworkDir, "src/styles")], buildGlobalCss);
+  watchDevCss("global.css", [resolve(frameworkDir, "src/styles")], buildGlobalCss);
   watchDevCss("v2.css", [resolve(frameworkDir, "src/styles"), resolve(frameworkDir, "../ui/dist/v2.css")], buildV2Css);
 }
 

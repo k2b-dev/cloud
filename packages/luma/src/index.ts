@@ -1,7 +1,9 @@
 export { type SuggestedAdjustments, suggestAdjustments } from "./auto";
 export { type Aspect, type Corner, type Crop, type CropHandle, largestCrop, moveCrop, resizeCrop } from "./crop";
 export { LumaError, type LumaErrorCode } from "./error";
+export { loadFont, loadFonts } from "./fonts";
 export {
+  fitEdge,
   flip,
   type Matrix,
   outputSize,
@@ -9,6 +11,7 @@ export {
   rotateRight,
   type Section,
   type Size,
+  type SizeLimit,
   toPhoto,
   toPicture,
   turnedSize,
@@ -27,21 +30,32 @@ export {
   undoLimit,
 } from "./history";
 export {
+  type FrameCorner,
   type Layer,
+  type LayerFrame,
   layerAt,
-  layerBounds,
+  layerFrame,
   layerNumber,
   layersOf,
   moveLayer,
   nextLayerId,
   placeLayer,
   putLayer,
-  type Rect,
   raiseLayer,
   removeLayer,
-  scaleLayer,
+  resizeLayer,
+  shapeTop,
 } from "./layers";
-export { drawPreview, openPhoto, type Photo, type PreviewOptions, previewEdge, sharpenPreview } from "./photo";
+export {
+  drawPreview,
+  drawThumbnail,
+  openPhoto,
+  type Photo,
+  type PreviewOptions,
+  previewEdge,
+  reopenPhoto,
+  sharpenPreview,
+} from "./photo";
 export { ownFormat, type SavedPhoto, type SaveFormat, type SaveOptions, savePhoto, supportedFormats } from "./save";
 export {
   type Adjustments,
@@ -57,6 +71,12 @@ export {
   type Redaction,
   type Rotation,
   readState,
+  type Shape,
+  type ShapeColors,
+  type ShapeMark,
+  shapeNames,
+  type TextFont,
   type TextMark,
+  textFonts,
 } from "./state";
 export { clampView, fitView, type Insets, isMouseWheel, isSameView, maxZoom, minZoom, type View, zoomView } from "./viewport";

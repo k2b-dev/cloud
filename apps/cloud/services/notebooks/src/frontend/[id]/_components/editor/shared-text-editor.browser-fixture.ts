@@ -63,7 +63,7 @@ export const startNotebookEditorFixture = async (port = 0) => {
   if (!iconFile) throw new Error("Missing UI icon font asset");
   const scripts = await buildHarness();
   const css =
-    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
+    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
     (await Bun.file(resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/text-editor.css")).text());
   const server = Bun.serve({
