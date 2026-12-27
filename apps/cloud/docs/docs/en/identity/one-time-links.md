@@ -5,7 +5,7 @@ section: Identity and access
 order: 325
 description: Create single-use credentials shared by apps in one package and derive app-specific cookie signing keys.
 tags: [identity, links, tokens, cookies]
-updated: 2026-12-12
+updated: 2026-12-26
 ---
 
 # One-time links
@@ -224,8 +224,11 @@ not automatic.
    scanners from consuming a GET link and helps prevent unwanted sign-in.
 3. Send through `mail.send()` with the declared `mail:send` platform
    permission. See [Outgoing mail](/en/docs/platform/outgoing-mail).
-   The outgoing-mail store retains message text, including the link; use a
-   short TTL for sign-in links.
+   The send log keeps the text of your mail, including the link, until content
+   retention removes it. Administrators can read it there, and so can
+   applications with a content grant. Use a short TTL for sign-in links. Cloud
+   removes the content early only for its own
+   [mail that gives access to an account](/en/docs/operations/outgoing-mail#mail-that-gives-access-to-an-account).
 4. Create and validate your own session, using current domain records on every
    request. Cloud does not create sessions, send mail, revoke links, or expose
    a link list through this service.

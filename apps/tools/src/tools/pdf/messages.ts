@@ -20,7 +20,6 @@ export const pdfMessages = i18n.define({
       startOverText: "The file leaves this page, and your changes to the pages are lost. The file on your device stays as it is.",
       save: "Save PDF",
       cancel: "Cancel",
-      close: "Close",
       download: "Download",
       gridLabel: "Pages of the new PDF",
       pageName: ({ number, file, page }: { number: number; file: string; page: number }) => `Page ${number}: page ${page} of ${file}`,
@@ -79,7 +78,6 @@ export const pdfMessages = i18n.define({
         "Die Datei verlässt diese Seite, und deine Änderungen an den Seiten gehen verloren. Die Datei auf deinem Gerät bleibt, wie sie ist.",
       save: "PDF speichern",
       cancel: "Abbrechen",
-      close: "Schließen",
       download: "Herunterladen",
       gridLabel: "Seiten des neuen PDFs",
       pageName: ({ number, file, page }) => `Seite ${number}: Seite ${page} von ${file}`,
@@ -132,7 +130,8 @@ export const errorTexts: Record<Locale, Record<PdfErrorCode, (file: string) => s
       `${file} is damaged or cut off, so it cannot be changed. Opening it in a PDF viewer and printing it to a new PDF often helps.`,
     PASSWORD_REQUIRED: (file) => `${file} opens only with a password. Save a copy without the password, then open that.`,
     RESTRICTED: (file) => `${file} is protected against changes with an owner password.`,
-    UNSUPPORTED: (file) => `${file} is built by a form program or protected in a way that cannot be read here.`,
+    UNSUPPORTED: (file) =>
+      `${file} cannot be changed here. It is built by a form program, protected in a way that cannot be read here, or has a form field that might get lost.`,
     TOO_LARGE: (file) =>
       `${file} unpacks to more data than can be processed here, or repeats parts far more often than usual, so it cannot be changed.`,
     TOO_MANY_PAGES: (file) => `${file} has too many pages. A file can have up to 5000.`,
@@ -146,7 +145,7 @@ export const errorTexts: Record<Locale, Record<PdfErrorCode, (file: string) => s
     PASSWORD_REQUIRED: (file) => `${file} lässt sich nur mit Passwort öffnen. Speichere eine Kopie ohne Passwort und öffne diese.`,
     RESTRICTED: (file) => `${file} ist mit einem Besitzerpasswort gegen Änderungen geschützt.`,
     UNSUPPORTED: (file) =>
-      `${file} wird von einem Formularprogramm aufgebaut oder ist so geschützt, dass sie hier nicht gelesen werden kann.`,
+      `${file} lässt sich hier nicht ändern. Sie wird von einem Formularprogramm aufgebaut, ist so geschützt, dass sie hier nicht gelesen werden kann, oder hat ein Formularfeld, das verloren gehen könnte.`,
     TOO_LARGE: (file) =>
       `${file} enthält entpackt mehr Daten, als hier verarbeitet werden können, oder wiederholt Teile ungewöhnlich oft, und lässt sich deshalb nicht ändern.`,
     TOO_MANY_PAGES: (file) => `${file} hat zu viele Seiten. Eine Datei darf höchstens 5000 haben.`,
@@ -170,6 +169,9 @@ export const entryWords: Record<Locale, Record<string, string>> = {
     Outlines: "a jump into the list of bookmarks",
     Names: "something that looks up entries by name",
     PageLabels: "something that uses the page numbering",
+    "PageLabels.St": "a number that page numbering cannot start with",
+    "PageLabels.S": "a kind of page number that does not exist in PDF files",
+    "PageLabels.Nums": "a page number that cannot be read",
   },
   de: {
     Perms: "die Rechte, die eine Unterschrift gewährt hat",
@@ -179,6 +181,9 @@ export const entryWords: Record<Locale, Record<string, string>> = {
     Outlines: "ein Sprung in die Lesezeichenliste",
     Names: "etwas, das Einträge über ihren Namen sucht",
     PageLabels: "etwas, das die Seitenzahlen verwendet",
+    "PageLabels.St": "eine Zahl, mit der Seitenzahlen nicht beginnen können",
+    "PageLabels.S": "eine Art von Seitenzahlen, die es in PDF-Dateien nicht gibt",
+    "PageLabels.Nums": "eine Seitenzahl, die sich nicht lesen lässt",
   },
 };
 /** A file can have entries that the standard does not know; their name stays, after words. */
