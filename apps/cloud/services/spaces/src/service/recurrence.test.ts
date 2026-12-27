@@ -393,8 +393,8 @@ describe("a series that was cut and moves as a whole", () => {
 
     expect(third("FREQ=WEEKLY")).toEqual([local(zone, "2027-04-06", "09:00")]);
     expect(third("FREQ=WEEKLY;COUNT=2")).toEqual([local(zone, "2027-04-06", "09:00")]);
-    // Dragged to a Tuesday, it stays on Mondays: the third one from then on.
-    expect(third("FREQ=WEEKLY;BYDAY=MO")).toEqual([local(zone, "2027-04-12", "09:00")]);
+    // Dragged to a Tuesday, it stays on Mondays. The date moves by a day and takes no other Monday away.
+    expect(third("FREQ=WEEKLY;BYDAY=MO")).toEqual([local(zone, "2027-04-06", "09:00")]);
   });
 
   test("where the repetition changes with the start, a date keeps its day, moved as far as the start", () => {
@@ -426,7 +426,8 @@ describe("a series that was cut and moves as a whole", () => {
       const events = starts(old, zone).slice(0, 12);
       const beside = events.flatMap((event) => [-2 * 86_400_000, -3_600_000, 3_600_000].map((by) => new Date(Date.parse(event) + by)));
       const dates = [...new Set([...events, ...beside.map((date) => date.toISOString())])].filter((date) => date >= events[0]!);
-      for (const day of ["2027-01-30", "2027-02-03", "2027-03-29", "2027-09-20"]) {
+      // Named weekdays stay where they are, so only a move by whole weeks takes all events along.
+      for (const day of [...(rule.includes("BYDAY") ? [] : ["2027-01-30", "2027-02-03"]), "2027-03-29", "2027-09-20"]) {
         const nextStart = local(zone, day, "09:00");
         const places = moved(old, nextStart, dates, zone);
         const next = starts(series(zone, day, "09:00", `${rule};COUNT=20`), zone);
@@ -454,9 +455,17 @@ describe("a series that was cut and moves as a whole", () => {
           const next = starts(series(zone, move.day, nextTime, rrule), zone);
           const left = starts(series(zone, move.day, nextTime, rrule, exdate), zone);
 
-          // The same six events of the pattern, without the second and the fifth.
+          // The same six events of the pattern, without the second and the fifth. A series that names its weekdays and
+          // starts on another one than before has not moved with its start: the dates left out keep their day, moved.
+          const days = (Date.parse(move.day) - Date.parse(first)) / 86_400_000;
+          const day = (date: string, by = 0) => {
+            const key = dates.formatDateKey(date, { timeZone: zone });
+            return new Date(Date.parse(key) + by * 86_400_000).toISOString().slice(0, 10);
+          };
+          const stays = rule.includes("BYDAY") && days % 7 !== 0;
+          const out = stays ? [day(all[1]!, days), day(all[4]!, days)] : [day(next[1]!), day(next[4]!)];
           expect(next, `${first} to ${move.day} ${nextTime}`).toHaveLength(6);
-          expect(left, `${first} to ${move.day} ${nextTime}`).toEqual([next[0]!, next[2]!, next[3]!, next[5]!]);
+          expect(left, `${first} to ${move.day} ${nextTime}`).toEqual(next.filter((date) => !out.includes(day(date))));
         }
       }
     },

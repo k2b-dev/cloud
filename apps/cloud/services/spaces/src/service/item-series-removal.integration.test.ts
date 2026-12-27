@@ -1225,7 +1225,9 @@ suite("Spaces series removal", () => {
         }).map((event) => new Date(event.start).toISOString());
       };
       const shown: string[][] = [];
-      for (const way of ["form", "drag"] as const) {
+      // A dragged series keeps the weekdays it names. On another weekday its events have not moved with the start.
+      const staysOnItsDays = given.rule.includes("BYDAY") && new Date(given.to).getUTCDay() !== 1;
+      for (const way of staysOnItsDays ? (["form"] as const) : (["form", "drag"] as const)) {
         const space = await board();
         const id = await series(space, { startsAt: start(given.from).toISOString(), rrule: `${given.rule};COUNT=5`, dateConfig: zones[1] });
         const dates = await pattern(id, zones[1]!);
@@ -1260,10 +1262,56 @@ suite("Spaces series removal", () => {
         expect(await numbers(), way).toEqual(before);
         shown.push(await calendar(space, zones[1], "2029-01-01T00:00:00.000Z"));
       }
-      // A dragged series keeps the weekdays it names, and the form lets the one of the start move with it.
-      if (!given.rule.includes("BYDAY") || new Date(given.to).getUTCDay() === 1) expect(shown[0]).toEqual(shown[1]!);
+      if (!staysOnItsDays) expect(shown[0]).toEqual(shown[1]!);
     },
   );
+
+  // The series stays on Mondays when its start goes to a Tuesday. The calendars are those of the version before events
+  // went by number: the 15th is back, because no event is a day later, and no other Monday goes.
+  const mondays = (...days: string[]) => days.map((day) => `Standup ${local("Europe/Berlin", day, "09:00").toISOString()}`);
+  test.each([
+    { way: "split", end: "UNTIL=20271122T225959Z", days: ["10-04", "10-11", "10-18", "11-01", "11-08", "11-15", "11-22"] },
+    { way: "split", end: "COUNT=8", days: ["10-04", "10-11", "10-18", "11-01", "11-08", "11-15", "11-22", "11-29"] },
+    { way: "drag", end: "UNTIL=20271122T225959Z", days: ["10-11", "10-18", "10-25", "11-01", "11-08", "11-15", "11-22"] },
+    { way: "drag", end: "COUNT=8", days: ["10-11", "10-18", "10-25", "11-01", "11-08", "11-15", "11-22", "11-29"] },
+  ] as const)("$way of Mondays with $end to a Tuesday takes no other Monday away", async (given) => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const at = (day: string, time = "09:00") => local(installationZone, `2027-${day}`, time);
+    for (const kind of ["removed", "changed", "commented"] as const) {
+      const space = await board();
+      const rrule = `FREQ=WEEKLY;BYDAY=MO;${given.end}`;
+      const id = await series(space, { startsAt: at("10-04").toISOString(), rrule, dateConfig });
+      const date = at("11-15").toISOString();
+      if (kind === "changed") await change(space, id, date, at("11-15", "14:00").toISOString(), dateConfig);
+      else if (kind === "commented") await commentOn(space, id, date, dateConfig);
+      else expect(await remove(space, id, date, "this")).toEqual(done());
+
+      if (given.way === "drag") await moveBy("drag", space, id, installationZone, at("10-05"));
+      else {
+        const data = {
+          recurrenceId: at("10-25").toISOString(),
+          startsAt: at("10-26").toISOString(),
+          endsAt: at("10-26", "09:30").toISOString(),
+          allDay: false,
+        };
+        expect((await items.splitRecurring({ id, data, createdBy: space.user.id, dateConfig })).ok).toBe(true);
+      }
+
+      const events = await calendar(space, dateConfig);
+      expect(
+        events.filter((event) => event.startsWith("Standup")),
+        kind,
+      ).toEqual(mondays(...given.days.map((day) => `2027-${day}`)));
+      const changed = kind === "changed" ? [`Changed ${at("11-16", "14:00").toISOString()}`] : [];
+      expect(events.filter((event) => event.startsWith("Changed"))).toEqual(changed);
+      if (kind !== "commented") continue;
+      const noted = await sql<{ recurrence_id: Date }[]>`
+        SELECT recurrence_id FROM spaces.comments WHERE item_id IN (SELECT id FROM spaces.items WHERE space_id = ${space.id}::uuid)
+      `;
+      expect(noted.map((row) => row.recurrence_id.toISOString())).toEqual([at("11-16").toISOString()]);
+    }
+  });
 
   // 09:00 in Sydney is the evening before in UTC, so the first event from Monday to Friday is another one there, and so
   // is every number. Both zones calculate another result, and the series moves by the distance of the start.

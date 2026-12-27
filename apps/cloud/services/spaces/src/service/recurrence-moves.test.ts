@@ -118,8 +118,8 @@ const pairs: [installation: string, person: string, agreed: Record<keyof typeof 
   ["Europe/Berlin", "Europe/Vienna", { drag: 24, split: 24, form: 24 }],
   ["Europe/Berlin", "Europe/Zurich", { drag: 24, split: 24, form: 24 }],
   ["Europe/Berlin", "Europe/London", { drag: 24, split: 22, form: 24 }],
-  ["UTC", "Australia/Sydney", { drag: 10, split: 11, form: 16 }],
-  ["Europe/Berlin", "Asia/Tokyo", { drag: 8, split: 8, form: 14 }],
+  ["UTC", "Australia/Sydney", { drag: 16, split: 17, form: 16 }],
+  ["Europe/Berlin", "Asia/Tokyo", { drag: 14, split: 13, form: 14 }],
   ["Europe/Berlin", "America/New_York", { drag: 13, split: 13, form: 13 }],
 ];
 
@@ -132,3 +132,61 @@ describe("a series that moves", () => {
     expect(compare(given.installation, given.person, given.way)).toEqual({ agreed: given.agreed, worse: [] });
   });
 });
+
+/**
+ * Many made-up moves against the rule before, which moved each date by the distance of the start. What it shows and the
+ * new places hide has to be exactly the event that belongs to a removed date: on its day, moved as far as the start.
+ */
+const againstDistance = (installation: string, person: string, seed: number) => {
+  let state = seed;
+  const random = (below: number) => {
+    state = (state * 48_271) % 2_147_483_647;
+    return Math.floor((state / 2_147_483_647) * below);
+  };
+  random(1);
+  const wrong: string[] = [];
+  let hidden = 0;
+  for (let round = 0; round < 200; round += 1) {
+    const days = ["MO", "TU,TH", "MO,TH", "MO,WE,FR", "SA,SU", "MO,TU,WE,TH,FR", null][random(7)];
+    const rule = `FREQ=WEEKLY${random(3) === 0 ? ";INTERVAL=2" : ""}${days ? `;BYDAY=${days}` : ""}`;
+    const monday = ["2027-02-01", "2027-03-08", "2027-05-03", "2027-09-20", "2027-10-11"][random(5)]!;
+    const names = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+    const time = ["06:30", "09:00", "19:00"][random(3)]!;
+    const start = instant(person, dayAfter(monday, days ? names.indexOf(days.slice(0, 2)) : random(7)), time);
+    const event = series(start, `${rule};COUNT=${EVENTS}`);
+    const cut = random(EVENTS - 2);
+    const dated = events(event, person);
+    const from = dated[cut]!;
+    const by = [0, 1, 2, 3, 4, 7, 14, -1, -2, -3, -7][random(11)]!;
+    const nextStart = instant(
+      person,
+      dayAfter(dates.formatDateKey(from, { timeZone: person }), by),
+      ["06:30", "09:00", "19:00"][random(3)]!,
+    );
+    const distance = Date.parse(nextStart) - Date.parse(from);
+    const removed = dated.filter((date) => date > from && random(3) === 0);
+    const zones = [{ timeZone: installation }, { timeZone: person }];
+    const places = [...movedSeriesDates({ event, from, nextStart, distance, dates: removed, zones }).values()];
+    const before = removed.map((date) => later(date, distance));
+    for (const zone of new Set([installation, person])) {
+      const all = events(series(nextStart, `${rule};COUNT=${EVENTS}`), zone);
+      const gone = all.filter((date) => places.includes(date) && !before.includes(date));
+      const back = all.filter((date) => before.includes(date) && !places.includes(date));
+      const own = (date: string) => before.some((place) => Math.abs(Date.parse(place) - Date.parse(date)) < 43_200_000);
+      hidden += gone.length;
+      for (const date of [...gone.filter((date) => !own(date)), ...back])
+        wrong.push(`${date} in ${zone}: ${rule} ${start}, ${from} to ${nextStart}, removed ${removed.join()}`);
+    }
+  }
+  return { hidden, wrong };
+};
+
+test.each(pairs.map(([installation, person], index) => ({ installation, person, seed: index + 1 })))(
+  "200 weekly series, $person in $installation: only the event of a removed date goes, and none returns that stayed away",
+  (given) => {
+    const { hidden, wrong } = againstDistance(given.installation, given.person, given.seed);
+    expect(wrong).toEqual([]);
+    // Across a clock change the distance misses the removed event, so a table without such moves would prove nothing.
+    if (given.installation === given.person && given.person !== "UTC") expect(hidden).toBeGreaterThan(10);
+  },
+);

@@ -111,10 +111,15 @@ whole series keeps that number.
 
 When a whole series moves, by dragging it or in its form, every event keeps its
 place in the series: the third event becomes the third event of the moved one.
-If you also change how often it repeats, a deleted or changed event stays with
-its day instead, moved by as many days as the start.
 Deleted events stay deleted, and events you changed on their own, with their
-comments, move along. If the series also gets shorter, changed events behind its
+comments, move along.
+
+If you also change how often it repeats, or drag a series with fixed weekdays to
+another weekday, a deleted or changed event stays with its day instead, moved by
+as many days as the start. If the series has no event on that new day, the
+deleted event can come back.
+
+If the series also gets shorter, changed events behind its
 new end stay in the calendar. Comments on other events behind the end are kept
 and appear again when the series is long enough.
 If you and your Cloud installation are in different time zones, a deleted event

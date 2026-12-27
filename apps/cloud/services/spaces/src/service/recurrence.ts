@@ -476,18 +476,20 @@ type SeriesMove = {
 };
 
 /**
- * Whether a move leaves the repetition as it is, whatever its end. A series on the weekday of its start repeats the same
- * way when that weekday moves with the start.
+ * Whether a move takes every event as far as the start, whatever the end. A series on the weekday of its start does so
+ * when that weekday moves with it. One that names its weekdays keeps them: from another weekday on, the third event is
+ * not the third one moved, and an excluded date would take an event of another day away.
  */
 const keepsRepetition = (move: SeriesMove, dateConfig: DateContext): boolean => {
   const { rrule, dtstart } = move.event.recurrence!;
   const [old, next] = [parseRecurrenceRule(rrule), parseRecurrenceRule(move.nextRrule ?? rrule)];
   if (old.freq !== next.freq || old.interval !== next.interval) return false;
   if (old.freq !== "WEEKLY") return true;
-  const oldDay = zonedWeekday(toDate(dtstart ?? move.event.start), dateConfig);
-  const nextDay = zonedWeekday(toDate(move.nextStart), dateConfig);
-  const [days, nextDays] = [old.byDay ?? [oldDay], next.byDay ?? [nextDay]].map((list) => [...list].sort().join());
-  return days === nextDays || (days === `${oldDay}` && nextDays === `${nextDay}`);
+  const [startDay, oldDay, nextDay] = [dtstart ?? move.event.start, move.from, move.nextStart].map((date) =>
+    zonedWeekday(toDate(date), dateConfig),
+  );
+  const [days, nextDays] = [old.byDay ?? [startDay], next.byDay ?? [nextDay]].map((list) => [...list].sort().join());
+  return (days === nextDays && oldDay === nextDay) || (days === `${oldDay}` && nextDays === `${nextDay}`);
 };
 
 /** The event of an ordered list that belongs to this time: at most hours away. */
@@ -546,9 +548,9 @@ const movedPlaces = (move: SeriesMove, times: number[], dateConfig: DateContext)
 
 /**
  * Where the dates of a series go when it moves: its excluded dates, its changed events and its comments. The n-th date
- * becomes the n-th date of the moved series. When the repetition changes with the start, a date keeps its day instead,
- * moved by as many days as the start. The end of the moved series does not count: a date behind it goes where that
- * event would be. A date beside the events stays beside them.
+ * becomes the n-th date of the moved series. When the repetition changes with the start, or a series that names its
+ * weekdays starts on another one, a date keeps its day instead, moved by as many days as the start. The end of the moved
+ * series does not count: a date behind it goes where that event would be. A date beside the events stays beside them.
  *
  * A series stores no time zone, so `zones` names the installation's and the one of the person who moves the series, and
  * each calculates the move alone. Only a result that both have for every date is right for both. Otherwise all dates
