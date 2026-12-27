@@ -36,6 +36,13 @@ export const streamsOf = (source: Source, file: PDFDict, related = false): PDFRe
   return streams;
 };
 
+/** Files that the document names under `AF`: a list, or a single file as some programs write it. */
+export const associatedFiles = (source: Source): PDFObject[] => {
+  const AF = name("AF");
+  const found = source.entry(source.catalog, AF, "array", "dictionary");
+  return found instanceof PDFDict ? [source.catalog.get(AF)!] : source.array(found);
+};
+
 /** Files that the document itself lists. */
 const listedFiles = (source: Source): Names => {
   const files: Names = new Map();
@@ -43,9 +50,9 @@ const listedFiles = (source: Source): Names => {
     const dict = source.dict(value);
     if (dict && source.hasFile(dict)) files.set(dict, fileName(source, dict) ?? fallback);
   };
-  const names = source.dict(source.catalog.get(name("Names")));
+  const names = source.part("Names");
   for (const [key, value] of source.tree(names?.get(name("EmbeddedFiles")), "Names")) add(value, source.text(key) ?? "");
-  for (const value of source.array(source.catalog.get(name("AF")))) add(value);
+  for (const value of associatedFiles(source)) add(value);
   return files;
 };
 

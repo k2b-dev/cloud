@@ -14,9 +14,17 @@ const name = (text: string) => PDFName.of(text);
  * `role`: the entry leads to one object of that kind. `[role]`: it may also lead to an array of them. `list role` is a
  * dictionary whose keys are names that somebody chose. `names role` and `numbers role` are trees.
  */
-type Rows = Record<string, { to?: Record<string, string>; away?: readonly string[] }>;
-/** `away`: entries that lead back, or to another page. A page that is gone needs no notice there. */
-const ROWS: Rows = {
+export type Rows = Readonly<Record<string, Row>>;
+type Row = {
+  to?: Readonly<Record<string, string>>;
+  /** Entries that lead back, or to another page. A page that is gone needs no notice there. */
+  away?: readonly string[];
+  /** Where all other entries lead. */
+  each?: string;
+  /** The object is a stream, or it can be one. All others are dictionaries. */
+  stream?: "only" | "also";
+};
+export const ROWS: Rows = {
   catalog: {
     to: {
       Pages: "tree",
@@ -115,44 +123,53 @@ const ROWS: Rows = {
       OPI: "list elsewhere",
       AF: "[file]",
     },
+    stream: "only",
   },
+  color: { stream: "also" },
   alternate: { to: { Image: "xobject" } },
   /** A picture that stands for a page of another file. */
   elsewhere: { to: { F: "file" } },
   font: { to: { Resources: "resources" } },
-  pattern: { to: { Resources: "resources", ExtGState: "state" } },
+  pattern: { to: { Resources: "resources", ExtGState: "state" }, stream: "also" },
+  shading: { stream: "also" },
   state: { to: { SMask: "mask", Font: "[font]" } },
   mask: { to: { G: "xobject" } },
   movie: { to: { F: "file" } },
-  space: { to: { "3DD": "space", VA: "[view]", DV: "view" } },
+  space: { to: { "3DD": "space", VA: "[view]", DV: "view" }, stream: "also" },
   view: { to: { O: "xobject" } },
   media: { to: { Views: "[view]", Assets: "names file" } },
   file: { to: { Thumb: "xobject" } },
 };
 
-type Way = { role: string; many: boolean };
+export type Way = { role: string; many: boolean };
 const wayOf = (text: string): Way => (text.startsWith("[") ? { role: text.slice(1, -1), many: true } : { role: text, many: false });
-type Role = { to: ReadonlyMap<PDFName, Way>; away: ReadonlySet<PDFName>; each?: Way };
-const known = new Map<string, Role>();
-const roleOf = (role: string): Role => {
-  const made = known.get(role);
-  if (made) return made;
-  const [kind, of = ""] = role.split(" ");
-  const kids = [name("Kids"), { role, many: true }] as const;
-  const items = { role: of, many: true };
-  const row = ROWS[role];
-  const next: Role =
-    kind === "list" && of
-      ? { to: new Map(), away: new Set(), each: { role: of, many: false } }
-      : (kind === "names" || kind === "numbers") && of
-        ? { to: new Map([kids, [name(kind === "names" ? "Names" : "Nums"), items]]), away: new Set() }
-        : {
-            to: new Map(Object.entries(row?.to ?? {}).map(([key, text]) => [name(key), wayOf(text)])),
-            away: new Set(row?.away?.map(name)),
-          };
-  known.set(role, next);
-  return next;
+type Role = { to: ReadonlyMap<PDFName, Way>; away: ReadonlySet<PDFName>; each?: Way; stream?: Row["stream"] };
+/** The roles of one table. `list role` and the trees need no row in it. */
+export const readerOf = (rows: Rows) => {
+  const known = new Map<string, Role>();
+  return (role: string): Role => {
+    const made = known.get(role);
+    if (made) return made;
+    const [kind, of = ""] = role.split(" ");
+    const kids = [name("Kids"), { role, many: true }] as const;
+    const items = { role: of, many: true };
+    const row = rows[role];
+    const next: Role =
+      kind === "list" && of
+        ? { to: new Map(), away: new Set(), each: wayOf(of) }
+        : (kind === "names" || kind === "numbers") && of
+          ? { to: new Map([kids, [name(kind === "names" ? "Names" : "Nums"), items]]), away: new Set() }
+          : {
+              to: new Map(Object.entries(row?.to ?? {}).map(([key, text]) => [name(key), wayOf(text)])),
+              away: new Set(row?.away?.map(name)),
+              each: row?.each === undefined ? undefined : wayOf(row.each),
+              stream: row?.stream,
+            };
+    known.set(role, next);
+    return next;
+  };
 };
+const WAYS = readerOf(ROWS);
 const NONE: readonly string[] = [];
 const single = new Map<string, readonly string[]>();
 const only = (role: string) => {
@@ -234,7 +251,10 @@ export class Roles {
   /** Parts that no way leads to. */
   readonly past = new Set<PDFRef>();
 
-  constructor(private readonly get: Get) {}
+  constructor(
+    private readonly get: Get,
+    private readonly roleOf = WAYS,
+  ) {}
 
   of(dict: PDFDict): readonly string[] {
     return this.roles.get(dict) ?? NONE;
@@ -245,16 +265,25 @@ export class Roles {
   /** The entry leads to an object with this role. */
   leads(dict: PDFDict, key: PDFName, role: string) {
     return this.of(dict).some((own) => {
-      const { to, each } = roleOf(own);
+      const { to, each } = this.roleOf(own);
       return (to.get(key) ?? each)?.role === role;
     });
   }
   leadsOn(dict: PDFDict, key: PDFName) {
-    return this.of(dict).some((own) => roleOf(own).to.has(key));
+    return this.of(dict).some((own) => this.roleOf(own).to.has(key));
+  }
+  /** The entry leads to `found`, which has the role that this way gives. */
+  reaches(dict: PDFDict, key: PDFName, found: PDFDict | PDFRawStream) {
+    return this.of(dict).some((own) => {
+      const { to, each } = this.roleOf(own);
+      const way = to.get(key) ?? each;
+      const role = way && this.fitting(way.role, found);
+      return role !== undefined && this.has(found instanceof PDFRawStream ? found.dict : found, role);
+    });
   }
   /** The entry leads back, or to another page. */
   leadsAway(dict: PDFDict, key: PDFName) {
-    return this.of(dict).some((own) => roleOf(own).away.has(key));
+    return this.of(dict).some((own) => this.roleOf(own).away.has(key));
   }
   give(dict: PDFDict, role: string) {
     const roles = this.of(dict);
@@ -289,7 +318,8 @@ export class Roles {
     }
     await this.walk(old, pace);
   }
-  private async walk(open: [PDFObject, Way][], pace: Pace) {
+  /** Goes on from these objects and gives a role to everything on the way. */
+  async walk(open: [PDFObject, Way][], pace: Pace) {
     for (let next = open.pop(); next; next = open.pop()) {
       if (pace.due) await pace.pause();
       const [value, way] = next;
@@ -309,7 +339,7 @@ export class Roles {
       const dict = found instanceof PDFRawStream ? found.dict : found;
       const role = dict instanceof PDFDict && this.fitting(way.role, found);
       if (!role || !this.give(dict, role)) continue;
-      const { to, each } = roleOf(role);
+      const { to, each } = this.roleOf(role);
       if (each) for (const part of dict.values()) add(part, each);
       for (const [key, on] of to) add(dict.get(key), on);
     }
@@ -319,8 +349,9 @@ export class Roles {
     const stream = found instanceof PDFRawStream;
     if (role === "drawing") return stream ? "xobject" : "list xobject";
     if (role === "object") return stream ? "xobject" : "annotation";
-    if (role === "xobject") return stream ? role : undefined;
-    if (stream) return ["pattern", "color", "shading", "space"].includes(role) ? role : undefined;
+    const kind = this.roleOf(role).stream;
+    if (stream) return kind ? role : undefined;
+    if (kind === "only") return undefined;
     if (role !== "tree" || !(found instanceof PDFDict)) return role;
     return this.get(found.get(KIDS)) instanceof PDFArray && this.get(found.get(TYPE)) !== PAGE ? "tree" : "page";
   }

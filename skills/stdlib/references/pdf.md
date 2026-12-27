@@ -5,6 +5,8 @@ Import `pdf` from `@k2b/stdlib/pdf`. The consuming package needs the optional pe
 
 ```text
 pdf.inspect: (file: Uint8Array, options?: PdfOptions) => Promise<PdfResult<PdfInfo>>
+pdf.extractPages: (file: Uint8Array, pages: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfPart>>
+pdf.split: (file: Uint8Array, parts: readonly (readonly number[])[], options?: PdfOptions) => Promise<PdfResult<PdfPart[]>>
 pdf.reorderPages: (file: Uint8Array, order: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?: readonly number[] }, options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 ```
@@ -12,14 +14,15 @@ pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?:
 ```text
 type PdfOptions = { maxBytes?: number; maxPages?: number; signal?: AbortSignal };
 type PdfFile = { bytes: Uint8Array; notices: PdfNotice[] };
+type PdfPart = { bytes: Uint8Array; notices: PdfLeftOutNotice[] }; // PdfNotice and two more codes
 type PdfResult<T> = Result<T, PdfError>;
 type PdfError = ServiceError<PdfErrorCode>;
 ```
 
-Every page of the file stays in the result. Page numbers start at 1. A list names no page
-twice. `reorderPages` names every page. `rotatePages` turns clockwise from the current
-position, and without `pages` it turns all. There is no function to join files or to take
-pages out.
+Page numbers start at 1. A list names no page twice. To remove pages, name the others in
+`extractPages`. `split` makes one file for each list, and a page can stand in several.
+`reorderPages` names every page. `rotatePages` turns clockwise from the current position,
+and without `pages` it turns all. There is no function to join files.
 
 ```ts
 import { pdf } from "@k2b/stdlib/pdf";
@@ -45,20 +48,29 @@ not read bookmarks, layers and what the pages draw, so a damaged file can pass h
 Always handle `notices`. Write the texts in the application. Codes of `PdfNotice`:
 `signature_invalidated`, `attachments_removed`, `xfa_removed`, `bookmarks_removed`,
 `links_removed`, `destinations_removed`, `reading_order_unchanged` and
-`document_entry_removed`.
+`document_entry_removed`. `extractPages` and `split` return `PdfLeftOutNotice`, which adds
+`form_fields_removed` and `layers_removed`.
+
+`extractPages` and `split` leave out what only the other pages show: pictures, fonts, comments,
+fields, tags, bookmarks and attached files. An entry that leads to something the functions do not
+know goes as well, with `document_entry_removed` such as `Annot.IRT`. Metadata, scripts and
+files of the document stay, also if they tell something about a page that is gone.
+
+`document_entry_removed` with `Page.Resources` says that a level above the page had more pictures
+or fonts than the page itself. pdf.js would show them, the standard does not.
 
 `document_entry_removed` with `Private` says that data which a program stored for itself held or
-named a page or another part that is not in the result. All other private data stays as it is, in
-any object. Only parts that every function writes anew, such as the list of pages and the trailer,
+named a page or another part that is not in the result. If all pages stay, all other private data
+stays as it is, in any object. Only parts that every function writes anew, such as the list of pages and the trailer,
 lose what a program added to them, with an entry such as `Pages.Example`.
 
-When `reorderPages` moves a page, the pages for the print dialog (`PrintPageRange`), the parts of a
+When a page moves, the pages for the print dialog (`PrintPageRange`), the parts of a
 mailing (`DPartRoot`) and entries that the PDF standard does not know go, each with
 `document_entry_removed`.
 
 `links_removed` counts all actions that lost their target, not only jumps to a page. The
-usual reason is a page that another program took out before, but left in the file. It is not
-in the result.
+usual reason is a page that you left out, or one that another program took out before but left in
+the file.
 
 ## Errors and limits
 
@@ -74,6 +86,7 @@ peer). There is no partial result.
 | Values, names and table rows of the file | 1 million and 4 for each byte of the file, fixed. One object: 1 million |
 | Bytes read, also when a part is read again | 1 MiB and 8 times the size of the file with its unpacked structure, fixed |
 | Everything that the result, or the list of attached files of `inspect`, gets from the file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
+| All parts of a `split` together | 4 times `maxBytes`, then `TOO_LARGE` |
 | Places in which a file shows one and the same page | 100, fixed, then `TOO_LARGE` |
 
 One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.4 s with

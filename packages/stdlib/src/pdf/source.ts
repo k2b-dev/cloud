@@ -158,6 +158,47 @@ class Cost {
       throw new Refusal("TOO_LARGE", "Parts of the file overlap, so they would be read too often.");
   }
 }
+/**
+ * What the content of pages may unpack to. It is read only when pages are left out, to find out which pictures and fonts the other
+ * ones use. A plan or a map can have many MiB on one page, and each stream is read once, whatever number of parts it is in.
+ */
+class ContentCost {
+  private unpacked = 0;
+  constructor(private readonly size: number) {}
+  get left() {
+    return Math.min(512 * MIB, 64 * MIB + 64 * this.size) - this.unpacked;
+  }
+  unpack(size: number) {
+    this.unpacked += size;
+  }
+}
+/** Different names in one stream. */
+const MAX_NAMES = 1_000_000;
+/** A name as the bytes that it stands for, one letter for each. */
+export const plainName = (text: string) =>
+  text.replace(/#([0-9a-f]{2})/gi, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
+/** What a content stream names. `start` and `end` touch the streams beside it, and some readers join them. */
+export type Content = { names: ReadonlySet<string>; start: string; end?: string };
+/** Every name in the bytes. It takes too many rather than too few: names in texts and pictures count as well. */
+const readNames = async (data: Uint8Array, pace: Pace): Promise<Content> => {
+  const names = new Set<string>();
+  const word = (at: number) => {
+    let text = "";
+    while (at < data.length && REGULAR[data[at]!] === 1) text += String.fromCharCode(data[at++]!);
+    return text;
+  };
+  let end: string | undefined;
+  let count = 0;
+  for (let at = data.indexOf(SLASH); at >= 0; at = data.indexOf(SLASH, at + 1)) {
+    const text = word(at + 1);
+    names.add(plainName(text));
+    if (names.size > MAX_NAMES) throw new Refusal("TOO_LARGE", "The content of a page has too many names.");
+    at += text.length;
+    if (at + 1 === data.length) end = text;
+    if (++count % 4096 === 0 && pace.due) await pace.pause();
+  }
+  return { names, start: word(0), end };
+};
 /** Parts of one object. It is read without a pause. Four letters of a long word or text count as one part. */
 const MAX_OBJECT = 1_000_000;
 /** List items that one call looks at. A small file can repeat them. */
@@ -575,15 +616,30 @@ export type SourcePage = {
   dict: PDFDict;
   /** Values that the page takes from the levels above it. */
   inherited: Map<PDFName, PDFObject>;
+  /** The lists of pictures and fonts of all levels above it. The standard reads only the nearest one. */
+  lists: readonly PDFObject[];
 };
+/** The kinds of values that the standard asks for. */
+type Kinds = { array: PDFArray; dictionary: PDFDict; number: PDFNumber; name: PDFName };
+const IS_KIND: { [Kind in keyof Kinds]: (value: PDFObject) => value is Kinds[Kind] } = {
+  array: (value) => value instanceof PDFArray,
+  dictionary: (value) => value instanceof PDFDict,
+  number: (value) => value instanceof PDFNumber,
+  name: (value) => value instanceof PDFName,
+};
+const isEmpty = (value: PDFObject) => (value instanceof PDFArray || value instanceof PDFDict) && partsOf(value).length === 0;
 
 const EF = name("EF");
 const TYPE = name("Type");
 const PARENT = name("Parent");
+const RESOURCES = name("Resources");
 const BOXES = ["MediaBox", "CropBox"].map(name);
 const INHERITED = ["Resources", "MediaBox", "CropBox", "Rotate"].map(name);
 /** Entries with the name of an attached file. */
 const FILE_NAMES = ["F", "UF", "DOS", "Mac", "Unix"].map(name);
+
+/** Unpacks a stream step by step, so that the caller can pause in between. */
+type Unpack = (stream: PDFRawStream, cost: { readonly left: number; unpack(size: number): void }) => Generator<undefined, Uint8Array>;
 
 /** One file, read on demand. Everything that is reached and does not fit ends with `DAMAGED`. */
 export class Source {
@@ -612,6 +668,9 @@ export class Source {
   private steps = 0;
   private growth = 0;
   private readonly cost: Cost;
+  private readonly unpack: Unpack;
+  private readonly contentCost: ContentCost;
+  private readonly named = new Map<PDFDict, Content>();
 
   private constructor(parts: {
     trailer: PDFDict;
@@ -620,8 +679,11 @@ export class Source {
     lookup: (ref: PDFRef) => PDFObject | undefined;
     refs: () => Iterable<PDFRef>;
     cost: Cost;
+    unpack: Unpack;
   }) {
     this.cost = parts.cost;
+    this.unpack = parts.unpack;
+    this.contentCost = new ContentCost(parts.cost.bytes);
     this.trailer = parts.trailer;
     this.packed = parts.packed;
     this.lookup = parts.lookup;
@@ -736,8 +798,8 @@ export class Source {
       return known.value;
     };
     const direct = (value: PDFObject | undefined) => (value instanceof PDFRef ? lookup(value) : value);
-    /** Unpacks a stream. Whatever the file packs is read with this, because the library itself has no limit. */
-    const decode = (stream: PDFRawStream): Uint8Array => {
+    /** Whatever the file packs is read with this, because the library itself has no limit. */
+    const unpack: Unpack = function* (stream, cost) {
       const list = (key: string) => {
         const value = direct(stream.dict.get(name(key)));
         // Many streams can share one list. Real files name one or two filters.
@@ -776,6 +838,7 @@ export class Source {
           for (let piece = unpacker.getBytes(PIECE); piece.length > 0; piece = unpacker.getBytes(PIECE)) {
             size += piece.length;
             if (size > limit) throw tooLarge();
+            yield;
           }
         } catch (error) {
           cost.unpack(Math.max(0, asked - PIECE));
@@ -797,6 +860,13 @@ export class Source {
         data = unfilter(data, setting("Columns", 1));
       }
       return data;
+    };
+    /** Unpacks a part that describes the file itself, in one go. */
+    const decode = (stream: PDFRawStream): Uint8Array => {
+      const work = unpack(stream, cost);
+      let step = work.next();
+      while (!step.done) step = work.next();
+      return step.value;
     };
     const parser = new FileParser(bytes, cost, (value) => {
       const length = value instanceof PDFRef ? lookup(value) : value;
@@ -930,7 +1000,7 @@ export class Source {
       for (const [number, entry] of entries)
         if (entry.kind !== "free") yield PDFRef.of(number, entry.kind === "plain" ? entry.generation : 0);
     };
-    const parts = { trailer, packed, lookup, refs, cost, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    const parts = { trailer, packed, lookup, refs, cost, unpack, version: [Number(header[1]), Number(header[2])] as [number, number] };
     if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
     const unlock = async (signal?: AbortSignal) => {
       // The library decrypts, but its parser knows no limits: it unpacks everything and goes over the same bytes again and
@@ -1066,6 +1136,30 @@ export class Source {
     }
     return value === PDFNull ? undefined : value;
   }
+  /**
+   * The value of an entry that the result does not copy but writes anew. The helpers below give nothing for a value of another
+   * kind, so it would disappear without a word. Here such a file is refused, unless nothing is in the value. Whoever writes an
+   * entry anew reads it with this.
+   */
+  entry<Kind extends keyof Kinds>(dict: PDFDict | undefined, key: PDFName, ...kinds: readonly Kind[]): Kinds[Kind] | undefined {
+    return this.typed(dict?.get(key), key, ...kinds);
+  }
+  /** The same for a value that stands under this key somewhere else. */
+  typed<Kind extends keyof Kinds>(value: PDFObject | undefined, key: PDFName, ...kinds: readonly Kind[]): Kinds[Kind] | undefined {
+    const found = this.get(value);
+    if (!found) return undefined;
+    for (const kind of kinds) if (IS_KIND[kind](found)) return found;
+    if (isEmpty(found)) return undefined;
+    throw this.damaged(`The file has a value of a wrong kind for ${this.nameOf(key).slice(0, 100)}.`);
+  }
+  /** The items of such a list. */
+  items(dict: PDFDict | undefined, key: PDFName): PDFObject[] {
+    return this.array(this.entry(dict, key, "array"));
+  }
+  /** A part of the document, named as in the catalog. */
+  part(key: string): PDFDict | undefined {
+    return this.entry(this.catalog, name(key), "dictionary");
+  }
   dict(value: PDFObject | undefined): PDFDict | undefined {
     const found = this.get(value);
     return found instanceof PDFDict ? found : undefined;
@@ -1133,7 +1227,8 @@ export class Source {
     const pages: SourcePage[] = [];
     const places = new Map<PDFDict, number>();
     const visited = new Set<PDFDict>();
-    const walk = (value: PDFObject, above: Map<PDFName, PDFObject>, top: boolean, parent?: PDFObject): number => {
+    type Above = { values: Map<PDFName, PDFObject>; lists: readonly PDFObject[] };
+    const walk = (value: PDFObject, { values: above, lists }: Above, top: boolean, parent?: PDFObject): number => {
       const dict = this.dict(value);
       if (!dict) throw damaged("A page is missing.");
       // Some readers go up from the page and some go down to it. They would find different values.
@@ -1153,7 +1248,9 @@ export class Source {
         visited.add(dict);
         this.levels.add(dict);
         INHERITED.forEach(own);
-        const found = kids.asArray().reduce((sum: number, kid) => sum + walk(kid, values, false, value), 0);
+        const list = this.entry(dict, RESOURCES, "dictionary");
+        const next = { values, lists: list ? [...lists, list] : lists };
+        const found = kids.asArray().reduce((sum: number, kid) => sum + walk(kid, next, false, value), 0);
         const count = this.get(dict.get(name("Count")));
         if (!(count instanceof PDFNumber) || count.asNumber() !== found)
           throw damaged("The page tree has another number of pages than it says.");
@@ -1165,12 +1262,12 @@ export class Source {
       if (count > MAX_REPEATS) throw new Refusal("TOO_LARGE", `The file shows one page in more than ${MAX_REPEATS} places.`);
       places.set(dict, count);
       this.checkContent(dict.get(name("Contents")));
-      pages.push({ ref: value, dict, inherited: above });
+      pages.push({ ref: value, dict, inherited: above, lists });
       return 1;
     };
     const root = this.catalog.get(name("Pages"));
     if (!root) throw damaged("The file has no pages.");
-    walk(root, new Map(), true);
+    walk(root, { values: new Map(), lists: [] }, true);
     if (pages.length === 0) throw damaged("The file has no pages.");
     return pages;
   }
@@ -1180,6 +1277,17 @@ export class Source {
     const box = this.get(value);
     if (box && !(box instanceof PDFArray && box.size() === 4 && box.asArray().every((item) => this.number(item) !== undefined)))
       throw this.damaged("A box in the file does not have four numbers.");
+  }
+  /** The names in the content of a page, a picture, a pattern or a letter. */
+  async content(stream: PDFRawStream, pace: Pace): Promise<Content> {
+    const known = this.named.get(stream.dict);
+    if (known) return known;
+    const work = this.unpack(stream, this.contentCost);
+    let step = work.next();
+    for (; !step.done; step = work.next()) if (pace.due) await pace.pause();
+    const content = await readNames(step.value, pace);
+    this.named.set(stream.dict, content);
+    return content;
   }
   /** A page may be empty, but its content must not be missing. */
   private checkContent(value: PDFObject | undefined) {
@@ -1202,7 +1310,7 @@ export class Source {
       if (!dict) return;
       if (visited.has(dict)) throw this.damaged("A list in the file contains itself.");
       visited.add(dict);
-      const [items, kids] = [this.array(dict.get(name(list))), this.array(dict.get(name("Kids")))];
+      const [items, kids] = [this.items(dict, name(list)), this.items(dict, name("Kids"))];
       if (dict.keys().length > 0 && !dict.has(name(list)) && !dict.has(name("Kids")))
         throw this.damaged("A list in the file has no entries.");
       if (items.length % 2 !== 0) throw this.damaged("A list in the file misses a key or a value.");

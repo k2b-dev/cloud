@@ -1,7 +1,8 @@
 # Change PDF files
 
-`@k2b/stdlib/pdf` checks a PDF file, changes the order of its pages and rotates them.
-Every page of the file stays in the result. Bytes go in and bytes come out. It uses no network and no file system, and it runs in Bun, browsers and Web Workers.
+`@k2b/stdlib/pdf` checks a PDF file, takes out pages, splits it, changes the order of its pages and
+rotates them. Bytes go in and bytes come out. It uses no network and no file system, and it runs in
+Bun, browsers and Web Workers.
 
 ```sh
 bun add @k2b/stdlib @cantoo/pdf-lib@2.11.1
@@ -29,10 +30,18 @@ if (!result.ok) {
 | Function | What it does |
 |---|---|
 | `pdf.inspect(file)` | Tells protection, pages with size and rotation, form fields, signatures and attached files |
+| `pdf.extractPages(file, pages)` | Makes a file with only these pages, in this order |
+| `pdf.split(file, parts)` | Makes one file for each list of pages |
 | `pdf.reorderPages(file, order)` | Changes the order. `order` names every page once. |
 | `pdf.rotatePages(file, { degrees, pages })` | Turns pages by 90, 180 or 270 degrees clockwise from how they lie now. Without `pages` it turns all. |
 
-Page numbers start at 1. A list may not name a page twice.
+Page numbers start at 1. A list may not name a page twice. To remove pages, pass the others to
+`extractPages`. A page can stand in several parts of a `split`:
+
+```ts
+const parts = await pdf.split(file, [[1], [2, 3], [1, 4]]);
+if (parts.ok) parts.data[1]; // The bytes and the notices of the file with pages 2 and 3
+```
 
 No function changes the bytes that you pass in. The same call gives the same bytes.
 
@@ -82,20 +91,64 @@ notice has a `code`. An empty list means that nothing in the table below happene
 | `code` | Further values | Meaning |
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
-| `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a part of a mailing. A name is empty if nothing in the PDF describes the file. |
+| `form_fields_removed` | `fields` | Only pages that you left out show these fields. Only `extractPages` and `split` report this. |
+| `layers_removed` | `layers` | Nothing on the pages of the result uses these layers. Only `extractPages` and `split` report this. |
+| `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a page or a part of a mailing. They are gone even if the document lists them too. A name is empty if nothing in the PDF describes the file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
-| `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page that another program took out. An action that names several things keeps the rest. Actions that start after a lost one still run. |
+| `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page that another program took out. The same goes for a comment, a video or a field that such an action shows, plays or resets. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, or one list of the file has the name twice for different pages. Then the first place stays. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. After `extractPages` and `split`, an entry of any other object is named after its kind, such as `Annot.IRT` for a comment that answers another one. |
+
+A page takes its pictures and fonts from the nearest list in the file: its own, or one of a level above
+it. Some files have both, and a level above has more. The PDF standard and Poppler look only at the
+nearest list, but pdf.js, the viewer in Firefox, joins them. The result keeps the nearest list and
+reports `document_entry_removed` with `Page.Resources`.
+
+A program can write an entry with a value of the wrong kind, such as a text where the standard asks
+for a number. The functions keep such a value, name the entry in a notice, or refuse the file with
+`DAMAGED`. They never go on as if the entry was not there.
+
+### When you leave out pages
+
+`extractPages` and `split` keep what the remaining pages show and what describes the document as a
+whole. What belongs only to the other pages is not in the result, also not hidden:
+
+- Pictures, fonts and texts. Many programs write one list of pictures and fonts for all pages. The
+  functions read what each remaining page draws and keep only the entries that it names.
+- Comments, links and form fields on these pages. A field with a place on a remaining page stays,
+  with its value.
+- Tags for screen readers, bookmarks, named places and layers.
+- Attached files that something on these pages shows, also if the document lists them again, as
+  PDF/A-3 files do. A file stays as long as one of its pages does.
+
+The functions follow only entries whose meaning they know from the PDF standard, and only if an
+object of the right kind is there. Any other entry can stay if it holds numbers, names and texts. If
+it leads to something else, it goes, because that could belong to another page. The notice is
+`document_entry_removed`.
+
+These parts of a document can hold something of any page. So they always go, with a notice:
+the articles (`Threads`), private data of programs in the document (`PieceInfo`), the parts of a mailing
+(`DPartRoot`), certificates for signatures (`DSS`), the sources of web pages (`SpiderInfo`) and
+lists of names for scripts, such as `Names.Templates`.
+
+This stays, even if it was made from a page that is gone:
+
+- The title, the author and other metadata. Some programs put a small picture of the first page there.
+- The settings of the document, and attached files, fields and tags that belong to no page.
+- Scripts, also one that names a field of a page that is gone. The functions do not read scripts.
+- A picture or font that a remaining page names, but does not draw.
+
+Read these parts with another tool if a file must not tell anything about the pages that you left out.
 
 ### When pages move
 
 Links, bookmarks, named places, page labels and the page at which the document opens follow
 their page. A PDF can also say which pages the print dialog selects at first
-(`PrintPageRange`). `reorderPages` removes this setting when a page moves, and reports
-`document_entry_removed` with `ViewerPreferences.PrintPageRange`.
+(`PrintPageRange`). This setting is removed when a page moves, and the notice is
+`document_entry_removed` with `ViewerPreferences.PrintPageRange`. Every section here is about
+`extractPages` and `split` as well, because the pages behind a missing one move up.
 
 A page label counts from a whole number of 1 or more, as digits, Roman numerals or letters. If a file
 has anything else there, viewers such as pdf.js show none of its labels. The functions leave such a
@@ -133,7 +186,7 @@ the document still refers to. So a result may still tell something about a page 
 another program took out.
 
 Programs can store data of their own in a PDF, for example as `PieceInfo`, as properties of
-marked content, or under a name of their own in any object. This data stays as it is,
+marked content, or under a name of their own in any object. If all pages stay, this data stays as it is,
 whatever words it uses. A page, link or tag that it names keeps its meaning. There are three
 exceptions, each with a notice:
 
@@ -159,8 +212,8 @@ a `status` for HTTP. There is never a partial result.
 | `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
-| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field might be lost, and no notice could name it |
-| `TOO_LARGE` | 413 | The file or its unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field might be lost, and no notice could name it. `extractPages` and `split` also refuse a page whose content is packed in a way that they cannot read, a field on a page that you left out if fields on the other pages lie below it, and a link into an attached file that went with its page |
+| `TOO_LARGE` | 413 | The file, all parts of a `split` together or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The file has more pages than `maxPages` |
 | `INVALID_INPUT` | 400 | The call names no page, a page that does not exist or an impossible rotation |
 | `ABORTED` | 408 | The signal stopped the work |
@@ -196,6 +249,9 @@ report a wrong file ID or a wrong position of an object that the result does not
 | One object, for example a list | 1 million of these values | Fixed. A text can have 4 million letters. |
 | Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |
 | Everything that the result gets from the file, before it is packed. For `inspect`, the list of attached files | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose pages all get the same long label. |
+| Unpacked content of pages, pictures and letters that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB | Fixed. |
+| Size of all parts of a `split` | 4 times `maxBytes` | `maxBytes` |
+| Names of lost fields, files and layers in all parts of a `split` | 20 million | Fixed. |
 | Places in which a file shows one and the same page | 100 | Fixed. A file that shows it more often is `TOO_LARGE`. Copies of a page count as pages of their own. |
 | Levels of form fields below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
 
@@ -315,7 +371,7 @@ Results and errors are plain data, so they pass between threads unchanged.
 
 ## What it does not do
 
-- It does not join files or take pages out.
+- It does not join files.
 - It adds and checks no signatures.
 - It does not remove passwords or repair damaged files.
 - It does not check whether a result meets PDF/A or is a valid electronic invoice.
@@ -328,7 +384,7 @@ Results and errors are plain data, so they pass between threads unchanged.
 The tests build difficult files in code: forms, attached files, signatures, rotated and
 mixed pages, page boxes, bookmarks, layers, tags, shared lists, texts in different
 encodings, passwords, objects that name the whole document, damaged files and 500 pages.
-Every function runs on every file, and `pdfjs-dist` reads each result. Text, page size,
+Every function runs on every file, each page is taken out once on its own, and `pdfjs-dist` reads each result. Text, page size,
 rotation, fields, attached files, bookmarks, links, labels and layers must match the
 input, and every page must draw the same as before. In Chromium and WebKit the
 functions must give the same bytes as in Bun.
@@ -357,6 +413,12 @@ have, and through every place where a PDF names a page by its number.
 
 Another test puts each kind of action that can name a page, or something on it, into every place
 where an action can stand. An action that lost its target must be reported.
+
+After every function, another test compares the result with the file object by object. It uses none of the code
+that writes the result. Every text and every picture in the result must belong to a remaining page or to
+the document as a whole. Everything that hangs on a remaining page must be there as it was, or a notice
+must name it. Further tests put an unknown entry that leads to another page into every object, and a value of each
+wrong kind into every entry that the functions read.
 
 `bun run test:pdf-collection` adds 43 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:

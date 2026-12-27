@@ -1,11 +1,26 @@
-import { PDFArray, PDFContext, PDFDict, PDFHeader, PDFHexString, PDFNull, PDFNumber, type PDFObject, type PDFRef } from "@cantoo/pdf-lib";
-import type { PdfAttachmentInfo, PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
+import {
+  PDFArray,
+  PDFContext,
+  PDFDict,
+  PDFHeader,
+  PDFHexString,
+  PDFName,
+  PDFNull,
+  PDFNumber,
+  type PDFObject,
+  type PDFRef,
+} from "@cantoo/pdf-lib";
+import type { PdfAttachmentInfo, PdfInfo, PdfLeftOutNotice, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
 import { addedEntries, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES } from "./entries";
-import { type Files, findFiles } from "./files";
+import { type Files, findFiles, streamsOf } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
+import { allRoles } from "./grammar";
+import { LeaveOut } from "./leave-out";
 import { listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
-import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
+import { Resources } from "./resources";
+import { isText, name, Pace, perSource, Refusal, Source, type SourcePage } from "./source";
+import { writeTags } from "./tags";
 import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
@@ -14,8 +29,11 @@ export type Opened = { source: Source; pages: SourcePage[]; files: Files };
 /** A page of the result: which page of the file (zero-based), and how far it turns clockwise. */
 export type Pick = { index: number; turn: number };
 
+const ROTATE = name("Rotate");
+const RESOURCES = name("Resources");
 const turnOf = (source: Source, page: SourcePage): PdfPageInfo["rotation"] => {
-  const value = source.number(page.dict.get(name("Rotate"))) ?? source.number(page.inherited.get(name("Rotate"))) ?? 0;
+  // Viewers do different things with a text in place of the number.
+  const value = (source.entry(page.dict, ROTATE, "number") ?? source.typed(page.inherited.get(ROTATE), ROTATE, "number"))?.asNumber() ?? 0;
   const turn = ((value % 360) + 360) % 360;
   return turn === 90 || turn === 180 || turn === 270 ? turn : 0;
 };
@@ -120,11 +138,39 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
 };
 
 const DPARTS = name("DPartRoot");
+/** Many pages share the same two lists. */
+const comparedLists = perSource((_: Source) => new Map<PDFDict, Map<PDFObject, boolean>>());
+/**
+ * The page has a list of pictures and fonts, and a level above it has one with more in it. The standard reads only the nearest
+ * list, but pdf.js joins all of them. The result keeps the nearest one.
+ */
+const lacksResources = (source: Source, page: SourcePage): boolean => {
+  const own = source.entry(page.dict, RESOURCES, "dictionary") ?? source.dict(page.lists.at(-1));
+  return page.lists.some((list) => {
+    const upper = source.dict(list);
+    if (!own || !upper || upper === own) return false;
+    const known = comparedLists(source).get(own) ?? new Map<PDFObject, boolean>();
+    comparedLists(source).set(own, known);
+    const lacks =
+      known.get(upper) ??
+      source.entries(upper).some(([group, value]) => {
+        const [more, mine] = [source.get(value), source.get(own.get(group))];
+        if (!(more instanceof PDFDict)) return more !== undefined && (!mine || mine instanceof PDFDict);
+        return source.entries(more).some(([key, item]) => source.get(item) && !(mine instanceof PDFDict && source.get(mine.get(key))));
+      });
+    known.set(upper, lacks);
+    return lacks;
+  });
+};
 
+const firstId = (source: Source) => {
+  const first = source.get(source.array(source.trailer.get(name("ID")))[0]);
+  return isText(first) ? first : undefined;
+};
 /** The second half of the file ID changes with the content. It is made from the input, so the same call gives the same file. */
 const fileId = (source: Source, picks: readonly Pick[], objects: number, context: PDFContext) => {
-  const first = source.get(source.array(source.trailer.get(name("ID")))[0]);
-  if (!isText(first)) return undefined;
+  const first = firstId(source);
+  if (!first) return undefined;
   const id = new Uint8Array(16);
   const text = `${[...first.asBytes()].join()} ${objects} ${picks.map((pick) => `${pick.index}:${pick.turn}`).join()}`;
   for (let part = 0; part < 4; part++) {
@@ -138,17 +184,36 @@ const fileId = (source: Source, picks: readonly Pick[], objects: number, context
   return list;
 };
 
-/** Writes a new file with the picked pages. Everything else of the file stays, or a notice names it. */
-export const assemble = (opened: Opened, picks: readonly Pick[], limits: Limits): Promise<PdfFile> =>
+/** The new file. `leftOut` has the notices that only a result without some pages can have. */
+type Assembled = { bytes: Uint8Array<ArrayBuffer>; notices: PdfNotice[]; leftOut: PdfLeftOutNotice[] };
+/**
+ * Writes a new file with the picked pages. Everything else of the file stays, or a notice names it. What belongs only to pages
+ * that are not picked goes with them.
+ */
+export const assemble = (opened: Opened, picks: readonly Pick[], limits: Limits): Promise<Assembled> =>
   guarded(() => build(opened, picks, limits));
 
-const build = async ({ source, pages, files }: Opened, picks: readonly Pick[], limits: Limits): Promise<PdfFile> => {
+/** The frame of a file is the same for all its parts. */
+const frames = perSource((_: Source) => new Map<boolean, Copier["frame"]>());
+
+/** Prepares what every step needs to know when the result does not have all pages. */
+const leaveOut = async (copier: Copier, { source, pages, files }: Opened, out: PDFContext, pace: Pace) => {
+  const lacks = (value: PDFObject) => copier.lacksPage(value);
+  copier.partial = await LeaveOut.start(source, pages, await allRoles(source, pace), lacks, new Resources(copier, out), pace);
+  const shown = copier.pages().flatMap((page) => [...(files.pages.get(page)?.keys() ?? [])]);
+  copier.pageFiles = new Set<PDFObject>([...shown, ...shown.flatMap((file) => streamsOf(source, file))]);
+};
+
+const build = async (opened: Opened, picks: readonly Pick[], limits: Limits): Promise<Assembled> => {
+  const { source, pages, files } = opened;
   const pace = new Pace(limits.signal);
   await pace.pause();
   source.begin();
   const out = PDFContext.create();
   const notices: PdfNotice[] = [];
   const notify = (notice: PdfNotice) => notices.push(notice);
+  const leftOut: PdfLeftOutNotice[] = [];
+  const notifyLeftOut = (notice: PdfLeftOutNotice) => leftOut.push(notice);
 
   const refs = picks.map(() => out.nextRef());
   const kept = new Map<PDFRef, number>();
@@ -156,7 +221,7 @@ const build = async ({ source, pages, files }: Opened, picks: readonly Pick[], l
     const { ref } = pages[pick.index]!;
     if (!kept.has(ref)) kept.set(ref, position);
   }
-  const moved = picks.some((pick, position) => pick.index !== position);
+  const moved = picks.length !== pages.length || picks.some((pick, position) => pick.index !== position);
   const root = out.nextRef();
   const parts = new Map<string, PDFRef>([["Catalog", root]]);
   /** Where a part of the new frame stands. A reference may ask for it before the part is written. */
@@ -166,16 +231,17 @@ const build = async ({ source, pages, files }: Opened, picks: readonly Pick[], l
     return ref;
   };
   const copier = new Copier(source, out, pages, kept, refs, placeOf, files);
-  copier.frame = await frameOf(source, pages, moved, pace);
+  copier.frame = frames(source).get(moved) ?? (await frameOf(source, pages, moved, pace));
+  frames(source).set(moved, copier.frame);
   copier.strict = moved;
+  if (pages.some((page) => !kept.has(page.ref))) await leaveOut(copier, opened, out, pace);
 
   // Attached files come first, because links name them by the keys that they get here.
   await nameFiles(copier, pace);
-  const form = await writeForm(copier, out, notify, pace);
-  const tagTree = source.dict(source.catalog.get(name("StructTreeRoot")));
-  const tags = tagTree && copier.dictionary(tagTree);
+  const { form, defaults } = await writeForm(copier, out, notify, notifyLeftOut, pace);
+  const tags = await writeTags(copier, out, pace);
   // What is written anew follows below.
-  const skipped = source.entries(source.catalog).flatMap(([key]) => (decisionOf(source.nameOf(key), moved) === "kept" ? [] : [key]));
+  const skipped = source.entries(source.catalog).flatMap(([key]) => (decisionOf(source.nameOf(key), copier) === "kept" ? [] : [key]));
   // The pages that a person prints are stored as positions, which now mean other pages.
   const settings = source.dict(source.catalog.get(name("ViewerPreferences")));
   const range = name("PrintPageRange");
@@ -197,7 +263,8 @@ const build = async ({ source, pages, files }: Opened, picks: readonly Pick[], l
   catalog.set(name("Type"), name("Catalog"));
   set("AcroForm", form);
   set("StructTreeRoot", tags);
-  const start = source.catalog.get(name("OpenAction"));
+  const first = source.catalog.get(name("OpenAction"));
+  const start = first && (source.get(first) instanceof PDFArray ? first : copier.item(first, "action", "OpenAction"));
   if (start) {
     const place = source.get(start) instanceof PDFArray ? copier.place(start) : copier.action(start);
     if (place) set("OpenAction", copier.copy(place));
@@ -217,11 +284,24 @@ const build = async ({ source, pages, files }: Opened, picks: readonly Pick[], l
   for (const [position, pick] of picks.entries()) {
     const page = pages[pick.index]!;
     // Nobody knows whether another entry fits the page in its new place.
+    if (lacksResources(source, page)) copier.lostEntries.add("Page.Resources");
     const unknown = source.entries(moved ? page.dict : undefined).flatMap(([key]) => (PAGE_ENTRIES.has(source.nameOf(key)) ? [] : [key]));
     for (const key of unknown) copier.lostEntries.add(`Page.${source.nameOf(key)}`);
-    const dict = copier.dictionary(page.dict, new Set([...unknown, ...["Parent", "Annots"].map(name), ...(moved ? [name("DPart")] : [])]));
-    for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.inherited(value));
-    if (page.dict.has(name("Annots"))) dict.set(name("Annots"), copier.list(source.array(page.dict.get(name("Annots"))), true));
+    // Cut down to what this page uses.
+    const resources = await copier.partial?.resources.page(page, pace);
+    if (copier.partial && page.dict.has(name("B"))) copier.lostEntries.add("Threads");
+    const elsewhere = ["Parent", "Annots", ...(moved ? ["DPart"] : []), ...(copier.partial ? ["B"] : [])].map(name);
+    const dict = copier.dictionary(page.dict, new Set([...unknown, ...elsewhere]));
+    for (const [key, value] of page.inherited)
+      if (!source.get(page.dict.get(key))) dict.set(key, resources && key === RESOURCES ? resources : copier.inherited(value));
+    if (page.dict.has(name("Annots")))
+      dict.set(
+        name("Annots"),
+        copier.list(
+          source.items(page.dict, name("Annots")).map((value) => copier.item(value, "annotation", "Page.Annots")),
+          true,
+        ),
+      );
     const turn = (turnOf(source, page) + pick.turn) % 360;
     if (turn !== 0 || dict.has(name("Rotate"))) dict.set(name("Rotate"), PDFNumber.of(turn));
     dict.set(name("Type"), name("Page"));
@@ -259,17 +339,22 @@ const build = async ({ source, pages, files }: Opened, picks: readonly Pick[], l
   out.assign(tree, top);
   catalog.set(name("Pages"), tree);
 
+  // The start of the result says the version, and its ID is made from the first text in the old one.
+  const version = source.get(source.catalog.get(name("Version")));
+  if (version && !(version instanceof PDFName && /^\d\.\d$/.test(source.nameOf(version)))) copier.lostEntries.add("Version");
+  if (source.get(source.trailer.get(name("ID"))) && !firstId(source)) copier.lostEntries.add("Trailer.ID");
   const info = source.trailer.get(name("Info"));
   if (info) {
-    const copy = copier.copy(info);
+    const copy = copier.copy(copier.item(info, "data", "Trailer.Info"));
     out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
   }
   await copier.drain(pace);
+  await defaults?.();
   const { names, places, files: associated } = await writeNames(copier, out, notify, pace);
   set("Names", names);
   set("Dests", places);
   set("AF", associated);
-  set("OCProperties", await writeLayers(copier, out, pace));
+  set("OCProperties", await writeLayers(copier, out, notifyLeftOut, pace));
   await copier.drain(pace);
   out.assign(root, catalog);
   out.trailerInfo.Root = root;
@@ -284,17 +369,21 @@ const build = async ({ source, pages, files }: Opened, picks: readonly Pick[], l
   const lost = [...[...files.all].flatMap(([file, name]) => (shown.has(file) ? [] : [name])), ...copier.strayFiles];
   for (const file of lost) source.grow(file.length);
   if (lost.length > 0) notify({ code: "attachments_removed", files: lost });
-  const added = await addedEntries(source, { bookmarks: catalog.has(name("Outlines")), top: !moved }, pace);
-  const gone = entriesOf(source).filter((entry) => decisionOf(entry, moved) === "gone");
+  const added = await addedEntries(
+    source,
+    { bookmarks: catalog.has(name("Outlines")), top: !moved, tags: copier.partial !== undefined },
+    pace,
+  );
+  const gone = entriesOf(source).filter((entry) => decisionOf(entry, copier) === "gone");
   for (const entry of new Set([...copier.lostEntries, ...added, ...gone]))
     notify(entry === "AcroForm.XFA" ? { code: "xfa_removed" } : { code: "document_entry_removed", entry });
   const order = picks.map(({ index }) => index);
   if (catalog.has(name("StructTreeRoot")) && order.some((index, i) => i > 0 && index < order[i - 1]!))
     notify({ code: "reading_order_unchanged" });
 
-  const { packed, version } = source;
-  const [major, minor] = version;
+  const { packed } = source;
+  const [major, minor] = source.version;
   const header = PDFHeader.forVersion(major, major === 1 && packed ? Math.max(5, minor) : minor);
   out.trailerInfo.ID = fileId(source, picks, out.largestObjectNumber, out);
-  return { bytes: await writeFile(out, header, packed, source.room, pace), notices };
+  return { bytes: await writeFile(out, header, packed, source.room, pace), notices, leftOut };
 };

@@ -16,11 +16,12 @@ import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
-import { type PdfNotice, pdf } from "../src/pdf";
+import { type PdfLeftOutNotice, pdf } from "../src/pdf";
 import { invoice, large, readable, type Sample } from "../test/pdf/collection";
 import { type Change, changes, expected, remainingFiles } from "../test/pdf/compare";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
-import { type ReadPdf, readPdfjs } from "../test/pdf/readers";
+import { type ReadPdf, readPdfjs, withoutIds } from "../test/pdf/readers";
+import { compareObjects } from "../test/pdf/walk";
 import sourceList from "./pdf-collection-sources.json";
 
 type PublicSample = { name: string; url: string; sha256: string; license: string; refused?: string };
@@ -67,20 +68,23 @@ const download = async (source: PublicSample): Promise<Sample> => {
   return { name: source.name, bytes };
 };
 
+/** The library that the comparison of objects reads with cannot read these files right. */
+const UNCOMPARED: ReadonlySet<string> = new Set(["packed-without-space"]);
+
 type Row = { name: string; pages: number; result: string; problems: string[]; notices: string[]; distance: number };
 const rows: Row[] = [];
 
 const problemsOf = async (
   change: Change,
   bytes: Uint8Array,
-  notices: PdfNotice[],
+  notices: PdfLeftOutNotice[],
   original: PopplerPdf | undefined,
   row: Row,
   file: Uint8Array,
 ) => {
   const problems: string[] = [];
-  const got = await readPdfjs(bytes);
-  const want = expected(change, notices, got);
+  const read = await readPdfjs(bytes);
+  const [want, got] = [expected(change, notices, read), withoutIds(read)];
   const compare = (label: string, a: unknown, b: unknown) => {
     if (!isDeepStrictEqual(a, b))
       problems.push(`pdf.js: ${label}: ${JSON.stringify(a)?.slice(0, 300)} became ${JSON.stringify(b)?.slice(0, 300)}`);
@@ -95,6 +99,9 @@ const problemsOf = async (
     for (const [at, annotation] of page.annotations.entries())
       compare(`page ${index + 1} annotation ${at + 1}`, annotation, found?.annotations[at]);
   }
+  const pages = change.picks.map(([index]) => index);
+  if (!UNCOMPARED.has(row.name))
+    for (const problem of await compareObjects(file, bytes, pages, notices)) problems.push(`objects: ${problem}`);
   if (!original) return problems;
   const drawn = await readPoppler(bytes);
   if (drawn.pages.length !== change.picks.length) return [...problems, `Poppler: ${drawn.pages.length} pages`];

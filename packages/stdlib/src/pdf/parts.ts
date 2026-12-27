@@ -10,15 +10,19 @@ import {
   type PDFRef,
   type PDFString,
 } from "@cantoo/pdf-lib";
-import type { PdfFieldInfo, PdfNotice } from "./contracts";
-import { allPages, type Copier, pageOf, placesOf } from "./copy";
+import type { PdfFieldInfo, PdfLeftOutNotice, PdfNotice } from "./contracts";
+import { allPages, altered, type Copier, pageOf, placesOf } from "./copy";
 import { decisionOf } from "./entries";
-import { pageOfTag } from "./files";
+import { associatedFiles, pageOfTag, streamsOf } from "./files";
+import type { LeaveOut } from "./leave-out";
+import { Parted, upwards } from "./parted";
 import { ByName, isText, name, type Pace, partsOf, perSource, Refusal, type Source, type SourcePage } from "./source";
 
 /** The parts of a document that lie beside its pages. Each function writes its part of the result. */
 
 type Notify = (notice: PdfNotice) => void;
+/** For what only happens when pages are left out. */
+type NotifyLeftOut = (notice: PdfLeftOutNotice) => void;
 type Field = PdfFieldInfo & { signed: boolean };
 
 const KINDS: Record<string, PdfFieldInfo["kind"]> = { "/Tx": "text", "/Btn": "button", "/Ch": "choice", "/Sig": "signature" };
@@ -37,15 +41,18 @@ const DEST = name("Dest");
 const RECT = name("Rect");
 const A = name("A");
 const D = name("D");
+const DR = name("DR");
+const AS = name("AS");
+const CONFIGS = name("Configs");
 
-const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
+export const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
   const out = PDFArray.withContext(context);
   for (const value of values) out.push(value);
   return out;
 };
 
-const formOf = (source: Source) => source.dict(source.catalog.get(name("AcroForm")));
-const namesOf = (source: Source) => source.dict(source.catalog.get(name("Names")));
+const formOf = (source: Source) => source.part("AcroForm");
+const namesOf = (source: Source) => source.part("Names");
 
 /** In damaged files a field names something else as the level above it, for example a font that a page needs. */
 const isLevel = (source: Source, dict: PDFDict | undefined): dict is PDFDict => {
@@ -81,18 +88,20 @@ const levelsOf = async (source: Source, values: Iterable<PDFObject>, pace: Pace)
 /** Forms that people make have fewer than ten. How deep a program can go differs from browser to browser. */
 const MAX_LEVELS = 1000;
 /** What lies on these pages. */
-const annotationsOf = (source: Source, pages: readonly SourcePage[]) =>
-  pages.flatMap((page) => source.array(page.dict.get(name("Annots"))));
+const annotationsOf = (source: Source, pages: readonly SourcePage[]) => pages.flatMap((page) => source.items(page.dict, name("Annots")));
 
-/**
- * All fields with their full names. A field without a name has an empty one. What lies below a field comes before it.
- * `listed` are those that the form lists.
- */
-const fieldsOf = async (
-  source: Source,
-  pages: readonly SourcePage[],
-  pace: Pace,
-): Promise<{ nodes: Field[]; listed: PDFObject[]; dropped: boolean }> => {
+/** A field or a level above fields, with the positions of those below it. Only what shows or stores a value is a `field`. */
+type Node = { value: PDFObject; dict: PDFDict; field?: Field; kids: readonly number[] };
+type Fields = {
+  nodes: readonly Node[];
+  positions: ReadonlyMap<PDFObject, number>;
+  /** Those that the form lists. */
+  listed: readonly number[];
+  dropped: boolean;
+  odd: boolean;
+};
+/** All fields with their full names. A field without a name has an empty one. What lies below a field comes before it. */
+const fieldsOf = perSource(async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<Fields> => {
   const annotations = annotationsOf(source, pages);
   const places = await levelsOf(source, annotations, pace);
   // A place on a page may name a level above it that does not list the place. Readers still show it as part of it.
@@ -110,12 +119,13 @@ const fieldsOf = async (
     if (others) others.push(place);
     else unlisted.set(parent, [place]);
   }
-  const nodes: Field[] = [];
+  const nodes: Node[] = [];
+  const positions = new Map<PDFObject, number>();
   const visited = new Set<PDFDict>();
-  /** False when there is no field, or one that was found before. */
-  const walk = async (value: PDFObject, path?: string, kind?: PDFName, content?: PDFObject, depth = 0): Promise<boolean> => {
+  /** The position of the field, or -1 when there is none, or one that was found before. */
+  const walk = async (value: PDFObject, path?: string, kind?: PDFName, content?: PDFObject, depth = 0): Promise<number> => {
     const dict = source.dict(value);
-    if (!dict || visited.has(dict) || allPages(source, pages).has(value)) return false;
+    if (!dict || visited.has(dict) || allPages(source, pages).has(value)) return -1;
     if (depth > MAX_LEVELS) throw source.damaged("The form has too many levels.");
     visited.add(dict);
     if (pace.due) await pace.pause();
@@ -127,23 +137,28 @@ const fieldsOf = async (
     const nextContent = source.get(dict.get(V)) ?? content;
     const kids = [...source.array(dict.get(KIDS)), ...(unlisted.get(dict) ?? [])];
     const named = kids.some((kid) => source.dict(kid)?.has(T));
-    for (const kid of kids) await walk(kid, full, nextKind, nextContent, depth + 1);
+    const below: number[] = [];
+    for (const kid of kids) below.push(await walk(kid, full, nextKind, nextContent, depth + 1));
     // Kids without a name are only the places where one field is shown.
     const isField = (!named || dict.has(RECT)) && (own !== undefined || path === undefined);
     const signed = nextKind === name("Sig") && nextContent instanceof PDFDict;
-    if (isField) nodes.push({ name: full, kind: KINDS[String(nextKind)] ?? "other", signed });
-    return true;
+    const field = isField ? { name: full, kind: KINDS[String(nextKind)] ?? "other", signed } : undefined;
+    const at = nodes.push({ value, dict, field, kids: below.filter((kid) => kid >= 0) }) - 1;
+    positions.set(value, at);
+    return at;
   };
   // Some forms list a field and also a level below it. The field brings that level along.
-  const inForm = source.array(formOf(source)?.get(name("Fields")));
+  const inForm = source.items(formOf(source), name("Fields"));
+  const odd = inForm.some((value) => source.get(value) && !source.dict(value));
   const tops = new Set(inForm.filter((value) => !source.dict(source.dict(value)?.get(PARENT))));
   const levels = await levelsOf(source, inForm, pace);
-  const listed: PDFObject[] = [];
-  for (const value of inForm) if ((tops.has(value) || !tops.has(levels.get(value) ?? value)) && (await walk(value))) listed.push(value);
+  const listed: number[] = [];
+  for (const value of inForm) {
+    const at = tops.has(value) || !tops.has(levels.get(value) ?? value) ? await walk(value) : -1;
+    if (at >= 0) listed.push(at);
+  }
   // Pages can show fields that the form does not list.
   for (const value of new Set(annotations.flatMap((value) => places.get(value) ?? []))) await walk(value);
-  // In damaged files, levels can lead only to each other. Readers still show their places as fields.
-  if (nodes.length === 0 && visited.size > 0) nodes.push({ name: "", kind: "other", signed: false });
   // A field that the form lists below another one comes along with it. If that one does not know it, it would be gone.
   const unkept = inForm.filter((value) => {
     const dict = source.dict(value);
@@ -159,31 +174,109 @@ const fieldsOf = async (
       kept.add(text);
     }
   const dropped = unkept.some((value) => !(value instanceof PDFDict && kept.has(String(value))));
-  return { nodes, listed, dropped };
-};
+  return { nodes, positions, listed, dropped, odd };
+});
 
 /** The fields that `inspect` tells. */
-export const listFields = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<Field[]> =>
-  (await fieldsOf(source, pages, pace)).nodes;
-/** The form with all its fields. */
-export const writeForm = async (copier: Copier, out: PDFContext, notify: Notify, pace: Pace): Promise<PDFDict | undefined> => {
+export const listFields = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<Field[]> => {
+  const { nodes } = await fieldsOf(source, pages, pace);
+  const fields = nodes.flatMap(({ field }) => field ?? []);
+  // In damaged files, levels can lead only to each other. Readers still show their places as fields.
+  return fields.length === 0 && nodes.length > 0 ? [{ name: "", kind: "other", signed: false }] : fields;
+};
+
+/** Names of fields and of the levels above them. */
+const withLevels = (fields: Iterable<string>) => {
+  const names = new Set<string>();
+  for (let field of fields)
+    while (field && !names.has(field)) {
+      names.add(field);
+      field = field.slice(0, Math.max(0, field.lastIndexOf(".")));
+    }
+  return names;
+};
+/** The fields by the pages that show them, with the level above each. */
+const fieldPages = perSource((source: Source, pages: readonly SourcePage[], { nodes }: Fields, partial: LeaveOut) => {
+  const above = nodes.map(() => -1);
+  for (const [at, { kids }] of nodes.entries()) for (const kid of kids) above[kid] = at;
+  /** A level without a place of its own stays only for what lies below it. A field without any place stays in every part. */
+  const pagesOf = ({ value, kids }: Node) => {
+    const own = partial.pagesOf(value, kids.length === 0)?.filter((page) => allPages(source, pages).has(page));
+    return own && own.length > 0 ? own : kids.length === 0 ? undefined : [];
+  };
+  return {
+    above,
+    places: new Parted(nodes.map(pagesOf)),
+    named: nodes.flatMap(({ field }, at) => (field ? [{ at, name: field.name }] : [])),
+    names: withLevels(nodes.flatMap(({ field }) => field?.name ?? [])),
+  };
+});
+/**
+ * A field goes when all its places lie on pages that are left out. A field without a place on any page belongs to the document
+ * and stays. Gives those that stay.
+ */
+const leaveFields = async (copier: Copier, partial: LeaveOut, fields: Fields, notify: NotifyLeftOut, pace: Pace) => {
   const { source } = copier;
-  const { nodes, listed, dropped } = await fieldsOf(source, copier.all, pace);
-  if (dropped) throw new Refusal("UNSUPPORTED", "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.");
-  const from = formOf(source);
-  let signed = ((source.number(from?.get(name("SigFlags"))) ?? 0) & 1) === 1;
-  for (const field of nodes) {
+  const { nodes, positions } = fields;
+  const { above, places, named, names } = fieldPages(source, copier.all, fields, partial);
+  const staying = upwards(above, places.with(copier.pages()));
+  const stays = new Uint8Array(nodes.length);
+  for (const at of staying) stays[at] = 1;
+  for (const at of staying) {
     if (pace.due) await pace.pause();
-    if (field.signed) {
+    const { value, dict } = nodes[at]!;
+    if (partial.placeOf(value) === "gone")
+      throw new Refusal("UNSUPPORTED", "A field on a page that is left out holds fields of the other pages.");
+    const own = source.dict(dict.get(DR));
+    if (!own) continue;
+    const list = await partial.resources.defaults(own, [dict], [value], () => false, pace);
+    if (list !== own) copier.replaced.set(dict, altered(source, dict, [[DR, list]]));
+  }
+  partial.without.push((value) => {
+    const at = positions.get(value);
+    return at !== undefined && stays[at] === 0;
+  });
+  if (staying.length < nodes.length) {
+    const lost = named.filter(({ at }) => stays[at] === 0).map(({ name }) => name);
+    if (lost.length > 0) notify({ code: "form_fields_removed", fields: lost });
+    // Few actions name a field by text, so this waits until one does.
+    let left: ReadonlySet<string> | undefined;
+    partial.lostField = (field) => {
+      left ??= withLevels(staying.flatMap((at) => nodes[at]!.field?.name ?? []));
+      return names.has(field) && !left.has(field);
+    };
+  }
+  return { nodes: staying.map((at) => nodes[at]!), has: (at: number) => stays[at] === 1 };
+};
+
+/** The form with all its fields. */
+export const writeForm = async (
+  copier: Copier,
+  out: PDFContext,
+  notify: Notify,
+  leftOut: NotifyLeftOut,
+  pace: Pace,
+): Promise<{ form?: PDFDict; defaults?: () => Promise<void> }> => {
+  const { source, partial } = copier;
+  const fields = await fieldsOf(source, copier.all, pace);
+  const { positions, dropped, odd } = fields;
+  if (dropped) throw new Refusal("UNSUPPORTED", "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.");
+  if (odd) copier.lostEntries.add("AcroForm.Fields");
+  const from = formOf(source);
+  let signed = ((source.entry(from, name("SigFlags"), "number")?.asNumber() ?? 0) & 1) === 1;
+  const { nodes, has } = partial ? await leaveFields(copier, partial, fields, leftOut, pace) : { nodes: fields.nodes, has: () => true };
+  for (const { field } of nodes) {
+    if (pace.due) await pace.pause();
+    if (field?.signed) {
       signed = true;
       notify({ code: "signature_invalidated", field: field.name });
     }
   }
-  if (!from) return undefined;
-  const gone = source
-    .entries(from)
-    .flatMap(([key]) => (decisionOf(`AcroForm.${source.nameOf(key)}`, copier.strict) === "gone" ? [key] : []));
-  const form = copier.dictionary(from, new Set([...["Fields", "CO", "SigFlags"].map(name), ...gone]));
+  if (!from) return {};
+  const gone = source.entries(from).flatMap(([key]) => (decisionOf(`AcroForm.${source.nameOf(key)}`, copier) === "gone" ? [key] : []));
+  const lists = source.dict(from.get(DR));
+  const later = partial && lists ? [DR] : [];
+  const form = copier.dictionary(from, new Set([...["Fields", "CO", "SigFlags"].map(name), ...gone, ...later]));
   const list = async (values: readonly PDFObject[]) => {
     const copies = PDFArray.withContext(out);
     for (const value of values) {
@@ -193,30 +286,47 @@ export const writeForm = async (copier: Copier, out: PDFContext, notify: Notify,
     }
     return copies;
   };
-  form.set(name("Fields"), await list(listed));
-  const order = await list(source.array(from.get(name("CO"))));
+  form.set(name("Fields"), await list(fields.listed.filter(has).map((at) => fields.nodes[at]!.value)));
+  const order = await list(
+    source
+      .items(from, name("CO"))
+      .filter((value) => has(positions.get(value) ?? -1) || !positions.has(value))
+      .map((value) => copier.item(value, "annotation", "AcroForm.CO")),
+  );
   if (order.size() > 0) form.set(name("CO"), order);
   // Without the mark that the file may only grow: it was written anew.
   if (signed) form.set(name("SigFlags"), PDFNumber.of(1));
-  return form;
+  if (!partial || !lists) return { form };
+  // Waits for the pages, because what they brought along can stay here as well.
+  const defaults = async () => {
+    const [dicts, places] = [nodes.map(({ dict }) => dict), nodes.map(({ value }) => value)];
+    form.set(DR, copier.copy(await partial.resources.defaults(lists, [from, ...dicts], places, (value) => copier.has(value), pace)));
+  };
+  return { form, defaults };
 };
 
+/** A bookmark of the file, with the page that it leads to. `aims`: it leads somewhere, or starts an action. */
+type Mark = { dict: PDFDict; target?: PDFRef; page?: PDFRef; place?: PDFObject; action?: PDFObject; aims: boolean };
 /** `page` is set when the bookmark points to a tag and not to a page. `lost`: it stays only for those below it. */
 type Bookmark = { dict: PDFDict; open: boolean; lost: boolean; page?: PDFRef; kids: readonly Bookmark[] };
 
-/** The bookmarks of a file that stay, and how many lost what they lead to. */
-const readBookmarks = async (copier: Copier, root: PDFDict | undefined, pace: Pace): Promise<{ items: Bookmark[]; lost: number }> => {
-  const { source } = copier;
+/** All bookmarks of a file. Those below a bookmark come before it. */
+const bookmarksOf = perSource(async (source: Source, pages: readonly SourcePage[], pace: Pace) => {
   const visited = new Set<PDFDict>();
   const tagPages = new Map<PDFDict, PDFRef | undefined>();
-  let count = 0;
+  const marks: Mark[] = [];
+  const above: number[] = [];
+  /** Marks that a part has with one of these pages. */
+  const owners: (PDFRef[] | undefined)[] = [];
+  /** Marks without a page. Their target or action may still name something that is gone. */
+  const doubtful: number[] = [];
   /** Some programs point back to a copy of the bookmark, or to an empty one. */
   const other = (a: PDFDict | undefined, b: PDFDict | undefined) => {
     const title = a !== b && source.text(a?.get(name("Title")));
     return typeof title === "string" && title !== source.text(b?.get(name("Title")));
   };
-  const read = async (level: PDFDict | undefined): Promise<Bookmark[]> => {
-    const items: Bookmark[] = [];
+  const read = async (level: PDFDict | undefined): Promise<number[]> => {
+    const items: number[] = [];
     let last: PDFDict | undefined;
     for (let dict = source.node(level?.get(FIRST)); dict; dict = source.node(dict.get(NEXT))) {
       // Some readers would show other bookmarks than others.
@@ -229,19 +339,49 @@ const readBookmarks = async (copier: Copier, root: PDFDict | undefined, pace: Pa
       const jump = source.dict(action);
       const goal = place ?? (jump && source.get(jump.get(name("S"))) === name("GoTo") ? jump.get(D) : undefined);
       const page = place || action ? undefined : pageOfTag(source, dict.get(name("SE")), tagPages);
-      const target = goal ? pageOf(source, copier.all, goal) : page;
-      // Without a page, the target or the action may still name something that is gone.
-      const nowhere = () => (place ? !copier.place(place) : action !== undefined && copier.isLost(action));
-      const lost = target ? copier.lacksPage(target) : nowhere();
-      // A title that stood only for bookmarks below it.
-      const empty = !place && !action && !page && kids.length === 0 && source.dict(dict.get(FIRST)) !== undefined;
-      if (lost || empty) count++;
-      if ((!lost && !empty) || kids.length > 0) items.push({ dict, open: (source.number(dict.get(COUNT)) ?? 0) > 0, lost, page, kids });
+      const target = goal ? pageOf(source, pages, goal) : page;
+      const at = marks.length;
+      items.push(at);
+      for (const kid of kids) above[kid] = at;
+      above.push(-1);
+      const aims = place !== undefined || action !== undefined || page !== undefined;
+      marks.push({ dict, target, page, place, action, aims });
+      if (target) owners.push(allPages(source, pages).has(target) ? [target] : undefined);
+      else {
+        if (aims) doubtful.push(at);
+        // A title that stands only for bookmarks below it goes with the last of them.
+        owners.push(aims || source.dict(dict.get(FIRST)) ? [] : undefined);
+      }
     }
     if (other(source.node(level?.get(LAST)), last)) throw source.damaged("Some bookmarks are not in the list of bookmarks.");
     return items;
   };
-  return { items: await read(root), lost: count };
+  await read(source.part("Outlines"));
+  return { marks, above, doubtful, places: new Parted(owners) };
+});
+/** The bookmarks that stay, and how many lost what they lead to. */
+const readBookmarks = async (copier: Copier, pace: Pace): Promise<{ items: readonly Bookmark[]; lost: number }> => {
+  const { source } = copier;
+  const { marks, above, doubtful, places } = await bookmarksOf(source, copier.all, pace);
+  const good = new Set(places.with(copier.pages()));
+  for (const at of doubtful) {
+    if (pace.due) await pace.pause();
+    const { place, action } = marks[at]!;
+    if (place ? copier.place(place) : action && !copier.isLost(action)) good.add(at);
+  }
+  const inside = new Map<number, Bookmark[]>();
+  let whole = 0;
+  for (const at of upwards(above, good)) {
+    if (pace.due) await pace.pause();
+    const { dict, page, aims } = marks[at]!;
+    const lost = aims && !good.has(at);
+    if (!lost) whole++;
+    const open = (source.entry(dict, COUNT, "number")?.asNumber() ?? 0) > 0;
+    const list = inside.get(above[at]!) ?? [];
+    inside.set(above[at]!, list);
+    list.push({ dict, open, lost, page, kids: inside.get(at) ?? [] });
+  }
+  return { items: inside.get(-1) ?? [], lost: marks.length - whole };
 };
 
 /** The bookmarks that still lead somewhere. */
@@ -252,8 +392,8 @@ export const writeBookmarks = async (
   pace: Pace,
   place: () => PDFRef,
 ): Promise<PDFRef | undefined> => {
-  const from = copier.source.dict(copier.source.catalog.get(name("Outlines")));
-  const { items, lost } = await readBookmarks(copier, from, pace);
+  const from = copier.source.part("Outlines");
+  const { items, lost } = await readBookmarks(copier, pace);
   if (lost > 0) notify({ code: "bookmarks_removed", count: lost });
   if (!from || items.length === 0) return undefined;
   const root = place();
@@ -302,7 +442,7 @@ const compare = (a: Uint8Array, b: Uint8Array) => {
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
   return a.length - b.length;
 };
-const nameTree = (pairs: readonly [PDFString | PDFHexString, PDFObject][], out: PDFContext) => {
+export const nameTree = (pairs: readonly [PDFString | PDFHexString, PDFObject][], out: PDFContext) => {
   const tree = PDFDict.withContext(out);
   const sorted = pairs.map(([key, value]) => ({ key, value, bytes: key.asBytes() })).sort((a, b) => compare(a.bytes, b.bytes));
   tree.set(
@@ -315,6 +455,24 @@ const nameTree = (pairs: readonly [PDFString | PDFHexString, PDFObject][], out: 
   return out.register(tree);
 };
 
+/** The two lists of attached files of a document. A file that pages show belongs to them, whatever list names it. */
+const listsOfFiles = perSource((source: Source, { document }: Copier["attachments"]) => {
+  const named = source
+    .tree(namesOf(source)?.get(name("EmbeddedFiles")), "Names")
+    .flatMap(([key, value]) => (isText(key) && source.text(key) !== undefined ? [{ key, value }] : []));
+  const associated = associatedFiles(source);
+  const owners = (value: PDFObject) => {
+    const file = source.dict(value);
+    return !file || !source.hasFile(file) || document.has(file) ? undefined : [file, ...streamsOf(source, file)];
+  };
+  const keys = new ByName<true>(source);
+  for (const { key } of named) keys.add(key, true);
+  return {
+    ...{ named, associated, keys },
+    namedBy: new Parted<PDFObject>(named.map(({ value }) => owners(value))),
+    associatedBy: new Parted<PDFObject>(associated.map(owners)),
+  };
+});
 /** Gives every attached file a key of its own. Only the key must be unique, the file keeps its name. */
 export const nameFiles = async (copier: Copier, pace: Pace) => {
   const { source } = copier;
@@ -328,10 +486,11 @@ export const nameFiles = async (copier: Copier, pace: Pace) => {
     return `${text} (${number})`;
   };
   const keys: Copier["fileKeys"] = new ByName(source);
-  for (const [key, value] of source.tree(namesOf(source)?.get(name("EmbeddedFiles")), "Names")) {
+  const lists = listsOfFiles(source, copier.attachments);
+  const { named } = lists;
+  for (const { key, value } of copier.partial ? lists.namedBy.with(copier.pageFiles).map((at) => named[at]!) : named) {
     if (pace.due) await pace.pause();
-    const text = source.text(key);
-    if (!isText(key) || text === undefined) continue;
+    const text = source.text(key)!;
     const unique = used.has(text) ? free(text) : text;
     used.add(unique);
     const renamed = unique !== text;
@@ -341,53 +500,83 @@ export const nameFiles = async (copier: Copier, pace: Pace) => {
     copier.attached.push({ key: own, value });
   }
   copier.fileKeys = keys;
+  copier.allFileKeys = lists.keys;
 };
 
+/** The pages of the result are copied. A file that belongs to a page stays in the lists of the document if it came along. */
+const hasArrived = (copier: Copier, value: PDFObject): boolean => {
+  const { source, partial, attachments } = copier;
+  const file = partial && source.dict(value);
+  if (!file || !source.hasFile(file) || attachments.document.has(file)) return true;
+  return copier.has(value) || copier.brought.has(file) || streamsOf(source, file).some((ref) => copier.has(ref));
+};
+
+/** The named places of a file with their pages. `twins` counts those whose name another place has. */
+const placesByPage = perSource(async (source: Source, pages: readonly SourcePage[], pace: Pace) => {
+  const all: [PDFName | PDFString | PDFHexString, PDFObject][] = [];
+  const owners: (PDFRef[] | undefined)[] = [];
+  let twins = 0;
+  const lists = placesOf(source);
+  for (const list of [lists.old, lists.texts]) {
+    const seen = new ByName<{ page?: PDFRef }>(source);
+    for (const [key, value] of list) {
+      if (pace.due) await pace.pause();
+      const page = pageOf(source, pages, value);
+      const twin = seen.add(key, { page });
+      // The same name once more in one list. Readers find only one of the two places.
+      if (twin && twin.page !== page) twins++;
+      if (twin) continue;
+      all.push([key, value]);
+      owners.push(page && allPages(source, pages).has(page) ? [page] : undefined);
+    }
+  }
+  return { all, twins, byPage: new Parted(owners) };
+});
 /** Attached files, named places and what else the file keeps under names. */
 export const writeNames = async (
   copier: Copier,
   out: PDFContext,
   notify: Notify,
   pace: Pace,
-): Promise<{ names?: PDFDict; places?: PDFDict; files?: PDFArray }> => {
+): Promise<{ names?: PDFDict; places?: PDFDict; files?: PDFObject }> => {
   const { source } = copier;
   const attached: [PDFString | PDFHexString, PDFObject][] = [];
   const places: [PDFString | PDFHexString, PDFObject][] = [];
   const old = PDFDict.withContext(out);
   const associated = PDFArray.withContext(out);
   const from = namesOf(source);
-  const skipped = source
-    .entries(from)
-    .flatMap(([key]) => (decisionOf(`Names.${source.nameOf(key)}`, copier.strict) === "kept" ? [] : [key]));
+  const skipped = source.entries(from).flatMap(([key]) => (decisionOf(`Names.${source.nameOf(key)}`, copier) === "kept" ? [] : [key]));
   let names = from && copier.dictionary(from, new Set(skipped));
   for (const { key, value } of copier.attached) {
     if (pace.due) await pace.pause();
-    const copy = copier.copy(value);
+    if (!hasArrived(copier, value)) {
+      if (copier.namedFiles.has(key))
+        throw new Refusal("UNSUPPORTED", "A link leads to an attached file that no page of the result shows.");
+      continue;
+    }
+    const copy = copier.copy(copier.item(value, "file", "Names.EmbeddedFiles"));
     if (copy !== PDFNull) attached.push([key, copy]);
   }
-  for (const value of source.array(source.catalog.get(name("AF")))) {
+  // Some programs name one file here and not a list.
+  const single = source.entry(source.catalog, name("AF"), "array", "dictionary") instanceof PDFDict;
+  const { associated: listed, associatedBy } = listsOfFiles(source, copier.attachments);
+  for (const value of copier.partial ? associatedBy.with(copier.pageFiles).map((at) => listed[at]!) : listed) {
     if (pace.due) await pace.pause();
-    const copy = copier.copy(value);
+    if (!hasArrived(copier, value)) continue;
+    const copy = copier.copy(copier.item(value, "file", "AF"));
     if (copy !== PDFNull) associated.push(copy);
   }
-  let count = 0;
-  const lists = placesOf(source);
-  for (const list of [lists.old, lists.texts]) {
-    const seen = new ByName<PDFObject>(source);
-    for (const [key, value] of list) {
-      if (pace.due) await pace.pause();
-      const twin = seen.add(key, value);
-      // The same name once more in one list. Readers find only one of the two places.
-      if (twin && pageOf(source, copier.all, twin) === pageOf(source, copier.all, value)) continue;
-      const place = twin ? undefined : copier.place(value);
-      if (!place) {
-        count++;
-        continue;
-      }
-      source.grow(key.sizeInBytes());
-      if (key instanceof PDFName) old.set(key, copier.copy(place));
-      else places.push([key, copier.copy(place)]);
-    }
+  const { all, twins, byPage } = await placesByPage(source, copier.all, pace);
+  let count = all.length + twins;
+  for (const at of byPage.with(copier.pages())) {
+    if (pace.due) await pace.pause();
+    const [key, value] = all[at]!;
+    const place = copier.place(value);
+    if (!place) continue;
+    count--;
+    source.grow(key.sizeInBytes());
+    if (key instanceof PDFName) old.set(key, copier.copy(place));
+    else places.push([key, copier.copy(place)]);
   }
   if (count > 0) notify({ code: "destinations_removed", count });
   if (attached.length > 0 || places.length > 0) names ??= PDFDict.withContext(out);
@@ -396,7 +585,7 @@ export const writeNames = async (
   return {
     names: names && partsOf(names).length > 0 ? names : undefined,
     places: partsOf(old).length > 0 ? old : undefined,
-    files: associated.size() > 0 ? associated : undefined,
+    files: associated.size() === 0 ? undefined : single ? associated.get(0) : associated,
   };
 };
 
@@ -405,24 +594,112 @@ export const writeNames = async (
  * them and a view. Without one of these, they show everything, and so does the result, because it gets no list that the file
  * does not have.
  */
-export const writeLayers = async (copier: Copier, out: PDFContext, pace: Pace): Promise<PDFDict | undefined> => {
+export const writeLayers = async (copier: Copier, out: PDFContext, notify: NotifyLeftOut, pace: Pace): Promise<PDFDict | undefined> => {
   const { source } = copier;
-  const from = source.dict(source.catalog.get(name("OCProperties")));
+  const from = source.part("OCProperties");
   if (!from) return undefined;
   const [settings, listed] = [source.get(from.get(D)), source.get(from.get(OCGS))];
   if ((settings && !(settings instanceof PDFDict)) || (listed && !(listed instanceof PDFArray)))
     throw source.damaged("The list of layers is damaged.");
+  const lost = copier.partial ? await leaveLayers(copier, copier.partial, out, listed, notify, pace) : undefined;
+  if (lost && !lost.anyLeft) return undefined;
+  if (lost?.any) for (const view of [settings, ...source.array(from.get(CONFIGS))]) await lost.shorten(source.dict(view));
   const result = copier.dictionary(from, new Set([OCGS, D]));
   // Some viewers stop at an empty place in the list, so it stays.
-  if (listed) result.set(OCGS, copier.list(source.array(listed)));
+  if (listed) {
+    const layers = source.array(lost?.any ? lost.rest(listed) : listed);
+    result.set(OCGS, copier.list(layers.map((layer) => copier.item(layer, "layer", "OCProperties.OCGs"))));
+  }
   if (!settings) return result;
   const view = PDFDict.withContext(out);
+  if (copier.partial) {
+    result.set(D, copier.dictionary(settings));
+    return result;
+  }
   for (const [key, value] of source.entries(settings)) {
     if (pace.due) await pace.pause();
     view.set(key, source.get(value) instanceof PDFArray ? copier.list(source.array(value)) : copier.copy(value));
   }
   result.set(D, view);
   return result;
+};
+/** A list of layers: where each layer stands in it, and where groups, labels and anything else. */
+type LayerList = { items: readonly PDFObject[]; layers: ReadonlyMap<PDFObject, readonly number[]>; others: number[]; labels: number[] };
+const layerLists = perSource((_: Source) => new Map<PDFArray, LayerList>());
+const layersOf = perSource((source: Source, listed: PDFObject | undefined) => {
+  const all = source.array(listed).filter((layer) => source.dict(layer));
+  return { all, set: new Set(all), names: all.map((layer) => source.text(source.dict(layer)?.get(name("Name"))) ?? "") };
+});
+/**
+ * A layer that nothing on the pages of the result uses goes with the pages that are left out. The views of the document then name
+ * only the others, and a group in them goes with its last layer.
+ */
+const leaveLayers = async (
+  copier: Copier,
+  partial: LeaveOut,
+  out: PDFContext,
+  listed: PDFObject | undefined,
+  notify: NotifyLeftOut,
+  pace: Pace,
+) => {
+  const { source } = copier;
+  const { all, set, names } = layersOf(source, listed);
+  const kept = new Set(all.filter((layer) => copier.has(layer)));
+  const any = kept.size < set.size;
+  partial.without.push((value) => set.has(value) && !kept.has(value));
+  if (any) notify({ code: "layers_removed", layers: names.filter((_, at) => !kept.has(all[at]!)) });
+  const read = (list: PDFArray): LayerList => {
+    const known = layerLists(source).get(list);
+    if (known) return known;
+    const items = source.array(list);
+    const layers = new Map<PDFObject, number[]>();
+    const [others, labels]: [number[], number[]] = [[], []];
+    for (const [at, item] of items.entries()) {
+      if (set.has(item)) layers.set(item, [...(layers.get(item) ?? []), at]);
+      else (isText(source.get(item)) ? labels : others).push(at);
+    }
+    const made = { items, layers, others, labels };
+    layerLists(source).set(list, made);
+    return made;
+  };
+  /** The rest of a list, or undefined when it had layers and has none left. */
+  const rest = (value: PDFObject, depth = 0): PDFObject | undefined => {
+    const found = source.get(value);
+    if (!(found instanceof PDFArray)) return value;
+    if (depth > 32) throw source.damaged("The groups of layers have too many levels.");
+    const { items, layers, others, labels } = read(found);
+    const left = new Map<number, PDFObject>();
+    for (const layer of kept.size < layers.size ? kept : layers.keys())
+      if (kept.has(layer)) for (const at of layers.get(layer) ?? []) left.set(at, layer);
+    for (const at of others) {
+      const next = rest(items[at]!, depth + 1);
+      if (next) left.set(at, next);
+    }
+    if (left.size === 0 && layers.size + others.length > 0) return undefined;
+    for (const at of labels) left.set(at, items[at]!);
+    return arrayOf(
+      out,
+      [...left].sort(([a], [b]) => a - b).map(([, item]) => item),
+    );
+  };
+  const shorten = async (view: PDFDict | undefined) => {
+    if (!view) return;
+    const changes: [PDFName, PDFObject | undefined][] = [];
+    for (const [key, value] of source.entries(view)) {
+      if (pace.due) await pace.pause();
+      const list = source.get(value);
+      if (!(list instanceof PDFArray)) continue;
+      if (key === AS)
+        for (const use of source.array(list)) {
+          const dict = source.dict(use);
+          const layers = dict?.get(OCGS);
+          if (dict && layers) copier.replaced.set(dict, altered(source, dict, [[OCGS, rest(layers) ?? arrayOf(out, [])]]));
+        }
+      else changes.push([key, rest(value) ?? arrayOf(out, [])]);
+    }
+    copier.replaced.set(view, altered(source, view, changes));
+  };
+  return { any, anyLeft: kept.size > 0 || all.length === 0, rest, shorten };
 };
 /** How a label can count. Viewers throw away the whole list of labels when one entry has anything else. */
 const STYLES: ReadonlySet<PDFName> = new Set(["D", "R", "r", "A", "a"].map(name));
