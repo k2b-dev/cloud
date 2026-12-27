@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { accounts } from "@k2b/cloud/services";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
@@ -53,9 +54,7 @@ const fixture = async () => {
 suite("Notebook manager mutation invariants", () => {
   test("an app without a Code declaration grants and switches a Dienstkonto through its normal service", async () => {
     const f = await fixture();
-    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-      VALUES (${`code:demo.item:${crypto.randomUUID()}`}, 'code') RETURNING id`;
-    if (!account) throw new Error("Missing Code account");
+    const account = await insertCodeAccount(`demo.item:${crypto.randomUUID()}`);
     try {
       const { notebooksCapabilities } = await import("../capabilities");
       expect("code" in notebooksCapabilities).toBe(false);

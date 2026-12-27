@@ -4,12 +4,13 @@ import { assertCapabilityReview } from "@k2b/cloud/capabilities/testing";
 import { type CapabilityExecutionContext, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
 import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
-import { grantBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
+import { grantBaseAccess, lookupManagedV2Bases, managedV2Bases, revokeBaseAccess, updateBaseAccess } from "./access";
 import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase, getBase, openEngine } from "./bases";
 import { v2CapabilityQueries, v2RecordActions, v2RecordQueries } from "./capabilities";
@@ -109,10 +110,9 @@ describe("Grids v2 record capabilities", () => {
       { version: 1, tables: [{ name: "entries", label: "Entries", fields: [{ name: "title", type: "text" }], rules: {} }] },
       { expectVersion: 1, backupName: "code_fixture" },
     );
-    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
-      VALUES(${`code:grids.base:${baseId}`},'code','code-7k2q9m4xwt','Code permissions') RETURNING id`;
+    const account = await insertCodeAccount(`grids.base:${baseId}`, { title: "Code permissions" });
     const serviceAccount = ServiceAccountSchema.parse({
-      id: account!.id,
+      id: account.id,
       name: `code:grids.base:${baseId}`,
       kind: "code",
       status: "active",
@@ -180,6 +180,22 @@ describe("Grids v2 record capabilities", () => {
       if (!revoked.ok) throw new Error(revoked.error.message);
       const deniedAgain = await create.run(input, context);
       expect(!deniedAgain.ok && deniedAgain.error.status).toBe(404);
+
+      // What is public is open to Code only for reading, also when everyone may do more.
+      for (const permission of ["write", "admin"]) {
+        const [open] = await sql<{ id: string }[]>`INSERT INTO auth.access (permission) VALUES (${permission}) RETURNING id`;
+        await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${baseId}::uuid, ${open!.id}::uuid)`;
+        expect(code(await list.run(list.input.parse({ table: "entries" }), context))).toBe("OK");
+        const publicWrite = await create.run(input, context);
+        expect(!publicWrite.ok && publicWrite.error.status).toBe(403);
+        const manager: Parameters<typeof managedV2Bases>[1] = {
+          actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["admin"] },
+          accessSubject: context.accessSubject,
+        };
+        expect(await managedV2Bases([baseId], manager)).toEqual([]);
+        expect(await lookupManagedV2Bases(baseId, manager)).toEqual([]);
+        await sql`DELETE FROM auth.access WHERE id = ${open!.id}::uuid`;
+      }
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id=${serviceAccount.id}::uuid`;
     }

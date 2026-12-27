@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { PermissionLevel, Principal, ServiceAccountKind } from "../contracts/shared";
+import type { PermissionLevel, Principal, ServiceAccount, ServiceAccountKind } from "../contracts/shared";
 import { ensureManagerRemains } from "../server/services/access";
-import { isManagerEntry, removesLastManager } from "./managers";
+import { canBecomeFirstManager, isManagerEntry, type ManagerCandidate, removesLastManager } from "./managers";
 
 const entry = (principal: Principal, permission: PermissionLevel = "admin", serviceAccountKind?: ServiceAccountKind) => ({
   principal,
@@ -9,6 +9,65 @@ const entry = (principal: Principal, permission: PermissionLevel = "admin", serv
   serviceAccountKind,
 });
 const person = (userId: string, permission: PermissionLevel = "admin") => entry({ type: "user", userId }, permission);
+
+type Facts = Required<Pick<ServiceAccount, "owner" | "access" | "managedBy">>;
+const organization = { kind: "organization" } as const;
+/** Every kind of account that exists today, with its facts and whether it may manage something or create it at the top. */
+const accounts: [ServiceAccountKind, Facts, { manages: boolean; creates: boolean }][] = [
+  ["standalone", { owner: organization, access: "own", managedBy: null }, { manages: true, creates: true }],
+  ["agent", { owner: organization, access: "own", managedBy: null }, { manages: true, creates: true }],
+  ["user_delegated", { owner: { kind: "person", userId: "qdt" }, access: "owner", managedBy: null }, { manages: false, creates: true }],
+  [
+    "resource_bound",
+    { owner: { kind: "resource", ref: { type: "contacts.contact_book", id: "book" } }, access: "own", managedBy: null },
+    { manages: false, creates: false },
+  ],
+  [
+    "resource_bound",
+    { owner: { kind: "resource", ref: { type: "cloud.app", id: "wiki" } }, access: "own", managedBy: { appId: "wiki", for: null } },
+    { manages: false, creates: false },
+  ],
+  [
+    "code",
+    {
+      owner: { kind: "resource", ref: { type: "grids.base", id: "base" } },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
+    },
+    { manages: false, creates: false },
+  ],
+];
+
+describe("the facts and the kind of an account give the same answer", () => {
+  test.each(accounts)("%s %j", (kind, facts, expected) => {
+    const principal = { type: "service_account", serviceAccountId: "key" } as const;
+    const { access: _access, ...managerFacts } = facts;
+    const candidates: ManagerCandidate[] = [
+      { principal, permission: "admin", serviceAccountKind: kind },
+      { principal, permission: "admin", serviceAccountFacts: managerFacts },
+      { principal, permission: "admin", serviceAccountKind: kind, serviceAccountFacts: managerFacts },
+    ];
+    expect(candidates.map(isManagerEntry)).toEqual(candidates.map(() => expected.manages));
+    const serviceAccount: ServiceAccount = {
+      id: "key",
+      name: "Key",
+      kind,
+      status: "active",
+      delegatedUserId: kind === "user_delegated" ? "qdt" : null,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    expect(canBecomeFirstManager({ kind: "service_account", serviceAccount })).toBe(expected.creates);
+    expect(canBecomeFirstManager({ kind: "service_account", serviceAccount: { ...serviceAccount, ...facts } })).toBe(expected.creates);
+  });
+
+  test("a person can always become the first manager", () => {
+    expect(canBecomeFirstManager({ kind: "user" })).toBe(true);
+  });
+});
 
 describe("isManagerEntry", () => {
   test("counts Manage for people, groups, all signed-in users, and standalone or agent accounts", () => {
