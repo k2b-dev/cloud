@@ -212,7 +212,7 @@ suite("access by the owner and the access of an account", () => {
     disabled: { own: true, group: false, authenticated: false, public: true },
   };
 
-  test.each(SORTS)("every resolver gives %s the same", async (sort) => {
+  test.each([...SORTS])("every resolver gives %s the same", async (sort) => {
     const subject = subjectOf(sort, accounts[sort], userId);
     const managed = sort === "app" || sort === "code";
     const own = {} as Record<PermissionLevel, string>;
@@ -392,7 +392,7 @@ suite("access by the owner and the access of an account", () => {
     expect([...eligible]).toEqual([...eligibleBefore]);
   }, 120_000);
 
-  test.each(SORTS)("who can manage: %s", async (sort) => {
+  test.each([...SORTS])("who can manage: %s", async (sort) => {
     const serviceAccount = await load(accounts[sort]);
     const principal = { type: "service_account" as const, serviceAccountId: accounts[sort] };
     const organization = sort === "standalone" || sort === "agent" || sort === "disabled";
