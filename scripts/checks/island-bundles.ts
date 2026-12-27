@@ -38,8 +38,8 @@ const budgets = [
   // Measured 2026-12-26 on the test VM after Escape closes only the topmost thing (#6802): +972 B, because the shared
   // fields listen on their own element, what an unfolded row holds decides before it, and one place numbers everything
   // that opens. That is more than the 604 B left above, so both together need one more KiB.
-  // Measured 2026-12-26 in the checks of #6998: 2,465,961 B, because an open menu keeps its side and the shared rows find
-  // the button of a row that was drawn again (#6799); the island shows both. Four more KiB, 855 B headroom.
+  // Measured 2026-12-27 in the checks of #6998: 2,466,120 B, because an open menu keeps its side and the shared rows find
+  // the button of a row that was drawn again (#6799); the island shows both. Four more KiB, 696 B headroom.
   { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2409 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
