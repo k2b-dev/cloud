@@ -84,7 +84,8 @@ const chosenAndStill = (page: Page, step: string) =>
   page.waitForFunction((step) => {
     const slider = document.querySelector(".k2-tcal-slider")!;
     const chosen = slider.querySelector<HTMLElement>('[aria-checked="true"]')?.dataset.step;
-    return chosen === step && slider.getAnimations({ subtree: true }).length === 0;
+    const moving = slider.getAnimations({ subtree: true }).filter((animation) => animation.timeline === document.timeline);
+    return chosen === step && moving.length === 0;
   }, step);
 
 for (const dark of [false, true])
