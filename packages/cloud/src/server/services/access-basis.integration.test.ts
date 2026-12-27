@@ -6,12 +6,13 @@ import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../sc
 import "../../../../../scripts/fixtures/authorization-preload";
 import type { PermissionLevel } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import { ACCESS_BASIS_ROWS_SETTING } from "../../services/access-basis";
+import { ACCESS_BASIS_INHERITED_ROWS_SETTING, ACCESS_BASIS_ROWS_SETTING } from "../../services/access-basis";
 import { resolveResourceReaders } from "../../services/identity/resource-readers";
 import { toPgUuidArray } from "../../services/postgres";
 import { serviceAccounts } from "../../services/service-accounts";
 import {
   type AccessSubject,
+  accessAtRest,
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
   buildAccessServiceAccountCondition,
@@ -33,8 +34,16 @@ if (testInfra.database) {
 
 const LEVELS = ["none", "read", "write", "admin"] as const satisfies readonly PermissionLevel[];
 type Target = { userId?: string; groupId?: string; serviceAccountId?: string; authenticated?: true };
-/** An object of an app: all entries that apply to it. */
-type Thing = { ids: string[] };
+/** An object of an app: the entries given to it, and the folder whose entries it inherits. */
+type Thing = { ids: string[]; folder?: Thing };
+/** All entries that apply to it now. */
+const entriesOf = (thing: Thing): string[] => [...thing.ids, ...(thing.folder ? entriesOf(thing.folder) : [])];
+const resourceOf = (thing: Thing) => ({ own: thing.ids, inherited: thing.folder ? entriesOf(thing.folder) : null });
+/** What an app passes to a condition in SQL: only one whose objects inherit entries names them. */
+const inheritedColumns = (thing: Thing) =>
+  thing.folder
+    ? { resourceAccessIds: sql`SELECT entry.id FROM auth.access entry WHERE entry.id = ANY(${toPgUuidArray(entriesOf(thing))}::uuid[])` }
+    : {};
 
 const idOf = (rows: { id: string }[]) => {
   const id = rows[0]?.id;
@@ -78,7 +87,7 @@ const add = async (thing: Thing, accountId: string, permission: PermissionLevel 
   const granted = await createAccess({
     principal: { type: "service_account", serviceAccountId: accountId },
     permission,
-    resourceAccessIds: thing.ids,
+    resourceAccess: resourceOf(thing),
   });
   if (granted.ok) thing.ids.push(granted.data.id);
   return granted;
@@ -99,30 +108,33 @@ const columns = () => ({
   serviceAccountId: sql`a.service_account_id`,
   authenticatedOnly: sql`a.authenticated_only`,
   basisId: sql`a.basis_id`,
+  basisInherited: sql`a.basis_inherited`,
   permission: sql`a.permission`,
 });
 
 /** The level of the account at the object, from every way that Cloud answers it. They have to agree. */
 const levelOf = async (thing: Thing, accountId: string, note = ""): Promise<PermissionLevel> => {
   const subject = subjectOf(accountId);
-  const ids = sql`${toPgUuidArray(thing.ids)}::uuid[]`;
-  const single = await getEffectivePermission({ accessIds: thing.ids, subject });
+  const accessIds = entriesOf(thing);
+  const ids = sql`${toPgUuidArray(accessIds)}::uuid[]`;
+  const row = { ...columns(), ...inheritedColumns(thing) };
+  const single = await getEffectivePermission({ accessIds, subject });
   const [joined] = await sql<{ level: PermissionLevel }[]>`
-    SELECT COALESCE(MAX(${buildAccessPrincipalPermission({ subject, columns: columns() })}), 'none')::text AS level FROM auth.access a
-    WHERE a.id = ANY(${ids}) AND ${buildAccessPrincipalCondition({ subject, columns: columns() })}`;
+    SELECT COALESCE(MAX(${buildAccessPrincipalPermission({ subject, columns: row })}), 'none')::text AS level FROM auth.access a
+    WHERE a.id = ANY(${ids}) AND ${buildAccessPrincipalCondition({ subject, columns: row })}`;
   const [direct] = await sql<{ level: PermissionLevel }[]>`
     SELECT COALESCE(MAX(a.permission), 'none')::text AS level FROM auth.service_accounts sa JOIN auth.access a ON a.id = ANY(${ids})
-    WHERE sa.id = ${accountId}::uuid AND ${buildAccessServiceAccountCondition({ serviceAccountId: sql`sa.id`, columns: columns() })}`;
+    WHERE sa.id = ${accountId}::uuid AND ${buildAccessServiceAccountCondition({ serviceAccountId: sql`sa.id`, columns: row })}`;
   const readers = await resolveResourceReaders([{ type: "service_account", serviceAccountId: accountId }]);
   expect(
     {
-      many: await getEffectivePermissions({ resources: [{ subject, accessIds: thing.ids }] }),
+      many: await getEffectivePermissions({ resources: [{ subject, accessIds }] }),
       selected: await getEffectivePermissions({
         resources: [{ subject, accessIds: sql`SELECT id FROM auth.access WHERE id = ANY(${ids})` }],
       }),
-      subjects: await getEffectivePermissions({ accessIds: thing.ids, subjects: [subject] }),
-      readers: await getEffectivePermissions({ accessIds: thing.ids, subjects: readers.map((reader) => reader.subject) }),
-      member: await getMemberPermission({ accessIds: thing.ids, subject }),
+      subjects: await getEffectivePermissions({ accessIds, subjects: [subject] }),
+      readers: await getEffectivePermissions({ accessIds, subjects: readers.map((reader) => reader.subject) }),
+      member: await getMemberPermission({ accessIds, subject }),
       joined: joined?.level,
       direct: direct?.level,
     },
@@ -224,6 +236,16 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       end: ({ group, child }) => unnest(group, child),
       back: ({ group, child }) => nest(group, child),
     },
+    "the person is locked": {
+      by: "own",
+      end: ({ person }) => sql`UPDATE auth.users SET status = 'locked' WHERE id = ${person}::uuid`,
+      back: ({ person }) => sql`UPDATE auth.users SET status = 'active' WHERE id = ${person}::uuid`,
+    },
+    "the account of the person expires": {
+      by: "byGroup",
+      end: ({ person }) => sql`UPDATE auth.users SET account_expires = '2020-01-01T00:00:00Z' WHERE id = ${person}::uuid`,
+      back: ({ person }) => sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${person}::uuid`,
+    },
     "all signed-in people may no longer manage": {
       by: "everyone",
       end: ({ everyone }) => setLevel(everyone, "write"),
@@ -270,7 +292,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     await setLevel(byGroup, "read");
     expect(await levelOf(thing, account)).toBe("write");
     // It counts, so adding the account again is a conflict and changes nothing.
-    const renew = () => renewAccess({ id, permission: "read", resourceAccessIds: thing.ids });
+    const renew = () => renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing) });
     expect(await renew()).toMatchObject({ ok: false, error: { status: 409 } });
     await setLevel(own, "write");
     expect(await levelOf(thing, account)).toBe("none");
@@ -314,6 +336,67 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     }
   });
 
+  test("an inherited basis counts only while it applies to the object", async () => {
+    const person = await addUser();
+    const account = await addAccount(person);
+    const [mine, foreign]: [Thing, Thing] = [{ ids: [] }, { ids: [] }];
+    const above = await share(mine, { userId: person }, "admin");
+    await share(foreign, { userId: await addUser() }, "admin");
+    const thing: Thing = { ids: [], folder: mine };
+    const id = await added(thing, account);
+    expect(await basisOf(id)).toBe(above);
+    const atRest = async (resource?: Parameters<typeof accessAtRest>[0]) => {
+      const [row] = await sql<{ rest: boolean }[]>`SELECT ${accessAtRest(resource)} AS rest FROM auth.access a WHERE a.id = ${id}::uuid`;
+      return row?.rest;
+    };
+    const unaware = { serviceAccountId: account, columns: columns() };
+    /** An app that inherits entries and forgot to say which: it refuses, wherever the object is. */
+    const forgotten = () =>
+      sql`SELECT 1 FROM auth.access a WHERE a.id = ${id}::uuid AND (${buildAccessServiceAccountCondition(unaware)}
+        OR ${buildAccessPrincipalCondition({ subject: subjectOf(account), columns: columns() })})`;
+    for (const [folder, level] of [
+      [mine, "write"],
+      [foreign, "none"],
+      [mine, "write"],
+      [undefined, "none"],
+    ] as const) {
+      thing.folder = folder;
+      expect(await levelOf(thing, account)).toBe(level);
+      expect(await atRest({ resourceAccessIds: sql`${toPgUuidArray(entriesOf(thing))}::uuid[]` })).toBe(level === "none");
+      expect((await getAccess({ id, resourceAccessIds: entriesOf(thing) }))?.atRest).toBe(level === "none" ? true : undefined);
+      expect(await forgotten()).toHaveLength(0);
+      expect(await atRest()).toBe(true);
+    }
+
+    // In the other folder the person adds it again once they manage it there.
+    thing.folder = foreign;
+    const renew = () => renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing) });
+    expect(await renew()).toMatchObject({ ok: false, error: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" } });
+    const there = await share(foreign, { userId: person }, "admin");
+    expect(await levelOf(thing, account)).toBe("none");
+    expect(await renew()).toMatchObject({ ok: true });
+    expect(await basisOf(id)).toBe(there);
+    expect(await levelOf(thing, account)).toBe("read");
+    expect(await renew()).toMatchObject({ ok: false, error: { status: 409 } });
+  });
+
+  test("a basis at the object comes before an inherited one and moves with the object", async () => {
+    const person = await addUser();
+    const account = await addAccount(person);
+    const group = await addGroup();
+    await join(person, group);
+    const thing: Thing = { ids: [], folder: { ids: [] } };
+    if (thing.folder) await share(thing.folder, { userId: person }, "admin");
+    const here = await share(thing, { groupId: group }, "admin");
+    const id = await added(thing, account);
+    expect(await basisOf(id)).toBe(here);
+    thing.folder = { ids: [] };
+    expect(await levelOf(thing, account)).toBe("write");
+    // An app that knows nothing of folders passes nothing more and gets the same answer.
+    expect(await levelOf({ ids: thing.ids }, account)).toBe("write");
+    expect((await getAccess({ id }))?.atRest).toBeUndefined();
+  });
+
   describe("a wrong basis", () => {
     const wrong = async () => {
       const person = await addUser();
@@ -348,13 +431,13 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       const { account, here, rows, otherObject } = await wrong();
       const principal = { type: "service_account" as const, serviceAccountId: account };
       for (const [name, id] of Object.entries(rows))
-        expect(await createAccess({ principal, permission: "read", resourceAccessIds: [id] }), name).toMatchObject({
+        expect(await createAccess({ principal, permission: "read", resourceAccess: { own: [id], inherited: null } }), name).toMatchObject({
           ok: false,
           error: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" },
         });
       // The person manages the other object. Its entry is not one of this object, so it does not help here.
       expect(here.ids).not.toContain(otherObject);
-      expect(await createAccess({ principal, permission: "read", resourceAccessIds: here.ids })).toMatchObject({ ok: false });
+      expect(await createAccess({ principal, permission: "read", resourceAccess: resourceOf(here) })).toMatchObject({ ok: false });
     });
 
     test("is refused by the database, also when somebody writes it by hand", async () => {
@@ -411,6 +494,27 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       expect(await levelOf(thing, account)).toBe("write");
     });
 
+    test("cannot hide that it is inherited", async () => {
+      const person = await addUser();
+      const account = await addAccount(person);
+      const folder: Thing = { ids: [] };
+      const above = await share(folder, { userId: person }, "admin");
+      const inherited = async (id: string) =>
+        (await sql<{ basis_inherited: boolean }[]>`SELECT basis_inherited FROM auth.access WHERE id = ${id}::uuid`)[0]?.basis_inherited;
+      const byHand = idOf(
+        await sql.begin(async (tx) => {
+          await tx`SELECT set_config(${ACCESS_BASIS_INHERITED_ROWS_SETTING}, ${toPgUuidArray([above])}, true)`;
+          return tx`INSERT INTO auth.access (service_account_id, permission, basis_id, basis_inherited)
+            VALUES (${account}::uuid, 'read', ${above}::uuid, false) RETURNING id`;
+        }),
+      );
+      expect(await inherited(byHand)).toBe(true);
+      await sql`UPDATE auth.access SET basis_inherited = false WHERE id = ${byHand}::uuid`;
+      expect(await inherited(byHand)).toBe(true);
+      expect(await levelOf({ ids: [byHand], folder }, account)).toBe("read");
+      expect(await levelOf({ ids: [byHand] }, account)).toBe("none");
+    });
+
     test("the names of one grant do not help the next one in the same transaction", async () => {
       const person = await addUser();
       const account = await addAccount(person);
@@ -419,7 +523,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       await refused(
         sql.begin(async (tx) => {
           const granted = await createAccess(
-            { principal: { type: "service_account", serviceAccountId: account }, permission: "read", resourceAccessIds: thing.ids },
+            { principal: { type: "service_account", serviceAccountId: account }, permission: "read", resourceAccess: resourceOf(thing) },
             tx,
           );
           expect(granted.ok).toBe(true);
@@ -532,15 +636,17 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     const groups: string[] = [];
     for (let index = 0; index < 6; index++) groups.push(await addGroup());
     const accounts = await Promise.all([...people, ...people].map(async (person) => ({ person, id: await addAccount(person) })));
-    const things: Thing[] = Array.from({ length: 12 }, () => ({ ids: [] }));
-    const grants: { thing: Thing; id: string }[] = [];
+    const folders: Thing[] = Array.from({ length: 4 }, () => ({ ids: [] }));
+    const items = Array.from({ length: 8 }, (_, index): Thing => ({ ids: [], folder: folders[index % folders.length] }));
+    const things = [...folders, ...items];
+    const grants: { thing: Thing; id: string; account: string }[] = [];
     const shares: string[] = [];
     let counted = 0;
     let resting = 0;
     const check = async () => {
       const pairs = accounts.flatMap((account) => things.map((thing) => ({ account, thing })));
       const subjects = accounts.flatMap((account): AccessSubject[] => [subjectOf(account.id), { type: "user", userId: account.person }]);
-      const answers = await Promise.all(things.map((thing) => getEffectivePermissions({ accessIds: thing.ids, subjects })));
+      const answers = await Promise.all(things.map((thing) => getEffectivePermissions({ accessIds: entriesOf(thing), subjects })));
       const levels = pairs.map(({ account, thing }) => answers[things.indexOf(thing)]?.[accounts.indexOf(account) * 2] ?? "admin");
       const owners = pairs.map(({ account, thing }) => answers[things.indexOf(thing)]?.[accounts.indexOf(account) * 2 + 1]);
       for (const [index, level] of levels.entries()) {
@@ -549,9 +655,10 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         counted++;
         expect(owners[index]).toBe("admin");
       }
-      const [rest] = await sql<{ rows: number }[]>`SELECT COUNT(*)::int AS rows FROM auth.access
-        WHERE basis_id IS NOT NULL AND id = ANY(${toPgUuidArray(grants.map((grant) => grant.id))}::uuid[])`;
-      if ((rest?.rows ?? 0) > levels.filter((level) => level !== "none").length) resting++;
+      const left = new Set((await sql<{ id: string }[]>`SELECT id FROM auth.access WHERE basis_id IS NOT NULL`).map((row) => row.id));
+      const levelAt = (grant: (typeof grants)[number]) =>
+        levels[pairs.findIndex((pair) => pair.thing === grant.thing && pair.account.id === grant.account)];
+      if (grants.some((grant) => left.has(grant.id) && levelAt(grant) === "none")) resting++;
       const { account, thing } = pick(pairs);
       await levelOf(thing, account.id);
     };
@@ -563,14 +670,17 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       async () => {
         const [thing, account] = [pick(things), pick(accounts)];
         const granted = await add(thing, account.id, pick(["read", "write"] as const));
-        if (granted.ok) grants.push({ thing, id: granted.data.id });
+        if (granted.ok) grants.push({ thing, id: granted.data.id, account: account.id });
       },
       async () => {
         const grant = grants.length ? pick(grants) : null;
-        if (grant) await renewAccess({ id: grant.id, permission: "write", resourceAccessIds: grant.thing.ids });
+        if (grant) await renewAccess({ id: grant.id, permission: "write", resourceAccess: resourceOf(grant.thing) });
       },
       async () => shares.length && setLevel(pick(shares), pick(LEVELS)),
       async () => shares.length && random(3) === 0 && sql`DELETE FROM auth.access WHERE id = ${pick(shares)}::uuid`,
+      async () => {
+        pick(items).folder = folders[random(folders.length + 1)];
+      },
       async () => join(pick(people), pick(groups)),
       async () => leave(pick(people), pick(groups)),
       async () => {

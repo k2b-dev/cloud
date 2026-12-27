@@ -141,7 +141,7 @@ const addTo = async (key: string, serviceAccountId: string, permission: "read" |
   const granted = await createAccess({
     principal: { type: "service_account", serviceAccountId },
     permission,
-    resourceAccessIds: ids,
+    resourceAccess: { own: ids, inherited: null },
   });
   if (!granted.ok) throw new Error(granted.error.message);
   things.set(key, [...ids, granted.data.id]);
@@ -167,14 +167,21 @@ suiteFor(
   let stopCore: (() => Promise<void>) | null = null;
   let stopOutbox: (() => Promise<void>) | null = null;
   useRegisteredTestApp(APP);
-  beforeAll(async () => {
-    server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
+  const startLive = async () => {
     stopOutbox = await startLiveOutbox(APP);
     stopCore = await startLiveDelivery("core");
-  });
-  afterAll(async () => {
+  };
+  const stopLive = async () => {
     await stopOutbox?.();
     await stopCore?.();
+    stopOutbox = stopCore = null;
+  };
+  beforeAll(async () => {
+    server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
+    await startLive();
+  });
+  afterAll(async () => {
+    await stopLive();
     await server?.stop(true);
   });
 
@@ -206,6 +213,8 @@ suiteFor(
     if (!other.ok) throw new Error(other.error.message);
     const headers = { authorization: `Bearer ${other.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
     await get(headers, "/me");
+    // The meter counts what the whole process asks, so nothing may run beside the two sign-ins.
+    await stopLive();
     const meter = await meterSql();
     try {
       const own = await meter.during(() => get(account.headers, "/me"));
@@ -214,6 +223,7 @@ suiteFor(
       expect(own.length).toBe(organizational.length);
     } finally {
       await meter.close();
+      await startLive();
     }
   });
 

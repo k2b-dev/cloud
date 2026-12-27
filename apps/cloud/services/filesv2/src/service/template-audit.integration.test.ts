@@ -163,7 +163,7 @@ suite("Template administration security audit", () => {
     await sql`CREATE TABLE auth.ipa_user_effective_groups(user_id uuid,group_name text)`.simple();
     await sql`CREATE TABLE auth.group_groups_v2(parent_group_id uuid REFERENCES auth.groups(id),child_group_id uuid REFERENCES auth.groups(id))`.simple();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid REFERENCES auth.users(id),
-      group_id uuid REFERENCES auth.groups(id),service_account_id uuid,basis_id uuid,authenticated_only boolean NOT NULL DEFAULT false,
+      group_id uuid REFERENCES auth.groups(id),service_account_id uuid,basis_id uuid,basis_inherited boolean NOT NULL DEFAULT false,authenticated_only boolean NOT NULL DEFAULT false,
       permission auth.permission_level NOT NULL,created_at timestamptz NOT NULL DEFAULT now())`.simple();
     await createEmptyAccessBasis();
     await sql`CREATE SCHEMA settings`.simple();

@@ -95,7 +95,9 @@ export const mayReadAcrossNotebooks = async (params: {
 };
 
 type NotebookReader = { userId?: string | null; serviceAccountId?: string | null };
-const readerGrant = (params: NotebookReader): { subject: AccessSubject | null; columns: Required<AccessPrincipalColumns> } => ({
+const readerGrant = (
+  params: NotebookReader,
+): { subject: AccessSubject | null; columns: AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> } => ({
   subject: params.userId
     ? { type: "user", userId: params.userId }
     : params.serviceAccountId
@@ -107,6 +109,7 @@ const readerGrant = (params: NotebookReader): { subject: AccessSubject | null; c
     serviceAccountId: sql`a.service_account_id`,
     authenticatedOnly: sql`a.authenticated_only`,
     basisId: sql`a.basis_id`,
+    basisInherited: sql`a.basis_inherited`,
     permission: sql`a.permission`,
   },
 });

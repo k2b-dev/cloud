@@ -56,6 +56,7 @@ export async function currentChatManagers(
         serviceAccountId: sql`a.service_account_id`,
         authenticatedOnly: sql`a.authenticated_only`,
         basisId: sql`a.basis_id`,
+        basisInherited: sql`a.basis_inherited`,
       },
     });
     return sql`SELECT ${row.version_id}::uuid AS version_id, (

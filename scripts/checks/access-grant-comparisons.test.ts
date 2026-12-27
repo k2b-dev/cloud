@@ -24,7 +24,9 @@ describe("a comparison with the account of a grant", () => {
     expect(found("sql`JOIN auth.service_accounts account ON a.service_account_id = account.id`")).toBe(0);
     expect(found("sql`SELECT a.service_account_id FROM auth.access a WHERE a.service_account_id IS NOT NULL`")).toBe(0);
     expect(found("sql`SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = ${id}`")).toBe(0);
-    expect(found("columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id` }")).toBe(0);
+    expect(
+      found("columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id`, basisInherited: sql`a.basis_inherited` }"),
+    ).toBe(0);
     expect(found("sql`UPDATE auth.access SET permission = 'read' WHERE id = ${id}`")).toBe(0);
   });
 

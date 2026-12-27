@@ -432,6 +432,7 @@ const columns = {
   serviceAccountId: sql`a.service_account_id`,
   authenticatedOnly: sql`a.authenticated_only`,
   basisId: sql`a.basis_id`,
+  basisInherited: sql`a.basis_inherited`,
   permission: sql`a.permission`,
 };
 const rows = await sql<{ id: string; permission: PermissionLevel }[]>`
@@ -447,8 +448,10 @@ Without the `permission` column, a public row matches no Code account and no
 [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 An existing query therefore cannot give them more than reading by mistake.
 
-`basisId` is required. An entry for an account of a person counts only while the
-entry it rests on does, and the condition checks both.
+`basisId` and `basisInherited` are required. An entry for an account of a person
+counts only while the entry it rests on does, and the condition checks both. If your
+objects inherit entries, such as those of a folder, also pass
+[`resourceAccessIds`](/en/docs/identity/service-accounts#if-objects-inherit-entries).
 
 ## Create and change grants
 
@@ -467,7 +470,7 @@ if (created.ok) {
 
 | Helper | Result |
 | --- | --- |
-| `createAccess()` | Validate and create a platform access entry; pass `resourceAccessIds` so that an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can receive it |
+| `createAccess()` | Validate and create a platform access entry; pass `resourceAccess` so that an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can receive it |
 | `renewAccess()` | Give an entry at rest a new basis |
 | `updateAccess()` | Change its permission |
 | `deleteAccess()` | Delete the entry |

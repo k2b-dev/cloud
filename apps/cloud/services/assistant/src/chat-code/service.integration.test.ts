@@ -67,7 +67,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TABLE auth.user_groups_v2(user_id uuid,group_id uuid);
       CREATE TABLE auth.ipa_user_effective_groups(user_id uuid,group_name text);
       CREATE TABLE auth.group_groups_v2(parent_group_id uuid,child_group_id uuid);
-      CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,group_id uuid,service_account_id uuid,basis_id uuid,authenticated_only boolean DEFAULT false,permission auth.permission_level,created_at timestamptz DEFAULT now());
+      CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,group_id uuid,service_account_id uuid,basis_id uuid,basis_inherited boolean NOT NULL DEFAULT false,authenticated_only boolean DEFAULT false,permission auth.permission_level,created_at timestamptz DEFAULT now());
       CREATE SCHEMA ai;
       CREATE TABLE ai.conversations(id uuid PRIMARY KEY,created_by_user_id uuid,archived_at timestamptz);
       CREATE TABLE ai.projects(id uuid PRIMARY KEY,short_id text UNIQUE,name text,description text DEFAULT '',icon text DEFAULT '',instructions text DEFAULT '',default_model jsonb,revision integer DEFAULT 1,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());

@@ -223,6 +223,20 @@ export const get = async (params: { id: string }): Promise<ServiceAccount | null
   return row ? mapServiceAccount(row) : null;
 };
 
+/**
+ * Whether the account may still act, for work that was stored before and runs without a sign-in: it is active, and if a
+ * person gave it rights of its own, that person may sign in. For an account that uses the rights of its owner, ask about
+ * that person instead.
+ */
+export const isActive = async (params: { id: string }, db: SQL = sql): Promise<boolean> => {
+  const [row] = await db<(ServiceAccountOwnerRow & { of_person: boolean })[]>`
+    SELECT sa.owned_by_user_id IS NOT NULL AND sa.account_access = 'own' AS of_person, ${serviceAccountOwnerSql()}
+    FROM auth.service_accounts sa ${serviceAccountOwnerJoin()}
+    WHERE sa.id = ${params.id}::uuid AND sa.status = 'active'
+  `;
+  return row !== undefined && (!row.of_person || (await currentOwnerPerson(row)) !== null);
+};
+
 /** The account behind a person's own API keys. */
 export const getUserDelegated = async (params: { userId: string }): Promise<ServiceAccount | null> => {
   const [row] = await sql<DbServiceAccount[]>`
@@ -430,6 +444,7 @@ export const deleteForResource = async (params: { appId: string; resourceType: s
 
 export const serviceAccounts = {
   get,
+  isActive,
   createUserDelegated,
   createOwnOfPerson,
   createResourceBound,

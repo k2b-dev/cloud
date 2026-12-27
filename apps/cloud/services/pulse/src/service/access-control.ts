@@ -101,12 +101,13 @@ export const readableScopeFilter = (scope: AccessScope) => (canRequestPermission
 
 /** Whether a joined `auth.access a` row applies to the subject, and the level it gives. */
 export const grantOf = (subject: AccessSubject) => {
-  const columns: Required<AccessPrincipalColumns> = {
+  const columns: AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> = {
     userId: sql`a.user_id`,
     groupId: sql`a.group_id`,
     serviceAccountId: sql`a.service_account_id`,
     authenticatedOnly: sql`a.authenticated_only`,
     basisId: sql`a.basis_id`,
+    basisInherited: sql`a.basis_inherited`,
     permission: sql`a.permission`,
   };
   return { matches: buildAccessPrincipalCondition({ subject, columns }), level: buildAccessPrincipalPermission({ subject, columns }) };

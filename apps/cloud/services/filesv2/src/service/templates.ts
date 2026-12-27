@@ -170,6 +170,7 @@ export function createTemplateService(files = filesService) {
           serviceAccountId: sql`a.service_account_id`,
           authenticatedOnly: sql`a.authenticated_only`,
           basisId: sql`a.basis_id`,
+          basisInherited: sql`a.basis_inherited`,
         },
       });
       // The administration also reads who may use each template: the first three names and the count, in the same

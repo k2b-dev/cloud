@@ -60,6 +60,7 @@ export const mailboxAccessPrincipalCondition = (subject: AccessSubject | null) =
       serviceAccountId: sql`a.service_account_id`,
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
+      basisInherited: sql`a.basis_inherited`,
     },
   });
 
@@ -776,7 +777,7 @@ const grantHasActiveAccount = () => sql`(
   OR EXISTS (
     SELECT 1 FROM auth.service_accounts machine WHERE machine.status = 'active' AND ${buildAccessServiceAccountCondition({
       serviceAccountId: sql`machine.id`,
-      columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id` },
+      columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id`, basisInherited: sql`a.basis_inherited` },
     })}
   )
   OR EXISTS (

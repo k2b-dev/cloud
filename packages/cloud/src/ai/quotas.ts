@@ -65,6 +65,7 @@ export const aiQuotas = {
           authenticatedOnly: sql`(g->'principal'->>'type'='authenticated')`,
           // A limit of the administration, not a row of auth.access.
           basisId: sql`NULL::uuid`,
+          basisInherited: sql`false`,
         },
       });
     const balances: AiQuotaSnapshot["balances"] = [];

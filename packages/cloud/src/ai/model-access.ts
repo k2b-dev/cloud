@@ -42,6 +42,7 @@ const allowedModelIds = async (modelIds: string[], subject: AccessSubject | null
       serviceAccountId: sql`access.service_account_id`,
       authenticatedOnly: sql`access.authenticated_only`,
       basisId: sql`access.basis_id`,
+      basisInherited: sql`access.basis_inherited`,
     },
   });
   const rows = await db<{ model_id: string }[]>`

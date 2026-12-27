@@ -99,16 +99,21 @@ creates the account. It has no permission at first. Give it a key with
 ### Add it to an object
 
 `createAccess()` has to know which entries apply to exactly this object. Pass
-their IDs, or a query that selects them, as `resourceAccessIds`. Include inherited
-entries, such as those of the folder above. Cloud picks the entry through which
-the owner manages the object and stores it as the basis.
+their IDs, or a query that selects them, as `resourceAccess`: `own` for the
+entries of the object itself, and `inherited` for those that apply to it only from
+above, such as the entries of its folder. If your objects inherit nothing, pass
+`inherited: null`. Cloud picks the entry through which the owner manages the object
+and stores it as the basis. An entry of the object itself comes first.
 
 ```ts
 const created = await createAccess(
   {
     principal: { type: "service_account", serviceAccountId },
     permission: "write",
-    resourceAccessIds: tx`SELECT access_id FROM inventory.item_access WHERE item_id = ${itemId}::uuid`,
+    resourceAccess: {
+      own: tx`SELECT access_id FROM inventory.item_access WHERE item_id = ${itemId}::uuid`,
+      inherited: null,
+    },
   },
   tx,
 );
@@ -117,25 +122,64 @@ const created = await createAccess(
 - Check first that the caller may manage the object, as for every other recipient.
 - Pass only entries of this object. Entries of another object would let the
   account in without a reason.
+- Never pass an entry of the folder as `own`. Cloud takes an own entry to move
+  with the object.
 - If the owner does not manage the object through one of these entries, the answer
   is `403` with the code `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
-- Without `resourceAccessIds`, `createAccess()` refuses such an account. For
+- Without `resourceAccess`, `createAccess()` refuses such an account. For
   every other recipient the option changes nothing.
 
 ### Check it
 
-A permission with a basis counts only while the basis is still an `admin` entry
-and still fits the owner. Cloud checks this in the database with every request.
+A permission with a basis counts only while the basis is still an `admin` entry,
+still fits the owner, and still applies to the object, and while the owner is
+neither locked nor expired. Cloud checks this in the database with every request.
+So work that you stored for later stops as well, if you ask for the permission
+before you run it.
 "As high as the permission of the account" is not enough, because an application
 can have shares of a part that the entry does not show.
 
 `getEffectivePermission()`, `getEffectivePermissions()`, `grantRule`, and the
 functions that build a condition for SQL know this rule. Your query passes the
-column `basis_id` as `basisId`; the type requires it. Never compare
+columns `basis_id` and `basis_inherited`; the type requires them. Never compare
 `auth.access.service_account_id` with the caller yourself: that finds permissions
 that no longer count. For a query over accounts instead of one caller, such as
 "who can be assigned here", use `buildAccessServiceAccountCondition()` from
 `@k2b/cloud/server`.
+
+Whether the owner's kind of account is disabled is a setting that the database
+cannot read. A sign-in checks it. For work that you stored for an account and run
+without a sign-in, ask `serviceAccounts.isActive({ id })` from
+`@k2b/cloud/services` too.
+
+### If objects inherit entries
+
+An object can move to a folder that the owner does not manage. The basis from the
+old folder still exists then, but the permission must not count. You do not have to
+change any permission when an object moves:
+
+- `getEffectivePermission()`, `getEffectivePermissions()`, `getMemberPermission()`,
+  and `grantRule` get the entries that apply to the object now, and check that the
+  basis is one of them. Pass all of them, the inherited ones too.
+- A condition for SQL sees one row and does not know the object. Name the entries
+  that apply to it in `columns`:
+
+```ts
+const columns = {
+  // ... the columns of the entry `a`, as above
+  resourceAccessIds: sql`
+    SELECT e.access_id FROM inventory.folder_access e WHERE e.folder_id = item.folder_id
+    UNION ALL
+    SELECT e.access_id FROM inventory.item_access e WHERE e.item_id = item.id
+  `,
+};
+```
+
+If you leave `resourceAccessIds` out, a permission with an inherited basis does not
+count at all. A forgotten column refuses the account, and never lets it in. An
+application whose objects inherit nothing does not need it.
+
+If the object comes back, or inherits the entry again, the permission counts again.
 
 ### Show what is at rest
 
@@ -151,8 +195,12 @@ const rows = await sql`
 `;
 ```
 
+If objects inherit entries, call `accessAtRest({ resourceAccessIds })` with the same
+query as above, and pass `resourceAccessIds` to `getAccess()`. Without it, every
+permission with an inherited basis is shown at rest.
+
 If somebody adds the account again and it has an entry at the object, call
-`renewAccess({ id, permission, resourceAccessIds })` instead of answering that it
+`renewAccess({ id, permission, resourceAccess })` instead of answering that it
 exists already. An entry at rest gets a new basis and the new level. An entry that
 counts stays as it is, and the answer is `409`.
 

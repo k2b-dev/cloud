@@ -4,7 +4,12 @@ import { HTTPException } from "hono/http-exception";
 import { type ManagerCandidate, removesLastManager } from "../../access/managers";
 import { accessMessages } from "../../access/messages";
 import { sql } from "../../runtime/clients";
-import { ACCESS_BASIS_ROWS_SETTING, basisCountsSql } from "../../services/access-basis";
+import {
+  ACCESS_BASIS_INHERITED_ROWS_SETTING,
+  ACCESS_BASIS_ROWS_SETTING,
+  type AccessBasisColumns,
+  basisCountsSql,
+} from "../../services/access-basis";
 import { recursiveGroupIdsSubquery, recursiveServiceAccountGroupIdsSubquery } from "../../services/accounts/group-sql";
 import { toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
@@ -58,6 +63,14 @@ export type AccessPrincipalColumns = {
    * manages the object through this other entry. Pass `NULL` only for entries that are not rows of `auth.access`.
    */
   basisId: SQLQuery;
+  /** `basis_inherited` of the entry: the other entry applies to the object only from above, such as that of its folder. */
+  basisInherited: SQLQuery;
+  /**
+   * Needed only by an app whose objects inherit entries: every entry that applies to the object of this row now, as a
+   * subquery that selects one uuid column. An object can move away from the entry on which a grant rests, so without this
+   * a grant with an inherited basis does not count.
+   */
+  resourceAccessIds?: SQLQuery;
   /**
    * The level of the entry. With it the predicates also match public entries for Code and for an account of a person with
    * rights of its own, which may only read them, whatever level they give. So read every level through
@@ -192,22 +205,32 @@ const ownerDoesNotManage = () =>
   });
 
 /** Entry IDs, or a subquery that selects one uuid column. */
-const accessIdArray = (accessIds: readonly string[] | SQLQuery): SQLQuery =>
+type AccessIds = readonly string[] | SQLQuery;
+/** All entries that apply to one object. */
+export type ResourceAccess = {
+  /** Those given at the object itself. */
+  own: AccessIds;
+  /** Those that apply to it only from above, such as the entries of its folder. `null` if objects of this app inherit none. */
+  inherited: AccessIds | null;
+};
+const accessIdArray = (accessIds: AccessIds): SQLQuery =>
   Array.isArray(accessIds) ? sql`${toPgUuidArray([...accessIds])}::uuid[]` : sql`ARRAY(${accessIds})::uuid[]`;
 
 /**
  * The entries of the object, named for the one statement that writes the grant, and the best one through which the person
- * who owns the account manages it: their own before one of a group, and that before one for all signed-in people. A change
- * of that entry that is still running is awaited, so the grant is refused instead of resting on an entry that is gone.
+ * who owns the account manages it: one at the object before an inherited one, then their own before one of a group, and that
+ * before one for all signed-in people. A change of that entry that is still running is awaited, so the grant is refused
+ * instead of resting on an entry that is gone.
  */
-const chosenBasis = (serviceAccountId: SQLQuery, resourceAccessIds: readonly string[] | SQLQuery) => sql`
+const chosenBasis = (serviceAccountId: SQLQuery, resource: ResourceAccess) => sql`
   named AS MATERIALIZED (
-    SELECT set_config(${ACCESS_BASIS_ROWS_SETTING}, object_rows.ids::text, true) AS rows, object_rows.ids
-    FROM (SELECT ${accessIdArray(resourceAccessIds)} AS ids) object_rows
+    SELECT object_rows.*, set_config(${ACCESS_BASIS_ROWS_SETTING}, own::text, true) AS own_rows,
+      set_config(${ACCESS_BASIS_INHERITED_ROWS_SETTING}, inherited::text, true) AS inherited_rows
+    FROM (SELECT ${accessIdArray(resource.own)} AS own, ${accessIdArray(resource.inherited ?? [])} AS inherited) object_rows
   ), chosen AS (
-    SELECT basis.id FROM named JOIN auth.access basis ON basis.id = ANY(named.ids)
+    SELECT basis.id FROM named JOIN auth.access basis ON basis.id = ANY(named.own || named.inherited)
     WHERE basis.permission = 'admin'::auth.permission_level AND auth.access_basis_counts(basis.id, ${serviceAccountId})
-    ORDER BY basis.user_id IS NULL, basis.group_id IS NULL, basis.created_at, basis.id
+    ORDER BY (basis.id = ANY(named.own)) IS NOT TRUE, basis.user_id IS NULL, basis.group_id IS NULL, basis.created_at, basis.id
     LIMIT 1
     FOR SHARE OF basis
   )`;
@@ -217,12 +240,12 @@ const chosenBasis = (serviceAccountId: SQLQuery, resourceAccessIds: readonly str
  * Returns the created entry ID.
  *
  * For an account of a person with rights of its own, pass every entry that applies to exactly this object as
- * `resourceAccessIds`, inherited ones included. The new entry then rests on the one through which that person manages the
+ * `resourceAccess`, inherited ones apart. The new entry then rests on the one through which that person manages the
  * object. Without such an entry the grant is refused with `ACCOUNT_OWNER_DOES_NOT_MANAGE`. If the account already has an
  * entry at the object, call `renewAccess()` instead of refusing.
  */
 export const createAccess = async (
-  params: { principal: Principal; permission: PermissionLevel; resourceAccessIds?: readonly string[] | SQLQuery },
+  params: { principal: Principal; permission: PermissionLevel; resourceAccess?: ResourceAccess },
   db: AccessDb = sql,
 ): Promise<Result<{ id: string }>> => {
   const { principal, permission } = params;
@@ -261,13 +284,13 @@ export const createAccess = async (
     if (serviceAccount.managed && permission === "admin") return fail(managedAccountCannotManage());
     if (serviceAccount.own_of_person) {
       if (permission === "admin") return fail(ownAccountCannotManage());
-      if (!params.resourceAccessIds)
+      if (!params.resourceAccess)
         return fail(err.badInput("This application cannot share with an account of a person that has rights of its own yet"));
       const account = sql`${serviceAccountId}::uuid`;
       const [granted] = await db<{ id: string }[]>`
-        WITH ${chosenBasis(account, params.resourceAccessIds)}
+        WITH ${chosenBasis(account, params.resourceAccess)}
         INSERT INTO auth.access (service_account_id, permission, basis_id)
-        SELECT ${account}, ${permission}::auth.permission_level, chosen.id FROM chosen CROSS JOIN named WHERE named.rows IS NOT NULL
+        SELECT ${account}, ${permission}::auth.permission_level, chosen.id FROM chosen CROSS JOIN named WHERE named.own_rows IS NOT NULL
         RETURNING id
       `;
       return granted ? ok({ id: granted.id }) : ownerDoesNotManage();
@@ -293,34 +316,37 @@ export const createAccess = async (
 /**
  * Give an entry at rest a new basis and level, when the account of a person with rights of its own is added again and the
  * person manages the object another way now. An entry that still counts stays as it is and answers with a conflict, as for
- * any recipient who already has access. `resourceAccessIds` as in `createAccess()`.
+ * any recipient who already has access. `resourceAccess` as in `createAccess()`.
  */
 export const renewAccess = async (
-  params: { id: string; permission: PermissionLevel; resourceAccessIds: readonly string[] | SQLQuery },
+  params: { id: string; permission: PermissionLevel; resourceAccess: ResourceAccess },
   db: AccessDb = sql,
 ): Promise<Result<void>> => {
   if (params.permission === "admin") return fail(ownAccountCannotManage());
+  const { own, inherited } = params.resourceAccess;
+  const resourceAccessIds = sql`${accessIdArray(own)} || ${accessIdArray(inherited ?? [])}`;
   const [entry] = await db<{ service_account_id: string | null; at_rest: boolean }[]>`
-    SELECT a.service_account_id, ${accessAtRest()} AS at_rest FROM auth.access a WHERE a.id = ${params.id}::uuid
+    SELECT a.service_account_id, ${accessAtRest({ resourceAccessIds })} AS at_rest FROM auth.access a WHERE a.id = ${params.id}::uuid
   `;
   if (!entry) return fail(err.notFound("Access entry"));
   if (!entry.at_rest) return fail(err.conflict("This account already has access"));
   const renewed = await db`
-    WITH ${chosenBasis(sql`${entry.service_account_id}::uuid`, params.resourceAccessIds)}
+    WITH ${chosenBasis(sql`${entry.service_account_id}::uuid`, params.resourceAccess)}
     UPDATE auth.access a SET permission = ${params.permission}::auth.permission_level, basis_id = chosen.id
     FROM chosen CROSS JOIN named
-    WHERE a.id = ${params.id}::uuid AND named.rows IS NOT NULL
+    WHERE a.id = ${params.id}::uuid AND named.own_rows IS NOT NULL
   `;
   return renewed.count ? ok() : ownerDoesNotManage();
 };
 
 /**
- * Get an access entry by ID.
+ * Get an access entry by ID. Pass the entries that apply to its object as `resourceAccessIds` if objects of the app
+ * inherit entries; otherwise a grant with an inherited basis is reported at rest.
  */
-export const getAccess = async (params: { id: string }, db: AccessDb = sql): Promise<AccessEntry | null> => {
+export const getAccess = async (params: { id: string; resourceAccessIds?: AccessIds }, db: AccessDb = sql): Promise<AccessEntry | null> => {
   const [row] = await db<DbAccess[]>`
     SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
-      ${accessAtRest()} AS at_rest
+      ${accessAtRest(params.resourceAccessIds ? { resourceAccessIds: accessIdArray(params.resourceAccessIds) } : {})} AS at_rest
     FROM auth.access a
     WHERE a.id = ${params.id}::uuid
   `;
@@ -604,10 +630,10 @@ const isPublicEntry = (columns: AccessPrincipalColumns) => sql`(
  */
 export const buildAccessServiceAccountCondition = (params: {
   serviceAccountId: string | SQLQuery;
-  columns: Pick<AccessPrincipalColumns, "serviceAccountId" | "basisId">;
+  columns: Pick<AccessPrincipalColumns, "serviceAccountId" | "basisId" | "basisInherited" | "resourceAccessIds">;
 }): SQLQuery =>
   sql`(${params.columns.serviceAccountId} = ${params.serviceAccountId}::uuid AND ${basisCountsSql({
-    basisId: params.columns.basisId,
+    ...params.columns,
     serviceAccountId: sql`${params.serviceAccountId}::uuid`,
   })})`;
 
@@ -631,7 +657,9 @@ const principalTierConditions = (params: PrincipalTierParams): AccessPrincipalTi
   };
 };
 
-const principalPermission = (params: Pick<PrincipalTierParams, "serviceAccountId"> & { columns: Required<AccessPrincipalColumns> }) => {
+const principalPermission = (
+  params: Pick<PrincipalTierParams, "serviceAccountId"> & { columns: AccessPrincipalColumns & { permission: SQLQuery } },
+) => {
   const { serviceAccountId, columns } = params;
   if (serviceAccountId === null) return columns.permission;
   return sql`(CASE WHEN ${columns.permission} > 'read'::auth.permission_level AND ${isPublicEntry(columns)} AND ${onlyReadsPublic(serviceAccountId)}
@@ -670,7 +698,7 @@ export const buildAccessPrincipalTierConditions = (params: {
  */
 export const buildAccessPrincipalPermission = (params: {
   subject: AccessSubject | null;
-  columns: Required<AccessPrincipalColumns>;
+  columns: AccessPrincipalColumns & { permission: SQLQuery };
 }): SQLQuery =>
   principalPermission({
     serviceAccountId: params.subject?.type === "service_account" ? params.subject.serviceAccountId : null,
@@ -687,21 +715,29 @@ export const buildAccessPrincipalCondition = (params: { subject: AccessSubject |
 };
 
 /** The columns of an `auth.access` row called `a`. */
-const accessRow = (): Required<AccessPrincipalColumns> => ({
+const accessRow = (resourceAccessIds: SQLQuery): AccessPrincipalColumns & { permission: SQLQuery } => ({
   userId: sql`a.user_id`,
   groupId: sql`a.group_id`,
   serviceAccountId: sql`a.service_account_id`,
   authenticatedOnly: sql`a.authenticated_only`,
   basisId: sql`a.basis_id`,
+  basisInherited: sql`a.basis_inherited`,
+  resourceAccessIds,
   permission: sql`a.permission`,
 });
 
 /**
  * Whether the row `a` of `auth.access` is at rest: a grant to an account of a person with rights of its own whose basis
- * does not count now. For a query that lists the entries of an object, as the value of `AccessEntry.atRest`.
+ * does not count now. For a query that lists the entries of an object, as the value of `AccessEntry.atRest`. An app whose
+ * objects inherit entries passes `resourceAccessIds` as in {@link AccessPrincipalColumns}.
  */
-export const accessAtRest = (): SQLQuery =>
-  sql`NOT ${basisCountsSql({ basisId: sql`a.basis_id`, serviceAccountId: sql`a.service_account_id` })}`;
+export const accessAtRest = (resource: Pick<AccessBasisColumns, "resourceAccessIds"> = {}): SQLQuery =>
+  sql`${basisCountsSql({
+    basisId: sql`a.basis_id`,
+    basisInherited: sql`a.basis_inherited`,
+    serviceAccountId: sql`a.service_account_id`,
+    ...resource,
+  })} IS NOT TRUE`;
 
 /**
  * Get the effective permission level for an actor on a resource.
@@ -745,7 +781,7 @@ export const getEffectivePermission = async (
   // Legacy callers did not provide resource binding or scope context. Keep
   // their service-account lookup direct-only so the shared principal
   // semantics require an explicit AccessSubject migration.
-  const columns = accessRow();
+  const columns = accessRow(accessIdArray(accessIds));
   const principalMatch = legacyServiceAccountId
     ? buildAccessPrincipalTierConditions({ subject, columns }).serviceAccount
     : buildAccessPrincipalCondition({ subject, columns });
@@ -772,7 +808,7 @@ export const getMemberPermission = async (
   db: AccessDb = sql,
 ): Promise<PermissionLevel> => {
   if (params.accessIds.length === 0 || !params.subject) return "none";
-  const tiers = buildAccessPrincipalTierConditions({ subject: params.subject, columns: accessRow() });
+  const tiers = buildAccessPrincipalTierConditions({ subject: params.subject, columns: accessRow(accessIdArray(params.accessIds)) });
   const rows = await db<{ permission: PermissionLevel }[]>`
     SELECT a.permission
     FROM auth.access a
@@ -844,7 +880,7 @@ export const getEffectivePermissions = async (
     userId: asks("user") ? sql`s.user_id` : null,
     serviceAccountId: asks("service_account") ? sql`s.service_account_id` : null,
     authenticated: sql`s.user_id IS NOT NULL`,
-    columns: accessRow(),
+    columns: accessRow(sql`s.access_ids`),
   };
   const rows = await db<{ position: number; permission: PermissionLevel | null }[]>`
     SELECT s.position::int AS position, GREATEST(s.at_least, COALESCE((

@@ -52,7 +52,7 @@ export const loadSendReviewContent = async (params: {
 const accountGrant = () =>
   buildAccessServiceAccountCondition({
     serviceAccountId: sql`c.user_id`,
-    columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id` },
+    columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id`, basisInherited: sql`a.basis_inherited` },
   });
 
 export type AssignmentReviewChange = {

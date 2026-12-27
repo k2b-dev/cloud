@@ -411,7 +411,11 @@ export const listServiceAccountsWithAccess = async (params: {
     FROM auth.service_accounts account
     JOIN auth.access access ON ${buildAccessServiceAccountCondition({
       serviceAccountId: sql`account.id`,
-      columns: { serviceAccountId: sql`access.service_account_id`, basisId: sql`access.basis_id` },
+      columns: {
+        serviceAccountId: sql`access.service_account_id`,
+        basisId: sql`access.basis_id`,
+        basisInherited: sql`access.basis_inherited`,
+      },
     })}
       OR access.group_id IN (${recursiveServiceAccountGroupIdsSubquery(sql`account.id`)})
     JOIN spaces.space_access space_access ON space_access.access_id = access.id

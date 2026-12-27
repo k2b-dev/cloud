@@ -113,6 +113,7 @@ const columns = () => ({
   serviceAccountId: sql`a.service_account_id`,
   authenticatedOnly: sql`a.authenticated_only`,
   basisId: sql`a.basis_id`,
+  basisInherited: sql`a.basis_inherited`,
   permission: sql`a.permission`,
 });
 /** How an app asks in one of its own queries: the shared condition, and the shared level of the row. */

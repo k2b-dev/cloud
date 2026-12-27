@@ -76,7 +76,7 @@ const candidates = async (context: ConversationContext & { query?: unknown }) =>
             WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member' AND a.permission IN ('read', 'write', 'admin')
               AND ((p.type = 'user' AND a.user_id = p.id) OR (p.type = 'service_account' AND ${buildAccessServiceAccountCondition({
                 serviceAccountId: db`p.id`,
-                columns: { serviceAccountId: db`a.service_account_id`, basisId: db`a.basis_id` },
+                columns: { serviceAccountId: db`a.service_account_id`, basisId: db`a.basis_id`, basisInherited: db`a.basis_inherited` },
               })})))))
       ORDER BY lower(p.name), p.type, p.id LIMIT ${PEOPLE_PAGE_SIZE}`;
     // An author who left an ordinary chat cannot read it any more and is no candidate; system chats decide reading

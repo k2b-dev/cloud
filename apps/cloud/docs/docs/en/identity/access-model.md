@@ -53,13 +53,15 @@ one for all signed-in people.
   refuses.
 - **The level** is **View** or **Edit**, never **Manage**.
 - **At rest:** if the person gets a lower level or leaves the group, the
-  permission of the account stays in the list but does not count. It counts again
-  as soon as the person manages the object through the same entry.
+  permission of the account stays in the list but does not count. The same holds if
+  the object moves to a folder that the person does not manage. It counts again as
+  soon as the person manages the object through the same entry.
 - **Gone:** if the entry of the person is deleted, the permission of the account
   is deleted with it. The person adds the account again when they manage the
   object again.
 - **The person counts too.** If the person is locked, expired, disabled, or
-  deleted, the account cannot sign in and gets no live updates. It enters an app
+  deleted, the account cannot sign in and gets no live updates, and work that it
+  left behind, such as a scheduled mail, does not run. It enters an app
   only if the person may enter it.
 
 The account is not the person. It cannot open their drafts, chats, or settings,

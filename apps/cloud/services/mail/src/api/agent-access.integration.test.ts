@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { createAccess } from "@k2b/cloud/server";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { createTestBrowserSignIn, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import * as settings from "@k2b/cloud/services/settings";
+import type { SQLQuery } from "bun";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
@@ -572,6 +575,57 @@ suite("Mail REST access for service-account credentials", () => {
       expect(await self.json()).toEqual([expect.objectContaining(principal)]);
     });
   }
+
+  test("a stored command of a person's own account runs only while that person may sign in and manages the mailbox", async () => {
+    const account = await serviceAccounts.createOwnOfPerson({ name: `Own ${suffix}`, userId: owner.id, createdBy: owner.id });
+    if (!account.ok) throw new Error(account.error.message);
+    accountIds.push(account.data.id);
+    const granted = await createAccess({
+      principal: { type: "service_account", serviceAccountId: account.data.id },
+      permission: "write",
+      resourceAccess: { own: sql`SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid`, inherited: null },
+    });
+    if (!granted.ok) throw new Error(granted.error.message);
+    await sql`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailboxId}::uuid, ${granted.data.id}::uuid)`;
+    const token = await tokenFor(account.data.id, ["mail:write"]);
+    const authenticated = await serviceAccountCredentials.authenticateApiToken(token);
+    if (!authenticated) throw new Error("The key did not authenticate");
+    const command: StoredCommandAuthorization = {
+      id: crypto.randomUUID(),
+      kind: "send",
+      target: { draftId: crypto.randomUUID() },
+      mailbox_id: mailboxId,
+      actor_kind: "service_account",
+      actor_id: account.data.id,
+      initiator_actor_kind: null,
+      initiator_actor_id: null,
+      access_subject_kind: "service_account",
+      access_subject_id: account.data.id,
+      credential_scopes: authenticated.credential.scopes,
+      credential_id: authenticated.credential.id,
+      credential_expires_at: authenticated.credential.expiresAt,
+    };
+    const setOwner = (set: SQLQuery) => sql`UPDATE auth.users SET ${set} WHERE id = ${owner.id}::uuid`;
+    const setLevel = (permission: "write" | "admin") => sql`UPDATE auth.access SET permission = ${permission}
+      WHERE user_id = ${owner.id}::uuid AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+    const category = (enabled: boolean) => settings.set("user.category.login.enabled", enabled);
+    const changes: Record<string, [end: () => PromiseLike<unknown>, back: () => PromiseLike<unknown>]> = {
+      locked: [() => setOwner(sql`status = 'locked'`), () => setOwner(sql`status = 'active'`)],
+      expired: [() => setOwner(sql`account_expires = '2020-01-01T00:00:00Z'`), () => setOwner(sql`account_expires = NULL`)],
+      "of a kind that is disabled": [() => category(false), () => category(true)],
+      "without Manage": [() => setLevel("write"), () => setLevel("admin")],
+    };
+    expect(await commandStillAuthorized(command, "write")).toBe(true);
+    for (const [name, [end, back]] of Object.entries(changes)) {
+      try {
+        await end();
+        expect(await commandStillAuthorized(command, "write"), name).toBe(false);
+      } finally {
+        await back();
+      }
+      expect(await commandStillAuthorized(command, "write"), name).toBe(true);
+    }
+  });
 
   test("assignee eligibility keeps resource bindings and excludes personal API-key identities", async () => {
     const matching = await insertAccount(`Matching bound ${suffix}`, mailboxId);
