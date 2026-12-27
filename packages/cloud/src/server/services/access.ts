@@ -615,7 +615,7 @@ export const buildAccessServiceAccountCondition = (params: {
 const principalTierConditions = (params: PrincipalTierParams): AccessPrincipalTierConditions => {
   const { userId, serviceAccountId, authenticated, columns } = params;
   // A known user or anonymous subject does not need machine-membership tables.
-  // Batched readers pass SQL expressions, so both membership branches remain.
+  // A batch passes SQL expressions for the types of subjects that it has.
   const userGroups = userId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveGroupIdsSubquery(userId)})`;
   // Holds only accounts of the organization, so the group of any other account gives it nothing.
   const serviceAccountGroups =
@@ -838,9 +838,12 @@ export const getEffectivePermissions = async (
       FROM unnest(${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "user" ? subject.userId : null)))}::uuid[],
         ${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "service_account" ? subject.serviceAccountId : null)))}::uuid[])
       WITH ORDINALITY AS subjects(user_id, service_account_id, position)`;
+  // PostgreSQL plans every branch for every request, so a batch of people leaves out what only accounts need, and the
+  // other way round.
+  const asks = (type: AccessSubject["type"]) => resources.some(({ subject }) => subject?.type === type);
   const reader = {
-    userId: sql`s.user_id`,
-    serviceAccountId: sql`s.service_account_id`,
+    userId: asks("user") ? sql`s.user_id` : null,
+    serviceAccountId: asks("service_account") ? sql`s.service_account_id` : null,
     authenticated: sql`s.user_id IS NOT NULL`,
     columns: accessRow(),
   };
