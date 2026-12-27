@@ -16,15 +16,24 @@ One-off `code_run` modules can use the same generated SDK as lasting Code:
 ```ts
 import { grids, sheet } from "@sdk";
 export default async () => {
-  const { data } = await grids.base("00000000-0000-4000-8000-0000000000b1").records.list({ table: "orders", limit: 50 });
-  return sheet.toCsv(data.rows);
+  const base = grids.base("00000000-0000-4000-8000-0000000000b1");
+  const rows = [];
+  let cursor: string | undefined;
+  do {
+    const { data, page } = await base.records.list({ table: "orders", limit: 200, cursor });
+    if (data.tooLarge) throw new Error(`Record ${data.tooLarge} is too large to read`);
+    rows.push(...data.rows);
+    cursor = page?.hasMore ? page.nextCursor : undefined;
+  } while (cursor);
+  return sheet.toCsv(rows);
 };
 ```
 
 Use the discovered operation's actual result shape and pagination. This example
-reads one page of up to 50 records; `data.matching` counts every matching record,
-so read on with `offset` before treating the list as complete. SDK Queries return
-`{data, page?}`; other Queries follow the returned cursor when `page.hasMore`.
+reads a whole table, up to 200 records per call; a page can be shorter, so only
+`page.hasMore` says whether records follow. For a question about a few records,
+filter or sort and read one page. SDK Queries return `{data, page?}`; pass
+`page.nextCursor` as the input the Query names, usually `cursor`.
 Streaming reads return `FileRef`; Actions return domain data directly.
 `sheet` is the existing runtime helper. Dynamic IDs work in one-off runs.
 There is no `app`, version or owner, and writes still ask as usual. Do the

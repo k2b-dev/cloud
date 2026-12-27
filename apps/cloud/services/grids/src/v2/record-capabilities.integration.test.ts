@@ -290,7 +290,7 @@ describe("Grids v2 record capabilities", () => {
     const page = await list.run(list.input.parse({ table: "rechnungen", search: "Werkstatt" }), contextOf(ben, base.data.id));
     if (!page.ok) throw new Error(page.error.message);
     expect([page.data.data.matching, page.data.data.rows.map((row) => row.titel)]).toEqual([1, ["Werkstatt Mai"]]);
-    expect(list.input.safeParse({ table: "rechnungen", limit: 51 }).success).toBe(false);
+    expect(list.input.safeParse({ table: "rechnungen", limit: 201 }).success).toBe(false);
 
     // a change names the revision it was made from; a stale one is refused with the stable code
     const stale = await update.run(update.input.parse({ table: "rechnungen", record: id, revision: 5, values: { betrag: 125 } }), writer);
