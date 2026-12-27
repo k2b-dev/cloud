@@ -73,7 +73,10 @@ if (process.env.MAIL_LEASE_AVAILABILITY_CHILD !== "1") {
     sql: async () => [{ id: "draft", edit_mode: shared ? "shared" : "lock" }],
     lazySync: (declare: (sync: typeof fakeSync) => unknown) => () => declare(fakeSync),
   }));
-  mock.module("@k2b/cloud/services", () => ({ accounts: { users: { get: async () => other } } }));
+  mock.module("@k2b/cloud/services", () => ({
+    accounts: { users: { get: async () => other } },
+    serviceAccounts: { ownIds: async (actor: { id: string }) => [actor.id] },
+  }));
   mock.module("./access", () => ({ requireDraftAccess: access }));
   mock.module("./live", () => ({ mailLive: { wake() {} } }));
   const { requireDraftLeaseAvailable, getDraftLease } = await import("./draft-leases");

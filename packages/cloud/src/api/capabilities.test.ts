@@ -31,6 +31,7 @@ import { AppAccessDeniedError } from "../server/middleware/app-access";
 import { sessionOriginGuard } from "../server/middleware/session-origin";
 import { type CloudInvocationClaims, signInvocationToken } from "../services/identity/invocation-token";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
+import { serviceAccounts } from "../services/service-accounts";
 import * as settings from "../services/settings";
 import { loadCodeRunCalls } from "../ssr/code-page/calls";
 import type { CodePageInvoke } from "../ssr/code-page/data";
@@ -64,6 +65,8 @@ mock.module(new URL("../capabilities/executions.ts", import.meta.url).pathname, 
     await resolve;
   },
 }));
+// Which accounts share a claim is a question to the database, see claims.integration.test.ts.
+spyOn(serviceAccounts, "ownIds").mockImplementation(async (actor) => [actor.id]);
 
 const compiled = compileCapabilities(
   "demo",
