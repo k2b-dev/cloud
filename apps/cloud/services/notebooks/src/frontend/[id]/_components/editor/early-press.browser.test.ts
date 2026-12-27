@@ -342,12 +342,12 @@ test("a task pressed in the early view is not done when another one stands there
   try {
     const { preview, takeOver } = await openEarly(page, "parity");
     await preview.locator('input[type="checkbox"]').first().click();
-    serverState.snapshot = snapshot(parityMarkdown.replace("- [ ] Offene Aufgabe", "- [ ] Neue Aufgabe\n- [ ] Offene Aufgabe"));
+    serverState.snapshot = snapshot(parityMarkdown.replace("- [ ] Offene Aufgabe", "- [ ] Neue Aufgabe"));
     await takeOver();
     await page.locator('.cm-content[contenteditable="true"]').waitFor();
     await page.locator(".cm-line").filter({ hasText: "Neue Aufgabe" }).waitFor();
     await settle(page);
-    expect((await boxes(page)).slice(0, 4)).toEqual([false, false, true, false]);
+    expect((await boxes(page)).slice(0, 4)).toEqual([false, true, false, false]);
     await page.getByText("The note changed here while it was opening.").first().waitFor();
   } finally {
     await page.close();

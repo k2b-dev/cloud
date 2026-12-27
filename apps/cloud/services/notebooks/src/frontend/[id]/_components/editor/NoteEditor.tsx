@@ -136,6 +136,7 @@ import { isBlankNoteText } from "./page-templates";
 import { participantCursors, presenceLocations } from "./presence-locations";
 import {
   drawFirstScreen,
+  drawnAt,
   keepReadingPosition,
   previewReadingPosition,
   type ReadingPosition,
@@ -1452,6 +1453,7 @@ function EditorInstance(
       view: editorView,
       writing: () => (settling() ? "soon" : props.readOnly || syncEnded.ended() ? "never" : "now"),
       headingLine: (id) => (props.early?.blocks ? renderedHeadingLine(props.early.blocks, id, currentText()) : null),
+      drawnAt: (view, pos, act) => (scrollPort ? drawnAt(view, scrollPort, pos, act) : act()),
       lost: () => toast(t().pressAgain, { title: t().pressAgainTitle }),
     });
     earlyPresses = presses;
