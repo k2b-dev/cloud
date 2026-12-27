@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
-import type { TimeCalendarPlace } from "./types";
 
 /**
  * "Today" and zooming shortly after one another. Whatever comes first counts as done before the other begins, so the
@@ -37,9 +36,7 @@ type Case = { step: (typeof STARTS)[number][0]; date: string; change: Change; ju
 
 /** Runs one case in the page and says what stands there in the end. */
 const played = async ({ step, date, change, jump, first, at, today }: Case & { today: string }) => {
-  const { calendar, clock } = window.calendarPage;
-  // The page gives no place back that it hears of. So only a new `go` says that a place is a wish and no late answer.
-  const setPlace = (place: TimeCalendarPlace) => window.calendarPage.setPlace({ ...place, go: performance.now() });
+  const { calendar, clock, setPlace } = window.calendarPage;
   const cal = calendar!;
   const frame = () => new Promise(requestAnimationFrame);
   const all = <T extends HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
@@ -121,6 +118,7 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
     all(".k2-tcal-arrow")[jump === "next" ? 1 : 0]!.click();
   };
 
+  // Two places, because the calendar only goes to one that differs from the last one it was given.
   setPlace({ step: "week", date: "2026-06-10" });
   await frame();
   setPlace({ step, date, hourHeight: 60, minute: 300 });

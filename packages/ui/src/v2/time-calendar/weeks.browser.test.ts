@@ -288,11 +288,11 @@ test("a place that comes back late or is given again never moves the band, and a
       const answers = await page.evaluate(() => window.calendarPage.places.map(([place]) => place));
       expect(answers).toHaveLength(3);
       for (const answer of [answers[2]!, { ...answers[1]!, hourHeight: 70 }, answers[0]!, answers[0]!]) {
-        await page.evaluate((place) => window.calendarPage.setPlace({ ...place }), answer);
+        await page.evaluate((place) => window.calendarPage.giveBack({ ...place }), answer);
         await settled(page);
         expect({ step, answer, there: await top(page), heading: await title(page) }).toEqual({ step, answer, there, heading });
       }
-      // Back to a place that was answered already.
+      // Back to a place that was told before.
       await page.evaluate((place) => window.calendarPage.setPlace(place), answers[1]!);
       await rested(page);
       expect({ step, week: (await top(page)).week }).toEqual({ step, week: { month: "2027-04-26", "2weeks": "2027-04-12" }[step] });
