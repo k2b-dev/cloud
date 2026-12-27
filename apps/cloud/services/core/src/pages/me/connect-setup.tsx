@@ -1,4 +1,4 @@
-import { Button, Choice, Dialog, Facts, Field, Text } from "@k2b/ui/v2";
+import { Bar, Button, Choice, Dialog, Facts, Field, Text } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import { createMcpSetupSnippets } from "./mcp-setup";
@@ -86,9 +86,13 @@ export const useConnectSetup = (props: { mcpEndpoint: string; cloudUrl: string }
           ),
         }}
       />
-      <Button variant="text" pressed={tool() === "other"} onClick={() => setTool("other")}>
-        {t().otherTool}
-      </Button>
+      <Bar
+        start={
+          <Button variant="text" pressed={tool() === "other"} onClick={() => setTool("other")}>
+            {t().otherTool}
+          </Button>
+        }
+      />
     </Dialog>
   );
   return { open: () => setOpen(true), dialog };
