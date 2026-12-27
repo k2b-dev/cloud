@@ -279,9 +279,17 @@ for (const width of [1440, 390])
               return { name: label.textContent!, left, right, from, bottom, label: top(label), control: top(control) };
             });
             const own = parts.filter((part) => part.name !== "Name");
+            const swap = place.querySelector(".k2-fswap")!;
+            const versions = [...swap.querySelectorAll(".k2-fswap-version")].map((version) => version.getBoundingClientRect());
             return {
               case: place.getAttribute("data-case")!,
               shown: own.map((part) => part.name),
+              // every version starts at the top of the one place, and the tallest gives its height
+              starts: versions.map((version) => Math.round(version.top) - top(swap)),
+              spare: Math.round(
+                swap.getBoundingClientRect().bottom -
+                  Math.max(...[...swap.querySelectorAll(".k2-field")].map((field) => field.getBoundingClientRect().bottom)),
+              ),
               height: Math.round(place.getBoundingClientRect().height),
               on: parts.flatMap((one, at) =>
                 parts
@@ -316,10 +324,12 @@ for (const width of [1440, 390])
           for (const row of rows) {
             const beside = row.case === "pair" || (row.case === "row" && width === 1440);
             const at = `${kind} in ${row.case}${locked ? ", locked" : ""}`;
-            const { shown, on, columns, gaps, reach, first } = row;
-            expect({ at, shown, on, columns, gaps, reach, first }).toEqual({
+            const { shown, starts, spare, on, columns, gaps, reach, first } = row;
+            expect({ at, shown, starts, spare, on, columns, gaps, reach, first }).toEqual({
               at,
               shown: labels[kind],
+              starts: [0, 0, 0],
+              spare: 0,
               on: [],
               columns: 1,
               gaps: labels[kind].slice(1).map(() => 12),

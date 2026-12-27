@@ -21817,8 +21817,7 @@
   .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field > .k2-field-action {
     align-self: auto;
   }
-  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap,
-  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > fieldset > .k2-fswap-version {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap {
     grid-row: auto;
     grid-template-rows: none;
   }
