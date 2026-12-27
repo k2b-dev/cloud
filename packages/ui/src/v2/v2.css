@@ -5605,7 +5605,7 @@
 }
 /* A sized cell clips at the text edge, but a control's ring reaches up to 4 px beyond it. Move the clip out
    without moving the text. A long link clips its own words so its ring ends inside the column too. */
-.k2-ui .k2-table[data-sized] .k2-cell-line:where(:has(> .k2-row-open:focus-visible, > .k2-link:focus-visible, > .k2-btn:focus-visible, > .k2-choice[data-label-hidden]:focus-within)) {
+.k2-ui .k2-table[data-sized] .k2-cell-line:where(:focus-within) {
   --k2-cell-ring: 4px;
   padding-inline: var(--k2-cell-ring);
   margin-inline: calc(-1 * var(--k2-cell-ring));
