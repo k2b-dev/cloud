@@ -214,38 +214,37 @@ const tested = [
   { answer: { status: "ok", message: "", latencyMs: 84 }, en: "Connected · 84 ms", de: "Verbunden · 84 ms" },
 ] as const;
 for (const size of sizes) {
-  // the words of the cards are longer in German
-  test(`at ${size.width} px, de: choosing a kind and an answer in "Add provider" moves nothing`, async () => {
-    await goto("sec=providers", size, "de");
-    const dialog = await newProvider();
-    const frame = async () => {
-      const { parts } = await dialogPlaces(dialog);
-      // the dialog, its content and the buttons of its foot
-      return [...parts.slice(0, 2), ...parts.slice(-2)];
-    };
-    const before = await frame();
-    await keepsLook();
-    for (const [at, type] of AI_PROVIDER_TYPES.entries()) {
-      await dialog.getByRole("radio").nth(at).click();
-      expect({ type: type.id, frame: await frame() }).toEqual({ type: type.id, frame: before });
-      expect(await focused(dialog.getByRole("textbox").nth(0))).toBe(true);
-      // a kind without a key has the longest other form
-      if (type.key === "none") await keepsLook();
-      await dialog.getByRole("button", { name: /^(Change|Ändern)$/ }).click();
-    }
-    await dialog.getByRole("radio").first().click();
-    await toTop(dialog);
-    const places = await dialogPlaces(dialog);
-    for (const value of ["private", "hosted", "restricted"]) {
-      await boundary(dialog, value).check();
-      await toTop(dialog);
-      expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
-      expect(await dialog.getByText(/Cannot be changed later\.|Später nicht änderbar\./).count()).toBe(value === "restricted" ? 1 : 0);
-    }
-    await keepsLook();
-  });
-
   for (const lang of ["en", "de"] as const) {
+    test(`at ${size.width} px, ${lang}: choosing a kind and an answer in "Add provider" moves nothing`, async () => {
+      await goto("sec=providers", size, lang);
+      const dialog = await newProvider();
+      const frame = async () => {
+        const { parts } = await dialogPlaces(dialog);
+        // the dialog, its content and the buttons of its foot
+        return [...parts.slice(0, 2), ...parts.slice(-2)];
+      };
+      const before = await frame();
+      await keepsLook();
+      for (const [at, type] of AI_PROVIDER_TYPES.entries()) {
+        await dialog.getByRole("radio").nth(at).click();
+        expect({ type: type.id, frame: await frame() }).toEqual({ type: type.id, frame: before });
+        expect(await focused(dialog.getByRole("textbox").nth(0))).toBe(true);
+        // a kind without a key has the longest other form
+        if (type.key === "none") await keepsLook();
+        await dialog.getByRole("button", { name: /^(Change|Ändern)$/ }).click();
+      }
+      await dialog.getByRole("radio").first().click();
+      await toTop(dialog);
+      const places = await dialogPlaces(dialog);
+      for (const value of ["private", "hosted", "restricted"]) {
+        await boundary(dialog, value).check();
+        await toTop(dialog);
+        expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
+        expect(await dialog.getByText(/Cannot be changed later\.|Später nicht änderbar\./).count()).toBe(value === "restricted" ? 1 : 0);
+      }
+      await keepsLook();
+    });
+
     test(`at ${size.width} px, ${lang}: typing and every error in "Add provider" move nothing and keep the entries`, async () => {
       await goto("sec=providers", size, lang);
       const dialog = await newProvider();
