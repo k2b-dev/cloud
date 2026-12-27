@@ -102,20 +102,14 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     props.initialCustomCss ?? (props.initialTemplateId === "custom" ? MINIMAL_CUSTOM_CSS : ""),
   );
   const [filename, setFilename] = createSignal(props.initialFilename ?? "document.pdf");
-  const [previewUrl, setPreviewUrl] = createSignal<string | null>(props.initialPreviewUrl ?? null);
   const [pdf, setPdf] = createSignal<Blob | null>(null);
+  const previewed = () => Boolean(pdf() || props.initialPreviewUrl);
   const [renderedInput, setRenderedInput] = createSignal("");
   const [error, setError] = createSignal(props.initialError ?? "");
   const busy = () => rendering.loading();
 
   const currentInput = () => JSON.stringify([markdown(), templateId(), templateId() === "custom" ? customCss() : ""]);
-  const stale = createMemo(() => Boolean(previewUrl() && renderedInput() && renderedInput() !== currentInput()));
-
-  const revokePreview = () => {
-    const current = previewUrl();
-    if (current?.startsWith("blob:")) URL.revokeObjectURL(current);
-    setPreviewUrl(null);
-  };
+  const stale = createMemo(() => Boolean(previewed() && renderedInput() && renderedInput() !== currentInput()));
 
   const rendering = mutation.create({
     mutation: async (
@@ -143,20 +137,14 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
       }
     },
     onSuccess: ({ blob, snapshot }) => {
-      const nextUrl = URL.createObjectURL(blob);
-      revokePreview();
       setPdf(blob);
-      setPreviewUrl(nextUrl);
       setRenderedInput(snapshot);
     },
     onError: (cause) => setError(cause.message),
   });
   const cancel = () => rendering.abort();
-  onCleanup(() => {
-    // PDF rendering already stopped on unmount before the mutation migration.
-    cancel();
-    revokePreview();
-  });
+  // PDF rendering already stopped on unmount before the mutation migration.
+  onCleanup(cancel);
 
   const generate = async () => {
     cancel();
@@ -182,16 +170,27 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
 
   const viewer = createSmallViewer(
     createMemo(() => {
-      const url = previewUrl();
-      return url
-        ? {
-            get name() {
-              return markdownPdfFilename(filename());
-            },
-            src: url,
-            downloadUrl: url,
-          }
-        : undefined;
+      const made = pdf();
+      const address = props.initialPreviewUrl;
+      if (!made && !address) return;
+      return {
+        // the tool holds one document; each PDF it makes is a newer state of it
+        stateOf: "markdown-pdf",
+        get name() {
+          return markdownPdfFilename(filename());
+        },
+        ...(made
+          ? {
+              // the viewer ends the signal once it no longer shows this PDF
+              src: async (signal: AbortSignal) => {
+                const url = URL.createObjectURL(made);
+                signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+                return url;
+              },
+              onDownload: () => downloadBlob(made, filename()),
+            }
+          : { src: address, downloadUrl: address }),
+      };
     }),
   );
 
@@ -214,7 +213,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
   /** The quiet second word of the preview head: the size of the made PDF; before one the empty page says the rest. */
   const leadFact = () => {
     const made = pdf();
-    return previewUrl() && made && !busy() ? sizeOf(made.size) : undefined;
+    return made && !busy() ? sizeOf(made.size) : undefined;
   };
 
   return (
@@ -288,7 +287,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
           label={t().previewTitle}
           width={{ min: 320, default: 520 }}
           head={
-            (previewUrl() || busy()) && (
+            (previewed() || busy()) && (
               <Bar
                 start={
                   <Inline>
@@ -305,21 +304,24 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
                   </Inline>
                 }
                 end={
-                  <Show
-                    when={busy()}
-                    fallback={
-                      <Show when={previewUrl()}>
-                        <viewer.Expand />
-                        <Button disabled={!pdf()} onClick={download}>
-                          {t().downloadPdf}
-                        </Button>
-                      </Show>
-                    }
-                  >
-                    <Button variant="ghost" icon="x" onClick={cancel}>
-                      {t().cancel}
-                    </Button>
-                  </Show>
+                  <>
+                    {/* the shown PDF stays while a newer one is made, and so does its way to the large view */}
+                    <viewer.Expand />
+                    <Show
+                      when={busy()}
+                      fallback={
+                        <Show when={previewed()}>
+                          <Button disabled={!pdf()} onClick={download}>
+                            {t().downloadPdf}
+                          </Button>
+                        </Show>
+                      }
+                    >
+                      <Button variant="ghost" icon="x" onClick={cancel}>
+                        {t().cancel}
+                      </Button>
+                    </Show>
+                  </>
                 }
               />
             )
@@ -340,7 +342,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
             </Notice>
           </Show>
           <Show
-            when={previewUrl()}
+            when={previewed()}
             fallback={
               <Canvas label={t().previewTitle} height="fill">
                 <Show

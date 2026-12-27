@@ -1,12 +1,14 @@
 # Media preview
 
-`Lightbox` previews files and existing views in a pane or over the whole page. `VideoPlayer` plays one video with the browser's own controls. `PdfViewer` shows a PDF, from its bytes, its address, or a request, with pdf.js. `ZoomPanViewport` makes any content, such as a diagram, zoomable, pannable, and viewable fullscreen. The caller owns media access, URLs, and generation.
+`Lightbox` previews files and existing views in a pane or over the whole page. `VideoPlayer` plays one video with the browser's own controls. `PdfViewer` draws a single PDF without the tools of the `Lightbox`. `ZoomPanViewport` makes any content, such as a diagram, zoomable, pannable, and viewable fullscreen. The caller owns media access, URLs, and generation.
 
 ## Use media preview
 
 Use [`Lightbox`](#lightbox) for attachments, stored files, and images in text. Put file commands in the viewer so they stay available in full screen. Cloud's `file-previews` check flags custom file dialogs. The same viewer can expand a chart or table that the page already shows.
 
-Use `VideoPlayer` wherever a stored video should play in place on the page. Use `PdfViewer` wherever a PDF is read in place on a page or inside a working flow, such as a document a user action generates. Use a normal download link when inline inspection is not part of the task.
+Use the `Lightbox` for PDFs too, also in place on a page and for a document that a user action generates and [generates again](#preview-a-draft). Do not use `PdfViewer` in an application: people then find the same tools, keys, and error recovery for every file.
+
+Use `VideoPlayer` wherever a stored video should play in place on the page. Use a normal download link when inline inspection is not part of the task.
 
 Use `ZoomPanViewport` when content has detail that does not fit its box, such as a diagram, plan, or large SVG. Do not use it for photos that already open in a `Lightbox`, or for content that should scroll.
 
@@ -99,6 +101,45 @@ Use the item's `actions` for commands such as **Save to Files**. Each action nee
 
 With several files a strip at the bottom shows them in order and wraps from the last file to the first. The file name and the counter open the complete file list. A single file has no strip. The page column of a PDF navigates within the current file. **Open in new tab** requests a fresh URL when `src` is a function. A video whose URL expires does the same and plays on where it stopped. If the browser refuses that, the video waits there paused, and its controls offer Play. Set `newTab: false` on a file that your server offers only as a download. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
 
+### Preview a draft
+
+Some documents are made again while people look at them, such as an invoice beside its form. Give every version a new item with the same `stateOf`, an identity of your own that no other file has. The shown version then stays until the new one is drawn, and the page, the place on it, the scale, and the rotation stay as they are.
+
+```tsx
+import { Lightbox, type LightboxItem } from "@k2b/ui/v2";
+import { createMemo } from "solid-js";
+
+export function InvoicePreview(props: { id: string; draft: string }) {
+  const item = createMemo((): LightboxItem => {
+    const body = props.draft;
+    return {
+      name: "Invoice.pdf",
+      stateOf: `invoice:${props.id}`,
+      preview: async (signal) => {
+        const response = await fetch("/api/invoices/preview", { method: "POST", body, signal });
+        if (!response.ok) throw new Error("The preview failed");
+        return response.blob();
+      },
+    };
+  });
+
+  return (
+    <div style={{ height: "70dvh" }}>
+      <Lightbox embedded items={[item()]} renderers={null} />
+    </div>
+  );
+}
+```
+
+- Create a new item only when the document changes. Each new item starts a request. When the next item arrives, the signal of the older request stops it.
+- After 400 ms a thin line at the top edge shows that a newer version loads. If it fails, the error with **Try again** replaces the old pages. The next version shows at the old place again.
+- If the new document is shorter, the viewer shows its last page. An open search stays open and searches the new text. The change waits until the text of all pages is read.
+- Download, print, and **Open in new tab** always take the shown version. Give each item the `downloadUrl` or `onDownload` of its own version.
+- Pictures, tables, and text also stay until the new version is there. Give each version of a picture its own address, because a browser may reuse the picture it already has. Video, audio, and `content` start again.
+- Without `stateOf`, or with an empty one, a new item is another file, even with the same name and address. The next item in a list is always another file.
+
+In Cloud, `createSmallViewer` follows the same rule, and its large view stays open. See [Preview files](/en/docs/platform/file-providers#preview-files).
+
 ## Thumbnail strip
 
 `ThumbnailStrip` is a row of image thumbnails, 44 px high, for switching between images: the gallery uses it, and an image editor or a file preview can too. Each item has an `id`, a `name`, an optional `thumbnail` (a URL, or a function that renders the host's own thumbnail component), and an optional `dirty` flag that adds a dot for unsaved edits. `currentItem` names the shown image; it is ringed and scrolled into the middle. `onSelectItem` receives an id. `onAddItems` adds a "+" tile at the end.
@@ -147,7 +188,7 @@ Pass `error` to show the host's own content in the frame instead of the video, f
 
 ## PDF viewer
 
-`PdfViewer` is the one component for PDFs. Pass the document in one of three ways:
+`PdfViewer` draws one PDF with a small pill for page and zoom. Applications preview PDFs with the [`Lightbox`](#lightbox). Pass the document in one of three ways:
 
 - `data` as a `Blob` or `ArrayBuffer` when the page already holds the bytes; it shows at once.
 - `data` as the address of a PDF on this site; the viewer fetches it with the page's cookies and stops the request when the viewer goes or the address changes.
@@ -326,16 +367,6 @@ export function Attachments() {
 ```
 
 ```tsx
-<PdfViewer
-  title="Generated report"
-  request={() => fetch("/api/reports/42/pdf")}
-  disabled={reportMutation.loading()}
-  open
-/>
-```
-
-
-```tsx
 <PanelDialog.Body scrollFade={false}>
   <VideoPlayer
     src={leaseUrl()}
@@ -365,7 +396,9 @@ export function Attachments() {
 <PanelDialog>
   <PanelDialog.Header title="Report preview" close={close} />
   <PanelDialog.Body scrollFade={false}>
-    <PdfViewer autoLoad open title="Report" request={() => fetch("/api/reports/42/pdf", { signal })} />
+    <div style={{ height: "70dvh" }}>
+      <Lightbox embedded compact items={[{ name: "Report.pdf", src: "/api/reports/42/pdf" }]} renderers={null} />
+    </div>
   </PanelDialog.Body>
 </PanelDialog>
 ```

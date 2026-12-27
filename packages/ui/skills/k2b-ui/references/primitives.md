@@ -2062,6 +2062,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and
   restores without reloading. Use stable items and forward abort signals.
+  For a file that is made again while it shows, such as a draft, pass a new
+  item per version with the same `stateOf`, an identity no other file has.
+  The page, place, scale and rotation stay until the newer version is drawn.
   In a column, dialog, panel, tab or unfolded result that names the file,
   reserve its height and add `compact`. Keep square edges and one strip of
   tools below, between two lines. Put **Open large preview** with

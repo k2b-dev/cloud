@@ -1,9 +1,14 @@
+import type { PagePlace } from "./lightbox-pdf-place";
+
 /** Where a person left a file: coming back to it shows the same zoom, turn and place. */
 export type ReadingPlace = {
   zoom?: number;
   angle: number;
+  /** The scroll position of a picture. */
   left?: number;
   top?: number;
+  /** The place in a PDF. */
+  at?: PagePlace;
   sidebar?: boolean;
   /** The zoom of the opening fit. While the file still has it, it follows the size of the view. */
   start?: number;

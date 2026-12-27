@@ -223,6 +223,14 @@ before reading in milliseconds (150 by default). If an existing gallery
 owns the large view, render `SmallViewer` with `item`, `onOpen` and
 `onPageChange` and pass the current page to the gallery.
 
+If your application makes a file again while it shows, such as the PDF of
+a draft, give the item of every version the same `stateOf`, for example
+`draft:42`. The small and the large view then keep the page, the place, and
+the zoom level until the new version is drawn, and the large view stays
+open. Without `stateOf`, a new item is another file: the small view starts on
+its first page and the large view closes.
+[Preview a draft](/en/ui/content/media#preview-a-draft) shows an example.
+
 For an overlay, mount the viewer when the reader opens a file and remove
 it in `onClose`. Use `renderers={lightboxRenderers}` from `@k2b/ui` on
 Cloud pages that preview text, Markdown, or code. A PDF-only view can

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, missedByFinger, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
+import { readInside, statePdf, stateShows, watched, watchPages } from "../../../../../../packages/ui/test/lightbox-states";
 import { pdfFixture } from "../../../../../../packages/ui/test/pdf-fixture";
 import { checkSmallViewer } from "../../../../../../scripts/fixtures/small-viewer";
 import { buildHarness } from "./tools/image-intake/browser-harness";
@@ -613,6 +614,56 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 60_000);
+
+test("a PDF that is created again keeps page, place and scale, in the preview and in its large view", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true });
+  const small = "dialog.k2-lightbox[data-inline]";
+  const large = "dialog.k2-lightbox[open]";
+  let made = 0;
+  let answer = Promise.withResolvers<void>();
+  answer.resolve();
+  await page.route("**/tools/api/markdown/pdf", async (route) => {
+    const state = ++made;
+    await answer.promise;
+    if (!page.isClosed()) await route.fulfill({ contentType: "application/pdf", body: statePdf(state, 6) });
+  });
+  const create = async (viewer: string, state: number) => {
+    answer = Promise.withResolvers();
+    await page.getByRole("textbox", { name: "Markdown" }).fill(`# Angebot 1047, Fassung ${state}`);
+    await watchPages(page, viewer);
+    await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+    await page.getByText("PDF wird erstellt…").waitFor();
+  };
+  const kept = async (viewer: string, state: number, number: number) => {
+    answer.resolve();
+    await stateShows(page, viewer, state);
+    const seen = await watched(page);
+    expect({ bare: seen.bare, mixed: seen.mixed }).toEqual({ bare: [], mixed: [] });
+    expect(seen.places).toEqual([expect.objectContaining({ page: number, jump: String(number) })]);
+  };
+  try {
+    await page.goto(`${server.url.href}?screen=markdown-pdf`);
+    await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047, Fassung 1");
+    await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+    await stateShows(page, small, 1);
+    await readInside(page, small, 3);
+    await create(small, 2);
+    await kept(small, 2, 3);
+    // the large view opens while the next PDF is on its way, and stays open as it arrives
+    await create(small, 3);
+    await page.getByRole("button", { name: "Große Vorschau öffnen" }).click();
+    await stateShows(page, large, 2);
+    await readInside(page, large, 5);
+    await watchPages(page, large);
+    await kept(large, 3, 5);
+    const downloaded = page.waitForEvent("download");
+    await page.locator(large).getByRole("button", { name: "Herunterladen", exact: true }).click();
+    expect(readFileSync(await (await downloaded).path()).includes("V03")).toBe(true);
+  } finally {
+    answer.resolve();
+    await page.close();
+  }
+}, 60_000);
 
 test("a cancelled document conversion unlocks the picker and its late answer never replaces the next result", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
