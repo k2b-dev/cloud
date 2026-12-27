@@ -10,7 +10,8 @@ import { renderNotebookBook } from "./book-renderer";
 
 useUnitClients();
 
-const headers = ["Item", "Group", "Price", "Count", "Result"];
+// One title is a number, as in a list of discounts: the table writes decimals with a point, so it is one thousand.
+const headers = ["Item", "1,000", "Price", "Count", "Result"];
 const body = [
   ["Oak", "Wood", "10", "2", "=C2*D2"],
   ["Ash", "Wood", "0.5", "4", "=PRODUCT(C3:D3)"],
@@ -28,8 +29,10 @@ const body = [
   ["Row 14", "", "", "", "=(A2 = A3) + (A2 <> A3) * 10"],
   ["Row 15", "", "", "", "=2^10"],
   ["Row 16", "", "", "", "=0 + SUM(D)"],
+  ["Row 17", "", "", "", "=B1 * C3"],
+  ["Row 18", "", "", "", "=ROUNDUP(100.2 - 100, 1) * 100"],
 ];
-const results = [20, 2, 2, 161, 3, 4, 9, 2, 1.2, 1.1, 28, 2036, 535, 10, 1024, 18].map(String);
+const results = [20, 2, 2, 161, 3, 4, 9, 2, 1.2, 1.1, 28, 2036, 535, 10, 1024, 18, 500, 20].map(String);
 const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
 const markdown = [
   "@results",

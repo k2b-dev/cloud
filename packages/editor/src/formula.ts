@@ -110,6 +110,9 @@ export type ProgressValue = {
 const ok = (value: EvalValue): EvalResult => ({ kind: "ok", value });
 const err = (code: ErrorCode, message: string, suggestion?: string): EvalError => ({ kind: "error", code, message, suggestion });
 
+/** Decimals of a calculated number in its cell. */
+const SHOWN_DECIMALS = 6;
+
 const PROGRESS_VALUE_RE = /^__progress:([^:]+):(.+)__$/;
 
 const clampProgress = (ratio: number): number => Math.max(0, Math.min(1, ratio));
@@ -175,8 +178,16 @@ const findClosest = (target: string, options: string[], maxDistance = 2): string
 // =============================================================================
 
 /** A value on its way through a formula. `cell` says that a text is what a
- *  table cell holds, so its number is read as its column writes numbers. */
-type Value = { kind: "ok"; value: EvalValue; cell?: { row: number; col: number }; reading?: Resolved; instant?: null };
+ *  table cell holds, so its number is read as its column writes numbers; the
+ *  header has row -1. `exact` marks a number that somebody typed. */
+type Value = {
+  kind: "ok";
+  value: EvalValue;
+  cell?: { row: number; col: number };
+  exact?: true;
+  reading?: Resolved;
+  instant?: null;
+};
 type Evaluated = Value | EvalError;
 
 /** The public result carries no position. */
@@ -222,8 +233,9 @@ const shortened = (text: string): string => {
 
 const unreadError = (v: Value, ctx: EvalContext, reading: Resolved): EvalError => {
   const text = shortened(toString(v.value).trim());
-  const place = v.cell ? { column: ctx.headers[v.cell.col] ?? `col ${v.cell.col + 1}`, row: v.cell.row + 1 } : {};
-  const where = v.cell ? ` in column "${place.column}", row ${place.row},` : "";
+  // The header has no row below it to name, and its text is the title itself.
+  const place = v.cell && v.cell.row >= 0 ? { column: ctx.headers[v.cell.col] ?? `col ${v.cell.col + 1}`, row: v.cell.row + 1 } : {};
+  const where = place.row ? ` in column "${place.column}", row ${place.row},` : "";
   if (reading.kind === "either") {
     const [low, high] = [reading.point, reading.comma].sort((a, b) => Math.abs(a) - Math.abs(b)) as [number, number];
     return {
@@ -240,6 +252,16 @@ const numberOf = (v: Value, ctx: EvalContext): number | null | EvalError => {
   const reading = resolve(v, ctx);
   if (reading.kind === "text") return null;
   return reading.kind === "number" ? reading.value : unreadError(v, ctx, reading);
+};
+
+/**
+ * A number without the rest that binary calculation leaves: 1.1 * 3 is 3.3000000000000003, and 100.2 - 100 is
+ * 0.20000000000000284. A calculated number counts as its cell shows it, with six decimals; a typed one keeps them all.
+ */
+const withoutRest = (n: number, v: Value, decimals = SHOWN_DECIMALS): number => {
+  if (Number.isInteger(n) || !Number.isFinite(n)) return n;
+  const rounded = Number(n.toPrecision(15));
+  return v.exact || typeof v.value === "string" ? rounded : Number(rounded.toFixed(decimals));
 };
 
 const isTruthy = (v: Value, ctx: EvalContext): boolean => {
@@ -369,6 +391,9 @@ class TableResults {
   private readonly width: number;
   private readonly parsed = new Map<string, ParsedFormula | SyntaxError>();
   private readonly plain = new Map<number, Value>();
+  private readonly titleValues = new Map<number, Value>();
+  /** The header as a first row, so that a number in it follows the same numbers as a cell. */
+  private withHeader?: string[][];
   private readonly settled = new Map<number, Evaluated>();
   private readonly settledColumns = new Set<number>();
   /** Cells whose result depends on where the reading starts. */
@@ -416,7 +441,7 @@ class TableResults {
     if (!text.startsWith("=")) {
       let value = this.plain.get(key);
       if (!value) {
-        value = this.typed(text, row, col);
+        value = this.typed(text, row, col, this.rows);
         this.plain.set(key, value);
       }
       return value;
@@ -455,18 +480,18 @@ class TableResults {
    *  formulas write it; anything else, such as `89,40` or the ISO date
    *  `2026-10-12` that DATEDIFF needs intact, stays text. Calculations read
    *  the number in that text. */
-  private typed(cell: string, row: number, col: number): Value {
+  private typed(cell: string, row: number, col: number, rows: string[][]): Value {
     const text = cell.trim();
     const value: Value = { kind: "ok", value: cell, cell: { row, col } };
     if (!PLAIN_NUMBER.test(text)) return value;
     // `1.234` stays text where the table writes thousands with a point.
     if (
       POINT_OR_THOUSANDS.test(text) &&
-      decimalMarkFor(this.rows, col) !== undefined &&
-      numberOf(value, this.contextOf(row, col)) !== Number(text)
+      decimalMarkFor(rows, col) !== undefined &&
+      numberOf(value, { ...this.contextOf(row, col), rows }) !== Number(text)
     )
       return value;
-    return { kind: "ok", value: Number(text) };
+    return { kind: "ok", value: Number(text), exact: true };
   }
 
   private contextOf(row: number, col: number): EvalContext {
@@ -541,8 +566,15 @@ class TableResults {
   /** The value of a place that `area` returned: the title in the header row, or a cell. */
   at(row: number, col: number): Evaluated {
     if (row > 0) return this.cell(row - 1, col);
-    const title = this.headers[col] ?? "";
-    return ok(PLAIN_NUMBER.test(title.trim()) ? Number(title) : title);
+    let title = this.titleValues.get(col);
+    if (!title) {
+      this.withHeader ??= [this.headers, ...this.rows];
+      title = this.typed(this.headers[col] ?? "", -1, col, this.withHeader);
+      // Whoever reads the number later knows only the rows below the header.
+      resolve(title, { ...this.contextOf(-1, col), rows: this.withHeader });
+      this.titleValues.set(col, title);
+    }
+    return title;
   }
 
   // -- The order of calculation -----------------------------------------------
@@ -899,10 +931,12 @@ const roundTo = (name: string, args: AST[], state: EvalState, away: boolean): Ev
     if (d.kind === "error") return d;
     const read = numberArg(d, state, `${name}: digits argument is not a number`);
     if (typeof read !== "number") return read;
-    digits = Math.max(-300, Math.min(300, Math.floor(read)));
+    digits = Math.max(-300, Math.min(300, Math.floor(withoutRest(read, d))));
   }
+  // The decimals behind the last digit decide, so three of them stay also when a cell does not show them.
+  const exact = withoutRest(n, v, Math.min(100, Math.max(SHOWN_DECIMALS, digits + 3)));
   const factor = 10 ** Math.abs(digits);
-  const scaled = digits < 0 ? Math.abs(n) / factor : Math.abs(n) * factor;
+  const scaled = digits < 0 ? Math.abs(exact) / factor : Math.abs(exact) * factor;
   if (!Number.isFinite(scaled)) return ok(n);
   // 1.1 * 100 is 110.00000000000001; such a rest is no reason to go up to 111.
   const nearest = Math.round(scaled);
@@ -1130,8 +1164,16 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (typeof n !== "number") return n;
     const col = collectColumnValues(args[1]!, state);
     if ("kind" in col) return col;
-    const nums = numericValues(col.values, state.ctx);
-    return Array.isArray(nums) ? ok(1 + nums.filter((other) => other > n).length) : nums;
+    const own = withoutRest(n, v);
+    let place = 1;
+    for (const value of col.values) {
+      const other = numberOf(value, state.ctx);
+      if (other === null) continue;
+      if (typeof other !== "number") return other;
+      // Two amounts that look the same share a place.
+      if (other > n && withoutRest(other, value) !== own) place++;
+    }
+    return ok(place);
   },
 
   // --- PERCENT helper — sugar for ROUND(part / total * 100, 2) ---
@@ -1390,7 +1432,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     const unit = Object.hasOwn(DATE_UNITS, name) ? DATE_UNITS[name] : undefined;
     if (!unit)
       return err("PARSE_ERROR", `DATEADD: unknown unit "${shortened(name)}" — use one of d / w / m / y (or days, weeks, months, years)`);
-    const moved = addToDate(date, Math.trunc(count), unit);
+    const moved = addToDate(date, Math.trunc(withoutRest(count, countV)), unit);
     const year = moved.getUTCFullYear();
     if (!(year >= 1 && year <= 9999)) return err("NOT_A_DATE", `DATEADD: the result is not a date between the years 1 and 9999`);
     return ok(moved.toISOString().slice(0, 10) + date.time);
@@ -1524,7 +1566,7 @@ const applyBinop = (op: BinOp, l: Value, r: Value, ctx: EvalContext): Evaluated 
 const evaluateAst = (ast: AST, state: EvalState): Evaluated => {
   switch (ast.kind) {
     case "num":
-      return ok(ast.value);
+      return { kind: "ok", value: ast.value, exact: true };
     case "str":
       return ok(ast.value);
     case "range":
@@ -1544,7 +1586,7 @@ const evaluateAst = (ast: AST, state: EvalState): Evaluated => {
       if (v.kind === "error") return v;
       const n = numberArg(v, state, `Cannot negate non-numeric value`);
       if (typeof n !== "number") return n;
-      return ok(-n);
+      return v.exact ? { kind: "ok", value: -n, exact: true } : ok(-n);
     }
     case "binop": {
       // `a + b + c + …` leans to the left as deep as it is long; walk down instead of recursing.
@@ -1597,7 +1639,7 @@ export const formatValue = (value: EvalValue): string => {
   if (!Number.isFinite(value)) return value > 0 ? "∞" : "-∞";
   // Strip trailing zeros from decimal display but keep up to 6 places.
   if (Number.isInteger(value)) return String(value);
-  return value.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+  return value.toFixed(SHOWN_DECIMALS).replace(/0+$/, "").replace(/\.$/, "");
 };
 
 /** A failed formula as its cell shows it: the source and, when a number could

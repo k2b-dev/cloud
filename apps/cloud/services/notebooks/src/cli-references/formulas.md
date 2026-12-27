@@ -46,6 +46,7 @@ Besides titles, a formula can use addresses. Columns have the letters `A`, `B`, 
 - A formula never counts its own cell in `E` and `E:E`. A range that contains the cell of its own formula is an error. The error names a range without it.
 - A range or a whole column belongs inside a function, such as `=SUM(D2:D5)`. On its own it is an error.
 - An address outside the table is an error.
+- An address in row 1, such as `C1`, reads the title. A number there is read like a number in a cell.
 - `$` before a letter or a number is allowed and changes nothing.
 
 When you insert, delete, or move rows or columns in the editor, the addresses in the formulas of that table follow their cells. A range keeps its cells and grows with a row inserted inside it. It shrinks when its first or last row leaves. When the cell of an address is deleted, the formula contains `#REF!` and shows an error. When you rename a column, the formulas that name it get the new title.
@@ -61,6 +62,8 @@ A single dot or comma before exactly three digits, as in `1.234`, follows the ot
 A cell that starts with a number but is not one number, such as `10-20`, `1 h 30 min`, `3/4`, or a date, makes the formula show an error that names the cell. A remark in parentheses, as in `12.50 € (incl. 19 % VAT)`, and a rate, as in `5.50 €/100 g`, are fine. A cell that starts with something else, such as `n/a`, `about 500`, or `**500**`, is text: aggregates skip it, and arithmetic with it is an error.
 
 In a formula, write a decimal point, as in `=Price * 1.19`. Outside the parentheses of a function, a decimal comma works too, as in `=Price * 0,05`. Inside them, `,` and `;` separate arguments, so `ROUND(2,5)` has two arguments. Text that a formula builds follows the same rule, so `REPLACE("1,5", ",", ".")` is `1.5`.
+
+`RANK`, `ROUNDUP`, `ROUNDDOWN`, and `DATEADD` ignore the tiny rest that a computer leaves behind some results: `1.1 * 3` counts as `3.3`. They use six decimals of a calculated number, and more when `ROUNDUP` or `ROUNDDOWN` keeps more than three digits.
 
 ## Operators
 
@@ -92,7 +95,7 @@ Each `column` can be a title, a letter, `E:E`, or a range such as `D2:D5`.
 | `COUNTIF(column, value)` | Count cells equal to the value. |
 | `SUMIF(sumColumn, conditionColumn, value)` | Sum values whose corresponding condition cell equals the value. |
 | `PRODUCT(column)` | Multiply numeric cells. |
-| `RANK(number, column)` | Place of the number among the numbers of the column. The largest has place 1. |
+| `RANK(number, column)` | Place of the number among the numbers of the column. The largest has place 1, and equal numbers share a place. |
 
 `COUNTIF` and `SUMIF` match a cell the way `==` does: text exactly, numbers and ISO dates by value. A `1,50` cell matches `1.5`. A `5 €` cell matches both `5` and `"5 €"`, but not `"5.00 €"`. The two columns or ranges of `SUMIF` must have the same size.
 
