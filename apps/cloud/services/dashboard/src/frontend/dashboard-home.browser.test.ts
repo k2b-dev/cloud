@@ -892,7 +892,7 @@ describe("the dashboard on v2 in a browser", () => {
       await page.getByRole("searchbox", { name: "Search" }).fill("book");
       await page.getByRole("gridcell", { name: "Book", exact: true }).click();
       await dialog.getByRole("button", { name: "Icon Book" }).waitFor();
-      await dialog.getByRole("button", { name: "Add shortcut" }).click();
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
       await dialog.waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Done" }).first().click();
       await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
@@ -924,7 +924,7 @@ describe("the dashboard on v2 in a browser", () => {
         const website = dialog.getByRole("radio", { name: "To a website" });
         const title = dialog.getByRole("textbox", { name: "Title" });
         const address = dialog.getByRole("textbox", { name: "Address" });
-        const add = dialog.getByRole("button", { name: "Add shortcut" });
+        const add = dialog.getByRole("button", { name: "Add", exact: true });
         expect(await app.isChecked()).toBe(true);
         // the first focus is the question's
         expect(await app.evaluate((input) => input === document.activeElement)).toBe(true);

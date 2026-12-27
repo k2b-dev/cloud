@@ -15,7 +15,7 @@ updated: 2026-12-27
 1. Sign in and open `/app/dashboard`. Choose **Shortcut** under the greeting.
 2. Choose **To a website** if you see a choice. Enter `My profile` under
    **Title** and `/me` under **Address**.
-3. Choose **Add shortcut**, then **Done** to save. Open **My profile**.
+3. Choose **Add**, then **Done** to save. Open **My profile**.
    You should see your name and username on your [Core profile](/en/apps/core/guide).
 
 To remove the shortcut, return to Dashboard. At the bottom of the page,

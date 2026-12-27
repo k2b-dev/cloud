@@ -113,8 +113,8 @@ export function ShortcutDialog(props: {
       foot={
         <>
           <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
-          <Button variant="primary" disabled={!canSubmit()} onClick={submit}>
-            {t().addShortcut}
+          <Button variant="primary" icon="plus" disabled={!canSubmit()} onClick={submit}>
+            {t().add}
           </Button>
         </>
       }
