@@ -63,9 +63,9 @@ const recordTints = () => {
   const remove = CSS.highlights.delete.bind(CSS.highlights);
   window.tints = [];
   CSS.highlights.set = (key, highlight) => {
-    if (key === name) {
-      const range = [...highlight][0] as Range;
-      const item = range.startContainer.parentElement!.closest("[data-key]");
+    for (const range of key === name ? highlight : []) {
+      if (!(range instanceof Range)) continue;
+      const item = range.startContainer.parentElement?.closest("[data-key]");
       window.tints.push({ of: item?.getAttribute("data-key") ?? null, text: range.toString(), over: false });
     }
     return set(key, highlight);
