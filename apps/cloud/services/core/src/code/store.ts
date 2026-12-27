@@ -335,18 +335,17 @@ export const createCode = async (
   if (!title || title.length > 200) throw new CodeDataError("BAD_INPUT", "Code title must contain 1–200 characters.");
   try {
     return await sql.begin(async (tx) => {
+      const id = `c_${randomBytes(6).toString("hex")}`;
       let accountId: string | null = null;
       let accountHandle: string | null = null;
       if (owner.kind !== "person") {
-        const name = owner.kind === "app" ? `code:app:${owner.appId}` : `code:${owner.ref.type}:${owner.ref.id}`;
-        const account = await createCodeServiceAccount(tx, { name, title: ownerTitle!, createdBy: user.id });
+        const account = await createCodeServiceAccount(tx, { codeId: id, owner, title: ownerTitle!, createdBy: user.id });
         accountId = account.id;
         accountHandle = account.handle;
       }
       // Only chat-tools supplies this trusted origin after resolving its conversation authority.
       // No FK: AI is optional and a chat disappearing during init remains a readable missing binding.
       const chatId = owner.kind === "person" ? (input.chatConversationId ?? null) : null;
-      const id = `c_${randomBytes(6).toString("hex")}`;
       const [row] = await tx<
         CodeRow[]
       >`INSERT INTO code.codes(id,owner_kind,owner_user_id,owner_type,owner_id,owner_app_id,title,service_account_id,created_by,chat_conversation_id,chat_binding_revision)

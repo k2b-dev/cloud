@@ -66,7 +66,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
     return { id: row.id, headers: { cookie: `session_token=${await createTestSession(row.id)}` } };
   };
   const account = async (kind: ServiceAccountKind, userId: string, resource: Resource, resourceId: string) => {
-    const name = `AI credential ${kind} ${crypto.randomUUID()}`;
+    const name = kind === "code" ? `code:demo.item:${crypto.randomUUID()}` : `AI credential ${kind} ${crypto.randomUUID()}`;
     const bound = kind === "resource_bound";
     const [row] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, delegated_user_id, app_id, resource_type, resource_id)

@@ -880,7 +880,7 @@ suite("mail sent message projection", () => {
   test("reply eligibility is checked before any durable send or provider effect", async () => {
     const provider = createProvider("imap");
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind)
-      VALUES('Reply workload fixture','code') RETURNING id`;
+      VALUES('code:demo.item:reply-workload','code') RETURNING id`;
     if (!account) throw new Error("Missing workload fixture account");
     try {
       const mailbox = await connect(provider);
@@ -903,7 +903,7 @@ suite("mail sent message projection", () => {
           credentialExpiresAt: "2099-01-01T00:00:00Z",
           serviceAccount: {
             id: account.id,
-            name: "Reply workload fixture",
+            name: "code:demo.item:reply-workload",
             kind: "code",
             status: "active",
             delegatedUserId: null,

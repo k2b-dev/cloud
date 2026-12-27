@@ -531,6 +531,11 @@
   font-size: 0.75rem;
   line-height: 1.25rem;
 }
+@media (any-pointer: coarse) {
+  .filesv2-new-folder__mode {
+    height: 2.75rem;
+  }
+}
 .filesv2-new-folder__mode > .k2b-segmented-control {
   max-width: 20rem;
   flex: 1;

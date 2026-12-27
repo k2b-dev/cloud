@@ -169,6 +169,13 @@ export const createPictures = (
     mayLeave: () => mayLeave(sources()),
     /** Photos that could not be saved, apart from the open one, which says so itself. */
     missed: createMemo(() => sources().filter((source) => source !== shown().source && edits(source)?.saving.failure())),
+    /** Photos apart from the open one with a text whose chosen font could not be loaded, until the person has read it. */
+    withoutFont: createMemo(() =>
+      sources().filter((source) => {
+        const { fonts, saving } = edits(source) ?? {};
+        return source !== shown().source && fonts?.missing().length && !fonts.read() && !saving?.failure();
+      }),
+    ),
     /** The tools that are open. They stay when the person goes to another photo. */
     area,
     thumbs: createThumbs(() => !shown().opening),

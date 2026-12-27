@@ -28,7 +28,7 @@ databaseSuite()("Batched access grants", () => {
       for (const kind of ["agent", "standalone", "code", "resource_bound", "user_delegated"] as const) {
         const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
           (name, kind, app_id, resource_type, resource_id, delegated_user_id)
-          VALUES (${`batched-grant-${kind}`}, ${kind}, ${kind === "resource_bound" ? "fixture" : null},
+          VALUES (${kind === "code" ? "code:demo.item:batched-grant" : `batched-grant-${kind}`}, ${kind}, ${kind === "resource_bound" ? "fixture" : null},
             ${kind === "resource_bound" ? "document" : null}, ${kind === "resource_bound" ? "one" : null},
             ${kind === "user_delegated" ? user.id : null}::uuid) RETURNING id`;
         if (!account) throw new Error("Missing fixture account");

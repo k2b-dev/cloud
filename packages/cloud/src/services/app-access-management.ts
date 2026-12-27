@@ -21,7 +21,7 @@ import { recursiveGroupIdsSubquery } from "./accounts/group-sql";
 import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
 import { canUseApp } from "./app-access";
 import { audit } from "./audit";
-import type { ServiceAccount } from "./service-accounts";
+import { type ServiceAccount, type ServiceAccountFactsRow, serviceAccountFacts, serviceAccountFactsSql } from "./service-accounts";
 import { loadJwtSession } from "./session/user";
 
 type ManagedApp = Pick<AppMeta, "id" | "name" | "access">;
@@ -306,7 +306,7 @@ const hasRestrictedManager = async (
   const remaining = budget - sessions.length;
   if (!remaining) return false;
   const credentials = await db<
-    {
+    (ServiceAccountFactsRow & {
       id: string;
       scopes: string[];
       expires_at: Date | null;
@@ -320,10 +320,11 @@ const hasRestrictedManager = async (
       resource_id: string | null;
       created_by: string | null;
       created_at: Date;
-    }[]
+    })[]
   >`
     SELECT c.id, c.scopes, c.expires_at, sa.id AS service_account_id,
-      sa.name, sa.kind, sa.status, sa.delegated_user_id, sa.app_id, sa.resource_type, sa.resource_id, sa.created_by, sa.created_at
+      sa.name, sa.kind, sa.status, sa.delegated_user_id, sa.app_id, sa.resource_type, sa.resource_id, sa.created_by, sa.created_at,
+      ${serviceAccountFactsSql()}
     FROM auth.service_account_credentials c JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     WHERE c.kind = 'api_token' AND c.status = 'active' AND (c.expires_at IS NULL OR c.expires_at > now())
       AND sa.status = 'active' AND sa.kind IN ('standalone', 'agent')
@@ -350,6 +351,7 @@ const hasRestrictedManager = async (
           resourceId: candidate.resource_id,
           createdBy: candidate.created_by,
           createdAt: candidate.created_at.toISOString(),
+          ...serviceAccountFacts(candidate),
         },
         delegatedUser: null,
         scopes: candidate.scopes,

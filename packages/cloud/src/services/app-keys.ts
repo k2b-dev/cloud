@@ -138,15 +138,14 @@ export const registerAppKey = async (params: {
   });
   if (!account.ok) return account;
   return sql.begin(async (db) => {
-    // Resource-bound accounts carry no unique index, so concurrent first enrollments can
-    // create more than one account for an app. One transaction lock per app serializes
-    // enrollment across Core replicas; keys count and land on the oldest account, the
-    // same one getByResource returns.
+    // An installation from before may hold more than one account for an app. One transaction lock
+    // per app serializes enrollment across Core replicas; keys count and land on the account that
+    // the app looks after, the same one getByResource returns.
     await db`SELECT pg_advisory_xact_lock(hashtextextended(${`app_key:${params.appId}`}, 0))`;
     const [locked] = await db<{ id: string; status: AppKeyMetadata["accountStatus"] }[]>`
       SELECT id, status FROM auth.service_accounts
       WHERE kind = 'resource_bound' AND app_id = ${params.appId} AND resource_type = 'cloud.app' AND resource_id = ${params.appId}
-      ORDER BY created_at ASC
+      ORDER BY managed_by_app IS NULL, created_at ASC, id ASC
       LIMIT 1
       FOR UPDATE`;
     if (!locked) return fail(err.notFound("Service account"));

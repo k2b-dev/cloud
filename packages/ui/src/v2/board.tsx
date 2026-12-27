@@ -329,10 +329,10 @@ const SizeChoice = (incoming: {
     },
   }));
   return (
-    <choice.Root class="k2-board-sizes" aria-label={props.label}>
+    <choice.Root class="k2-seg k2-board-sizes" data-compact="" aria-label={props.label}>
       <For each={props.offered}>
         {(size) => (
-          <choice.Item value={size} class="k2-board-size" aria-label={t()[size]} data-k2-tip={tipText()}>
+          <choice.Item value={size} class="k2-seg-item" aria-label={t()[size]} data-k2-tip={tipText()}>
             {letters[size]}
           </choice.Item>
         )}

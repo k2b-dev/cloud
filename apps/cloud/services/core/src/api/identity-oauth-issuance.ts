@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { authenticateSignedAppRequest } from "@k2b/cloud/api";
 import { env } from "@k2b/cloud/config";
+import type { ServiceAccountAccess } from "@k2b/cloud/contracts";
 import {
   type AppApprovalConfig,
   AppApprovalError,
@@ -78,7 +79,7 @@ type AuthorityState = {
     id: string;
     kind: string;
     status: string;
-    delegatedUserId: string | null;
+    access: ServiceAccountAccess;
     appId: string | null;
     resourceType: string | null;
     resourceId: string | null;
@@ -108,7 +109,7 @@ type AuthorityRow = {
   service_account_id: string | null;
   service_account_kind: string | null;
   service_account_status: string | null;
-  delegated_user_id: string | null;
+  service_account_access: ServiceAccountAccess | null;
   app_id: string | null;
   resource_type: string | null;
   resource_id: string | null;
@@ -310,7 +311,7 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
         WHERE NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)
         ORDER BY g.name), ARRAY[]::text[]) AS groups,
       sa.id AS service_account_id, sa.kind AS service_account_kind, sa.status AS service_account_status,
-      sa.delegated_user_id, sa.app_id, sa.resource_type, sa.resource_id
+      sa.account_access AS service_account_access, sa.app_id, sa.resource_type, sa.resource_id
     FROM oauth.clients c
     LEFT JOIN auth.users u ON u.id = ${grantUserId}::uuid
     LEFT JOIN auth.service_accounts sa ON sa.id = c.service_account_id
@@ -326,13 +327,18 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
   )
     return null;
   if (row.user_id !== null && (row.uid === null || row.profile === null)) return null;
-  if (row.service_account_id !== null && (row.service_account_kind === null || row.service_account_status === null)) return null;
+  if (
+    row.service_account_id !== null &&
+    (row.service_account_kind === null || row.service_account_status === null || row.service_account_access === null)
+  )
+    return null;
   const resolvedUserId = row.user_id;
   const uid = row.uid;
   const profile = row.profile;
   const serviceAccountId = row.service_account_id;
   const serviceAccountKind = row.service_account_kind;
   const serviceAccountStatus = row.service_account_status;
+  const serviceAccountAccess = row.service_account_access;
   return {
     ...(activatedFamily && resolvedUserId
       ? {
@@ -374,12 +380,12 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
           }
         : null,
     serviceAccount:
-      serviceAccountId !== null && serviceAccountKind !== null && serviceAccountStatus !== null
+      serviceAccountId !== null && serviceAccountKind !== null && serviceAccountStatus !== null && serviceAccountAccess !== null
         ? {
             id: serviceAccountId,
             kind: serviceAccountKind,
             status: serviceAccountStatus,
-            delegatedUserId: row.delegated_user_id,
+            access: serviceAccountAccess,
             appId: row.app_id,
             resourceType: row.resource_type,
             resourceId: row.resource_id,
@@ -474,7 +480,7 @@ const validateAuthority = (requests: OAuthTokenRequest[], state: AuthorityState,
     return (
       state.clientServiceAccountId === account.id &&
       account.status === "active" &&
-      account.delegatedUserId === null &&
+      account.access === "own" &&
       (resourceBound || standalone) &&
       state.grantedScopes.every((scope) => state.clientScopes.includes(scope)) &&
       resolveAudiences(state, issuer) !== null

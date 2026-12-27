@@ -75,6 +75,20 @@
     --k2b-warning-text: light-dark(#92400e, #fcd34d);
     --k2b-danger-surface: light-dark(#fef2f2, #450a0a);
     --k2b-danger-text: light-dark(#b91c1c, #fca5a5);
+    /* The segmented control's tokens, as in the full stylesheet: the balance chart's choice of view draws one. */
+    --k2-seg-track: light-dark(#eceef1, #20242a);
+    --k2-seg-radius: 8px;
+    --k2-seg-gap: 2px;
+    --k2-seg-value-radius: calc(8px - 2px);
+    --k2-seg-weight: 500;
+    --k2-seg-ink: light-dark(#62666f, #a1a4ad);
+    --k2-seg-hover: light-dark(rgb(27 30 36 / 0.035), rgb(255 255 255 / 0.05));
+    --k2-seg-press: light-dark(rgb(27 30 36 / 0.07), rgb(255 255 255 / 0.1));
+    --k2-seg-chosen: light-dark(#ffffff, #3e444e);
+    --k2-seg-chosen-ink: light-dark(#1b1e24, #fafafa);
+    --k2-seg-shadow: 0 0 0 0.5px rgb(27 30 36 / 0.08), 0 1px 2px rgb(27 30 36 / 0.14);
+    --k2-seg-focus: light-dark(#2563eb, #60a5fa);
+    --k2-seg-change: 150ms ease-out;
     /* light-dark() only takes colors, so the shadow switches with the theme attribute. */
     --k2b-shadow-float: 0 18px 48px rgb(9 9 11 / 0.18);
     --k2b-shadow-side: -14px 0 36px rgb(9 9 11 / 0.16);
@@ -86,6 +100,7 @@
     color-scheme: dark;
     --k2b-shadow-float: 0 22px 56px rgb(0 0 0 / 0.52);
     --k2b-shadow-side: -16px 0 40px rgb(0 0 0 / 0.5);
+    --k2-seg-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.4);
   }
 
   *,
@@ -1387,17 +1402,38 @@
 :where(.k2b-ui .k2b-balance-flow__header h3) { margin: 0; }
 .k2b-ui .k2b-balance-flow__header h3 { font-size: 15px; font-weight: 600; line-height: 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .k2b-ui .k2b-balance-flow__subtitle { min-height: 20px; font-size: 12px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--k2b-text-muted, #71717a); }
-.k2b-ui .k2b-balance-flow__views { display: flex; flex: none; gap: 3px; }
-.k2b-ui .k2b-balance-flow__views button,
+.k2b-ui .k2b-balance-flow__views { display: flex; flex: none; box-sizing: border-box; height: 36px; gap: var(--k2-seg-gap); padding: var(--k2-seg-gap); border-radius: var(--k2-seg-radius); background: var(--k2-seg-track); }
+/* or the flow spacing of this sheet pushes the second value down */
+:where(.k2b-ui .k2b-balance-flow__views > button) { margin: 0; }
+.k2b-ui .k2b-balance-flow__views button {
+  position: relative; box-sizing: border-box; height: 100%; min-height: 0; padding: 0 12px; border: 0; border-radius: var(--k2-seg-value-radius);
+  font: inherit; font-size: 13px; font-weight: var(--k2-seg-weight); line-height: 20px; white-space: nowrap; cursor: pointer;
+  color: var(--k2-seg-ink); background: transparent; box-shadow: none;
+  transition: background-color var(--k2-seg-change), box-shadow var(--k2-seg-change), color var(--k2-seg-change);
+}
+.k2b-ui .k2b-balance-flow__views button[aria-pressed="true"] { color: var(--k2-seg-chosen-ink); background: var(--k2-seg-chosen); box-shadow: var(--k2-seg-shadow); }
+@media (hover: hover) and (pointer: fine) {
+  .k2b-ui .k2b-balance-flow__views button:not([aria-pressed="true"]):hover { color: var(--k2-seg-chosen-ink); background: var(--k2-seg-hover); }
+}
+.k2b-ui .k2b-balance-flow__views button:not([aria-pressed="true"]):active { color: var(--k2-seg-chosen-ink); background: var(--k2-seg-press); }
+.k2b-ui .k2b-balance-flow__views button:focus-visible { z-index: 1; outline: var(--k2b-focus-width) solid var(--k2-seg-focus); outline-offset: calc(var(--k2-seg-gap) - var(--k2b-focus-width)); }
+/* A finger gets 44 px on every value: the track is that high, and a value's area ends at the track's edge. */
+@media (any-pointer: coarse) {
+  .k2b-ui .k2b-balance-flow__views { height: 44px; }
+  .k2b-ui .k2b-balance-flow__views button { min-width: 44px; }
+  .k2b-ui .k2b-balance-flow__views button::after { content: ""; position: absolute; inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2); }
+}
+@media (forced-colors: active) {
+  .k2b-ui .k2b-balance-flow__views { outline: 1px solid ButtonText; outline-offset: -1px; }
+  .k2b-ui .k2b-balance-flow__views button[aria-pressed="true"] { forced-color-adjust: none; color: HighlightText; background: Highlight; }
+  .k2b-ui .k2b-balance-flow__views button:focus-visible { outline-color: CanvasText; }
+}
 .k2b-ui .k2b-balance-flow__nav button,
 .k2b-ui .k2b-balance-flow__status button {
   font: inherit; font-size: 13px; line-height: 20px; min-height: 44px; color: inherit; background: transparent;
   border: 2px solid transparent; border-radius: 7px; padding: 5px 9px; cursor: pointer; box-shadow: none;
 }
-.k2b-ui .k2b-balance-flow__views button[aria-pressed="true"] { background: var(--k2b-surface-muted, #f4f4f5); border-color: var(--k2b-border, #e4e4e7); }
-.k2b-ui .k2b-balance-flow__views button:hover,
 .k2b-ui .k2b-balance-flow__nav button:not(:disabled):hover { background: var(--k2b-surface-muted, #f4f4f5); }
-.k2b-ui .k2b-balance-flow__views button:focus-visible,
 .k2b-ui .k2b-balance-flow__nav button:focus-visible,
 .k2b-ui .k2b-balance-flow__status button:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: var(--k2b-focus-width); }
 .k2b-ui .k2b-balance-flow__nav { display: flex; justify-content: center; align-items: center; gap: 12px; height: 44px; }

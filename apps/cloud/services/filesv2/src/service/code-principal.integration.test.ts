@@ -19,7 +19,7 @@ suite("Files Code principals use normal storage grants", () => {
     const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, admin)
       VALUES (${`files-code-admin-${suffix}`}, 'local', 'user', 'Storage manager', true) RETURNING id`;
     const [machine] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-      VALUES (${`files-code-${suffix}`}, 'code') RETURNING id`;
+      VALUES (${`code:demo.item:${suffix}`}, 'code') RETURNING id`;
     if (!person || !machine) throw new Error("Missing identity fixture");
     const user = await accounts.users.get({ id: person.id });
     const serviceAccount = await serviceAccounts.get({ id: machine.id });

@@ -46,7 +46,6 @@
 13 apps/cloud/services/core/src/migrate/core/pwa.ts
 1 apps/cloud/services/core/src/migrate/core/rail-preferences.ts
 2 apps/cloud/services/core/src/migrate/core/rail-shortcuts.ts
-1 apps/cloud/services/core/src/migrate/core/room-access-events.ts
 1 apps/cloud/services/core/src/migrate/core/service-account-group-managers.ts
 1 apps/cloud/services/core/src/migrate/core/service-account-groups.ts
 1 apps/cloud/services/core/src/migrate/core/settings.ts

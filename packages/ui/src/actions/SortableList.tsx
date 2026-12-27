@@ -331,7 +331,8 @@ export function SortableList<Item>(props: SortableListProps<Item>): JSX.Element 
                 aria-label={messages().handle({ label: label() })}
                 aria-describedby={hintId}
                 disabled={props.disabled}
-                onKeyDown={onKeyDown}
+                // on the grip itself: a dialog around it hears Escape before Solid's delegated handlers
+                on:keydown={onKeyDown}
                 onFocus={() => void loadKeyboard().catch(() => undefined)}
               >
                 <i class="ti ti-grip-vertical" aria-hidden="true" />

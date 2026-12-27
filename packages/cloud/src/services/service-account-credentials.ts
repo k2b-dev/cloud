@@ -9,8 +9,13 @@ import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./account
 import { audit } from "./audit";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
 import {
+  getUserDelegated,
   type ServiceAccount,
+  type ServiceAccountFacts,
+  type ServiceAccountFactsRow,
   type StandaloneServiceAccountKind,
+  serviceAccountFacts,
+  serviceAccountFactsSql,
   serviceAccountMayHoldCredentials,
   serviceAccounts,
 } from "./service-accounts";
@@ -102,7 +107,7 @@ type DbCredentialServiceAccountFields = {
   resource_id: string | null;
   service_account_created_by: string | null;
   service_account_created_at: Date;
-};
+} & ServiceAccountFactsRow;
 
 type SqlRunner = SQL;
 type DbCredentialOverviewRow = DbCredentialRow &
@@ -143,7 +148,7 @@ const mapCredential = (row: DbCredentialRow): ServiceAccountCredential => ({
   revokedBy: row.revoked_by,
 });
 
-const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccount => ({
+const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccount & ServiceAccountFacts => ({
   id: row.service_account_id,
   name: row.service_account_name,
   kind: row.service_account_kind,
@@ -154,6 +159,7 @@ const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccoun
   resourceId: row.resource_id,
   createdBy: row.service_account_created_by,
   createdAt: row.service_account_created_at.toISOString(),
+  ...serviceAccountFacts(row),
 });
 
 const credentialOwner = (row: DbCredentialOverviewRow, serviceAccount: ServiceAccount): ServiceAccountCredentialOwner => {
@@ -245,41 +251,8 @@ export const getOrCreateUserDelegatedServiceAccount = async (params: {
   userId: string;
   createdBy?: string | null;
 }): Promise<Result<ServiceAccount>> => {
-  const [existing] = await sql<
-    {
-      id: string;
-      name: string;
-      kind: ServiceAccount["kind"];
-      status: ServiceAccount["status"];
-      delegated_user_id: string | null;
-      app_id: string | null;
-      resource_type: string | null;
-      resource_id: string | null;
-      created_by: string | null;
-      created_at: Date;
-    }[]
-  >`
-    SELECT id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_by, created_at
-    FROM auth.service_accounts
-    WHERE kind = 'user_delegated'
-      AND delegated_user_id = ${params.userId}::uuid
-    ORDER BY created_at ASC
-    LIMIT 1
-  `;
-  if (existing) {
-    return ok({
-      id: existing.id,
-      name: existing.name,
-      kind: existing.kind,
-      status: existing.status,
-      delegatedUserId: existing.delegated_user_id,
-      appId: existing.app_id,
-      resourceType: existing.resource_type,
-      resourceId: existing.resource_id,
-      createdBy: existing.created_by,
-      createdAt: existing.created_at.toISOString(),
-    });
-  }
+  const existing = await getUserDelegated({ userId: params.userId });
+  if (existing) return ok(existing);
 
   try {
     return await serviceAccounts.createUserDelegated({
@@ -289,39 +262,8 @@ export const getOrCreateUserDelegatedServiceAccount = async (params: {
     });
   } catch (error) {
     if (!isUniqueViolation(error, USER_DELEGATED_UNIQUE_CONSTRAINT)) throw error;
-    const [row] = await sql<
-      {
-        id: string;
-        name: string;
-        kind: ServiceAccount["kind"];
-        status: ServiceAccount["status"];
-        delegated_user_id: string | null;
-        app_id: string | null;
-        resource_type: string | null;
-        resource_id: string | null;
-        created_by: string | null;
-        created_at: Date;
-      }[]
-    >`
-      SELECT id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_by, created_at
-      FROM auth.service_accounts
-      WHERE kind = 'user_delegated'
-        AND delegated_user_id = ${params.userId}::uuid
-      LIMIT 1
-    `;
-    if (!row) return fail(err.internal("Failed to load user service account"));
-    return ok({
-      id: row.id,
-      name: row.name,
-      kind: row.kind,
-      status: row.status,
-      delegatedUserId: row.delegated_user_id,
-      appId: row.app_id,
-      resourceType: row.resource_type,
-      resourceId: row.resource_id,
-      createdBy: row.created_by,
-      createdAt: row.created_at.toISOString(),
-    });
+    const raced = await getUserDelegated({ userId: params.userId });
+    return raced ? ok(raced) : fail(err.internal("Failed to load user service account"));
   }
 };
 
@@ -651,6 +593,7 @@ export const listOverview = async (config?: {
       sa.resource_id,
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
+      ${serviceAccountFactsSql()},
       du.uid AS delegated_uid,
       du.display_name AS delegated_display_name,
       du.mail AS delegated_mail,
@@ -721,6 +664,7 @@ export const getOverview = async (params: { id: string }): Promise<ServiceAccoun
       sa.resource_id,
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
+      ${serviceAccountFactsSql()},
       du.uid AS delegated_uid,
       du.display_name AS delegated_display_name,
       du.mail AS delegated_mail,
@@ -887,7 +831,8 @@ const findActiveByTokenPrefix = async (tokenPrefix: string): Promise<DbCredentia
       sa.resource_type,
       sa.resource_id,
       sa.created_by AS service_account_created_by,
-      sa.created_at AS service_account_created_at
+      sa.created_at AS service_account_created_at,
+      ${serviceAccountFactsSql()}
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     WHERE c.token_prefix = ${tokenPrefix}
@@ -1030,16 +975,18 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
   }
   row = current;
 
-  const serviceAccount: ServiceAccount = {
+  const serviceAccount = {
     ...mapServiceAccount(row),
     title: row.service_account_title,
     avatarHash: row.service_account_avatar_hash,
   };
   if (!serviceAccountMayHoldCredentials(serviceAccount.kind)) return null;
-  const delegatedUser = serviceAccount.delegatedUserId ? await accounts.users.get({ id: serviceAccount.delegatedUserId }) : null;
+  // Only an account with access `owner` acts with the rights of a person; everything else has its own.
+  const { owner, access } = serviceAccount;
+  const delegatedUser = access === "owner" && owner.kind === "person" ? await accounts.users.get({ id: owner.userId }) : null;
   if (delegatedUser && hasReservedEmergencyUid(delegatedUser)) return null;
   if (delegatedUser && !(await isAccountAllowed(delegatedUser))) return null;
-  if (serviceAccount.kind === "user_delegated" && !delegatedUser) {
+  if (access === "owner" && !delegatedUser) {
     return recordDeniedAuthentication({
       reason: "Delegated user is missing",
       tokenPrefix: parsed.tokenPrefix,

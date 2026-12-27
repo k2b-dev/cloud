@@ -2057,7 +2057,9 @@ suite("chat conversations, people, and directory groups", () => {
     const owner = await user(),
       headers = await cookie(owner),
       chat = await fixture(owner);
-    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind) VALUES('Code member','code') RETURNING id`;
+    const [account] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.service_accounts(name,kind) VALUES('code:demo.item:chat-member','code') RETURNING id`;
     if (!account) throw new Error("Missing Code account");
     trackedAccounts.push(account.id);
     const response = await request(headers, `/${chat.shortId}/members`, "POST", {

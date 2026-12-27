@@ -55,7 +55,7 @@ const purpose = (statement: string): string => {
     [/COUNT\(\*\)::text AS count, 0::text AS automatic_count FROM auth\.service_account_credentials/, "API keys: count"],
     [/^SELECT c\.id, c\.service_account_id/, "API keys: first page"],
     [/audit\.events/, "activity: newest five, no count"],
-    [/^SELECT id, name, kind, status, delegated_user_id/, "a service account by id"],
+    [/^SELECT sa\.id, sa\.name, sa\.kind, sa\.status, sa\.delegated_user_id/, "a service account by id"],
     [/^SELECT ug\.group_id FROM auth\.user_groups_v2/, "groups: direct group ids"],
     [/avatar_kind, avatar_config/, "agent picture"],
     [/kind IN \('standalone','agent'\)/, "directory access: the agent check"],

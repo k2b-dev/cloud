@@ -158,7 +158,7 @@ suite("the administration's user list (integration)", () => {
     const service = async (name: string, kind: string, extra: { status?: string; delegated?: string; app?: boolean } = {}) => {
       const [row] = await sql<{ id: string }[]>`
         INSERT INTO auth.service_accounts (name, kind, status, delegated_user_id, app_id, resource_type, resource_id)
-        VALUES (${`${name} ${tag}`}, ${kind}, ${extra.status ?? "active"}, ${extra.delegated ?? null}::uuid,
+        VALUES (${kind === "code" ? `code:demo.item: ${tag}` : `${name} ${tag}`}, ${kind}, ${extra.status ?? "active"}, ${extra.delegated ?? null}::uuid,
           ${extra.app ? "spaces" : null}, ${extra.app ? "space" : null}, ${extra.app ? `space-${tag}` : null})
         RETURNING id
       `;
@@ -200,7 +200,7 @@ suite("the administration's user list (integration)", () => {
       ]);
       // personal keys (user-delegated) and code accounts never appear, whatever the filter
       for (const kinds of [undefined, ["agent", "api-key"] as const])
-        expect((await list({ kinds: kinds ? [...kinds] : undefined })).some((name) => /Personal|Code/.test(name))).toBe(false);
+        expect((await list({ kinds: kinds ? [...kinds] : undefined })).some((name) => /Personal|code:/.test(name))).toBe(false);
 
       expect(await list({ kinds: ["agent"] })).toEqual(["agent:Bot", "agent:Importer"]);
       expect(await list({ kinds: ["api-key"] })).toEqual(["api-key:Space"]);

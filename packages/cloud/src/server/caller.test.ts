@@ -14,6 +14,8 @@ const key = (kind: ServiceAccountKind, options: { owned?: boolean; scopes?: stri
     id: accountId,
     name: "code:mail.mailbox:1",
     kind,
+    // As the database stores it for today's kinds.
+    access: kind === "user_delegated" ? ("owner" as const) : ("own" as const),
     status: "active" as const,
     delegatedUserId: null,
     appId: null,
@@ -45,6 +47,17 @@ test("only an account with its owner's access has a person", () => {
     expect(JSON.stringify(owned)).not.toContain(person.id);
     expect(JSON.stringify(owned)).not.toContain(person.uid);
   }
+});
+
+test("the stored access decides, not the kind, and without it nobody gets the rights of a person", () => {
+  const withAccess = (access: "own" | "owner" | undefined) => {
+    const authority = key("user_delegated", { owned: true });
+    if (authority.actor.kind === "service_account") authority.actor.serviceAccount.access = access;
+    return requestCaller(authority);
+  };
+  expect(withAccess("owner").person).toBe(person);
+  for (const access of ["own", undefined] as const)
+    expect(withAccess(access)).toMatchObject({ person: null, credential: { kind: "api_key", scopes: [] } });
 });
 
 test("the type makes an application handle a missing person and offers no id of the owner", () => {

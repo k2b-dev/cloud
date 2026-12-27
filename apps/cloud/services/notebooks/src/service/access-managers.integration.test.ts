@@ -54,7 +54,7 @@ suite("Notebook manager mutation invariants", () => {
   test("an app without a Code declaration grants and switches a Dienstkonto through its normal service", async () => {
     const f = await fixture();
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-      VALUES (${`notebooks-code-${crypto.randomUUID()}`}, 'code') RETURNING id`;
+      VALUES (${`code:demo.item:${crypto.randomUUID()}`}, 'code') RETURNING id`;
     if (!account) throw new Error("Missing Code account");
     try {
       const { notebooksCapabilities } = await import("../capabilities");

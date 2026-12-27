@@ -61,7 +61,7 @@ suite("spaces current resource readers", () => {
       await sql`UPDATE auth.users SET account_expires = '2000-01-01T00:00:00Z' WHERE id = ${expiredId}::uuid`;
       await sql`INSERT INTO auth.service_accounts (id, name, kind, status) VALUES
         (${accountId}::uuid, ${accountId}, 'agent', 'active'), (${disabledId}::uuid, ${disabledId}, 'standalone', 'disabled'),
-        (${codeId}::uuid, ${codeId}, 'code', 'active')`;
+        (${codeId}::uuid, ${`code:demo.item:${codeId}`}, 'code', 'active')`;
       await sql`INSERT INTO auth.service_accounts (id, name, kind, app_id, resource_type, resource_id)
         VALUES (${boundId}::uuid, ${boundId}, 'resource_bound', 'spaces', 'space', ${containerId})`;
       await sql`INSERT INTO auth.service_accounts (id, name, kind, delegated_user_id)

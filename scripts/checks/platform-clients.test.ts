@@ -194,3 +194,34 @@ test.each([
   expect(checkSource(file, 'import { SQL } from "bun"; new SQL();')).toHaveLength(1);
   expect(checkSource(file, 'import { sql } from "bun";')).toHaveLength(1);
 });
+
+const pipedTool = "apps/cloud/services/core/scripts/count-service-accounts.ts";
+const pipedSource = 'import { SQL } from "bun"; const db = new SQL(process.env.DATABASE_URL);';
+
+test("the command that is piped into an older container may open its own database connection", () => {
+  expect(checkSource(pipedTool, pipedSource)).toEqual([]);
+});
+
+test.each([
+  path,
+  "apps/cloud/services/core/scripts/repair-jsonb-containers.ts",
+  "apps/cloud/services/core/scripts/nested/count-service-accounts.ts",
+  "apps/cloud/services/mail/scripts/count-service-accounts.ts",
+])("the same source stays rejected in %s", (file) => {
+  expect(checkSource(file, pipedSource)).toHaveLength(2);
+});
+
+test.each([
+  'import { sql } from "bun";',
+  'import { redis } from "bun";',
+  "Bun.sql",
+  'import { RedisClient } from "bun"; new RedisClient(url);',
+  'import { RedisClient as SQL } from "bun"; new SQL(url);',
+  "new Bun.SQL(url);",
+  'import { SQL } from "bun"; connect(SQL);',
+  "process.env.REDIS_URL",
+  "process.env.APP_SECRET",
+  "const { NATS_SERVERS } = process.env;",
+])("the command that is piped into an older container gets nothing else: %s", (source) => {
+  expect(checkSource(pipedTool, source)).toHaveLength(1);
+});
