@@ -283,8 +283,8 @@ const RecurrenceUpdateSchema = RecurrenceDataSchema.extend({
   exdate: z
     .array(TimestampSchema)
     .max(1000)
-    .optional()
-    .describe("Excluded recurrence timestamps. Left out or sent as stored, they move along with the start of the series."),
+    .default([])
+    .describe("Excluded recurrence timestamps. Send the stored list to keep removed events; it moves along with the start of the series."),
 });
 
 export const EventDataSchema = z

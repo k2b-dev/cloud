@@ -284,10 +284,14 @@ n-th event of the series becomes the n-th event of the moved one. When the
 frequency, the interval, or the weekdays change too, a date moves by as many days
 as the start and gets the new time of day.
 
-Leave out `recurrence.exdate`, and the deleted dates move along. The same holds
-when you send the stored dates as you read them, or all of them moved as far as
-the start. Any other list replaces the stored one as it is. An empty list brings
-all deleted events back.
+When you send `recurrence`, its `exdate` is the list of deleted dates. Send the
+stored dates as you read them, and they move along with the start; do not move
+them yourself. Any other list replaces the stored one as it is. An empty list
+brings all deleted events back.
+
+Without `exdate`, an HTTP `PATCH` keeps the deleted dates and moves them along.
+`spaces.event.update` treats a missing `exdate` as an empty list, so always send
+the stored one there.
 
 ### Calendar invitations
 

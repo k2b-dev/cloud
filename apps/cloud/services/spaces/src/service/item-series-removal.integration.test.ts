@@ -1351,18 +1351,11 @@ suite("Spaces series removal", () => {
     await patch(space, id, installationZone, { recurrence: { rrule: "FREQ=WEEKLY;COUNT=7", dtstart: at("2027-03-01") } });
     expect(await exclusions(id)).toEqual([at("2027-04-05")]);
 
-    // The Assistant moves the series and names its repetition again, without the removed dates.
-    const action = spacesCapabilities.actions["event.update"];
-    const moved = await action.run(
-      action.input.parse({
-        itemId: await shortId(id),
-        startsAt: at("2027-03-08"),
-        endsAt: new Date(Date.parse(at("2027-03-08")) + 30 * 60_000).toISOString(),
-        recurrence: { rrule: "FREQ=WEEKLY;COUNT=7", dtstart: at("2027-03-08") },
-      }),
-      await capabilityContext(space),
-    );
-    expect(moved.ok).toBe(true);
+    await patch(space, id, installationZone, {
+      startsAt: at("2027-03-08"),
+      endsAt: new Date(Date.parse(at("2027-03-08")) + 30 * 60_000).toISOString(),
+      recurrence: { rrule: "FREQ=WEEKLY;COUNT=7", dtstart: at("2027-03-08") },
+    });
     expect(await exclusions(id)).toEqual([at("2027-04-12")]);
     expect(await count(space, dateConfig)).toBe(6);
 
@@ -1385,6 +1378,41 @@ suite("Spaces series removal", () => {
 
     await patch(space, id, installationZone, { recurrence: { rrule: "FREQ=WEEKLY;COUNT=7", dtstart: at("2027-03-08"), exdate: [] } });
     expect(await count(space, dateConfig)).toBe(7);
+  });
+
+  test("the capability moves the stored list of removed dates once, and without a list there are none", async () => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const space = await board();
+    const at = (day: string) => local(installationZone, day, "09:00").toISOString();
+    const id = await series(space, { startsAt: at("2027-03-01"), rrule: "FREQ=WEEKLY;COUNT=9", dateConfig });
+    await remove(space, id, at("2027-03-15"), "this");
+    await remove(space, id, at("2027-04-05"), "this");
+    const context = await capabilityContext(space);
+    const action = spacesCapabilities.actions["event.update"];
+    const update = async (day: string, exdate?: string[]) => {
+      const result = await action.run(
+        action.input.parse({
+          itemId: await shortId(id),
+          startsAt: at(day),
+          endsAt: new Date(Date.parse(at(day)) + 30 * 60_000).toISOString(),
+          recurrence: { rrule: "FREQ=WEEKLY;COUNT=9", dtstart: at(day), ...(exdate ? { exdate } : {}) },
+        }),
+        context,
+      );
+      expect(result.ok).toBe(true);
+    };
+
+    // Across the clock change, and back again.
+    await update("2027-03-22", await exclusions(id));
+    expect(await exclusions(id)).toEqual([at("2027-04-05"), at("2027-04-26")]);
+    expect(await count(space, dateConfig)).toBe(7);
+    await update("2027-03-01", await exclusions(id));
+    expect(await exclusions(id)).toEqual([at("2027-03-15"), at("2027-04-05")]);
+    expect(await count(space, dateConfig)).toBe(7);
+
+    await update("2027-03-01");
+    expect(await count(space, dateConfig)).toBe(9);
   });
 
   // Every second day moved by two days: each changed event takes the date the next one had.
