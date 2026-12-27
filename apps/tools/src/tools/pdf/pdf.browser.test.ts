@@ -1327,8 +1327,8 @@ test("while something stands in front of the pages, no key changes them", async 
 
     // a tooltip and a toast are no windows: the key is the pages' again
     await page.getByRole("button", { name: "Start over" }).focus();
-    await page.getByRole("toolbar").getByRole("button", { name: "Turn right" }).hover();
-    await page.getByRole("tooltip").waitFor();
+    await page.getByRole("button", { name: "Search tools" }).first().hover();
+    await page.locator(".k2-tip").filter({ hasText: "Search tools" }).waitFor();
     await drop(page, [{ name: "photo.jpg", type: "image/jpeg" }]);
     await page.getByText("photo.jpg is not a PDF file.").waitFor();
     await page.keyboard.press(key);
@@ -1401,7 +1401,7 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
         { name: "c.pdf", bytes: cut },
       ]);
       await inSight("This tool opens one PDF at a time.");
-      await page.waitForFunction(() => document.body.innerText.split("Not opened").length === 2);
+      await page.waitForFunction(() => document.querySelectorAll(".k2-toast").length === 1);
       // it stays until it is closed, unlike a report
       await page.waitForTimeout(6000);
       await inSight("This tool opens one PDF at a time.");
