@@ -145,8 +145,18 @@ else in each file, so the notices come also when the text is the same.
   scripts can still do that.
 - If two attached files have the same name, both stay. Links open the file of their own document.
 - Comments go with their page.
-- If a file lists layers but does not say which of them are on, all of them are on, as viewers
-  show them.
+- Viewers show all layers of a file that has no list of layers, or a list without a view that says
+  which of them are on. This is how pages look that another program took out of a larger file. In the
+  result, these layers are on. If another file has such a list and a view, the result lists them all.
+  A layer can also say that it is off on the screen or on paper (`Usage`), such as a header that is
+  only printed. In a list, some viewers would follow that. So it goes, and the notice is
+  `document_entry_removed` with `OCProperties.OCGs.Usage`.
+- Content can also ask for a layer that is off (`OCMD` with `AnyOff`, `AllOff` or `Not`). If the
+  file has no list and no view for this layer but another file has them, some viewers would hide
+  that content. `append` then refuses with `UNSUPPORTED`. The file alone, or with files without
+  layers, works.
+- A view can name a layer that is not in the list of its file. This entry goes, and the notice is
+  `document_entry_removed` with `OCProperties.D.ON` or `OCProperties.D.OFF`.
 
 ### When pages move
 
@@ -215,7 +225,7 @@ These things differ in the result, but a person who reads it misses nothing:
 
 - The lists of pages, bookmarks, names and page numbers have a new order inside.
 - An empty list or an empty setting can be missing. So can a page label for a page that the file
-  does not have.
+  does not have, for example at the position -1 or 0.5.
 - A reference that only leads back to a page which another program took out is empty.
 - When you append, a relative link gets its full address, and a link names the new key of an
   attached file or the new number of a page.
@@ -451,12 +461,20 @@ notice. A test then takes parts out of the copy on purpose, and each time the ca
 of each file reach, and looks for it in the result. It shares no code with the functions. It runs
 on every file in both orders, as it is and with an unknown entry in every dictionary.
 
+Page labels and layers stand in lists that all files share, and one wrong value there can change the
+pages of another file. So the comparison reads the labels of the result page by page, and works out for
+all content of a layer whether viewers show it, in each file and in the result. The test that shares no
+code does the same with the labels that pdf.js shows, and with every layer that a page uses in its
+content, forms, comments and patterns. The collection has pages that `qpdf` and `pypdf` took out
+of a file with layers.
+
 Another test puts each kind of action that can name a page, or something on it, into every place
 where an action can stand, and appends the file. An action that lost its target must be
 reported.
 
 `bun run test:pdf-collection` adds 44 public files and Poppler as a second reader. It joins
-every file with four others in front and behind, not only with two. It compares a picture of every page at 96 dpi:
+every file with four others in front and behind, not only with two. Files with layers are also
+joined with each other, in both orders. The script compares a picture of every page at 96 dpi:
 
 - A page that did not turn must be the same in every pixel.
 - A page that turned is drawn anew, and the edges of small letters differ. The mean

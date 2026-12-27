@@ -256,6 +256,12 @@ if (shard) {
         () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
         ...readable().map((sample) => () => check(sample)),
         () => checkPairs("pairs: comments and a form", comments()),
+        // Poppler hides content when the result does not list its layer.
+        () =>
+          checkPairs(
+            "pairs: files with and without a list of layers",
+            readable().filter(({ name }) => name.startsWith("layers")),
+          ),
         // Without Poppler, which has drawn each of these files in its own row.
         ...PARTNERS.map((partner) => () => {
           const samples = readable();

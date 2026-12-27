@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { hex, latin1, type RawOptions, RawPdf, revise, unicode } from "./raw-pdf";
 
 /**
- * The collection of difficult files. Everything is made in code, with invented content, so no file is stored in Git.
+ * The collection of difficult files. Everything is made in code, with invented content. Only two files are stored in Git: the
+ * first page of a file from `layerPages`, taken out with `qpdf --empty --pages` and with `pypdf`.
  * `scripts/pdf-collection.ts` adds public files by address.
  */
 
@@ -335,6 +337,78 @@ const layers = (title: string, view = true) => {
   return draft.build(
     `/OCProperties << /OCGs [${on} 0 R ${off} 0 R] ${view ? `/D << /Name (default) /Order [${on} 0 R ${off} 0 R] /OFF [${off} 0 R] >>` : ""} >>`,
   );
+};
+
+const taken = (program: string) => new Uint8Array(readFileSync(`${import.meta.dir}/files/layers-${program}.pdf`));
+
+const labels = (list: string) => {
+  const draft = new Draft("odd labels");
+  for (let i = 0; i < 2; i++) draft.page();
+  return draft.build(`/PageLabels << /Nums [${list}] >>`);
+};
+
+/** What content can name instead of a layer. `group` is a reference to one. */
+export const MEMBERSHIPS = {
+  layer: (group: string) => group,
+  default: (group: string) => `<< /Type /OCMD /OCGs [${group}] >>`,
+  single: (group: string) => `<< /Type /OCMD /OCGs ${group} >>`,
+  AllOn: (group: string) => `<< /Type /OCMD /OCGs [${group}] /P /AllOn >>`,
+  Or: (group: string) => `<< /Type /OCMD /VE [/Or ${group}] >>`,
+  And: (group: string) => `<< /Type /OCMD /VE [/And ${group} [/Or ${group}]] >>`,
+};
+/** What some programs write for a header that is only printed. It counts only when the document switches layers. */
+export const PRINTED = "/Usage << /View << /ViewState /OFF >> /Print << /PrintState /ON >> >>";
+/** These show something only while a layer is off. */
+export const REVERSED = {
+  AnyOff: (group: string) => `<< /Type /OCMD /OCGs [${group}] /P /AnyOff >>`,
+  AllOff: (group: string) => `<< /Type /OCMD /OCGs [${group}] /P /AllOff >>`,
+  Not: (group: string) => `<< /Type /OCMD /VE [/Not ${group}] >>`,
+};
+/**
+ * Everything on the page belongs to a layer: marked content, a form, a comment and a pattern, each with a layer of its own.
+ * `catalog` gets the references to these layers. Without a list there, viewers show all of it.
+ */
+export const layerPages = (
+  title: string,
+  catalog: (groups: readonly string[]) => string = () => "",
+  { memberships = MEMBERSHIPS as Record<string, (group: string) => string>, pages = 1, usage = "" } = {},
+) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const [group, ...others] = ["content", "form", "comment", "pattern"].map(
+    (use) => `${pdf.add(`<< /Type /OCG /Name (${title} ${use}) ${usage} >>`)} 0 R`,
+  );
+  const [form, comment, pattern] = others.map((other) => `${pdf.add(MEMBERSHIPS.default(other))} 0 R`);
+  const names = Object.keys(memberships);
+  const content = names.map(
+    (name, at) =>
+      `/OC /${name} BDC 0.${at + 1} 0 0.4 rg 220 ${100 + at * 30} 30 20 re f BT /F1 12 Tf 25 ${100 + at * 30} Td (${name} text) Tj ET EMC`,
+  );
+  const box = "/BBox [0 0 40 40] /Resources << >>";
+  const drawn = pdf.stream(`/Type /XObject /Subtype /Form ${box} /OC ${form}`, "0 0.5 0 rg 0 0 40 40 re f");
+  const look = pdf.stream(`/Type /XObject /Subtype /Form ${box}`, "0 0 0.8 rg 0 0 40 40 re f");
+  const tile = pdf.stream(
+    `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /XStep 10 /YStep 10 /BBox [0 0 10 10] /Resources << /Properties << /Own ${pattern} >> >>`,
+    "/OC /Own BDC 0.9 0.6 0 rg 0 0 10 10 re f EMC",
+  );
+  const list = names.map((name) => `/${name} ${name === "layer" ? group : `${pdf.add(memberships[name]!(group!))} 0 R`}`);
+  for (let i = 0; i < pages; i++) {
+    const note = pdf.add(
+      `<< /Type /Annot /Subtype /Square /Rect [20 300 60 340] /F 4 /AP << /N ${look} 0 R >> /OC ${comment} /Contents (a square) >>`,
+    );
+    const page =
+      pdf.objects[
+        draft.page({
+          annotations: [`${note} 0 R`],
+          content: `${content.join("\n")}\nq 1 0 0 1 100 300 cm /Drawn Do Q /Pattern cs /Tile scn 180 300 40 40 re f`,
+        })
+      ]!;
+    page.body = page.body.replace(
+      "/Resources <<",
+      `/Resources << /Properties << ${list.join(" ")} >> /XObject << /Drawn ${drawn} 0 R >> /Pattern << /Tile ${tile} 0 R >>`,
+    );
+  }
+  return draft.build(catalog([group!, ...others]));
 };
 
 /** Tags for screen readers. */
@@ -1150,10 +1224,17 @@ export const readable = (): Sample[] => [
   { name: "bookmarks", bytes: bookmarks("book") },
   { name: "bookmarks-same-names", bytes: bookmarks("second book", { compressed: true }) },
   { name: "labels-start-late", bytes: lateLabels() },
+  { name: "labels-between-pages", bytes: labels("-1 << /S /r >> 0 << /S /D >> 0.5 << /S /D >>") },
+  { name: "labels-from-zero", bytes: labels("0 << /S /D /St 0 >>") },
   { name: "fields-without-a-name", bytes: nameless() },
   { name: "layers", bytes: layers("layers") },
   { name: "layers-more", bytes: layers("more layers") },
   { name: "layers-without-view", bytes: layers("all layers", false) },
+  { name: "layers-unlisted", bytes: layerPages("unlisted layers") },
+  { name: "layers-only-printed", bytes: layerPages("printed", undefined, { usage: PRINTED }) },
+  { name: "layers-qpdf", bytes: taken("qpdf") },
+  { name: "layers-pypdf", bytes: taken("pypdf") },
+  { name: "layers-empty-view", bytes: layerPages("empty view", () => "/OCProperties << /D << >> >>") },
   { name: "tagged", bytes: tagged("tagged") },
   { name: "tagged-more", bytes: tagged("more tagged") },
   { name: "notes-and-scripts", bytes: extras() },

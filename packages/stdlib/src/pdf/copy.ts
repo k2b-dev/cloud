@@ -178,6 +178,10 @@ export class Copier {
     this.account.value(value, this.quiet ? "=back" : this.lose("Private"));
     return PDFNull;
   }
+  /** The objects of the file that something in the result refers to. */
+  copied() {
+    return this.copies.keys();
+  }
   /** Reports references to a part that the finished result does not have, for example to the form of a later file. */
   reportMissing() {
     for (const [ref, back] of this.named)

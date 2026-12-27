@@ -16,7 +16,7 @@ import { altered, Copier } from "./copy";
 import { addedEntries, countsForAll, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
-import { hasOpenComments, labelsOf, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
+import { hasOpenComments, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
 import { isText, name, Pace, partsOf, Refusal, Source, type SourcePage } from "./source";
 import { writeFile } from "./write";
 
@@ -375,6 +375,8 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     set("Dests", places);
     set("AF", files);
   });
+  // Named pictures and attached files can use layers too.
+  await drain();
   const layers = await step(undefined, () => writeLayers(copiers, out, pace));
   if (layers) {
     out.assign(placeOf("OCProperties"), layers);
@@ -460,7 +462,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     source: copier.source,
     pages: copier.all,
     account: copier.account,
-    labels: labelsOf(copier.source, copier.all),
     attached: copier.attached,
     pageFor: (page: PDFObject) => refs[kept[document]!.get(page as PDFRef) ?? -1],
     pageOfTag: (tag: PDFObject) => copier.pageOfTag(tag),

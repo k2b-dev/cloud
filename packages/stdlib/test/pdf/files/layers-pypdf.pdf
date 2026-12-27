@@ -1,0 +1,238 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<<
+/Producer (pypdf)
+>>
+endobj
+2 0 obj
+<<
+/Type /Pages
+/Count 1
+/Kids [ 4 0 R ]
+>>
+endobj
+3 0 obj
+<<
+/Type /Catalog
+/Pages 2 0 R
+>>
+endobj
+4 0 obj
+<<
+/Type /Page
+/MediaBox [ 0 0 300 400 ]
+/Resources <<
+/Properties <<
+/layer 5 0 R
+/default 6 0 R
+/single 7 0 R
+/AllOn 8 0 R
+/Or 9 0 R
+/And 10 0 R
+>>
+/XObject <<
+/Drawn 11 0 R
+>>
+/Pattern <<
+/Tile 14 0 R
+>>
+/Font <<
+/F1 17 0 R
+>>
+>>
+/Contents 18 0 R
+/Annots [ 19 0 R ]
+/Parent 2 0 R
+>>
+endobj
+5 0 obj
+<<
+/Type /OCG
+/Name (taken out content)
+>>
+endobj
+6 0 obj
+<<
+/Type /OCMD
+/OCGs [ 5 0 R ]
+>>
+endobj
+7 0 obj
+<<
+/Type /OCMD
+/OCGs 5 0 R
+>>
+endobj
+8 0 obj
+<<
+/Type /OCMD
+/OCGs [ 5 0 R ]
+/P /AllOn
+>>
+endobj
+9 0 obj
+<<
+/Type /OCMD
+/VE [ /Or 5 0 R ]
+>>
+endobj
+10 0 obj
+<<
+/Type /OCMD
+/VE [ /And 5 0 R [ /Or 5 0 R ] ]
+>>
+endobj
+11 0 obj
+<<
+/Type /XObject
+/Subtype /Form
+/BBox [ 0 0 40 40 ]
+/Resources <<
+>>
+/OC 12 0 R
+/Length 25
+>>
+stream
+0 0.5 0 rg 0 0 40 40 re f
+endstream
+endobj
+12 0 obj
+<<
+/Type /OCMD
+/OCGs [ 13 0 R ]
+>>
+endobj
+13 0 obj
+<<
+/Type /OCG
+/Name (taken out form)
+>>
+endobj
+14 0 obj
+<<
+/Type /Pattern
+/PatternType 1
+/PaintType 1
+/TilingType 1
+/XStep 10
+/YStep 10
+/BBox [ 0 0 10 10 ]
+/Resources <<
+/Properties <<
+/Own 15 0 R
+>>
+>>
+/Length 44
+>>
+stream
+/OC /Own BDC 0.9 0.6 0 rg 0 0 10 10 re f EMC
+endstream
+endobj
+15 0 obj
+<<
+/Type /OCMD
+/OCGs [ 16 0 R ]
+>>
+endobj
+16 0 obj
+<<
+/Type /OCG
+/Name (taken out pattern)
+>>
+endobj
+17 0 obj
+<<
+/Type /Font
+/Subtype /Type1
+/BaseFont /Helvetica
+/Encoding /WinAnsiEncoding
+>>
+endobj
+18 0 obj
+<<
+/Length 710
+>>
+stream
+0.1 0.5 0.1 rg 20 20 37 25 re f 0 g BT /F1 14 Tf 25 60 Td (taken out page 1) Tj ET
+/OC /layer BDC 0.1 0 0.4 rg 220 100 30 20 re f BT /F1 12 Tf 25 100 Td (layer text) Tj ET EMC
+/OC /default BDC 0.2 0 0.4 rg 220 130 30 20 re f BT /F1 12 Tf 25 130 Td (default text) Tj ET EMC
+/OC /single BDC 0.3 0 0.4 rg 220 160 30 20 re f BT /F1 12 Tf 25 160 Td (single text) Tj ET EMC
+/OC /AllOn BDC 0.4 0 0.4 rg 220 190 30 20 re f BT /F1 12 Tf 25 190 Td (AllOn text) Tj ET EMC
+/OC /Or BDC 0.5 0 0.4 rg 220 220 30 20 re f BT /F1 12 Tf 25 220 Td (Or text) Tj ET EMC
+/OC /And BDC 0.6 0 0.4 rg 220 250 30 20 re f BT /F1 12 Tf 25 250 Td (And text) Tj ET EMC
+q 1 0 0 1 100 300 cm /Drawn Do Q /Pattern cs /Tile scn 180 300 40 40 re f
+endstream
+endobj
+19 0 obj
+<<
+/Type /Annot
+/Subtype /Square
+/Rect [ 20 300 60 340 ]
+/F 4
+/AP <<
+/N 20 0 R
+>>
+/OC 21 0 R
+/Contents (a square)
+>>
+endobj
+20 0 obj
+<<
+/Type /XObject
+/Subtype /Form
+/BBox [ 0 0 40 40 ]
+/Resources <<
+>>
+/Length 25
+>>
+stream
+0 0 0.8 rg 0 0 40 40 re f
+endstream
+endobj
+21 0 obj
+<<
+/Type /OCMD
+/OCGs [ 22 0 R ]
+>>
+endobj
+22 0 obj
+<<
+/Type /OCG
+/Name (taken out comment)
+>>
+endobj
+xref
+0 23
+0000000000 65535 f 
+0000000015 00000 n 
+0000000054 00000 n 
+0000000113 00000 n 
+0000000162 00000 n 
+0000000463 00000 n 
+0000000521 00000 n 
+0000000570 00000 n 
+0000000615 00000 n 
+0000000674 00000 n 
+0000000725 00000 n 
+0000000792 00000 n 
+0000000946 00000 n 
+0000000997 00000 n 
+0000001053 00000 n 
+0000001292 00000 n 
+0000001343 00000 n 
+0000001402 00000 n 
+0000001500 00000 n 
+0000002262 00000 n 
+0000002395 00000 n 
+0000002538 00000 n 
+0000002589 00000 n 
+trailer
+<<
+/Size 23
+/Root 3 0 R
+/Info 1 0 R
+>>
+startxref
+2648
+%%EOF

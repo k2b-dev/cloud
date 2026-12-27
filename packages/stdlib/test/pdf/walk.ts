@@ -13,6 +13,7 @@ import {
   PDFString,
 } from "@cantoo/pdf-lib";
 import type { PdfNotice } from "../../src/pdf";
+import { openPdfjs } from "./readers";
 
 /**
  * Goes through everything that the pages, the bookmarks, the names and the catalog of each file reach, and looks for it in
@@ -420,6 +421,7 @@ class Walk {
       if (kind === "page" && (["Parent", "Type", "Rotate"].includes(key) || this.named(`Page.${key}`))) continue;
       if (kind === "page" && ((key === "B" && this.named("Threads")) || (key === "DPart" && this.named("DPartRoot")))) continue;
       if (kind === "target" && key === "D") continue;
+      if (key === "Usage" && this.named("OCProperties.OCGs.Usage")) continue;
       if (this.later) {
         const tagged = this.notices.has("tags_removed");
         const none = !this.document.catalog.has(PDFName.of("StructTreeRoot"));
@@ -440,6 +442,111 @@ class Walk {
   }
 }
 
+/** Entries that lead on to what a page draws. Those of the second list lead to a dictionary with names that somebody chose. */
+const DRAWN = new Set("Resources OC OCGs VE SMask Mask G Alternates Image MK I RI IX".split(" "));
+const DRAWN_BY_NAME = new Set("Properties XObject Pattern Font ExtGState AP N R D".split(" "));
+/**
+ * Every layer and every membership (`OCMD`) that something on a page uses, and whether it is shown: in marked content, forms,
+ * pictures, comments and patterns. Some viewers hide a membership when the list of the document lacks its layers.
+ */
+const layersOf = (document: PDFDocument): string[][] => {
+  const { context, catalog } = document;
+  const get = (value: PDFObject | undefined) => (value instanceof PDFRef ? context.lookup(value) : value);
+  const at = (value: PDFObject | undefined, key: string) => (value instanceof PDFDict ? get(value.get(name(key))) : undefined);
+  const items = (value: PDFObject | undefined) => (value instanceof PDFArray ? value.asArray() : []);
+  const types = [name("OCG"), name("OCMD")] as (PDFObject | undefined)[];
+  const properties = get(catalog.get(name("OCProperties")));
+  const [list, view] = [at(properties, "OCGs"), at(properties, "D")];
+  const switches = list instanceof PDFArray && view instanceof PDFDict;
+  const states = new Map(items(list).map((layer) => [layer, at(view, "BaseState") !== name("OFF")]));
+  for (const [key, on] of [["ON", true] as const, ["OFF", false] as const])
+    for (const layer of items(at(view, key))) if (states.has(layer)) states.set(layer, on);
+  // pdf.js also follows what a listed layer says about the screen and about paper.
+  for (const layer of states.keys())
+    for (const use of ["View", "Print"]) if (at(at(at(get(layer), "Usage"), use), `${use}State`) === name("OFF")) states.set(layer, false);
+  const rule = (part: PDFObject): boolean => {
+    const found = get(part);
+    if (!(found instanceof PDFArray)) return states.get(part) ?? true;
+    const [word, ...parts] = found.asArray();
+    const values = parts.map(rule);
+    return word === name("Not") ? !values[0] : word === name("Or") ? values.includes(true) : !values.includes(false);
+  };
+  const isShown = (value: PDFObject, dict: PDFDict) => {
+    if (!switches) return true;
+    if (at(dict, "Type") === name("OCG")) return states.get(value) ?? true;
+    if (at(dict, "VE") instanceof PDFArray) return rule(at(dict, "VE")!);
+    const layers = at(dict, "OCGs");
+    if (!layers) return true;
+    const known = (layers instanceof PDFArray ? layers.asArray() : [dict.get(name("OCGs"))!]).flatMap((layer) => states.get(layer) ?? []);
+    const policy = String(at(dict, "P") ?? "/AnyOn");
+    return (
+      { "/AllOn": !known.includes(false), "/AnyOff": known.includes(false), "/AllOff": !known.includes(true) }[policy] ??
+      known.includes(true)
+    );
+  };
+  return document.getPages().map(({ node }) => {
+    const found: string[] = [];
+    const seen = new Set<PDFObject>();
+    const open: (PDFObject | undefined)[] = [node.Resources(), node.Annots()];
+    while (open.length > 0) {
+      const value = open.pop();
+      const target = get(value);
+      if (!value || !target || seen.has(target)) continue;
+      seen.add(target);
+      const dict = target instanceof PDFStream ? target.dict : target;
+      if (dict instanceof PDFArray) open.push(...dict.asArray());
+      if (!(dict instanceof PDFDict)) continue;
+      if (types.includes(at(dict, "Type")))
+        found.push(
+          `${at(dict, "Type")} ${at(dict, "Name") ?? at(dict, "VE") ?? at(dict, "P") ?? ""}`.replace(/\d+ 0 R/g, "layer") +
+            (isShown(value, dict) ? " shown" : " hidden"),
+        );
+      // Data of a program can name anything, also other pages. It draws nothing.
+      for (const [key, item] of dict.entries()) {
+        const [word, found] = [keyOf(key), get(item)];
+        if (DRAWN.has(word) || DRAWN_BY_NAME.has(word)) open.push(item);
+        if (DRAWN_BY_NAME.has(word) && found instanceof PDFDict) open.push(...found.values());
+      }
+    }
+    return found.sort();
+  });
+};
+const labelsOf = async (bytes: Uint8Array) => {
+  const document = await openPdfjs(bytes);
+  const labels = await document.getPageLabels();
+  await document.loadingTask.destroy();
+  return labels;
+};
+/** Page labels as pdf.js shows them, and what hangs on layers. Both stand in lists that all files share. */
+const changedPages = async (
+  files: readonly Uint8Array[],
+  documents: readonly PDFDocument[],
+  result: { bytes: Uint8Array; notices: readonly PdfNotice[] },
+  after: PDFDocument,
+): Promise<string[]> => {
+  const [got, ...labels] = await Promise.all([result.bytes, ...files].map(labelsOf));
+  /** pdf.js shows no label of a file with a wrong value, and a notice names this value. */
+  const wrong = files.map((_, index) =>
+    result.notices.some(
+      (notice) => notice.code === "document_entry_removed" && (notice.document ?? 0) === index && /^PageLabels\.(S|St)$/.test(notice.entry),
+    ),
+  );
+  const listed = labels.some(Boolean) || wrong.includes(true);
+  const layers = layersOf(after);
+  const pages = documents.flatMap((document, file) => layersOf(document).map((layers, index) => ({ file, index, layers })));
+  return [
+    ...(listed === Boolean(got) ? [] : [`page labels: ${JSON.stringify(labels)} became ${JSON.stringify(got)}`]),
+    ...pages.flatMap(({ file, index, layers: before }, position) => {
+      const label = labels[file]?.[index] ?? String(index + 1);
+      const now = layers[position] ?? [];
+      return [
+        ...(!got || wrong[file] || got[position] === label ? [] : [`page label ${label} became ${got[position]}`]),
+        ...(String(before) === String(now) ? [] : [`file ${file}, page ${index + 1}: ${before} became ${now}`]),
+      ];
+    }),
+  ];
+};
+
 /** A bookmark can also lose only its action. */
 const codesOf = (kind: Holder["kind"]): PdfNotice["code"][] => (kind === "bookmarks_removed" ? [kind, "links_removed"] : [kind]);
 
@@ -449,9 +556,10 @@ export const missing = async (
   result: { bytes: Uint8Array; notices: readonly PdfNotice[] },
 ): Promise<string[]> => {
   const documents = await Promise.all(files.map(open));
-  const after = new Walk(await open(result.bytes), 0);
+  const whole = await open(result.bytes);
+  const after = new Walk(whole, 0);
   after.run();
-  const problems: string[] = [];
+  const problems = await changedPages(files, documents, result, whole);
   /** What the files have together. The result cannot tell from which of them a thing came. */
   const all = new Map<string, { count: number; ways: string[]; holders: (Holder & { document: number })[] }>();
   const told = (document: number, kind: Holder["kind"]) =>

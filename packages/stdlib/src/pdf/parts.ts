@@ -7,7 +7,7 @@ import {
   PDFNull,
   PDFNumber,
   type PDFObject,
-  type PDFRef,
+  PDFRef,
   type PDFString,
 } from "@cantoo/pdf-lib";
 import type { Why } from "./account";
@@ -431,13 +431,45 @@ export const writeNames = async (
   };
 };
 
+/** A layer. Content can use it whether the document lists it or not. */
+const GROUP = name("OCG");
+const USAGE = name("Usage");
+/** A layer can say that it is off on the screen or on paper, for example a header that is only printed. */
+const isOffForSomeUse = (source: Source, layer: PDFDict) =>
+  ["View", "Print"].some(
+    (use) => source.get(source.dict(source.dict(layer.get(USAGE))?.get(name(use)))?.get(name(`${use}State`))) === name("OFF"),
+  );
+/** How a view switches layers. When files come together, the result says it for each layer. */
+const SWITCHES: ReadonlySet<PDFName> = new Set(["ON", "OFF"].map(name));
 /**
- * Layers. A layer that was switched off in its file stays switched off. Some programs leave out the default view or the list.
- * Viewers then show all layers, and so does the result: without a view, or with these layers switched on in that of another
- * file.
+ * Layers. A layer that was switched off in its file stays switched off. Viewers switch layers only in a document that has
+ * both a list of them and a view. Without one of these, they show everything, and so does the result: it gets no list that
+ * the files do not have, and when another file brings both, the layers of such a file are listed and on.
  */
 export const writeLayers = async (copiers: readonly Copier[], out: PDFContext, pace: Pace): Promise<PDFDict | undefined> => {
-  let result: PDFDict | undefined;
+  const files = copiers.flatMap((copier) => {
+    const { source } = copier;
+    const from = source.dict(source.catalog.get(name("OCProperties")));
+    const [settings, listed] = [source.get(from?.get(D)), source.get(from?.get(OCGS))];
+    if ((settings && !(settings instanceof PDFDict)) || (listed && !(listed instanceof PDFArray)))
+      throw source.damaged("The list of layers is damaged.");
+    return { copier, source, from, settings, listed, layers: source.array(listed) };
+  });
+  const base = files.find(({ from }) => from);
+  if (!base?.from) return undefined;
+  const result = base.copier.dictionary(base.from, new Set([OCGS, D]));
+  const view = PDFDict.withContext(out);
+  const alone = copiers.length === 1;
+  if (files.some(({ settings }) => settings)) result.set(D, view);
+  for (const [key, value] of base.source.entries(base.settings)) {
+    if (pace.due) await pace.pause();
+    if (alone || !SWITCHES.has(key))
+      view.set(key, base.source.get(value) instanceof PDFArray ? base.copier.list(base.source.array(value)) : base.copier.copy(value));
+  }
+  // Some viewers stop at an empty place in the list, so one file keeps its places.
+  if (alone && base.listed) result.set(OCGS, base.copier.list(base.layers));
+  if (alone) return result;
+
   const list = (dict: PDFDict, key: string) => {
     const found = dict.get(name(key));
     if (found instanceof PDFArray) return found;
@@ -445,57 +477,55 @@ export const writeLayers = async (copiers: readonly Copier[], out: PDFContext, p
     dict.set(name(key), created);
     return created;
   };
-  /** The first file with layers, and the uses for which it switches layers on and off. */
-  let base: { copier: Copier; intent: string } | undefined;
-  for (const copier of copiers) {
-    const { source } = copier;
-    const from = source.dict(source.catalog.get(name("OCProperties")));
+  const add = (copy: PDFObject, state: "ON" | "OFF") => {
+    list(result, "OCGs").push(copy);
+    list(view, state).push(copy);
+  };
+  const switches = files.some(({ settings }) => settings) && files.some(({ listed }) => listed);
+  /** A layer of a file that switches none. In the list, its own words about its use would hide it in some viewers. */
+  const show = async (copier: Copier, layer: PDFObject) => {
+    const copy = copier.copy(layer);
+    if (copy === PDFNull) return;
+    add(copy, "ON");
+    const before = copier.source.dict(layer);
+    if (!switches || !before || !isOffForSomeUse(copier.source, before)) return;
+    await copier.drain(pace);
+    out.lookup(copy, PDFDict).delete(USAGE);
+    copier.account.entry(before, USAGE, copier.lose("OCProperties.OCGs.Usage"));
+  };
+  const intentOf = ({ source, settings }: (typeof files)[number]) => String(source.get(settings?.get(INTENT)) ?? "/View");
+  const intent = intentOf(base);
+  if (files.some(({ listed }) => listed)) list(result, "OCGs");
+  for (const file of files) {
+    const { copier, source, from, settings, layers } = file;
     if (!from) continue;
-    const [settings, listed] = [source.get(from.get(D)), source.get(from.get(OCGS))];
-    if ((settings && !(settings instanceof PDFDict)) || (listed && !(listed instanceof PDFArray)))
+    // For some viewers, anything else in the list ends it, also for the files behind this one.
+    if (layers.some((layer) => source.get(layer) && !(layer instanceof PDFRef && source.dict(layer))))
       throw source.damaged("The list of layers is damaged.");
-    const all = source.array(from.get(OCGS));
     const own = (key: string) => source.array(settings?.get(name(key)));
-    const intent = String(source.get(settings?.get(name("Intent"))) ?? "/View");
-    base ??= { copier, intent };
-    if (intent !== base.intent) base.copier.widened.add("OCProperties.D.Intent");
-    const first = base.copier.source;
-    const shared = first.dict(first.dict(first.catalog.get(name("OCProperties")))?.get(D));
-    // One view has one name, one author and one kind of list.
-    for (const key of base.copier === copier ? [] : ["Name", "Creator", "ListMode", "Intent"].map(name)) {
-      const value = source.get(settings?.get(key));
-      if (!settings || !value) continue;
-      const same = key === INTENT ? intent === base.intent : String(value) === String(first.get(shared?.get(key)));
-      copier.account.entry(settings, key, same ? "=same" : copier.lose(`OCProperties.D.${source.nameOf(key)}`));
-    }
-    const known = new Set(all);
-    for (const key of base.copier === copier ? [] : ["ON", "OFF"])
+    const known = new Set(layers);
+    for (const key of ["ON", "OFF"])
       if (own(key).some((layer) => source.get(layer) && !known.has(layer))) copier.lose(`OCProperties.D.${key}`);
-    if (!result) {
-      result = copier.dictionary(from, new Set([OCGS, D]));
-      // Some viewers stop at an empty place in the list, so one file keeps its places.
-      if (listed) result.set(OCGS, copier.list(all, copiers.length > 1));
-      if (!settings) continue;
-      const view = PDFDict.withContext(out);
-      for (const [key, value] of source.entries(settings)) {
-        if (pace.due) await pace.pause();
-        view.set(key, source.get(value) instanceof PDFArray ? copier.list(source.array(value)) : copier.copy(value));
-      }
-      result.set(D, view);
-      continue;
-    }
-    const before = result.get(D);
-    const view = before instanceof PDFDict ? before : PDFDict.withContext(out);
-    if (settings) result.set(D, view);
     const off = new Set(own("OFF"));
     const on = new Set(own("ON"));
     const hidden = source.get(settings?.get(name("BaseState"))) === name("OFF");
-    for (const layer of all) {
+    for (const layer of layers) {
       if (pace.due) await pace.pause();
+      if (!settings) {
+        await show(copier, layer);
+        continue;
+      }
       const copy = copier.copy(layer);
-      if (copy === PDFNull) continue;
-      list(result, "OCGs").push(copy);
-      list(view, off.has(layer) || (hidden && !on.has(layer)) ? "OFF" : "ON").push(copy);
+      if (copy !== PDFNull) add(copy, off.has(layer) || (hidden && !on.has(layer)) ? "OFF" : "ON");
+    }
+    if (file === base) continue;
+    if (intentOf(file) !== intent) base.copier.widened.add("OCProperties.D.Intent");
+    // One view has one name, one author and one kind of list.
+    for (const key of ["Name", "Creator", "ListMode", "Intent"].map(name)) {
+      const value = source.get(settings?.get(key));
+      if (!settings || !value) continue;
+      const same = key === INTENT ? intentOf(file) === intent : String(value) === String(base.source.get(base.settings?.get(key)));
+      copier.account.entry(settings, key, same ? "=same" : copier.lose(`OCProperties.D.${source.nameOf(key)}`));
     }
     for (const key of ["Order", "AS", "RBGroups", "Locked"]) {
       if (pace.due) await pace.pause();
@@ -504,13 +534,24 @@ export const writeLayers = async (copiers: readonly Copier[], out: PDFContext, p
     const configs = source.get(from.get(name("Configs")));
     if (configs && !(configs instanceof PDFArray && configs.size() === 0)) copier.lose("OCProperties.Configs");
   }
+  if (!switches) return result;
+  for (const file of files) {
+    if (file.settings && file.listed) continue;
+    const known = new Set(file.layers);
+    for (const ref of file.copier.copied()) {
+      if (pace.due) await pace.pause();
+      if (known.has(ref) || file.source.get(file.source.dict(ref)?.get(name("Type"))) !== GROUP) continue;
+      await show(file.copier, ref);
+      if (intent !== intentOf(file)) base.copier.widened.add("OCProperties.D.Intent");
+    }
+  }
   return result;
 };
 /** How a label can count. Viewers throw away the whole list of labels when one entry has anything else. */
 const STYLES: ReadonlySet<PDFName> = new Set(["D", "R", "r", "A", "a"].map(name));
 const LARGEST = 2 ** 31 - 1;
 type Label = { style?: PDFName; prefix?: PDFString | PDFHexString; number: number };
-export const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
+const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
   const entries = source.tree(source.catalog.get(name("PageLabels")), "Nums");
   /** Entries of labels that the result does not take over. */
   const lost = new Set<string>();

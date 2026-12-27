@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { type PDFDict, PDFName, PDFNull, PDFString } from "@cantoo/pdf-lib";
-import { Draft, readable } from "../../test/pdf/collection";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNull, PDFNumber, PDFString } from "@cantoo/pdf-lib";
+import { Draft, layerPages, MEMBERSHIPS, PRINTED, REVERSED, readable } from "../../test/pdf/collection";
+import { readPdfjs } from "../../test/pdf/readers";
 import { MISREAD, marked, missing } from "../../test/pdf/walk";
 import { type PdfNotice, pdf } from ".";
 import { Copier } from "./copy";
@@ -182,4 +183,201 @@ test("a form that lists a field below another one, which does not know it", asyn
       message: "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.",
       document: 0,
     });
+});
+
+describe("one list for all files", () => {
+  const layered = readable().find(({ name }) => name === "layers")!.bytes;
+  /** Viewers show everything in a file that lacks the list of layers or the view. */
+  const WITHOUT: Record<string, (groups: readonly string[]) => string> = {
+    "no list of layers": () => "",
+    "a view without a list": () => "/OCProperties << /D << /BaseState /OFF >> >>",
+    "a list without a view": (groups) => `/OCProperties << /OCGs [${groups.join(" ")}] >>`,
+    "a list with some of the layers, without a view": (groups) => `/OCProperties << /OCGs [${groups[1]}] >>`,
+  };
+  for (const [label, catalog] of Object.entries(WITHOUT)) {
+    test(`content of layers stays: ${label}`, async () => {
+      const file = layerPages("open", catalog);
+      for (const files of [[file], [file, plain], [file, layered], [layered, file], [file, layered, file], [plain, file, layered]]) {
+        const result = await pdf.append(files);
+        if (!result.ok) throw new Error(result.error.message);
+        expect(await missing(files, result.data)).toEqual([]);
+        const { layers } = await readPdfjs(result.data.bytes);
+        if (files.includes(layered))
+          expect(layers).toMatchObject({
+            "open content": true,
+            "open form": true,
+            "open comment": true,
+            "open pattern": true,
+            "layers hidden": false,
+          });
+      }
+    });
+    for (const [rule, make] of Object.entries(REVERSED))
+      test(`content that needs a layer to be off is refused next to other layers: ${label}, ${rule}`, async () => {
+        const file = layerPages("open", catalog, { memberships: { [rule]: make } });
+        expect(await check(file)).toEqual([]);
+        expect(await check(plain, file)).toEqual([]);
+        for (const [files, document] of [
+          [[file, layered], 0],
+          [[layered, file], 1],
+        ] as const)
+          expect(await pdf.append([...files])).toMatchObject({
+            error: { code: "UNSUPPORTED", document, message: expect.stringContaining("layer (OCMD)") },
+          });
+      });
+  }
+  test("a layer that is off for some use stays visible, and a notice says that this is gone", async () => {
+    const use: PdfNotice[] = [{ code: "document_entry_removed", document: 1, entry: "OCProperties.OCGs.Usage" }];
+    for (const usage of [PRINTED, "/Usage << /Print << /PrintState /OFF >> >>"])
+      for (const [label, catalog] of Object.entries(WITHOUT)) {
+        const file = layerPages("open", catalog, { usage });
+        for (const [first, notices] of [
+          [layered, use],
+          // With this view, the list of the file starts to count.
+          [layerPages("view", () => "/OCProperties << /D << >> >>"), label.startsWith("a list") ? use : []],
+        ] as const) {
+          const result = await pdf.append([first, file]);
+          if (!result.ok) throw new Error(result.error.message);
+          expect({ label, notices: result.data.notices }).toEqual({ label, notices: [...notices] });
+          expect(await missing([first, file], result.data)).toEqual([]);
+          expect(
+            Object.entries((await readPdfjs(result.data.bytes)).layers).filter(([name, on]) => name.startsWith("open") && !on),
+          ).toEqual([]);
+        }
+      }
+  });
+  test("content of layers in a file that switches them stays as it was", async () => {
+    for (const state of ["/ON", "/OFF"]) {
+      const file = layerPages("own", (groups) => `/OCProperties << /OCGs [${groups.join(" ")}] /D << ${state} [${groups[0]}] >> >>`, {
+        memberships: { ...MEMBERSHIPS, ...REVERSED },
+      });
+      for (const files of [
+        [file, layered],
+        [layered, file],
+        [file, layerPages("open")],
+      ])
+        expect(await check(...files)).toEqual([]);
+    }
+  });
+  test("the comparison finds content of a layer that is not in the list", async () => {
+    const file = layerPages("open");
+    const spy = spyOn(Copier.prototype, "copied").mockImplementation(() => new Map().keys());
+    try {
+      expect(await check(file, layered)).toStartWith("UNSUPPORTED");
+      expect(await check(layered, file)).toStartWith("UNSUPPORTED");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("an odd entry in the list of layers does not reach the layers of another file", async () => {
+    const odd = (list: string, view: string) => {
+      const draft = new Draft("odd");
+      const [known, unknown] = [draft.pdf.add("<< /Type /OCG /Name (known) >>"), draft.pdf.add("<< /Type /OCG /Name (unknown) >>")];
+      draft.page();
+      const fill = (text: string) => text.replaceAll("KNOWN", `${known} 0 R`).replaceAll("OTHER", `${unknown} 0 R`);
+      return draft.build(`/OCProperties << /OCGs [${fill(list)}] /D << ${fill(view)} >> >>`);
+    };
+    for (const [list, view, entries] of [
+      ["null KNOWN 999 0 R", "/OFF [null KNOWN] /ON [999 0 R]", []],
+      ["KNOWN", "/OFF [OTHER KNOWN] /ON [OTHER]", ["OCProperties.D.ON", "OCProperties.D.OFF"]],
+    ] as const) {
+      const file = odd(list, view);
+      for (const files of [
+        [file, layered],
+        [layered, file],
+      ]) {
+        const result = await pdf.append(files);
+        if (!result.ok) throw new Error(result.error.message);
+        const document = files.indexOf(file);
+        expect(result.data.notices.filter((notice) => "entry" in notice && /\.O(N|FF)$/.test(notice.entry))).toEqual(
+          entries.map((entry) => ({ code: "document_entry_removed", document, entry })),
+        );
+        const { catalog, context } = await PDFDocument.load(result.data.bytes, { updateMetadata: false });
+        const layers = catalog.lookup(PDFName.of("OCProperties"), PDFDict);
+        const all = layers.lookup(PDFName.of("OCGs"), PDFArray).asArray();
+        expect(all.map((layer) => context.lookup(layer) instanceof PDFDict)).toEqual([true, true, true]);
+        const states = ["ON", "OFF"].flatMap((key) => layers.lookup(PDFName.of("D"), PDFDict).lookup(PDFName.of(key), PDFArray).asArray());
+        expect(states.toSorted()).toEqual(all.toSorted());
+        expect((await readPdfjs(result.data.bytes)).layers).toEqual({ known: false, "layers shown": true, "layers hidden": false });
+      }
+    }
+    for (const list of ["5 KNOWN", "<< /Type /OCG /Name (direct) >> KNOWN"])
+      expect(await check(odd(list, ""), layered)).toStartWith("DAMAGED");
+  });
+
+  const labelled = (list: string) => {
+    const draft = new Draft("labels");
+    for (let page = 0; page < 2; page++) draft.page();
+    return draft.build(`/PageLabels << /Nums [${list}] >>`);
+  };
+  test("a wrong page label does not reach the labels of another file", async () => {
+    const good = labelled("0 << /P (A-) /S /D >>");
+    for (const [list, labels, entry] of [
+      ["0 << /S /D >> 0.5 << /S /D >>", ["1", "2"]],
+      ["-1 << /S /r >> 1 << /S /D >>", ["", "1"]],
+      ["0 << /S /D /St 0 >>", ["1", "2"], "PageLabels.St"],
+      ["0 << /S /D /St 1.5 >>", ["1", "2"], "PageLabels.St"],
+      ["0 << /S /D /St -3 >>", ["1", "2"], "PageLabels.St"],
+      ["0 << /S /Words /P (p) >>", ["p", "p"], "PageLabels.S"],
+    ] as const)
+      for (const last of [true, false]) {
+        const files = last ? [good, labelled(list)] : [labelled(list), good];
+        const result = await pdf.append(files);
+        if (!result.ok) throw new Error(result.error.message);
+        const own = ["A-1", "A-2"];
+        expect((await readPdfjs(result.data.bytes)).labels).toEqual(last ? [...own, ...labels] : [...labels, ...own]);
+        expect(result.data.notices).toEqual(entry ? [{ code: "document_entry_removed", document: last ? 1 : 0, entry }] : []);
+        expect(await missing(files, result.data)).toEqual([]);
+      }
+  });
+  test("the comparison finds a wrong number in the page labels", async () => {
+    // The second page has the number 4322, which stands nowhere in the file.
+    const file = labelled("0 << /S /D /St 4321 >>");
+    for (const wrong of [0, 1.5, 9]) {
+      const { of } = PDFNumber;
+      const spy = spyOn(PDFNumber, "of").mockImplementation((value) => of(value === 4322 ? wrong : value));
+      try {
+        const result = await pdf.reorderPages(file, [2, 1]);
+        expect(result.ok ? "ok" : result.error.message).toContain("no notice can name it: PageLabels");
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  });
+
+  test("odd bookmarks, places and attached files take nothing from another file", async () => {
+    const good = ["bookmarks", "attachments"].map((name) => readable().find((sample) => sample.name === name)!.bytes);
+    const bookmark = (entries: string) => (draft: Draft, page: number) => {
+      const [root, item] = [draft.pdf.reserve(), draft.pdf.reserve()];
+      draft.pdf.set(root, `<< /First ${item} 0 R /Last ${item} 0 R /Count 1.5 >>`);
+      draft.pdf.set(item, `<< /Parent ${root} 0 R /Dest [${page} 0 R /Fit] ${entries} >>`);
+      return `/Outlines ${root} 0 R`;
+    };
+    for (const catalog of [
+      bookmark("/Count 0.5"),
+      bookmark("/Title 5 /C [1 (x)] /F (x)"),
+      bookmark("/Title (odd) /A 5"),
+      () => "/Names << /EmbeddedFiles << /Names [(a) 5 (b) null (c) << >>] >> >>",
+      () => "/Names << /Dests << /Names [(a) 5 (b) null (c) << /D 1 >>] >> >> /Dests << /d 5 /e [] >>",
+      () => "/AF [5 null << >>]",
+    ]) {
+      const odd = withEntries(catalog);
+      for (const file of good) {
+        const before = await readPdfjs(file);
+        for (const files of [
+          [file, odd],
+          [odd, file],
+        ]) {
+          const result = await pdf.append(files);
+          if (!result.ok) throw new Error(result.error.message);
+          const after = await readPdfjs(result.data.bytes);
+          expect(after.attachments).toEqual(expect.arrayContaining(before.attachments));
+          expect(after.bookmarks.map((line) => line.replace(/\d+$/, ""))).toEqual(
+            expect.arrayContaining(before.bookmarks.map((line) => line.replace(/\d+$/, ""))),
+          );
+        }
+      }
+    }
+  });
 });

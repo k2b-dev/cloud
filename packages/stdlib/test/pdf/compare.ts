@@ -120,9 +120,11 @@ export const expected = (change: Change, notices: readonly PdfNotice[], found: R
     bookmarks: sources.flatMap((source, file) =>
       source.bookmarks.map((line) => line.replace(/ -> (\d+)$/, (_, target) => ` -> ${move(file, Number(target))}`)),
     ),
-    labels: sources.some((source) => source.labels)
-      ? picks.map(([file, index]) => sources[file]!.labels?.[index] ?? String(index + 1))
-      : null,
+    // pdf.js shows no label at all when a value in the list is wrong. The result leaves this value out.
+    labels:
+      sources.some((source) => source.labels) || notices.some((notice) => "entry" in notice && notice.entry.startsWith("PageLabels."))
+        ? picks.map(([file, index]) => sources[file]!.labels?.[index] ?? String(index + 1))
+        : null,
     // Of a file that does not say which layers are on, pdf.js shows all and lists none. In the result it can list them.
     layers: Object.assign(
       Object.fromEntries(Object.entries(found.layers).filter(([, shown]) => shown)),

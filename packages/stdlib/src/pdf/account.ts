@@ -85,15 +85,14 @@ const SWITCHES = keys("ON OFF BaseState");
 
 type Places = { old: ByName<PDFObject>; texts: ByName<PDFObject> };
 type Get = (value: PDFObject | undefined) => PDFObject | undefined;
-type Label = { style?: PDFObject; prefix?: PDFObject; number: number };
+/** `wrong`: entries with a value that no label can have. */
+type Label = { style?: PDFObject; prefix?: PDFObject; number: number; wrong: readonly string[] };
 
 /** What the comparison needs to know about one file. */
 export type Side = {
   source: Source;
   pages: readonly SourcePage[];
   account: Account;
-  /** The label of each page as a reader shows it. `listed`: the file has a list of them. */
-  labels: { listed: boolean; labels: readonly Label[] };
   /** The keys of the attached files in the result, in the order of the list in the file. */
   attached: readonly { key: Key }[];
   /** The page of the result for a page of the file. */
@@ -108,6 +107,101 @@ const switched = (view: PDFDict | undefined, get: Get) => {
   const list = (key: PDFName) => new Set(partsOf(get(view?.get(key))));
   const [on, off, base] = [list(ON), list(OFF), get(view?.get(name("BaseState")))];
   return (layer: PDFObject) => (off.has(layer) ? "OFF" : on.has(layer) || !base ? "ON" : base === OFF ? "OFF" : "ON");
+};
+const [TYPE, GROUP, MEMBERSHIP] = [name("Type"), name("OCG"), name("OCMD")];
+/** Levels of an expression that some viewers follow. */
+const DEEPEST = 50;
+/**
+ * Whether viewers show what belongs to a layer. A membership (`OCMD`) names several layers and says which of them must be on
+ * or off. Viewers differ when the list of the document does not have a layer that a membership names. This follows those
+ * that hide such content, because the others show it in any case.
+ */
+class Visibility {
+  private readonly isOn: ((layer: PDFObject) => boolean) | undefined;
+  private readonly listed: ReadonlySet<PDFObject>;
+  /** Thousands of memberships can share one list of layers. */
+  private readonly counted = new Map<PDFArray, { on: number; off: number }>();
+  private readonly known = new Map<PDFArray, boolean>();
+  constructor(
+    properties: PDFDict | undefined,
+    private readonly get: Get,
+  ) {
+    const [view, list] = [get(properties?.get(D)), get(properties?.get(OCGS))];
+    this.listed = new Set(partsOf(list));
+    if (!(view instanceof PDFDict) || !(list instanceof PDFArray)) return;
+    const state = switched(view, get);
+    // A layer in the list can itself say that it is off on the screen or on paper. Some viewers follow it.
+    const inside = (value: PDFObject | undefined, key: string) => {
+      const dict = get(value);
+      return dict instanceof PDFDict ? dict.get(name(key)) : undefined;
+    };
+    const isFor = (layer: PDFObject, use: string) => get(inside(inside(inside(layer, "Usage"), use), `${use}State`)) !== OFF;
+    this.isOn = (layer) => state(layer) === "ON" && isFor(layer, "View") && isFor(layer, "Print");
+  }
+  /** `undefined` if the value is no layer. */
+  shows(layer: PDFObject): boolean | undefined {
+    const dict = this.get(layer);
+    const type = dict instanceof PDFDict ? this.get(dict.get(TYPE)) : undefined;
+    if (!(dict instanceof PDFDict) || (type !== GROUP && type !== MEMBERSHIP)) return undefined;
+    if (!this.isOn) return true;
+    if (type === GROUP) return !this.listed.has(layer) || this.isOn(layer);
+    const rule = this.get(dict.get(name("VE")));
+    if (rule instanceof PDFArray) return this.follows(rule);
+    const layers = this.get(dict.get(OCGS));
+    if (!layers) return true;
+    const { on, off } = layers instanceof PDFArray ? this.count(layers) : this.sum([dict.get(OCGS)!]);
+    const policy = this.get(dict.get(name("P")));
+    if (policy === name("AllOn")) return off === 0;
+    if (policy === name("AnyOff")) return off > 0;
+    return policy === name("AllOff") ? on === 0 : on > 0;
+  }
+  private sum(layers: readonly PDFObject[]) {
+    const known = layers.filter((layer) => this.listed.has(layer));
+    const on = known.filter((layer) => this.isOn?.(layer)).length;
+    return { on, off: known.length - on };
+  }
+  private count(layers: PDFArray) {
+    const count = this.counted.get(layers) ?? this.sum(layers.asArray());
+    this.counted.set(layers, count);
+    return count;
+  }
+  /** An expression such as `[/And layer [/Not layer]]`. */
+  private follows(rule: PDFArray, depth = 0): boolean {
+    const known = this.known.get(rule);
+    if (known !== undefined || depth > DEEPEST) return known ?? true;
+    this.known.set(rule, true);
+    const [operator, ...parts] = rule.asArray();
+    const holds = (part: PDFObject) => {
+      const found = this.get(part);
+      return found instanceof PDFArray ? this.follows(found, depth + 1) : !this.listed.has(part) || this.isOn?.(part) === true;
+    };
+    const word = this.get(operator);
+    const result = word === name("Not") ? !parts.every(holds) : word === name("Or") ? parts.some(holds) : parts.every(holds);
+    this.known.set(rule, result);
+    return result;
+  }
+}
+
+const STYLES = new Set<PDFObject | undefined>([undefined, ...["D", "R", "r", "A", "a"].map(name)]);
+/** The label of each page, read page by page as viewers do. `pairs`: positions of pages and what starts there. */
+const readLabels = (pairs: readonly (readonly [PDFObject, PDFObject | undefined])[], count: number, get: Get): Label[] => {
+  const starts = new Map(pairs.map(([key, value]) => [key instanceof PDFNumber ? key.asNumber() : -1, get(value)]));
+  let label: Label = pairs.length > 0 ? { number: 0, wrong: [] } : { style: D, number: 0, wrong: [] };
+  return Array.from({ length: count }, (_, page) => {
+    label = { ...label, number: label.number + 1 };
+    if (!starts.has(page)) return label;
+    const found = starts.get(page);
+    const [style, prefix, start] = [S, name("P"), name("St")].map((key) => (found instanceof PDFDict ? get(found.get(key)) : undefined));
+    const number = start === undefined ? 1 : start instanceof PDFNumber ? start.asNumber() : 0;
+    const right = Number.isInteger(number) && number >= 1 && number < 2 ** 31;
+    label = {
+      style: STYLES.has(style) ? style : undefined,
+      prefix,
+      number: right ? number : 1,
+      wrong: [...(right ? [] : ["PageLabels.St"]), ...(STYLES.has(style) ? [] : ["PageLabels.S"])],
+    };
+    return label;
+  });
 };
 /** The library has classes of its own for pages and catalogs, but only the kind of the value counts. */
 const kindOf = (value: PDFObject) =>
@@ -135,7 +229,10 @@ class Result {
   readonly places: Places;
   readonly files = new Map<string, PDFObject>();
   readonly bookmarks: readonly PDFDict[];
-  readonly labels: ReadonlyMap<number, PDFDict | undefined>;
+  readonly labels: readonly Label[] | undefined;
+  readonly layers: Visibility;
+  /** The result has pages of several files. */
+  readonly several: boolean;
   constructor(
     readonly whole: Whole,
     private readonly source: Source,
@@ -148,8 +245,11 @@ class Result {
     for (const [key, value] of this.pairs("Dests")) this.places.texts.add(key, value);
     for (const [key, value] of this.pairs("EmbeddedFiles")) this.files.set(source.bytes(key), value);
     this.bookmarks = chain(part("Outlines"), this.get);
-    const ranges = this.list(part("PageLabels")?.get(name("Nums")));
-    this.labels = new Map(ranges.flatMap((key, at) => (key instanceof PDFNumber ? [[key.asNumber(), this.dict(ranges[at + 1])]] : [])));
+    const [labels, ranges] = [part("PageLabels"), this.list(part("PageLabels")?.get(name("Nums")))];
+    const pairs = ranges.flatMap((key, at) => (at % 2 === 0 ? [[key, ranges[at + 1]] as const] : []));
+    this.labels = labels && readLabels(pairs, whole.pages.length, this.get);
+    this.layers = new Visibility(part("OCProperties"), this.get);
+    this.several = whole.pages.some(({ document }) => document > 0);
   }
   readonly get: Get = (value) => {
     const found = value instanceof PDFRef ? this.whole.out.lookup(value) : value;
@@ -179,6 +279,8 @@ class Comparison {
   /** Parts of the document that are compared on their own, wherever something names them. */
   private readonly parts: ReadonlySet<PDFObject | undefined>;
   private readonly places: Places;
+  private readonly layersBefore: Visibility;
+  private readonly judged: Pairs = new Map();
 
   constructor(
     private readonly side: Side,
@@ -194,6 +296,7 @@ class Comparison {
       ),
     );
     const names = source.dict(catalog.get(NAMES));
+    this.layersBefore = new Visibility(source.dict(catalog.get(name("OCProperties"))), (value) => source.get(value));
     this.parts = new Set([
       catalog,
       ...["Outlines", "Names", "Dests", "PageLabels", "AcroForm", "OCProperties"].map((key) => source.dict(catalog.get(name(key)))),
@@ -238,6 +341,9 @@ class Comparison {
     if (why) return this.told(why, what, key);
     if (!b) this.lost(what, key);
     if (this.parts.has(a)) return;
+    const shown = this.layersBefore.shows(before);
+    if (shown !== undefined && isNew(this.judged, before, after!) && this.result.layers.shows(after!) !== shown)
+      this.lost("the content of a layer (OCMD)");
     const page = before instanceof PDFRef && this.side.pageFor(before);
     if (page) {
       if (after !== page) this.lost(what, key);
@@ -380,17 +486,12 @@ class Comparison {
   }
 
   private async pages(pace: Pace) {
-    const { source, pages, labels } = this.side;
+    const { source, pages } = this.side;
     const { result } = this;
-    let label: Label | undefined;
+    const tree = source.tree(source.catalog.get(name("PageLabels")), "Nums");
+    const labels = tree.length > 0 || result.labels ? readLabels(tree, pages.length, (value) => source.get(value)) : undefined;
     let next = 0;
     for (const [position, { document, index, ref }] of result.whole.pages.entries()) {
-      // Behind the first page of a range, the number counts on.
-      const range = result.labels.get(position);
-      if (result.labels.has(position)) {
-        const start = result.get(range?.get(name("St")));
-        label = { style: range?.get(S), prefix: range?.get(name("P")), number: start instanceof PDFNumber ? start.asNumber() : 1 };
-      } else label = label ? { ...label, number: label.number + 1 } : { style: D, number: position + 1 };
       if (document !== this.document) continue;
       next++;
       const page = pages[index]!;
@@ -400,13 +501,17 @@ class Comparison {
         const own = page.dict.get(key);
         if (!ORDER.page.has(key)) this.value(source.get(own) ? own : above, after.get(key), `Page.${source.nameOf(key)}`);
       }
-      const own = labels.labels[index]!;
-      const shows = own.style || own.prefix || label.style || label.prefix;
-      const same = own.style === label.style && String(own.prefix) === String(label.prefix) && own.number === label.number;
-      if (shows && !same && (labels.listed || result.labels.size > 0)) this.lost("PageLabels");
+      if (labels) this.label(labels[index]!, result.labels?.[position]);
       await this.follow(pace);
     }
     if (new Set(pages.map(({ ref }) => ref)).size > next) this.lost("Pages");
+  }
+  /** One wrong value in the result would take the labels of all pages away. */
+  private label(before: Label, after: Label | undefined) {
+    for (const entry of before.wrong) this.told(whyOf(entry), entry);
+    const samePrefix = before.prefix === after?.prefix || String(before.prefix) === String(after?.prefix);
+    const same = before.style === after?.style && samePrefix;
+    if (!after || after.wrong.length > 0 || !same || (before.style && before.number !== after.number)) this.lost("PageLabels");
   }
   private level(level: PDFDict, top: PDFDict | undefined) {
     const { source } = this.side;
@@ -509,7 +614,7 @@ class Comparison {
     }
     const listed = new Set(layers);
     for (const key of [ON, OFF])
-      if (source.array(from?.get(key)).some((layer) => source.get(layer) && !listed.has(layer)) && !first)
+      if (source.array(from?.get(key)).some((layer) => source.get(layer) && !listed.has(layer)) && result.several)
         this.told(whyOf(`OCProperties.D.${source.nameOf(key)}`), "OCProperties.D");
     for (const [key, value] of source.entries(before)) {
       const entry = `OCProperties.${source.nameOf(key)}`;
@@ -522,7 +627,7 @@ class Comparison {
       const why = account.ofEntry(from!, key);
       if (why) this.told(why, entry);
       else if (VIEW_LISTS.has(key)) this.share(source.array(value), result.list(view?.get(key)), entry);
-      else if (first && !SWITCHES.has(key)) this.value(value, view?.get(key), entry);
+      else if (first && !(result.several && SWITCHES.has(key))) this.value(value, view?.get(key), entry);
       else if (!SWITCHES.has(key)) this.told(whyOf(entry), entry);
     }
   }
