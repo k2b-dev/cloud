@@ -206,9 +206,11 @@ count. The answer still lists `read`, `write`, and `admin`, because older
 versions of `cld` expect a list. A key can also enter applications open to every
 signed-in account and create resources where the account is eligible.
 
-Spaces, Notebooks and Grids still compare scopes by name and refuse a key without
-scopes until they are changed. In Pulse, such a key cannot create a base yet. Use
-an OAuth client or an existing key there.
+Spaces, Notebooks and Grids still compare scopes by name in some places. A key
+without scopes opens a single space, notebook or base there with the account's
+grant, but lists, search, capabilities and imports into Grids refuse it until
+these applications are changed. In Grids and Pulse, such a key cannot create a
+base yet. Use an OAuth client or an existing key there.
 
 The API still accepts explicit `scopes` and stores them unchanged; an empty
 list is refused with `400`. This input is deprecated for new keys: omit it. Issuing a key never
