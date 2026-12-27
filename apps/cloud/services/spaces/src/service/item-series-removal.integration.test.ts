@@ -1725,6 +1725,113 @@ suite("Spaces series removal", () => {
     },
   );
 
+  // A client moves the whole series by a week and with it, by the distance of the start, the removed dates it knows. The
+  // one of 23 March then lies an hour beside its event, behind the clock change. The calendars are those of the version
+  // before events went by number.
+  const listed = [
+    { rule: "FREQ=WEEKLY;COUNT=8", days: ["03-09", "03-23", "03-30", "04-06", "04-13", "04-20", "04-27"] },
+    { rule: "FREQ=WEEKLY;COUNT=3", days: ["03-09", "03-23"] },
+    { rule: "FREQ=WEEKLY;INTERVAL=2;COUNT=4", days: ["03-09", "03-23", "04-06", "04-20"] },
+    { rule: "FREQ=WEEKLY;UNTIL=20270326T225959Z", days: ["03-09", "03-23"] },
+  ];
+  test.each(
+    listed.flatMap((given) =>
+      (["service", "route", "capability"] as const).flatMap((way) => [true, false].map((before) => ({ ...given, way, before }))),
+    ),
+  )("$rule with a list of its own through the $way: the changed event stays removed (removed before: $before)", async (given) => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const space = await board();
+    const at = (day: string, time = "09:00") => local(installationZone, `2027-${day}`, time).toISOString();
+    const id = await series(space, { startsAt: at("03-02"), rrule: "FREQ=WEEKLY;COUNT=8", dateConfig });
+    await change(space, id, at("03-23"), at("03-23", "11:00"), dateConfig);
+    const send = async (day: string, rrule: string, exdate: string[]) => {
+      const data = { startsAt: at(day), endsAt: at(day, "09:30"), recurrence: { rrule, dtstart: at(day), exdate } };
+      if (given.way === "service") expect((await items.update({ id, data, dateConfig })).ok).toBe(true);
+      else if (given.way === "route") await patch(space, id, installationZone, data);
+      else {
+        const action = spacesCapabilities.actions["event.update"];
+        const input = action.input.parse({ itemId: await shortId(id), ...data });
+        expect((await action.run(input, await capabilityContext(space))).ok).toBe(true);
+      }
+    };
+    if (given.before) await send("03-02", "FREQ=WEEKLY;COUNT=8", [at("03-23")]);
+    const weekLater = (date: string) => new Date(Date.parse(date) + 7 * 86_400_000).toISOString();
+
+    await send("03-09", given.rule, [weekLater(at("03-23")), at("03-16")]);
+
+    expect(await calendar(space, dateConfig)).toEqual(given.days.map((day) => `Standup ${at(day)}`));
+    expect(await exclusions(id)).toEqual([weekLater(at("03-23")), at("03-16")]);
+  });
+
+  // Every list a client can make of the two removed dates, one of which hides a changed event. Before events went by
+  // number, the event moved by the distance of the start, so a list with that date hid it. It has to stay away here too.
+  test.each(
+    [
+      { from: "2027-03-02", days: 7, hidden: "2027-03-23" },
+      { from: "2027-10-12", days: 7, hidden: "2027-10-26" },
+    ].flatMap((move) => ["COUNT=6", "COUNT=2", "INTERVAL=2;COUNT=3"].map((rule) => ({ ...move, rule }))),
+  )("$rule from $from and a week later: no list of removed dates brings a changed event back that it names", async (given) => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const at = (day: string, days = 0, time = "09:00") =>
+      local(installationZone, new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10), time).toISOString();
+    const distance = Date.parse(at(given.from, given.days)) - Date.parse(at(given.from));
+    const removed = [given.hidden, new Date(Date.parse(given.from) + 35 * 86_400_000).toISOString().slice(0, 10)];
+    const extra = new Date(Date.parse(given.from) + 42 * 86_400_000).toISOString().slice(0, 10);
+    const [one, other] = [removed[0]!, removed[1]!];
+    const space = await board();
+    for (const days of [[one, other], [other, one], [one, other, extra], [one], [other], []])
+      for (const moved of ["by the distance", "by the calendar", "not at all"]) {
+        const id = await series(space, { startsAt: at(given.from), rrule: "FREQ=WEEKLY;COUNT=6", dateConfig });
+        await change(space, id, at(one), at(one, 0, "11:00"), dateConfig);
+        const stored = `{${removed.map((day) => at(day)).join()}}`;
+        await sql`UPDATE spaces.items SET recurrence_exdate = ${stored}::timestamptz[] WHERE id = ${id}::uuid`;
+        const exdate = days.map((day) =>
+          moved === "by the distance"
+            ? new Date(Date.parse(at(day)) + distance).toISOString()
+            : at(day, moved === "by the calendar" ? given.days : 0),
+        );
+        const startsAt = at(given.from, given.days);
+        const data = {
+          startsAt,
+          endsAt: at(given.from, given.days, "09:30"),
+          recurrence: { rrule: `FREQ=WEEKLY;${given.rule}`, dtstart: startsAt, exdate },
+        };
+        expect((await items.update({ id, data, dateConfig })).ok).toBe(true);
+        const shown = (await calendar(space, dateConfig, "2028-06-01T00:00:00.000Z")).filter((event) => event.startsWith("Changed"));
+        // Without its date in the list, the client took the event back on purpose, or named another one.
+        const named = days.includes(one) && moved !== "not at all";
+        const whole = days.length === 2;
+        expect(shown.length, `${days.join()} moved ${moved}`).toBe(named || whole ? 0 : 1);
+        await sql`DELETE FROM spaces.items WHERE space_id = ${space.id}::uuid`;
+      }
+  });
+
+  test("a changed event goes by number beside a list with the right dates", async () => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: installationZone };
+    const space = await board();
+    const at = (day: string, time = "09:00") => local(installationZone, `2027-${day}`, time).toISOString();
+    const id = await series(space, { startsAt: at("03-02"), rrule: "FREQ=WEEKLY;COUNT=6", dateConfig });
+    await remove(space, id, at("03-09"), "this");
+    await change(space, id, at("03-23"), at("03-23", "11:00"), dateConfig);
+
+    // The 16th is the removed date a week later, on the same side of the clock change, and the 6th of April is new.
+    await patch(space, id, installationZone, {
+      startsAt: at("03-09"),
+      endsAt: at("03-09", "09:30"),
+      recurrence: { rrule: "FREQ=WEEKLY;COUNT=6", dtstart: at("03-09"), exdate: [at("03-16"), at("04-06")] },
+    });
+
+    expect(await calendar(space, dateConfig)).toEqual([
+      `Standup ${at("03-09")}`,
+      `Standup ${at("03-23")}`,
+      `Changed ${at("03-30", "11:00")}`,
+      `Standup ${at("04-13")}`,
+    ]);
+  });
+
   test("a new repetition keeps the removed dates unless it names others", async () => {
     installationZone = "Europe/Berlin";
     const dateConfig = { timeZone: installationZone };

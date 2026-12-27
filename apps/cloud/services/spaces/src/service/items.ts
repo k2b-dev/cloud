@@ -348,6 +348,17 @@ const sendsStoredDates = (sent: string[], stored: string[], shiftMilliseconds: n
   return instants(sent) === instants(stored) || instants(sent) === instants(stored, shiftMilliseconds);
 };
 
+/**
+ * Where the rows of a series go when a client sends excluded dates of its own. A date it moved by the distance of the
+ * start hides its row only if the row goes there too, so all of them move by the distance where the two differ.
+ */
+const movedWithDates = (moved: Map<string, string>, sent: string[], shiftMilliseconds: number): Map<string, string> => {
+  const instants = new Set(sent.map((date) => Date.parse(date)));
+  const byDistance = new Map([...moved.keys()].map((date) => [date, new Date(Date.parse(date) + shiftMilliseconds).toISOString()]));
+  const misses = [...byDistance].some(([date, place]) => place !== moved.get(date) && instants.has(Date.parse(place)));
+  return misses ? byDistance : moved;
+};
+
 type SeriesZones = [installation: DateContext, ...others: DateContext[]];
 /** The zones that calculate a series for a person who changes it: the installation's and their own. */
 const seriesZones = async (person?: DateContext): Promise<SeriesZones> => {
@@ -2447,8 +2458,10 @@ export const update = async (params: {
       });
       movedDates = plan.moved;
       movedRecurrence = { ...movedRecurrence!, exdate: plan.exdate };
-      if (!data.recurrence?.exdate || sendsStoredDates(data.recurrence.exdate, current.recurrence.exdate, seriesShiftMilliseconds))
+      const sent = data.recurrence?.exdate;
+      if (!sent || sendsStoredDates(sent, current.recurrence.exdate, seriesShiftMilliseconds))
         recurrence = { ...recurrence, exdate: plan.exdate };
+      else movedDates = movedWithDates(plan.moved, sent, seriesShiftMilliseconds);
     }
     // An event that leaves its series would otherwise return there at its old time.
     let departure: { emptied: boolean; exdate: string[] | null } | null = null;
