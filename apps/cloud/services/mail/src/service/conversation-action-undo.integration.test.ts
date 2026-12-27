@@ -239,6 +239,28 @@ suite("mail conversation action undo", () => {
     SELECT id FROM mail.commands WHERE mailbox_id = ${mailboxId}::uuid AND idempotency_key = ${`undo:${row.commandId}`}
   `;
 
+  /** A new personal API key of this person, signed in. Each one has an account of its own. */
+  const signInWithKey = async (id: string) => {
+    const [user, browserSignIn] = [await accounts.users.get({ id }), await createTestBrowserSignIn(id)];
+    if (!user) throw new Error("Missing person");
+    const created = await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name: `Key ${crypto.randomUUID()}` });
+    if (!created.ok) throw new Error(created.error.message);
+    const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
+    if (!authenticated?.delegatedUser) throw new Error("The personal API key did not authenticate as its user");
+    return {
+      actor: {
+        kind: "service_account",
+        serviceAccount: authenticated.serviceAccount,
+        delegatedUser: authenticated.delegatedUser,
+        ...signedInLimit(authenticated.credential),
+        credentialId: authenticated.credential.id,
+        credentialExpiresAt: authenticated.credential.expiresAt,
+      },
+      accessSubject: { type: "user", userId: id },
+      requestId: `undo-personal-key-${crypto.randomUUID()}`,
+    } satisfies MailRequestContext;
+  };
+
   test("the runtime turn finishes an Undo requested while the provider is moving the message", async () => {
     const row = await fixture();
     const waiting = await fixture("confirmed");
@@ -379,44 +401,23 @@ suite("mail conversation action undo", () => {
     expect(entries).toEqual([{ actor_user_id: userId, request_id: requester.requestId }]);
   });
 
-  test("Undo uses a replaced personal API key instead of the original command's revoked credential", async () => {
-    if (context.actor.kind !== "user") throw new Error("The test context must be a user");
-    const { user } = context.actor;
-    const browserSignIn = await createTestBrowserSignIn(user.id);
-    const personalContext = async (created: Awaited<ReturnType<typeof serviceAccountCredentials.replaceApiKey>>) => {
-      if (!created.ok) throw new Error(created.error.message);
-      const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
-      if (!authenticated?.delegatedUser) throw new Error("The personal API key did not authenticate as its user");
-      return {
-        actor: {
-          kind: "service_account",
-          serviceAccount: authenticated.serviceAccount,
-          delegatedUser: authenticated.delegatedUser,
-          ...signedInLimit(authenticated.credential),
-          credentialId: authenticated.credential.id,
-          credentialExpiresAt: authenticated.credential.expiresAt,
-        },
-        accessSubject: { type: "user", userId: authenticated.delegatedUser.id },
-        requestId: `undo-personal-key-${crypto.randomUUID()}`,
-      } satisfies MailRequestContext;
-    };
-    const originalContext = await personalContext(
-      await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name: `Undo ${suffix}` }),
-    );
+  test("Undo uses another personal API key of the person instead of the original command's revoked credential", async () => {
+    const [originalContext, requester] = [await signInWithKey(userId), await signInWithKey(userId)];
+    const { credentialId } = requester.actor;
+    const { requestId } = requester;
+    expect(requester.actor.serviceAccount.id).not.toBe(originalContext.actor.serviceAccount.id);
     const row = await fixture("executing", inboxId, 1, originalContext);
     const first = await undo(row, [row.commandId], originalContext);
     if (!first.ok) throw new Error(first.error.message);
     const [record] = await sql<{ requested_at: Date }[]>`
       SELECT requested_at FROM mail.command_undo_requests WHERE command_id = ${row.commandId}::uuid
     `;
-    const requester = await personalContext(
-      await serviceAccountCredentials.replaceApiKey({
-        credentialId: originalContext.actor.credentialId,
-        owner: { type: "person", user, browserSignIn },
-      }),
-    );
-    const { credentialId } = requester.actor;
-    const { requestId } = requester;
+    if (!originalContext.actor.delegatedUser) throw new Error("Missing person");
+    const revoked = await serviceAccountCredentials.revokeForDelegatedUser({
+      credentialId: originalContext.actor.credentialId,
+      user: originalContext.actor.delegatedUser,
+    });
+    if (!revoked.ok) throw new Error(revoked.error.message);
     const refreshed = await undo(row, [row.commandId], requester);
     if (!refreshed.ok) throw new Error(refreshed.error.message);
     expect(refreshed.data.commands[0]!.outcome).toBe("pending");
@@ -459,27 +460,7 @@ suite("mail conversation action undo", () => {
   });
 
   test("the API keys of one person repeat and undo each other's moves, another person's key does not", async () => {
-    const keyOf = async (id: string) => {
-      const [user, browserSignIn] = [await accounts.users.get({ id }), await createTestBrowserSignIn(id)];
-      if (!user) throw new Error("Missing person");
-      const created = await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name: `Key ${crypto.randomUUID()}` });
-      if (!created.ok) throw new Error(created.error.message);
-      const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
-      if (!authenticated?.delegatedUser) throw new Error("The personal API key did not authenticate as its user");
-      return {
-        actor: {
-          kind: "service_account",
-          serviceAccount: authenticated.serviceAccount,
-          delegatedUser: authenticated.delegatedUser,
-          ...signedInLimit(authenticated.credential),
-          credentialId: authenticated.credential.id,
-          credentialExpiresAt: authenticated.credential.expiresAt,
-        },
-        accessSubject: { type: "user", userId: id },
-        requestId: `undo-two-keys-${crypto.randomUUID()}`,
-      } satisfies MailRequestContext;
-    };
-    const [first, second, stranger] = [await keyOf(userId), await keyOf(userId), await keyOf(readerId)];
+    const [first, second, stranger] = [await signInWithKey(userId), await signInWithKey(userId), await signInWithKey(readerId)];
     await sql`UPDATE auth.access SET permission = 'write' WHERE user_id = ${readerId}::uuid
       AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
     try {
@@ -507,6 +488,84 @@ suite("mail conversation action undo", () => {
       await serviceAccounts.setStatus({ id: first.actor.serviceAccount.id, status: "disabled" });
       expect(await undo(row, [row.commandId], stranger)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       expect(await undo(row, [row.commandId], second)).toMatchObject({ ok: true, data: { commands: [{ outcome: "cancelled" }] } });
+    } finally {
+      await sql`UPDATE auth.access SET permission = 'read' WHERE user_id = ${readerId}::uuid
+        AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+    }
+  });
+
+  const confirm = async (row: Fixture) => {
+    await destinationCopy(row);
+    await sql`UPDATE mail.commands SET state = 'confirmed', finished_at = now() WHERE id = ${row.commandId}::uuid`;
+  };
+  const endKey = async ({ actor }: Awaited<ReturnType<typeof signInWithKey>>) => {
+    const ended = await serviceAccountCredentials.revokeForDelegatedUser({ credentialId: actor.credentialId, user: actor.delegatedUser });
+    if (!ended.ok) throw new Error(ended.error.message);
+  };
+
+  for (const state of ["confirmed", "executing"] as const) {
+    for (const asks of ["the same key", "another key", "another key after the first one has ended"] as const) {
+      test(`Undo of a move that is ${state} works with ${asks}, and names the key that asked`, async () => {
+        const first = await signInWithKey(userId);
+        const second = asks === "the same key" ? first : await signInWithKey(userId);
+        const row = await fixture(state, inboxId, 1, first);
+        if (state === "confirmed") await destinationCopy(row);
+        if (asks === "another key after the first one has ended") await endKey(first);
+        const answer = await undo(row, [row.commandId], second);
+        const expected = state === "confirmed" ? "reversed" : "pending";
+        expect(answer).toMatchObject({ ok: true, data: { commands: [{ outcome: expected }] } });
+        if (state === "executing") {
+          await confirm(row);
+          await finishUndoRequests({});
+        }
+        const [inverse, ...more] = await inverseCommands(row);
+        expect(more).toEqual([]);
+        expect(await undoRecords(row)).toEqual([{ outcome: "reversed", inverse_command_id: inverse!.id }]);
+        const accountId = second.actor.serviceAccount.id;
+        expect(await snapshot(inverse!.id)).toMatchObject({
+          actor_kind: "service_account",
+          actor_id: accountId,
+          initiator_actor_id: accountId,
+          credential_id: second.actor.credentialId,
+          access_subject_id: userId,
+        });
+        expect(
+          await sql<{ actor_id: string }[]>`SELECT actor_id FROM mail.activity_events
+            WHERE command_id = ${inverse!.id}::uuid AND action = 'command.move'`,
+        ).toEqual([{ actor_id: accountId }]);
+        const [stored] = await sql<StoredCommandAuthorization[]>`SELECT * FROM mail.commands WHERE id = ${inverse!.id}::uuid`;
+        expect(await commandStillAuthorized(stored!, "write")).toBe(true);
+        // A run that is repeated finds the move of the asking key, and nothing moves twice.
+        await sql`UPDATE mail.command_undo_requests SET outcome = NULL, inverse_command_id = NULL WHERE command_id = ${row.commandId}::uuid`;
+        await finishUndoRequests({});
+        expect(await undoRecords(row)).toEqual([{ outcome: "reversed", inverse_command_id: inverse!.id }]);
+        expect(await inverseCommands(row)).toHaveLength(1);
+      });
+    }
+  }
+
+  test("a waiting Undo stops when the key that asked for it ends, expires or belongs to somebody else", async () => {
+    await sql`UPDATE auth.access SET permission = 'write' WHERE user_id = ${readerId}::uuid
+      AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+    try {
+      const first = await signInWithKey(userId);
+      for (const why of ["ended", "expired", "stranger"] as const) {
+        const row = await fixture("executing", inboxId, 1, first);
+        const asking = await signInWithKey(why === "stranger" ? readerId : userId);
+        if (why === "stranger") {
+          expect(await undo(row, [row.commandId], asking)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+          // Also a stored request of another person does not run.
+          await sql.begin((tx) => recordUndoRequests(tx, [row.commandId], asking));
+        } else expect(await undo(row, [row.commandId], asking)).toMatchObject({ ok: true, data: { commands: [{ outcome: "pending" }] } });
+        if (why === "ended") await endKey(asking);
+        if (why === "expired")
+          await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 second'
+            WHERE id = ${asking.actor.credentialId}::uuid`;
+        await confirm(row);
+        await finishUndoRequests({});
+        expect(await undoRecords(row), why).toEqual([{ outcome: "unavailable", inverse_command_id: null }]);
+        expect(await inverseCommands(row), why).toEqual([]);
+      }
     } finally {
       await sql`UPDATE auth.access SET permission = 'read' WHERE user_id = ${readerId}::uuid
         AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
