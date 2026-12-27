@@ -211,6 +211,8 @@ const fieldPages = perSource((source: Source, pages: readonly SourcePage[], { no
     names: withLevels(nodes.flatMap(({ field }) => field?.name ?? [])),
   };
 });
+/** What a field says about itself. Everything else in it is about its place on a page. */
+const FIELD_ENTRIES = new Set("FT Parent Kids T TU TM Ff V DV AA DA DR Q DS RV Opt MaxLen TI I SV Lock".split(" ").map(name));
 /**
  * A field goes when all its places lie on pages that are left out. A field without a place on any page belongs to the document
  * and stays. Gives those that stay.
@@ -225,12 +227,16 @@ const leaveFields = async (copier: Copier, partial: LeaveOut, fields: Fields, no
   for (const at of staying) {
     if (pace.due) await pace.pause();
     const { value, dict } = nodes[at]!;
-    if (partial.placeOf(value) === "gone")
-      throw new Refusal("UNSUPPORTED", "A field on a page that is left out holds fields of the other pages.");
+    const changes: [PDFName, PDFObject | undefined][] = [];
+    const placed = partial.placeOf(value) !== "gone";
+    if (!placed) {
+      partial.unplaced.add(value).add(dict);
+      for (const [key] of source.entries(dict)) if (!FIELD_ENTRIES.has(key)) changes.push([key, undefined]);
+    }
     const own = source.dict(dict.get(DR));
-    if (!own) continue;
-    const list = await partial.resources.defaults(own, [dict], [value], () => false, pace);
-    if (list !== own) copier.replaced.set(dict, altered(source, dict, [[DR, list]]));
+    const list = own && (await partial.resources.defaults(own, [dict], placed ? [value] : [], () => false, pace));
+    if (list !== own) changes.push([DR, list]);
+    if (changes.length > 0) copier.replaced.set(dict, altered(source, dict, changes));
   }
   partial.without.push((value) => {
     const at = positions.get(value);
@@ -299,7 +305,8 @@ export const writeForm = async (
   if (!partial || !lists) return { form };
   // Waits for the pages, because what they brought along can stay here as well.
   const defaults = async () => {
-    const [dicts, places] = [nodes.map(({ dict }) => dict), nodes.map(({ value }) => value)];
+    const dicts = nodes.map(({ dict }) => dict);
+    const places = nodes.flatMap(({ value }) => (partial.unplaced.has(value) ? [] : [value]));
     form.set(DR, copier.copy(await partial.resources.defaults(lists, [from, ...dicts], places, (value) => copier.has(value), pace)));
   };
   return { form, defaults };

@@ -3,7 +3,8 @@ import { ROWS, Roles, type Rows, readerOf } from "./roles";
 import { name, type Pace, perSource, type Source } from "./source";
 
 /**
- * Every entry of ISO 32000-2 that leads to another dictionary or stream, for all kinds of objects that a page can bring along.
+ * Every entry of ISO 32000-2 that leads to another dictionary or stream, for all kinds of objects that a page can bring along,
+ * and what pdfTeX and Acrobat add to pictures and forms.
  * `roles.ts` has the part of it that the document itself is made of. When only some objects of a file may go into a result,
  * nothing else is followed. So an entry that is missing here costs a notice and never brings along what nobody looked at.
  */
@@ -26,7 +27,7 @@ const MORE: Rows = {
     to: {
       ...{ Dest: "place", BS: "data", BE: "data", FixedPrint: "data", Lock: "data", ExData: "data", OC: "layer", Measure: "measure" },
       ...{ Sound: "stream", RC: "stream", RV: "stream", V: "[value]", DV: "[value]", SV: "seed", RichMediaSettings: "mediasettings" },
-      ...{ RO: "xobject", Metadata: "stream" },
+      ...{ RO: "xobject", Metadata: "stream", "3DA": "data", "3DU": "data" },
     },
   },
   /** The value of a field: a long text, or a signature. */
@@ -44,14 +45,22 @@ const MORE: Rows = {
   rendition: { to: { R: "[rendition]", C: "clip", P: "play", SP: "play", MH: "data", BE: "data" } },
   clip: { to: { D: "file", P: "data", MH: "data", BE: "data" } },
   play: { to: { MH: "data", BE: "data" } },
-  resources: { to: { ColorSpace: "list [color]", Properties: "list layer" } },
+  resources: { to: { ColorSpace: "list [color]", Properties: "list layer", Encoding: "list encoding" } },
   /** A layer, a rule about several of them, or what a part of the content says about itself. */
   layer: { to: { OCGs: "[layer]", VE: "[layer]", Usage: "list data", Metadata: "stream" } },
   layers: { to: { OCGs: "[layer]", D: "layerview", Configs: "[layerview]" } },
   layerview: { to: { ON: "[layer]", OFF: "[layer]", Order: "[layer]", RBGroups: "[layer]", Locked: "[layer]", AS: "[layeruse]" } },
   layeruse: { to: { OCGs: "[layer]" } },
   xobject: {
-    to: { Group: "group", ColorSpace: "[color]", OC: "layer", Metadata: "stream", Measure: "measure", PtData: "data" },
+    to: {
+      Group: "group",
+      ColorSpace: "[color]",
+      OC: "layer",
+      Metadata: "stream",
+      Measure: "measure",
+      PtData: "data",
+      "PTEX.InfoDict": "data",
+    },
     stream: "only",
   },
   group: { to: { CS: "[color]" } },
@@ -61,7 +70,7 @@ const MORE: Rows = {
   font: {
     to: {
       ...{ FontDescriptor: "descriptor", DescendantFonts: "[font]", Encoding: "encoding", ToUnicode: "encoding", CharProcs: "list stream" },
-      CIDSystemInfo: "data",
+      ...{ CIDSystemInfo: "data", CIDToGIDMap: "stream" },
     },
   },
   descriptor: {
@@ -101,7 +110,7 @@ const MORE: Rows = {
   tags: {
     to: { RoleMap: "data", ClassMap: "list [attribute]", Namespaces: "[namespace]", PronunciationLexicon: "[file]", AF: "[file]" },
   },
-  tag: { to: { A: "[attribute]", NS: "namespace", Stm: "stream" } },
+  tag: { to: { A: "[attribute]", NS: "namespace", Stm: "stream", StmOwn: "object" } },
   namespace: { to: { RoleMapNS: "list [namespace]", Schema: "file" } },
   attribute: { to: { NS: "namespace", P: "[data]" } },
   collection: { to: { Schema: "list data", Sort: "data", Colors: "data", Folders: "folder", Split: "data" } },

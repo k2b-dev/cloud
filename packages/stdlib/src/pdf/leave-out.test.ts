@@ -237,6 +237,59 @@ describe("nothing of a page that is left out stays hidden in the result", () => 
       expect(contents(bytes)).toMatch(new RegExp(`/${key} [^D ]`));
     expect(contents(bytes)).toContain("/Helvetica-Bold");
   });
+  test("a tag that the tree lists a second time, or above itself, stays in both places", async () => {
+    const draft = new Draft("tags");
+    const { pdf: raw } = draft;
+    draft.page();
+    draft.page();
+    const { pages } = draft;
+    const [root, top, first, second] = [raw.reserve(), raw.reserve(), raw.reserve(), raw.reserve()];
+    raw.set(first, `<< /Type /StructElem /S /P /P ${top} 0 R /Pg ${pages[0]} 0 R /K [0 ${top} 0 R] >>`);
+    raw.set(second, `<< /Type /StructElem /S /P /P ${top} 0 R /Pg ${pages[1]} 0 R /K [0 ${top} 0 R] >>`);
+    raw.set(top, `<< /Type /StructElem /S /Document /P ${root} 0 R /K [${first} 0 R ${second} 0 R ${first} 0 R ${second} 0 R] >>`);
+    raw.set(root, `<< /Type /StructTreeRoot /K [${top} 0 R] >>`);
+    const bytes = draft.build(`/StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >>`);
+    for (const page of [0, 1]) {
+      const result = data(await pdf.extractPages(bytes, [page + 1]));
+      expect(result.notices).toEqual([]);
+      expect(await compareObjects(bytes, result.bytes, [page], [])).toEqual([]);
+      const all = (await PDFDocument.load(result.bytes)).context.enumerateIndirectObjects().map(([, value]) => String(value));
+      const kids = (kind: string) => all.find((text) => text.includes(kind))?.match(/\/K \[([^\]]*)\]/)?.[1];
+      expect(kids("/S /Document")?.match(/ R/g)).toHaveLength(2);
+      expect(kids("/S /P")).toContain(" R");
+    }
+  });
+  test("a font keeps everything that a viewer needs to draw it, and a picture what pdfTeX says about it", async () => {
+    const draft = new Draft("font");
+    const { pdf: raw } = draft;
+    const system = raw.add("<< /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>");
+    const map = (text: string, more = "") =>
+      raw.stream(`/Type /CMap /CMapName /${text} /CIDSystemInfo ${system} 0 R ${more}`, `the map ${text}`);
+    const descriptor = raw.add(
+      `<< /Type /FontDescriptor /FontName /Mine /Flags 4 /FontFile2 ${raw.stream("/Length1 13", "the font file")} 0 R /CIDSet ${raw.stream("", "the set")} 0 R >>`,
+    );
+    const inner = raw.add(
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Mine /CIDSystemInfo ${system} 0 R /FontDescriptor ${descriptor} 0 R /CIDToGIDMap ${raw.stream("", "the glyphs")} 0 R /W ${raw.add("[0 [500]]")} 0 R >>`,
+    );
+    const font = raw.add(
+      `<< /Type /Font /Subtype /Type0 /BaseFont /Mine /DescendantFonts [${inner} 0 R] /Encoding ${map("One", `/UseCMap ${map("Two")} 0 R`)} 0 R /ToUnicode ${map("Three")} 0 R >>`,
+    );
+    const picture = raw.stream(
+      `/Type /XObject /Subtype /Form /BBox [0 0 9 9] /PTEX.InfoDict ${raw.add("<< /Producer (a program) >>")} 0 R`,
+      "0 0 9 9 re f",
+    );
+    draft.page({ content: "BT /Mine 12 Tf <0000> Tj ET /Drawing Do" });
+    draft.page();
+    const page = raw.objects[draft.pages[0]!]!;
+    page.body = page.body.replace("/Font <<", `/XObject << /Drawing ${picture} 0 R >> /Font << /Mine ${font} 0 R`);
+    const bytes = draft.build();
+    const result = data(await pdf.extractPages(bytes, [1]));
+    expect(result.notices).toEqual([]);
+    expect(await compareObjects(bytes, result.bytes, [0], [])).toEqual([]);
+    for (const text of ["font file", "set", "glyphs", "map One", "map Two", "map Three"])
+      expect(contents(result.bytes)).toContain(`the ${text}`);
+    expect(contents(result.bytes)).toContain("(a program)");
+  });
   /** Two pages with one list. The content of the first page comes from the caller. */
   const pair = (write: (pdf: RawPdf) => string) => {
     const pdf = new RawPdf();
@@ -431,13 +484,23 @@ describe("calls, limits and time", () => {
     const draft = new Draft("nested field");
     const { pdf: raw } = draft;
     const [top, below] = [raw.reserve(), raw.reserve()];
-    raw.set(top, `<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /FT /Tx /T (top) /Kids [${below} 0 R] >>`);
+    const look = draft.look("top on page 1");
+    raw.set(
+      top,
+      `<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /FT /Tx /T (top) /TU (help) /AP << /N ${look} 0 R >> /Kids [${below} 0 R] >>`,
+    );
     raw.set(below, `<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /T (below) /Parent ${top} 0 R >>`);
     draft.page({ annotations: [`${top} 0 R`] });
     draft.page({ annotations: [`${below} 0 R`] });
     const bytes = draft.build(`/AcroForm << /Fields [${top} 0 R] >>`);
-    expect(refused(await pdf.extractPages(bytes, [2]))).toMatchObject({ code: "UNSUPPORTED" });
-    expect((await pdf.extractPages(bytes, [2, 1])).ok).toBe(true);
+    const second = data(await pdf.extractPages(bytes, [2]));
+    expect(second.notices).toEqual([]);
+    expect(Object.keys((await readPdfjs(second.bytes)).fields)).toContain("top.below");
+    // The field stays for the one below it, without its place and its look.
+    expect(contents(second.bytes)).toContain("/TU (help)");
+    expect(contents(second.bytes).match(/\/Rect/g)).toHaveLength(1);
+    expect(contents(second.bytes)).not.toContain("top on page 1");
+    expect(data(await pdf.extractPages(bytes, [1])).notices).toEqual([{ code: "form_fields_removed", fields: ["top.below"] }]);
   });
   test("all parts together have a limit", async () => {
     const plain = file("plain");

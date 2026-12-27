@@ -120,7 +120,7 @@ describe("damaged and protected files", () => {
         .toString("latin1")
         .matchAll(/\b(?:obj|stream|endstream|endobj)\n/g),
     ];
-    expect(words.length).toBeGreaterThan(80);
+    expect(words.length).toBeGreaterThan(90);
     for (const { 0: word, index } of words)
       for (const [place, letter] of [
         [0, "8"],

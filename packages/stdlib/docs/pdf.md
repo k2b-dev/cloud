@@ -118,7 +118,7 @@ whole. What belongs only to the other pages is not in the result, also not hidde
 - Pictures, fonts and texts. Many programs write one list of pictures and fonts for all pages. The
   functions read what each remaining page draws and keep only the entries that it names.
 - Comments, links and form fields on these pages. A field with a place on a remaining page stays,
-  with its value.
+  with its value. So does a field above it, but without its own place on a page that is gone.
 - Tags for screen readers, bookmarks, named places and layers.
 - Attached files that something on these pages shows, also if the document lists them again, as
   PDF/A-3 files do. A file stays as long as one of its pages does.
@@ -215,7 +215,7 @@ a `status` for HTTP. There is never a partial result.
 | `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
-| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field might be lost, and no notice could name it. `extractPages` and `split` also refuse a page whose content is packed in a way that they cannot read, a field on a page that you left out if fields on the other pages lie below it, and a link into an attached file that went with its page |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field might be lost, and no notice could name it. `extractPages` and `split` also refuse a page whose content is packed in a way that they cannot read and a link into an attached file that went with its page |
 | `TOO_LARGE` | 413 | The file, all parts of a `split` together or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The file has more pages than `maxPages` |
 | `INVALID_INPUT` | 400 | The call names no page, a page that does not exist or an impossible rotation |
@@ -273,10 +273,15 @@ at the next pause. One step blocks its thread for this long:
 | 585 pages with many drawings, 8 MB | 0.2 s |
 | 585 pages with many drawings, 26 MB | 0.4 s |
 | 300 pages with 120,000 links, 2 MB | 0.3 s |
+| `split` of 500 pages of text into 500 files | 0.2 s |
+| `split` of 500 pages into 500 files, with 20 tags, links, fields, bookmarks or layers for each page | 0.4 s |
+| `split` of 500 pages into 500 files, with 20 attached files for each page | 0.7 s |
 
-These are the highest values from Bun, Chromium and WebKit on one server. A phone is
-slower. The whole call takes longer than one step: 4 to 10 seconds for the 120,000 links,
-because the time grows with the number of objects in a file.
+The first four rows are the highest values from Bun, Chromium and WebKit on one server. A
+phone is slower. The whole call takes longer than one step: 4 to 10 seconds for the 120,000 links,
+because the time grows with the number of objects in a file. The `split` rows were measured
+in Bun while other work kept the server busy. Their whole calls took 2 to 4 seconds for
+text, 5 to 16 seconds for the second row and 23 seconds for the attached files.
 
 ### Read files from strangers in a process of their own
 

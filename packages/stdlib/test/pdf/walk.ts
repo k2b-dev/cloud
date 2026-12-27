@@ -33,6 +33,8 @@ const OWN_RULES = new Set(
     " ",
   ),
 );
+/** What a field says that has no place on a page. */
+const OF_FIELD = new Set("AA DA DR DS DV FT Ff I Kids Lock MaxLen Opt Parent Q RV SV T TI TM TU V".split(" "));
 const NAME_LISTS = ["AP", "Pages", "Templates", "Renditions", "IDS", "URLS", "AlternatePresentations"];
 
 /** One of the two files. */
@@ -101,6 +103,8 @@ class Ownership {
   readonly kept: ReadonlySet<PDFObject>;
   /** Objects that belong only to pages that are left out. */
   readonly gone = new Set<PDFObject>();
+  /** What lies only on pages that are left out. A field can stay without its place, for those below it. */
+  readonly unplaced = new Set<PDFObject>();
   private readonly goneFields = new Set<string>();
   private readonly cuts = new Map<PDFDict, ReadonlySet<string> | undefined>();
   constructor(
@@ -136,7 +140,11 @@ class Ownership {
     for (const page of this.pages) if (!this.kept.has(page)) gone.add(page);
     const shown = new Set(this.pages.filter((page) => this.kept.has(page)).flatMap((page) => this.annotations(page)));
     const all = new Set(this.pages.flatMap((page) => this.annotations(page)));
-    for (const annotation of all) if (!shown.has(annotation)) gone.add(annotation);
+    for (const annotation of all)
+      if (!shown.has(annotation)) {
+        gone.add(annotation);
+        this.unplaced.add(annotation);
+      }
     this.fields(all);
     this.tags();
     this.layers();
@@ -178,8 +186,12 @@ class Ownership {
       if (!tag || path.has(tag)) return "empty";
       const page = file.dict(tag.get(name("Pg"))) ?? above;
       const object = tag.has(name("S")) ? undefined : file.dict(tag.get(name("Obj")));
-      if (object) return gone.has(object) || (page && gone.has(page) && !this.isShown(object)) ? "goes" : "stays";
-      if (!tag.has(name("S"))) return page && gone.has(page) ? "goes" : "stays";
+      // A part of a page or an object on it, and no tag.
+      if (!tag.has(name("S"))) {
+        const isGone = object ? gone.has(object) || (page && gone.has(page) && !this.isShown(object)) : page && gone.has(page);
+        if (isGone) gone.add(tag);
+        return isGone ? "goes" : "stays";
+      }
       path.add(tag);
       const kids = file.list(tag.get(name("K"))).map((kid) => visit(kid, page, path));
       path.delete(tag);
@@ -246,8 +258,9 @@ class Ownership {
         seen.add(inner);
         if (inner.get(name("Subtype")) !== name("Form") && !inner.has(name("PatternType")) && !this.type3(inner)) continue;
         const more = this.usedNames(inner);
-        if (more) for (const found of more) names.add(found);
-        else names = undefined;
+        const near = [...(file.dict(inner.get(name("Resources")))?.values() ?? [])].map((group) => file.dict(group));
+        if (more) for (const found of more) if (!near.some((group) => file.get(group?.get(name(found))))) names.add(found);
+        if (!more) names = undefined;
       }
     }
     this.cuts.set(holder, names);
@@ -274,6 +287,8 @@ class Ownership {
   }
   /** What the list of a page or a drawing has and its content does not name. */
   isUnused(holder: PDFDict, key: string): boolean {
+    // These count without being named.
+    if (["DefaultGray", "DefaultRGB", "DefaultCMYK"].includes(key)) return false;
     const names = this.usedNames(holder);
     return names !== undefined && !names.has(key);
   }
@@ -296,6 +311,7 @@ class Ownership {
       const isPage = this.pages.includes(dict);
       for (const [key, value] of dict.entries()) {
         const shown = keyOf(key);
+        if (this.unplaced.has(dict) && !OF_FIELD.has(shown)) continue;
         if (isPage && (INHERITED.includes(shown) || shown === "Parent" || shown === "B")) continue;
         if (shown === "Resources") this.reachList(value, dict, open);
         // From a place of a field up to its field, but not down to its other places.
@@ -466,10 +482,9 @@ class Notices {
   }
   /** A notice names the entry, or something above it. */
   names(path: readonly string[]) {
-    return [...this.entries].some((entry) => {
-      const last = entry.split(".").at(-1)!;
-      return path.includes(last) || (entry === "Private" && path.length > 0);
-    });
+    return [...this.entries].some(
+      (entry) => path.some((key) => entry === key || entry.endsWith(`.${key}`)) || (entry === "Private" && path.length > 0),
+    );
   }
 }
 
@@ -628,7 +643,8 @@ class SideBySide {
     if (!this.isTold(path, before)) this.say(path, `was ${String(old).slice(0, 60)} and is ${String(now).slice(0, 60)}`);
   }
   private dictionary(old: PDFDict, now: PDFDict, path: readonly string[]) {
-    for (const [key, value] of old.entries()) this.entry(old, keyOf(key), value, now.get(key), path);
+    for (const [key, value] of old.entries())
+      if (!this.from.unplaced.has(old) || OF_FIELD.has(keyOf(key))) this.entry(old, keyOf(key), value, now.get(key), path);
   }
   private array(old: PDFArray, now: PDFArray, path: readonly string[]) {
     const { file } = this.from;

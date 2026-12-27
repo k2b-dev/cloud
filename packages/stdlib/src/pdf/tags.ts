@@ -23,6 +23,8 @@ type Tag = {
   /** Positions of the entries that lead to content of a page, and of tags without any, such as an empty cell. */
   filled: number[];
   empty: number[];
+  /** Positions of tags that the tree has at another place already. */
+  again: number[];
 };
 /** An entry of a tag that stands for content. A tag that only names its page has no entry, so it has the position -1. */
 type Leaf = { tag: Tag; at: number; object?: PDFObject };
@@ -65,7 +67,7 @@ const readTags = perSource(async (source: Source, root: PDFDict, pages: readonly
   const enter = (dict: PDFDict, value: PDFObject, page: PDFObject | undefined, above?: Tag, at = -1): Open => {
     const content = source.get(dict.get(K));
     const kids = content === undefined ? [] : content instanceof PDFArray ? source.array(content) : [dict.get(K)!];
-    const tag: Tag = { dict, value, above, at, kids, tags: new Map(), filled: [], empty: [] };
+    const tag: Tag = { dict, value, above, at, kids, tags: new Map(), filled: [], empty: [], again: [] };
     if (content === undefined && page) {
       tag.filled.push(-1);
       add({ tag, at: -1 }, page);
@@ -96,7 +98,7 @@ const readTags = perSource(async (source: Source, root: PDFDict, pages: readonly
       const below = enter(child, kid, place, tag, at);
       tag.tags.set(at, below.tag);
       open.push(below);
-    }
+    } else tag.again.push(at);
   }
   const listed = async (key: string, list: "Names" | "Nums"): Promise<Listed> => {
     const pairs = source.tree(root.get(name(key)), list);
@@ -156,6 +158,7 @@ export const writeTags = async (copier: Copier, out: PDFContext, pace: Pace): Pr
 
   // And down again. An empty tag stays when the nearest tag with content before or after it does.
   const kept = new Set<PDFObject>();
+  const staying: [Tag, Set<number>][] = [];
   const open = [tags.root];
   for (let tag = open.pop(); tag; tag = open.pop()) {
     if (pace.due) await pace.pause();
@@ -167,16 +170,20 @@ export const writeTags = async (copier: Copier, out: PDFContext, pace: Pace): Pr
         const [before, after] = [filled[index - 1] ?? -1, filled[index + 1] ?? tag.kids.length];
         for (let next = firstFrom(empty, before); next < empty.length && empty[next]! < after; next++) positions.add(empty[next]!);
       }
-    if (positions.size < tag.kids.length) {
-      const list = [...positions].sort((a, b) => a - b).map((position) => tag.kids[position]!);
-      copier.replaced.set(tag.dict, altered(source, tag.dict, [[K, arrayOf(out, list)]]));
-    }
+    staying.push([tag, positions]);
     for (const position of positions) {
       const below = tag.tags.get(position);
       if (!below) continue;
       kept.add(below.value);
       open.push(below);
     }
+  }
+  for (const [tag, positions] of staying) {
+    if (pace.due) await pace.pause();
+    for (const position of tag.again) if (kept.has(tag.kids[position]!)) positions.add(position);
+    if (positions.size === tag.kids.length) continue;
+    const list = [...positions].sort((a, b) => a - b).map((position) => tag.kids[position]!);
+    copier.replaced.set(tag.dict, altered(source, tag.dict, [[K, arrayOf(out, list)]]));
   }
   partial.without.push((value) => value instanceof PDFRef && tags.refs.has(value) && !kept.has(value));
 

@@ -41,6 +41,8 @@ export class LeaveOut {
   readonly grammar: Grammar;
   /** Fields, tags and layers that are not in the result. */
   readonly without: ((value: PDFObject) => boolean)[] = [];
+  /** Fields whose own place lies on a page that is left out, while other fields below them stay. They keep no place. */
+  readonly unplaced = new Set<PDFObject>();
   /** Says that a name stands for fields that are all gone. */
   lostField: (field: string) => boolean = () => false;
 
@@ -81,7 +83,7 @@ export class LeaveOut {
   }
   /** The object belongs to a page that is left out, or to something that no page of the result shows. */
   isGone(value: PDFObject): boolean {
-    if (!(value instanceof PDFRef || value instanceof PDFDict)) return false;
+    if (!(value instanceof PDFRef || value instanceof PDFDict) || this.unplaced.has(value)) return false;
     if (this.lacksPage(value) || this.placeOf(value) === "gone" || this.without.some((lacks) => lacks(value))) return true;
     const dict = this.source.dict(value);
     // An article goes over many pages, and its parts lead from one to the next.

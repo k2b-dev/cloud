@@ -196,6 +196,10 @@ const oddForm = (title: string, value: string) => {
   const upper = pdf.reserve();
   const lower = widget(two, 210, `${text("same")} /Parent ${upper} 0 R`);
   pdf.set(upper, `<< /T (both) /Kids [${lower} 0 R] >>`);
+  // A place on page 1 is also the level above a place on page 2.
+  const [base, below] = [pdf.reserve(), pdf.reserve()];
+  widget(one, 150, `${text("base")} /Kids [${below} 0 R]`, base);
+  widget(two, 150, `/FT /Tx /T (below) /V (${value} below) /Parent ${base} 0 R`, below);
   // The lower level does not say what is above it.
   const twin = widget(two, 120, text("twin"));
   const twins = pdf.add(`<< /T (twin) /Kids [${twin} 0 R] >>`);
@@ -209,10 +213,10 @@ const oddForm = (title: string, value: string) => {
   const forgotten = widget(two, 180, `/Parent ${choice} 0 R`);
   pdf.set(choice, `<< ${text("choice")} /Kids [${back} 0 R (nothing)] >>`);
   const list = (...numbers: number[]) => numbers.map((number) => `${number} 0 R`);
-  draft.page({ annotations: list(same[0]!, unnamed, shared, unlisted, back) }, one);
-  draft.page({ annotations: list(same[1]!, dotted, shared, forgotten, lower, twin) }, two);
+  draft.page({ annotations: list(same[0]!, unnamed, shared, unlisted, back, base) }, one);
+  draft.page({ annotations: list(same[1]!, dotted, shared, forgotten, lower, below, twin) }, two);
   return draft.build(
-    `/AcroForm << /Fields [${list(...same, unnamed, dotted, shared, choice, upper, lower, twins).join(" ")} (nothing)] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`,
+    `/AcroForm << /Fields [${list(...same, unnamed, dotted, shared, choice, upper, lower, base, twins).join(" ")} (nothing)] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`,
   );
 };
 

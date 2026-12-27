@@ -91,7 +91,8 @@ peer). There is no partial result.
 | Places in which a file shows one and the same page | 100, fixed, then `TOO_LARGE` |
 
 One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.4 s with
-26 MB or 120,000 links. Run larger files in a worker. `terminate()` also cancels a step that blocks.
+26 MB or 120,000 links. A `split` of 500 pages into 500 files takes 2 to 23 s in all, with
+steps of up to 0.7 s. Run larger files in a worker. `terminate()` also cancels a step that blocks.
 
 Files from strangers can be built to do harm. The limits refuse most of them with `TOO_LARGE`,
 but they promise no time and no memory, and an `AbortSignal` does not stop a step that blocks.
