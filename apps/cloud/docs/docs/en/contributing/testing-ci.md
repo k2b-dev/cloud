@@ -230,10 +230,7 @@ not change the exit code or stop the shard because runner speeds vary.
 Runner tests verify that the parts of UI, Cloud, the documentation, Core, Grids, Spaces and Notebooks
 cover every test file exactly once, including behavior tests and files inside bracketed route directories.
 A shard names each suite that ran more than 1.2 times its weight, so the table
-is refreshed before the shard reaches its budget. A unit or WebKit job also names
-each passing browser test that took more than half of its time limit, with its file,
-name, time and limit, more than five of them in one notice with the slowest first;
-it changes no result. Each suite runs in a session of
+is refreshed before the shard reaches its budget. Each suite runs in a session of
 its own. A process that is still running in that session after the suite
 exited is stopped, and the shard names the suite and the process in a
 "Test suite left processes running" warning. Such a process holds the job's
