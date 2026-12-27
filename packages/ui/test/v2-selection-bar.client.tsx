@@ -119,7 +119,7 @@ render(() => {
         />
       }
     >
-      {split ? <Notice title="2 Lieferungen warten">Sie kamen am Montag an.</Notice> : undefined}
+      {split ? <Notice tone="warn" title="2 Lieferungen warten">Sie kamen am Montag an.</Notice> : undefined}
       <Table
         label="Artikel"
         virtual={split ? {} : undefined}
