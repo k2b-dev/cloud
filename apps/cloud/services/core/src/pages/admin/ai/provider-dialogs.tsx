@@ -166,7 +166,7 @@ export function HeaderRows(props: {
   };
   const valueError = (row: number) =>
     props.refused.some((issue) => issue.row === row && issue.problem === "value") ? words().value : undefined;
-  const fields: { name?: Element; value?: Element }[] = [];
+  const fields: { name?: HTMLElement; value?: HTMLElement }[] = [];
   createEffect(
     on(
       () => props.refused,

@@ -20,12 +20,18 @@ export const dialogPlaces = async (dialog: Locator) => {
   });
 };
 
-/** Whether a person sees all of it: inside the window, and nothing lies over its middle, such as a fixed row of buttons. */
+/**
+ * Whether a person sees all of it: inside the window, above the fade at the lower edge of a pane that scrolls further,
+ * and nothing lies over its middle, such as a fixed row of buttons.
+ */
 export const inSight = async (part: Locator) => {
   await settled(part.page());
   return part.evaluate((element) => {
     const box = element.getBoundingClientRect();
     if (!box.width || box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) return false;
+    const pane = element.closest(".k2-scroll");
+    const fade = pane ? Number.parseFloat(getComputedStyle(pane).getPropertyValue("--k2-fade")) || 0 : 0;
+    if (pane && box.bottom > pane.getBoundingClientRect().bottom - fade + 0.5) return false;
     const over = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return over !== null && (element.contains(over) || over.contains(element));
   });

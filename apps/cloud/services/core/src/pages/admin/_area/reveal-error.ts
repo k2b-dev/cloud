@@ -2,16 +2,24 @@
  * After a refused step: scrolls to what says why, so a button pressed far from it never fails unseen. `at` names it;
  * without, it is the first error of the open dialog or else of the page. Nothing moves when it is in view already.
  */
-export const revealError = (at?: () => Element | undefined) =>
+export const revealError = (at?: () => HTMLElement | undefined) =>
   requestAnimationFrame(() => {
     const open = [...document.querySelectorAll('[role="dialog"], dialog[open]')].at(-1);
     const root = open ?? document.querySelector('[data-k2-part="Workspace"]');
-    const error = at ? at() : root?.querySelector('[role="alert"]:not([data-k2-news])');
-    (error?.closest('[data-k2-part="Field"]') ?? error)?.scrollIntoView({ block: "nearest" });
+    const error = at ? at() : root?.querySelector<HTMLElement>('[role="alert"]:not([data-k2-news])');
+    const shown = error?.closest<HTMLElement>('[data-k2-part="Field"]') ?? error;
+    if (!shown) return;
+    // a pane that scrolls further fades out at its lower edge, and words in the fade are hard to read
+    const pane = shown.closest(".k2-scroll");
+    const fade = pane ? Number.parseFloat(getComputedStyle(pane).getPropertyValue("--k2-fade")) : 0;
+    if (fade) shown.style.scrollMarginBottom = `${fade}px`;
+    shown.scrollIntoView({ block: "nearest" });
   });
 
 /** Brings the first field into view that says one of these words, on a page where other fields and notices may speak too. */
 export const revealField = (words: readonly (string | undefined)[]) =>
   revealError(() =>
-    [...document.querySelectorAll('[data-k2-part="Field"] [role="alert"]')].find((alert) => words.includes(alert.textContent?.trim())),
+    [...document.querySelectorAll<HTMLElement>('[data-k2-part="Field"] [role="alert"]')].find((alert) =>
+      words.includes(alert.textContent?.trim()),
+    ),
   );
