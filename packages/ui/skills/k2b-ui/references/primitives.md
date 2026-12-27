@@ -2833,7 +2833,9 @@ spacing and level-three section headings.
   middle, in the shape of `UnsavedBar` (across the pane on the phone, where
   the floating main action gives way). Put it last in the `Pane` of the list, also while
   nothing is chosen: its room stays at the end of the list, so nothing
-  moves when it comes. Below 600 px of the pane the actions keep their
+  moves when it comes. A column of a split fades its end while more lies
+  below; while entries are chosen it does not, so the bar keeps its colour.
+  Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
   deed that destroys stands best in `more`, `danger`, and asks first; on the solid
   bar an action with `danger` keeps the bar's ink and is red in the "…". While

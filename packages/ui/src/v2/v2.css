@@ -6255,7 +6255,6 @@
 .k2-ui .k2-group-row-count {
   color: var(--k2-subtle);
   font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
 }
 /* The count belongs to the title. Keep a group total on the far edge, even with more columns off screen. */
 .k2-ui .k2-group-row[data-summary] {
@@ -6266,7 +6265,6 @@
 }
 .k2-ui .k2-group-row-meta {
   margin-inline-start: auto;
-  font-variant-numeric: tabular-nums;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -19782,8 +19780,9 @@
   flex: none;
   height: var(--k2-h-control-small);
 }
-/* the end fade of a column gives way while the bar stands at its bottom: it would wash the bar out */
-.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+/* the end fade of a column gives way while a floating bar stands at its bottom, the save bar or the bar of what is
+   chosen: the mask covers everything in the column and would wash the bar out */
+.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved, > .k2-selbar[data-on]) {
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -24681,6 +24680,8 @@
   .k2-ui .k2-fed-field > .k2-input > input,
   .k2-ui .k2-input[data-tags] > .k2-chip,
   .k2-ui .k2-input > :is(input, textarea, .k2-time-seg, .k2-time-sep),
+  /* the filter line sets its field's role by a heavier rule, so it is named with its weight */
+  .k2-ui .k2-fbar[data-search] .k2-fbar-search input,
   .k2-ui .k2-code > input,
   .k2-ui .k2-code-box {
     font-size: 16px;

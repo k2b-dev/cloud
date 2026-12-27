@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Chip, Pane, SelectionBar, StatusRow, Table, Tabs, UnsavedBar, Workspace } from "../src/v2";
+import { Bar, Button, Chip, Notice, Pane, SelectionBar, StatusRow, Table, Tabs, UnsavedBar, Workspace } from "../src/v2";
 
 // An article list as in the approved mockup (cloud-dev/selection-bar): views in the head, the list's statement and its
 // filters in the status row, a table that chooses rows, the floating bar of what is chosen, and the save bar of a
@@ -11,6 +11,8 @@ declare global {
     __k2Mounted?: boolean;
     /** Set before the fixture mounts: the list stands in a split inside a column whose status row holds the filters. */
     __selNested?: boolean;
+    /** Set before the fixture mounts: the list is a column of a split that scrolls, a notice over its endless table. */
+    __selSplit?: boolean;
     /** Set before the fixture mounts: the head's end holds a second deed beside the primary, as a busy list's head does. */
     __selHead?: boolean;
     /** Set before the fixture mounts: what is chosen and whether a change waits as the page opens. */
@@ -50,6 +52,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("selection-bar: #root is missing");
 // the list in a split inside a column whose status row holds the filters, as Files does
 const nested = window.__selNested === true;
+const split = window.__selSplit === true;
 const start = window.__selStart;
 render(() => {
   const [chosen, setChosen] = createSignal<readonly string[]>(rows.slice(0, start?.chosen ?? 0).map((row) => row.id));
@@ -116,8 +119,10 @@ render(() => {
         />
       }
     >
+      {split ? <Notice title="2 Lieferungen warten">Sie kamen am Montag an.</Notice> : undefined}
       <Table
         label="Artikel"
+        virtual={split ? {} : undefined}
         rows={rows}
         rowKey={(row) => row.id}
         select={{
@@ -166,7 +171,14 @@ render(() => {
   );
   return (
     <Workspace primary={{ label: "Neuer Artikel", icon: "plus" }}>
-      {nested ? (
+      {split ? (
+        <Pane.Split>
+          {list()}
+          <Pane label="Artikel im Detail">
+            <Button>Öffnen</Button>
+          </Pane>
+        </Pane.Split>
+      ) : nested ? (
         <Pane
           label="Ablage"
           status={
