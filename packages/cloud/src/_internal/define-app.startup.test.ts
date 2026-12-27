@@ -268,10 +268,13 @@ describe("application startup readiness", () => {
           const server = await started;
           const warnings = warn.mock.calls.map((values) => values.join(" ")).filter((line) => line.includes("fileProvider"));
           expect(warnings).toHaveLength(isOtherMeaning(mode) ? 1 : 0);
-          if (isOtherMeaning(mode))
-            expect(warnings[0]).toContain(
-              `fileProvider does not match the file-provider contract:\n- list (folder.list) $.items[].${Object.keys(fieldsWithAnotherMeaning[mode])[0]}`,
-            );
+          if (isOtherMeaning(mode)) {
+            expect(warnings[0]).toContain("The application starts and its files are still offered.");
+            expect(warnings[0]).toContain(`\n- list (folder.list) $.items[].${Object.keys(fieldsWithAnotherMeaning[mode])[0]}: `);
+            expect(warnings[0]).toContain("you do not have to change anything");
+            // The words of the error that refuses a provider.
+            expect(warnings[0]).not.toContain("fileProvider does not match");
+          }
           expect(publishCatalogs).toBeDefined();
           const skillHash = skillWrite.mock.calls[0]?.[2];
           if (!skillHash) throw new Error("Missing published catalogs");

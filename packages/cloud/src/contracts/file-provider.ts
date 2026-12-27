@@ -310,8 +310,9 @@ export type FileProviderEntryPart = keyof FileProviderEntryPreview;
 const ENTRY_PARTS = FileProviderEntryPreviewSchema.keyof().options;
 
 /**
- * The optional parts of an entry that the provider declares as the contract means them. Entries are open, so an
- * application may use the same name for something else; a consumer leaves such a field out, whatever it holds.
+ * The optional parts of an entry that the provider declares with the shape of the contract. Entries are open, so an
+ * application may use the same name for something else. A consumer leaves such a field out when its shape differs. It
+ * cannot tell a field with the same shape from the part of the contract, and uses it.
  */
 export const fileProviderEntryParts = (manifest: CapabilityManifest): FileProviderEntryPart[] => {
   const operation = listOperation(manifest);
@@ -326,7 +327,8 @@ export const fileProviderEntryParts = (manifest: CapabilityManifest): FileProvid
 /**
  * Explains why the optional parts that a provider names, `recent` in the list input and `thumbnailHref` and `detail` in
  * its entries, do not match the contract. Such a provider stays valid: these names were free before the contract had
- * them. Apps log the issues as a warning at start, and consumers leave out the part.
+ * them. Apps log the issues as a warning at start, and consumers leave out the part. A field with the same shape but
+ * another meaning is no issue.
  */
 export const fileProviderOptionIssues = (manifest: CapabilityManifest): FileProviderIssue[] => {
   const operation = listOperation(manifest);

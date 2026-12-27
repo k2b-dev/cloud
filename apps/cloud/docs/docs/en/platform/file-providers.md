@@ -699,12 +699,14 @@ a loose object that only allows extra properties does not opt in. The base
 The optional parts have their own check, `fileProviderOptionIssues`. It reads
 `recent`, `thumbnailHref`, and `detail` where you name them. A wrong part never
 stops your application: `app.start()` runs the check after `fileProviderIssues`,
-writes one warning to the log in the same words, for example
-`list (folder.list) $.items[].detail: must be at most 255 characters`, and goes
-on. Your provider stays available without that part. A consumer does not send
-`recent`, and it leaves `thumbnailHref` or `detail` out of every entry. The
-entries themselves stay. A consumer uses `thumbnailHref` and `detail` only when
-your schema names them; `fileProviderEntryParts` returns the parts it uses.
+writes one warning to the log, and goes on. The warning says that the
+application starts without this part, names the field, for example
+`list (folder.list) $.items[].detail: must be at most 255 characters`, and says
+when you have to change something. Your provider stays available without that
+part. A consumer does not send `recent`, and it leaves `thumbnailHref` or
+`detail` out of every entry. The entries themselves stay. A consumer uses
+`thumbnailHref` and `detail` only when your schema names them;
+`fileProviderEntryParts` returns the parts it uses.
 
 Test a declaration with the same function Cloud uses:
 
@@ -750,10 +752,21 @@ Consumers use `fileProviderAcceptsContext`, `fileProviderSearchesTree`, and
 `thumbnailHref` and `detail` need no update either. An older Core or consumer
 accepts entries with them and ignores them.
 
-If your entries already have a field named `thumbnailHref` or `detail` with
-another meaning, you do not have to change anything. Your application starts and
-writes the warning above, and consumers leave the field out of your entries.
-Rename the field only if you want to offer a picture or a short line.
+Check the names before you update `@k2b/cloud`: your entries may already have a
+field named `thumbnailHref` or `detail`, or your list input a field named
+`recent`, with another meaning. What happens depends on the shape of the field in
+your schema:
+
+- **Another shape**, for example a `detail` that is an object or a text without a
+  maximum length: you do not have to change anything. Your application starts and
+  writes the warning above, and consumers do not use the field.
+- **The same shape as in the contract**, for example a `detail` that is a text of
+  1 to 255 characters: Cloud cannot tell it from the short line, and there is no
+  warning. Consumers use the field. A consumer that shows short lines shows the
+  text of your `detail` to everyone who sees the entry, takes your
+  `thumbnailHref` as the address of a picture, and sends `recent: true` to ask
+  for the newest files. The file chooser does none of this yet, but it is
+  planned. Rename the field.
 
 `title` and `icon` are new fields in `fileProvider`. A catalog reader from a
 release before them leaves out a declaration that carries them, so the

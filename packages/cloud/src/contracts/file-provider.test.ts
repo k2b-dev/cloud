@@ -492,7 +492,7 @@ describe("recent files, pictures and short lines", () => {
         recent: fileProviderListsRecent(manifest),
       };
     };
-    const heading = "fileProvider does not match the file-provider contract:\n- list (folder.list) ";
+    const line = "\n- list (folder.list) ";
     const wrong: [part: string, declaration: { input?: z.ZodType; data?: z.ZodType }][] = [
       ["$.recent", { input: FileProviderListInputSchema.extend({ recent: z.string().optional().describe("Wrong.") }).strict() }],
       ["$.items[].detail", { data: entries({ detail: z.string().optional() }) }],
@@ -501,7 +501,7 @@ describe("recent files, pictures and short lines", () => {
     ];
     for (const [part, declaration] of wrong) {
       const result = checked(declaration);
-      expect(result).toEqual({ problem: expect.stringContaining(`${heading}${part}`), parts: [], recent: false });
+      expect(result).toEqual({ problem: expect.stringContaining(`${line}${part}: `), parts: [], recent: false });
       // Folders and files declare the same field; each issue is reported once.
       const lines = result.problem?.split("\n") ?? [];
       expect(lines).toEqual([...new Set(lines)]);
