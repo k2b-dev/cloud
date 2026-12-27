@@ -380,6 +380,7 @@ suiteFor(
     expect(Object.fromEntries(await Promise.all(written))).toEqual({ late: nobody, shared: nobody, stream: nobody });
   });
 
+  // Bun starts a waiting transaction in the context of its caller. Without that, this job would run as part of the request.
   test("a job that waits for the connection of a request does not take its account", async () => {
     const { headers } = await keyOf(anna);
     const pool = createSql({ max: 1 });

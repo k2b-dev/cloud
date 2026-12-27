@@ -355,8 +355,8 @@ const deny = async <T>(params: {
 };
 
 /**
- * Service accounts by name, also deleted ones. An account of Code is left out: its name carries the title of an object,
- * and a search would tell somebody who does not manage the object whether they guessed it.
+ * Service accounts by name, also deleted ones. An account of Code is left out: its name is a technical one that no screen
+ * shows, and its title must not be searchable, because a match would tell it to somebody who does not manage the object.
  */
 const accountsNamed = (pattern: string) => sql`
   SELECT id FROM auth.service_accounts WHERE kind <> 'code' AND name ILIKE ${pattern} ESCAPE '\\'
