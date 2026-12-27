@@ -404,7 +404,7 @@ test("Escape closes what is in front of a small window, and only the next one cl
 const layered = (rest: CalendarScene = {}) => scene({ opens: true, events: openingEvents(), ...rest });
 const MORE = ".k2-tcal-area [data-more='2027-03-16']";
 
-/** Playwright has only a mouse. The browser sends the click of a pen or a finger a moment after it lets go. */
+/** Playwright has only a mouse. The browser sends the click of a pen or a finger later, when the page has drawn again. */
 const other = (page: Page, pointerType: string, { x, y }: At, down: boolean) =>
   page.evaluate(
     async ({ pointerType, x, y, down }) => {
@@ -413,7 +413,7 @@ const other = (page: Page, pointerType: string, { x, y }: At, down: boolean) =>
       const pointer = { ...init, pointerType, pointerId: 7, isPrimary: true, buttons: down ? 1 : 0 };
       target.dispatchEvent(new PointerEvent(down ? "pointerdown" : "pointerup", pointer));
       if (down) return;
-      await new Promise((done) => setTimeout(done, 20));
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       for (const type of ["mousedown", "mouseup", "click"]) target.dispatchEvent(new MouseEvent(type, { ...init, detail: 1 }));
     },
     { pointerType, ...{ x, y }, down },
