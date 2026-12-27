@@ -8,6 +8,11 @@ export type FileRef = {
   readonly size: number;
 };
 
+/** What a script gives piece by piece: a generator, an async generator or a list. The next piece is taken when the last one is stored. */
+export type CodePieces<Piece> = Iterable<Piece> | AsyncIterable<Piece>;
+/** One CSV row: plain cells by column name. */
+export type CodeCsvRow = { readonly [column: string]: string | number | boolean | null | undefined };
+
 /** Bound SDK method; accepted only in AI tools arrays. */
 declare const __codeAiTool: unique symbol;
 export type CodeAiTool = { readonly [__codeAiTool]: true };
@@ -172,8 +177,12 @@ export type KnownCodeErrorCode =
   | "code_event_owner"
   | "code_event_undeclared"
   | "code_file_invalid"
+  | "code_file_limit"
+  | "code_file_media_type"
   | "code_file_mismatch"
   | "code_file_observation_failed"
+  | "code_file_pieces_closed"
+  | "code_file_pieces_invalid"
   | "code_file_size_limit"
   | "code_file_size_mismatch"
   | "code_file_source_refused"

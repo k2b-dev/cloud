@@ -1,0 +1,223 @@
+import { test as bunTest, expect } from "bun:test";
+import { readdir, readFile } from "node:fs/promises";
+import { CODE_FILE_PIECES_OPERATION, type CodeFilePieces } from "@k2b/cloud/code";
+import { decodeChatValue, encodeChatValue } from "@k2b/cloud/code/chat-run";
+import type { RunnerBridge, RunnerCallResponse, RunnerJobLease } from "@k2b/cloud/code/runner";
+import { z } from "zod";
+import { executeChatJob } from "../src/chat-job";
+import { WorkerdEngine } from "../src/engine";
+import { createRunnerPieces } from "../src/pieces";
+import { config, lease } from "./fixtures";
+import { LARGE_FILE_BYTES, largePieces, piecesSdk } from "./pieces.fixtures";
+
+const test = bunTest.skipIf(process.getuid?.() !== 0);
+const MiB = 1024 * 1024;
+const FILE = "66666666-6666-4666-8666-666666666666";
+const messages = { source: "source", piece: "piece {number}", row: "row {number}", column: "column {number}", columns: "columns" };
+// Production values; the default memory of a script is part of the shared fixture.
+const limits = { ...config, bundleBytes: 4 * MiB, bridgeBytes: 1 * MiB };
+
+/** Core's side of a file, without keeping it: only its hash, its size and the order of its pieces. */
+function receiver() {
+  const hash = new Bun.CryptoHasher("sha256");
+  const seen = { bytes: 0, pieces: 0, state: "none" as "none" | "writing" | "finished" | "aborted", script: 0, supervisor: 0 };
+  const respond = (data: Extract<RunnerCallResponse, { ok: true }>["data"]): RunnerCallResponse => ({ ok: true, data });
+  const pieces: NonNullable<RunnerBridge["pieces"]> = async ({ step }: { step: CodeFilePieces }) => {
+    if (step.op === "open") {
+      seen.state = "writing";
+      return respond({ id: FILE, decimal: ",", messages });
+    }
+    if (step.op === "append") {
+      expect(step.piece).toBe(seen.pieces);
+      const bytes = Buffer.from(step.chunk, "base64");
+      hash.update(bytes);
+      seen.pieces++;
+      seen.bytes += bytes.byteLength;
+      if (seen.pieces % 40 === 0) {
+        seen.script = Math.max(seen.script, await workerdPeak());
+        seen.supervisor = Math.max(seen.supervisor, process.memoryUsage.rss());
+      }
+      return respond(null);
+    }
+    if (step.op === "finish") {
+      expect([step.pieces, step.bytes]).toEqual([seen.pieces, seen.bytes]);
+      seen.state = "finished";
+      return respond({ ticket: `owner.${FILE}` });
+    }
+    seen.state = "aborted";
+    return respond(null);
+  };
+  return { seen, pieces, digest: () => hash.digest("hex") };
+}
+/** The highest resident memory that a workerd process ever had, as the kernel counts it. */
+async function workerdPeak() {
+  let peak = 0;
+  for (const pid of await readdir("/proc")) {
+    if (!/^\d+$/.test(pid)) continue;
+    const status = await readFile(`/proc/${pid}/status`, "utf8").catch(() => "");
+    if (/^Name:\s+workerd$/m.test(status)) peak = Math.max(peak, Number(/VmHWM:\s+(\d+)/.exec(status)?.[1] ?? 0) * 1024);
+  }
+  return peak;
+}
+const expected = () => {
+  const hash = new Bun.CryptoHasher("sha256");
+  const make: () => Generator<string> = new Function(`${largePieces}; return largePieces;`)();
+  for (const piece of make()) hash.update(piece);
+  return hash.digest("hex");
+};
+const report = (kind: string, seen: ReturnType<typeof receiver>["seen"], before: number) =>
+  console.log(
+    `40 MiB in a ${kind}: script process ${Math.round(seen.script / MiB)} MiB at most, runner ${Math.round((seen.supervisor - before) / MiB)} MiB more than before`,
+  );
+
+test("a lasting script writes a 40 MiB file with the default memory, byte for byte", async () => {
+  const engine = new WorkerdEngine();
+  const stop = new AbortController();
+  const core = receiver();
+  const calls: unknown[] = [];
+  const run = lease({ input: null });
+  const source = `${piecesSdk("personal").runtime}
+${largePieces}
+export async function main(input, cloud) {
+  __codeSdk.bind(cloud);
+  const file = await core.file.text.fromPieces.v1({ name: "large.txt", mediaType: "text/plain", pieces: largePieces() });
+  await cloud.call("created", file);
+}`;
+  const pieces = createRunnerPieces({ pieces: core.pieces }, { runId: run.runId, generation: 1, token: run.token }, stop.signal, 5);
+  const file = { id: "opaque", name: "large.txt", mediaType: "text/plain", size: LARGE_FILE_BYTES };
+  try {
+    const before = process.memoryUsage.rss();
+    await engine.load(
+      run,
+      source,
+      limits,
+      async (operation, input) => {
+        if (operation === CODE_FILE_PIECES_OPERATION) return pieces(input);
+        calls.push([operation, input]);
+        return operation === "created" ? null : file;
+      },
+      stop.signal,
+    );
+    expect(await engine.run(run, stop.signal)).toBe("succeeded");
+    expect(core.seen).toMatchObject({ bytes: LARGE_FILE_BYTES, state: "finished" });
+    expect(core.digest()).toBe(expected());
+    // One call with the ticket, and the script holds the ordinary reference.
+    expect(calls).toEqual([
+      [
+        "core.file.text.from-pieces.v1",
+        {
+          call: {
+            capability: "core.file.text.from-pieces.v1",
+            target: null,
+            refs: {},
+            input: { name: "large.txt", mediaType: "text/plain", pieces: `owner.${FILE}` },
+          },
+          metadata: {},
+        },
+      ],
+      ["created", file],
+    ]);
+    report("lasting script", core.seen, before);
+    // The process may use 128 MiB. The whole file in it, in any form, would not fit beside its own 60 to 80 MiB.
+    expect(core.seen.script).toBeGreaterThan(0);
+    expect(core.seen.script).toBeLessThan(config.processMemoryBytes);
+  } finally {
+    stop.abort();
+    await engine.close();
+  }
+}, 60_000);
+
+test("a script in a chat writes a 40 MiB file with the default memory, and no piece passes the chat", async () => {
+  const engine = new WorkerdEngine();
+  const stop = new AbortController();
+  const core = receiver();
+  const now = Date.now();
+  const job: RunnerJobLease = {
+    kind: "chat",
+    jobId: "44444444-4444-4444-8444-444444444444",
+    generation: 1,
+    leaseKey: "a".repeat(64),
+    deadlineAt: now + 50_000,
+    leaseExpiresAt: now + 50_000,
+    heartbeatMs: 1000,
+    inputBytes: 8 * MiB,
+    outputBytes: 2 * MiB,
+  };
+  const output: unknown[] = [];
+  let mailbox = 0;
+  const jobCall: NonNullable<RunnerBridge["jobCall"]> = async (call) => {
+    mailbox += JSON.stringify(call.input).length;
+    const message = z
+      .object({ type: z.string(), method: z.string().optional(), args: z.array(z.unknown()).optional(), value: z.unknown().optional() })
+      .parse(decodeChatValue(call.input));
+    if (message.type === "output") output.push(message.value);
+    if (message.method !== "capabilities.run") return { ok: true, value: await encodeChatValue(null) };
+    expect(message.args?.slice(0, 2)).toEqual([
+      "core.file.text.from-pieces.v1",
+      { name: "large.txt", mediaType: "text/plain", pieces: `owner.${FILE}` },
+    ]);
+    return {
+      ok: true,
+      value: await encodeChatValue({ data: { id: "opaque", name: "large.txt", mediaType: "text/plain", size: LARGE_FILE_BYTES } }),
+    };
+  };
+  try {
+    const before = process.memoryUsage.rss();
+    const result = await executeChatJob(
+      job,
+      await Bun.file("/app/chat-pieces-fixture.json").text(),
+      limits,
+      engine,
+      { jobCall, pieces: core.pieces },
+      stop.signal,
+    );
+    expect({ result, output }).toEqual({
+      result: { kind: "chat", outcome: "succeeded" },
+      output: [{ name: "large.txt", size: LARGE_FILE_BYTES }],
+    });
+    expect(core.seen).toMatchObject({ bytes: LARGE_FILE_BYTES, state: "finished" });
+    expect(core.digest()).toBe(expected());
+    expect(mailbox).toBeLessThan(10_000);
+    report("chat", core.seen, before);
+    expect(core.seen.script).toBeLessThan(config.processMemoryBytes);
+  } finally {
+    stop.abort();
+    await engine.close();
+  }
+}, 60_000);
+
+test("an attempt that ends in the middle of a file stops its generator", async () => {
+  const engine = new WorkerdEngine();
+  const stop = new AbortController();
+  const core = receiver();
+  const run = lease({ input: null });
+  const pieces = createRunnerPieces({ pieces: core.pieces }, { runId: run.runId, generation: 1, token: run.token }, stop.signal, 5);
+  const source = `${piecesSdk("personal").runtime}
+export async function main(input, cloud) {
+  __codeSdk.bind(cloud);
+  await core.file.sheet.rowsToCsv.v1({ name: "endless.csv", rows: (function* () { for (let row = 0; ; row++) yield { row }; })() });
+}`;
+  try {
+    await engine.load(
+      run,
+      source,
+      limits,
+      async (_operation, input) => {
+        const answer = await pieces(input);
+        if (core.seen.pieces === 3) stop.abort();
+        return answer;
+      },
+      stop.signal,
+    );
+    const outcome = await engine.run(run, stop.signal).catch(() => "failed");
+    expect(outcome).not.toBe("succeeded");
+    const written = core.seen.pieces;
+    await Bun.sleep(100);
+    expect(core.seen.pieces).toBe(written);
+    expect(written).toBeLessThanOrEqual(4);
+    expect(core.seen.state).toBe("writing");
+  } finally {
+    stop.abort();
+    await engine.close();
+  }
+}, 20_000);

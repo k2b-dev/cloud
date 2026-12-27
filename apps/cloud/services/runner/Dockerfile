@@ -74,7 +74,7 @@ COPY packages/ui/src packages/ui/src
 COPY packages/cloud/scripts/code-check-worker.ts packages/cloud/scripts/
 RUN bun build packages/ui/src/charts.ts packages/ui/src/chart-inspection.ts --target=browser --outdir=packages/ui/dist/browser \
     && bun apps/cloud/services/runner/test/build-code-fixture.ts /app/test-kit-checked.json \
-    && bun apps/cloud/services/runner/test/build-chat-fixture.ts /app/chat-fixture.json \
+    && bun apps/cloud/services/runner/test/build-chat-fixture.ts /app/chat-fixture.json /app/chat-pieces-fixture.json \
     && bun build apps/cloud/services/runner/test/job-probe.ts --target=bun --outfile=/app/job-probe.js
 COPY scripts/fixtures/app-key-fixtures.ts scripts/fixtures/app-key-fixtures.ts
 RUN cc -O2 -Wall -Wextra -Werror apps/cloud/services/runner/test/isolation-probe.c -o /app/isolation-probe
@@ -85,6 +85,7 @@ COPY --from=test-build /app/tests/ /app/
 COPY --from=test-build /app/isolation-probe /app/isolation-probe
 COPY --from=test-build /app/test-kit-checked.json /app/test-kit-checked.json
 COPY --from=test-build /app/chat-fixture.json /app/chat-fixture.json
+COPY --from=test-build /app/chat-pieces-fixture.json /app/chat-pieces-fixture.json
 COPY --from=test-build /app/job-probe.js /app/job-probe.js
 COPY apps/cloud/services/runner/test/fixed-clock.ts /app/fixed-clock.ts
 

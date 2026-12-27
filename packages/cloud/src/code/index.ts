@@ -45,6 +45,7 @@ export {
   CodePermissionSchema,
   CodeVersionManifestSchema,
 } from "./checker-contract";
+export { type CsvCell, csvWriter } from "./csv";
 export {
   CODE_DATABASE_LIMITS,
   CODE_DATABASE_MESSAGES,
@@ -54,6 +55,14 @@ export {
 } from "./database-contract";
 export * from "./event-tools";
 export { CODE_FILE_LIMITS } from "./file-generation-contract";
+export {
+  CODE_FILE_PIECE_REQUEST_BYTES,
+  CODE_FILE_PIECES_OPERATION,
+  CODE_FILE_PIECES_SOURCES,
+  type CodeFileOpened,
+  type CodeFilePieces,
+  CodeFilePiecesSchema,
+} from "./file-pieces";
 export { type CodeAiToolBinding, CodeAiToolBindingSchema, CodeFileRefSchema } from "./file-ref";
 export { generateCodeSdk } from "./generator";
 export { type CodeCallEvent, CodeCallEventSchema, codeDetailsKey } from "./live-events";

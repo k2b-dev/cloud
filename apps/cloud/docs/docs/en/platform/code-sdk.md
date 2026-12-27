@@ -169,6 +169,7 @@ See [Mail invoices to an app](/en/docs/platform/code-files-and-pages#mail-invoic
 ## Generate a file
 
 See [Generate a file](/en/docs/platform/code-files-and-pages#generate-a-file).
+For a large CSV or text file, see [Write a large file in pieces](/en/docs/platform/code-files-and-pages#write-a-large-file-in-pieces).
 
 ## Pass a Gustav chat attachment to an app
 

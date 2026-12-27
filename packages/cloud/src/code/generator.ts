@@ -11,7 +11,9 @@ import {
 } from "../contracts/capabilities";
 import * as authoringTypes from "./authoring-types.ts" with { type: "text" };
 import { CODE_BOUND_CHAT_ID } from "./bound-chat";
+import { csvWriter } from "./csv";
 import { CODE_DATABASE_MESSAGES, CODE_KV_LIMITS } from "./database-contract";
+import { CODE_FILE_PIECES_OPERATION, CODE_FILE_PIECES_SOURCES } from "./file-pieces";
 import { hasFileInput } from "./file-ref";
 import { CodeChartDescriptionSchema } from "./page-contract";
 import { CODE_REQUEST_LIMITS } from "./request-limits";
@@ -48,6 +50,12 @@ const render = (root: Tree): string => {
     );
   return parts.join(" & ") || "{}";
 };
+const piecesSource = (capability: string): string | undefined => new Map(Object.entries(CODE_FILE_PIECES_SOURCES)).get(capability);
+// Canonicalize a dependency-free formatter so source and bundled generators produce the same SDK hash.
+const formatterSource = (name: string, formatter: (...args: never[]) => unknown): string =>
+  new Bun.Transpiler({ loader: "js", minifyWhitespace: true }).transformSync(
+    `export const ${name} = ${formatter.toString().replace(/^function\s+\w+\(/, "function (")};`,
+  );
 const byId = <T extends { localId: string }>(entries: readonly T[]): T[] => [...entries].sort((a, b) => a.localId.localeCompare(b.localId));
 
 /**
@@ -224,6 +232,15 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
         inputSchema.properties = Object.fromEntries(Object.entries(properties).filter(([name]) => name !== "file"));
       fields.push({ name: "file", type: "FileRef", required: true });
     }
+    // The wire carries a ticket in this field; a script gives the pieces themselves.
+    const piecesField = piecesSource(op.capability);
+    if (piecesField) {
+      const properties = inputSchema.properties;
+      if (properties && typeof properties === "object")
+        inputSchema.properties = Object.fromEntries(Object.entries(properties).filter(([name]) => name !== piecesField));
+      fields.push({ name: piecesField, type: `CodePieces<${piecesField === "rows" ? "CodeCsvRow" : "string"}>`, required: true });
+      if (piecesField === "rows") fields.push({ name: "columns", type: "readonly string[]", required: false });
+    }
     if (["core.ai.generate", "core.ai.decide"].includes(op.capability)) {
       const properties = inputSchema.properties;
       if (properties && typeof properties === "object")
@@ -268,7 +285,7 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
     }
     if (op.capability === "core.ai.generate")
       signature = `(${signature}) & (<const Input extends ${inputName}>(input: Input) => Promise<CodeQueryResult<Omit<${dataName}, "output"> & { output: CodeGenerationOutput<Input> }>>) & (${signature})`;
-    methods.set(op, Object.keys(op.refs).length ? `(${signature})` : `((${signature}) & CodeAiTool)`);
+    methods.set(op, Object.keys(op.refs).length || piecesField ? `(${signature})` : `((${signature}) & CodeAiTool)`);
   }
   const handleNames = new Map<string, string>();
   for (const [index, handle] of manifest.handles.entries()) {
@@ -359,10 +376,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   if (options.mode !== "code_run") declarations.push("export declare const db: CodeDatabase;", "export declare const kv: CodeKv;");
   declarations.push("export declare const logger: CodeLogger;");
   const runtimeExports = [
-    // Canonicalize the dependency-free formatter so source and bundled generators produce the same SDK hash.
-    new Bun.Transpiler({ loader: "js", minifyWhitespace: true }).transformSync(
-      `export const datevCsv = ${datevCsv.toString().replace(/^function\s+\w+\(/, "function (")};`,
-    ),
+    formatterSource("datevCsv", datevCsv),
     "export const { html, raw, inlineJson } = __codeSdk;",
     "export const logger = __codeSdk.logger;",
     "export const secrets = __codeSdk.secrets;",
@@ -425,12 +439,18 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
     events: manifest.events.map(({ type, version, place }) => ({ type, version, place })),
     htmlBytes: CODE_REQUEST_LIMITS.responseBytes,
     fileChunkBytes: CODE_REQUEST_LIMITS.fileChunkBytes,
+    filePieces: Object.fromEntries(
+      manifest.operations.flatMap((op) => {
+        const field = piecesSource(op.capability);
+        return field ? [[op.capability, field]] : [];
+      }),
+    ),
     databaseMessages: CODE_DATABASE_MESSAGES,
     kvLimits: CODE_KV_LIMITS,
   };
   return {
     declarations: `${declarations.join("\n")}\n`,
-    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\n${codeSdkRuntime(manifest.events.length > 0)}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
+    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\nconst CODE_FILE_PIECES_OPERATION = ${JSON.stringify(CODE_FILE_PIECES_OPERATION)};\n${formatterSource("csvWriter", csvWriter).replace(/^export /, "")}\n${codeSdkRuntime(manifest.events.length > 0)}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
     manifest,
   };
 }

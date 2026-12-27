@@ -212,7 +212,11 @@ const textFileSdk = () =>
     [
       compileCapabilityManifest("core", {
         protocolVersion: 2,
-        queries: { "file.text.from-text.v1": generatedFileQueries["file.text.from-text.v1"] },
+        queries: {
+          "file.text.from-text.v1": generatedFileQueries["file.text.from-text.v1"],
+          "file.text.from-pieces.v1": generatedFileQueries["file.text.from-pieces.v1"],
+          "file.sheet.rows-to-csv.v1": generatedFileQueries["file.sheet.rows-to-csv.v1"],
+        },
       }),
       fileImportManifest(),
     ],
@@ -240,6 +244,46 @@ app.get("/", async c => c.json(await core.file.text.fromText.v1({ name: "data.tx
 export default app;`,
     { sdk: textFileSdk() },
   );
+  expect(result).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "TS2322" })]) });
+});
+
+test("files in pieces accept a generator, an async generator and a list, and give the same FileRef", async () => {
+  const result = await check(
+    `import { app, core, files, imports, sheet, type FileRef } from "@sdk";
+type Row = { article: string; stock: number; note?: string };
+async function* rows(): AsyncGenerator<Row> { yield { article: "A", stock: 1 }; }
+function* lines() { yield "a"; }
+app.get("/", async c => {
+  const made: FileRef[] = [
+    await core.file.sheet.rowsToCsv.v1({ name: "a.csv", rows: rows(), columns: ["article", "stock", "note"], delimiter: ";" }),
+    await sheet.rowsToCsv({ name: "b.csv", rows: [{ article: "A", stock: null }] }),
+    await core.file.text.fromPieces.v1({ name: "a.txt", mediaType: "text/plain", pieces: lines() }),
+    await files.fromPieces({ name: "b.txt", mediaType: "text/plain", pieces: ["a", "b"] }),
+  ];
+  for (const file of made) await imports.import({ file, idempotencyKey: file.id });
+  return c.json({ size: made.length });
+}); export default app;`,
+    { sdk: textFileSdk() },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect([...new Set(result.permissions.map((row) => row.operation))].sort()).toEqual([
+    "core.file.sheet.rows-to-csv.v1",
+    "core.file.text.from-pieces.v1",
+    "imports.import",
+  ]);
+});
+
+test.each([
+  ["bytes", 'core.file.text.fromPieces.v1({ name: "a.txt", mediaType: "text/plain", pieces: [new Uint8Array([1])] })'],
+  [
+    "a generator function that was not called",
+    'core.file.text.fromPieces.v1({ name: "a.txt", mediaType: "text/plain", pieces: function* () { yield "a"; } })',
+  ],
+  ["a cell that is an object", 'core.file.sheet.rowsToCsv.v1({ name: "a.csv", rows: [{ a: { b: 1 } }] })'],
+])("files in pieces refuse %s before the script runs", async (_name, call) => {
+  const result = await check(`import { app, core } from "@sdk"; app.get("/", async c => c.json(await ${call})); export default app;`, {
+    sdk: textFileSdk(),
+  });
   expect(result).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "TS2322" })]) });
 });
 
@@ -324,8 +368,8 @@ app.get("/", c => c.json({
     invoice: { ok: true, data: { netAmount: "100.00", taxAmount: "19.00", grossAmount: "119.00" } },
   });
   console.log(`Code stdlib with finance: ${Buffer.byteLength(first.bundle)} bundled bytes`);
-  // Measured with incoming UBL on 2026-12-20. Keep reviewing growth against the unchanged 1 MiB budget.
-  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(980168);
+  // Measured with files in pieces on 2026-12-27. Keep reviewing growth against the unchanged 1 MiB budget.
+  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(984873);
   const oversized = await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } });
   expect(oversized.ok).toBe(false);
   if (oversized.ok) throw new Error("Expected bundle limit refusal");

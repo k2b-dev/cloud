@@ -1,4 +1,4 @@
-import { ChatRunReplySchema, decodeChatValue, encodeChatValue } from "@k2b/cloud/code/chat-run";
+import { ChatRunReplySchema, CODE_FILE_PIECES_OPERATION, decodeChatValue, encodeChatValue } from "@k2b/cloud/code/chat-run";
 import type { RunnerJsonValue } from "@k2b/cloud/code/runner";
 import { LIMITS } from "../contracts";
 
@@ -65,6 +65,10 @@ export async function run(input: { context: unknown; files: unknown }, cloud: Ho
   const init = Reflect.get(globalThis, "__artifactInit");
   if (typeof init !== "function") throw new Error("code_chat_runtime_missing");
   init(input.context, input.files);
+  // A file in pieces goes past the ordered mailbox, so its generator can call applications in between.
+  Object.defineProperty(globalThis, "__artifactFilePieces", {
+    value: (step: RunnerJsonValue) => host.call(CODE_FILE_PIECES_OPERATION, step),
+  });
   const execute = Reflect.get(globalThis, "__artifactExecute");
   if (typeof execute !== "function") throw new Error("code_chat_runtime_missing");
   execute();

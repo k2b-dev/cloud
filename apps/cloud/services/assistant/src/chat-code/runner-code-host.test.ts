@@ -1,13 +1,15 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
+import { resolve } from "node:path";
 import * as codeExecution from "@k2b/cloud/ai";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { generateCodeSdk } from "@k2b/cloud/code";
 import { encodeChatValue } from "@k2b/cloud/code/chat-run";
+import type { RunnerBridge, RunnerCallResponse } from "@k2b/cloud/code/runner";
 import { CapabilityFileMetadataSchema, type CapabilityManifest } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { RuntimeCapabilityRequest, runtimeCapabilities } from "./capability-runtime";
-import { runChatRunnerFixture } from "./runner-code.test-fixture";
+import { FIXTURE_JOB, runChatRunnerFixture } from "./runner-code.test-fixture";
 import { createRunnerCodeHost as createManagedCodeHost } from "./runner-code-host";
 import * as sdkProvider from "./runtime/code-run-sdk";
 import { testIdentity } from "./test-identity";
@@ -38,7 +40,12 @@ const manifest = compileCapabilityManifest("demo", {
 /** Real Runner job dispatch and script bytes; this engine fixture only replaces Linux privilege isolation.
  * The image tests exercise the same chat-job adapter with the production workerd engine. */
 function fixture(
-  options: { remote?: boolean; manifests?: CapabilityManifest[]; fetch?: (path: string, init?: RequestInit) => Promise<Response> } = {},
+  options: {
+    remote?: boolean;
+    manifests?: CapabilityManifest[];
+    fetch?: (path: string, init?: RequestInit) => Promise<Response>;
+    pieces?: RunnerBridge["pieces"];
+  } = {},
 ) {
   jest.setSystemTime(NOW);
   const sdk = spyOn(sdkProvider, "codeRunSdk").mockResolvedValue(generateCodeSdk(options.manifests ?? [manifest], { mode: "code_run" }));
@@ -98,8 +105,9 @@ function fixture(
     approve,
     start: options.remote
       ? undefined
-      : (input, hooks, signal) =>
-          runChatRunnerFixture(
+      : (input, hooks, signal, _bindGuard, bindJob) => {
+          bindJob(FIXTURE_JOB);
+          return runChatRunnerFixture(
             input,
             {
               ...hooks,
@@ -110,7 +118,9 @@ function fixture(
               },
             },
             signal,
-          ),
+            options.pieces,
+          );
+        },
   });
   const execute = (name: "code_run" | "code_inspect" | "code_stop" | "code_export", args: unknown, callId = "fixture-run") =>
     host.execute({
@@ -902,3 +912,127 @@ test.each([
   },
   20_000,
 );
+
+const stream = { maxBytes: 50 * 1024 * 1024 };
+const piecesManifests = [
+  compileCapabilityManifest("core", {
+    protocolVersion: 2,
+    queries: {
+      "file.sheet.rows-to-csv.v1": {
+        title: "Create CSV in pieces",
+        description: "Fixture of the Core query.",
+        openWorld: false,
+        input: z.strictObject({ name: z.string().describe("Fixture name."), rows: z.string().describe("Fixture ticket.") }),
+        data: z.null(),
+        stream: { ...stream, direction: "read", read: async () => new Response() },
+        run: () => {
+          throw new Error("No live provider");
+        },
+      },
+    },
+  }),
+  compileCapabilityManifest("filesv2", {
+    protocolVersion: 2,
+    sdkExportName: "files",
+    types: { entry: { title: "File or folder", description: "Fixture entry" } },
+    actions: {
+      "file.save.v1": {
+        title: "Save file",
+        description: "Fixture of the Files action.",
+        target: "entry",
+        openWorld: false,
+        destructive: false,
+        idempotency: "required",
+        input: z.strictObject({ path: z.string().describe("Fixture path."), file: CapabilityFileMetadataSchema.describe("Fixture file.") }),
+        data: z.object({ saved: z.boolean() }),
+        run: () => {
+          throw new Error("No live provider");
+        },
+        stream: {
+          ...stream,
+          direction: "write",
+          write: async () => ({ data: { saved: true } }),
+          status: async () => ({ state: "open" }),
+          abort: async () => {},
+        },
+      },
+    },
+  }),
+];
+const PIECES_FILE = "55555555-5555-4555-8555-555555555555";
+const root = resolve(import.meta.dir, "../../../../../..");
+test.each([
+  "apps/cloud/docs/docs/en/platform/code-files-and-pages.md",
+  "apps/cloud/services/assistant/src/skills/assistant-code-mode/references/files.md",
+])(
+  "the example with 20,000 rows works as it is printed in %s",
+  async (document) => {
+    const code = (await Bun.file(resolve(root, document)).text())
+      .split("<!-- csv-rows-example -->")[1]
+      ?.split("```ts\n")[1]
+      ?.split("```")[0];
+    if (!code) throw new Error("Missing example");
+    const chunks: Uint8Array[] = [];
+    let uploaded = "";
+    const f = fixture({
+      manifests: piecesManifests,
+      pieces: async ({ proof, step }): Promise<RunnerCallResponse> => {
+        expect(proof).toMatchObject({ jobId: FIXTURE_JOB });
+        if (step.op === "open") {
+          const messages = { source: "", piece: "", row: "", column: "", columns: "" };
+          return { ok: true, data: { id: PIECES_FILE, decimal: ",", messages } };
+        }
+        if (step.op === "append") chunks.push(Buffer.from(step.chunk, "base64"));
+        if (step.op === "finish") return { ok: true, data: { ticket: `${FIXTURE_JOB}.${PIECES_FILE}` } };
+        return { ok: true, data: null };
+      },
+      fetch: async (path, init) => {
+        if (path.endsWith("/read")) return new Response(new Uint8Array(Buffer.concat(chunks)));
+        uploaded = new TextDecoder("utf-8", { ignoreBOM: true }).decode(await new Response(init?.body).arrayBuffer());
+        return Response.json({ data: { saved: true } });
+      },
+    });
+    f.capability.mockImplementation(async (raw) => {
+      const request = RuntimeCapabilityRequest.parse(raw);
+      f.calls.push(request);
+      const file = { name: "stock.csv", mediaType: "text/csv", size: Buffer.concat(chunks).byteLength };
+      const direction = request.name === "core.file.sheet.rows-to-csv.v1" ? "read" : "write";
+      return {
+        status: "completed",
+        result: {
+          ok: true,
+          data: { data: null, stream: { ...file, id: `${direction}-offer`, direction, expiresAt: new Date(NOW + 60_000).toISOString() } },
+        },
+      };
+    });
+    try {
+      expect(await f.execute("code_run", { code })).toMatchObject({ status: "ready", output: JSON.stringify({ saved: true }) });
+      const lines = uploaded.split("\r\n");
+      expect(lines.slice(0, 2)).toEqual(["\uFEFFarticle;stock;price", "A-00001;1;4,5"]);
+      expect(lines.filter(Boolean)).toHaveLength(20_001);
+      expect(f.calls).toMatchObject([
+        { name: "core.file.sheet.rows-to-csv.v1", input: { name: "stock.csv", rows: `${FIXTURE_JOB}.${PIECES_FILE}` } },
+        { name: "filesv2.file.save.v1", input: { path: "Reports/stock.csv" }, target: { id: "Root001" } },
+      ]);
+      // Neither the chat nor its tool result carries a row.
+      expect(JSON.stringify(f.bridgeCalls)).not.toContain("A-00001");
+    } finally {
+      await f.close();
+    }
+  },
+  20_000,
+);
+
+test("a script in a chat cannot take over a file that another run wrote in pieces", async () => {
+  const f = fixture({ manifests: piecesManifests });
+  try {
+    const result = await f.execute("code_run", {
+      code: `export default () => cloud.capabilities.run("core.file.sheet.rows-to-csv.v1",
+        { name: "a.csv", rows: "11111111-1111-4111-8111-111111111111.${PIECES_FILE}" });`,
+    });
+    expect(result).toMatchObject({ status: "error", error: expect.stringContaining("not written by this run") });
+    expect(f.capability).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+}, 20_000);

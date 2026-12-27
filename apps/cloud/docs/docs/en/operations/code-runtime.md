@@ -406,3 +406,17 @@ The managed Code overview also returns each admitted Code's `waitingVersion`
 can shorten a page, with the remaining Codes available through its cursor.
 The extra fields use the existing candidate statement; they add no SQL or
 owner-provider calls per batch.
+
+Scripts write larger files with `core.file.text.fromPieces.v1` and
+`core.file.sheet.rowsToCsv.v1`. Deploy Core, the platform, the Assistant and the
+runner together to add them. The runner sends pieces of at most 64 KiB to Core,
+which encrypts each one and keeps it in Valkey. The limits above count what is
+written. One run holds up to 250 MiB of content. Encrypted and encoded, it takes
+about 2.7 times that space in Valkey, like the other generated files. Pieces are
+not calls. `core.code.calls_per_run` and `core.code.payload_bytes` do not apply
+to them, and they are not in the call log.
+
+Core removes the pieces of a run when it ends. If Core was stopped in the
+middle, the recovery that runs every five seconds removes the pieces of runs
+that Postgres no longer lists as running. It never removes a file of a running
+one. Without any Core, Valkey drops them one minute after the time limit of the run.

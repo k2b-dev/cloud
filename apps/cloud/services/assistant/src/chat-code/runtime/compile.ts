@@ -1,4 +1,4 @@
-import type { GeneratedCodeSdk } from "@k2b/cloud/code";
+import { CODE_FILE_PIECES_OPERATION, type GeneratedCodeSdk } from "@k2b/cloud/code";
 import { env } from "@k2b/cloud/config";
 import { ScriptCompileError as ArtifactCompileError } from "../compile-error";
 import { ArtifactSource } from "../contracts";
@@ -99,6 +99,7 @@ export async function compileScript(input: unknown, sdk?: GeneratedCodeSdk, runn
                        globalThis.__artifactStart(async (...args) => {
                          __codeSdk.bind({call: async (name, invocation) => {
                            ${runner ? 'if (name === "http.fetch") return globalThis.__artifactHttp(invocation);' : ""}
+                           ${runner ? `if (name === ${JSON.stringify(CODE_FILE_PIECES_OPERATION)}) return globalThis.__artifactFilePieces(invocation);` : ""}
                            const {call, metadata} = invocation;
                            const stream = ${JSON.stringify(Object.fromEntries(sdk.manifest.operations.flatMap((op) => (op.stream ? [[op.capability, op.stream]] : []))))}[name];
                            if (stream?.direction === "write" && call.input?.file?.size > stream.maxBytes)

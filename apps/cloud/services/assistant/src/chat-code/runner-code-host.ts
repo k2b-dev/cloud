@@ -1,5 +1,6 @@
 import { authorizeCodeExecution, type createCodeCapabilityTransport, parseCodeToolInput } from "@k2b/cloud/ai";
 import type { AiFrontendToolHandler } from "@k2b/cloud/ai/solid";
+import { CODE_FILE_PIECES_SOURCES } from "@k2b/cloud/code";
 import { type ChatRunInput, ChatRunPollSchema, type ChatRunReplySchema, decodeChatValue, encodeChatValue } from "@k2b/cloud/code/chat-run";
 import { openChatRunWake } from "@k2b/cloud/code/chat-run-wake";
 import { CapabilityStreamSchema } from "@k2b/cloud/contracts";
@@ -28,8 +29,16 @@ type Options = {
   current: () => { context: CodeToolContext; turnId: string };
   approve: (request: CodeApproval, signal?: AbortSignal) => Promise<CapabilityDecision>;
   /** Fixture seam replaces only allocation/transport; the script and tool host remain real. */
-  start?: (input: ChatRunInput, hooks: RuntimeHooks, signal: AbortSignal) => Promise<void>;
+  start?: Start;
 };
+/** `bindGuard` gets the check that a call is still wanted, `bindJob` the job that the script runs as. */
+type Start = (
+  input: ChatRunInput,
+  hooks: RuntimeHooks,
+  signal: AbortSignal,
+  bindGuard: (guard: () => Promise<void>) => void,
+  bindJob: (jobId: string) => void,
+) => Promise<void>;
 const pause = (ms = 25) => Bun.sleep(ms);
 const checked = async (response: Response) => {
   if (!response.ok) {
@@ -94,19 +103,16 @@ export function createRunnerCodeHost(options: Options) {
         }),
       ),
     );
-  async function remoteStart(
-    input: ChatRunInput,
-    hooks: RuntimeHooks,
-    signal: AbortSignal,
-    bindGuard: (guard: () => Promise<void>) => void,
-  ) {
+  const remoteStart: Start = async (input, hooks, signal, bindGuard, bindJob) => {
     const { id, deadlineAt } = z.object({ id: z.uuid(), deadlineAt: z.number() }).parse(await (await core("start", input, signal)).json());
+    bindJob(id);
     signal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt - Date.now()))]);
     hooks.pending?.(1);
     const wake = openChatRunWake(id, "mailbox", signal);
     try {
       while (!signal.aborted) {
         const poll = ChatRunPollSchema.parse(await (await core(`${id}/poll`, {}, signal)).json());
+        hooks.writingFile?.(poll.writingFile === true);
         for (const call of poll.calls) {
           hooks.pending?.(0);
           bindGuard(async () => {
@@ -139,7 +145,7 @@ export function createRunnerCodeHost(options: Options) {
       wake.close();
       await core(`${id}/cancel`, {}, AbortSignal.timeout(10_000)).catch(() => {});
     }
-  }
+  };
   async function execute(call: Call) {
     const input = parseCodeToolInput(call.name, call.args);
     const { context, turnId } = options.current();
@@ -185,6 +191,7 @@ export function createRunnerCodeHost(options: Options) {
       const signal = AbortSignal.any([lifetime.signal, controller.signal]);
       let completed: Promise<void>;
       let assertActive = async () => {};
+      let jobId: string | undefined;
       const session = createArtifactSession(
         null,
         { runtime: "", code: "" },
@@ -211,6 +218,13 @@ export function createRunnerCodeHost(options: Options) {
               throw error;
             });
             const declared = requireCodeRunCapability((await admittedSdk).manifest, name, input, coordinates);
+            // Core checks the person and the running job; only this host knows which of a person's jobs is asking.
+            const pieces = new Map<string, string>(Object.entries(CODE_FILE_PIECES_SOURCES)).get(name);
+            if (pieces) {
+              const ticket = z.record(z.string(), z.unknown()).parse(declared.input)[pieces];
+              if (!jobId || typeof ticket !== "string" || !ticket.startsWith(`${jobId}.`))
+                throw new CloudError("denied", "This file was not written by this run. Create it with the SDK call.");
+            }
             const caller = {
               transport: async (request: Request) => {
                 await assertActive();
@@ -322,13 +336,7 @@ export function createRunnerCodeHost(options: Options) {
             ),
         },
         (hooks) => {
-          completed = (
-            options.start ??
-            ((input, hooks, signal) =>
-              remoteStart(input, hooks, signal, (guard) => {
-                assertActive = guard;
-              }))
-          )(
+          completed = (options.start ?? remoteStart)(
             {
               ...compiled,
               context: {
@@ -340,6 +348,12 @@ export function createRunnerCodeHost(options: Options) {
             },
             hooks,
             signal,
+            (guard) => {
+              assertActive = guard;
+            },
+            (id) => {
+              jobId = id;
+            },
           )
             .then(() => {
               if (!signal.aborted && session.snapshot().status === "starting")

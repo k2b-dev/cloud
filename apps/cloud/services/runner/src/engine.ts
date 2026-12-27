@@ -1,6 +1,12 @@
 import { chmod, chown, lstat, mkdtemp, readFile, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { CODE_OUTPUT_OPERATION, CODE_REQUEST_LIMITS, type CodeRouteResponse, CodeRouteResponseSchema } from "@k2b/cloud/code";
+import {
+  CODE_FILE_PIECES_OPERATION,
+  CODE_OUTPUT_OPERATION,
+  CODE_REQUEST_LIMITS,
+  type CodeRouteResponse,
+  CodeRouteResponseSchema,
+} from "@k2b/cloud/code";
 import type { RunnerConfig, RunnerJsonValue, RunnerLease, RunnerOutcome } from "@k2b/cloud/code/runner";
 import { RunnerCallError } from "@k2b/cloud/code/runner";
 import { z as schema } from "zod";
@@ -34,7 +40,8 @@ type Loaded = {
   call: SandboxCall;
   signal: AbortSignal;
   calls: number;
-  outputPending: boolean;
+  /** Output batches and file pieces each have one place beside the script's calls. */
+  pending: Set<string>;
   modules?: Record<string, string>;
   group?: Group;
 };
@@ -68,7 +75,7 @@ export class WorkerdEngine implements RunnerEngine {
   ) {
     signal.throwIfAborted();
     if (this.#loaded.has(lease.runId)) throw new Error("runner_already_loaded");
-    this.#loaded.set(lease.runId, { lease, source, config, call, signal, calls: 0, outputPending: false, modules });
+    this.#loaded.set(lease.runId, { lease, source, config, call, signal, calls: 0, pending: new Set(), modules });
   }
   async #spawn(config: RunnerConfig, retire: () => void): Promise<Group> {
     if (process.platform !== "linux" || process.getuid?.() !== 0) throw new Error("runner_isolation_requires_root");
@@ -97,16 +104,16 @@ export class WorkerdEngine implements RunnerEngine {
             const loaded = this.#loaded.get(call.runId);
             if (!members.has(call.runId) || !loaded || loaded.signal.aborted) return new Response(null, { status: 409 });
             // Reject overload immediately; there is no unbounded per-worker queue of HTTP calls.
-            const output = call.operation === CODE_OUTPUT_OPERATION;
-            if (output ? loaded.outputPending : loaded.calls >= config.bridgeConcurrency)
+            const aside = call.operation === CODE_OUTPUT_OPERATION || call.operation === CODE_FILE_PIECES_OPERATION;
+            if (aside ? loaded.pending.has(call.operation) : loaded.calls >= config.bridgeConcurrency)
               return Response.json({ ok: false, error: { code: "runner_bridge_busy" } });
-            if (output) loaded.outputPending = true;
+            if (aside) loaded.pending.add(call.operation);
             else loaded.calls++;
             let result: RunnerJsonValue;
             try {
               result = await loaded.call(call.operation, call.input);
             } finally {
-              if (output) loaded.outputPending = false;
+              if (aside) loaded.pending.delete(call.operation);
               else loaded.calls--;
             }
             const body = JSON.stringify({ ok: true, data: result });
