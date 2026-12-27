@@ -296,58 +296,62 @@ const HALVES: Record<string, (page: Page, element: Locator) => Promise<{ down: (
 const ACROSS = ["the early view is drawn anew", "the editor comes", "the document opens"] as const;
 for (const across of ACROSS)
   for (const by of Object.keys(HALVES))
-    test(`one press is one action when ${across} in the middle of it: ${by}`, async () => {
-      const found: string[] = [];
-      for (const name of [...names, ...Object.keys(OTHERS)]) {
-        const context = await openPage(1440);
-        const page = await context.newPage();
-        page.setDefaultTimeout(10_000);
-        let open = () => {};
-        try {
-          await recordCopies(page);
-          open = await holdDocument(page);
-          const { preview, release, takeOver } = await openEarly(page, "press&page&anew=wait");
-          const drawnAnew = async () => {
-            const old = await preview.elementHandle();
-            release();
-            await page.waitForFunction((old) => !old?.isConnected, old);
-          };
-          const startEditor = () => page.evaluate(() => window.dispatchEvent(new Event("start-editor")));
-          if (across !== "the early view is drawn anew") await drawnAnew();
-          if (across === "the document opens") {
-            await startEditor();
+    for (const [what, pressed] of [
+      ["what changes the text", names],
+      ["what leaves it as it is", Object.keys(OTHERS)],
+    ] as const)
+      test(`one press is one action when ${across} in the middle of it: ${what}, ${by}`, async () => {
+        const found: string[] = [];
+        for (const name of pressed) {
+          const context = await openPage(1440);
+          const page = await context.newPage();
+          page.setDefaultTimeout(10_000);
+          let open = () => {};
+          try {
+            await recordCopies(page);
+            open = await holdDocument(page);
+            const { preview, release, takeOver } = await openEarly(page, "press&page&anew=wait");
+            const drawnAnew = async () => {
+              const old = await preview.elementHandle();
+              release();
+              await page.waitForFunction((old) => !old?.isConnected, old);
+            };
+            const startEditor = () => page.evaluate(() => window.dispatchEvent(new Event("start-editor")));
+            if (across !== "the early view is drawn anew") await drawnAnew();
+            if (across === "the document opens") {
+              await startEditor();
+              await takeOver();
+            }
+            await settle(page);
+            const view = across === "the document opens" ? page.locator(".cm-content") : preview;
+            const { down, up } = await HALVES[by]!(page, (CHANGES[name] ?? OTHERS[name])!.element(view));
+            await down();
+            if (across === "the early view is drawn anew") await drawnAnew();
+            else if (across === "the editor comes") await startEditor();
+            else {
+              open();
+              await writable(page);
+            }
+            await settle(page);
+            await up();
+            // Longer than a late click may take. The page's own timers run in order, also on a busy machine.
+            await page.evaluate(() => new Promise((resolve) => setTimeout(() => setTimeout(resolve, 400))));
+            if (across === "the early view is drawn anew") await startEditor();
             await takeOver();
-          }
-          await settle(page);
-          const view = across === "the document opens" ? page.locator(".cm-content") : preview;
-          const { down, up } = await HALVES[by]!(page, (CHANGES[name] ?? OTHERS[name])!.element(view));
-          await down();
-          if (across === "the early view is drawn anew") await drawnAnew();
-          else if (across === "the editor comes") await startEditor();
-          else {
             open();
             await writable(page);
+            await settle(page);
+            if (await page.getByText(CHANGED).count()) found.push(`${name}: a message`);
+            await (CHANGES[name] ? expectDocument(page, [name]) : OTHERS[name]!.done(page)).catch((error: Error) =>
+              found.push(`${name}: ${error.message}`),
+            );
+          } finally {
+            open();
+            await context.close();
           }
-          await settle(page);
-          await up();
-          // Longer than a late click may take. The page's own timers run in order, also on a busy machine.
-          await page.evaluate(() => new Promise((resolve) => setTimeout(() => setTimeout(resolve, 400))));
-          if (across === "the early view is drawn anew") await startEditor();
-          await takeOver();
-          open();
-          await writable(page);
-          await settle(page);
-          if (await page.getByText(CHANGED).count()) found.push(`${name}: a message`);
-          await (CHANGES[name] ? expectDocument(page, [name]) : OTHERS[name]!.done(page)).catch((error: Error) =>
-            found.push(`${name}: ${error.message}`),
-          );
-        } finally {
-          open();
-          await context.close();
         }
-      }
-      expect(found).toEqual([]);
-    }, 60_000);
+        expect(found).toEqual([]);
+      }, 60_000);
 
 /** The note as someone else has saved it by the time the document opens, and whether the pressed task still stands there. */
 const SAVED: Record<string, [text: (note: string) => string, there: boolean]> = {
