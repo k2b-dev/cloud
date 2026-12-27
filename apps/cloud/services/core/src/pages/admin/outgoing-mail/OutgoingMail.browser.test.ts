@@ -371,7 +371,12 @@ test("an app's sending access and its send log access save apart; a refused gran
 
   await goto("/admin/outgoing-mail/apps?app=backoffice");
   await page.locator('[data-k2-part="Section"]').nth(1).getByRole("button", { name: "Save", exact: true }).click();
-  await page.locator('[data-k2-part="Section"]').nth(1).locator('[data-k2-part="Notice"]').filter({ hasText: /log/i }).waitFor();
+  await page
+    .locator('[data-k2-part="Section"]')
+    .nth(1)
+    .locator(".k2-fswap [role=none]:not(:disabled)")
+    .getByText("Could not change send log access: Synthetic rejection", { exact: true })
+    .waitFor();
   expect(errors).toEqual([]);
 }, 30_000);
 

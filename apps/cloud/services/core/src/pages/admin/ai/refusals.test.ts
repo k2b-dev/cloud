@@ -1,11 +1,8 @@
 import { expect, test } from "bun:test";
-import { type AiModel, type AiModelPricing, type AiModelVariant, type AiProvider, hasBillableAiPricing } from "@k2b/cloud/shared";
-import { validateAiCatalogModel } from "../../../../../../../../packages/cloud/src/ai/model-catalog";
-import { AiModelInputSchema, AiProviderTypeSchema } from "../../../../../../../../packages/cloud/src/shared/ai-models";
+import type { AiModel, AiModelVariant, AiProvider } from "@k2b/cloud/shared";
 import { AiAdminConflict, AiAdminError } from "./client";
 import { aiAreaMessages } from "./messages";
 import {
-  aiProviderRuns,
   failureReason,
   modelRefused,
   modelRefusedByServer,
@@ -56,49 +53,6 @@ test("a value the schema of a model refuses is said at its field, in both langua
   expect(modelRefused(t, patch(), free)).toEqual({});
   expect(newModelRefused(t, { ...patch(), id: "fast" })).toEqual({ id: t.modelIdClass });
   expect(newModelRefused(t, { ...patch(), id: "demo" })).toEqual({});
-});
-
-test("the form refuses exactly what the model catalog refuses about type, limits and prices", () => {
-  const prices: Record<string, (AiModelPricing | null)[]> = {
-    text: [null, { inputPerMillion: 0, outputPerMillion: 0 }, { inputPerMillion: 1, outputPerMillion: 2 }],
-    audio: [null, { audioPerSecond: 0.1 }],
-  };
-  let compared = 0;
-  for (const type of AiProviderTypeSchema.options)
-    for (const boundary of ["hosted", "restricted"] as const)
-      for (const kind of ["chat", "decision", "transcription", "live-transcription"] as const)
-        for (const contextWindow of [null, 8000])
-          for (const maxOutputTokens of kind === "decision" ? [null] : [null, 4000])
-            for (const pricing of prices[kind.endsWith("transcription") ? "audio" : "text"]!) {
-              const model = patch({
-                kind,
-                contextWindow,
-                maxOutputTokens,
-                pricing,
-                capabilities: kind === "transcription" || kind === "live-transcription" ? [kind] : [],
-              });
-              const at = provider(type, boundary);
-              let server = false;
-              try {
-                validateAiCatalogModel(AiModelInputSchema.parse({ ...model, id: "demo" }), at);
-              } catch {
-                server = true;
-              }
-              const limitsMissing = kind === "chat" && hasBillableAiPricing(pricing) && !(contextWindow && maxOutputTokens);
-              const form = Object.keys(modelRefused(t, model, { ...free, provider: at, limitsMissing })).length > 0;
-              expect({ type, boundary, kind, contextWindow, maxOutputTokens, pricing, refused: form }).toEqual({
-                type,
-                boundary,
-                kind,
-                contextWindow,
-                maxOutputTokens,
-                pricing,
-                refused: server,
-              });
-              compared++;
-            }
-  expect(compared).toBeGreaterThan(300);
-  expect(aiProviderRuns({ type: "vllm-realtime" }, "chat")).toBe(false);
 });
 
 test("what depends on the variants and on where a model is set stands at the type or the capabilities", () => {

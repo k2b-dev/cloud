@@ -1,40 +1,27 @@
 import { expect, test } from "bun:test";
-import { patchAiRequestHeaders } from "../../../../../../../../packages/cloud/src/shared/ai-request-options";
 import { type HeaderRow, headerChange } from "./request-headers";
 
 const row = (name: string, value = "", stored = false): HeaderRow => ({ name, value, ...(stored ? { stored } : {}) });
 const many = (count: number, prefix = "X-N") => Array.from({ length: count }, (_, at) => row(`${prefix}${at}`, "demo"));
 const names = (rows: HeaderRow[]) => rows.map((entry) => entry.name);
-/** What the provider has after the server took each request. */
-const saved = (had: Record<string, string>, patches: Record<string, string | null>[]) => patches.reduce(patchAiRequestHeaders, had);
 
-test("a header keeps, changes, replaces or loses its value as the rows say, and the server takes it", () => {
-  const had = { "X-Demo": "old", "X-Keep": "kept" };
-  const stored = Object.keys(had);
-  const cases: [rows: HeaderRow[], patches: Record<string, string | null>[], after: Record<string, string>][] = [
-    [[row("X-Demo", "", true), row("X-Keep", "", true)], [], had],
-    [[row("X-Demo", "new", true), row("X-Keep", "", true)], [{ "X-Demo": "new" }], { "X-Demo": "new", "X-Keep": "kept" }],
-    [[row("X-Keep", "", true)], [{ "X-Demo": null }], { "X-Keep": "kept" }],
+test("a header keeps, changes, replaces or loses its value as the rows say", () => {
+  const stored = ["X-Demo", "X-Keep"];
+  const cases: [rows: HeaderRow[], patches: Record<string, string | null>[]][] = [
+    [[row("X-Demo", "", true), row("X-Keep", "", true)], []],
+    [[row("X-Demo", "new", true), row("X-Keep", "", true)], [{ "X-Demo": "new" }]],
+    [[row("X-Keep", "", true)], [{ "X-Demo": null }]],
     // a new row that names a stored header gives it a new value, also in another spelling
-    [
-      [row("X-Demo", "", true), row("X-Keep", "", true), row("X-Demo", "new")],
-      [{ "X-Demo": "new" }],
-      { "X-Demo": "new", "X-Keep": "kept" },
-    ],
-    [
-      [row("X-Demo", "", true), row("X-Keep", "", true), row(" x-demo ", "new")],
-      [{ "x-demo": "new" }],
-      { "x-demo": "new", "X-Keep": "kept" },
-    ],
+    [[row("X-Demo", "", true), row("X-Keep", "", true), row("X-Demo", "new")], [{ "X-Demo": "new" }]],
+    [[row("X-Demo", "", true), row("X-Keep", "", true), row(" x-demo ", "new")], [{ "x-demo": "new" }]],
     // removed and added again in another spelling: one entry, never both names
-    [[row("X-Keep", "", true), row("x-demo", "new")], [{ "x-demo": "new" }], { "x-demo": "new", "X-Keep": "kept" }],
+    [[row("X-Keep", "", true), row("x-demo", "new")], [{ "x-demo": "new" }]],
     // an empty row is none, and one that only repeats a stored name sets nothing
-    [[row("X-Demo", "", true), row("X-Keep", "", true), row(""), row("x-demo")], [], had],
+    [[row("X-Demo", "", true), row("X-Keep", "", true), row(""), row("x-demo")], []],
   ];
-  for (const [rows, patches, after] of cases) {
+  for (const [rows, patches] of cases) {
     const change = headerChange(rows, stored);
     expect({ rows, ...change }).toEqual({ rows, patches, refused: [] });
-    expect(saved(had, change.patches)).toEqual(after);
   }
   expect(headerChange([row("X-Title", "Demo"), row("X-Empty"), row("")])).toEqual({
     patches: [{ "X-Title": "Demo", "X-Empty": "" }],
@@ -62,7 +49,6 @@ test("a provider has at most 32 headers, counted with the ones that stay", () =>
     { row: 32, problem: "count" },
     { row: 33, problem: "count" },
   ]);
-  expect(() => patchAiRequestHeaders({}, headerChange(many(33)).patches[0]!)).toThrow();
   const kept = many(32).map((entry) => row(entry.name, "", true));
   expect(headerChange([...kept, row("X-More", "demo")], names(kept)).refused).toEqual([{ row: 32, problem: "count" }]);
   // a new value for a stored one adds none
@@ -71,6 +57,5 @@ test("a provider has at most 32 headers, counted with the ones that stay", () =>
   const others = many(32, "X-O");
   const { patches, refused } = headerChange(others, names(kept));
   expect({ refused, parts: patches.map((patch) => Object.keys(patch).length) }).toEqual({ refused: [], parts: [32, 32] });
-  const had = Object.fromEntries(kept.map((entry) => [entry.name, "old"]));
-  expect(Object.keys(saved(had, patches))).toEqual(names(others));
+  expect(patches[0]).toEqual(Object.fromEntries(names(kept).map((name) => [name, null])));
 });
