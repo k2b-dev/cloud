@@ -662,7 +662,8 @@ function measureInPage(options: InPage): DomResult {
     };
     const control = (element: Element) =>
       !!element.closest(
-        "button, a, input, textarea, select, [role=button], [role=tab], [role=option], [role=menuitem], [role=separator], [contenteditable=true], [data-k2-grip]",
+        // a card of a Choice is a <label> around its radio button, with the ground of its picture in it
+        "button, a, input, textarea, select, label.k2-tile-button, [role=button], [role=tab], [role=option], [role=menuitem], [role=separator], [contenteditable=true], [data-k2-grip]",
       );
     let bands = 0;
     for (const element of elements) {

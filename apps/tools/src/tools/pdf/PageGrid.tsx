@@ -1,5 +1,6 @@
 import { type CollectionSelection, Icon } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { isPageKey } from "../../frame/page-keys";
 import type { PageRef } from "./document";
 import { dropIndex, gridHeight, gridLayout, TILE_EXTRA, tileBox, tilesBetween } from "./grid-layout";
 import styles from "./pages.css" with { type: "text" };
@@ -171,7 +172,7 @@ export default function PageGrid(props: PageGridProps) {
       if (drag() && event.cancelable) event.preventDefault();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !drag()) return;
+      if (event.key !== "Escape" || !drag() || !isPageKey(event)) return;
       event.preventDefault();
       event.stopPropagation();
       stop();
@@ -194,6 +195,7 @@ export default function PageGrid(props: PageGridProps) {
     tile?.scrollIntoView({ block: "nearest" });
   };
   const keyDown = (event: KeyboardEvent, key: string) => {
+    if (!isPageKey(event)) return;
     const columns = layout()?.columns ?? 1;
     const index = at().get(key) ?? 0;
     if (event.altKey && event.key.startsWith("Arrow")) {
