@@ -275,7 +275,7 @@ const placeCaret = (el: HTMLElement, offset: number) => placeSelection(el, offse
 
 const hasHeader = (t: T.Table) => t.lines[0]!.cells.some((cell) => cell.text.length > 0);
 const firstRow = (t: T.Table) => (hasHeader(t) ? 0 : 1);
-const shapeOf = (t: T.Table) => `${T.rowCount(t)}x${width(t)}:${firstRow(t)}`;
+const shapeOf = (t: T.Table) => `${T.rowCount(t)}x${T.width(t)}:${firstRow(t)}`;
 const renderedDocuments = new WeakMap<HTMLElement, Text>();
 /** The height a table was last drawn with, handed from widget to widget while its shape stays. */
 type DrawnHeight = { shape: string; height: number | null };
@@ -411,8 +411,7 @@ class GridWidget extends WidgetType {
     const refreshPresentation = renderedDocuments.get(dom) !== view.state.doc;
     patchGrid(view, this.table, dom, refreshPresentation);
     renderedDocuments.set(dom, view.state.doc);
-    if (dom.dataset.readonly !== (this.readOnly ? "1" : "0")) setEditable(dom, !this.readOnly, view);
-    else setAddColumn(dom, !this.readOnly, view);
+    setEditable(dom, !this.readOnly, view);
     return true;
   }
   override destroy(dom: HTMLElement) {
@@ -732,23 +731,20 @@ export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
   source.focus();
 };
 
-const setAddColumn = (wrap: HTMLElement, on: boolean, view: EditorView) => {
-  const structure = view.state.facet(tableHost)?.structure;
-  const button = wrap.querySelector<HTMLButtonElement>(".k2b-ste-addColumn");
-  if (button) button.disabled = !on || (!!structure && !structure.available());
-};
-
 const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
-  wrap.dataset.readonly = on ? "0" : "1";
   const source = sources.get(wrap);
   if (source && source.editor.state.readOnly !== (!on || source.pending))
     source.editor.dispatch({ effects: source.readOnly.reconfigure(EditorState.readOnly.of(!on || source.pending)) });
   wrap.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip, .k2b-ste-table-add button").forEach((button) => {
-    if (!button.classList.contains("k2b-ste-addColumn")) button.disabled = !on;
+    const structure = view.state.facet(tableHost)?.structure;
+    button.disabled = !on || (button.classList.contains("k2b-ste-addColumn") && !!structure && !structure.available());
     button.hidden = !on;
   });
-  setAddColumn(wrap, on, view);
-  wrap.querySelector("table")?.setAttribute("aria-readonly", String(!on));
+  const grid = wrap.querySelector("table");
+  // The rest stays until this changes. A new grid does not have it yet.
+  if (grid?.getAttribute("aria-readonly") === String(!on)) return;
+  wrap.dataset.readonly = on ? "0" : "1";
+  grid?.setAttribute("aria-readonly", String(!on));
   wrap.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => {
     cell.setAttribute("aria-readonly", String(!on));
     if (!on) {
@@ -776,10 +772,9 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   });
 };
 
-/** Grid width: the widest row, so text beyond the header's columns stays visible (never hidden). */
-const width = (t: T.Table) => t.lines.reduce((width, line) => Math.max(width, line.cells.length), t.columns);
+/** As wide as the widest row, so text beyond the header's columns stays visible (never hidden). */
 const cells = (t: T.Table) => {
-  const columns = width(t);
+  const columns = T.width(t);
   return Array.from({ length: T.rowCount(t) }, (_, r) => Array.from({ length: columns }, (_, c) => T.gridLine(t, r)?.cells[c]?.text ?? ""));
 };
 
@@ -1187,26 +1182,19 @@ const followChanges = EditorView.updateListener.of((update) => {
     if (oldTable) renderCell(view, sync.el, sync.el.dataset.raw ?? "", oldTable, Number(sync.el.dataset.r), Number(sync.el.dataset.c));
   }
   el.dataset.stale = "0";
-  const at = offset(anchor),
-    end = offset(head);
+  const next: [number, number] = [offset(anchor), offset(head)];
   if (hadFocus) {
     el.dataset.raw = raw;
     // After a click the browser has already put the caret there; setting it again would lay out the page for nothing.
-    if (
-      document.activeElement !== el ||
-      el.childElementCount ||
-      el.textContent !== mapped.text ||
-      selected[0] !== at ||
-      selected[1] !== end
-    ) {
+    if (document.activeElement !== el || el.childElementCount || el.textContent !== mapped.text || `${selected}` !== `${next}`) {
       el.dataset.editing = "1";
       el.textContent = mapped.text;
-      placeSelection(el, at, end);
+      placeSelection(el, ...next);
     }
   }
   resync(view, el, { from, to, text: raw });
   const current = syncs.get(view);
-  if (current) current.selection = [at, end];
+  if (current) current.selection = next;
 });
 
 /** The one cell of a grid that Tab enters. */
@@ -1235,7 +1223,7 @@ const move = (view: EditorView, wrap: HTMLElement, r: number, c: number, edge: "
 
 /** Source identities, never visual row indexes, decide menu and shortcut boundaries. */
 const actionAllowed = (t: T.Table, r: number, c: number, action: MenuAction): boolean => {
-  if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= T.rowCount(t) || c < 0 || c >= width(t)) return false;
+  if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= T.rowCount(t) || c < 0 || c >= T.width(t)) return false;
   switch (action) {
     case "rowAbove":
     case "deleteRow":

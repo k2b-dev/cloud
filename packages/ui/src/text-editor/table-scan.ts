@@ -33,16 +33,16 @@ const alignOf = (text: string): Align =>
 
 export type TableScan = {
   tables: Table[];
-  /** Two adjacent pipe-framed rows in a paragraph: a damaged separator makes GFM read a table as one. */
-  missingSeparator: boolean;
+  /** What was read, with `\n` as its only line break, and its parse; without a pipe there is no table to look for. */
+  text: string;
+  tree?: ReturnType<typeof gfm.parse>;
 };
 
-/** The tables and the damaged ones, from one parse. Only top-level blocks count, never code, quotations or lists. */
+/** Only top-level tables count, never code, quotations or lists. */
 export const scanTables = (doc: string): TableScan => {
   const tables: Table[] = [];
-  let missingSeparator = false;
-  // Both need a pipe. Avoid parsing ordinary prose.
-  if (!doc.includes("|")) return { tables, missingSeparator };
+  // Avoid parsing ordinary prose.
+  if (!doc.includes("|")) return { tables, text: doc };
   const lines: { text: string; from: number; normalizedFrom: number; lineBreak: string }[] = [];
   let from = 0,
     normalizedFrom = 0;
@@ -55,16 +55,9 @@ export const scanTables = (doc: string): TableScan => {
     normalizedFrom += text.length + (lineBreak ? 1 : 0);
   }
   const lineAt = (pos: number) => lines.findLastIndex((line) => line.normalizedFrom <= pos);
-  const normalized = doc.replace(/\r\n?/g, "\n");
-  for (let node = gfm.parse(normalized).topNode.firstChild; node; node = node.nextSibling) {
-    if (node.name === "Paragraph") {
-      let consecutive = 0;
-      for (const text of normalized.slice(node.from, node.to).split("\n")) {
-        const line = parseLine(text, 0, "");
-        consecutive = line.leadingPipe && line.trailingPipe ? consecutive + 1 : 0;
-        if (consecutive > 1) missingSeparator = true;
-      }
-    }
+  const text = doc.replace(/\r\n?/g, "\n");
+  const tree = gfm.parse(text);
+  for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
     if (node.name !== "Table") continue;
     const rows = lines.slice(lineAt(node.from), lineAt(node.to) + 1).map((line) => parseLine(line.text, line.from, line.lineBreak));
     const header = rows[0]!,
@@ -78,10 +71,23 @@ export const scanTables = (doc: string): TableScan => {
       columns: header.cells.length,
     });
   }
-  return { tables, missingSeparator };
+  return { tables, text, tree };
 };
 
-export const tableIssues = ({ tables, missingSeparator }: TableScan): { extraCells: boolean; missingSeparator: boolean } => ({
-  extraCells: tables.some((table) => table.lines.some((line) => line.cells.length > table.columns)),
-  missingSeparator,
-});
+/**
+ * Problems that must stay visible before formatted output is sent. A damaged separator makes GFM read a table as a
+ * paragraph: two adjacent pipe-framed rows there still need review.
+ */
+export const tableIssues = ({ tables, text, tree }: TableScan): { extraCells: boolean; missingSeparator: boolean } => {
+  let missingSeparator = false;
+  for (let node = tree?.topNode.firstChild; node; node = node.nextSibling) {
+    if (node.name !== "Paragraph") continue;
+    let consecutive = 0;
+    for (const row of text.slice(node.from, node.to).split("\n")) {
+      const line = parseLine(row, 0, "");
+      consecutive = line.leadingPipe && line.trailingPipe ? consecutive + 1 : 0;
+      if (consecutive > 1) missingSeparator = true;
+    }
+  }
+  return { extraCells: tables.some((table) => table.lines.some((line) => line.cells.length > table.columns)), missingSeparator };
+};
