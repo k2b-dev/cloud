@@ -8874,36 +8874,34 @@
   line-height: 14px;
 }
 /* A type and a number of photos share the foot. Side by side while both fit; else the number keeps the corner and the
-   type stands above it, so neither cuts or covers the other. Words wider than the picture end in an ellipsis. */
+   type stands above it, so neither cuts or covers the other. Words wider than the picture end in an ellipsis.
+   Floats, because their sides are those of the picture on every page: a flex row turns around on a right-to-left one,
+   and the build turns `:dir()` into a list of languages. */
 .k2-ui .k2-preview-foot {
   position: absolute;
   right: 8px;
-  bottom: 8px;
+  bottom: 4px;
   left: 8px;
   z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 4px 8px;
-}
-/* `kind` keeps the left corner and the number the right one on a right-to-left page too, as `kind` alone does. */
-.k2-ui .k2-preview-foot:dir(rtl) {
-  flex-direction: row-reverse;
 }
 .k2-ui .k2-mk.k2-preview .k2-preview-foot > span {
+  max-width: 100%;
+  margin-bottom: 4px;
   border-radius: 6px;
   background: var(--k2-picture-label);
   color: var(--k2-white);
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .k2-ui .k2-mk.k2-preview .k2-preview-foot > .k2-mk-kind {
   position: static;
+  float: left;
+  /* the least room to a number beside it */
+  margin-right: 8px;
 }
 .k2-ui .k2-preview-count {
-  margin-left: auto;
+  float: right;
   padding: 2px 6px;
   font: 500 12px/14px var(--k2-font);
 }

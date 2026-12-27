@@ -314,11 +314,14 @@ export const Preview = (props: PreviewProps) => {
         <span class="k2-preview-empty">{props.emptyText}</span>
       </Show>
       <picture.Picture />
-      {/* with a count, both corners share one row, so neither runs into the other */}
+      {/* with a count, both corners share one row, so neither runs into the other; a number reads in the direction of
+          its own words, `kind` as it does alone */}
       <Show when={count()} fallback={kind()}>
         <span class="k2-preview-foot">
           {kind()}
-          <span class="k2-preview-count">{count()}</span>
+          <span class="k2-preview-count" dir="auto">
+            {count()}
+          </span>
         </span>
       </Show>
     </div>

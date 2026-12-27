@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled, waitInPage } from "../../test/browser";
@@ -9,18 +8,36 @@ import type {} from "../../test/v2-preview-count.client";
 // A `Preview` says how many photos there are on the corner across from its type: inside the picture, apart from the
 // type, and read with its name.
 
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+let css: string;
 let browser: Browser;
 let client: string;
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-preview-count.client.tsx", "dom"), launchBrowser()]);
+  // the sheet as Core builds it: the build rewrites some selectors, such as `:dir()`
+  const [sheet, script, launched] = await Promise.all([
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "v2.css")], minify: true }),
+    bundleV2Entry("v2-preview-count.client.tsx", "dom"),
+    launchBrowser(),
+  ]);
+  [css, client, browser] = [await sheet.outputs[0]!.text(), script, launched];
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
 
-type Options = { dark?: boolean; rtl?: boolean };
-const withPage = async (width: number, cases: string[], run: (page: Page) => Promise<void>, { dark, rtl }: Options = {}) => {
+/**
+ * The reading direction: right to left for the whole page or only the element around the previews, or left to right
+ * again for that element inside a right-to-left page. The language is English, except on the page around the
+ * left-to-right element: the build's stand-in for `:dir(rtl)` asks for the language.
+ */
+const directions = {
+  ltr: {},
+  page: { page: "rtl" },
+  part: { part: "rtl" },
+  "ltr-part": { page: "rtl", part: "ltr", lang: "ar" },
+} satisfies Record<string, { page?: string; part?: string; lang?: string }>;
+type Options = { dark?: boolean; dir?: keyof typeof directions };
+const withPage = async (width: number, cases: string[], run: (page: Page) => Promise<void>, { dark, dir = "ltr" }: Options = {}) => {
+  const { page: pageDir, part: partDir, lang = "en" }: { page?: string; part?: string; lang?: string } = directions[dir];
   const page = await browser.newPage();
   const errors = pageErrors(page);
   try {
@@ -29,7 +46,7 @@ const withPage = async (width: number, cases: string[], run: (page: Page) => Pro
       if (route.request().url().endsWith("/broken.png")) await route.fulfill({ contentType: "image/png", body: "no picture" });
     });
     await page.setContent(
-      `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8"><style>${css}</style><script>window.__k2PreviewCount = ${JSON.stringify({ width, cases })};</script></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="${lang}"${dark ? ' class="dark"' : ""}${pageDir ? ` dir="${pageDir}"` : ""}><head><meta charset="utf-8"><style>${css}</style><script>window.__k2PreviewCount = ${JSON.stringify({ width, cases })};</script></head><body class="k2-ui"><div id="root"${partDir ? ` dir="${partDir}"` : ""}></div></body></html>`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -68,40 +85,84 @@ const corners = (page: Page) =>
 
 const withBoth = ["busy-kind", "no-colour", "long-count", "long-kind", "long-both", "none", "loading", "failed"];
 
-for (const [width, rtl] of [
-  [320, false],
-  [120, false],
-  [320, true],
-  [120, true],
-] as const) {
-  test(`at ${width} px${rtl ? ", right to left," : ""} the type and the count stay inside the picture, apart from each other`, async () => {
-    const layout = async (page: Page) => {
-      for (const { name, picture, kind, count } of await corners(page)) {
-        // bottom right
-        expect(picture.right - count!.right, name).toBeCloseTo(8, 0);
-        expect(picture.bottom - count!.bottom, name).toBeCloseTo(8, 0);
-        expect(count!.left, name).toBeGreaterThanOrEqual(picture.left + 8 - 0.5);
-        expect(count!.top, name).toBeGreaterThanOrEqual(picture.top);
-        if (!kind) continue;
-        expect(kind.left - picture.left, name).toBeCloseTo(8, 0);
-        // side by side, or the type on a line of its own above the count
-        const beside = kind.bottom > count!.top;
-        if (beside) {
-          expect(picture.bottom - kind.bottom, name).toBeCloseTo(8, 0);
-          expect(count!.left - kind.right, name).toBeGreaterThanOrEqual(8 - 0.5);
-        } else expect(count!.top - kind.bottom, name).toBeGreaterThanOrEqual(4 - 0.5);
-        expect(kind.right, name).toBeLessThanOrEqual(picture.right - 8 + 0.5);
-        expect(kind.top, name).toBeGreaterThanOrEqual(picture.top);
-        // only words wider than the picture are cut, never the shorter ones beside them
-        const wider =
-          width === 320
-            ? { kind: ["long-kind"], count: ["long-count"] }
-            : { kind: ["long-kind", "long-both"], count: ["long-count", "long-both"] };
-        expect([kind.cut, count!.cut], name).toEqual([wider.kind.includes(name), wider.count.includes(name)]);
-        if (name === "busy-kind") expect(beside, name).toBe(width === 320);
-      }
-    };
-    await withPage(width, [...withBoth, "busy"], layout, { rtl });
+for (const width of [320, 120])
+  for (const dir of ["ltr", "page", "part", "ltr-part"] as const) {
+    test(`at ${width} px, direction ${dir}: the type and the count stay inside the picture, apart from each other`, async () => {
+      const layout = async (page: Page) => {
+        for (const { name, picture, kind, count } of await corners(page)) {
+          // bottom right
+          expect(picture.right - count!.right, name).toBeCloseTo(8, 0);
+          expect(picture.bottom - count!.bottom, name).toBeCloseTo(8, 0);
+          expect(count!.left, name).toBeGreaterThanOrEqual(picture.left + 8 - 0.5);
+          expect(count!.top, name).toBeGreaterThanOrEqual(picture.top);
+          if (!kind) continue;
+          expect(kind.left - picture.left, name).toBeCloseTo(8, 0);
+          // side by side, or the type on a line of its own above the count
+          const beside = kind.bottom > count!.top;
+          if (beside) {
+            expect(picture.bottom - kind.bottom, name).toBeCloseTo(8, 0);
+            expect(count!.left - kind.right, name).toBeGreaterThanOrEqual(8 - 0.5);
+          } else expect(count!.top - kind.bottom, name).toBeGreaterThanOrEqual(4 - 0.5);
+          expect(kind.right, name).toBeLessThanOrEqual(picture.right - 8 + 0.5);
+          expect(kind.top, name).toBeGreaterThanOrEqual(picture.top);
+          // only words wider than the picture are cut, never the shorter ones beside them
+          const wider =
+            width === 320
+              ? { kind: ["long-kind"], count: ["long-count"] }
+              : { kind: ["long-kind", "long-both"], count: ["long-count", "long-both"] };
+          expect([kind.cut, count!.cut], name).toEqual([wider.kind.includes(name), wider.count.includes(name)]);
+          if (name === "busy-kind") expect(beside, name).toBe(width === 320);
+        }
+      };
+      await withPage(width, [...withBoth, "busy"], layout, { dir });
+    });
+  }
+
+/** Where the first and the last character of each label stand, from its left edge, and the label's width. */
+const ends = (page: Page, selector: string) =>
+  page.locator(selector).evaluateAll((labels) =>
+    labels.map((label) => {
+      const text = label.firstChild as Text;
+      const box = label.getBoundingClientRect();
+      const at = (index: number) => {
+        const range = document.createRange();
+        range.setStart(text, index);
+        range.setEnd(text, index + 1);
+        return Math.round(range.getBoundingClientRect().left - box.left);
+      };
+      return { words: text.data, first: at(0), last: at(text.length - 1), width: box.width };
+    }),
+  );
+
+for (const dir of ["page", "part", "ltr-part"] as const) {
+  test(`direction ${dir}: a number reads in its own order, and a long one keeps its beginning`, async () => {
+    await withPage(
+      320,
+      ["busy-kind", "plus", "long-count"],
+      async (page) => {
+        const [photos, plus, long] = await ends(page, ".k2-preview-count");
+        for (const { words, first, last } of [photos!, plus!]) expect(first, words).toBeLessThan(last);
+        // the padding of 6 px, then its first figure: the ellipsis takes the end, never the beginning
+        expect(long!.first).toBe(6);
+      },
+      { dir },
+    );
+  });
+}
+
+for (const dir of ["ltr", "page", "part", "ltr-part"] as const) {
+  test(`direction ${dir}: the type reads the same with and without a number, in the direction around it`, async () => {
+    await withPage(
+      320,
+      ["plus-kind", "plus-alone"],
+      async (page) => {
+        const [both, alone] = await ends(page, ".k2-mk-kind");
+        expect(both).toEqual(alone!);
+        // "+12" turns around right to left, as it does without a number
+        expect(alone!.first > alone!.last).toBe(dir === "page" || dir === "part");
+      },
+      { dir },
+    );
   });
 }
 
