@@ -1,5 +1,5 @@
 import { browserName } from "../../../../../../../../../packages/ui/test/browser";
-import { defineCalendarPart } from "./calendar.browser-harness";
+import { defineCalendarPart } from "./calendar.test-fixture";
 
 await defineCalendarPart({
   file: import.meta.path,

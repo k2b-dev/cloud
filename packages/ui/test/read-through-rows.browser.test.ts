@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { browserName, launchBrowser, launchHookMs, readThroughRows } from "./browser";
+import { browserName, launchBrowser, launchHookMs, readThroughRows } from "../test/browser";
 
 // A table that draws only the rows in view, and draws them late, as a busy engine does.
 const ROWS = 60;
