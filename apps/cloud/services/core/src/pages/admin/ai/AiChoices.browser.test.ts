@@ -126,7 +126,7 @@ test("who may use a model sends what it always sent", async () => {
   const saveModel = page.locator("main").getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first();
   await access.nth(1 - before).check();
   await saveModel.click();
-  await page.getByText("Synthetic refusal").first().waitFor();
+  await page.getByText("Could not save. Your changes are kept.").waitFor();
   // unchanged again, the access is not sent
   await access.nth(before).check();
   await page.getByRole("textbox", { name: /^Display name/ }).fill("Another name");

@@ -9,3 +9,9 @@ export const revealError = (at?: () => Element | undefined) =>
     const error = at ? at() : root?.querySelector('[role="alert"]:not([data-k2-news])');
     (error?.closest('[data-k2-part="Field"]') ?? error)?.scrollIntoView({ block: "nearest" });
   });
+
+/** Brings the first field into view that says one of these words, on a page where other fields and notices may speak too. */
+export const revealField = (words: readonly (string | undefined)[]) =>
+  revealError(() =>
+    [...document.querySelectorAll('[data-k2-part="Field"] [role="alert"]')].find((alert) => words.includes(alert.textContent?.trim())),
+  );

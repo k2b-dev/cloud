@@ -27,6 +27,8 @@ export function tokenPricing({ inputPerMillion, outputPerMillion, cacheReadPerMi
 
 export function PriceFields(props: {
   value: Prices;
+  /** What the server would refuse, at its price. */
+  refused?: Partial<Record<keyof Prices, string>>;
   unit: string | null;
   example?: string;
   disabled: boolean;
@@ -49,20 +51,23 @@ export function PriceFields(props: {
   return (
     <>
       <Field.Row>
-        <Field label={t().inPrice} hint={props.example}>
+        <Field label={t().inPrice} hint={props.example} error={props.refused?.inputPerMillion}>
           {rate("inputPerMillion")}
         </Field>
-        <Field label={t().outPrice}>{rate("outputPerMillion")}</Field>
+        <Field label={t().outPrice} error={props.refused?.outputPerMillion}>
+          {rate("outputPerMillion")}
+        </Field>
       </Field.Row>
       <Field.Row>
         <Field
           label={t().cachedInput}
           optional={t().optional}
           hint={(props.value.cacheReadPerMillion ?? 0) > (props.value.inputPerMillion ?? Infinity) ? t().cacheFallback : undefined}
+          error={props.refused?.cacheReadPerMillion}
         >
           {rate("cacheReadPerMillion")}
         </Field>
-        <Field label={t().cacheWrite} optional={t().optional}>
+        <Field label={t().cacheWrite} optional={t().optional} error={props.refused?.cacheWritePerMillion}>
           {rate("cacheWritePerMillion")}
         </Field>
       </Field.Row>

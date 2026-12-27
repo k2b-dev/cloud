@@ -1,0 +1,425 @@
+import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import type { Browser, Locator, Page, Route } from "playwright";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { dialogPlaces, inSight } from "../../../../../../../../packages/ui/test/dialog-places";
+import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
+import { aiFixtureCatalog } from "./AiArea.fixture-data";
+import { aiAreaMessages } from "./messages";
+
+// Every form of a provider and a model, and each kind of answer it can get: a value the server would refuse, a refusal
+// that names a field, one without words here, someone else's change, a failure of the server and a lost connection. The
+// person always sees why, in the page's language, and can go on.
+setDefaultTimeout(60_000);
+let browser: Browser;
+let fixture: Awaited<ReturnType<typeof aiAreaBrowserFixture>>;
+let page: Page;
+let errors: string[];
+const catalog = aiFixtureCatalog();
+
+type Answer = { status: number; json: unknown } | "lost";
+let answer: Answer;
+let sent: unknown[];
+const respond = async (route: Route) => {
+  if (route.request().method() === "GET") return route.fallback();
+  sent.push(route.request().postDataJSON());
+  if (answer === "lost") return route.abort();
+  await route.fulfill(answer);
+};
+const conflict = (current: unknown): Answer => ({
+  status: 409,
+  json: {
+    code: "conflict",
+    current,
+    changedBy: { id: "22222222-2222-4222-8222-222222222222", name: "Mara Beispiel" },
+    changedAt: "2026-10-27T17:42:00.000Z",
+  },
+});
+const refusal = (message: string, status = 400, code = "invalid_configuration"): Answer => ({ status, json: { code, message } });
+const internal = refusal(`Internal server error ${"and more ".repeat(40)}`, 500);
+const newRule = refusal("A new rule of the server.");
+
+beforeAll(async () => {
+  fixture = await aiAreaBrowserFixture();
+  browser = await launchBrowser();
+}, 120_000);
+beforeEach(async () => {
+  if (page) await page.close();
+  fixture.reset();
+  answer = internal;
+  sent = [];
+  page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  errors = pageErrors(page);
+});
+afterAll(async () => {
+  await browser?.close();
+  fixture?.close();
+});
+
+const lostWords = {
+  en: "No connection to the server. Check your connection and try again.",
+  de: "Keine Verbindung zum Server. Prüfe deine Verbindung und versuche es erneut.",
+};
+for (const [size, lang] of [
+  [{ width: 1440, height: 900 }, "de"],
+  [{ width: 390, height: 844 }, "en"],
+] as const) {
+  const t = aiAreaMessages.resolve([lang]).t;
+  const lost = lostWords[lang];
+  const goto = async (query: string) => {
+    await page.setViewportSize(size);
+    await page.goto(`${fixture.url}?locale=${lang}&${query}`);
+    await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+  };
+  const main = () => page.locator("main");
+  const detail = () => page.locator(".k2-pane[data-detail]").last();
+  const button = (scope: Locator, name: string) => scope.getByRole("button", { name, exact: true }).filter({ visible: true }).first();
+  const save = () => button(main(), t.save);
+  const field = (scope: Locator, name: string) =>
+    scope
+      .locator(".k2-field")
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .last();
+  const toEnd = () => detail().locator(".k2-sec, .k2-disc").last().scrollIntoViewIfNeeded();
+  /** The words stand in the window, and the button can be pressed again. */
+  const seen = async (words: Locator, press: Locator) => {
+    await words.waitFor();
+    expect({ words: await words.innerText(), seen: await inSight(words), again: await press.isEnabled() }).toMatchObject({
+      seen: true,
+      again: true,
+    });
+  };
+  /** What no field can say, in the notice of a page: the general sentence, and the reason under it. */
+  const general = [
+    { answer: internal, reason: undefined },
+    { answer: newRule, reason: "A new rule of the server." },
+    { answer: refusal("Model or provider no longer exists.", 404, "model_not_found"), reason: t.entryGone },
+    { answer: { status: 409, json: { code: "conflict", current: { invalid: true } } }, reason: t.changedReload },
+    { answer: "lost" as const, reason: lost },
+  ];
+  const eachGeneral = async (press: () => Promise<void>, again: Locator) => {
+    for (const next of general) {
+      answer = next.answer;
+      await toEnd();
+      await press();
+      const notice = page.getByRole("alert").filter({ hasText: t.saveFailed });
+      if (next.reason) await notice.getByText(next.reason).waitFor();
+      else await page.waitForFunction((count) => count === 0, await page.getByText("and more").count());
+      await seen(notice, again);
+      expect(await page.getByText("and more").count()).toBe(0);
+    }
+  };
+
+  test(`at ${size.width} px, ${lang}: the page of a model says every refusal in sight`, async () => {
+    await page.route("**/api/admin/core/ai/models/gpt-oss-120b", respond);
+    await goto("sec=providers&p=cortecs&m=gpt-oss-120b");
+    const name = detail().getByRole("textbox", { name: t.displayName });
+    await name.fill("My model");
+    // what the server would refuse stands at its field, and nothing is sent
+    const advanced = button(detail(), t.advanced);
+    const context = detail().getByRole("spinbutton", { name: t.ctx });
+    const temperature = detail().getByRole("spinbutton", { name: t.temperature });
+    const parameters = detail().getByRole("textbox", { name: t.extraParams });
+    const input = detail().getByRole("spinbutton", { name: t.inPrice, exact: true });
+    const kept = async (control: Locator) => {
+      const value = await control.inputValue();
+      return async (wrong: string, words: string) => {
+        await control.fill(wrong);
+        if (await advanced.getAttribute("aria-expanded").then((open) => open === "true")) await advanced.click();
+        await name.scrollIntoViewIfNeeded();
+        await save().click();
+        await seen(page.getByRole("alert").getByText(words, { exact: true }), save());
+        expect(await control.inputValue()).toBe(wrong);
+        await control.fill(value);
+        expect(await page.getByRole("alert").getByText(words, { exact: true }).count()).toBe(0);
+      };
+    };
+    await (await kept(name))("", t.nameMissing);
+    await (await kept(input))("1000001", t.priceInvalid);
+    const limit = await kept(context);
+    await limit("-1", t.countInvalid);
+    await limit("", t.limitMissing);
+    await advanced.click();
+    await (await kept(temperature))("3", t.temperatureInvalid);
+    const extra = await kept(parameters);
+    await extra("[1]", t.extraParamsInvalid);
+    await extra('{ "model": "x" }', t.extraParamsReserved({ p: "model" }));
+    await extra('{ "options": { "temperature": 1 } }', t.extraParamsReserved({ p: "options.temperature" }));
+    // the model is set for two classes and has further variants
+    await detail().getByRole("radio", { name: t.kindDecision }).check();
+    await save().click();
+    await seen(page.getByRole("alert").getByText(t.kindHasVariants), save());
+    await detail().getByRole("radio", { name: t.kindChat }).check();
+    expect(sent).toEqual([]);
+
+    // only the server knows this rule: its answer stands at the field it names
+    for (const [message, words] of [
+      ["extraBody.foo: Refused by a newer server.", t.extraParamsRefused({ p: "foo" })],
+      ["temperature: Too big: expected number to be <=1", t.temperatureInvalid],
+      ["pricing.inputPerMillion: Too big", t.priceInvalid],
+    ] as const) {
+      answer = refusal(message);
+      await name.scrollIntoViewIfNeeded();
+      await save().click();
+      await seen(page.getByRole("alert").getByText(words, { exact: true }), save());
+      expect(await page.getByText(message).count()).toBe(0);
+    }
+    await eachGeneral(() => save().click(), save());
+
+    // someone else saved first: the choice comes into sight, and going on keeps what was typed
+    const model = catalog.models[0]!;
+    answer = conflict({
+      ...model,
+      revision: 4,
+      description: "Von Mara",
+      variants: catalog.variants.filter((entry) => entry.modelId === model.id),
+      access: { revision: 1, entries: [] },
+    });
+    for (const _ of ["first", "again"]) {
+      if (await save().isEnabled()) {
+        await toEnd();
+        await save().click();
+      }
+      const merge = page.getByRole("button", { name: t.conflictMerge, exact: true });
+      await merge.waitFor();
+      expect([await inSight(merge), await inSight(page.getByText(/Mara Beispiel/).first())]).toEqual([true, true]);
+      await toEnd();
+      await merge.click();
+      while (await save().isDisabled()) {
+        await settled(page);
+        if (await merge.count()) break;
+      }
+    }
+    expect(sent.at(-1)).toMatchObject({ label: "My model", description: "Von Mara", revision: 4 });
+    expect(await name.inputValue()).toBe("My model");
+    expect(errors).toEqual([]);
+  });
+
+  test(`at ${size.width} px, ${lang}: the page of a stored provider says every refusal in sight`, async () => {
+    await page.route("**/api/admin/core/ai/providers/cortecs", respond);
+    await goto("sec=providers&p=cortecs&pane=conn");
+    const name = detail().getByRole("textbox", { name: t.name }).first();
+    const address = detail().getByRole("textbox", { name: t.baseUrl });
+    for (const [control, wrong, right, words] of [
+      [name, "", "My connection", t.nameMissing],
+      [address, "", "https://ki.example.org/v1", t.addressInvalidHelp],
+      [address, "ki.example.org", "https://ki.example.org/v1", t.addressInvalidHelp],
+    ] as const) {
+      await control.fill(wrong);
+      await toEnd();
+      await save().click();
+      await seen(field(detail(), control === name ? t.name : t.baseUrl).getByText(words), save());
+      await control.fill(right);
+      expect(await page.getByRole("alert").getByText(words).count()).toBe(0);
+    }
+    expect(sent).toEqual([]);
+    await eachGeneral(() => save().click(), save());
+    const turnOff = async () => {
+      await button(detail(), t.moreActions).click();
+      await page.getByRole("menuitem", { name: t.disable }).click();
+    };
+    await eachGeneral(turnOff, save());
+
+    // switching off meets someone else's change: going on saves both changes and what was typed
+    const provider = { ...catalog.providers[0]!, models: [] };
+    answer = conflict({ ...provider, revision: 4, dataBoundary: "private" });
+    await toEnd();
+    await turnOff();
+    const merge = page.getByRole("button", { name: t.conflictMerge, exact: true });
+    await merge.waitFor();
+    expect(await inSight(merge)).toBe(true);
+    answer = internal;
+    await merge.click();
+    await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
+    expect(sent.at(-1)).toEqual({
+      revision: 4,
+      label: "My connection",
+      baseUrl: "https://ki.example.org/v1",
+      dataBoundary: "private",
+      enabled: false,
+    });
+    // and so does saving
+    answer = conflict({ ...provider, revision: 5 });
+    await toEnd();
+    await save().click();
+    await merge.waitFor();
+    expect(await inSight(merge)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test(`at ${size.width} px, ${lang}: a stored provider takes a header again under its name and in another spelling, and at most 32`, async () => {
+    await page.route("**/api/admin/core/ai/providers/cortecs/headers", respond);
+    await goto("sec=providers&p=cortecs&pane=conn&state=headers");
+    const headers = detail().locator(".k2-sec").last();
+    const addRow = async () => {
+      const add = headers.getByRole("button", { name: t.addHeader });
+      if (await add.count()) return add.click();
+      await headers
+        .getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ })
+        .last()
+        .click();
+      await page.getByRole("menuitem", { name: t.addHeader }).click();
+    };
+    const names = headers.locator('input[placeholder="Name"]');
+    const values = headers.locator('input[type="password"]');
+    const remove = () => headers.getByRole("button", { name: t.delete, exact: true });
+    const saved = async () => {
+      sent = [];
+      await toEnd();
+      await save().click();
+      await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
+      return sent.map((body) => (body as { headers: object }).headers);
+    };
+    // a new value for the stored header in a row of its own, as before
+    await addRow();
+    await names.nth(1).fill("X-Demo");
+    await values.nth(1).fill("new");
+    expect(await saved()).toEqual([{ "X-Demo": "new" }]);
+    // the stored one removed and added in another spelling
+    await remove().first().click();
+    await names.first().fill("x-demo");
+    expect(await saved()).toEqual([{ "x-demo": "new" }]);
+    sent = [];
+    for (let row = 1; row < 33; row++) {
+      await addRow();
+      await names.nth(row).fill(`X-N${row}`);
+      await values.nth(row).fill("demo");
+    }
+    await toEnd();
+    await save().click();
+    const tooMany = page.getByRole("alert").getByText(t.headersTooMany);
+    await seen(tooMany, save());
+    expect({ marked: await tooMany.count(), sent }).toEqual({ marked: 1, sent: [] });
+    await remove().last().click();
+    expect(await tooMany.count()).toBe(0);
+    expect(Object.keys((await saved())[0]!)).toHaveLength(32);
+  });
+
+  test(`at ${size.width} px, ${lang}: a new provider says its refusals before it is created and keeps its place`, async () => {
+    await page.route("**/api/admin/core/ai/providers", respond);
+    await goto("sec=providers");
+    await button(main(), t.addProvider).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("radio").first().click();
+    await dialog.getByRole("textbox").nth(0).fill("House server");
+    await dialog.getByRole("textbox").nth(1).fill("https://ki.example.org/v1");
+    const press = button(dialog, t.saveAndPick);
+    const toTop = () => dialog.locator(".k2-dialog-body").evaluate((element) => element.scrollTo(0, 0));
+    await toTop();
+    const places = await dialogPlaces(dialog);
+    for (const [next, words] of [
+      [internal, t.saveFailed],
+      [newRule, `${t.saveFailedShort}: A new rule of the server.`],
+      ["lost", lost],
+    ] as const) {
+      answer = next;
+      await press.click();
+      await seen(dialog.getByRole("status").getByText(words, { exact: true }), press);
+      await toTop();
+      expect({ words, ...(await dialogPlaces(dialog)) }).toEqual({ words, ...places });
+    }
+    // more headers than a provider may have: said at the first one too many, and no provider is created
+    sent = [];
+    await button(dialog, t.advanced).click();
+    const names = dialog.locator('input[placeholder="Name"]');
+    for (let row = 0; row < 33; row++) {
+      const add = dialog.getByRole("button", { name: t.addHeader });
+      if (await add.count()) await add.click();
+      else {
+        await dialog.getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ }).click();
+        await page.getByRole("menuitem", { name: t.addHeader }).click();
+      }
+      await names.nth(row).fill(`X-N${row}`);
+    }
+    await press.click();
+    const tooMany = dialog.getByRole("alert").getByText(t.headersTooMany);
+    await seen(tooMany, press);
+    await seen(dialog.getByRole("status").getByText(t.headersRefusedHelp), press);
+    expect({ marked: await tooMany.count(), sent }).toEqual({ marked: 1, sent: [] });
+    expect(errors).toEqual([]);
+  });
+
+  test(`at ${size.width} px, ${lang}: adding models says every refusal in sight and the dialog keeps its place`, async () => {
+    await page.route("**/api/admin/core/ai/providers/cortecs/models", respond);
+    await goto("sec=providers&p=cortecs&state=listempty");
+    await button(main(), t.addModels).click();
+    const dialog = page.getByRole("dialog");
+    const id = dialog.getByLabel(t.amManual);
+    await id.fill("vendor/demo");
+    await dialog.getByRole("radio", { name: t.kindDecision }).check();
+    const press = dialog.getByRole("button", { name: t.amAddN({ p: 1 }) });
+    const words = (text: string) => dialog.locator(".k2-fswap [role=none]:not(:disabled)").getByText(text, { exact: true });
+    const places = await dialogPlaces(dialog);
+    const context = dialog.getByRole("spinbutton");
+    for (const [value, said] of [
+      ["", t.contextMissing],
+      ["-1", t.countInvalid],
+    ] as const) {
+      await context.fill(value);
+      await press.click();
+      await seen(dialog.getByRole("alert").getByText(said), press);
+      await words(t.checkMarked).waitFor();
+      expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
+    }
+    expect(sent).toEqual([]);
+    await context.fill("8000");
+    for (const [next, said] of [
+      [internal, t.saveFailed],
+      [newRule, `${t.saveFailedShort}: A new rule of the server.`],
+      [refusal(`A long reason ${"and more ".repeat(40)}`), undefined],
+      [refusal("Model or provider no longer exists.", 404, "model_not_found"), `${t.saveFailedShort}: ${t.entryGone}`],
+      [refusal("This ID is already in use.", 400, "id_taken"), t.modelIdUnique],
+      ["lost", lost],
+    ] as const) {
+      answer = next;
+      await press.click();
+      const line = said ? words(said) : dialog.locator(".k2-fswap [role=none]:not(:disabled)").getByText(/A long reason .*…$/);
+      await seen(line, press);
+      expect({ said, ...(await dialogPlaces(dialog)) }).toEqual({ said, ...places });
+    }
+    // an ID that belongs to a class opens the part it stands in
+    sent = [];
+    await button(dialog, t.advanced).click();
+    await dialog.getByLabel(`${t.modelId} · vendor/demo`).fill("fast");
+    await button(dialog, t.advanced).click();
+    await press.click();
+    await seen(dialog.getByRole("alert").getByText(t.modelIdClass), press);
+    expect(sent).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test(`at ${size.width} px, ${lang}: a variant says every refusal in sight and the dialog keeps its place`, async () => {
+    await page.route("**/api/admin/core/ai/models/gpt-oss-120b/variants", respond);
+    await goto("sec=providers&p=cortecs&m=gpt-oss-120b");
+    await button(detail(), t.addVariant).click();
+    const dialog = page.getByRole("dialog");
+    const name = dialog.getByRole("textbox").first();
+    const press = button(dialog, t.save);
+    await name.fill("Schnell");
+    const places = await dialogPlaces(dialog);
+    await press.click();
+    // the ID made from this name is there already
+    await seen(dialog.getByRole("alert").getByText(t.variantNameInvalid), press);
+    expect(sent).toEqual([]);
+    await name.fill("Kurz");
+    for (const [next, said] of [
+      [internal, t.saveFailed],
+      [newRule, `${t.saveFailedShort}: A new rule of the server.`],
+      ["lost", lost],
+    ] as const) {
+      answer = next;
+      await press.click();
+      await seen(dialog.locator(".k2-fswap [role=none]:not(:disabled)").getByText(said, { exact: true }), press);
+      await dialog.locator(".k2-dialog-body").evaluate((element) => element.scrollTo(0, 0));
+      expect({ said, ...(await dialogPlaces(dialog)) }).toEqual({ said, ...places });
+    }
+    sent = [];
+    await button(dialog, t.advanced).click();
+    await dialog.getByRole("textbox", { name: t.extraParams }).fill('{ "reasoning": {} }');
+    await button(dialog, t.advanced).click();
+    await press.click();
+    await seen(dialog.getByRole("alert").getByText(t.extraParamsThinking({ p: "reasoning" })), press);
+    expect(sent).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}

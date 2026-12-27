@@ -1,6 +1,7 @@
-import { type AiProvider, type AiProviderType, type AiRequestHeaderIssue, aiRequestHeaderIssues } from "@k2b/cloud/shared";
+import type { AiProvider, AiProviderType } from "@k2b/cloud/shared";
 import { query as dataQuery, mutation } from "@k2b/stdlib/solid";
 import {
+  announce,
   Bar,
   Button,
   Check,
@@ -21,9 +22,11 @@ import {
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, Index, on, Show } from "solid-js";
 import { CappedNote, capped } from "../_area/capped";
-import { revealError } from "../_area/reveal-error";
+import { FailedLine } from "../_area/FailedLine";
+import { connectionLost, cut, withReason } from "../_area/failure";
+import { revealError, revealField } from "../_area/reveal-error";
 import { aiAreaHref } from "./area";
-import { AiAdminError, aiAdminApi, aiSlug, readAiAdmin, reloadAiArea } from "./client";
+import { AiAdminError, aiAdminApi, aiSlug, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { aiAreaMessages } from "./messages";
 import { proposeAiModelIds } from "./model-ids";
 import {
@@ -34,6 +37,9 @@ import {
   aiProviderTypeInfo,
   aiProviderTypeLabel,
 } from "./presentation";
+import { AiProviderDetailSchema } from "./read-shapes";
+import { aiProviderRuns, failureReason, type ModelRefused, newModelRefused } from "./refusals";
+import { type HeaderRow, headerChange, type RefusedHeader } from "./request-headers";
 
 type TestResult = { status: "ok" | "unreachable" | "key_rejected" | "error"; httpStatus?: number; message: string; latencyMs?: number };
 type AvailableModel = {
@@ -57,14 +63,6 @@ const testLine = (t: AiAreaMessages, result: TestResult | null, busy: boolean): 
   if (aboutAddress(result.message)) return { tone: "bad", text: t.addressInvalidHelp };
   return { tone: "bad", text: aiProviderFailureText(t, result.status, result.httpStatus ? String(result.httpStatus) : null) };
 };
-
-/** What the server would refuse about the rows of extra headers. An empty row is no header; a stored one keeps its value. */
-export const headerIssues = (headers: readonly { name: string; value: string; stored?: boolean }[]) =>
-  aiRequestHeaderIssues(
-    headers
-      .filter((header) => header.name.trim() || header.value)
-      .map((header) => [header.name.trim(), header.stored && !header.value ? null : header.value]),
-  );
 
 /** The server's check names the field it refuses first ("baseUrl: Invalid URL"). */
 export const aboutAddress = (message: string) => message.startsWith("baseUrl:");
@@ -148,28 +146,33 @@ export function BoundaryField(props: {
  */
 export function HeaderRows(props: {
   t: AiAreaMessages;
-  headers: { name: string; value: string; stored?: boolean }[];
-  refused: readonly AiRequestHeaderIssue[];
-  onChange: (headers: { name: string; value: string; stored?: boolean }[]) => void;
+  headers: HeaderRow[];
+  refused: readonly RefusedHeader[];
+  onChange: (headers: HeaderRow[]) => void;
   disabled?: boolean;
 }) {
   const update = (index: number, patch: Partial<{ name: string; value: string }>) =>
     props.onChange(props.headers.map((header, position) => (position === index ? { ...header, ...patch } : header)));
-  const nameError = (name: string) => {
-    const problem = props.refused.find((issue) => issue.name === name.trim() && issue.problem !== "value")?.problem;
-    if (problem === "duplicate") return props.t.headerNameTwice;
-    if (problem === "reserved") return props.t.headerNameReserved;
-    return problem ? props.t.headerNameInvalid : undefined;
+  const words = (): Record<RefusedHeader["problem"], string> => ({
+    name: props.t.headerNameInvalid,
+    duplicate: props.t.headerNameTwice,
+    reserved: props.t.headerNameReserved,
+    count: props.t.headersTooMany,
+    value: props.t.headerValueInvalid,
+  });
+  const nameError = (row: number) => {
+    const problem = props.refused.find((issue) => issue.row === row && issue.problem !== "value")?.problem;
+    return problem && words()[problem];
   };
-  const valueError = (name: string) =>
-    props.refused.some((issue) => issue.name === name.trim() && issue.problem === "value") ? props.t.headerValueInvalid : undefined;
+  const valueError = (row: number) =>
+    props.refused.some((issue) => issue.row === row && issue.problem === "value") ? words().value : undefined;
   const fields: { name?: Element; value?: Element }[] = [];
   createEffect(
     on(
       () => props.refused,
       (refused) => {
-        const at = props.headers.findIndex((header) => nameError(header.name) || valueError(header.name));
-        if (refused.length && at >= 0) revealError(() => (nameError(props.headers[at]!.name) ? fields[at]?.name : fields[at]?.value));
+        const first = refused[0];
+        if (first) revealError(() => (first.problem === "value" ? fields[first.row]?.value : fields[first.row]?.name));
       },
       { defer: true },
     ),
@@ -180,7 +183,7 @@ export function HeaderRows(props: {
       <Index each={props.headers}>
         {(header, index) => (
           <Field.Row>
-            <Field label={props.t.headerName} hint={props.t.headerNameHint} error={nameError(header().name)}>
+            <Field label={props.t.headerName} hint={props.t.headerNameHint} error={nameError(index)}>
               <Input
                 ref={(element) => {
                   fields[index] = { ...fields[index], name: element };
@@ -196,7 +199,7 @@ export function HeaderRows(props: {
             <Field
               label={props.t.headerValue}
               hint={props.t.headerValueHint}
-              error={valueError(header().name)}
+              error={valueError(index)}
               action={{
                 label: props.t.delete,
                 icon: "x",
@@ -247,7 +250,7 @@ export function AddProviderDialog(props: {
   const [url, setUrl] = createSignal("");
   const [key, setKey] = createSignal("");
   const [boundary, setBoundary] = createSignal<Boundary>("hosted");
-  const [headers, setHeaders] = createSignal<{ name: string; value: string }[]>([]);
+  const [headers, setHeaders] = createSignal<HeaderRow[]>([]);
   const [id, setId] = createSignal("");
   const [test, setTest] = createSignal<TestResult | null>(null);
   const testing = () => runTestMutation.loading();
@@ -255,7 +258,7 @@ export function AddProviderDialog(props: {
   const [failure, setFailure] = createSignal<{
     words: string;
     field?: "name" | "address";
-    headers?: readonly AiRequestHeaderIssue[];
+    headers?: readonly RefusedHeader[];
   }>();
   /** Something at a field: the foot says what to do, and the field comes into view. */
   const refuse = (said: NonNullable<ReturnType<typeof failure>>) => {
@@ -266,15 +269,10 @@ export function AddProviderDialog(props: {
   /** The type whose fields the form shows; before a choice the one with the most, so the form's room is there already. */
   const shape = () => info() ?? aiProviderTypeInfo("openai-compatible");
   const providerId = () => id() || aiSlug(name() || (type() ? aiProviderTypeLabel(t(), type()!) : ""));
-  const headerRecord = () =>
-    Object.fromEntries(
-      headers()
-        .filter((header) => header.name.trim())
-        .map((header) => [header.name.trim(), header.value]),
-    );
+  const headerRecord = () => headerChange(headers()).patches[0] ?? {};
   /** The extra headers the server would refuse: said at their rows, and nothing is sent. */
-  const headersRefused = (rows: { name: string; value: string }[]) => {
-    const refused = info()?.headers ? headerIssues(rows) : [];
+  const headersRefused = (rows: HeaderRow[]) => {
+    const refused = info()?.headers ? headerChange(rows).refused : [];
     // the rows bring the first of them into view
     if (refused.length) setFailure({ words: t().headersRefusedHelp, headers: refused });
     return refused.length > 0;
@@ -323,7 +321,7 @@ export function AddProviderDialog(props: {
         if (aboutAddress(said)) {
           setTest({ status: "error", message: said });
           revealError();
-        } else setFailure({ words: t().testFailed });
+        } else setFailure({ words: connectionLost(failure) ?? withReason(t().testFailed, failureReason(t(), failure)) });
         throw failure;
       }
     },
@@ -390,7 +388,7 @@ export function AddProviderDialog(props: {
           setCreated(provider);
           setKey("");
         }
-        if (intent.info?.headers && intent.headers.some((header) => header.name.trim())) {
+        if (intent.info?.headers && Object.keys(intent.headerRecord).length) {
           provider = await readAiAdmin<AiProvider>(
             await aiAdminApi.providers[":id"].headers.$put(
               {
@@ -408,10 +406,19 @@ export function AddProviderDialog(props: {
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const said = failure instanceof AiAdminError ? failure.message : "";
-        if (created()) setFailure({ words: t().providerCreatedRetry });
+        const reason = failureReason(t(), failure);
+        // someone changed the new provider meanwhile: the next try writes the key and the headers to what it is now
+        const current = asAiConflict(failure, AiProviderDetailSchema)?.current;
+        if (created() && current) setCreated(current);
+        // and one that is gone is created anew
+        if (failure instanceof AiAdminError && failure.code === "model_not_found") setCreated(null);
+        if (created())
+          setFailure({
+            words: current || !reason || connectionLost(failure) ? t().providerCreatedRetry : withReason(t().providerNotFinished, reason),
+          });
         else if (aboutAddress(said)) refuse({ words: t().addressInvalidHelp, field: "address" });
         else if (failure instanceof AiAdminError && failure.code === "id_taken") refuse({ words: t().nameTakenHelp, field: "name" });
-        else setFailure({ words: t().saveFailed });
+        else setFailure({ words: connectionLost(failure) ?? (reason ? withReason(t().saveFailedShort, reason) : t().saveFailed) });
         throw failure;
       }
     },
@@ -438,8 +445,12 @@ export function AddProviderDialog(props: {
       status={
         <Show when={line()} keyed>
           {(said) => (
-            <Text tone={said.tone} icon={said.tone === "bad" ? "alert-circle" : said.tone === "ok" ? "check" : undefined}>
-              {said.text}
+            <Text
+              tone={said.tone}
+              icon={said.tone === "bad" ? "alert-circle" : said.tone === "ok" ? "check" : undefined}
+              title={cut(said.text) === said.text ? undefined : said.text}
+            >
+              {cut(said.text)}
             </Text>
           )}
         </Show>
@@ -653,6 +664,15 @@ export function AddModelsDialog(props: {
   const [decisionContext, setDecisionContext] = createSignal<number | null>(null);
   const saving = () => addMutation.loading();
   const [error, setError] = createSignal("");
+  let failedLine: HTMLDivElement | undefined;
+  const fail = (words: string) => {
+    setError(words);
+    announce(words, { assertive: true });
+    revealError(() => failedLine);
+  };
+  const [advanced, setAdvanced] = createSignal(false);
+  /** What stands at the fields of the models the last try was refused for, by the provider's model ID. */
+  const [refused, setRefused] = createSignal<Record<string, ModelRefused>>({});
   const close = (open: boolean) => {
     if (!open && !saving()) props.onClose();
   };
@@ -701,36 +721,56 @@ export function AddModelsDialog(props: {
       modelIds() ?? [],
       ids(),
     );
-  const idsValid = () => {
-    const values = Object.values(proposed());
-    return values.every((id) => id && !(modelIds() ?? []).includes(id)) && new Set(values).size === values.length;
+  const idValid = (providerModel: string) => {
+    const id = proposed()[providerModel];
+    return Boolean(id) && !(modelIds() ?? []).includes(id!) && Object.values(proposed()).filter((other) => other === id).length === 1;
   };
+  const idsValid = () => picks().every((model) => idValid(model.providerModel));
   const addMutation = mutation.create({
     onBefore: () => ({ intent: { count: count(), proposed: proposed(), picks: picks() } }),
     mutation: async (_: void, { abortSignal, intent }) => {
-      if (intent.picks.some((model) => model.kind === "decision" && !model.contextWindow)) {
-        setError(t().decisionHelp);
-        revealError();
-        return;
-      }
       if (!intent.count || knownIds.loading() || !!knownIds.error() || modelIds() === undefined || !idsValid()) return;
 
       setError("");
+      setRefused({});
+      const body = intent.picks.map((model) => ({
+        id: intent.proposed[model.providerModel]!,
+        providerModel: model.providerModel,
+        label: model.label ?? (model.providerModel.split("/").at(-1) || model.providerModel),
+        kind: props.providerType === "vllm-realtime" ? ("live-transcription" as const) : (model.kind ?? ("chat" as const)),
+        capabilities:
+          props.providerType === "vllm-realtime" || model.kind === "live-transcription"
+            ? ["live-transcription" as const]
+            : model.kind === "transcription"
+              ? ["transcription" as const]
+              : [],
+        contextWindow: model.contextWindow ?? null,
+        ...(model.outputTokenLimit ? { outputTokenLimit: model.outputTokenLimit } : {}),
+      }));
+      const type = props.providerType;
+      const foreign = type && body.find((model) => !aiProviderRuns({ type }, model.kind));
+      if (foreign) return fail(t().modelNotHere({ p: foreign.label }));
+      const fields = Object.fromEntries(
+        body.flatMap((model) => {
+          const said = {
+            ...(model.kind === "decision" && !model.contextWindow ? { contextWindow: t().contextMissing } : {}),
+            ...newModelRefused(t(), model),
+          };
+          return Object.keys(said).length ? [[model.providerModel, said]] : [];
+        }),
+      );
+      const [first] = Object.entries(fields);
+      if (first) {
+        const [providerModel, said] = first;
+        setRefused(fields);
+        if (said.id) setAdvanced(true);
+        // the context window has a field for a model entered by hand; the provider's list says it for the others
+        const shown = said.id ?? (providerModel === manualId().trim() ? said.contextWindow : undefined);
+        if (!shown) return fail(`${providerModel}: ${Object.values(said)[0]}`);
+        setError(t().checkMarked);
+        return revealField([shown]);
+      }
       try {
-        const body = intent.picks.map((model) => ({
-          id: intent.proposed[model.providerModel]!,
-          providerModel: model.providerModel,
-          label: model.label ?? model.providerModel.split("/").at(-1) ?? model.providerModel,
-          kind: props.providerType === "vllm-realtime" ? ("live-transcription" as const) : (model.kind ?? ("chat" as const)),
-          capabilities:
-            props.providerType === "vllm-realtime" || model.kind === "live-transcription"
-              ? ["live-transcription" as const]
-              : model.kind === "transcription"
-                ? ["transcription" as const]
-                : [],
-          contextWindow: model.contextWindow ?? null,
-          ...(model.outputTokenLimit ? { outputTokenLimit: model.outputTokenLimit } : {}),
-        }));
         const created = await readAiAdmin<{ models: { id: string }[] }>(
           await aiAdminApi.providers[":id"].models.$post(
             { param: { id: props.providerId }, json: body },
@@ -742,14 +782,11 @@ export function AddModelsDialog(props: {
         return reloadAiArea(aiAreaHref({ sec: "providers", p: props.providerId, m: created.models[0]?.id ?? "" }));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(
-          failure instanceof AiAdminError && failure.code === "id_taken"
-            ? t().modelIdUnique
-            : failure instanceof Error
-              ? failure.message
-              : t().saveFailed,
-        );
-        revealError();
+        const taken = failure instanceof AiAdminError && failure.code === "id_taken";
+        // the IDs in use are read again, so the next try proposes free ones
+        if (taken) void refetchIds();
+        const reason = failureReason(t(), failure);
+        fail(taken ? t().modelIdUnique : (connectionLost(failure) ?? (reason ? withReason(t().saveFailedShort, reason) : t().saveFailed)));
         throw failure;
       }
     },
@@ -794,7 +831,10 @@ export function AddModelsDialog(props: {
             spellcheck={false}
             autocapitalize="off"
             disabled={saving()}
-            onInput={setManualId}
+            onInput={(value) => {
+              setManualId(value);
+              setRefused({});
+            }}
           />
         </Field>
         <Show when={props.providerType === "openai-compatible"}>
@@ -810,13 +850,16 @@ export function AddModelsDialog(props: {
             onChange={(value) => setManualKind(value === "decision" ? "decision" : "chat")}
           />
           <Show when={decision()}>
-            <Field label={t().ctx} hint={t().decisionHelp} required>
+            <Field label={t().ctx} hint={t().decisionHelp} error={refused()[manualId().trim()]?.contextWindow} required>
               <Input
                 type="number"
                 min={1}
                 value={decisionContext() === null ? "" : String(decisionContext())}
                 disabled={saving()}
-                onInput={(value) => setDecisionContext(value === "" ? null : Number(value))}
+                onInput={(value) => {
+                  setDecisionContext(value === "" ? null : Number(value));
+                  setRefused({});
+                }}
               />
             </Field>
           </Show>
@@ -870,26 +913,24 @@ export function AddModelsDialog(props: {
         </For>
         <CappedNote total={visible().length} />
       </Show>
-      <Show when={error()}>
-        <Notice tone="bad" title={t().saveFailed}>
-          {error()}
-        </Notice>
-      </Show>
       <Show when={count() > 0}>
-        <Disclosure title={t().advanced}>
+        <Disclosure title={t().advanced} open={advanced()} onOpenChange={setAdvanced}>
           <For each={picks()}>
             {(model) => (
               <Field
                 label={`${t().modelId} · ${model.providerModel}`}
                 hint={t().modelIdHelp}
-                error={!idsValid() ? t().modelIdUnique : undefined}
+                error={idValid(model.providerModel) ? refused()[model.providerModel]?.id : t().modelIdUnique}
               >
                 <Input
                   value={proposed()[model.providerModel] ?? ""}
                   spellcheck={false}
                   autocapitalize="off"
                   disabled={saving()}
-                  onInput={(value) => setIds((current) => ({ ...current, [model.providerModel]: aiSlug(value) }))}
+                  onInput={(value) => {
+                    setIds((current) => ({ ...current, [model.providerModel]: aiSlug(value) }));
+                    setRefused({});
+                  }}
                 />
               </Field>
             )}
@@ -899,6 +940,13 @@ export function AddModelsDialog(props: {
       <Show when={knownIds.error()}>
         <Failed text={t().loadFailed} onRetry={() => void refetchIds()} />
       </Show>
+      <FailedLine
+        ref={(element) => {
+          failedLine = element;
+        }}
+        words={error()}
+        known={[t().saveFailed, t().modelIdUnique, t().checkMarked]}
+      />
     </Dialog>
   );
 }

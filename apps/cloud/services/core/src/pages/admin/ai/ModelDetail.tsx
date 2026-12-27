@@ -41,7 +41,7 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { z } from "zod";
-import { revealError } from "../_area/reveal-error";
+import { revealError, revealField } from "../_area/reveal-error";
 import { aiAreaHref } from "./area";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
@@ -49,6 +49,7 @@ import { aiAreaMessages } from "./messages";
 import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderState, aiSlotLabel, isAiModelClass } from "./presentation";
 import { AiProviderNotice } from "./provider-notice";
+import { failureReason, type ModelRefused, modelRefused, modelRefusedByServer } from "./refusals";
 import { effortLabel } from "./variants";
 
 export type AiModelDetailData = AiModel & { variants: AiModelVariant[]; access?: { entries: AccessEntry[]; revision: number } };
@@ -131,6 +132,12 @@ const CONFLICT_FIELDS = [
   "audioPerSecond",
 ] as const;
 
+/** The fields under "Advanced", which opens when one of them is refused. */
+const ADVANCED = ["temperature", "maxLoadedTools", "maxToolRounds", "extraBody"] as const;
+/** What decides whether the type, the capabilities and the limits are right. */
+const LEADING = ["kind", "vision", "priced", "inputPerMillion", "outputPerMillion", "cacheWritePerMillion"];
+const LED = ["kind", "capabilities", "contextWindow", "maxOutputTokens"];
+
 /** An uploaded icon becomes a 64 px picture (the people's chooser shows it at most that large). */
 const readImage = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -189,15 +196,33 @@ export default function ModelDetail(props: {
   const [draft, setDraft] = createSignal(toDraft(props.model));
   const saving = () => saveMutation.loading();
   const testing = () => testMutation.loading();
-  const [error, showError] = createSignal("");
+  const [error, showError] = createSignal<{ title: string; reason?: string }>();
   let failedNotice: HTMLDivElement | undefined;
   // the deeds stand in the head and the words at the top of the page, which may be scrolled away
-  const setError = (words: string) => {
-    showError(words);
-    if (words) revealError(() => failedNotice);
+  const setError = (failed: { title: string; reason?: string }) => {
+    showError(failed);
+    revealError(() => failedNotice);
   };
-  const [jsonError, setJsonError] = createSignal("");
-  let extraParams: HTMLInputElement | HTMLTextAreaElement | undefined;
+  // an upload is chosen before its file: the choice shows the picker while the draft keeps the icon it had
+  const [iconChoice, setIconChoice] = createSignal<AiModelIconSetting["kind"] | null>(null);
+  const [refused, setRefused] = createSignal<ModelRefused>({});
+  const [advanced, setAdvanced] = createSignal(false);
+  /** Says at its field what the server would refuse, and brings the first of them into view. */
+  const refuse = (fields: ModelRefused) => {
+    setRefused(fields);
+    if (ADVANCED.some((field) => fields[field])) setAdvanced(true);
+    if (fields.icon) setIconChoice("image");
+    // an audio model hides fields it still sends, so the notice names the one that is refused
+    const hidden = Object.entries({
+      contextWindow: t().ctx,
+      maxOutputTokens: t().maxOut,
+      temperature: t().temperature,
+      maxLoadedTools: t().toolLoaded,
+      maxToolRounds: t().toolRounds,
+    }).find(([field]) => audio() && fields[field as keyof ModelRefused]);
+    if (hidden) setError({ title: t().saveFailed, reason: `${hidden[1]}: ${fields[hidden[0] as keyof ModelRefused]}` });
+    else revealField(Object.values(fields));
+  };
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelDetailData> | null>(null);
 
   const providerState = () => aiProviderState(props.provider);
@@ -226,12 +251,17 @@ export default function ModelDetail(props: {
     );
   };
   const unit = () => props.accountingUnit ?? "";
-  const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<Draft>) => {
+    setDraft((current) => ({ ...current, ...patch }));
+    // a field is no longer refused once it changes, nor is what the type and the prices ask for once those change
+    const changed = [...Object.keys(patch), ...(LEADING.some((key) => key in patch) ? LED : [])];
+    setRefused((fields) => Object.fromEntries(Object.entries(fields).filter(([field]) => !changed.includes(field))));
+  };
   const dirty = () => JSON.stringify(draft()) !== JSON.stringify(toDraft(base()));
 
   const patchFrom = (value: Draft) => {
     let extraBody: Record<string, unknown> | null = null;
-    if (value.extraBody.trim()) {
+    if (value.kind === "chat" && value.extraBody.trim()) {
       const parsed: unknown = JSON.parse(value.extraBody);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new SyntaxError("object");
       extraBody = parsed as Record<string, unknown>;
@@ -251,7 +281,8 @@ export default function ModelDetail(props: {
       temperature: value.kind === "decision" ? null : value.temperature,
       maxLoadedTools: value.kind === "decision" ? null : value.maxLoadedTools,
       maxToolRounds: value.kind === "decision" ? null : value.maxToolRounds,
-      extraBody: value.kind === "decision" ? null : extraBody,
+      // only a chat model shows this field, and the server takes it from no other
+      extraBody: value.kind === "chat" ? extraBody : null,
       pricing: pricing(value),
       enabled: value.enabled,
     };
@@ -270,16 +301,23 @@ export default function ModelDetail(props: {
 
   const saveMutation = mutation.create({
     mutation: async ([value, current]: [value: ReturnType<typeof draft>, current: ReturnType<typeof base>], { abortSignal }) => {
-      setError("");
-      setJsonError("");
+      showError(undefined);
+      setRefused({});
       let patch: ReturnType<typeof patchFrom>;
       try {
         patch = patchFrom(value);
       } catch {
-        setJsonError(t().extraParamsInvalid);
-        revealError(() => extraParams);
+        refuse({ extraBody: t().extraParamsInvalid });
         return;
       }
+      const ids = current.variants.map((variant) => variant.id);
+      const fields = modelRefused(t(), patch, {
+        provider: props.provider,
+        variants: current.variants,
+        slots: (Object.keys(props.assignments) as AiModelSlot[]).filter((slot) => ids.includes(props.assignments[slot] ?? "")),
+        limitsMissing: limitsMissing(),
+      });
+      if (Object.keys(fields).length) return refuse(fields);
 
       try {
         const access = accessDraft(value, current);
@@ -298,8 +336,10 @@ export default function ModelDetail(props: {
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, DetailSchema);
+        const fields = modelRefusedByServer(t(), failure);
         if (found) setConflict(found);
-        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        else if (fields) refuse(fields);
+        else setError({ title: t().saveFailed, reason: failureReason(t(), failure) });
         throw failure;
       }
     },
@@ -315,7 +355,7 @@ export default function ModelDetail(props: {
         );
         return reloadAiArea();
       } catch (failure) {
-        if (!abortSignal.aborted) setError(t().testFailed);
+        if (!abortSignal.aborted) setError({ title: t().testFailed, reason: failureReason(t(), failure) });
         throw failure;
       }
     },
@@ -349,8 +389,6 @@ export default function ModelDetail(props: {
           { value: "live-transcription", label: t().kindLiveAudio },
         ]),
   ];
-  // an upload is chosen before its file: the choice shows the picker while the draft keeps the icon it had
-  const [iconChoice, setIconChoice] = createSignal<AiModelIconSetting["kind"] | null>(null);
   const iconKind = () => iconChoice() ?? draft().icon.kind;
 
   return (
@@ -499,11 +537,13 @@ export default function ModelDetail(props: {
         )}
       </Show>
       <Show when={error()}>
-        <div ref={failedNotice}>
-          <Notice tone="bad" title={error() === t().testFailed ? t().testFailed : t().saveFailed}>
-            {error() === t().testFailed ? undefined : error()}
-          </Notice>
-        </div>
+        {(failed) => (
+          <div ref={failedNotice}>
+            <Notice tone="bad" title={failed().title}>
+              {failed().reason}
+            </Notice>
+          </div>
+        )}
       </Show>
 
       <Section
@@ -571,7 +611,7 @@ export default function ModelDetail(props: {
             onChange={(enabled) => update({ enabled })}
           />
         </Field>
-        <Field label={t().displayName}>
+        <Field label={t().displayName} error={refused().label}>
           <Input value={draft().label} disabled={saving()} onInput={(label) => update({ label })} />
         </Field>
         <Field label={t().iconLabel} hint={t().iconHelp}>
@@ -604,7 +644,7 @@ export default function ModelDetail(props: {
           </Field>
         </Show>
         <Show when={iconKind() === "image"}>
-          <Field label={t().iconUpload}>
+          <Field label={t().iconUpload} error={refused().icon}>
             <ImageInput
               value={imageOf(draft().icon)}
               accept="image/png,image/jpeg,image/webp,image/svg+xml"
@@ -613,7 +653,7 @@ export default function ModelDetail(props: {
                 try {
                   return await readImage(file);
                 } catch (failure) {
-                  setError(t().iconUploadFailed);
+                  refuse({ icon: t().iconUploadFailed });
                   throw failure;
                 }
               }}
@@ -649,9 +689,18 @@ export default function ModelDetail(props: {
         <Show when={draft().priced} fallback={<Notice tone="warn">{t().unpricedWarn}</Notice>}>
           <Show
             when={audio()}
-            fallback={<PriceFields unit={props.accountingUnit} value={draft()} example={example()} disabled={saving()} onChange={update} />}
+            fallback={
+              <PriceFields
+                unit={props.accountingUnit}
+                value={draft()}
+                refused={refused()}
+                example={example()}
+                disabled={saving()}
+                onChange={update}
+              />
+            }
           >
-            <Field label={t().priceSecond}>
+            <Field label={t().priceSecond} error={refused().audioPerSecond}>
               <Input
                 type="number"
                 min={0}
@@ -769,7 +818,7 @@ export default function ModelDetail(props: {
 
       <Section icon="cpu" title={t().modelSec}>
         {/* slot for #4208/#4223 (DP): the fields of this section and its advanced part become Setting rows (name left, value at a fixed width) */}
-        <Field label={t().providerModelId}>
+        <Field label={t().providerModelId} error={refused().providerModel}>
           <Input
             value={draft().providerModel}
             spellcheck={false}
@@ -778,7 +827,7 @@ export default function ModelDetail(props: {
             onInput={(providerModel) => update({ providerModel })}
           />
         </Field>
-        <Field label={t().kind}>
+        <Field label={t().kind} error={refused().kind}>
           <Choice
             name="model-kind"
             value={draft().kind}
@@ -791,7 +840,7 @@ export default function ModelDetail(props: {
           />
         </Field>
         <Show when={!audio()}>
-          <Field label={t().caps} hint={draft().kind === "decision" ? t().decisionHelp : t().capsHelp}>
+          <Field label={t().caps} hint={draft().kind === "decision" ? t().decisionHelp : t().capsHelp} error={refused().capabilities}>
             <Inline>
               <Show when={chat()}>
                 <Check label={t().capTools} checked={draft().tools} disabled={saving()} onChange={(tools) => update({ tools })} />
@@ -799,7 +848,7 @@ export default function ModelDetail(props: {
               <Check label={t().capVision} checked={draft().vision} disabled={saving()} onChange={(vision) => update({ vision })} />
             </Inline>
           </Field>
-          <Field label={t().ctx}>
+          <Field label={t().ctx} error={refused().contextWindow}>
             <Input
               type="number"
               min={1}
@@ -811,7 +860,7 @@ export default function ModelDetail(props: {
             />
           </Field>
           <Show when={chat()}>
-            <Field label={t().maxOut} hint={t().maxOutHelp}>
+            <Field label={t().maxOut} hint={t().maxOutHelp} error={refused().maxOutputTokens}>
               <Input
                 type="number"
                 min={1}
@@ -828,8 +877,8 @@ export default function ModelDetail(props: {
       </Section>
 
       <Show when={chat()}>
-        <Disclosure title={t().advanced}>
-          <Field label={t().temperature} hint={t().temperatureHelp}>
+        <Disclosure title={t().advanced} open={advanced()} onOpenChange={setAdvanced}>
+          <Field label={t().temperature} hint={t().temperatureHelp} error={refused().temperature}>
             <Input
               type="number"
               min={0}
@@ -840,7 +889,7 @@ export default function ModelDetail(props: {
               onInput={(value) => update({ temperature: numberOf(value) })}
             />
           </Field>
-          <Field label={t().toolLoaded}>
+          <Field label={t().toolLoaded} error={refused().maxLoadedTools}>
             <Input
               type="number"
               min={0}
@@ -850,7 +899,7 @@ export default function ModelDetail(props: {
               onInput={(value) => update({ maxLoadedTools: numberOf(value) })}
             />
           </Field>
-          <Field label={t().toolRounds}>
+          <Field label={t().toolRounds} error={refused().maxToolRounds}>
             <Input
               type="number"
               min={0}
@@ -860,11 +909,8 @@ export default function ModelDetail(props: {
               onInput={(value) => update({ maxToolRounds: numberOf(value) })}
             />
           </Field>
-          <Field label={t().extraParams} hint={t().extraParamsHelp} error={jsonError() || undefined}>
+          <Field label={t().extraParams} hint={t().extraParamsHelp} error={refused().extraBody}>
             <Input
-              ref={(element) => {
-                extraParams = element;
-              }}
               multiline
               value={draft().extraBody}
               spellcheck={false}

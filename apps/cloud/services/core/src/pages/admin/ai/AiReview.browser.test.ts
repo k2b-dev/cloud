@@ -432,7 +432,7 @@ test.each([false, true])("model merges forward cache prices for server normaliza
   expect(await page.getByRole("textbox", { name: /^Display name/ }).inputValue()).toBe(model.label);
 });
 
-test.each(["model", "variant"] as const)("price errors stay in the server validation path (%s)", async (kind) => {
+test.each(["model", "variant"] as const)("a price the server would refuse is marked at its field and not sent (%s)", async (kind) => {
   const requests: unknown[] = [];
   const model = catalog.models[0]!;
   const variant = catalog.variants[2]!;
@@ -440,7 +440,7 @@ test.each(["model", "variant"] as const)("price errors stay in the server valida
   await page.route(`**/api/admin/core/ai/${path}`, async (route) => {
     if (route.request().method() === "GET") return route.fallback();
     requests.push(route.request().postDataJSON());
-    await json(route, { message: "Invalid reference price." }, 400);
+    await json(route, {}, 500);
   });
   await goto(`sec=providers&p=cortecs&m=${model.id}`);
   if (kind === "variant") {
@@ -454,8 +454,10 @@ test.each(["model", "variant"] as const)("price errors stay in the server valida
     await page.getByRole("spinbutton", { name: "Input", exact: true }).fill("1000001");
     await save();
   }
-  await page.getByText("Invalid reference price.", { exact: true }).waitFor();
-  expect(requests).toEqual([expect.objectContaining({ pricing: expect.objectContaining({ inputPerMillion: 1000001 }) })]);
+  const scope = kind === "variant" ? page.getByRole("dialog") : main();
+  const field = scope.locator(".k2-field", { has: page.getByRole("spinbutton", { name: "Input", exact: true }) });
+  await field.getByRole("alert").getByText("Enter 0 to 1,000,000 with at most 6 decimals.").waitFor();
+  expect(requests).toEqual([]);
 });
 
 test("budget conflicts merge independent fields and decide overlapping fields using the shown default", async () => {
@@ -577,7 +579,7 @@ test("empty model listing accepts a manual id and exposes a globally unique edit
   expect(await id.inputValue()).toBe("cortecs-vendor-gpt-oss-120b");
   await id.fill("custom-model");
   await dialog.getByRole("button", { name: /Add 1/ }).click();
-  await dialog.getByText("Synthetic rejection", { exact: true }).waitFor();
+  await dialog.getByText("Could not save: Synthetic rejection", { exact: true }).waitFor();
   expect(requests).toEqual([[expect.objectContaining({ id: "custom-model", providerModel: "vendor/gpt-oss-120b" })]]);
 });
 
@@ -709,8 +711,8 @@ for (const kind of ["provider", "models", "variant", "delete"] as const) {
       expect(await dialog.isVisible()).toBe(true);
       expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isDisabled()).toBe(true);
       release?.();
-      const said = kind === "provider" ? "Could not save. Your changes are kept." : "Synthetic rejected write";
-      await dialog.getByText(said, { exact: true }).waitFor();
+      const said = kind === "delete" ? "Synthetic rejected write" : "Could not save. Your changes are kept.";
+      await dialog.getByText(said, { exact: true }).first().waitFor();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
     } finally {
@@ -887,7 +889,7 @@ test("manual decision models require context and retain the draft after a reject
   expect(requests).toHaveLength(0);
   await dialog.getByLabel(/^Context window/).fill("32768");
   await dialog.getByRole("button", { name: /Add 1/ }).click();
-  await dialog.getByText("Synthetic decision rejection", { exact: true }).waitFor();
+  await dialog.getByText("Could not save: Synthetic decision rejection", { exact: true }).waitFor();
   expect(requests).toEqual([
     [expect.objectContaining({ kind: "decision", providerModel: "cloudflare/clef", contextWindow: 32768, capabilities: [] })],
   ]);
@@ -936,13 +938,20 @@ test("model pricing distinguishes explicit free reads and separately priced cach
 });
 
 test("editing a decision model preserves vision and token prices while clearing chat parameters", async () => {
-  const model = catalog.models[0]!;
+  // a model that is set nowhere and has no further variant, as the server asks for
+  const model = catalog.models.find((entry) => entry.id === "llama")!;
   const requests: unknown[] = [];
   await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
     requests.push(route.request().postDataJSON());
     await json(route, { message: "Synthetic decision rejection" }, 400);
   });
   await goto(`sec=providers&p=${model.providerId}&m=${model.id}`);
+  await main()
+    .locator(".k2-field", { hasText: "Set reference prices" })
+    .locator("label", { has: page.getByRole("switch") })
+    .click();
+  await main().getByRole("spinbutton", { name: "Input", exact: true }).fill("0.15");
+  await main().getByRole("spinbutton", { name: "Output", exact: true }).fill("0.6");
   await page.getByRole("radio", { name: "Decision", exact: true }).check();
   const vision = page.getByLabel("Reads images directly", { exact: true });
   if (!(await vision.isChecked())) await vision.check();
@@ -954,7 +963,7 @@ test("editing a decision model preserves vision and token prices while clearing 
     expect.objectContaining({
       kind: "decision",
       capabilities: ["vision"],
-      pricing: model.pricing,
+      pricing: { inputPerMillion: 0.15, outputPerMillion: 0.6 },
       maxOutputTokens: null,
       extraBody: null,
       temperature: null,

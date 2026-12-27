@@ -79,7 +79,7 @@ export const aiFixtureCatalog = (): AiFixtureCatalog => ({
     provider({ id: "openrouter", type: "openrouter", label: "OpenRouter" }),
     provider({
       id: "rechenzentrum",
-      type: "vllm",
+      type: "openai-compatible",
       label: "Rechenzentrum",
       baseUrl: "https://llm.rechenzentrum.example/v1",
       dataBoundary: "private",
