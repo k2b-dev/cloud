@@ -9,6 +9,7 @@ import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser, Locator, Page } from "playwright";
+import { createAdminPeopleRoutes } from "../../../../../../../../packages/cloud/src/api/admin-people";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../../packages/ui/test/dialog-places";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
@@ -647,9 +648,9 @@ describe("Personen in the Cloud shell", () => {
         await same("no-date");
         await day.fill("");
         for (const [name, status, message, field, words] of [
-          ["taken", 409, "An account with this email already exists.", "Ein anderes Konto hat diese Adresse.", ""],
+          ["taken", 409, "A local account with this email already exists.", "Ein anderes Konto hat diese Adresse.", ""],
           ["invalid", 400, "email: Invalid email address", "Keine gültige E-Mail-Adresse.", ""],
-          ["group", 400, "Only existing Core groups can be chosen.", "", "Only existing Core groups can be chosen."],
+          ["group", 400, "Only existing Core groups can be chosen.", "Nur bestehende Gruppen von Core lassen sich wählen.", ""],
           [
             "category",
             403,
@@ -753,6 +754,76 @@ describe("Personen in the Cloud shell", () => {
       }
     }, 60_000);
 
+    test(`${width} px: each reason of a refusal stands at its own field, and nothing moves`, async () => {
+      // the real route judges what the dialogs send; every body here is refused before a service is asked
+      const routes = createAdminPeopleRoutes({} as Parameters<typeof createAdminPeopleRoutes>[0], undefined, async (c, next) => {
+        c.set("actor", { kind: "user", user });
+        c.set("user", user);
+        await next();
+      });
+      const long = "Maximiliane-".repeat(17).slice(0, 201);
+      for (const [data, open, title, send, shot] of [
+        [{ ...all, open: milan }, "Bearbeiten", "Milan Horvat bearbeiten", "Speichern", "edit"],
+        [all, "Neue Person", "Neue Person", "Anlegen", "new"],
+      ] as const) {
+        const { context, tab, errors } = await openPeople("", data, width, page([]));
+        try {
+          await tab.route("**/api/admin/core/people**", async (route) => {
+            const request = route.request();
+            if (request.method() === "GET") return route.fallback();
+            const response = await routes.request(new URL(request.url()).pathname.slice("/api/admin/core/people".length) || "/", {
+              method: request.method(),
+              headers: { "content-type": "application/json", "accept-language": "de" },
+              body: request.postData(),
+            });
+            return route.fulfill({ status: response.status, json: await response.json() });
+          });
+          await tab.getByRole("button", { name: open }).first().click();
+          const dialog = tab.getByRole("dialog", { name: title });
+          const field = (name: string | RegExp) => dialog.getByRole("textbox", { name });
+          const reason = async (name: string | RegExp) => {
+            const id = (await field(name).getAttribute("aria-describedby")) ?? "";
+            return {
+              invalid: await field(name).getAttribute("aria-invalid"),
+              words: (await Promise.all(id.split(" ").map((one) => dialog.locator(`[id="${one}"]`).innerText()))).join(" ").trim(),
+            };
+          };
+          const wrong = (words: string) => ({ invalid: "true", words });
+          await dialog.waitFor();
+          const before = await dialogPlaces(dialog);
+          const same = async (step: string) => {
+            await dialog.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, 0));
+            expect({ step, ...(await dialogPlaces(dialog)) }).toEqual({ step, ...before });
+            if (shots) await tab.screenshot({ path: join(shots, `reasons-${shot}-${step}-${width}.png`) });
+          };
+          await field("Vorname").fill(long.slice(0, 101));
+          await field("Nachname").fill(long.slice(0, 101));
+          await field(/^E-Mail/).fill("jana.berg");
+          if (shot === "edit") await field("Angezeigter Name").fill(long);
+          await dialog.getByRole("button", { name: send }).click();
+          await dialog.getByText("Keine gültige E-Mail-Adresse.").waitFor();
+          expect(await reason("Vorname")).toEqual(wrong("Höchstens 100 Zeichen."));
+          expect(await reason("Nachname")).toEqual(wrong("Höchstens 100 Zeichen."));
+          expect(await reason(/^E-Mail/)).toEqual(wrong("Keine gültige E-Mail-Adresse."));
+          if (shot === "edit") expect(await reason("Angezeigter Name")).toEqual(wrong("Höchstens 200 Zeichen."));
+          expect(await dialog.getByRole("status").allInnerTexts()).not.toContain("givenname");
+          await same("all");
+          // nothing of a pasted name is cut, and a corrected field loses only its own reason
+          expect(await field("Vorname").inputValue()).toBe(long.slice(0, 101));
+          await field("Vorname").fill("Jana");
+          expect((await reason("Vorname")).invalid).toBeNull();
+          expect((await reason("Nachname")).invalid).toBe("true");
+          expect((await reason(/^E-Mail/)).invalid).toBe("true");
+          await same("one-corrected");
+          await tab.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
+          expect(errors.filter((error) => !/404|400/.test(error))).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
+
     test(`${width} px: an account is extended to the day its card and button name, and nothing moves`, async () => {
       const id = ending.record!.id;
       // months of different lengths: the card names the day that is sent, whatever the calendar makes of it
@@ -786,7 +857,7 @@ describe("Personen in the Cloud shell", () => {
             expect(await button.innerText()).toBe(`Bis ${words(lastDay)} verlängern`);
             await same(card);
             await button.click();
-            await dialog.getByRole("status").getByText(refusal.json.message).waitFor();
+            await dialog.getByRole("status").getByText("Das Notfallkonto kann keinen letzten Tag haben.").waitFor();
             await same(`${card} refused`);
             await expectSent(sent, { deed: `PUT /${id}/last-day`, body: { lastDay } });
           }

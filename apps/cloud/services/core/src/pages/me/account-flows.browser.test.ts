@@ -564,6 +564,7 @@ const words = {
     noDay: "Choose a day in the future.",
     noDate: /^Not a date/,
     noName: "Name is required.",
+    longName: "At most 120 characters.",
     failed: "Failed to create API key.",
     browser: "Create API keys and passkeys in Cloud in the browser.",
     connect: "Connect a tool",
@@ -584,6 +585,7 @@ const words = {
     noDay: "Wähle einen Tag in der Zukunft.",
     noDate: /^Kein gültiges Datum/,
     noName: "Gib einen Namen ein.",
+    longName: "Höchstens 120 Zeichen.",
     failed: "Der API Key konnte nicht erstellt werden.",
     browser: "API-Schlüssel und Passkeys legst du in Cloud im Browser an.",
     connect: "Werkzeug verbinden",
@@ -642,6 +644,13 @@ for (const lang of ["en", "de"] as const)
         await dialog(tab).getByText(w.noName).waitFor();
         await same("no name");
         await shoot(tab, `key-no-name-${lang}-${width}`);
+        // a name longer than the server takes is said at its field; nothing of it is cut or sent
+        await name.fill("k".repeat(121));
+        await dialog(tab).getByText(w.longName).waitFor();
+        await create.click();
+        expect(await name.inputValue()).toHaveLength(121);
+        expect(seen).toEqual([]);
+        await same("long name");
         await name.fill("CI");
         const day = dialog(tab).getByRole("textbox", { name: w.until });
         for (const [access, card] of [

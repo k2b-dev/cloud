@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { peopleMessages } from "./messages";
 import { dayIn, extendedDay } from "./words";
 
 describe("the day an account is extended to", () => {
@@ -19,4 +20,14 @@ describe("the day an account is extended to", () => {
     expect(extendedDay("2026-12-01", dayIn(now, "UTC"), 3)).toBe("2027-03-31");
     expect(extendedDay("2026-12-01", dayIn(now, "Pacific/Auckland"), 3)).toBe("2027-04-01");
   });
+});
+
+// A last day that the server gives ends at the time of day it was given, one that someone enters ends with the day. So the
+// account ends on that day in both cases, but it need not last until the day is over.
+test("no sentence promises that an account lasts until its last day is over", () => {
+  for (const locale of ["en", "de"]) {
+    const { t } = peopleMessages.resolve([locale]);
+    for (const sentence of [t.personEffect, t.guestEffect, t.lastDayHint])
+      expect(sentence).not.toMatch(/\b(after|over|until (the end|its)|nach|vorbei|bis (zum ende|sein))\b/i);
+  }
 });

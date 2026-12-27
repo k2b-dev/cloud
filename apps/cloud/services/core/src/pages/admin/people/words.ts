@@ -21,7 +21,7 @@ export const extendedDay = (lastDay: string, today: string, months: number): str
   return date.toISOString().slice(0, 10);
 };
 
-/** The last day of an account: stored as the end of that day in UTC. */
+/** The last day of an account, in UTC: a day someone chose ends with it, one the server gave ends at the time of day it was given. */
 const lastDay = (iso: string) => dayIn(iso, "UTC");
 
 /** When someone was last here: today, yesterday, within a month in days, else the day. */

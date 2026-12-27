@@ -34,9 +34,11 @@ import { useSecurityMessages } from "./security-messages";
 const CREATE_INTENT = { key: "create", value: "api-key" };
 
 const EXPIRY_CHOICES = ["15m", "1h", "30", "90", "365", "date", "never"] as const;
+/** The longest name the server takes (`CreateUserApiKeySchema`). */
+const NAME_MAX = 120;
 type Expiry = (typeof EXPIRY_CHOICES)[number];
 const ApiKeyDraft = z.object({
-  name: z.string().max(120),
+  name: z.string().max(NAME_MAX),
   access: z.enum(["full", "models"]).optional(),
   expiresAt: z.iso.datetime().nullable(),
   // Older drafts kept only the instant. A relative lifetime starts when the key is actually created.
@@ -90,6 +92,11 @@ export const useApiKeys = (props: {
   const busy = () => createMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const [created, setCreated] = createSignal<{ token: string; baseUrl: string | null } | null>(null);
+  /** A name that is missing, or longer than the server takes; nothing of a pasted one is cut. */
+  const nameProblem = () => {
+    const length = name().trim().length;
+    return length > NAME_MAX ? words().nameTooLong({ max: NAME_MAX }) : length ? undefined : t().passkeyNameRequired;
+  };
   const unavailable = () => !modelsAvailable && access() === "models";
 
   const openCreate = (draft?: ApiKeyDraft) => {
@@ -145,7 +152,7 @@ export const useApiKeys = (props: {
   const create = async () => {
     setTried(true);
     // text in the field of a day of one's own counts only while that is chosen
-    if (expiry() !== "date" || typed.check()) await createMutation.mutate();
+    if (!nameProblem() && (expiry() !== "date" || typed.check())) await createMutation.mutate();
   };
 
   // Back from "Confirm identity": continue where the person started, with what they entered.
@@ -351,17 +358,10 @@ export const useApiKeys = (props: {
                 <Notice tone="warn">{words().modelsUnavailable}</Notice>
               </Show>
               <Field.Row pair>
-                <Field
-                  name="name"
-                  label={t().name}
-                  hint={words().nameHint}
-                  error={tried() && !name().trim() ? t().passkeyNameRequired : undefined}
-                  required
-                >
+                <Field name="name" label={t().name} hint={words().nameHint} error={tried() ? nameProblem() : undefined} required>
                   <Input
                     value={name()}
                     onInput={setName}
-                    maxLength={120}
                     autocomplete="off"
                     placeholder={t().apiKeyNamePlaceholder}
                     ref={(input) => {
