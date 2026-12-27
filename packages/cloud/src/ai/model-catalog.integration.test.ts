@@ -185,6 +185,30 @@ suite("AI model catalog migration and revisions", () => {
       await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;
     }
   });
+  test("access for someone who was deleted meanwhile is refused with a code of its own", async () => {
+    const suffix = crypto.randomUUID();
+    const id = `shared-${suffix}`;
+    const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+      VALUES(${suffix},'local','user','Shared model owner') RETURNING id`;
+    if (!user) throw new Error("Missing shared model owner");
+    try {
+      await aiModelCatalog.createProvider({ id, type: "ollama", label: "Shared", dataBoundary: "hosted" }, user.id);
+      const [model] = await aiModelCatalog.createModels(id, [{ id, label: "Shared", providerModel: "shared" }], user.id);
+      if (!model) throw new Error("Missing shared model");
+      const before = (await aiModelCatalog.modelDetail(id)).access;
+      await expect(
+        aiModelCatalog.updateModel(id, {}, model.revision, user.id, {
+          expectedRevision: before?.revision ?? null,
+          entries: [{ principal: { type: "user", userId: crypto.randomUUID() }, permission: "read" }],
+        }),
+      ).rejects.toMatchObject({ code: "access_invalid" });
+      expect((await aiModelCatalog.modelDetail(id)).access).toEqual(before);
+    } finally {
+      await sql`DELETE FROM ai.providers WHERE id=${id}`;
+      await sql`DELETE FROM ai.model_access_resources WHERE model_id=${id}`;
+      await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;
+    }
+  });
   test("restricted providers keep their boundary, serve only apps by ID, and never reach classes or chat access", async () => {
     const suffix = crypto.randomUUID();
     const id = `restricted-${suffix}`;

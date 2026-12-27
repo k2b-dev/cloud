@@ -40,10 +40,8 @@ const image = z
   .trim()
   .regex(/^data:image\//)
   .max(28_000);
-const httpUrl = z
-  .string()
-  .url()
-  .refine((value) => ["http:", "https:"].includes(new URL(value).protocol));
+// one check for both: a refinement that reads the address would also run, and throw, on text that is none
+const httpUrl = z.string().url({ protocol: /^https?$/ });
 export const AiProviderTypeSchema = z.enum([
   "openai",
   "openrouter",

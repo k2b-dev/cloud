@@ -22,7 +22,7 @@ import {
 } from "../shared/ai-models";
 import { readAiConfigOnce } from "./config-reads";
 import { listAiCredentialProviderIds } from "./credentials";
-import { AiModelAccessConflict, type AiModelAccessDraft, aiModelAccess } from "./model-access";
+import { AiModelAccessConflict, type AiModelAccessDraft, AiModelAccessInvalid, aiModelAccess } from "./model-access";
 import { getAiRequestHeaders, listAiRequestHeaderNames } from "./request-headers";
 import type { AiModelProfile } from "./types";
 
@@ -43,7 +43,7 @@ const parameter = (value: unknown): string | number | boolean | null => {
 };
 export class AiConfigError extends Error {
   constructor(
-    readonly code: "model_not_found" | "invalid_configuration" | "id_taken" | "boundary_fixed" | "restricted_boundary",
+    readonly code: "model_not_found" | "invalid_configuration" | "id_taken" | "boundary_fixed" | "restricted_boundary" | "access_invalid",
     message: string,
   ) {
     super(message);
@@ -375,6 +375,7 @@ export const aiModelCatalog = {
             const detail = await this.modelDetail(id, db);
             throw new ConfigConflict(detail, null, detail.updatedAt);
           }
+          if (error instanceof AiModelAccessInvalid) throw new AiConfigError("access_invalid", error.message);
           throw error;
         }
       }

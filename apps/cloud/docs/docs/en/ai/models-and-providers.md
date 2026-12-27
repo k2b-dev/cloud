@@ -91,8 +91,10 @@ Keys and additional headers are encrypted and write-only. Reads return
 connection has been tested successfully. In the dialog, **Test connection**
 checks the address and the key before you save. A refused key or address is
 marked at its field, and everything you entered stays. Extra headers are supported for vLLM
-and OpenAI-compatible connections. The dialog marks a header with an invalid name or
-value at its row and creates no provider until you correct it. Changing the connection type or base URL
+and OpenAI-compatible connections, at most 32 for each. The dialog marks a header with
+an invalid name or value, and the first one too many, at its row and creates no provider
+until you correct it. For a stored provider, a new row with the name of a stored header
+replaces its value. Upper and lower case make no difference. Changing the connection type or base URL
 clears the stored key and additional headers and resets the connection status.
 Enter the key again and test the connection after either change.
 
@@ -314,8 +316,9 @@ provider defaults for the others. Provider-specific `extraBody` still applies.
 
 Endpoint headers belong to provider connections. Configure them in administration
 or use `PUT /api/admin/core/ai/providers/{id}/headers` with the current provider
-`revision` and a `headers` patch. A string sets a header, `null` removes it, and
-omitted names keep their values. Reads expose names only.
+`revision` and a `headers` patch of at most 32 names. A string sets a header, `null`
+removes it, and omitted names keep their values. The API refuses a patch that names one
+header twice, also in another spelling. Reads expose names only.
 
 ## Change or remove configuration
 
