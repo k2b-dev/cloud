@@ -28,6 +28,14 @@ test.skipIf(isServer)("expectation mode switches clear the other persisted mode 
         // a stored value opens on its preset, or as an interval of its own
         expect(createSourceExpectationForm({ expectEverySeconds: 3600 }).mode()).toBe("3600");
         expect(form.value()).toEqual({ expectEverySeconds: 300, expectDailyBy: null });
+        // and saving without a change keeps it
+        for (const stored of [
+          { expectEverySeconds: null, expectDailyBy: "06:30" },
+          { expectEverySeconds: 5400, expectDailyBy: null },
+          { expectEverySeconds: 86_400, expectDailyBy: null },
+          { expectEverySeconds: null, expectDailyBy: null },
+        ])
+          expect(createSourceExpectationForm(stored).value()).toEqual(stored);
         for (const value of [null, 0, -1, 1.5, 2_147_483_648]) {
           form.setSeconds(value);
           expect(form.valid()).toBe(false);
