@@ -1,115 +1,77 @@
-import { PDFArray, PDFDict, type PDFObject } from "@cantoo/pdf-lib";
-import { name, type Source } from "./source";
+import type { PDFDict, PDFName } from "@cantoo/pdf-lib";
+import { name, type Pace, type Source } from "./source";
 
 /**
- * What becomes of an entry that stands once in a file and can count for all of its pages:
- * - `each`: kept for every file. It is written anew from all files, or moved to the pages and links. The form is kept from
- *   the first file. No other file can have fields, so its form does nothing and goes without a notice.
- * - `first`: kept from the first file. It changes nothing for the pages of the other files.
- * - `all`: kept from the first file, and it now counts for the other files as well. A notice says so.
- * - `gone`: left out. A notice says so.
- *
- * `first` and `all` of the other files are left out, and a notice says so. Only a `general` value needs none when the first
- * file has the same one: it names nothing in its file. A value that names something of its `own` file, such as a page, a
- * field or a script, means something else in each file, also when the text is the same.
+ * What becomes of an entry that stands once in a file:
+ * - `kept`: it says the same in the result.
+ * - `anew`: the result gets one of its own, made from the old one.
+ * - `gone`: left out, and a notice says so.
  */
-export type Decision = "each" | "first" | "all" | "gone";
-type Row = [entry: string, decision: "each" | "gone"] | [entry: string, decision: "first" | "all", value: "general" | "own"];
+export type Decision = "kept" | "anew" | "gone";
 
 /**
- * All entries of the catalog in ISO 32000-2, of its lists of names and of its form. When several files
- * come together or pages move, an entry that is not in this table is `gone`: nobody knows what it does to other pages, or
- * whether it names pages by their old position.
+ * All entries of the catalog in ISO 32000-2, of its lists of names and of its form. When pages move, an entry that is not
+ * in this table is `gone`: nobody knows whether it names pages by their old position.
  */
-const ROWS: Row[] = [
-  ["Type", "each"],
-  ["Version", "each"], // The result says the highest version.
-  ["Pages", "each"],
-  ["PageLabels", "each"],
-  ["Outlines", "each"],
-  ["Dests", "each"],
-  ["AF", "each"],
-  ["OCProperties", "each"], // `writeLayers` reports what one list of layers cannot say for all files.
-  ["URI", "each"], // The start of relative links goes into the links.
-  ["Extensions", "first", "general"], // Only names additions to the standard.
-  ["PageLayout", "first", "general"], // How the window shows pages at first.
-  ["PageMode", "first", "general"], // Which list the window shows at first.
-  ["Threads", "first", "own"], // Each article names its own places on pages.
-  ["StructTreeRoot", "first", "own"], // Each tag names its own page.
-  ["Metadata", "first", "own"], // Title, author and dates. Draws and does nothing.
-  ["SpiderInfo", "first", "own"], // Where pages of the web came from.
-  ["PieceInfo", "first", "own"], // Private data of programs.
-  ["Requirements", "first", "own"], // What a program must be able to do for the first file. The result still needs that.
-  ["NeedsRendering", "first", "general"], // Only counts together with XFA, which is gone.
-  ["DSS", "first", "own"], // Certificates for the signatures of the first file.
-  ["DPartRoot", "first", "own"], // Each part of a mailing names its own pages.
-  ["Lang", "all", "general"], // The language in which a program reads all pages aloud.
-  ["MarkInfo", "all", "general"], // Says that tags describe all content. Screen readers may then skip pages without tags.
-  ["OutputIntents", "all", "general"], // The colors for which all pages are made.
-  ["ViewerPreferences", "all", "general"], // Also settings for printing and the direction of reading.
-  ["AA", "all", "own"], // Runs when somebody closes, saves or prints the document.
-  ["OpenAction", "all", "own"], // Runs when the document opens.
-  ["Legal", "all", "own"], // Says what the document does not have, for example scripts.
-  ["Collection", "all", "own"], // Viewers show a list of files in place of the pages.
+const ROWS: [entry: string, decision: Decision][] = [
+  ["Type", "anew"],
+  ["Version", "anew"], // The result says it at its start.
+  ["Pages", "anew"],
+  ["PageLabels", "anew"],
+  ["Outlines", "anew"],
+  ["Dests", "anew"],
+  ["AF", "anew"],
+  ["OCProperties", "anew"],
+  ["URI", "kept"], // The start of relative links.
+  ["Extensions", "kept"], // Only names additions to the standard.
+  ["PageLayout", "kept"], // How the window shows pages at first.
+  ["PageMode", "kept"], // Which list the window shows at first.
+  ["Threads", "kept"], // Each article names its own places on pages.
+  ["StructTreeRoot", "anew"], // Each tag names its own page. The order of the tags stays, and a notice says so.
+  ["Metadata", "kept"], // Title, author and dates.
+  ["SpiderInfo", "kept"], // Where pages of the web came from.
+  ["PieceInfo", "kept"], // Private data of programs.
+  ["Requirements", "kept"], // What a program must be able to do.
+  ["NeedsRendering", "kept"], // Only counts together with XFA, which is gone.
+  ["DSS", "kept"], // Certificates for signatures.
+  ["DPartRoot", "kept"], // Each part of a mailing names its own pages. When pages move, it goes with a notice.
+  ["Lang", "kept"],
+  ["MarkInfo", "kept"], // Says that tags describe all content.
+  ["OutputIntents", "kept"], // The colors for which the pages are made.
+  ["ViewerPreferences", "kept"], // Settings for the window and for printing. The pages for the print dialog go when pages move.
+  ["AA", "kept"], // Runs when somebody closes, saves or prints the document.
+  ["OpenAction", "anew"], // Runs when the document opens.
+  ["Legal", "kept"], // Says what the document does not have, for example scripts.
+  ["Collection", "kept"], // Viewers show a list of files in place of the pages.
   ["Perms", "gone"], // Rights that hold only for the signed file.
 
-  ["Names", "each"],
-  ["Names.Dests", "each"],
-  ["Names.EmbeddedFiles", "each"],
-  // Scripts find these by name. No page looks here.
-  ["Names.AP", "first", "own"],
-  ["Names.Pages", "first", "own"],
-  ["Names.Templates", "first", "own"],
-  ["Names.Renditions", "first", "own"],
-  ["Names.IDS", "first", "own"],
-  ["Names.URLS", "first", "own"],
-  ["Names.AlternatePresentations", "first", "own"],
-  ["Names.JavaScript", "all", "own"], // Runs when the document opens, and can change all fields.
+  ["Names", "anew"],
+  ["Names.Dests", "anew"],
+  ["Names.EmbeddedFiles", "anew"],
+  // Scripts find these by name.
+  ["Names.AP", "kept"],
+  ["Names.Pages", "kept"],
+  ["Names.Templates", "kept"],
+  ["Names.Renditions", "kept"],
+  ["Names.IDS", "kept"],
+  ["Names.URLS", "kept"],
+  ["Names.AlternatePresentations", "kept"],
+  ["Names.JavaScript", "kept"], // Runs when the document opens.
 
-  ["AcroForm", "each"],
-  ["AcroForm.Fields", "each"],
-  ["AcroForm.CO", "each"],
-  ["AcroForm.SigFlags", "each"],
-  ["AcroForm.DR", "each"], // Comments of another file may need its fonts. `comment_look_changed` says so.
-  ["AcroForm.DA", "each"],
-  ["AcroForm.Q", "each"],
-  ["AcroForm.NeedAppearances", "each"],
+  ["AcroForm", "anew"],
+  ["AcroForm.Fields", "anew"],
+  ["AcroForm.CO", "anew"],
+  ["AcroForm.SigFlags", "anew"],
+  ["AcroForm.DR", "kept"],
+  ["AcroForm.DA", "kept"],
+  ["AcroForm.Q", "kept"],
+  ["AcroForm.NeedAppearances", "kept"],
   ["AcroForm.XFA", "gone"],
 ];
-export const ENTRIES = new Map(ROWS.map(([entry, decision, value]) => [entry, { decision, general: value === "general" }]));
+export const ENTRIES: ReadonlyMap<string, Decision> = new Map(ROWS);
 
-/**
- * What becomes of the kinds of action in ISO 32000-2 when files are appended, wherever such an action stands:
- * - `each`: acts only on what it names in its own file, or opens something else. `Copier` moves the names.
- * - `first`: acts on the form, which only the first file has. It is left out of the other files, and a notice says so.
- * - `all`: can act on the pages and fields of all files. It stays, and a notice says so.
- * - `gone`: left out, and a notice says so. This is also for a kind that is not in this table.
- */
-export const ACTIONS = new Map<string, Decision>([
-  ["GoTo", "each"],
-  ["GoToR", "each"], // Opens another file.
-  ["GoToE", "each"],
-  ["GoToDp", "each"],
-  ["Launch", "each"], // Starts a program.
-  ["Thread", "each"],
-  ["URI", "each"],
-  ["Sound", "each"],
-  ["Movie", "each"], // One that finds its movie by the title is gone.
-  ["Hide", "each"], // In another file than the first, the names of fields go.
-  ["SubmitForm", "first"], // Reported when it sends the whole document.
-  ["ResetForm", "first"],
-  ["ImportData", "first"],
-  ["SetOCGState", "each"],
-  ["Rendition", "each"], // Its script counts as `JavaScript`.
-  ["Trans", "each"], // Changes how the next page appears.
-  ["GoTo3DView", "each"],
-  ["RichMediaExecute", "each"],
-  ["Named", "all"], // For example the first page, the last page or printing. `NextPage` and `PrevPage` need no notice.
-  ["JavaScript", "all"], // Names fields by text.
-]);
-
-/** `strict`: the result has pages of several files, or pages stand elsewhere. */
-export const decisionOf = (entry: string, strict: boolean): Decision => ENTRIES.get(entry)?.decision ?? (strict ? "gone" : "first");
+/** `strict`: pages stand elsewhere. */
+export const decisionOf = (entry: string, strict: boolean): Decision => ENTRIES.get(entry) ?? (strict ? "gone" : "kept");
 
 /**
  * All entries of a page in ISO 32000-2. None of them names a page by its position. Only `DPart` depends on the order of the
@@ -152,42 +114,68 @@ export const PAGE_ENTRIES: ReadonlySet<string> = new Set([
 ]);
 
 /** The entries that a file has, named as in the table. */
-export const entriesOf = (source: Source): Map<string, PDFObject> => {
-  const found = new Map<string, PDFObject>();
+export const entriesOf = (source: Source): string[] => {
+  const found: string[] = [];
   const add = (dict: PDFDict | undefined, path = "") => {
-    for (const [key, entry] of source.entries(dict)) {
-      const value = source.get(entry);
-      if (value) found.set(path + source.nameOf(key), value);
-    }
+    for (const [key, value] of source.entries(dict)) if (source.get(value)) found.push(path + source.nameOf(key));
   };
   add(source.catalog);
   for (const part of ["Names", "AcroForm"]) add(source.dict(source.catalog.get(name(part))), `${part}.`);
   return found;
 };
 
-/** Both files say the same, and it is right for both, so nothing is lost or new. */
-export const sameValue = (entry: string, a: PDFObject | undefined, b: PDFObject | undefined) => {
-  if (!ENTRIES.get(entry)?.general || (a instanceof PDFDict && a.has(name("PrintPageRange")))) return false;
-  return String(a) === String(b) && !/ R\b/.test(String(a));
+/**
+ * Parts that the result does not take over but writes anew, with the entries that this looks at. A program can add others.
+ * They go with a notice.
+ */
+const WRITTEN = {
+  Trailer: "Size Prev Root Encrypt Info ID XRefStm Type W Index Length Filter DecodeParms DocChecksum",
+  Pages: "Type Parent Kids Count Resources MediaBox CropBox Rotate",
+  Outlines: "Type First Last Count",
+  PageLabels: "Kids Nums Limits Type S P St",
+  "Names.Dests": "Kids Names Limits",
+  "Names.EmbeddedFiles": "Kids Names Limits",
 };
+const KNOWN = new Map(Object.entries(WRITTEN).map(([part, keys]) => [part, new Set(keys.split(" "))]));
+/** Entries of the page tree that the result writes itself. */
+export const LEVEL_ENTRIES: ReadonlySet<PDFName> = new Set(WRITTEN.Pages.split(" ").map(name));
 
-/** Settings that only change the window around the pages. */
-const WINDOW = new Set([
-  "HideToolbar",
-  "HideMenubar",
-  "HideWindowUI",
-  "FitWindow",
-  "CenterWindow",
-  "DisplayDocTitle",
-  "NonFullScreenPageMode",
-]);
-/** Some values of an entry that is for `all` do nothing to the pages of other files. */
-export const countsForAll = (source: Source, entry: string, value: PDFObject): boolean => {
-  const dict = value instanceof PDFDict ? value : undefined;
-  if (entry === "MarkInfo") return String(source.get(dict?.get(name("Marked")))) === "true";
-  if (entry === "ViewerPreferences") return source.entries(dict).some(([key]) => !WINDOW.has(source.nameOf(key)));
-  // The place where the document opens.
-  if (entry === "OpenAction")
-    return !(value instanceof PDFArray || (source.get(dict?.get(name("S"))) === name("GoTo") && !dict?.has(name("Next"))));
-  return true;
+/**
+ * What programs added to such parts. The file keeps what they added to its list of bookmarks or to the top of its page tree if
+ * `bookmarks` or `top` is set.
+ */
+export const addedEntries = async (
+  source: Source,
+  { bookmarks, top }: { bookmarks: boolean; top: boolean },
+  pace: Pace,
+): Promise<ReadonlySet<string>> => {
+  const found = new Set<string>();
+  const seen = new Set<PDFDict>();
+  const look = (part: keyof typeof WRITTEN, dict: PDFDict | undefined) => {
+    if (!dict || seen.has(dict)) return false;
+    seen.add(dict);
+    for (const [key] of source.entries(dict)) if (!KNOWN.get(part)!.has(source.nameOf(key))) found.add(`${part}.${source.nameOf(key)}`);
+    return true;
+  };
+  const { catalog } = source;
+  look("Trailer", source.trailer);
+  const root = source.dict(catalog.get(name("Pages")));
+  for (const level of source.levels) if (!top || level !== root) look("Pages", level);
+  if (!bookmarks) look("Outlines", source.dict(catalog.get(name("Outlines"))));
+  const names = source.dict(catalog.get(name("Names")));
+  const trees = [
+    ["PageLabels", catalog.get(name("PageLabels"))],
+    ["Names.Dests", names?.get(name("Dests"))],
+    ["Names.EmbeddedFiles", names?.get(name("EmbeddedFiles"))],
+  ] as const;
+  for (const [part, tree] of trees) {
+    const open = [tree];
+    while (open.length > 0) {
+      const node = source.dict(open.pop());
+      if (look(part, node)) for (const kid of source.array(node!.get(name("Kids")))) open.push(kid);
+      if (pace.due) await pace.pause();
+    }
+  }
+  for (const [, label] of source.tree(trees[0][1], "Nums")) look("PageLabels", source.dict(label));
+  return found;
 };

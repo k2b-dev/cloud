@@ -14,6 +14,10 @@ export type RawOptions = {
   compressed?: boolean;
   /** Both: old programs read the table, new ones find the compressed objects through `/XRefStm`. */
   hybrid?: boolean;
+  /** No space between the compressed objects. */
+  tight?: boolean;
+  /** The place at which a compressed object starts is given wrong by this much. */
+  moved?: ReadonlyMap<number, number>;
   encryption?: RawEncryption;
   /** Further trailer entries, such as `/Info 7 0 R`. */
   trailer?: string;
@@ -135,7 +139,11 @@ export class RawPdf {
     return this.add(`${body}${deflate ? " /Filter /FlateDecode" : ""}`, deflate ? new Uint8Array(deflateSync(raw)) : raw);
   }
 
-  build(root: number, { version = "1.7", hybrid, compressed = hybrid, encryption: protect, trailer = "" }: RawOptions = {}): Uint8Array {
+  build(
+    root: number,
+    { version = "1.7", hybrid, compressed = hybrid, tight, moved, encryption: protect, trailer = "" }: RawOptions = {},
+  ): Uint8Array {
+    const space = tight ? "" : "\n";
     const id = createHash("md5").update(`${root} ${this.objects.length}`).digest();
     const cipher = protect && encryption(protect, id);
     const parts: Uint8Array[] = [];
@@ -202,12 +210,12 @@ export class RawPdf {
       const group = packed.slice(from, from + 100);
       let offset = 0;
       const head = group.map(([number, body]) => {
-        const entry = `${number} ${offset}`;
-        offset += body.length + 1;
+        const entry = `${number} ${offset + (moved?.get(number) ?? 0)}`;
+        offset += body.length + space.length;
         return entry;
       });
       const first = `${head.join(" ")}\n`;
-      const plain = new Uint8Array(deflateSync(latin1(`${first}${group.map(([, body]) => body).join("\n")}\n`)));
+      const plain = new Uint8Array(deflateSync(latin1(`${first}${group.map(([, body]) => body).join(space)}\n`)));
       // The strings inside are not encrypted one by one, because the whole group is.
       const data = cipher ? cipher.seal(next, plain) : plain;
       for (const [index, [number]] of group.entries()) rows[number] = [2, next, index];
@@ -249,12 +257,19 @@ export class RawPdf {
   }
 }
 
-/** Adds a second revision after the end of a file, as programs do when they save without writing the file anew. */
-export const revise = (file: Uint8Array, root: number, changes: ReadonlyMap<number, string>, size: number, trailer = "") => {
+/**
+ * Adds a second revision after the end of a file, as programs do when they save without writing the file anew. An object
+ * without a body is deleted.
+ */
+export const revise = (file: Uint8Array, root: number, changes: ReadonlyMap<number, string | undefined>, size: number, trailer = "") => {
   const previous = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(Buffer.from(file.subarray(-64)).toString("latin1"))![1]);
   let text = "";
   const sections: string[] = [];
   for (const [number, body] of [...changes].sort(([a], [b]) => a - b)) {
+    if (body === undefined) {
+      sections.push(`${number} 1\n0000000000 00001 f \n`);
+      continue;
+    }
     sections.push(`${number} 1\n${String(file.length + text.length).padStart(10, "0")} 00000 n \n`);
     text += `${number} 0 obj\n${body}\nendobj\n`;
   }

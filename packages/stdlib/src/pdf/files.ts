@@ -37,11 +37,11 @@ export const streamsOf = (source: Source, file: PDFDict, related = false): PDFRe
 };
 
 /** Files that the document itself lists. */
-export const listedFiles = (source: Source): Names => {
+const listedFiles = (source: Source): Names => {
   const files: Names = new Map();
   const add = (value: PDFObject, fallback = "") => {
     const dict = source.dict(value);
-    if (dict?.has(EF)) files.set(dict, fileName(source, dict) ?? fallback);
+    if (dict && source.hasFile(dict)) files.set(dict, fileName(source, dict) ?? fallback);
   };
   const names = source.dict(source.catalog.get(name("Names")));
   for (const [key, value] of source.tree(names?.get(name("EmbeddedFiles")), "Names")) add(value, source.text(key) ?? "");
@@ -66,9 +66,6 @@ export const pageOfTag = (source: Source, value: PDFObject | undefined, known: M
   return found;
 };
 
-/** Leads to other pages, or back to what holds the object. */
-const AWAY = new Set(["Parent", "P", "Pg", "B", "DPart", "Ref", "Pages", "StructTreeRoot", "ParentTree", "IDTree"].map(name));
-
 /**
  * Finds every attached file that something in the document refers to. A file can hang on any object, so this follows all
  * references. It starts at the files and goes back up to the pages first, so that it looks only at objects in between.
@@ -80,7 +77,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
   const content = new Map([...source.embedded].map((ref) => [ref, ""]));
   for (const ref of source.carriers)
     eachPart(source.peek(ref), (part) => {
-      if (part instanceof PDFDict && part.has(EF))
+      if (part instanceof PDFDict && source.hasFile(part))
         for (const stream of streamsOf(source, part, true)) content.set(stream, content.get(stream) || (fileName(source, part) ?? ""));
     });
 
@@ -108,7 +105,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
     while (open.length > 0) {
       let value = open.pop();
       if (value instanceof PDFRef) {
-        if (!near.has(value) || stops.has(value) || seen.has(value) || (inside && source.frame.has(value))) continue;
+        if (!near.has(value) || stops.has(value) || seen.has(value) || (inside && source.roles.frame.has(value))) continue;
         seen.add(value);
         // Thousands of pages can share one list of files. A visit costs far more than a look at a part of a list.
         source.spend(50);
@@ -117,8 +114,8 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
       const dict = value instanceof PDFRawStream ? value.dict : value;
       const parts = source.array(dict);
       if (dict instanceof PDFDict) {
-        if (source.dict(dict.get(EF))) files.set(dict, fileName(source, dict) ?? "");
-        for (const [key, part] of source.entries(dict)) if (!AWAY.has(key)) parts.push(part);
+        if (source.hasFile(dict) && source.dict(dict.get(EF))) files.set(dict, fileName(source, dict) ?? "");
+        for (const [key, part] of source.entries(dict)) if (!source.roles.leadsAway(dict, key)) parts.push(part);
       }
       for (const part of parts.toReversed()) open.push(part);
       if (pace.due) await pace.pause();
@@ -130,7 +127,12 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
     found.set(page, files);
     return files;
   };
-  for (const page of pages) if (!found.has(page.ref)) await collect([page.dict, ...page.inherited.values()], filesOf(page.ref));
+  for (const page of pages) {
+    if (found.has(page.ref)) continue;
+    // A value of its own stands in place of the one above.
+    const above = [...page.inherited].flatMap(([key, value]) => (source.get(page.dict.get(key)) ? [] : [value]));
+    await collect([page.dict, ...above], filesOf(page.ref));
+  }
 
   const tagPages = new Map<PDFDict, PDFRef | undefined>();
   const seen = new Set<PDFDict>();
@@ -145,7 +147,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
     if (type === name("MCR") || type === name("OBJR")) continue;
     const own = tag.get(PG);
     const page = own instanceof PDFRef ? own : next.page;
-    const parts = source.entries(tag).flatMap(([key, part]) => (key === K || AWAY.has(key) ? [] : [part]));
+    const parts = source.entries(tag).flatMap(([key, part]) => (key === K || source.roles.leadsAway(tag, key) ? [] : [part]));
     const files: Names = new Map();
     await collect(parts, files);
     if (files.size > 0) {

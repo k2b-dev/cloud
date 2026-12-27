@@ -464,8 +464,9 @@ describe("filters, secondary buttons, and clickable cards in the browser", () =>
               selectedFill: mix("--k2b-edge-selected-fill"),
               selectedHover: mix("--k2b-edge-selected-hover-fill"),
               cardBorder: read("var(--k2b-border-strong)"),
-              tray: read("var(--k2b-tray)"),
-              trayHover: read("var(--k2b-tray-hover)"),
+              track: read("var(--k2-seg-track)"),
+              trackHover: read("var(--k2-seg-hover)"),
+              chosen: read("var(--k2-seg-chosen)"),
               tabHover: read("var(--k2b-app-workspace-hover)"),
               none: read("transparent"),
             };
@@ -513,6 +514,8 @@ describe("filters, secondary buttons, and clickable cards in the browser", () =>
             border: number;
             ring: boolean;
             outline?: boolean;
+            /** The chosen segment: the one control that casts a shadow (UI-30), its small one and nothing else. */
+            raised?: boolean;
             edge: (state: string) => string;
             fill: (state: string) => string;
           };
@@ -532,7 +535,9 @@ describe("filters, secondary buttons, and clickable cards in the browser", () =>
             edge: (state) => (state === "hover" ? hoverEdge : color),
             fill: (state) => (state === "hover" ? tokens.hover : tokens.surface),
           });
-          // Group members (segment options, tabs, views) have no edge until selected; tabs and views not even then.
+          // A segment has no edge, chosen or not: the chosen one is raised, focus is a 2 px ring around either.
+          const segment = (fill: string, hover: string): Expect => ({ ...filter(tokens.none, fill, hover), ring: false, outline: true });
+          // Tabs and views have no edge, selected or not.
           const member = (hover: string) => filter(tokens.none, tokens.none, hover);
           // Tabs and views sit in a clipping strip: their soft focus band lies inside, so no outer ring.
           const strip = (expected: Expect): Expect => ({ ...expected, ring: false });
@@ -545,8 +550,12 @@ describe("filters, secondary buttons, and clickable cards in the browser", () =>
             secondary: [".k2b-button", { border: 1, ring: false, edge: secondary, fill: secondary }],
             subtle: [".k2b-button", bordered(tokens.edge, tokens.edgeHover)],
             card: [".k2b-paper", bordered(tokens.cardBorder)],
-            segment: ['.k2b-segmented-control__option:not([aria-checked="true"])', member(tokens.trayHover)],
-            "segment-selected": ['.k2b-segmented-control__option[aria-checked="true"]', selected, "segment"],
+            segment: ['.k2b-segmented-control__option:not([aria-checked="true"])', segment(tokens.none, tokens.trackHover)],
+            "segment-selected": [
+              '.k2b-segmented-control__option[aria-checked="true"]',
+              { ...segment(tokens.chosen, tokens.chosen), raised: true },
+              "segment",
+            ],
             tab: ['[role="tab"]:not([aria-selected="true"])', strip(member(tokens.tabHover)), "tabs"],
             "tab-selected": ['[role="tab"][aria-selected="true"]', strip(fillOnly), "tabs"],
             view: ['.k2b-view-tabs__tab:not([aria-current="page"])', strip(member(tokens.tabHover)), "views"],
@@ -555,7 +564,7 @@ describe("filters, secondary buttons, and clickable cards in the browser", () =>
 
           // Segment options sit on the grey track.
           const track = await measure(page.locator('[data-control="segment"] .k2b-segmented-control'));
-          expect(track.background, `${theme} segment track`).toBe(tokens.tray);
+          expect(track.background, `${theme} segment track`).toBe(tokens.track);
           expect(track.drop, `${theme} segment track shadow`).toEqual([]);
 
           for (const [name, [selector, expected, cell]] of Object.entries(controls)) {
@@ -577,15 +586,17 @@ describe("filters, secondary buttons, and clickable cards in the browser", () =>
               const actual = seen[state]!;
               const label = `${theme} ${name} ${state}`;
               expect(actual.box, `${label} box`).toEqual(seen.rest!.box);
-              expect(actual.drop, `${label} drop shadow`).toEqual([]);
+              if (expected.raised) expect(actual.drop, `${label} raised`).toHaveLength(1);
+              else expect(actual.drop, `${label} drop shadow`).toEqual([]);
               expect(actual.border, `${label} border width`).toBe(expected.border);
               expect(actual.background, `${label} fill`).toBe(expected.fill(state));
               if (expected.ring) expect(actual.ring !== undefined, `${label} focus ring`).toBe(state === "focus");
               if (expected.outline) {
-                expect(actual.ring, `${label} no soft ring`).toBeUndefined();
+                if (!expected.raised) expect(actual.ring, `${label} no soft ring`).toBeUndefined();
                 expect(actual.outline, `${label} focus outline`).toBe(state === "focus" ? "solid 2px" : "none");
               }
-              if (expected.border === 0) {
+              if (name.startsWith("segment")) expect(actual.inset, `${label} no edge`).toBe(0);
+              else if (expected.border === 0) {
                 expect(actual.inset, `${label} edge width`).toBe(1);
                 expect(actual.insetColor, `${label} edge colour`).toBe(expected.edge(state));
               } else {

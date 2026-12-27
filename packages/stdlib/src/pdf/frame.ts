@@ -1,4 +1,5 @@
 import { PDFArray, type PDFContext, PDFDict, type PDFName, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
+import { partOf } from "./roles";
 import { eachPart, name, type Pace, partsOf, Refusal, type Source, type SourcePage } from "./source";
 
 /**
@@ -11,7 +12,7 @@ const TYPE = name("Type");
 const PAGE = name("Page");
 /** Parts that the result may have as well. */
 const REBUILT = ["Outlines", "Names", "Dests", "PageLabels", "AcroForm", "OCProperties", "StructTreeRoot"] as const;
-/** Lists that the result writes anew from all files. */
+/** Lists that the result writes anew. */
 const NAMED = new Set(["Dests", "EmbeddedFiles"].map(name));
 /** The part of the frame, named as in the catalog. `whole` is set for the object that the catalog itself names. */
 export type FramePart = { part: string; whole: boolean };
@@ -21,17 +22,12 @@ const KINDS = new Map<PDFName, string>([
   [name("StructTreeRoot"), "StructTreeRoot"],
 ]);
 const MAILING = new Set([name("DPart"), name("DPartRoot")]);
-const ARTICLES = new Set([name("Thread"), name("Bead")]);
-const TAG = name("StructElem");
 
-/**
- * `appended`: of a file behind the first one, tags, articles and all lists of names stay out. `unmailed`: the parts of a
- * mailing stay out. That is so for such a file, and when pages move.
- */
+/** `moved`: pages stand elsewhere, so the parts of a mailing stay out. */
 export const frameOf = async (
   source: Source,
   pages: readonly SourcePage[],
-  { appended, unmailed }: { appended: boolean; unmailed: boolean },
+  moved: boolean,
   pace: Pace,
 ): Promise<Map<PDFRef, FramePart>> => {
   const frame = new Map<PDFRef, FramePart>();
@@ -39,19 +35,19 @@ export const frameOf = async (
   const add = (value: PDFObject | undefined, part: string, whole = false, marks?: readonly PDFName[]) => {
     if (!(value instanceof PDFRef) || frame.has(value)) return;
     const found = source.peek(value);
-    if (marks && found instanceof PDFDict && !source.frame.has(value) && !marks.some((key) => found.has(key))) return;
+    // In a damaged file, a comment or its action can stand in the place of such a part. It stays what it is.
+    if (found instanceof PDFDict && source.roles.has(found, "annotation", "action")) return;
+    if (marks && found instanceof PDFDict && !source.roles.frame.has(value) && !marks.some((key) => found.has(key))) return;
     const type = found instanceof PDFDict ? source.peekValue(found.get(TYPE)) : undefined;
-    if (!(found instanceof PDFDict || found instanceof PDFArray) || (type && !source.frame.has(value))) return;
+    if (!(found instanceof PDFDict || found instanceof PDFArray) || (type && !source.roles.frame.has(value))) return;
     frame.set(value, { part, whole });
   };
   const { catalog } = source;
   for (const key of REBUILT) add(catalog.get(name(key)), key, true);
-  for (const [ref, kind] of source.frame) {
+  for (const [ref, kind] of source.roles.frame) {
     const part = KINDS.get(kind);
     if (part) add(ref, part, true);
-    else if (unmailed && MAILING.has(kind)) add(ref, "DPartRoot");
-    else if (appended && ARTICLES.has(kind)) add(ref, "Threads");
-    else if (appended && kind === TAG) add(ref, "StructTreeRoot");
+    else if (moved && MAILING.has(kind)) add(ref, "DPartRoot");
     if (pace.due) await pace.pause();
   }
 
@@ -80,27 +76,18 @@ export const frameOf = async (
   if (names instanceof PDFDict)
     await follow(
       "Names",
-      source
-        .entries(names)
-        .flatMap(([key, value]) => ((appended || NAMED.has(key)) && source.peekValue(value) instanceof PDFDict ? [value] : [])),
+      source.entries(names).flatMap(([key, value]) => (NAMED.has(key) && source.peekValue(value) instanceof PDFDict ? [value] : [])),
       ["Kids"],
       ["Kids", "Names"],
     );
   await follow("PageLabels", [catalog.get(name("PageLabels"))], ["Kids"], ["Kids", "Nums"]);
-  if (unmailed)
+  if (moved)
     await follow(
       "DPartRoot",
       [catalog.get(name("DPartRoot")), ...pages.map((page) => page.dict.get(name("DPart")))],
       ["DPartRootNode", "DParts"],
       ["DPartRootNode", "DParts", "Start", "DPM"],
     );
-  if (appended) {
-    const tags = catalog.get(name("StructTreeRoot"));
-    await follow("StructTreeRoot", [entry(tags, "ParentTree"), entry(tags, "IDTree")], ["Kids"], ["Kids", "Nums", "Names"]);
-    await follow("Threads", [catalog.get(name("Threads"))], ["F", "N"], ["F", "R"]);
-    await follow("SpiderInfo", [catalog.get(name("SpiderInfo"))], ["C"]);
-    await follow("OCProperties", [entry(catalog.get(name("OCProperties")), "D")], []);
-  }
   return frame;
 };
 
@@ -114,6 +101,7 @@ export const checkFrame = async (
   pace: Pace,
 ): Promise<ReadonlySet<PDFDict>> => {
   const own = new Set(pages);
+  const get = (value: PDFObject | undefined) => (value instanceof PDFRef ? out.lookup(value) : value);
   const reached = new Set<PDFRef>([root]);
   const dicts = new Set<PDFDict>();
   if (info instanceof PDFRef) reached.add(info);
@@ -127,8 +115,8 @@ export const checkFrame = async (
         return;
       }
       dicts.add(part);
-      const type = part.get(TYPE);
-      const kind = type instanceof PDFRef ? out.lookup(type) : type;
+      // Private data can have a `Type` with the same name.
+      const kind = partOf(part, get);
       const at = part === top ? ref : undefined;
       const fits =
         kind === name("Catalog") ? at === root : kind === name("Pages") ? at && levels.has(at) : kind === PAGE ? at && own.has(at) : true;

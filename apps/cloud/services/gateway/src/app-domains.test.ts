@@ -10,6 +10,7 @@ import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { createGatewayHandler } from "./handler";
 import { createProxyStats } from "./proxy";
+import { holdAddress } from "./silent-address.test-fixture";
 import { buildRouteTable } from "./trie";
 
 useUnitClients();
@@ -190,15 +191,19 @@ test("an assigned app missing from the ready registry is retryable", async () =>
   expect(response.headers.get("Retry-After")).toBe("5");
 });
 
-test("a registered app with a failed transport is retryable", async () => {
+// Linux only, like holdAddress.
+test.skipIf(process.platform !== "linux")("a registered app with a failed transport is retryable", async () => {
   const f = fixture();
-  const closed = Bun.serve({ port: 0, fetch: () => new Response("unused") });
-  const baseUrl = closed.url.href;
-  await closed.stop(true);
-  f.setSnapshot({ ...f.snapshot, apps: new Map([["site", app(baseUrl)]]) });
-  const response = await f.request();
-  expect(response.status).toBe(503);
-  expect(response.headers.has("Retry-After")).toBe(true);
+  // Held without listening: it refuses, and no other program can answer there.
+  const gone = holdAddress("127.0.0.1");
+  try {
+    f.setSnapshot({ ...f.snapshot, apps: new Map([["site", app(`http://127.0.0.1:${gone.port}/`)]]) });
+    const response = await f.request();
+    expect(response.status).toBe(503);
+    expect(response.headers.has("Retry-After")).toBe(true);
+  } finally {
+    gone.stop();
+  }
 });
 
 test.each(["cloud.test", "site.test"])("internal paths cannot enter through %s", async (host) => {
