@@ -8,6 +8,7 @@ import { testActor, testCall } from "../../test/files-call";
 import { app } from "../config";
 import * as maintenance from "../maintenance-schedule";
 import { readConfiguration, resetConfiguration, writeConfiguration } from "./configuration";
+import * as versionNumbers from "./version-numbers";
 
 useUnitClients();
 
@@ -28,10 +29,13 @@ beforeEach(() => {
   spyOn(maintenance, "requestHomeReconciliation").mockResolvedValue();
   spyOn(sql, "begin").mockImplementation(async (run) => {
     if (typeof run !== "function") throw new Error("Expected transaction callback");
-    await run(tx);
+    const result = await run(tx);
     committed = true;
+    return result;
   });
   spyOn(audit, "record").mockResolvedValue();
+  spyOn(versionNumbers, "saveVersionNumbers").mockResolvedValue(null);
+  spyOn(versionNumbers, "lockVersionChange").mockResolvedValue();
   spyOn(settingsCache, "invalidateSettingsCache").mockImplementation(async (keys) => {
     expect(committed).toBe(true);
     expect(keys).toEqual(["filesv2.configuration"]);
@@ -89,6 +93,7 @@ test("reset deletes the override without reading it", async () => {
   const remove = spyOn(settings, "remove").mockResolvedValue();
   await resetConfiguration(call);
   expect(remove).toHaveBeenCalledWith("filesv2.configuration", tx);
+  expect(versionNumbers.saveVersionNumbers).toHaveBeenCalledWith(tx, null);
   expect(read).not.toHaveBeenCalled();
   expect(reconcile).toHaveBeenCalledTimes(1);
 });
@@ -178,3 +183,22 @@ for (const action of ["update", "reset"] as const) {
     expect(audit.record).toHaveBeenCalledTimes(1);
   });
 }
+
+test("saved version numbers join the audit and the invalidated keys; a client without them leaves them alone", async () => {
+  const versions = { last: 5, days: 0, weeks: 0, months: 12 };
+  spyOn(settings, "set").mockResolvedValue();
+  await writeConfiguration({ ...input, token: "new-token", versions: null }, call);
+  expect(versionNumbers.saveVersionNumbers).not.toHaveBeenCalled();
+  spyOn(versionNumbers, "saveVersionNumbers").mockResolvedValue({ from: null, to: versions });
+  const invalidate = spyOn(settingsCache, "invalidateSettingsCache").mockResolvedValue();
+  await writeConfiguration({ ...input, token: "new-token", versions, versionsBefore: null }, call);
+  expect(versionNumbers.saveVersionNumbers).toHaveBeenCalledWith(tx, versions, null);
+  expect(audit.record).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      reason: "Versions per file: not readable → last 5, days 0, weeks 0, months 12",
+      metadata: expect.objectContaining({ versions: { from: null, to: versions } }),
+    }),
+    tx,
+  );
+  expect(invalidate).toHaveBeenLastCalledWith(["filesv2.configuration", "filesv2.versions"]);
+});

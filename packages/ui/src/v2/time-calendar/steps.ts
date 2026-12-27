@@ -14,6 +14,9 @@ export const PHONE_WIDTH = 560;
 /** Below this width there is no room for a slider of words only, which fingers need. */
 const TOUCH_WIDTH = 960;
 
+/** Below this height of the calendar the steps between week and month have no room. The style sheet knows it as well. */
+export const LOW_HEIGHT = 484;
+
 export type Room = {
   readonly width: number;
   readonly height: number;
@@ -27,7 +30,7 @@ export type ViewName = "hours" | "weeks" | "year" | "list" | "phone";
 const fits = (step: ScaleStep, room: Room, times: boolean): boolean => {
   if (room.width < PHONE_WIDTH) return step === "week" || step === "month" || step === "year";
   if (step === "day") return times && room.width >= 640;
-  return !WEEKS_OF[step] || (room.width >= (room.touch ? TOUCH_WIDTH : 720) && room.height >= 484);
+  return !WEEKS_OF[step] || (room.width >= (room.touch ? TOUCH_WIDTH : 720) && room.height >= LOW_HEIGHT);
 };
 
 /** The steps of the slider: what the application offers and there is room for, in the order of the axis. */

@@ -1,6 +1,5 @@
 import { files as fileTools, isComposingKey } from "@k2b/stdlib/browser";
 import type { PdfErrorCode, PdfNotice, PdfPageInfo } from "@k2b/stdlib/pdf";
-import { hotkeys } from "@k2b/stdlib/solid";
 import {
   announce,
   Bar,
@@ -24,8 +23,9 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { batch, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { batch, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { askBeforeLeaving } from "../../frame/leave-page";
+import { askFirst, isPageKey } from "../../frame/page-keys";
 import ToolScreen from "../../frame/ToolScreen";
 import type { Site } from "../../site";
 import {
@@ -66,8 +66,6 @@ export default function PdfEditor(props: { site: Site }) {
   const [opened, setOpened] = createSignal<Opened>();
   const [history, setHistory] = createSignal<History>(startWith([]));
   const pages = () => history().now;
-  /** Why the last choice did not open. What was open before is still there. */
-  const [refused, setRefused] = createSignal<string>();
   const [reading, setReading] = createSignal(false);
   const [pictures, setPictures] = createSignal<ReadonlyMap<string, Picture>>(new Map());
   const [saving, setSaving] = createSignal<Saving>();
@@ -117,14 +115,17 @@ export default function PdfEditor(props: { site: Site }) {
     else if (file) void drawPictures(file);
   };
 
-  const [asking, setAsking] = createSignal(false);
-  const ask = async (question: Parameters<typeof Dialog.confirm>[0]) => {
-    setAsking(true);
-    try {
-      return await Dialog.confirm(question);
-    } finally {
-      setAsking(false);
-    }
+  // ---- a file that does not open ----
+
+  // Why the last choice did not open stands in a toast: a person far down in the pages sees it there, and nothing moves.
+  // It stays until it is closed or another file is chosen. What was open before is still there.
+  let notice: string | undefined;
+  const clearNotice = () => {
+    if (notice) toast.dismiss(notice);
+  };
+  const refuse = (text: string) => {
+    clearNotice();
+    notice = toast(text, { title: t().notOpened, status: "bad", keep: true, retry: () => void choose() });
   };
 
   // ---- opening a file ----
@@ -152,9 +153,9 @@ export default function PdfEditor(props: { site: Site }) {
     cancelReading();
     attempt = new AbortController();
     const { signal } = attempt;
-    setRefused();
-    if (file.size > MAX_BYTES) return setRefused(t().tooBig({ file: file.name }));
-    const refuse = (code: PdfErrorCode) => setRefused(errorTexts[language()][code](file.name));
+    clearNotice();
+    if (file.size > MAX_BYTES) return refuse(t().tooBig({ file: file.name }));
+    const refuseFor = (code: PdfErrorCode) => refuse(errorTexts[language()][code](file.name));
     setReading(true);
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -163,24 +164,25 @@ export default function PdfEditor(props: { site: Site }) {
       if (signal.aborted || done.type !== "inspected") return;
       setReading(false);
       const { result } = done;
-      if (!result.ok) return refuse(result.error.code);
+      if (!result.ok) return refuseFor(result.error.code);
       const info = result.data;
-      if (info.protection !== "none") return refuse(info.protection === "password" ? "PASSWORD_REQUIRED" : "RESTRICTED");
-      if (info.dynamicForm) return refuse("UNSUPPORTED");
-      if (unsaved() && !(await ask({ title: t().replaceTitle, description: t().changesLost, confirm: t().replace, danger: true }))) return;
+      if (info.protection !== "none") return refuseFor(info.protection === "password" ? "PASSWORD_REQUIRED" : "RESTRICTED");
+      if (info.dynamicForm) return refuseFor("UNSUPPORTED");
+      if (unsaved() && !(await askFirst({ title: t().replaceTitle, description: t().changesLost, confirm: t().replace, danger: true })))
+        return;
       if (signal.aborted) return;
       show({ id: `f${++nextId}`, name: file.name, bytes, pages: info.pages });
     } catch {
       if (signal.aborted) return;
       setReading(false);
-      setRefused(t().workerFailed({ file: file.name }));
+      refuse(t().workerFailed({ file: file.name }));
     }
   };
   const drop = (files: File[]) => {
     const file = files[0];
     if (!file) return;
-    if (files.length > 1) return setRefused(t().oneAtATime);
-    if (!isPdf(file)) return setRefused(t().notPdf({ file: file.name }));
+    if (files.length > 1) return refuse(t().oneAtATime);
+    if (!isPdf(file)) return refuse(t().notPdf({ file: file.name }));
     void open(file);
   };
   const choose = async () => {
@@ -210,18 +212,20 @@ export default function PdfEditor(props: { site: Site }) {
     announce(t().turned({ count: keys.size }));
   };
   const back = () => setHistory(undo);
-  // The key belongs to the pages. A registered shortcut takes it from text fields too, so there is none while the save
-  // dialog is open: there it takes back typing, and the PDF is made from the pages as they stand. Behind a question the
-  // pages do not change either.
-  const dialogOpen = createMemo(() => saving() !== undefined || asking());
-  createEffect(() => {
-    if (dialogOpen()) return;
-    const shortcut = hotkeys.create({ "mod+z": { label: t().undo, run: () => void back() } });
-    onCleanup(shortcut.dispose);
+  onMount(() => {
+    const press = (event: KeyboardEvent) => {
+      const mac = /mac/i.test(navigator.userAgent);
+      const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (!mod || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z" || !isPageKey(event)) return;
+      event.preventDefault();
+      if (!event.repeat) back();
+    };
+    addEventListener("keydown", press);
+    onCleanup(() => removeEventListener("keydown", press));
   });
 
   const startOver = async () => {
-    const confirmed = await ask({
+    const confirmed = await askFirst({
       title: t().startOverTitle,
       description: t().startOverText,
       confirm: t().startOver,
@@ -230,7 +234,7 @@ export default function PdfEditor(props: { site: Site }) {
     });
     if (!confirmed) return;
     show();
-    setRefused();
+    clearNotice();
   };
 
   // ---- saving ----
@@ -279,7 +283,7 @@ export default function PdfEditor(props: { site: Site }) {
   let leaving = false;
   const unsaved = () => !leaving && history().before.length > 0 && history().now !== saved;
   askBeforeLeaving(unsaved, async () => {
-    leaving = await ask({ title: t().leaveTitle, description: t().changesLost, confirm: t().leave });
+    leaving = await askFirst({ title: t().leaveTitle, description: t().changesLost, confirm: t().leave });
     return leaving;
   });
   onMount(() => {
@@ -391,17 +395,10 @@ export default function PdfEditor(props: { site: Site }) {
         <Show when={reading()}>
           <Bar start={<Progress value={0} of={1} label={t().reading} />} end={<Button onClick={cancelReading}>{t().cancel}</Button>} />
         </Show>
-        <Show when={refused()}>
-          {(text) => (
-            <Notice tone="bad" title={t().notOpened} actions={[{ label: t().close, onClick: () => setRefused() }]}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
         <Show
           when={opened()}
           keyed
-          fallback={<Empty fill={!refused()} illustration={<Illustration name="upload" />} text={`${t().dropHint} ${t().staysLocal}.`} />}
+          fallback={<Empty fill illustration={<Illustration name="upload" />} text={`${t().dropHint} ${t().staysLocal}.`} />}
         >
           {(file) => (
             <>
