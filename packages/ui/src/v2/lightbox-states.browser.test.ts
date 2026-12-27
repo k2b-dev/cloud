@@ -22,7 +22,7 @@ type State = {
   landscape?: number;
   /** Lines of text on a page; 70 fill it. */
   lines?: number;
-  kind?: "pdf" | "svg" | "csv" | "xlsx" | "mp4" | "md" | "ts";
+  kind?: "pdf" | "svg" | "csv" | "xlsx" | "mp4" | "md" | "ts" | "zip" | "content";
   name?: string;
   /** The identity; `null` leaves the property out. */
   stateOf?: string | null;
@@ -31,6 +31,10 @@ type State = {
 };
 type Harness = {
   give: (state: number, options?: State) => void;
+  /** Passes the item of a state again, as an application does that drops a newer one. */
+  again: (state: number) => void;
+  /** What `onShown` told so far: the state, or `null` for none. */
+  named: (number | null)[];
   /** Two files side by side; the second one carries the same identity by mistake. */
   neighbours: () => void;
   step: (index: number) => void;
@@ -58,8 +62,9 @@ const built = await Bun.build({
     import { lightboxRenderers } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
     const query = new URLSearchParams(location.search);
     const held = {};
+    const given = {};
     const harness = Object.assign(window.states, {
-      signals: {}, asked: [], opened: [], printed: [],
+      signals: {}, asked: [], opened: [], printed: [], named: [],
       answer: (state) => held[state].answer(),
       refuse: (state) => held[state].refuse(new Error("offline")),
     });
@@ -67,6 +72,7 @@ const built = await Bun.build({
       name,
       ...(stateOf === null ? {} : { stateOf }),
       downloadUrl: "/download?state=" + state,
+      ...(kind === "content" ? { content: () => document.createTextNode("Drawing " + state) } : {}),
       // a text comes as its words, every other kind from an address
       [kind === "md" || kind === "ts" ? "load" : "src"]: (signal) => {
         harness.asked.push(state);
@@ -95,10 +101,12 @@ const built = await Bun.build({
         get index() { return embedded ? undefined : index(); },
         onIndexChange: setIndex,
         onClose: () => {},
+        onShown: (shown) => harness.named.push(shown ? Number(Object.keys(given).find((state) => given[state] === shown)) : null),
         renderers: lightboxRenderers,
       }), document.getElementById("app"));
     };
-    harness.give = (state, options) => { setItems([item(state, options)]); mount(); };
+    harness.give = (state, options) => { given[state] = item(state, options); setItems([given[state]]); mount(); };
+    harness.again = (state) => setItems([given[state]]);
     harness.neighbours = () => { setItems([item(1), item(2, { name: "Offer 1048.pdf" })]); mount(); };
     harness.step = setIndex;
     window.open = (address) => { harness.opened.push(String(address)); return null; };
@@ -737,6 +745,93 @@ describe("a newer state of the shown file", () => {
       await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 200" }).waitFor();
       await give(page, 3, { kind: "xlsx", stateOf: "workbook" });
       await viewer.getByRole("table", { name: "Oak" }).getByRole("button", { name: "A1 300" }).waitFor();
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  for (const embedded of [true, false])
+    test(`dropping a newer state asks nobody again and leaves the shown one of every kind, ${embedded ? "in the page" : "over the whole page"}`, async () => {
+      const { page, viewer, errors } = await open({ embedded });
+      try {
+        let state = 0;
+        for (const kind of ["md", "ts", "pdf", "svg", "csv", "xlsx"] as const) {
+          state++;
+          // every kind is a file of its own; a workbook has only the first three states
+          const shown = kind === "xlsx" ? 1 : state;
+          const options = { kind, stateOf: kind, pages: 8 };
+          await page.evaluate(() => Object.assign(window.states, { named: [] }));
+          await give(page, shown, options);
+          await page.waitForFunction((shown) => window.states.named.at(-1) === shown, shown);
+          const asked = await page.evaluate(() => window.states.asked.length);
+          const named = await page.evaluate(() => window.states.named);
+          const stage = page.locator(".k2-lightbox-stage");
+          const text = kind === "md" || kind === "ts";
+          if (text) await stage.evaluate((area) => area.scrollTo(0, 300));
+          for (let drop = 0; drop < 2; drop++) {
+            await give(page, 90 + drop, { ...options, hold: "listens" });
+            await page.locator(".k2-lightbox-newer").waitFor();
+            await page.evaluate((shown) => window.states.again(shown), shown);
+            await page.locator(".k2-lightbox-newer").waitFor({ state: "detached" });
+            await settled(page);
+          }
+          // only the two that were dropped were asked for, and the viewer said nothing new
+          expect({ kind, asked: await page.evaluate((from) => window.states.asked.slice(from), asked) }).toEqual({ kind, asked: [90, 91] });
+          expect({ kind, named: await page.evaluate(() => window.states.named) }).toEqual({ kind, named });
+          expect(await viewer.locator(".k2-lightbox-content").getAttribute("data-state")).toBe("ready");
+          if (text) {
+            await viewer.getByText(`// state ${shown}, line 0`, { exact: true }).waitFor();
+            expect(await stage.evaluate((area) => area.scrollTop)).toBe(300);
+          }
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    });
+
+  test("onShown names the item of every kind once, and none while a state of another kind loads or after a failure", async () => {
+    const { page, viewer } = await open();
+    const named = () => page.evaluate(() => window.states.named);
+    const names = (state: number | null) => page.waitForFunction((state) => window.states.named.at(-1) === state, state);
+    try {
+      let state = 0;
+      const expected: (number | null)[] = [];
+      for (const kind of ["pdf", "md", "svg", "csv"] as const) {
+        await give(page, ++state, { kind });
+        await names(state);
+        // the one before is gone while this one loads, unless nothing stood there
+        expected.push(...(state > 1 ? [null] : []), state);
+        await give(page, ++state, { kind: "content" });
+        await viewer.getByText(`Drawing ${state}`, { exact: true }).waitFor();
+        expected.push(state);
+        await give(page, ++state, { kind: "zip" });
+        await viewer.getByText("There is no preview for this file.").waitFor();
+        expected.push(state);
+        await settled(page);
+        expect(await named()).toEqual(expected);
+      }
+      await give(page, ++state, { kind: "pdf", hold: "listens" });
+      await names(null);
+      await page.evaluate((state) => window.states.refuse(state), state);
+      await viewer.getByRole("button", { name: "Try again" }).waitFor();
+      expect((await named()).slice(expected.length).every((name) => name === null)).toBe(true);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("Try again keeps the keys in the viewer", async () => {
+    const { page, viewer } = await open({ embedded: true });
+    try {
+      await give(page, 1, { hold: "listens" });
+      await page.waitForFunction(() => window.states.asked.includes(1));
+      await page.evaluate(() => window.states.refuse(1));
+      const retry = viewer.getByRole("button", { name: "Try again" });
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await retry.waitFor({ state: "detached" });
+      expect(await viewer.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
     } finally {
       await page.context().close();
     }

@@ -16,7 +16,8 @@ export default function LightboxText(props: {
 }): JSX.Element {
   const FileView = props.view;
   let sheet!: HTMLElement;
-  let shown = false;
+  /** The state whose words stand on the sheet. */
+  let shown: { load: unknown; content: Awaited<ReturnType<NonNullable<LightboxItem["load"]>>> } | undefined;
   const stage = () => sheet.closest(".k2-lightbox-stage");
   const mark = () => {
     if (shown) props.reading.top = stage()?.scrollTop ?? 0;
@@ -35,13 +36,16 @@ export default function LightboxText(props: {
         file={props.load.item.file ?? { path: props.load.item.name }}
         revision={props.load}
         load={() => {
-          const { item, stop } = props.load;
+          const load = props.load;
+          const { item, stop } = load;
+          // the newer state was dropped: these words already stand here, so nobody is asked for them again
+          if (shown?.load === load) return Promise.resolve(shown.content);
           return item.load!(stop.signal).then(
             (content) => {
               if (stop.signal.aborted) return content;
               mark();
               if (props.reading.top) keep();
-              shown = true;
+              shown = { load, content };
               props.onReady();
               return content;
             },

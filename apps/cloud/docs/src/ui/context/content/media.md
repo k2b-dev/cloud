@@ -135,12 +135,12 @@ export function InvoicePreview(props: { id: string; draft: string }) {
 ```
 
 - Create a new item only when the document changes. Each new item starts a request. When the next item arrives, the signal of the older request stops it.
-- If your page makes the document itself, for example after someone presses a button, pass the new item as soon as the work starts, not once the file is there. Its `src` waits for that work and rejects if it fails. Otherwise the viewer can show neither the wait nor the failure. To drop the new version, pass the item that still shows again.
+- If your page makes the document itself, for example after someone presses a button, pass the new item as soon as the work starts, not once the file is there. Its `src` waits for that work and rejects if it fails. Otherwise the viewer can show neither the wait nor the failure. To drop the new version, pass the item that still shows again. The viewer does not load it a second time.
 - After 400 ms a thin line at the top edge shows that a newer version loads. If it fails, the error with **Try again** replaces the old pages. The next version shows at the old place again.
 - If the new document is shorter, the viewer shows its last page. An open search stays open and searches the new text. The change waits until the text of all pages is read.
 - Download, print, and **Open in new tab** always take the shown version. Give each item the `downloadUrl` or `onDownload` of its own version.
 - Pictures, tables, and text also stay until the new version is there. Give each version of a picture its own address, because a browser may reuse the picture it already has. Video, audio, and `content` start again.
-- `onShown` tells you which item is drawn now, for example so that a second view can start with it. It passes `undefined` when a version could not be shown.
+- `onShown` tells you which item stands in the viewer now, for example so that a second view can start with it. It names items of every kind, also one with `content`, and a file without a preview, which shows its details. It passes `undefined` when a version could not be shown. It also does so while another file or a version of another kind loads, because the old one is gone by then.
 - Without `stateOf`, or with an empty one, a new item is another file, even with the same name and address. The next item in a list is always another file.
 
 In Cloud, `createSmallViewer` follows the same rule, and its large view stays open. See [Preview files](/en/docs/platform/file-providers#preview-files).

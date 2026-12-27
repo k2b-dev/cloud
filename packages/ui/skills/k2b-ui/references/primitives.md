@@ -2067,7 +2067,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   The page, place, scale and rotation stay until the newer version is drawn.
   Pass the item as soon as the work on the version starts and let its `src`
   wait for it, so the viewer shows the wait and a failure. `onShown` tells
-  which item is drawn now, and `undefined` after a failure.
+  which item stands in the viewer now, of every kind, also `content` and a file
+  without a preview. It passes `undefined` after a failure and while another
+  file or a version of another kind loads.
   In a column, dialog, panel, tab or unfolded result that names the file,
   reserve its height and add `compact`. Keep square edges and one strip of
   tools below, between two lines. Put **Open large preview** with

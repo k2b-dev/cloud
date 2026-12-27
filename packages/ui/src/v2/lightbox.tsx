@@ -99,7 +99,11 @@ export type LightboxProps = (Overlay | Embedded) & {
   items: readonly LightboxItem[];
   /** The page of a PDF in view, from 1, so another view of the file can go on there (`LightboxItem.page`). */
   onPageChange?: (page: number) => void;
-  /** The file, or the state of it (`stateOf`), that is drawn now; `undefined` once one could not be shown. */
+  /**
+   * The item that stands on the stage now, of every kind: also one with `content`, and a file without a preview, which
+   * stands there with its details. It is `undefined` once an item could not be shown, and while another file or a state
+   * of another kind loads, because the item before is gone by then.
+   */
   onShown?: (item: LightboxItem | undefined) => void;
   /** A control before the viewer's own commands, such as a Select button in a file chooser. */
   actions?: (item: LightboxItem) => JSX.Element;

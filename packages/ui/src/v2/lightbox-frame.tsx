@@ -264,6 +264,12 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   });
   const item = () => file()?.item();
   const kind = () => file()?.kind ?? "none";
+  /** What `onShown` named last. */
+  let named: LightboxItem | undefined;
+  const name = (drawn: LightboxItem | undefined) => {
+    named = drawn;
+    props.onShown?.(drawn);
+  };
   const [waiting, setWaiting] = createSignal(false);
   const late = createDelayedLoading(waiting, { delay: NEWER_QUIET_MS, minimum: 0 });
   /** The shown video or audio element, once the file plays on the stage. */
@@ -926,19 +932,24 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                     }}
                     onSource={setSource}
                     onShown={staged.show}
-                    onSettled={props.onShown}
+                    onSettled={name}
                     onWaiting={setWaiting}
                     onState={(next) => {
                       // the state after a failure shows again as the person left the file
                       if (next === "failed" && state() === "ready") Object.assign(staged.place, { zoom: zoom(), angle: angle() });
                       setState(next);
+                      // a state of another kind has nothing to stand on while it loads: the one before is gone
+                      if (next === "loading" && named) name(undefined);
                       if (next === "failed" && expanded() && document.activeElement === document.body && dialog.open)
                         stage.focus({ preventScroll: true });
                     }}
                   />
                 }
               >
-                {(content) => <div class="k2-lightbox-view">{content()()}</div>}
+                {(content) => {
+                  onMount(() => name(staged.item()));
+                  return <div class="k2-lightbox-view">{content()()}</div>;
+                }}
               </Show>
             )}
           </Show>
@@ -1191,7 +1202,8 @@ const LightboxStage = (props: {
           props.onShown(item);
           props.onSource(undefined);
         }
-        if (props.kind === "none") return;
+        // its details are all there is to show
+        if (props.kind === "none") return props.onSettled?.(item);
         if (props.kind === "table") {
           import("./lightbox-table").then(
             settled((module) => setTable(module)),
@@ -1260,7 +1272,15 @@ const LightboxStage = (props: {
               )}
             </Show>
             <Show when={props.kind !== "office" && !original()}>
-              <Button variant="secondary" icon="refresh" onClick={() => setAttempt((value) => value + 1)}>
+              <Button
+                variant="secondary"
+                icon="refresh"
+                onClick={() => {
+                  // the button leaves with the error, and the keys stay in the viewer
+                  content.parentElement?.focus({ preventScroll: true });
+                  setAttempt((value) => value + 1);
+                }}
+              >
                 {t().retry}
               </Button>
             </Show>
