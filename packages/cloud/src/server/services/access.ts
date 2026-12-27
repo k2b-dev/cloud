@@ -665,8 +665,8 @@ export const buildAccessPrincipalTierConditions = (params: {
 
 /**
  * The level that a matching entry gives the subject, as an `auth.permission_level`. It is the level of the entry, except
- * that Code and an account of a person with rights of its own only read what is public. Use it wherever a query with `columns.permission` in its predicate returns,
- * compares, or sorts by a level.
+ * that Code and an account of a person with rights of its own only read what is public. Use it wherever a query with
+ * `columns.permission` in its predicate returns, compares, or sorts by a level.
  */
 export const buildAccessPrincipalPermission = (params: {
   subject: AccessSubject | null;
