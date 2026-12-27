@@ -51,24 +51,26 @@ const works = async (page: Page) => {
 };
 /**
  * Waits until the weeks have not moved for a while. A band that stretches or straightens itself is not there yet, and after
- * a gesture it stands still for up to 0.8 seconds before it does.
+ * a gesture it stands still for up to 0.8 seconds before it does. It counts how often it has looked and not the time: a busy
+ * machine can hold a page for a second, and nothing has moved then because nothing could.
  */
 const rested = async (page: Page, cause: string) => {
   // settled: this is the wait itself
   await page.evaluate(
-    async (still) => {
+    async (looks) => {
       const at = () => {
         const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
         return `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
       };
-      for (let [before, since, end] = [at(), performance.now(), performance.now() + 8000]; performance.now() < end; ) {
+      for (let [before, same, tries] = [at(), 0, 0]; tries < 200; tries++) {
         await new Promise((done) => setTimeout(done, 50));
-        if (at() !== before) [before, since] = [at(), performance.now()];
-        else if (performance.now() - since > still && before.endsWith("undefined")) return;
+        await new Promise(requestAnimationFrame);
+        if (at() !== before) [before, same] = [at(), 0];
+        else if (++same >= looks && before.endsWith("undefined")) return;
       }
       throw new Error(`the weeks never came to rest: ${at()}`);
     },
-    /wheel|pinch/.test(cause) ? 900 : 250,
+    /wheel|pinch/.test(cause) ? 18 : 5,
   );
   await settled(page);
 };
@@ -251,18 +253,32 @@ const PRESSED = {
     done: "task",
     gone: ["event gone", "event moved", 'event behind "+n more"', '"+n more" gone', "everything gone"],
   },
+  Open: {
+    events: shopEvents(),
+    before: (page: Page) => costs(page).click(),
+    target: (page: Page) => shownWindow(page).getByRole("button", { name: "Öffnen" }),
+    does: (page: Page) => page.evaluate(() => window.calendarPage.opened.join()),
+    done: "costs",
+    gone: ["event gone", "everything gone"],
+  },
 } as const;
 for (const step of STEPS) {
-  for (const [thing, { events, target, does, done, gone }] of Object.entries(PRESSED)) {
+  for (const [thing, { events, target, does, done, gone, ...rest }] of Object.entries(PRESSED)) {
     test(`a click counts and the next key works, whatever happens between pressing and letting go: ${step}, ${thing}`, async () => {
       const wrong: string[] = [];
       for (const [cause, run] of Object.entries({ ...DATA, ...MOTION })) {
         await pages.open(scene({ step, opens: true, checks: true, events: [...events] }), SIZE, async (page) => {
+          if ("before" in rest) {
+            await rest.before(page);
+            await settled(page);
+          }
           const box = (await target(page).boundingBox())!;
           const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
           await pressAcrossRebuild(page, target(page), () => run(page, at));
           const name = `${step} ${thing} ${cause}`;
-          const right = (gone as readonly string[]).includes(cause) ? "" : done;
+          // a narrower window can end before the pointer, and what is let go outside of it counts nowhere
+          const isInside = await page.evaluate(({ x, y }) => x < innerWidth && y < innerHeight, at);
+          const right = isInside && !(gone as readonly string[]).includes(cause) ? done : "";
           const seen = [await does(page)];
           if (cause in MOTION) {
             await rested(page, cause);
@@ -277,6 +293,172 @@ for (const step of STEPS) {
       expect(wrong).toEqual([]);
     }, 90_000);
   }
+}
+
+for (const step of STEPS) {
+  test(`Open" in the card counts once, wherever new events move it before the button is let go: ${step}`, async () => {
+    const early = { id: "early", title: "Früh", start: `${DAY}T07:00`, end: `${DAY}T08:00` };
+    const event = shopEvents().find(({ id }) => id === "costs")!;
+    const others = shopEvents().filter(({ id }) => id !== "costs");
+    const after: Record<string, TimeCalendarEvent[]> = {
+      nothing: shopEvents(),
+      "one earlier event": [...shopEvents(), early],
+      "14 earlier events": [...shopEvents(), ...crowd(14)],
+      "a longer title": [...others, { ...event, title: "Kalkulation für den Herbst und den ganzen Winter ".repeat(3) }],
+      "a place": [...others, { ...event, lines: ["Besprechungsraum im ersten Stock"] }],
+      "another day": [...others, { ...event, start: "2027-03-11T09:30", end: "2027-03-11T11:00" }],
+    };
+    const wrong: string[] = [];
+    let moved = 0;
+    for (const href of [undefined, "#costs"]) {
+      for (const opens of [true, false]) {
+        // without either of them there is nothing to open
+        if (!opens && !href) continue;
+        for (const [name, events] of Object.entries(after)) {
+          // where the button goes is the same for a link
+          if (href && !["nothing", "one earlier event", "another day"].includes(name)) continue;
+          const linked = (all: TimeCalendarEvent[]) => all.map((one) => (one.id === "costs" && href ? { ...one, href } : one));
+          await pages.open(scene({ step, opens, events: linked(shopEvents()) }), SIZE, async (page) => {
+            await costs(page).click();
+            const button = shownWindow(page).locator(".k2-tcal-window-foot").getByText("Öffnen");
+            const before = await button.boundingBox();
+            await pressAcrossRebuild(page, button, async () => {
+              await setEvents(page, linked(events));
+              await settled(page);
+              if ((await button.boundingBox())!.y !== before!.y) moved++;
+            });
+            await settled(page);
+            const seen = await page.evaluate(() => [window.calendarPage.opened.join(), location.hash]);
+            const right = opens ? ["costs", ""] : ["", "#costs"];
+            const which = `${step} ${name}${href ? " link" : ""}${opens ? "" : " without onOpen"}`;
+            if (seen.join("|") !== right.join("|")) wrong.push(`${which}: ${seen.join("|")}`);
+            if (await shownWindow(page).count()) wrong.push(`${which}: the card is still open`);
+          });
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    // only a button that is not below the pointer any more proves something
+    expect(moved).toBeGreaterThan(5);
+  }, 60_000);
+}
+
+test('"Retry" counts, wherever new events move it before the button is let go', async () => {
+  const load = [{ from: "2027-01-01", to: "2027-08-01", state: "failed" as const }];
+  const added = (at: number) => ({ id: `new${at}`, title: `Neu ${at}`, start: `${DAY}T1${at}:15` });
+  for (const step of STEPS) {
+    // The day itself is not there: the calendar asks for it again.
+    await pages.open(scene({ step, load, events: [...shopEvents(), ...crowd(14)] }), SIZE, async (page) => {
+      await more(page).click();
+      const retry = shownWindow(page).getByRole("button", { name: "Erneut" });
+      const needs = () => page.evaluate(() => window.calendarPage.needs.length);
+      const before = await needs();
+      const { y } = (await retry.boundingBox())!;
+      await pressAcrossRebuild(page, retry, async () => {
+        // the list is as high as it gets, so it has to get lower for the button to move
+        await setEvents(page, [...shopEvents(), added(0)]);
+        await settled(page);
+        expect((await retry.boundingBox())!.y).not.toBe(y);
+      });
+      expect({ step, asked: (await needs()) > before }).toEqual({ step, asked: true });
+    });
+    // Only its rest is not there. The list has asked again by itself, and that failed as well.
+    await pages.open(scene({ step, omitted: { [DAY]: 25 } }), SIZE, async (page) => {
+      await more(page).click();
+      const list = shownWindow(page);
+      const refuse = async (call: number) => {
+        await page.waitForFunction((call) => window.calendarPage.days.length > call, call);
+        await page.evaluate((call) => window.calendarPage.days[call]!.refuse(), call);
+        await list.getByRole("alert").waitFor();
+      };
+      await refuse(0);
+      await pressAcrossRebuild(page, list.getByRole("button", { name: "Erneut" }), async () => {
+        await setEvents(page, [...shopEvents(), added(1), added(2)]);
+        await refuse(1);
+      });
+      await list.getByRole("status").waitFor();
+      expect({ step, calls: await page.evaluate(() => window.calendarPage.days.length) }).toEqual({ step, calls: 3 });
+    });
+    // In the head another month has a longer name.
+    await pages.open(scene({ step, load, date: "2027-05-12" }), SIZE, async (page) => {
+      const retry = page.locator(".k2-tcal-heading").getByRole("button", { name: "Erneut" });
+      const { x } = (await retry.boundingBox())!;
+      let before = 0;
+      await pressAcrossRebuild(page, retry, async () => {
+        await page.evaluate(() => window.calendarPage.setPlace({ step: window.calendarPage.calendar!.chosen(), date: "2027-02-10" }));
+        await rested(page, "a place");
+        expect((await retry.boundingBox())!.x).not.toBe(x);
+        before = await page.evaluate(() => window.calendarPage.needs.length);
+      });
+      expect({ step, asked: (await page.evaluate(() => window.calendarPage.needs.length)) > before }).toEqual({ step, asked: true });
+    });
+  }
+}, 40_000);
+
+for (const step of STEPS) {
+  test(`a small window that closes gives the focus back only when it has it, whatever closes it: ${step}`, async () => {
+    const closes: Record<string, (page: Page) => Promise<unknown>> = {
+      "event gone": (page) => setEvents(page, without),
+      Escape: (page) => page.keyboard.press("Escape"),
+      "another window of the browser": (page) => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
+      rolling: async (page) => {
+        // a movement that began with the window goes along with it
+        await page.waitForTimeout(300);
+        await move(page, "wheel");
+      },
+      zooming: async (page) => {
+        await page.waitForTimeout(300);
+        await move(page, "pinch in");
+      },
+      "another step": (page) => setPlace(page, "2weeks"),
+    };
+    const wrong: string[] = [];
+    for (const [thing, events] of [
+      ["card", shopEvents()],
+      ["list", full],
+    ] as const) {
+      for (const [cause, close] of Object.entries(closes)) {
+        // a list stays when one of its events goes
+        if (thing === "list" && cause === "event gone") continue;
+        for (const where of ["in the window", "in a field"] as const) {
+          // the table above has everything else that closes one with the focus in it
+          if (where === "in the window" && !/Escape|browser/.test(cause)) continue;
+          await pages.open(scene({ step, opens: true, events: [...events] }), SIZE, async (page) => {
+            await page.evaluate(() => {
+              const field = document.createElement("input");
+              field.id = "beside";
+              field.style.cssText = "position: fixed; right: 0; bottom: 0";
+              document.body.append(field);
+            });
+            await (thing === "card" ? costs(page) : more(page)).click();
+            if (where === "in a field") {
+              await page.evaluate(() => document.querySelector<HTMLElement>("#beside")!.focus());
+              await page.keyboard.type("Notiz");
+            }
+            const name = `${step} ${thing} ${cause} ${where}`;
+            if (!(await shownWindow(page).count())) wrong.push(`${name}: nothing was open`);
+            await close(page);
+            const motion = { rolling: "wheel", zooming: "pinch", "another step": "step" }[cause];
+            if (motion) await rested(page, motion);
+            else await settled(page);
+            if (await shownWindow(page).count()) wrong.push(`${name}: still open`);
+            if (where === "in the window") {
+              if (!/^(costs|more|2027-\d\d-\d\d)$/.test(await focused(page))) wrong.push(`${name}: ${await focused(page)}`);
+              if (!(await works(page))) wrong.push(`${name}: j does nothing`);
+              return;
+            }
+            const from = () => page.evaluate(() => window.calendarPage.calendar!.from());
+            const before = await from();
+            await page.keyboard.type("jjj");
+            const text = await page.locator("#beside").inputValue();
+            if (text !== "Notizjjj" || (await from()) !== before)
+              wrong.push(`${name}: ${text}, and it turned ${(await from()) - before} days`);
+          });
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
 }
 
 test("a click elsewhere closes a small window and keeps the focus where it went", async () => {

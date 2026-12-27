@@ -1,20 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import type axeCore from "axe-core";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
-import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
+import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
 import type { TimeCalendarEvent } from "./types";
-
-declare global {
-  interface Window {
-    axe?: typeof axeCore;
-  }
-}
-const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 
 let pages: CalendarPages;
 beforeAll(async () => {
@@ -963,6 +954,12 @@ test("the open list asks for its day again when the number of omitted events cha
     expect([await shown("costs"), await shown("a"), await shown("c")]).toEqual([1, 1, 0]);
     expect(await page.evaluate(() => window.calendarPage.days.length)).toBe(3);
     expect(await list.locator('[role="status"], [role="alert"]').count()).toBe(0);
+    // Once something is left out again, the old answer does not come back.
+    await give({ [key]: 1 }, [...known, extra[0]!]);
+    await list.getByRole("status").waitFor();
+    expect([await shown("costs"), await shown("a"), await shown("c")]).toEqual([1, 1, 0]);
+    await answer(3, [...whole, extra[0]!, extra[2]!]);
+    expect([await shown("costs"), await shown("a"), await shown("c")]).toEqual([1, 1, 1]);
   });
 }, 30_000);
 
@@ -1006,14 +1003,16 @@ test("the open list asks for its day again when an event is only left out now, a
         await give(cut);
         // nobody knows yet whether it is deleted, and the list says that it asks
         expect({ ...at, rows: await row.count(), status: await list.getByRole("status").count() }).toEqual({ ...at, rows: 0, status: 1 });
-        expect({ ...at, calls: await calls() }).toEqual({ ...at, calls: [true, false] });
+        // each change of the day asks again and gives up the request before: moving away is one, and leaving out is one
+        const last = when === "moved away before" ? 2 : 1;
+        expect({ ...at, calls: await calls() }).toEqual({ ...at, calls: [...Array.from({ length: last }, () => true), false] });
         // what the first call still says is too old
         if (when === "loading") await answer(0, costs);
         expect({ ...at, rows: await row.count() }).toEqual({ ...at, rows: 0 });
-        await page.evaluate(() => window.calendarPage.days[1]!.refuse());
+        await page.evaluate((last) => window.calendarPage.days[last]!.refuse(), last);
         await list.getByRole("alert").waitFor();
         await list.getByRole("button", { name: "Erneut" }).click();
-        await answer(2, late);
+        await answer(last + 1, late);
         const words = (await row.innerText()).replace(/\s+/g, " ");
         expect({ ...at, words }).toEqual({ ...at, words: "20:00 Kalkulation für den Herbst" });
         const ids = await list.locator("[data-entry]").evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.entry!));
@@ -1028,6 +1027,356 @@ test("the open list asks for its day again when an event is only left out now, a
     }
   }
 }, 40_000);
+
+/** A day with more than it shows: three early events of nine, and what the server says about all of it. */
+const cutDay = (() => {
+  const key = "2027-03-10";
+  const known = shopEvents().filter(({ id }) => id !== "costs");
+  const crowd = Array.from({ length: 9 }, (_, at) => ({
+    id: `c${at}`,
+    title: `Früh ${at}`,
+    start: `${key}T0${at}:00`,
+    end: `${key}T0${at}:30`,
+  }));
+  return {
+    key,
+    kept: [...known, ...crowd.slice(0, 3)],
+    wholeWith: (event: TimeCalendarEvent) =>
+      [...known, ...crowd, event].filter(({ id, start }) => id === "offers" || String(start).startsWith(key)),
+  };
+})();
+/** Answers a request of the open list, which can take a moment to come. */
+const answerDay = async (page: Page, call: number, events: TimeCalendarEvent[]) => {
+  await page.waitForFunction((call) => window.calendarPage.days.length > call, call);
+  await page.evaluate(([call, events]) => window.calendarPage.days[call]!.answer(events), [call, events] as const);
+  await settled(page);
+};
+
+test("the open list shows an event that is left out while the first request is on its way, wherever it stood before", async () => {
+  const { key, kept, wholeWith } = cutDay;
+  const costs = shopEvents().find(({ id }) => id === "costs")!;
+  const away = { ...costs, start: "2027-03-18T09:30", end: "2027-03-18T11:00" };
+  const late = { ...costs, start: `${key}T20:00`, end: `${key}T21:00` };
+  for (const step of ["month", "3weeks"] as const) {
+    for (const [name, before, between] of [
+      ["on this day", costs, []],
+      ["moved to another day first", costs, [away]],
+      ["on another day", away, []],
+      ["on another day, and here for a moment", away, [costs]],
+    ] as const) {
+      await pages.open(scene({ step, events: [...kept, before], omitted: { [key]: 25 }, opens: true }), WIDE, async (page) => {
+        const list = shownWindow(page);
+        await day(page, key).locator(".k2-tcal-more").click();
+        await page.waitForFunction(() => window.calendarPage.days.length === 1);
+        for (const events of [...between.map((event) => [...kept, event]), kept]) {
+          await page.evaluate((events) => window.calendarPage.setEvents(events), events);
+          await settled(page);
+        }
+        const calls = await page.evaluate(() => window.calendarPage.days.map(({ aborted }) => aborted()));
+        const at = { step, name };
+        // only the request after the last change counts, and the list says that it waits for it
+        expect({ ...at, open: calls.filter((aborted) => !aborted).length, last: calls.at(-1) }).toEqual({ ...at, open: 1, last: false });
+        expect({ ...at, status: await list.getByRole("status").count() }).toEqual({ ...at, status: 1 });
+        await answerDay(page, calls.length - 1, wholeWith(late));
+        const words = (await list.locator('[data-entry="costs"]').allInnerTexts()).map((text) => text.replace(/\s+/g, " "));
+        expect({ ...at, words }).toEqual({ ...at, words: ["20:00 Kalkulation für den Herbst"] });
+        expect({ ...at, status: await list.getByRole("status").count() }).toEqual({ ...at, status: 0 });
+      });
+    }
+  }
+}, 40_000);
+
+test("a ring in the open list stands until an answer that was asked for after it was saved, and then the answer counts", async () => {
+  const { key, kept, wholeWith } = cutDay;
+  const task = (more: Partial<TimeCalendarEvent> = {}): TimeCalendarEvent => ({
+    id: "task",
+    title: "Rest",
+    kind: "task",
+    start: `${key}T20:00`,
+    ...more,
+  });
+  for (const step of ["month", "3weeks"] as const) {
+    const open = (events: TimeCalendarEvent[], run: (page: Page, seen: () => Promise<unknown>) => Promise<void>) =>
+      pages.open(scene({ step, events, omitted: { [key]: 6 }, checks: true, opens: true }), WIDE, async (page) => {
+        await day(page, key).locator(".k2-tcal-more").click();
+        await run(page, () =>
+          shownWindow(page)
+            .locator('[data-entry="task"]')
+            .evaluateAll((rows) =>
+              rows.map((row) => `${(row as HTMLElement).innerText.replace(/\s+/g, " ")} ${row.nextElementSibling!.ariaChecked}`),
+            ),
+        );
+      });
+    const ring = (page: Page) => shownWindow(page).locator('[data-check="task"]').click();
+    const save = async (page: Page) => {
+      await page.evaluate(() => window.calendarPage.checks[0]!.answer());
+      await settled(page);
+    };
+    // The calendar has the task, and it is left out while its ring is being saved. The answer is older than the ring.
+    await open([...kept, task()], async (page, seen) => {
+      await answerDay(page, 0, wholeWith(task()));
+      await ring(page);
+      expect(await seen()).toEqual(["20:00 Rest true"]);
+      await page.evaluate((events) => window.calendarPage.setEvents(events), kept);
+      await answerDay(page, 1, wholeWith(task()));
+      expect(await seen()).toEqual(["20:00 Rest true"]);
+      await save(page);
+      expect(await seen()).toEqual(["20:00 Rest true"]);
+      // and it never stands in the picture, which leaves it out
+      expect(await page.locator('.k2-tcal-area [data-entry="task"]').count()).toBe(0);
+    });
+    // The same when it is saved before that answer comes.
+    await open([...kept, task()], async (page, seen) => {
+      await answerDay(page, 0, wholeWith(task()));
+      await ring(page);
+      await page.evaluate((events) => window.calendarPage.setEvents(events), kept);
+      await page.waitForFunction(() => window.calendarPage.days.length === 2);
+      await save(page);
+      await answerDay(page, 1, wholeWith(task()));
+      expect(await seen()).toEqual(["20:00 Rest true"]);
+    });
+    // Only the list has it. What someone else does after that shows with the next answer.
+    for (const [next, words] of [
+      [task({ title: "Neuer Name", start: `${key}T21:30`, done: true }), "21:30 Neuer Name true"],
+      [task(), "20:00 Rest false"],
+    ] as const) {
+      await open(kept, async (page, seen) => {
+        await answerDay(page, 0, wholeWith(task()));
+        await ring(page);
+        await save(page);
+        expect(await seen()).toEqual(["20:00 Rest true"]);
+        expect(await page.locator('.k2-tcal-area [data-entry="task"]').count()).toBe(0);
+        await page.evaluate((key) => window.calendarPage.setOmitted({ [key]: 7 }), key);
+        expect(await seen()).toEqual(["20:00 Rest true"]);
+        await answerDay(page, 1, wholeWith(next));
+        expect({ step, seen: await seen() }).toEqual({ step, seen: [words] });
+      });
+    }
+    // The calendar still has the old state of it, and the answer knows that someone took the ring back.
+    await open([...kept, task()], async (page, seen) => {
+      await answerDay(page, 0, wholeWith(task()));
+      await ring(page);
+      await save(page);
+      await page.evaluate((events) => window.calendarPage.setEvents(events), [...kept, task({ title: "Rest, neu" })]);
+      expect(await seen()).toEqual(["20:00 Rest, neu true"]);
+      await answerDay(page, 1, wholeWith(task({ title: "Rest, neu" })));
+      expect(await seen()).toEqual(["20:00 Rest, neu false"]);
+    });
+  }
+}, 40_000);
+
+/**
+ * Many people change a day while its list is open. The server knows the truth, the application hears of it in pieces, and
+ * answers come late, in any order or not at all. Runs in the page.
+ */
+const changeAtRandom = async ({ seed, rounds, key }: { seed: number; rounds: number; key: string }) => {
+  const page = window.calendarPage;
+  let state = seed;
+  const next = (most: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % most;
+  };
+  const pick = <T>(all: readonly T[]) => all[next(all.length)]!;
+  // Lets everything run that waits, without the time that browsers add to a timer.
+  const channel = new MessageChannel();
+  const tick = () =>
+    new Promise((done) => {
+      channel.port1.onmessage = done;
+      channel.port2.postMessage(0);
+    });
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const any = (day = key) => `${day}T${pad(1 + next(22))}:${pad(next(60))}`;
+
+  type Event = { id: string; title: string; kind: "task"; start: string; done: boolean };
+  // It is always there, and always one that the application has.
+  const mark: Event = { id: "mark", title: "Stand 0", kind: "task", start: `${key}T00:00`, done: false };
+  const server = new Map<string, Event>([[mark.id, mark]]);
+  let ids = 0;
+  const add = (start: string) => {
+    const id = `t${++ids}`;
+    server.set(id, { id, title: `Aufgabe ${ids}`, kind: "task", start, done: false });
+  };
+  for (let at = 0; at < 9; at++) add(any());
+  for (let at = 0; at < 4; at++) add(any("2027-03-18"));
+  const isHere = ({ start }: Event) => start.startsWith(key);
+  const others = () => [...server.values()].filter(({ id }) => id !== "mark");
+  const truth = () => [...server.values()].filter(isHere).map((event) => ({ ...event }));
+
+  /* What the application says: some events of the day are left out and counted, and some of another day are not loaded. */
+  let left = new Set<string>();
+  let told = "";
+  let changed = false;
+  const count = { asks: 0, answers: 0, late: 0, rings: 0, marks: 0 };
+  const push = async (end = false) => {
+    if (next(3) === 0) left = new Set(others().flatMap(({ id }) => (next(2) ? [id] : [])));
+    // The list behind "+n more" is only there while something is left out.
+    if (end && !others().some((event) => isHere(event) && left.has(event.id))) left.add(others().find(isHere)!.id);
+    const say = () => {
+      const events = [...server.values()].filter(({ id }) => !left.has(id)).map((event) => ({ ...event }));
+      const omitted = others().filter((event) => isHere(event) && left.has(event.id)).length;
+      return { events, omitted, text: JSON.stringify([omitted, events.map(({ id }) => id).sort(), events.filter(isHere)]) };
+    };
+    // Only the rest changed, and as many are left out as before. Nobody can see that, so something else changes with it.
+    if (changed && say().text === told) {
+      count.marks++;
+      mark.title = `Stand ${count.marks}`;
+    }
+    const { events, omitted, text } = say();
+    told = text;
+    changed = false;
+    const both = [() => page.setEvents(events), () => page.setOmitted(omitted ? { [key]: omitted } : undefined)];
+    if (next(2)) both.reverse();
+    both[0]!();
+    if (next(2)) await see();
+    both[1]!();
+    await see();
+  };
+
+  /* The requests of the list, each with the day as it was when it was asked for. */
+  const asked: { events: Event[]; done: boolean }[] = [];
+  const see = async () => {
+    await tick();
+    while (asked.length < page.days.length) asked.push({ events: truth(), done: false });
+  };
+  const answer = (at: number, events: Event[]) => {
+    if (page.days[at]!.aborted()) count.late++;
+    asked[at]!.done = true;
+    count.answers++;
+    page.days[at]!.answer(events);
+  };
+
+  /* Rings on their way. For one task they arrive in their order. */
+  const rings: { id: string; done: boolean; at: number }[] = [];
+  const settle = (ring: (typeof rings)[number], stands: boolean) => {
+    rings.splice(rings.indexOf(ring), 1);
+    const event = server.get(ring.id);
+    if (stands && event) event.done = ring.done;
+    page.checks[ring.at]!.answer(stands ? undefined : false);
+  };
+  const list = () => document.querySelector<HTMLElement>('.k2-tcal-window[data-kind="day"]');
+  const rows = () =>
+    [...list()!.querySelectorAll<HTMLElement>("[data-entry]")].map((row) => ({
+      id: row.dataset.entry!,
+      words: [".k2-tcal-time", ".k2-tcal-title"].map((part) => row.querySelector(part)!.textContent!.trim()).join(" "),
+      done: row.hasAttribute("data-done"),
+    }));
+
+  const deeds: (() => unknown)[] = [
+    // someone else changes something
+    () => {
+      changed = true;
+      pick(others()).start = next(2) ? any() : any("2027-03-18");
+    },
+    () => {
+      changed = true;
+      if (others().filter(isHere).length > 5) server.delete(pick(others()).id);
+      else add(any());
+    },
+    () => {
+      changed = true;
+      add(next(3) ? any() : any("2027-03-18"));
+    },
+    () => {
+      changed = true;
+      const event = pick(others());
+      event.title = `${event.title.split(",")[0]}, neu ${next(1000)}`;
+      if (next(2)) event.done = !event.done;
+    },
+    // the application hears of it
+    () => push(),
+    () => push(),
+    // a request is answered, with the day as it was then or as it is now, or it fails
+    ...Array.from({ length: 3 }, () => () => {
+      const open = asked.flatMap(({ done }, at) => (done ? [] : [at]));
+      if (open.length === 0) return;
+      const at = pick(open);
+      if (next(5) > 0) return answer(at, next(2) ? asked[at]!.events : truth());
+      asked[at]!.done = true;
+      page.days[at]!.refuse();
+    }),
+    // a person checks something off, and that is saved or refused
+    ...Array.from({ length: 2 }, () => () => {
+      const boxes = [...list()!.querySelectorAll<HTMLElement>("[data-check]")];
+      const box = boxes.length > 0 && pick(boxes);
+      if (!box || box.dataset.check === "mark") return;
+      box.click();
+      const at = page.checks.length - 1;
+      rings.push({ id: page.checks[at]!.id, done: page.checks[at]!.done, at });
+      count.rings++;
+    }),
+    () => {
+      const ring = rings.length > 0 && pick(rings);
+      if (ring) settle(rings.find(({ id }) => id === ring.id)!, next(4) > 0);
+    },
+  ];
+  /** Everything has arrived: what the list shows then. */
+  const rest = async () => {
+    for (let tries = 0; tries < 5; tries++) {
+      await see();
+      const at = asked.length - 1;
+      if (!asked[at]!.done) answer(at, truth());
+      await see();
+      const retry = list()!.querySelector<HTMLElement>('[role="alert"] button');
+      if (!retry) break;
+      retry.click();
+    }
+    if (list()!.querySelector('[role="status"], [role="alert"]')) throw new Error("the list still waits");
+    return rows();
+  };
+  const reopen = async () => {
+    list()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await tick();
+    document.querySelector<HTMLElement>(`.k2-tcal-area [data-more="${key}"]`)!.click();
+    await see();
+  };
+
+  await push(true);
+  await reopen();
+  const wrong: unknown[] = [];
+  for (let round = 0; round < rounds && wrong.length === 0; round++) {
+    const from = state;
+    // Often the first request of the list is still on its way when the changes begin.
+    if (next(2)) await reopen();
+    for (let at = 1 + next(10); at > 0; at--) {
+      await pick(deeds)();
+      await see();
+      // What a person has done never jumps back while it is being saved.
+      const shown = new Map(rows().map(({ id, done }) => [id, done]));
+      for (const { id, done } of new Map(rings.map((ring) => [ring.id, ring])).values()) {
+        if (shown.has(id) && shown.get(id) !== done) wrong.push({ round, from, id, saving: done, shown: shown.get(id) });
+      }
+    }
+    while (rings.length > 0) settle(rings[0]!, true);
+    await tick();
+    await push(true);
+    const stood = await rest();
+    await reopen();
+    const fresh = await rest();
+    const real = truth()
+      .map(({ id, title, start, done }) => ({ id, words: `${start.slice(11)} ${title}`, done }))
+      .sort((a, b) => (a.words < b.words ? -1 : 1));
+    const inOrder = (rows: typeof real) => [...rows].sort((a, b) => (a.words < b.words ? -1 : 1));
+    if (JSON.stringify(stood) !== JSON.stringify(fresh)) wrong.push({ round, from, stood, fresh });
+    if (JSON.stringify(inOrder(fresh)) !== JSON.stringify(real)) wrong.push({ round, from, fresh, real });
+  }
+  count.asks = asked.length;
+  return { wrong, count };
+};
+for (const [step, seed] of [
+  ["month", 4711],
+  ["3weeks", 1213],
+] as const) {
+  test(`the open list ends at what a freshly opened one shows, whatever changes in whatever order: ${step}`, async () => {
+    await pages.open(scene({ step, events: [], checks: true, opens: true }), WIDE, async (page) => {
+      const { wrong, count } = await page.evaluate(changeAtRandom, { seed, rounds: 80, key: cutDay.key });
+      expect(wrong).toEqual([]);
+      // it really went through all of it
+      expect(count.late).toBeGreaterThan(20);
+      expect(count.rings).toBeGreaterThan(20);
+      expect(count.answers).toBeGreaterThan(200);
+    });
+  }, 40_000);
+}
 
 test("the wheel scrolls the list of a full day and a long title in the card, and never the weeks behind them", async () => {
   const dayWith = (key: string, count: number): TimeCalendarEvent[] =>
@@ -1645,26 +1994,11 @@ test("nothing sticks out of its days or lies on something else, at every width a
 
 test("the band, the small card and the list of a day pass axe, light and dark", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true, opens: true }), WIDE, async (page) => {
-    await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
       // A window that still fades in has pale words.
       await settled(page);
-      const found = await page.evaluate(async () => {
-        const result = await window.axe!.run(document.querySelector("#root")!, {
-          elementRef: true,
-          // It wants the words in the order they stand on the screen. A name here begins with the title and ends with the time.
-          rules: { "label-content-name-mismatch": { enabled: false } },
-          resultTypes: ["violations"],
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-        });
-        // The rows are 20 px high and 22 px apart by design, and everything in them is in the list of the day as well.
-        const meant = ".k2-tcal-band .k2-tcal-entry, .k2-tcal-more";
-        return result.violations.flatMap(({ id, nodes }) =>
-          nodes
-            .filter(({ element }) => !(id === "target-size" && element?.matches(meant)))
-            .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
-        );
-      });
+      // The rows are 20 px high and 22 px apart by design, and everything in them is in the list of the day as well.
+      const found = await axeFaults(page, ".k2-tcal-band .k2-tcal-entry, .k2-tcal-more");
       expect({ state, found }).toEqual({ state, found: [] });
     };
     for (const theme of ["light", "dark"]) {

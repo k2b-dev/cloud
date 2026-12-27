@@ -7,6 +7,7 @@ import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
 import { entryMessages } from "./entry-messages";
 import { eventTone, toneStyle } from "./tones";
+import { type DayAnswer, NO_ANSWER } from "./windows";
 
 /** The one small window that lies on the picture. */
 export type SmallWindow = {
@@ -70,14 +71,15 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     const place = () => {
       const anchor = props.shown.anchor() ?? (placed ? undefined : props.shown.pressed);
       // What it belongs to rolled so far away that it is not drawn any more: the window stays where it was.
-      if (!anchor) return placed ? undefined : calendar.closeWindow(true);
+      if (!anchor) return placed ? undefined : calendar.closeWindow();
       placed = true;
       const at = placeOf(props.shown, anchor, { width: root.offsetWidth, height: root.offsetHeight });
       root.style.left = `${at.left}px`;
       root.style.top = `${at.top}px`;
     };
-    place();
+    // First, so that a window that finds no place gives it back like any other.
     (props.focus?.() ?? root).focus({ preventScroll: true });
+    place();
     calendar.followWindow(place);
     const grown = new ResizeObserver(place);
     grown.observe(root);
@@ -85,17 +87,17 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     // The click that closes it counts for what lies below as well, so nothing is held back here.
     const outside = (event: Event) => {
       if (event.target instanceof Element && !root.contains(event.target) && !event.target.closest("[data-k2-toaster]"))
-        calendar.closeWindow();
+        calendar.closeWindow({ back: false });
     };
     document.addEventListener("pointerdown", outside, { capture: true, signal: stop.signal });
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
-      calendar.closeWindow(true);
+      calendar.closeWindow();
     };
     document.addEventListener("keydown", escape, { signal: stop.signal });
     window.addEventListener("resize", place, { signal: stop.signal });
-    window.addEventListener("blur", () => calendar.closeWindow(true), { signal: stop.signal });
+    window.addEventListener("blur", () => calendar.closeWindow(), { signal: stop.signal });
     // Something around the calendar scrolls. Its own views say themselves what scrolling means.
     document.addEventListener(
       "scroll",
@@ -144,25 +146,8 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
       <p>{calendar.words().when(entry())}</p>
       <Show when={event().busy ? entryMessages(calendar.words().locale).onlyBusy : event().lines?.[0]}>{(line) => <p>{line()}</p>}</Show>
       <Show when={opens()}>
-        <div ref={button} class="k2-tcal-window-foot">
-          <Button
-            href={event().href}
-            onNavigate={
-              calendar.props.onOpen
-                ? () => {
-                    calendar.closeWindow(true);
-                    calendar.props.onOpen?.(event());
-                  }
-                : undefined
-            }
-            onClick={() => {
-              if (event().href !== undefined) return;
-              calendar.closeWindow(true);
-              calendar.props.onOpen?.(event());
-            }}
-          >
-            {calendar.words().messages.open}
-          </Button>
+        <div ref={button} class="k2-tcal-window-foot" data-opens={entry().id}>
+          <Button href={event().href}>{calendar.words().messages.open}</Button>
         </div>
       </Show>
     </Surface>
@@ -176,15 +161,28 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const day = props.shown.day;
   const key = keyOfDay(day);
   const omitted = createMemo(() => calendar.props.omitted?.[key] ?? 0);
-  /** What `loadDay` said, and which of the calls it answers. */
-  const [answer, setAnswer] = createSignal<{ readonly entries: readonly Entry[]; readonly call: number }>();
-  let calls = 0;
+  const isHere = (entry: Entry | undefined) => !!entry && entry.first <= day && entry.until >= day;
+  /**
+   * What the application says about this day, as one text: how many events it left out, which events it has, and those of
+   * this day. An event that comes or goes anywhere counts as well, because it can be one of the rest before or after that.
+   * Only what the application says counts, and not a change that someone makes here.
+   */
+  const told = createMemo(() => {
+    const { events, timeZone } = calendar.props;
+    if (!omitted()) return "";
+    const [{ get }, changed] = [calendar.index(), calendar.changed()];
+    const here = events.filter((event) => isHere(changed.has(event.id) ? readEntry(event, calendar.zone()) : get(event.id)));
+    return JSON.stringify([omitted(), timeZone, events.map(({ id }) => id).sort(), here]);
+  });
+  /** The newest answer. Whoever asks for it gives up the request before, so it is never older than what it takes the place of. */
+  const [said, setSaid] = createSignal<DayAnswer>(NO_ANSWER);
   const given = createMemo<ReadonlySet<string>>(() => new Set(calendar.props.events.map((event) => event.id)));
-  /** The events that the application took away, each with the last call before that: only a later answer knows about it. */
+  /** The events that the application took away since the last answer came. The next one says whether they are still there. */
   const taken = createMemo(
-    on(given, (given, before, last: ReadonlyMap<string, number> = new Map()) => {
-      const gone = [...(before ?? [])].filter((id) => !given.has(id));
-      return gone.length > 0 ? new Map([...last, ...gone.map((id) => [id, calls] as const)]) : last;
+    on([given, said], ([given, answer], before, last: ReadonlySet<string> = new Set()) => {
+      if (!before || answer !== before[1]) return new Set<string>();
+      const gone = [...before[0]].filter((id) => !given.has(id));
+      return gone.length > 0 ? new Set([...last, ...gone]) : last;
     }),
   );
   const [state, setState] = createSignal<"ready" | "loading" | "failed">("ready");
@@ -195,7 +193,10 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const load = () => {
     const from = calendar.props.loadDay;
     request?.abort();
-    if (!from || !omitted()) return setState("ready");
+    if (!from || !omitted()) {
+      setSaid(NO_ANSWER);
+      return setState("ready");
+    }
     const mine = new AbortController();
     request = mine;
     setState("loading");
@@ -204,33 +205,22 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
     Promise.resolve()
       .then(() => {
         if (mine.signal.aborted) return [];
-        call = ++calls;
+        call = calendar.ask();
         return from(key, mine.signal);
       })
       .then(
         (events) => {
           if (mine.signal.aborted) return;
-          setAnswer({ entries: events.flatMap((event) => readEntry(event, calendar.zone()) ?? []), call });
+          setSaid({ call, events: new Map(events.map((event) => [event.id, event])) });
           setState("ready");
         },
         () => !mine.signal.aborted && setState("failed"),
       );
   };
-  onMount(() => {
-    load();
-    surface().addEventListener("keydown", keys);
-  });
-  // Another count: something of the rest is gone, or came to it. An event of this day or of the answer that the application
-  // took away can be deleted, or it is only left out now, also with the same count. Only a new answer knows.
-  // Not deferred: `on` would then not know at the first change what stood there before.
-  createEffect(
-    on([omitted, given, calendar.index] as const, ([count, now], before) => {
-      if (!before) return;
-      const [had, were, index] = before;
-      const known = [...index.day(day), ...(answer()?.entries ?? [])];
-      if (count !== had || known.some(({ id }) => were.has(id) && !now.has(id))) load();
-    }),
-  );
+  onMount(() => surface().addEventListener("keydown", keys));
+  // The one rule: an answer counts when it was asked for after the application last said something about this day. What
+  // stands there stays until the new one is here, and the list says that it loads.
+  createEffect(on(told, load));
   onCleanup(() => request?.abort());
   const retry = () => {
     // The button goes away while it loads, and the focus would go with it.
@@ -238,23 +228,24 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
     if (state() === "failed") load();
     else calendar.retry();
   };
-  /**
-   * What only the answer knows. The calendar cannot tell when such an event goes away, unless the count of the rest changes.
-   * One that the application took away waits for the next answer.
-   */
+  /** What only the answer knows, with the changes that are on their way. */
   const rest = createMemo(() => {
-    const loaded = answer();
-    if (!loaded || !omitted()) return [];
-    return loaded.entries.filter(({ id }) => !given().has(id) && (taken().get(id) ?? -1) < loaded.call);
+    const more = new Map<string, Entry>();
+    for (const [id, event] of said().events) {
+      if (given().has(id) || taken().has(id)) continue;
+      const entry = readEntry(calendar.changedRest().get(id) ?? event, calendar.zone());
+      if (entry && isHere(entry)) more.set(id, entry);
+    }
+    return more;
   });
   // The calendar decides about everything it has, also about a ring that is only being saved.
   const entries = createMemo(() => {
-    const { day: known, get } = calendar.index();
-    const more = rest().filter((entry) => !get(entry.id) && entry.first <= day && entry.until >= day);
-    return more.length > 0 ? [...known(day), ...more].sort(entryOrder(calendar.words().locale)) : known(day);
+    const known = calendar.index().day(day);
+    const more = [...rest().values()];
+    return more.length > 0 ? [...known, ...more].sort(entryOrder(calendar.words().locale)) : known;
   });
-  createEffect(() => calendar.lendEntries(rest()));
-  onCleanup(() => calendar.lendEntries([]));
+  onMount(() => calendar.lend({ said, rest }));
+  onCleanup(() => calendar.lend(undefined));
   const ids = createMemo(() => entries().map((entry) => entry.id));
   const title = () => calendar.words().date(day, { weekday: "long", year: false });
   const missing = () => !calendar.isLoaded(day);
@@ -311,8 +302,7 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
 /** Draws the small window of the calendar, whichever view is in the picture. */
 export const SmallWindows = () => {
   const calendar = useCalendar();
-  // The focus goes back, unless someone has taken it out of the window already, such as to the slider.
-  const close = () => calendar.closeWindow(!!document.activeElement?.closest(".k2-tcal-window"));
+  const close = () => calendar.closeWindow();
   // Another picture or another step: what it belonged to is gone.
   createEffect(on([calendar.picture, calendar.step], close, { defer: true }));
   // One that opened while the picture still rolls goes along; a new movement closes it.
@@ -324,7 +314,7 @@ export const SmallWindows = () => {
   createEffect(
     on(calendar.index, (index, before) => {
       const shown = untrack(calendar.window);
-      if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) calendar.closeWindow(true);
+      if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) close();
       else calendar.placeWindow();
     }),
   );
