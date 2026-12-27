@@ -14,6 +14,7 @@ declare global {
     mountHead: () => void;
     mountControls: () => void;
     headMountedFrame: ReturnType<typeof headGeometry>;
+    countIsVisible: typeof countIsVisible;
   }
 }
 
@@ -34,6 +35,7 @@ const build = await Bun.build({
     import { Dynamic, render } from "solid-js/web";
     import { AppWorkspace, ViewTabs, FilterChip, IconButton, PageTrailProvider, Tabs, SegmentedControl } from ${JSON.stringify(resolve(workspaceDist, "browser/index.js"))};
     const tree = ${workspaceTree.toString()};
+    window.countIsVisible = ${countIsVisible.toString()};
     window.mountHead = () => {
       const root = document.getElementById("app");
       root.replaceChildren();
@@ -83,6 +85,28 @@ function headGeometry() {
     return { x, y, width, height };
   });
 }
+// A count may leave its text below a one-line clipping box instead of using display:none. Runs in the page.
+function countIsVisible(element: Element) {
+  if (!element.checkVisibility()) return false;
+  const text = element.getBoundingClientRect();
+  let left = text.left,
+    right = text.right,
+    top = text.top,
+    bottom = text.bottom;
+  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    const style = getComputedStyle(ancestor);
+    const box = ancestor.getBoundingClientRect();
+    if (style.overflowX !== "visible") {
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right);
+    }
+    if (style.overflowY !== "visible") {
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+  }
+  return right > left && bottom > top;
+}
 const rect = async (page: Page, selector: string) => {
   const box = await page.locator(selector).boundingBox();
   expect(box, selector).not.toBeNull();
@@ -114,31 +138,10 @@ const load = async (options: FixtureOptions = {}, viewport = 1440, host = viewpo
   await settled(page);
   return page;
 };
-// A count may leave its text below a one-line clipping box instead of using display:none.
 const countVisible = async (page: Page) => {
   const count = page.locator(".k2b-app-workspace__head-count > span");
   if (!(await count.count())) return false;
-  return count.evaluate((element) => {
-    if (!element.checkVisibility()) return false;
-    const text = element.getBoundingClientRect();
-    let left = text.left,
-      right = text.right,
-      top = text.top,
-      bottom = text.bottom;
-    for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
-      const style = getComputedStyle(ancestor);
-      const box = ancestor.getBoundingClientRect();
-      if (style.overflowX !== "visible") {
-        left = Math.max(left, box.left);
-        right = Math.min(right, box.right);
-      }
-      if (style.overflowY !== "visible") {
-        top = Math.max(top, box.top);
-        bottom = Math.min(bottom, box.bottom);
-      }
-    }
-    return right > left && bottom > top;
-  });
+  return count.evaluate((element) => window.countIsVisible(element));
 };
 const resizeHost = async (page: Page, width: number) => {
   await page.locator("#app").evaluate((element, width) => {
@@ -423,21 +426,22 @@ test("the quiet filtered count disappears before the chips wrap", async () => {
   try {
     expect(await unfiltered.locator(".k2b-app-workspace__head-count").count()).toBe(0);
     expect(await countVisible(page)).toBe(true);
-    let firstChange = false;
-    for (let width = 1420; width >= 600; width -= 20) {
-      await resizeHost(page, width);
-      const count = await countVisible(page);
-      const tabs = await rect(page, ".k2b-view-tabs");
-      const filters = await rect(page, ".k2b-app-workspace__head-filters");
-      const wrapped = filters.y >= tabs.y + tabs.height;
-      if (!count || wrapped) {
-        expect(count, `first change at ${width}px`).toBe(false);
-        expect(wrapped, `chips still in row one at ${width}px`).toBe(false);
-        firstChange = true;
-        break;
+    // Narrow in steps inside the page: a trip or a frame per step is too slow for the time limit on a busy machine.
+    // The count and the wrap are CSS alone, so reading a box lays the new width out.
+    const firstChange = await page.evaluate(() => {
+      const host = document.getElementById("app")!;
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      for (let width = 1420; width >= 600; width -= 20) {
+        host.style.width = `${width}px`;
+        const element = document.querySelector(".k2b-app-workspace__head-count > span");
+        const count = !!element && window.countIsVisible(element);
+        const wrapped = box(".k2b-app-workspace__head-filters").y >= box(".k2b-view-tabs").bottom;
+        if (!count || wrapped) return { width, count, wrapped };
       }
-    }
-    expect(firstChange).toBe(true);
+      return null;
+    });
+    // At the first change the count has left and the chips are still in row one.
+    expect(firstChange).toEqual({ width: expect.any(Number), count: false, wrapped: false });
   } finally {
     await page.close();
     await unfiltered.close();

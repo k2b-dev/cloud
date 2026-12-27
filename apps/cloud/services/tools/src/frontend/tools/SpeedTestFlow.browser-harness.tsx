@@ -22,7 +22,7 @@ const fixtureFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return Response.json({ token: "00000000-0000-4000-8000-000000000001" }, { status: 201 });
   }
   if (url.pathname === "/session" && init?.method !== "POST") {
-    // the check of the result waits until the test has seen it: the page's clock also runs with the real one
+    // the check of the result waits until the test has seen it and answers it itself
     if (scenario === "verify") await new Promise((resolve) => Reflect.set(globalThis, "answerCheck", resolve));
     return Response.json({ limited: false });
   }
