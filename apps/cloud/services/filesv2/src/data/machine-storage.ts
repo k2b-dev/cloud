@@ -1,20 +1,11 @@
 import { sql } from "@k2b/cloud";
-import { createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 
 export async function migrateMachineStorage() {
   // Keep ownership after account deletion, as with human base claims.
   await sql`CREATE TABLE IF NOT EXISTS filesv2.machine_storage (
-    base_id uuid PRIMARY KEY REFERENCES filesv2.bases(id), owner_id uuid NOT NULL,
+    base_id uuid PRIMARY KEY REFERENCES filesv2.bases(id), owner_id uuid NOT NULL UNIQUE,
     owner_kind text NOT NULL CHECK(owner_kind IN ('agent','standalone')), owner_name text NOT NULL, server_url text NOT NULL
   )`.simple();
-  await createIndexes(sql, "filesv2.machine_storage", [{ name: "filesv2_machine_storage_owner", definition: "(owner_id)" }]);
-  // A storage that was retired and created again leaves its row here. The claim in filesv2.bases keeps the current one unique.
-  const [unique] = await sql<{ name: string }[]>`SELECT conname AS name FROM pg_constraint
-    WHERE conrelid = 'filesv2.machine_storage'::regclass AND contype = 'u'`;
-  if (unique)
-    await withTableLock(sql, "filesv2.machine_storage", (tx) =>
-      tx.unsafe(`ALTER TABLE filesv2.machine_storage DROP CONSTRAINT IF EXISTS "${unique.name}"`).simple(),
-    );
   await sql`CREATE TABLE IF NOT EXISTS filesv2.storage_access (
     base_id uuid NOT NULL REFERENCES filesv2.bases(id), path text NOT NULL,
     access_id uuid PRIMARY KEY REFERENCES auth.access(id) ON DELETE CASCADE
@@ -34,10 +25,6 @@ export async function migrateMachineStorage() {
   await sql`ALTER TABLE filesv2.shares ADD COLUMN IF NOT EXISTS created_by_machine_kind text CHECK(created_by_machine_kind IN ('agent','standalone'))`.simple();
   await sql`ALTER TABLE filesv2.shares ADD COLUMN IF NOT EXISTS created_by_kind text NOT NULL DEFAULT 'user' CHECK(created_by_kind IN ('user','service_account'))`.simple();
 }
-/** The directory name of a machine account's storage. It is not the name of an account, so nothing else takes it. */
-export const machineStorageName = (ownerId: string) => `machine-${ownerId}`;
-const MACHINE_NAME = /^machine-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
-export const machineStorageOwnerId = (name: string): string | null => MACHINE_NAME.exec(name)?.[1] ?? null;
 export const machineStorage = {
   async owner(baseId: string): Promise<string | null> {
     const [row] = await sql<{ owner_id: string }[]>`SELECT owner_id FROM filesv2.machine_storage WHERE base_id=${baseId}::uuid`;

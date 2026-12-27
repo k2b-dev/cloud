@@ -287,15 +287,7 @@ export async function writeS3Segment(
 
 /** One segment from the upload link, read whole before it goes to S3. */
 async function receiveSegment(row: SessionRow, index: number, request: Request, objects: S3Objects): Promise<SessionStatus> {
-  return withSegmentBody(request, index, expectedSegment(row, index), (bytes) => storeSegment(row, index, bytes, objects, request.signal));
-}
-/** Reads exactly the `expected` bytes of a segment. All segments that this process holds at once share one memory budget. */
-export async function withSegmentBody<T>(
-  request: Request,
-  index: number,
-  expected: number,
-  run: (bytes: Uint8Array<ArrayBuffer>) => Promise<T>,
-): Promise<T> {
+  const expected = expectedSegment(row, index);
   const declared = request.headers.get("content-length");
   if (declared === null || !/^\d+$/.test(declared) || Number(declared) !== expected)
     throw fail(400, "invalid_argument", `Segment ${index} must hold ${expected} bytes.`);
@@ -318,7 +310,7 @@ export async function withSegmentBody<T>(
       await reader.cancel().catch(() => {});
     }
     if (offset !== expected) throw fail(400, "invalid_argument", "Segment is shorter than declared.");
-    return await run(bytes);
+    return await storeSegment(row, index, bytes, objects, request.signal);
   } finally {
     bufferedBytes -= expected;
   }

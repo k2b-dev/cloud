@@ -24,13 +24,7 @@ export async function uploadFile(
     commit: (id: string, signal: AbortSignal) => Promise<EntryResult>;
     abort: (id: string, signal: AbortSignal) => Promise<void>;
   },
-  options: {
-    retryDelays?: readonly number[];
-    /** Sends the parts, when the session's address needs more than the address itself. */
-    request?: typeof fetch;
-    /** Keep the session when the command is stopped, so the same command goes on where it was. */
-    resumeAfterCancel?: boolean;
-  } = {},
+  options: { retryDelays?: readonly number[] } = {},
 ) {
   const controller = new AbortController();
   const signal = controller.signal;
@@ -103,7 +97,6 @@ export async function uploadFile(
             }
           },
           onProgress: progress,
-          request: options.request,
           failure: cliText(ctx, { en: "Filegate upload failed.", de: "Der Filegate-Upload ist fehlgeschlagen." }),
         });
         progress(info.size);
@@ -162,8 +155,7 @@ export async function uploadFile(
     }
   } catch (caught) {
     const error = signal.aborted ? caught : uploadRequestFailure(caught, "", signal);
-    const action =
-      signal.aborted && options.resumeAfterCancel ? "keep" : uploadFailureAction(error, { session, committing, cancelled: signal.aborted });
+    const action = uploadFailureAction(error, { session, committing, cancelled: signal.aborted });
     if (action === "drop" && storageKey) await ctx.setDefault(storageKey, undefined);
     // The key goes only after Cloud confirmed the abort; otherwise a rerun resumes or retries the abort.
     if (action === "abort" && session)

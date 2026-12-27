@@ -33,7 +33,6 @@ import { machineStorage } from "../data/machine-storage";
 import type { MachineOwner, MachineStorage } from "../machine-contracts";
 import { FilesError } from "./errors";
 import { relativePath } from "./paths";
-import { S3_ROOT } from "./s3-root";
 
 const requestIds = new WeakMap<RequestActor, string>();
 /** Each transport call gets its own actor object, so concurrent requests cannot share audit context. */
@@ -112,7 +111,7 @@ const principalCondition = (actor: RequestActor) =>
 const ownBases = (identityIds: readonly string[]) =>
   identityIds.length
     ? sql`COALESCE((SELECT jsonb_agg(to_jsonb(o)) FROM filesv2.bases o
-      WHERE o.area = 'cloud' AND o.superseded_at IS NULL AND o.identity_id = ANY(${toPgUuidArray([...identityIds])}::uuid[])), '[]'::jsonb)`
+      WHERE o.area = 'cloud' AND o.identity_id = ANY(${toPgUuidArray([...identityIds])}::uuid[])), '[]'::jsonb)`
     : sql`'[]'::jsonb`;
 type LookedUpStorage = Binding & { server_url: string; owner: MachineOwner };
 /** Search resolves only its requested storage bases, with presentation facts in the same statement. */
@@ -302,8 +301,8 @@ export async function machineOwner(baseId: string): Promise<MachineOwner | null>
 }
 export async function listMachineStorage(after?: string): Promise<{ items: MachineStorage[]; next: string | null }> {
   const rows = await sql<
-    (Binding & { provisioned: boolean; superseded: boolean })[]
-  >`SELECT b.*,b.superseded_at IS NOT NULL AS superseded,EXISTS(SELECT 1 FROM filesv2.operations o WHERE o.base_id=b.id AND o.action='create' AND o.state='complete') AS provisioned FROM filesv2.bases b JOIN filesv2.machine_storage m ON m.base_id=b.id
+    (Binding & { provisioned: boolean })[]
+  >`SELECT b.*,EXISTS(SELECT 1 FROM filesv2.operations o WHERE o.base_id=b.id AND o.action='create' AND o.state='complete') AS provisioned FROM filesv2.bases b JOIN filesv2.machine_storage m ON m.base_id=b.id
     WHERE (${after ?? null}::uuid IS NULL OR b.id>${after ?? null}::uuid) ORDER BY b.id LIMIT 51`;
   return {
     items: await Promise.all(
@@ -313,9 +312,6 @@ export async function listMachineStorage(after?: string): Promise<{ items: Machi
         owner: (await machineOwner(row.id))!,
         area: row.area,
         state: row.lifecycle === "active" && !row.provisioned ? "provisioning" : row.lifecycle,
-        path: row.path,
-        backend: row.root === S3_ROOT ? ("s3" as const) : ("filegate" as const),
-        superseded: row.superseded,
       })),
     ),
     next: rows.length > 50 ? rows[49]!.id : null,

@@ -27,8 +27,6 @@ export type Upload = {
   created_at: Date;
   updated_at: Date;
   activity_recorded: boolean;
-  /** Opened through the administration. Only its routes, which check the role each time, continue such an upload. */
-  administrative: boolean;
 };
 const normalize = (row: Upload): Upload => ({
   ...row,
@@ -53,7 +51,6 @@ export const sameUploadExecution = (a: ExecutionIdentity | null, b: ExecutionIde
   canonical(normalizeExecution(a)) === canonical(normalizeExecution(b));
 type Reservation = Pick<Upload, "id" | "base_id" | "user_id" | "root" | "path" | "size" | "server_url"> & {
   expected_revision?: string | null;
-  administrative?: boolean;
   write_options: WriteOptions;
   execution: ExecutionIdentity | null;
 };
@@ -72,7 +69,6 @@ function verifyReservation(row: Upload, input: Reservation & { share_id?: string
     row.size !== input.size ||
     row.server_url !== input.server_url ||
     row.share_id !== (input.share_id ?? null) ||
-    row.administrative !== (input.administrative ?? false) ||
     !sameUploadOptions(reservationOptions(row.write_options), reservationOptions(input.write_options)) ||
     !sameUploadExecution(row.execution, input.execution)
   )
@@ -175,8 +171,8 @@ export const uploads = {
       }
       const [row] = await tx<
         Upload[]
-      >`INSERT INTO filesv2.uploads(id,base_id,user_id,root,path,size,error_code,server_url,write_options,execution,expected_revision,administrative)
-        VALUES(${input.id},${input.base_id}::uuid,${input.user_id}::uuid,${input.root},${input.path},${input.size},'opening',${input.server_url},${input.write_options},${normalizeExecution(input.execution)},${input.expected_revision ?? null},${input.administrative ?? false}) RETURNING *`;
+      >`INSERT INTO filesv2.uploads(id,base_id,user_id,root,path,size,error_code,server_url,write_options,execution,expected_revision)
+        VALUES(${input.id},${input.base_id}::uuid,${input.user_id}::uuid,${input.root},${input.path},${input.size},'opening',${input.server_url},${input.write_options},${normalizeExecution(input.execution)},${input.expected_revision ?? null}) RETURNING *`;
       const normalized = normalize(row!);
       return recordHistory(tx, normalized, history);
     });

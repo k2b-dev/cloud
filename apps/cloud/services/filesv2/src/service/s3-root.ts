@@ -8,7 +8,6 @@ import {
   type DownloadOptions,
   FilegateError,
   type IndexStatus,
-  type Keep,
   type ListingOptions,
   type Metadata,
   type Node,
@@ -49,6 +48,7 @@ import {
   s3SessionSegments,
   writeS3Segment,
 } from "./s3-sessions";
+import { pruneAfterVersion } from "./version-retention";
 
 /**
  * The root name of every S3 base. Filegate root names allow only letters, digits, `_` and `-`, so this name never names a
@@ -117,13 +117,14 @@ type PublishedObject = {
   metadata?: Record<string, unknown> | null;
 };
 
-/** Filegate's default version policy: a replaced revision becomes a version unless one was kept in the last minute. */
-export const VERSION_KEEP: Keep = { last: 10, hourly: 0, daily: 30, weekly: 0, monthly: 12 };
+/** A replaced revision becomes a version unless one was kept in this time (Filegate's cooldown). */
 const VERSION_COOLDOWN_MS = 60_000;
 /** Filegate's bound for one tree copy. */
 const TREE_COPY_ENTRIES = 100_000;
 /** The longest one copy, move or removal may run, waits for locks included: what Files grants a Filegate tree operation. */
 const TREE_MS = 10 * 60 * 1000;
+/** What Files reads of a root. Which versions stay is Filegate's own policy there and a setting here, so it is not part. */
+export type FilesRootInfo = Omit<RootInfo, "versioning"> & { versioning: Pick<RootInfo["versioning"], "enabled"> };
 /** Bounds of one client. Production uses the defaults; tests shrink them to reach a bound quickly. */
 export type S3Tuning = {
   treeMs?: number;
@@ -136,39 +137,6 @@ export type S3Tuning = {
 type BeforeStatement = () => Promise<void>;
 const unbudgeted: BeforeStatement = async () => {};
 const METADATA_BYTES = 8192;
-
-const utcBucket: Record<Exclude<keyof Keep, "last">, (at: Date) => string> = {
-  hourly: (at) => at.toISOString().slice(0, 13),
-  daily: (at) => at.toISOString().slice(0, 10),
-  // Weeks start on Monday (UTC).
-  weekly: (at) =>
-    new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() - ((at.getUTCDay() + 6) % 7))).toISOString().slice(0, 10),
-  monthly: (at) => at.toISOString().slice(0, 7),
-};
-
-/**
- * The versions a keep policy drops: the newest `last` stay, and each tier keeps the newest version of each of its
- * newest UTC buckets that hold a version. Tiers add up; pinned versions are never passed in and count for no tier.
- *
- * Filegate counts a tier's buckets back from now instead (the last 30 days, the last 12 months), so its versions age
- * out. Here a tier keeps the newest buckets that have versions, and pruning runs only when a version is kept: a
- * rarely changed file keeps old versions longer. This keeps every version Filegate keeps and never drops more.
- */
-export function versionsToPrune(versions: readonly { id: string; at: Date }[], keep: Keep): string[] {
-  const newest = [...versions].sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : -1));
-  const kept = new Set(newest.slice(0, Math.max(0, keep.last)).map((version) => version.id));
-  for (const tier of ["hourly", "daily", "weekly", "monthly"] as const) {
-    const seen = new Set<string>();
-    for (const version of newest) {
-      if (seen.size >= keep[tier]) break;
-      const bucket = utcBucket[tier](version.at);
-      if (seen.has(bucket)) continue;
-      seen.add(bucket);
-      kept.add(version.id);
-    }
-  }
-  return newest.filter((version) => !kept.has(version.id)).map((version) => version.id);
-}
 
 const fail = (status: number, code: string, message: string) => new FilegateError(status, code, message);
 const notFound = () => fail(404, "not_found", "Entry does not exist.");
@@ -531,9 +499,9 @@ export class S3RootClient {
 
   /**
    * Constant cost: Files reads this on ordinary requests, and one name serves every S3 base, so totals would grow with
-   * the installation. Usage per base comes from its own path range instead.
+   * the installation. Usage per base comes from its own path range instead, and which versions stay from the setting.
    */
-  async info(): Promise<RootInfo> {
+  async info(): Promise<FilesRootInfo> {
     return {
       name: this.name,
       stableIds: true,
@@ -541,7 +509,7 @@ export class S3RootClient {
       execution: false,
       index: { enabled: false, rebuilding: false, scanned: 0, lastBuilt: null, durationMs: 0 },
       stats: null,
-      versioning: { enabled: true, keep: VERSION_KEEP },
+      versioning: { enabled: true },
       cooldown: "1m",
       versions: 0,
       versionBytes: 0,
@@ -798,13 +766,6 @@ export class S3RootClient {
     });
   }
 
-  /** A part of the current bytes, read from the object store. */
-  async contentRange(path: string, range: { start: number; endExclusive: number }, signal?: AbortSignal): Promise<Response> {
-    const { revision } = await this.#current(path);
-    const length = range.endExclusive - range.start;
-    return new Response(this.objects.file(revision.object_key).stream({ maxBytes: Math.max(1, length), range, signal }));
-  }
-
   /** A signed S3 GET for the current bytes; like a Filegate lease, it expires and names the file. */
   async directDownload(path: string, options: DownloadOptions = {}): Promise<DirectURL> {
     const { revision } = await this.#current(path);
@@ -954,9 +915,9 @@ export class S3RootClient {
     await writeS3Segment(this.name, id, index, bytes, this.objects, signal);
   }
 
-  async commitSession(id: string, snapshot?: "always"): Promise<Node> {
+  async commitSession(id: string): Promise<Node> {
     return commitS3Session(this.name, id, this.objects, await s3FileLimit(), (path, object, options, published) =>
-      this.publish(path, object, { ...options, snapshot }, published),
+      this.publish(path, object, options, published),
     );
   }
 
@@ -1092,7 +1053,7 @@ export class S3RootClient {
     });
   }
 
-  /** Keep a replaced revision as a version, or drop it inside the cooldown; then apply the keep policy. */
+  /** Keep a replaced revision as a version, or drop it inside the cooldown; then remove what no longer fits. */
   async #retire(tx: typeof sql, entryId: string, revisionId: string, at: Date, always: boolean) {
     if (!always) {
       const [recent] = await tx`
@@ -1108,20 +1069,7 @@ export class S3RootClient {
       }
     }
     await tx`UPDATE filesv2.s3_revisions SET retired_at = ${at} WHERE id = ${revisionId}`;
-    const versions = await tx<{ id: string; retired_at: Date }[]>`
-      SELECT id, retired_at FROM filesv2.s3_revisions WHERE entry_id = ${entryId} AND retired_at IS NOT NULL AND NOT pinned`;
-    const drop = versionsToPrune(
-      versions.map((row) => ({ id: row.id, at: new Date(row.retired_at) })),
-      VERSION_KEEP,
-    );
-    if (drop.length === 0) return;
-    const gone = await tx<
-      { object_key: string }[]
-    >`DELETE FROM filesv2.s3_revisions WHERE id = ANY(${sql.array(drop, "uuid")}::uuid[]) RETURNING object_key`;
-    await scheduleObjectDeletions(
-      tx,
-      gone.map((row) => row.object_key),
-    );
+    await pruneAfterVersion(tx, entryId);
   }
 
   async #freeName(tx: typeof sql, path: string): Promise<string> {

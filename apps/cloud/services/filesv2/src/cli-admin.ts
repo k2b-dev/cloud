@@ -22,6 +22,7 @@ import {
   AdoptInputSchema,
   type ArchivePage,
   ConfigurationInputSchema,
+  DEFAULT_VERSION_RETENTION,
   type DownloadLease,
   type FileVersion,
   type InventoryState,
@@ -46,6 +47,10 @@ const machineRow = (item: MachineStorage) => ({
   address: item.superseded ? null : `${item.area}/machines/${item.owner.id}`,
   actions: { browse: !item.superseded, retire: item.state === "active" },
 });
+
+const versionDefaults = Object.entries(DEFAULT_VERSION_RETENTION)
+  .map(([field, number]) => `${field} ${number}`)
+  .join(", ");
 
 export function adminCommands(locale?: string) {
   const t = (text: CloudCliText) => localizeCloudCliText(locale, text);
@@ -256,23 +261,32 @@ export function adminCommands(locale?: string) {
       summary: t({ en: "Read configuration without the backend token", de: "Konfiguration ohne Backend-Token lesen" }),
       async run({ ctx }) {
         const value = await admin(ctx, { includeEntries: "false" });
-        if (!printStructured(ctx, value.configuration)) ctx.print(JSON.stringify(value.configuration, null, 2));
+        // The numbers as read travel with the file, so set refuses to replace others that were saved meanwhile.
+        const configuration = { ...value.configuration, versionsBefore: value.configuration.versions };
+        if (!printStructured(ctx, configuration)) ctx.print(JSON.stringify(configuration, null, 2));
       },
     }),
     command("admin configuration reset", {
       summary: t({ en: "Reset Files configuration to defaults", de: "Dateien-Konfiguration auf Standardwerte zurücksetzen" }),
+      description: t({
+        en: `Also sets the numbers of the versions back to ${versionDefaults}. Maintenance then removes versions that no longer fit.`,
+        de: `Setzt auch die Zahlen der Versionen auf ${versionDefaults} zurück. Die Wartung entfernt danach Versionen, die nicht mehr passen.`,
+      }),
       flags: { yes },
       examples: ["cld filesv2 admin configuration reset --yes"],
       async run({ ctx, flags }) {
         requireYes(flags.yes);
-        await result(ctx, await api(ctx).admin.configuration.$delete(), { en: "Configuration reset.", de: "Konfiguration zurückgesetzt." });
+        await result(ctx, await api(ctx).admin.configuration.$delete(), {
+          en: `Configuration reset. Versions: ${versionDefaults}.`,
+          de: `Konfiguration zurückgesetzt. Versionen: ${versionDefaults}.`,
+        });
       },
     }),
     command("admin configuration set", {
       summary: t({ en: "Replace configuration from a JSON file or stdin", de: "Konfiguration aus JSON-Datei oder stdin ersetzen" }),
       description: t({
-        en: "Omit token or leave it empty to retain the saved token. When unreadable is true, a nonempty token is required to replace the configuration. Use --input-file or --stdin to keep secrets out of arguments.",
-        de: "Ohne token oder bei leerem token bleibt der gespeicherte Token erhalten. Wenn unreadable true ist, ist ein nicht leerer Token zum Ersetzen der Konfiguration erforderlich. Verwende --input-file oder --stdin, damit Secrets nicht in Argumenten stehen.",
+        en: "Omit token or leave it empty to retain the saved token. When unreadable is true, a nonempty token is required to replace the configuration. Use --input-file or --stdin to keep secrets out of arguments. versions holds how many versions of a file in object storage stay, as last, days, weeks and months; without it the saved numbers stay. versionsBefore holds the numbers that get read; if others are saved by now, set saves nothing. Remove it to replace the numbers in any case.",
+        de: "Ohne token oder bei leerem token bleibt der gespeicherte Token erhalten. Wenn unreadable true ist, ist ein nicht leerer Token zum Ersetzen der Konfiguration erforderlich. Verwende --input-file oder --stdin, damit Secrets nicht in Argumenten stehen. versions sagt, wie viele Versionen einer Datei im Objektspeicher bleiben, als last, days, weeks und months; ohne versions bleiben die gespeicherten Zahlen. versionsBefore enthält die Zahlen, die get gelesen hat; sind inzwischen andere gespeichert, speichert set nichts. Entferne es, um die Zahlen auf jeden Fall zu ersetzen.",
       }),
       flags: {
         yes,

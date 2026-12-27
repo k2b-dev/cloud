@@ -1,6 +1,6 @@
 import { Filegate, type ListingOptions, type RootClient } from "@k2b/filegate";
 import { filegateMutation, type Mutation } from "./activity";
-import { S3_ROOT, type S3LifecycleReceipt, S3RootClient, storageServer } from "./s3-root";
+import { type FilesRootInfo, S3_ROOT, type S3LifecycleReceipt, S3RootClient, storageServer } from "./s3-root";
 
 type SearchOptions = ListingOptions & { path: string; storage: string; signal?: AbortSignal };
 
@@ -136,7 +136,7 @@ export class FilesRoot {
     await this.guard?.check("write", path, method === "commitSession" || method === "abortSession");
     return filegateMutation(this.serverUrl, this.name, method, path, run);
   }
-  info(...args: Parameters<RootClient["info"]>) {
+  info(...args: Parameters<RootClient["info"]>): Promise<FilesRootInfo> {
     return this.#client.info(...args);
   }
   resolve(...args: Parameters<RootClient["resolve"]>) {
@@ -162,14 +162,6 @@ export class FilesRoot {
   }
   contentRaw(...args: Parameters<RootClient["contentRaw"]>) {
     return this.#read(args[0], () => this.#client.contentRaw(...args));
-  }
-  contentRange(...args: Parameters<S3RootClient["contentRange"]>) {
-    const client = this.#client;
-    if (!(client instanceof S3RootClient)) throw new Error("Only S3 storage reads a range in this process.");
-    return this.#read(args[0], () => client.contentRange(...args));
-  }
-  sessionSegments(...args: Parameters<RootClient["sessionSegments"]>) {
-    return this.#client.sessionSegments(...args);
   }
   async directDownload(...args: Parameters<RootClient["directDownload"]>) {
     await this.guard?.check("read", args[0]);
@@ -233,16 +225,8 @@ export class FilesRoot {
     if (!(this.#client instanceof S3RootClient)) throw new Error("Only S3 storage takes segments in this process.");
     return this.#client.writeSegment(...args);
   }
-  /**
-   * `replaced` names the file whose present content has to stay as a version. A replacement on its own keeps none while
-   * another version is younger than the root's cooldown.
-   */
-  commitSession(id: string, replaced?: string) {
-    return this.#mutate("commitSession", id, async () => {
-      if (this.#client instanceof S3RootClient) return this.#client.commitSession(id, replaced === undefined ? undefined : "always");
-      if (replaced !== undefined) await this.#client.snapshot(replaced);
-      return this.#client.commitSession(id);
-    });
+  commitSession(...args: Parameters<RootClient["commitSession"]>) {
+    return this.#mutate("commitSession", args[0], () => this.#client.commitSession(...args));
   }
   abortSession(...args: Parameters<RootClient["abortSession"]>) {
     return this.#mutate("abortSession", args[0], () => this.#client.abortSession(...args));

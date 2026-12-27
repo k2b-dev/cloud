@@ -31,6 +31,7 @@ export const configuration: PublicConfiguration = {
   collabora: { url: "https://office.example.org", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
   tokenConfigured: true,
   unreadable: false,
+  versions: { last: 10, days: 30, weeks: 0, months: 12 },
 };
 
 const actions = (state: InventoryState) => ({
@@ -177,6 +178,7 @@ export const browse: AdminBrowseResult = {
   path: "Projekte",
   next: null,
   versioningEnabled: true,
+  versionRule: { last: 10, days: 30, weeks: 0, months: 12 },
   items: [
     { name: "Archiv 2025", path: "Projekte/Archiv 2025", directory: true, size: 0, modified: "2026-01-12T08:14:00.000Z" },
     { name: "Küche Lindqvist", path: "Projekte/Küche Lindqvist", directory: true, size: 0, modified: "2026-11-30T09:40:00.000Z" },
@@ -487,13 +489,15 @@ export const settingsStates: Record<string, () => FilesAdminData> = {
     availability: { localLinuxEnabled: true, freeipaEnabled: true },
     root: result([]).root,
     issue: null,
+    deletedObjectDays: 30,
   }),
   "einstellungen-unlesbar": () => ({
     view: "settings",
-    configuration: { ...configuration, unreadable: true },
+    configuration: { ...configuration, unreadable: true, versions: null },
     availability: { localLinuxEnabled: true, freeipaEnabled: true },
     root: null,
     issue: null,
+    deletedObjectDays: 30,
   }),
 };
 
@@ -661,9 +665,6 @@ const machine = (name: string, kind: "agent" | "standalone", state: string) => (
   owner: { id: crypto.randomUUID(), name, kind },
   area: "cloud" as const,
   state,
-  path: `users/${name}`,
-  backend: "s3" as const,
-  superseded: false,
 });
 export const machineStorages = [
   machine("Rechnungs-Agent", "agent", "active"),

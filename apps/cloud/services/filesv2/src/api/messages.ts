@@ -1,3 +1,5 @@
+import { VERSION_RETENTION_LIMITS as limits } from "../contracts";
+
 const messages: Record<string, [string, string]> = {
   invalid_input: ["Check your selection and the values you entered.", "Prüfe deine Auswahl und die eingegebenen Werte."],
   pdf_encrypted: [
@@ -130,22 +132,6 @@ const messages: Record<string, [string, string]> = {
     "The archive container is not exclusively accessible to the Filegate service. Check ownership and permissions.",
     "Der Archivcontainer ist nicht ausschließlich für den Filegate-Dienst zugänglich. Eigentümer und Rechte prüfen.",
   ],
-  retired_in_place: [
-    "The retired directory still stands where the new one would go. Choose object storage for new storage, or move the old directory away on the file server.",
-    "Das stillgelegte Verzeichnis steht noch dort, wo das neue hinkäme. Wähle für neue Ablagen den Objektspeicher oder verschiebe das alte Verzeichnis auf dem Dateiserver.",
-  ],
-  superseded: [
-    "This directory belongs to a retired storage. The account has a new storage at another place.",
-    "Dieses Verzeichnis gehört zu einer stillgelegten Ablage. Das Konto hat an einem anderen Ort eine neue Ablage.",
-  ],
-  admin_upload_linux: [
-    "Files under freeipa/ belong to Linux identities. The administration cannot upload into them.",
-    "Dateien unter freeipa/ gehören Linux-Identitäten. Die Administration kann dort nichts hochladen.",
-  ],
-  identity_not_found: [
-    "There is no local account or group with this name.",
-    "Es gibt kein lokales Konto und keine lokale Gruppe mit diesem Namen.",
-  ],
   path_conflict: [
     "The target path already exists. Existing contents were not replaced.",
     "Der Zielpfad existiert bereits. Vorhandene Inhalte wurden nicht ersetzt.",
@@ -165,6 +151,26 @@ const messages: Record<string, [string, string]> = {
   ],
   freeipa_disabled: ["Enable FreeIPA before enabling FreeIPA files.", "Aktiviere FreeIPA, bevor du FreeIPA-Dateien aktivierst."],
   invalid_configuration: ["Check the Filegate URL and storage configuration.", "Prüfe Filegate-URL und Ablagenkonfiguration."],
+  versions_last: [
+    `Versions, last versions: enter a whole number from ${limits.last.min} to ${limits.last.max}.`,
+    `Versionen, letzte Versionen: Gib eine ganze Zahl von ${limits.last.min} bis ${limits.last.max} ein.`,
+  ],
+  versions_days: [
+    `Versions, days: enter a whole number from ${limits.days.min} to ${limits.days.max}.`,
+    `Versionen, Tage: Gib eine ganze Zahl von ${limits.days.min} bis ${limits.days.max} ein.`,
+  ],
+  versions_weeks: [
+    `Versions, weeks: enter a whole number from ${limits.weeks.min} to ${limits.weeks.max}.`,
+    `Versionen, Wochen: Gib eine ganze Zahl von ${limits.weeks.min} bis ${limits.weeks.max} ein.`,
+  ],
+  versions_months: [
+    `Versions, months: enter a whole number from ${limits.months.min} to ${limits.months.max}.`,
+    `Versionen, Monate: Gib eine ganze Zahl von ${limits.months.min} bis ${limits.months.max} ein.`,
+  ],
+  versions_changed: [
+    "Somebody changed the numbers of the versions meanwhile, so this request saved nothing. Read the settings again before you save.",
+    "Jemand hat die Zahlen der Versionen inzwischen geändert, deshalb hat diese Anfrage nichts gespeichert. Lies die Einstellungen neu, bevor du speicherst.",
+  ],
   root_target_required: [
     "Use the storage-root entry ref from bases.list as the target and put the folder in path.",
     "Verwende den Wurzelverweis aus bases.list als Ziel und gib den Ordner in path an.",

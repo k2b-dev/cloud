@@ -96,18 +96,32 @@ alerts come first, then warnings, failed checks, and missing data.
 
 ## Connect a source
 
-You need edit access. On **Sources**, choose **New source** and give the
-source a name you will recognize.
+You need edit access. On **Sources**, choose **New source** and pick who takes
+the first step:
 
-- Choose **Send** for a server or script. Under **Expected data**, optionally
-  choose **At regular intervals** and enter seconds, or choose **Daily by a
-  time** and enter a time in the base time zone. Choose **Add**. A base
-  administrator can open **Connect** and create a separate API key for each
+- **Your system sends** fits a server or script that reports by itself. Under
+  **When does data arrive?**, choose how often you expect it, or
+  **Irregularly**. Pulse then tells you when data is late. After **Add**, a
+  base administrator can open **Connect** and create a separate API key for each
   [HTTP collector](/en/apps/pulse/automation#send-a-batch-with-http-ingest).
-- Choose **Pull** for Prometheus. Enter the **Endpoint URL** and **Scrape
-  interval**. To collect only some families, enter their names or a prefix
-  such as `node_*` under **Only these metrics (empty = all)**. Choose **Add**.
-  Internal endpoints need [approval for this base](/en/apps/pulse/automation#scrape-prometheus-metrics).
+- **Pulse fetches** fits an address with metrics in Prometheus format. Enter the
+  **Address**, choose the interval under **How often?**, and enter a **Key** if
+  the address needs one. Then choose **Add**. If the dialog says **Not released**,
+  the address is internal and needs
+  [approval for this base](/en/apps/pulse/automation#scrape-prometheus-metrics).
+
+The **Name** is optional, but it helps you find the source again. If Pulse
+refuses the source, your entries stay in the dialog. If you are signed out,
+choose **Sign in again**. The sign-in opens in a new tab; then return to the
+dialog and choose **Add** once more.
+
+Some settings are only in **Edit**, after the source exists:
+
+- For a source that sends, choose **Other interval** or **Daily by a time** under
+  **Expected data**. The time is in the base time zone.
+- For a source that Pulse fetches, choose **Other interval** to enter your own
+  number of seconds. To collect only some metrics, enter their names or a prefix such as
+  `node_*` under **Only these metrics (empty = all)**.
 
 Look for **Delivers** and a recent **Last input**. If the initial fetch fails,
 open the new source and correct its settings. If Pulse lost the response to

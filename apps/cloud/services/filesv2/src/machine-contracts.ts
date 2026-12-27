@@ -16,14 +16,4 @@ export const StorageGrantInputSchema = z
   })
   .strict();
 export type MachineOwner = { id: string; name: string; kind: "standalone" | "agent" };
-export type MachineStorage = {
-  id: string;
-  baseId: string;
-  owner: MachineOwner;
-  area: "cloud" | "freeipa";
-  state: string;
-  path: string;
-  backend: "s3" | "filegate";
-  /** Retired and created again since: the account's current storage is another row. */
-  superseded: boolean;
-};
+export type MachineStorage = { id: string; baseId: string; owner: MachineOwner; area: "cloud" | "freeipa"; state: string };

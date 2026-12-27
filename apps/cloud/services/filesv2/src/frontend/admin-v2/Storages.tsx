@@ -773,9 +773,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                   title: t().machineState,
                                   width: { fixed: 180 },
                                   cell: (storage) => (
-                                    <State tone={["active", "retired"].includes(storage.state) ? "quiet" : "run"}>
-                                      {machines.stateWord(storage.state)}
-                                    </State>
+                                    <State tone={storage.state === "active" ? "quiet" : "run"}>{machines.stateWord(storage.state)}</State>
                                   ),
                                 },
                               ]}

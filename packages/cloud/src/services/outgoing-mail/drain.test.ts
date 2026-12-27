@@ -37,6 +37,7 @@ const row: MessageRow = {
   cursor_created_at: new Date().toISOString(),
   sent_at: null,
   content_purged_at: null,
+  carries_access: false,
 };
 
 test("the run window stops new claims, lets the current attempt finish, and heartbeats afterward", async () => {

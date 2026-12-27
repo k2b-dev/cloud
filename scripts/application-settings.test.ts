@@ -37,6 +37,7 @@ const ownerKeys = [
   "pulse.base_creation",
   "pulse.default_profile",
   "filesv2.configuration",
+  "filesv2.versions",
   "notebooks.reindex_cron",
   "notebooks.snapshot_cron",
   "gateway.health_check_schedule",

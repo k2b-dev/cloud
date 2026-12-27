@@ -33,8 +33,9 @@ test("every hover style asks for a pointer that hovers, so a tap leaves none beh
   const styles = (file: string) => postcss.parse(readFileSync(resolve(import.meta.dir, "../styles", file), "utf8"));
   const sheets = {
     "v2.css": root,
-    // the other sheets a v2 page shows: its charts, and the shared navigation in Cloud's phone menu
+    // the other sheets a v2 page shows: its charts, its time calendar, and the shared navigation in Cloud's phone menu
     "chart.css": styles("chart.css"),
+    "time-calendar.css": styles("../v2/time-calendar/time-calendar.css"),
     "index.css (navigation)": styles("index.css"),
   };
   const open: string[] = [];
@@ -259,8 +260,6 @@ const foreignVariables = new Set([
   "--k2-cell-height", // watchCell writes the row height, text inset and measured draft height on the editor layer.
   "--k2-cell-inset",
   "--k2-edit-height",
-  "--k2-pending-rows", // Pending sets both on the grid from its items, including after a list change.
-  "--k2-pending-count",
   "--slider-indicator-size",
   "--k2-slider-zero",
   "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)

@@ -19,7 +19,7 @@ export async function activityFilegateCommand(args: string[], signal: AbortSigna
 }
 
 /** Explicit local test target, or an isolated daemon in CI; never silently skip storage assertions. */
-export async function activityFilegate(): Promise<{ url: string; token: string; stop(budgetMs?: number): Promise<void> }> {
+export async function activityFilegate(): Promise<{ url: string; token: string; stop(): Promise<void> }> {
   if (testInfra.filegate) return { url: testInfra.filegate, token: await localFilegateToken(), stop: async () => {} };
   const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const port = reservation.port;
@@ -33,9 +33,9 @@ export async function activityFilegate(): Promise<{ url: string; token: string; 
   let ownsHolder = false;
   const startup = AbortSignal.timeout(20_000);
   const docker = (...args: string[]) => activityFilegateCommand(args, startup);
-  // Startup plus cleanup must fit inside the existing 30-second setup hook. After a test with much data there is more time.
-  async function stop(budgetMs = 5_000) {
-    const cleanup = AbortSignal.timeout(budgetMs);
+  async function stop() {
+    // Startup plus cleanup must fit inside the existing 30-second setup hook.
+    const cleanup = AbortSignal.timeout(5_000);
     try {
       if (ownsContainer) {
         await activityFilegateCommand(["rm", "--force", name], cleanup, true);
