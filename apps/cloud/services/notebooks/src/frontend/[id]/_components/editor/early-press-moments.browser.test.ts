@@ -206,6 +206,15 @@ const OTHERS: Record<string, { element: (view: Locator) => Locator; done: (page:
     element: (view) => view.locator(".cm-tag-add").first(),
     done: (page) => page.locator(".nb-tag-picker").waitFor(),
   },
+  "the button that shows a block's source": {
+    element: (view) => view.getByRole("button", { name: "Show source" }),
+    done: (page) => page.locator(".cm-line").filter({ hasText: ":::toc" }).waitFor(),
+  },
+};
+/** A block shows its source while the caret stands there, and the choice of a tag takes the caret away. */
+const TOGETHER = {
+  "a section, a copy and a tag": Object.values(OTHERS).slice(0, -1),
+  "the source of a block": Object.values(OTHERS).slice(-1),
 };
 const recordCopies = (page: Page) =>
   page.addInitScript(() => {
@@ -216,8 +225,8 @@ const recordCopies = (page: Page) =>
   });
 
 for (const width of [1440, 390])
-  for (const moment of MOMENTS)
-    test(`a press that leaves the text as it is comes too when the person scrolls far: pressed ${moment}, ${width}px`, async () => {
+  for (const [moment, [what, pressed]] of MOMENTS.flatMap((moment) => Object.entries(TOGETHER).map((group) => [moment, group] as const)))
+    test(`a press that leaves the text as it is comes too when the person scrolls far: ${what}, pressed ${moment}, ${width}px`, async () => {
       const context = await openPage(width);
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
@@ -240,7 +249,7 @@ for (const width of [1440, 390])
         if (moment === "while the document opens") await startEditor();
         await settle(page);
         const view = moment === "while the document opens" ? page.locator(".cm-content") : preview;
-        for (const { element } of Object.values(OTHERS)) await (width === 390 ? element(view).tap() : element(view).click());
+        for (const { element } of pressed) await (width === 390 ? element(view).tap() : element(view).click());
         await view
           .locator("[data-line], .cm-line")
           .first()
@@ -256,7 +265,7 @@ for (const width of [1440, 390])
         await settle(page);
         await expectSamePlace(page, place);
         await scrollToTop(page);
-        for (const { done } of Object.values(OTHERS)) await done(page);
+        for (const { done } of pressed) await done(page);
         expect(await page.getByText(CHANGED).count()).toBe(0);
         expect(errors).toEqual([]);
       } finally {

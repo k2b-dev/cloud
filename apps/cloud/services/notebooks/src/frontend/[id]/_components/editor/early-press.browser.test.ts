@@ -433,6 +433,15 @@ const PRESSABLE: Record<string, Pressable> = {
       view.locator('[data-line]:has-text("Ein Abschnitt"), .cm-line:has-text("Ein Abschnitt")').locator(".note-section-arrow"),
     done: (page) => page.locator(".cm-line").filter({ hasText: "Dieser Text gehört dazu." }).waitFor({ state: "detached" }),
   },
+  "the button that shows a block's source": {
+    element: (view) => view.getByRole("button", { name: "Show source" }),
+    done: async (page) => {
+      // It stays open when the person can write, too.
+      await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await settle(page);
+      await page.locator(".cm-line").filter({ hasText: ":::toc" }).waitFor();
+    },
+  },
 };
 
 for (const moment of ["the early view", "an editor whose document is still opening"] as const) {
