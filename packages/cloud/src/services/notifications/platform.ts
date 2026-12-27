@@ -17,6 +17,7 @@ import { encryptSecret } from "../secrets";
 import { ensureNotificationDefinition } from "./catalog";
 import { getNotificationChannel, type NotificationDestination, type ResolvedNotificationRecipient } from "./channels";
 import { processNotificationDelivery } from "./dispatcher";
+import { mailAccessDecision } from "./mail-access";
 import { normalizeNotificationPreview } from "./preview";
 import { enqueueNotificationDeliveries, enqueueNotificationDelivery } from "./runtime";
 
@@ -156,6 +157,7 @@ const prepareChannel = async (input: {
   recipient: ResolvedNotificationRecipient;
   presentation: NotificationPresentation;
   emailPresentation?: () => Promise<EmailNotificationPresentation | undefined>;
+  mailCarriesAccess: boolean;
   required: boolean;
   routePriority: number | null;
   event: { id: string; definitionId: string };
@@ -216,7 +218,13 @@ const prepareChannel = async (input: {
         destinationKey: destination.key,
         destinationLabel: destination.label,
         payloadEncrypted: await encryptSecret(
-          driver.createPayload({ presentation, email: emailPresentation, destination, event: input.event }),
+          driver.createPayload({
+            presentation,
+            email: emailPresentation,
+            ...(input.channel === "email" && input.mailCarriesAccess ? { mailCarriesAccess: true } : {}),
+            destination,
+            event: input.event,
+          }),
         ),
         required: input.required,
         routePriority: input.routePriority,
@@ -335,6 +343,7 @@ export const sendTypedNotification = async <
   }
 
   const event = { id: identity.id, definitionId: definition.id };
+  const mailCarriesAccess = mailAccessDecision(definition) === true;
   let emailPresentationPromise: Promise<EmailNotificationPresentation | undefined> | undefined;
   const emailPresentation = (): Promise<EmailNotificationPresentation | undefined> => {
     emailPresentationPromise ??= definition.email ? Promise.resolve(definition.email(data, renderContext)) : Promise.resolve(undefined);
@@ -349,6 +358,7 @@ export const sendTypedNotification = async <
           recipient: resolved.recipient,
           presentation,
           emailPresentation,
+          mailCarriesAccess,
           required: true,
           routePriority: null,
           event,
@@ -364,6 +374,7 @@ export const sendTypedNotification = async <
           recipient: resolved.recipient,
           presentation,
           emailPresentation,
+          mailCarriesAccess,
           required: false,
           routePriority,
           event,
