@@ -2,7 +2,7 @@ import { fromJSON } from "seroval";
 import { batch, type Component, getOwner, type Owner } from "solid-js";
 import { createComponent, ErrorBoundary, render } from "solid-js/web";
 import { PROPS_COMMENT } from "./props-comment";
-import { captureTypedFields, composingIn, focusInPlace, focusTypedField, restoreTypedFields } from "./typed-fields";
+import { captureTypedFields, composingIn, focusTypedField, restoreFocus, restoreTypedFields } from "./typed-fields";
 
 /** Props received by a configured island error fallback component. */
 export type IslandErrorProps = {
@@ -95,6 +95,25 @@ const notifyMount = () => {
   for (const listener of [...(registry().listeners ?? [])]) listener();
 };
 
+type InnerScroll = { index: number; top: number; left: number };
+/**
+ * The scrolled areas of an island around its focused element, by their place among its elements. Their counterparts in the
+ * new markup begin at the top again, unlike the page and the areas around the island.
+ */
+const innerScrollOf = (island: Element, all: readonly Element[], focused: Element): InnerScroll[] => {
+  const areas: InnerScroll[] = [];
+  for (let area = focused.parentElement; area && area !== island; area = area.parentElement)
+    if (area.scrollTop || area.scrollLeft) areas.push({ index: all.indexOf(area), top: area.scrollTop, left: area.scrollLeft });
+  return areas;
+};
+/** Scrolls a counterpart to the same place, unless the component has placed it itself, and says whether it got there. */
+const scrollBack = (area: Element | undefined, { top, left }: InnerScroll, focused: Element): boolean => {
+  if (!area?.contains(focused)) return false;
+  if (area.scrollTop || area.scrollLeft) return true;
+  area.scrollTo({ top, left, behavior: "instant" });
+  return Math.abs(area.scrollTop - top) <= 1 && Math.abs(area.scrollLeft - left) <= 1;
+};
+
 const mountElement = <Props extends object>(
   element: HTMLElement,
   Component: Component<Props>,
@@ -137,6 +156,7 @@ const mountElement = <Props extends object>(
       const all = element.getElementsByTagName("*");
       const active = document.activeElement;
       const focused = active && element.contains(active) ? [...all].indexOf(active) : -1;
+      const innerScroll = active && focused >= 0 ? innerScrollOf(element, [...all], active) : [];
       const typed = captureTypedFields(element);
       element.innerHTML = "";
       const dispose = render(() => {
@@ -173,13 +193,15 @@ const mountElement = <Props extends object>(
       if (focused >= 0 || typed.length) {
         restore = () => {
           if (mounted.get(element) !== dispose) return;
-          // Take the node before any event, since the collection is live.
+          // Take the nodes before any event, since the collection is live.
           const node = all[focused];
+          const areas = innerScroll.map((place) => ({ place, area: all[place.index] }));
+          const inPlace = (focused: Element) => areas.map(({ place, area }) => scrollBack(area, place, focused)).every(Boolean);
           const typedFocus = restoreTypedFields(element, typed);
-          if (typedFocus) focusTypedField(typedFocus);
+          if (typedFocus) focusTypedField(typedFocus, inPlace(typedFocus.field));
           else if (node instanceof HTMLElement) {
-            restoreHeading(active, node);
-            focusInPlace(node);
+            const heading = restoreHeading(active, node);
+            restoreFocus(node, inPlace(node) || heading);
           }
         };
       }

@@ -148,20 +148,22 @@ export const restoreTypedFields = (root: Element, carried: readonly Carried[]): 
 };
 
 /**
- * Focus without scrolling: the person may read somewhere else by now. WebKit scrolls to a text field all the same when the
- * page was not laid out since the field was drawn, so that comes first.
+ * Gives the focus back. While everything around the element is scrolled as before (`inPlace`), nothing scrolls: the person
+ * may read somewhere else by now. Otherwise the browser brings the element into view. WebKit scrolls to a text field all
+ * the same when the page was not laid out since the field was drawn, so that comes first.
  */
-export const focusInPlace = (element: HTMLElement) => {
+export const restoreFocus = (element: HTMLElement, inPlace: boolean) => {
   element.getBoundingClientRect();
-  element.focus({ preventScroll: true });
+  element.focus({ preventScroll: inPlace });
 };
 
 /**
  * Focus the counterpart of the focused field with the person's selection. Its value was set before the focus, so the
- * browser would not report a change on leaving it: if the person leaves it unchanged, `change` follows then.
+ * browser would not report a change on leaving it: if the person leaves it unchanged, `change` follows then. A page swap has
+ * no place to keep, so the field comes into view.
  */
-export const focusTypedField = ({ field, selection: [start, end, direction], restored }: Focus) => {
-  focusInPlace(field);
+export const focusTypedField = ({ field, selection: [start, end, direction], restored }: Focus, inPlace = false) => {
+  restoreFocus(field, inPlace);
   if (start !== null && end !== null) field.setSelectionRange(start, end, direction ?? undefined);
   if (restored !== undefined)
     field.addEventListener(

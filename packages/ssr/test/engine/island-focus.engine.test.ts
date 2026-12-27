@@ -18,7 +18,9 @@ let islandId: string;
 
 // The island's server markup, as the page sends it before the island's script runs.
 const link = `<a href="?section=history"><span>History</span></a>`;
-const below = `<input name="note" value=""><div style="height:3000px">More</div>`;
+const inArea = `<button class="inner">Press</button><a class="inner" href="?inner">Link</a><input class="inner" name="inner" value="">`;
+const area = `<div class="area" style="height:200px;overflow:auto">${inArea}<p>${"Line<br>".repeat(200)}</p></div>`;
+const below = `<input name="note" value="">${area}<div style="height:3000px">More</div>`;
 const markup = `<section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target">Values</div><button id="other">Other</button>${below}</section>`;
 
 beforeAll(async () => {
@@ -30,7 +32,10 @@ beforeAll(async () => {
     export default function Focus() {
       onMount(() => { document.documentElement.dataset.mounted = "yes"; });
       const count = () => { document.documentElement.dataset.focusins = String(Number(document.documentElement.dataset.focusins ?? 0) + 1); };
-      return <section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target" data-client="yes" onFocusIn={count}>Values</div><button id="other">Other</button><input name="note" value="" /><div style="height:3000px">More</div></section>;
+      // With "?short" the island draws fewer lines than the server did.
+      const lines = "Line<br>".repeat(location.search === "?short" ? 30 : 200);
+      return <section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target" data-client="yes" onFocusIn={count}>Values</div><button id="other">Other</button><input name="note" value="" />
+        <div class="area" style="height:200px;overflow:auto">${inArea.replace(`value="">`, `value="" />`)}<p innerHTML={lines} /></div><div style="height:3000px">More</div></section>;
     }`,
   );
   islandId = islandIdFromFile(island, root);
@@ -111,6 +116,43 @@ for (const field of ["#target", "input"])
         return [document.activeElement === document.querySelector(field), scrollY, document.querySelector("input")!.value];
       }, field);
       expect(place).toEqual([true, 1500, field === "input" ? "typed" : ""]);
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const [field, typed] of [
+  ["button.inner", ""],
+  ["a.inner", ""],
+  ["input.inner", ""],
+  ["input.inner", "typed"],
+] as const)
+  test(`a scroll area inside the island keeps its place, or else shows the focused element: ${field} ${typed}`, async () => {
+    const page = await browser.newPage();
+    try {
+      for (const query of ["", "?short"]) {
+        await page.goto(`${origin}/${query}`);
+        await page.waitForFunction(() => typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function");
+        await page.focus(field);
+        if (typed) await page.keyboard.type(typed);
+        await page.evaluate(async () => {
+          document.querySelector(".area")!.scrollTop = 1500;
+          await (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland();
+        });
+        await page.waitForFunction(() => document.documentElement.dataset.mounted === "yes");
+        const place = await page.evaluate(async (field) => {
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const [area, element] = [document.querySelector(".area")!, document.querySelector(field)!];
+          const [port, box] = [area.getBoundingClientRect(), element.getBoundingClientRect()];
+          return {
+            focused: document.activeElement === element,
+            visible: box.top >= port.top - 1 && box.bottom <= port.bottom + 1,
+            value: document.querySelector<HTMLInputElement>("input.inner")!.value,
+            kept: area.scrollTop === 1500,
+          };
+        }, field);
+        expect(place).toEqual({ focused: true, visible: query === "?short", value: typed, kept: query === "" });
+      }
     } finally {
       await page.close();
     }
