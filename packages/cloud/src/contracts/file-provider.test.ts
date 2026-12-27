@@ -502,6 +502,7 @@ describe("recent files, pictures and short lines", () => {
     listing.dataSchema = JSON.parse(
       JSON.stringify(listing.dataSchema, (key, value) => (key === "detail" ? { type: "string", minLength: 1, maxLength: 4000 } : value)),
     );
+    listing.schemaHash = capabilityHash({ inputSchema: listing.inputSchema, dataSchema: listing.dataSchema });
     const { manifestHash: _hash, ...base } = wrong;
     wrong.manifestHash = capabilityHash(base);
     expect(fileProviderOptionIssues(wrong)).toHaveLength(1);
