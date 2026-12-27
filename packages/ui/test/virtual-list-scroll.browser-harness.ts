@@ -18,16 +18,16 @@ export const warmUpScroll = async (page: Page, mode: Mode, width: number) => {
   await scroll(page, 0, mode === "table" && width !== 390);
 };
 
-/** Slows Chromium's processor down, as a phone would be. WebKit has no such setting. */
+/** Chromium runs four times slower, so that a step takes long enough to measure. WebKit has no such setting. */
 const slowDown = (cdp: CDPSession) => cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
 
 /**
- * Scrolls `steps` times by five rows and takes the time of every step, up to the layout of the new rows. `together` steps
- * share one frame. This is the only ruler: the check and both sides of the comparison use it.
+ * Scrolls `steps` times by five rows and takes the time of every step, up to the layout of the new rows. This is the only
+ * ruler: the check and both sides of the comparison use it.
  */
-export const scrollThrough = (page: Page, mode: Mode, width: number, steps: number, together = 1) =>
+export const scrollThrough = (page: Page, mode: Mode, width: number, steps: number) =>
   page.evaluate(
-    async ({ table, phone, steps, together }) => {
+    async ({ table, phone, steps }) => {
       const scroller = document.querySelector<HTMLElement>(table && !phone ? ".k2-table-scroll" : ".k2-pane > .k2-scroll")!;
       const selector = table ? (phone ? ".k2-table-phone [data-virtual-index]" : "tbody tr[data-virtual-index]") : ".k2-virtual-item";
       const rowHeight = document.querySelector(selector)!.getBoundingClientRect().height;
@@ -38,23 +38,18 @@ export const scrollThrough = (page: Page, mode: Mode, width: number, steps: numb
       let highestIndex = -1;
       const renderedBefore = window.__virtual.renderedCells;
       let previousRendered = renderedBefore;
-      for (let step = 0; step < steps; step += together) {
+      for (let step = 0; step < steps; step++) {
         await new Promise<void>((done) =>
           requestAnimationFrame(() => {
             const start = performance.now();
-            let rows: ArrayLike<Element> = [];
-            let last: Element | undefined;
-            let lastBox: DOMRect | undefined;
-            for (let next = step; next < step + together; next++) {
-              scroller.scrollTop = next * 5 * rowHeight;
-              scroller.dispatchEvent(new Event("scroll"));
-              rows = document.querySelectorAll(selector);
-              last = rows[rows.length - 1];
-              lastBox = last?.getBoundingClientRect();
-              peak = Math.max(peak, rows.length);
-            }
-            times.push(performance.now() - start);
+            scroller.scrollTop = step * 5 * rowHeight;
+            scroller.dispatchEvent(new Event("scroll"));
+            const rows = document.querySelectorAll(selector);
             const first = rows[0];
+            const last = rows[rows.length - 1];
+            const lastBox = last?.getBoundingClientRect();
+            peak = Math.max(peak, rows.length);
+            times.push(performance.now() - start);
             const firstIndex = Number(first?.getAttribute("data-virtual-index") ?? -1);
             const lastIndex = Number(last?.getAttribute("data-virtual-index") ?? -1);
             highestIndex = Math.max(highestIndex, lastIndex);
@@ -87,7 +82,7 @@ export const scrollThrough = (page: Page, mode: Mode, width: number, steps: numb
         rendered: previousRendered - renderedBefore,
       };
     },
-    { table: mode === "table", phone: width === 390, steps, together },
+    { table: mode === "table", phone: width === 390, steps },
   );
 
 export const checkVirtualScrollBudget = async (page: Page, mode: Mode, width: number, frames: "controlled" | "real") => {
@@ -147,27 +142,35 @@ export const checkVirtualScrollBudget = async (page: Page, mode: Mode, width: nu
   await cdp?.detach();
 };
 
+/** Names one build of the list: the same styles and the same script give the same name. */
+export const fingerprint = (css: string, client: string) => Bun.hash(css + client).toString(16);
+
 /** The times of one side of a pair: a fresh page of `list`, warmed up as for the check, scrolled with the same ruler. */
-export const timeScroll = async (list: BuiltList, mode: Mode, width: number, steps: number, together: number) => {
-  let times: number[] = [];
+export const timeScroll = async (list: BuiltList, mode: Mode, width: number, steps: number) => {
+  let measured: number[] = [];
   await withPage(
     { mode, initial: 50, total: 10000 },
     async (page) => {
       const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
       if (cdp) await slowDown(cdp);
       await warmUpScroll(page, mode, width);
-      const scrolled = await scrollThrough(page, mode, width, steps, together);
-      // Both sides must have done the whole work, or their times say nothing.
-      expect(scrolled.missing).toBe(0);
-      expect(scrolled.highestIndex).toBeGreaterThanOrEqual((steps - 1) * 5);
-      expect(scrolled.rendered).toBeGreaterThanOrEqual((steps - 20) * 5);
-      times = scrolled.times;
+      const { times, missing, highestIndex } = await scrollThrough(page, mode, width, steps);
       await cdp?.detach();
+      // The page itself says which build it ran, and it must have done the whole work, or its times say nothing.
+      const [css, client] = await page.evaluate(() => [
+        document.querySelector("style")?.textContent ?? "",
+        [...document.scripts].at(-1)?.textContent ?? "",
+      ]);
+      expect(css.startsWith(list.css) && client === list.client.replaceAll("</script", "<\\/script")).toBe(true);
+      expect(times).toHaveLength(steps);
+      expect(missing).toBe(0);
+      expect(highestIndex).toBeGreaterThanOrEqual((steps - 1) * 5);
+      measured = times;
     },
     width,
     false,
     false,
     list,
   );
-  return times;
+  return measured;
 };

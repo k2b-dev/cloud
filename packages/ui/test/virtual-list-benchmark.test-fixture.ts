@@ -1,10 +1,93 @@
 // Explicit entry point: nightly runs this file; ordinary unit discovery excludes test fixtures.
-import { test } from "bun:test";
-import { withPage } from "./virtual-list.browser-harness";
-import { checkVirtualScrollBudget } from "./virtual-list-scroll.browser-harness";
+// Needs VIRTUAL_LIST_REFERENCE, a checkout of the reference in its own folder, installed and built.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { appendFileSync, existsSync, realpathSync } from "node:fs";
+import { cpus } from "node:os";
+import { resolve } from "node:path";
+import { browserName } from "./browser";
+import { launchHookMs } from "./browser-budget";
+import { type BuiltList, buildList, ownFolder, ownList, withPage } from "./virtual-list.browser-harness";
+import {
+  measuredPairs,
+  measuredSteps,
+  type Pair,
+  type Result,
+  reference,
+  report,
+  type Side,
+  sidesOf,
+  stepTimes,
+} from "./virtual-list-comparison";
+import { checkVirtualScrollBudget, fingerprint, timeScroll } from "./virtual-list-scroll.browser-harness";
 
-for (const width of [1440, 390])
-  for (const mode of ["list", "table"] as const)
-    test(`${mode} ${width}: 2,000 real frames fit the scroll budget`, async () => {
-      await withPage({ mode, initial: 50, total: 10000 }, (page) => checkVirtualScrollBudget(page, mode, width, "real"), width);
-    }, 120_000);
+const git = (folder: string, ...args: string[]) => {
+  const result = Bun.spawnSync(["git", "-C", folder, ...args]);
+  if (!result.success) throw new Error(`git ${args[0]} failed in ${folder}: ${result.stderr}`);
+  return result.stdout.toString().trim();
+};
+
+/** The folder of the reference. Anything but a complete checkout of exactly that commit is refused. */
+const referenceFolder = () => {
+  const folder = process.env.VIRTUAL_LIST_REFERENCE;
+  if (!folder || !existsSync(folder)) throw new Error("VIRTUAL_LIST_REFERENCE names no folder with the reference.");
+  const root = realpathSync(git(folder, "rev-parse", "--show-toplevel"));
+  if (root === realpathSync(ownFolder)) throw new Error("VIRTUAL_LIST_REFERENCE is the current checkout, so nothing would be compared.");
+  const commit = git(root, "rev-parse", "HEAD");
+  if (commit !== reference) throw new Error(`VIRTUAL_LIST_REFERENCE holds ${commit} instead of the reference ${reference}.`);
+  if (git(root, "status", "--porcelain", "--untracked-files=no")) throw new Error("The reference has changed files.");
+  for (const part of ["node_modules", "packages/ui/dist"])
+    if (!existsSync(resolve(root, part))) throw new Error(`The reference has no ${part}: install and build it first.`);
+  return root;
+};
+
+let lists: Record<Side, BuiltList>;
+const notes: string[] = [];
+beforeAll(async () => {
+  lists = { current: ownList, reference: await buildList(referenceFolder()) };
+  notes.push(
+    `${browserName} on ${cpus()[0]?.model.trim()}, ${cpus().length} threads`,
+    `Current: \`${git(ownFolder, "rev-parse", "HEAD")}\`, built as \`${fingerprint(lists.current.css, lists.current.client)}\``,
+    `Reference: \`${reference}\`, built as \`${fingerprint(lists.reference.css, lists.reference.client)}\``,
+  );
+  for (const note of notes) console.info(note);
+}, launchHookMs);
+
+const scenes = [1440, 390].flatMap((width) =>
+  (["list", "table"] as const).map((mode) => {
+    const list = `${mode === "list" ? "List" : "Table"} at ${width} px`;
+    const all: Pair[] = [];
+    const slowest: Pair[] = [];
+    const results: Result[] = [
+      { list, steps: "all steps", pairs: all },
+      { list, steps: "slowest 5 %", pairs: slowest },
+    ];
+    return { mode, width, list, all, slowest, results };
+  }),
+);
+
+afterAll(() => {
+  const { markdown } = report(
+    scenes.flatMap((scene) => scene.results),
+    notes,
+  );
+  console.info(markdown);
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Scroll time of long lists, ${browserName}\n\n${markdown}`);
+});
+
+for (const { mode, width, list } of scenes)
+  test(`${list}: 2,000 real frames keep bounded DOM, scroll work and memory`, async () => {
+    await withPage({ mode, initial: 50, total: 10000 }, (page) => checkVirtualScrollBudget(page, mode, width, "real"), width);
+  }, 120_000);
+
+for (const { mode, width, list, all, slowest, results } of scenes)
+  test(`${list}: a scroll step takes no longer than in the reference`, async () => {
+    for (let pair = 0; pair < measuredPairs; pair++) {
+      const times: Partial<Record<Side, ReturnType<typeof stepTimes>>> = {};
+      for (const side of sidesOf(pair)) times[side] = stepTimes(await timeScroll(lists[side], mode, width, measuredSteps));
+      all.push({ current: times.current?.all, reference: times.reference?.all });
+      slowest.push({ current: times.current?.slowest, reference: times.reference?.slowest });
+      console.info(`${list}, pair ${pair + 1}, ${sidesOf(pair)[0]} first, ms per step`, JSON.stringify(times));
+    }
+    expect(report(results, []).failures).toEqual([]);
+  }, 480_000);
