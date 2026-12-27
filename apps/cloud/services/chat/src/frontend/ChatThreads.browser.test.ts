@@ -231,7 +231,7 @@ describe("Chat threads on a desktop", () => {
       const quoted = await page.locator(".k2b-virtual-feed__item", { has: original }).getAttribute("data-key");
       await page.evaluate(recordMarks, { selector: ".k2b-virtual-feed__item[data-highlighted]", name: "data-key" });
       await reply.locator("button.k2b-message-row__quote", { hasText: "Problems: update 4" }).click();
-      expect(await marksOnceOver(page)).toEqual([{ of: quoted!, over: true }]);
+      expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([quoted!]);
       expect(await page.locator(".k2b-chat-composer__reply").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {

@@ -213,9 +213,9 @@ describe("Shared in the chat's info", () => {
       await section.getByRole("button", { name: "All", exact: true }).click();
       await page.evaluate(recordMarks, { selector: ".k2b-virtual-feed__item[data-highlighted]", name: "data-key" });
       await section.locator(".chat-shared__row", { hasText: "Delivery cooling shelves" }).click();
-      const marks = await marksOnceOver(page);
+      const marks = await marksOnceOver(page, { lasting: 1_000 });
       const task = await page.locator(".k2b-virtual-feed__item", { hasText: "Here is the task:" }).getAttribute("data-key");
-      expect(marks).toEqual([{ of: task!, over: true }]);
+      expect(marks).toEqual([task!]);
       expect(errors).toEqual([]);
     } finally {
       await page.context().close();

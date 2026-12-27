@@ -350,22 +350,23 @@ describe(`continuous month in ${browserName}`, () => {
       await scrollRow(page, "2026-11-09");
       // The pulse ends by itself after a second, possibly before the test gets to look.
       await page.evaluate(recordMarks, { selector: "[data-pulse='true']", name: "data-calendar-day-key" });
-      const pulse = { of: "2026-10-09", over: true };
+      const pulse = "2026-10-09";
+      const lasting = 600;
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
-      expect(await marksOnceOver(page)).toEqual([pulse]);
+      expect(await marksOnceOver(page, { lasting })).toEqual([pulse]);
       await settled(page);
       await scrollRow(page, "2026-11-09");
       await page.locator("body").click({ position: { x: 1, y: 1 } });
       await page.keyboard.press("h");
       await atWeek(page, "2026-09-28");
-      expect(await marksOnceOver(page, 2)).toEqual([pulse, pulse]);
+      expect(await marksOnceOver(page, { lasting, count: 2 })).toEqual([pulse, pulse]);
       await page.emulateMedia({ reducedMotion: "reduce" });
       await settled(page);
       await scrollRow(page, "2026-11-09");
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
-      expect(await marksOnceOver(page, 2)).toEqual([pulse, pulse]);
+      expect(await marksOnceOver(page, { lasting, count: 2 })).toEqual([pulse, pulse]);
     } finally {
       await page.close();
     }

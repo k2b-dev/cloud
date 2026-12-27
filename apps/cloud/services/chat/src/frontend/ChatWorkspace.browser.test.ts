@@ -296,7 +296,7 @@ describe("ChatWorkspace browser full view", () => {
       const message = harness.messageId(chat, 60);
       const { page, errors } = await load(options, { chat, message }, true);
       try {
-        expect(await marksOnceOver(page)).toEqual([{ of: message, over: true }]);
+        expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([message]);
         await inFeed(page, `[data-key="${message}"]`);
         await settled(page);
         expect(await page.evaluate(() => window.chatShifts)).toBe(0);
@@ -413,16 +413,13 @@ describe("ChatWorkspace browser full view", () => {
     const { page, errors } = await load(viewports[0]!.options, { chat, message });
     try {
       const selector = `[data-key="${message}"]`;
-      expect(await marksOnceOver(page)).toEqual([{ of: message, over: true }]);
+      expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([message]);
       await page.locator(`.k2b-app-workspace__sidebar a[href="/app/chat/c/${chat}"]`).click();
       await page.waitForURL(`**/app/chat/c/${chat}`);
       await page.locator(selector).waitFor({ state: "detached" });
       await page.goBack();
       await page.waitForURL(`**/app/chat/c/${chat}/m/${message}`);
-      expect(await marksOnceOver(page, 2)).toEqual([
-        { of: message, over: true },
-        { of: message, over: true },
-      ]);
+      expect(await marksOnceOver(page, { lasting: 1_000, count: 2 })).toEqual([message, message]);
       await inFeed(page, selector);
       expect(errors).toEqual([]);
     } finally {
@@ -1011,7 +1008,7 @@ describe("ChatWorkspace browser read state", () => {
       const { page, errors } = await load(options, { chat, message });
       try {
         // The highlight fades out on its own; scrolling starts once it has, so the fade is no motion the steps wait for.
-        expect(await marksOnceOver(page)).toEqual([{ of: message, over: true }]);
+        expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([message]);
         await inFeed(page, `[data-key="${message}"]`);
         await noReportsForBatch(page, chat, 0);
         expect(await marker(page).count()).toBe(0);
