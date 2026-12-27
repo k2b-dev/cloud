@@ -804,7 +804,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   colour, symbol, word): under the lines on the title's text edge; they
   wrap to more lines instead of being cut, on the phone too, and the row
   grows only when they are there.
-- `action` takes one action. For related shortcuts put controls together
+- `action` takes one action. On the phone a two-line row without a time
+  puts it under the text; `actionBeside` keeps it beside both lines at every
+  width, for a list whose every row has a deed of one short word ("Take"). For related shortcuts put controls together
   in `end`. `titleId` lets a control reference the title with `aria-labelledby`.
   `endOnHover` reserves the space and reveals the end on hover or focus.
   It hides on touch. See [row actions](rules.md#before-building-a-screen).

@@ -1028,8 +1028,14 @@ export type RowProps = {
    * cut, on the phone too; the row grows only when they are there (40, 52 and 72 px stay as they are without them).
    */
   states?: JSX.Element;
-  /** The one deed of this entry. Two-line rows with a time and three-line rows keep its own column; other phone rows put it under the text. */
+  /** The one deed of this entry. Two-line rows with a time and three-line rows keep its own column; other phone rows put it under the text (see `actionBeside`). */
   action?: Action;
+  /**
+   * The deed of a two-line row stands beside both lines at every width, in a column of its own, as in a row with a time;
+   * without it the phone puts the deed under the text. For a list whose every row has a deed of one short word, such as
+   * "Take": more rows fit, and a long text wraps beside the button.
+   */
+  actionBeside?: boolean;
   /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;
   /** The id of the row's title, so a control in `end` can take the row's name with it (`aria-labelledby`). */
@@ -1292,6 +1298,7 @@ export const Row = (incoming: RowProps) => {
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? (props.action.items ? "menu" : "direct") : undefined}
+      data-beside={props.action && props.actionBeside ? "" : undefined}
       data-marks={marks() !== undefined ? "" : undefined}
       data-states={states() !== undefined ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
