@@ -566,6 +566,15 @@ test("days name themselves, the head opens a day, and the keys go through days a
     expect(await page.locator(".k2-tcal-window").innerText()).toContain("Kalkulation für den Herbst");
     await page.keyboard.press("Escape");
     expect(await now()).toBe("2027-03-10 2");
+    // an entry goes away with its page, and the focus stays with the chosen hour in front
+    for (const look of ["block", "bar"]) {
+      await front(page, `[data-look="${look}"]`).first().focus();
+      await page.keyboard.press("j");
+      expect(await now()).toBe("2027-03-17 2");
+      await page.keyboard.press("k");
+      expect(await now()).toBe("2027-03-10 2");
+      await settle(page);
+    }
     // the name of a day opens it, and the keys go on there
     await front(page, '[data-open-day="2027-03-12"]').click();
     await settle(page);
