@@ -1,0 +1,142 @@
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="Miller, Sam":mailto:sam@example.com
+   main [{"name":"Miller, Sam","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Miller, Sam","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Miller\, Sam:mailto:sam@example.com
+   main [{"name":"Miller, Sam","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Miller, Sam","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+DIFF ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="Room 1: East; Floor 2":mailto:sam@example.com
+   main [{"name":"Room 1: East","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Room 1: East; Floor 2","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="Sam ""Bear"" Miller":mailto:sam@example.com
+   main [{"name":"Sam \"\"Bear\"\" Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Sam \"\"Bear\"\" Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Sam "Bear" Miller:mailto:sam@example.com
+   main [{"name":"Sam \"Bear\" Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Sam \"Bear\" Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="Sam Miller";X-NUM-GUESTS=0:mailto:sam@example.com
+   main [{"name":"Sam Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Sam Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CUTYPE=INDIVIDUAL;CN=sam@example.com;X-NUM-GUESTS=0:mailto:sam@example.com
+   main [{"name":"sam@example.com","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"sam@example.com","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="Sam 'Bear' Miller":mailto:sam@example.com
+   main [{"name":"Sam 'Bear' Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Sam 'Bear' Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+DIFF ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Sam ^'Bear^' Miller:mailto:sam@example.com
+   main [{"name":"Sam ^'Bear^' Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Sam \"Bear\" Miller","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+DIFF ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="A;PARTSTAT=ACCEPTED;ROLE=CHAIR":mailto:sam@example.com
+   main [{"name":"A","address":"sam@example.com","participationStatus":"accepted","role":"chair","responseRequested":true}]
+   head [{"name":"A;PARTSTAT=ACCEPTED;ROLE=CHAIR","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="x:mailto:evil@example.com":mailto:sam@example.com
+   main [{"name":"x:mailto:evil@example.com","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"x:mailto:evil@example.com","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=x^';evil:mailto:e:mailto:sam@example.com
+   main ERR Invalid email address
+   head ERR Invalid email address
+DIFF ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="x^n^nBcc: evil@example.com":mailto:sam@example.com
+   main [{"name":"x^n^nBcc: evil@example.com","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"x\n\nBcc: evil@example.com","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+DIFF ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;DELEGATED-FROM="mailto:a@example.com,mailto:b@example.com";CN="Z;Y":mailto:sam@example.com
+   main [{"name":"Z","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Z;Y","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+DIFF ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SENT-BY="mailto:s@example.com";CN="Team; West":mailto:sam@example.com
+   main [{"name":"Team","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Team; West","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="unbalanced:mailto:sam@example.com
+   main []
+   head []
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;EMAIL="other@example.com";CN="Sam":mailto:sam@example.com
+   main [{"name":"Sam","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Sam","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="C:\\new":mailto:sam@example.com
+   main [{"name":"C:\\\new","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"C:\\\new","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+DIFF ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=a^^b:mailto:sam@example.com
+   main [{"name":"a^^b","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"a^b","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;X-A="p;CN=Fake";CN=Real:mailto:sam@example.com
+   main [{"name":"Real","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Real","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+DIFF ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Real;X-A="p;CN=Fake":mailto:sam@example.com
+   main [{"name":"Fake","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"Real","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="x\"";X=1:mailto:sam@example.com
+   main []
+   head []
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="O^Neil":mailto:sam@example.com
+   main [{"name":"O^Neil","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":"O^Neil","address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=;X=1:mailto:sam@example.com
+   main [{"name":null,"address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":null,"address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+same ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="":mailto:sam@example.com
+   main [{"name":null,"address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+   head [{"name":null,"address":"sam@example.com","participationStatus":"needs_action","role":"required","responseRequested":true}]
+
+random 200000: address or acceptance differs 0, name differs 34624, status/role differs 4
+status: ATTENDEE;CN=, "^n;PARTSTAT=ACCEPTED":mailto:sam@example.com
+  [{"name":", \"^n","address":"sam@example.com","participationStatus":"accepted","role":"unknown","responseRequested":false}]
+  [{"name":", \"\n;PARTSTAT=ACCEPTED","address":"sam@example.com","participationStatus":"unknown","role":"unknown","responseRequested":false}]
+status: ATTENDEE;CN="=a';PARTSTAT=ACCEPTED";CN=:mailto:sam@example.com
+  [{"name":null,"address":"sam@example.com","participationStatus":"accepted","role":"unknown","responseRequested":false}]
+  [{"name":null,"address":"sam@example.com","participationStatus":"unknown","role":"unknown","responseRequested":false}]
+status: ATTENDEE;CN=;^n"n;PARTSTAT=ACCEPTED":mailto:sam@example.com
+  [{"name":null,"address":"sam@example.com","participationStatus":"accepted","role":"unknown","responseRequested":false}]
+  [{"name":null,"address":"sam@example.com","participationStatus":"unknown","role":"unknown","responseRequested":false}]
+status: ATTENDEE;CN='"\=;PARTSTAT=ACCEPTED":mailto:sam@example.com
+  [{"name":"'\"\\=","address":"sam@example.com","participationStatus":"accepted","role":"unknown","responseRequested":false}]
+  [{"name":"'\"\\=;PARTSTAT=ACCEPTED","address":"sam@example.com","participationStatus":"unknown","role":"unknown","responseRequested":false}]
+
+ROUND TRIP
+"Sam \"Bear\" Miller"
+   head [{"name":"Sam \"Bear\" Miller","address":"alex@example.com"},[["Sam \"Bear\" Miller","sam@example.com","needs_action"]]]
+   main [{"name":"Sam ^'Bear^' Miller","address":"alex@example.com"},[["Sam ^'Bear^' Miller","sam@example.com","needs_action"]]]
+"a;b"
+   head [{"name":"a;b","address":"alex@example.com"},[["a;b","sam@example.com","needs_action"]]]
+   main [{"name":"a","address":"alex@example.com"},[["a","sam@example.com","needs_action"]]]
+"a:b"
+   head [{"name":"a:b","address":"alex@example.com"},[["a:b","sam@example.com","needs_action"]]]
+   main [{"name":"a:b","address":"alex@example.com"},[["a:b","sam@example.com","needs_action"]]]
+"a,b"
+   head [{"name":"a,b","address":"alex@example.com"},[["a,b","sam@example.com","needs_action"]]]
+   main [{"name":"a,b","address":"alex@example.com"},[["a,b","sam@example.com","needs_action"]]]
+"O^Neil"
+   head [{"name":"O^Neil","address":"alex@example.com"},[["O^Neil","sam@example.com","needs_action"]]]
+   main [{"name":"O^^Neil","address":"alex@example.com"},[["O^^Neil","sam@example.com","needs_action"]]]
+"^n x ^'"
+   head [{"name":"^n x ^'","address":"alex@example.com"},[["^n x ^'","sam@example.com","needs_action"]]]
+   main [{"name":"^^n x ^^'","address":"alex@example.com"},[["^^n x ^^'","sam@example.com","needs_action"]]]
+"C:\\new"
+   head [{"name":"C:\new","address":"alex@example.com"},[["C:\new","sam@example.com","needs_action"]]]
+   main [{"name":"C:\new","address":"alex@example.com"},[["C:\new","sam@example.com","needs_action"]]]
+"x\r\nATTENDEE:mailto:evil@example.com"
+   head [{"name":"x\nATTENDEE:mailto:evil@example.com","address":"alex@example.com"},[["x\nATTENDEE:mailto:evil@example.com","sam@example.com","needs_action"]]]
+   main [{"name":"x^nATTENDEE:mailto:evil@example.com","address":"alex@example.com"},[["x^nATTENDEE:mailto:evil@example.com","sam@example.com","needs_action"]]]
+"x\nBCC:1"
+   head [{"name":"x\nBCC:1","address":"alex@example.com"},[["x\nBCC:1","sam@example.com","needs_action"]]]
+   main [{"name":"x^nBCC:1","address":"alex@example.com"},[["x^nBCC:1","sam@example.com","needs_action"]]]
+"\""
+   head [{"name":"\"","address":"alex@example.com"},[["\"","sam@example.com","needs_action"]]]
+   main [{"name":"^'","address":"alex@example.com"},[["^'","sam@example.com","needs_action"]]]
+"\";PARTSTAT=ACCEPTED:mailto:evil@example.com"
+   head [{"name":"\";PARTSTAT=ACCEPTED:mailto:evil@example.com","address":"alex@example.com"},[["\";PARTSTAT=ACCEPTED:mailto:evil@example.com","sam@example.com","needs_action"]]]
+   main [{"name":"^'","address":"alex@example.com"},[["^'","sam@example.com","unknown"]]]
+"Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Z
+   head [{"name":"Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李","address":"alex@example.com"},[["Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 
+   main [{"name":"Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李","address":"alex@example.com"},[["Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 李 Zoë 
+"tab\tx"
+   head [{"name":"tab\tx","address":"alex@example.com"},[["tab\tx","sam@example.com","needs_action"]]]
+   main [{"name":"tab\tx","address":"alex@example.com"},[["tab\tx","sam@example.com","needs_action"]]]
+"\\"
+   head [{"name":"\\","address":"alex@example.com"},[["\\","sam@example.com","needs_action"]]]
+   main [{"name":"\\","address":"alex@example.com"},[["\\","sam@example.com","needs_action"]]]
+"a\\,b"
+   head [{"name":"a,b","address":"alex@example.com"},[["a,b","sam@example.com","needs_action"]]]
+   main [{"name":"a,b","address":"alex@example.com"},[["a,b","sam@example.com","needs_action"]]]
+" lead"
+   head [{"name":"lead","address":"alex@example.com"},[["lead","sam@example.com","needs_action"]]]
+   main [{"name":"lead","address":"alex@example.com"},[["lead","sam@example.com","needs_action"]]]
+"\u0007bell"
+   head [{"name":"\u0007bell","address":"alex@example.com"},[["\u0007bell","sam@example.com","needs_action"]]]
+   main [{"name":"\u0007bell","address":"alex@example.com"},[["\u0007bell","sam@example.com","needs_action"]]]
