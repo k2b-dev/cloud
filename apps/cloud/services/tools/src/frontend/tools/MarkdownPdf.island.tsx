@@ -11,6 +11,7 @@ import {
   Illustration,
   Inline,
   Input,
+  type LightboxItem,
   Loading,
   Menu,
   Notice,
@@ -102,11 +103,30 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     props.initialCustomCss ?? (props.initialTemplateId === "custom" ? MINIMAL_CUSTOM_CSS : ""),
   );
   const [filename, setFilename] = createSignal(props.initialFilename ?? "document.pdf");
-  const [pdf, setPdf] = createSignal<Blob | null>(null);
-  const previewed = () => Boolean(pdf() || props.initialPreviewUrl);
+  /** The PDF that was made last; it stays when a newer one is cancelled. */
+  const [pdf, setPdf] = createSignal<Blob>();
+  // The tool holds one document (`stateOf`); each PDF it makes is a newer state of it.
+  const document_ = "markdown-pdf";
+  const address = props.initialPreviewUrl;
+  /** The state that was made last. */
+  let made: LightboxItem | undefined = address
+    ? {
+        stateOf: document_,
+        get name() {
+          return markdownPdfFilename(filename());
+        },
+        src: address,
+        downloadUrl: address,
+      }
+    : undefined;
+  /** What the viewer has: the state that was made last, or a newer one that is being made or failed. */
+  const [item, setItem] = createSignal(made);
+  const previewed = () => Boolean(item());
   const [renderedInput, setRenderedInput] = createSignal("");
   const [error, setError] = createSignal(props.initialError ?? "");
   const busy = () => rendering.loading();
+  /** The viewer says that the newer PDF could not be made; there is none to save. */
+  const failed = () => previewed() && rendering.status() === "error";
 
   const currentInput = () => JSON.stringify([markdown(), templateId(), templateId() === "custom" ? customCss() : ""]);
   const stale = createMemo(() => Boolean(previewed() && renderedInput() && renderedInput() !== currentInput()));
@@ -141,12 +161,42 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
       setRenderedInput(snapshot);
     },
     onError: (cause) => setError(cause.message),
+    // the PDF before is the current one again
+    onAbort: () => setItem(made),
   });
   const cancel = () => rendering.abort();
   // PDF rendering already stopped on unmount before the mutation migration.
   onCleanup(cancel);
 
-  const generate = async () => {
+  /** The state that `making` brings. The viewer has it from the start, so it shows the wait and a failure. */
+  const newer = (making: Promise<Blob>): LightboxItem => {
+    const [blob, setBlob] = createSignal<Blob>();
+    let broken = false;
+    making.then(setBlob, () => {
+      broken = true;
+    });
+    return {
+      stateOf: document_,
+      get name() {
+        return markdownPdfFilename(filename());
+      },
+      // the viewer ends the signal once it no longer shows this PDF
+      src: async (signal) => {
+        // "Try again" makes the PDF anew, as a newer state that takes the place of this one
+        if (broken) generate();
+        const url = URL.createObjectURL(await making);
+        if (signal.aborted) URL.revokeObjectURL(url);
+        else signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+        return url;
+      },
+      get onDownload() {
+        const value = blob();
+        return value && (() => downloadBlob(value, filename()));
+      },
+    };
+  };
+
+  const generate = () => {
     cancel();
     const validation = validateMarkdownPdfInput(markdown(), templateId(), customCss(), filename(), t());
     if (validation) {
@@ -154,13 +204,29 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
       return;
     }
     setError("");
-    await rendering.mutate({
-      markdown: markdown(),
-      templateId: templateId(),
-      customCss: customCss(),
-      filename: filename(),
-      snapshot: currentInput(),
-    });
+    const making = rendering
+      .mutate({
+        markdown: markdown(),
+        templateId: templateId(),
+        customCss: customCss(),
+        filename: filename(),
+        snapshot: currentInput(),
+      })
+      .then((outcome) => {
+        const result = rendering.data();
+        if (outcome !== "success" || !result) throw new Error(t().pdfFailed);
+        return result.blob;
+      });
+    const next = newer(making);
+    // before the first PDF the empty column says how it goes
+    if (previewed()) setItem(next);
+    making.then(
+      () => {
+        made = next;
+        setItem(next);
+      },
+      () => {},
+    );
   };
 
   const download = () => {
@@ -168,32 +234,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     if (value) downloadBlob(value, filename());
   };
 
-  const viewer = createSmallViewer(
-    createMemo(() => {
-      const made = pdf();
-      const address = props.initialPreviewUrl;
-      const source = made
-        ? {
-            // the viewer ends the signal once it no longer shows this PDF
-            src: async (signal: AbortSignal) => {
-              const url = URL.createObjectURL(made);
-              signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
-              return url;
-            },
-            onDownload: () => downloadBlob(made, filename()),
-          }
-        : address && { src: address, downloadUrl: address };
-      if (!source) return;
-      return {
-        // the tool holds one document; each PDF it makes is a newer state of it
-        stateOf: "markdown-pdf",
-        get name() {
-          return markdownPdfFilename(filename());
-        },
-        ...source,
-      };
-    }),
-  );
+  const viewer = createSmallViewer(item);
 
   const selectTemplate = (value: string | null) => {
     const next = TEMPLATE_IDS.find((id) => id === value);
@@ -203,7 +244,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
   };
 
   /** The preview's state; a failed conversion is explained once in its Notice. */
-  const lead = () => (busy() ? t().generatingPdf : stale() ? t().previewTitle : t().generationComplete);
+  const lead = () => (busy() ? t().generatingPdf : stale() || failed() ? t().previewTitle : t().generationComplete);
   const template = () => templateOptions(t()).find((option) => option.id === templateId());
   const sizeOf = (bytes: number) =>
     new Intl.NumberFormat(locale(), {
@@ -213,8 +254,8 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     }).format(bytes < 1024 * 1024 ? Math.max(1, bytes / 1024) : bytes / (1024 * 1024));
   /** The quiet second word of the preview head: the size of the made PDF; before one the empty page says the rest. */
   const leadFact = () => {
-    const made = pdf();
-    return made && !busy() ? sizeOf(made.size) : undefined;
+    const value = pdf();
+    return value && !busy() && !failed() ? sizeOf(value.size) : undefined;
   };
 
   return (
@@ -236,7 +277,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
           >
             {t().templateChosen({ template: template()?.label ?? "" })}
           </Menu>
-          <Button variant="primary" icon="file-type-pdf" mutation={rendering} failed={false} action={() => void generate()}>
+          <Button variant="primary" icon="file-type-pdf" mutation={rendering} failed={false} action={generate}>
             {t().generatePdf}
           </Button>
         </>
@@ -306,13 +347,16 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
                 }
                 end={
                   <>
-                    {/* the shown PDF stays while a newer one is made, and so does its way to the large view */}
-                    <viewer.Expand />
+                    {/* The shown PDF stays while a newer one is made, and so does its way to the large view. After a
+                        failure there is no page to enlarge, only "Try again" in the preview. */}
+                    <Show when={!failed()}>
+                      <viewer.Expand />
+                    </Show>
                     <Show
                       when={busy()}
                       fallback={
                         <Show when={previewed()}>
-                          <Button disabled={!pdf()} onClick={download}>
+                          <Button disabled={!pdf() || failed()} onClick={download}>
                             {t().downloadPdf}
                           </Button>
                         </Show>
@@ -337,7 +381,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
               {t().serverNotice}
             </Text>
           </Band>
-          <Show when={stale()}>
+          <Show when={stale() && !failed()}>
             <Notice tone="warn" title={t().staleTitle}>
               {t().staleBody}
             </Notice>

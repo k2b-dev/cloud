@@ -599,7 +599,7 @@ for (const width of [1440, 390])
       const downloaded = page.waitForEvent("download");
       await page.getByRole("button", { name: "Laden", exact: true }).click();
       expect((await downloaded).suggestedFilename()).toBe("Angebot.pdf");
-      // A refused next render keeps the draft and the previous downloadable PDF in place.
+      // A refused next render keeps the draft. Its error takes the place of the PDF before, which nobody can save as the current one.
       await page.unroute("**/tools/api/markdown/pdf");
       await page.route("**/tools/api/markdown/pdf", (route) =>
         route.fulfill({ status: 422, json: { message: "Die Vorlage ist nicht verfügbar." } }),
@@ -607,7 +607,11 @@ for (const width of [1440, 390])
       await page.getByRole("button", { name: "PDF erstellen" }).first().click();
       await page.getByText("Die Vorlage ist nicht verfügbar.").waitFor();
       expect(await page.getByRole("textbox", { name: "Markdown" }).inputValue()).toBe("# Angebot 1048");
-      await page.locator('dialog.k2-lightbox[data-inline] [data-pdf-page="0"] img').waitFor({ timeout: 8000 });
+      const viewer = page.locator("dialog.k2-lightbox[data-inline]");
+      await viewer.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+      expect(await viewer.locator("[data-pdf-page]").count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Laden", exact: true }).isDisabled()).toBe(true);
+      expect(await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").count()).toBe(0);
       if (shots) await page.screenshot({ path: resolve(shots, `markdown-pdf-failure-light-${width}.png`) });
     } finally {
       release();
@@ -666,6 +670,89 @@ test("a PDF that is created again keeps page, place and scale, in the preview an
     await page.close();
   }
 }, 60_000);
+
+test("both previews show that a newer PDF is made, that it failed, and make it again", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const small = "dialog.k2-lightbox[data-inline]";
+  const large = "dialog.k2-lightbox[open]";
+  const sent: string[] = [];
+  let arrived = Promise.withResolvers<void>();
+  let answer = Promise.withResolvers<"made" | "failed">();
+  await page.route("**/tools/api/markdown/pdf", async (route) => {
+    const state = sent.push(route.request().postDataJSON().markdown);
+    arrived.resolve();
+    const end = await answer.promise;
+    answer = Promise.withResolvers();
+    if (page.isClosed()) return;
+    // a cancelled request has nobody to answer
+    await (end === "made"
+      ? route.fulfill({ contentType: "application/pdf", body: statePdf(state, 6) })
+      : route.fulfill({ status: 500, json: { message: "Der Server ist nicht erreichbar." } })
+    ).catch(() => undefined);
+  });
+  const create = async (markdown: string) => {
+    arrived = Promise.withResolvers();
+    await page.getByRole("textbox", { name: "Markdown" }).fill(markdown);
+    await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+    await arrived.promise;
+  };
+  const retry = (viewer: string) => page.locator(viewer).getByRole("button", { name: "Erneut versuchen" });
+  const download = page.getByRole("button", { name: "Laden", exact: true });
+  try {
+    await page.goto(`${server.url.href}?screen=markdown-pdf`);
+    await create("# Fassung 1");
+    answer.resolve("made");
+    await stateShows(page, small, 1);
+    await readInside(page, small, 3);
+    await create("# Fassung 2");
+    await page.getByRole("button", { name: "Große Vorschau öffnen" }).click();
+    await stateShows(page, large, 1);
+    await readInside(page, large, 4);
+    // the line shows while the server works, over the pages of the PDF before
+    for (const viewer of [small, large]) await page.locator(`${viewer} .k2-lightbox-newer`).waitFor();
+    if (shots) await page.screenshot({ path: resolve(shots, "markdown-pdf-newer-light-1440.png") });
+    answer.resolve("failed");
+    for (const viewer of [small, large]) {
+      await retry(viewer).waitFor();
+      expect(await page.locator(`${viewer} [data-pdf-page]`).count()).toBe(0);
+      expect(await page.locator(`${viewer} .k2-lightbox-newer`).count()).toBe(0);
+    }
+    expect(await page.locator(large).getByRole("button", { name: "Herunterladen", exact: true }).count()).toBe(0);
+    expect(await page.locator(large).getByRole("button", { name: "Drucken", exact: true }).isDisabled()).toBe(true);
+    if (shots) await page.screenshot({ path: resolve(shots, "markdown-pdf-newer-failed-light-1440.png") });
+    // one press makes one PDF, for both previews, at the place from before the failure
+    await retry(large).click();
+    await retry(small).waitFor({ state: "detached" });
+    answer.resolve("made");
+    await stateShows(page, large, 3);
+    await stateShows(page, small, 3);
+    expect(sent).toEqual(["# Fassung 1", "# Fassung 2", "# Fassung 2"]);
+    expect(await page.locator(`${large} .k2-lightbox-jump`).inputValue()).toBe("4");
+    expect(await page.locator(`${small} .k2-lightbox-jump`).inputValue()).toBe("3");
+    await page.keyboard.press("Escape");
+    // a cancelled one leaves the PDF before as the current one, also after a failure
+    for (const failure of [false, true]) {
+      if (failure) {
+        await create("# Fassung 4");
+        answer.resolve("failed");
+        await retry(small).waitFor();
+      }
+      await create("# Fassung 5");
+      await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+      await stateShows(page, small, 3);
+      expect(await page.locator(`${small} .k2-lightbox-newer`).count()).toBe(0);
+      expect(await page.locator(`${small} .k2-lightbox-jump`).inputValue()).toBe("3");
+      expect(await download.isEnabled()).toBe(true);
+      // the request of the cancelled one ends without an answer that counts
+      answer.resolve("made");
+      await settled(page);
+      await stateShows(page, small, 3);
+    }
+  } finally {
+    answer.resolve("failed");
+    await page.close();
+  }
+}, 120_000);
 
 test("a cancelled document conversion unlocks the picker and its late answer never replaces the next result", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
