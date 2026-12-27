@@ -1,4 +1,4 @@
-/** Deterministic tables and formulas in the spelling before cell addresses: names of columns, `==`, no `^`, `&` or `:`. */
+/** Deterministic tables and formulas in the spelling before cell addresses: names of columns, `==`, no `^` or `:`. */
 type Collected = { headers: string[]; rows: string[][]; formulas: { source: string; row: number; column: number }[] };
 
 const randomFor = (seed: number) => () => {
