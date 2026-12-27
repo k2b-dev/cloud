@@ -5,7 +5,7 @@ section: Operations
 order: 1162
 description: Check Mail sync history growth, background cleanup and disk reuse.
 tags: [mail, operations, database]
-updated: 2026-12-20
+updated: 2026-12-27
 ---
 
 # Mail background database work
@@ -40,6 +40,15 @@ The Drafts folder, servers without CONDSTORE, recovery and waiting commands
 take a full batch; only error recovery keeps a successful history row when empty.
 Binding last use follows full commits. Folder checkpoints advance on those
 commits; UID metadata and mailbox/connection health change only as needed.
+
+Each minute the scheduler starts one job per mailbox, `mail:check-folders`. The
+job takes the mailbox's provider lease once and checks every folder that is due,
+the Inbox first. A quiet mailbox therefore writes a few entries a minute to NATS,
+however many folders it has. After each folder the job lets a waiting send, move
+or requested folder sync go first. After 20 seconds it gives its place to other
+mailboxes and continues behind them. A folder gets a `mail:sync-folder` job of its
+own when a person or the mail server asks for it, when it has older mail to import,
+or when its check failed and has to run again.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can

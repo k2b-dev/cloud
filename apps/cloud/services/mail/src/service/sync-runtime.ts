@@ -44,6 +44,7 @@ import {
 } from "./draft-provider-projection";
 import { deleteAbandonedDraftAttachmentUploads } from "./draft-uploads";
 import { resolveMailExecution } from "./execution";
+import { addDueFolders, closeFolderCheck, dropDueFolders, dueFolderCount, finishDueFolder, takeDueFolder } from "./folder-check-queue";
 import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
 import {
   advanceHydrationProbe,
@@ -88,6 +89,7 @@ import { isProviderAuthenticationFailure, providerErrorCode, providerErrorMessag
 import { providerMessageLookupQuery } from "./provider-message-lookup";
 import {
   acquireProviderLease,
+  FOLDER_CHECK_WAITER_PREFIX,
   MAIL_PROVIDER_JOB_CONCURRENCY,
   mailProviderOperationMutex,
   onParkedProviderWaiterWake,
@@ -123,6 +125,9 @@ const RECONCILE_WINDOW_SIZE = 5_000;
 export const SYNC_LEASE_MS = 2 * 60_000;
 /** How often a turn that holds the provider lease renews it and its job's lease. */
 export const SYNC_LEASE_HEARTBEAT_MS = 30_000;
+// A folder batch looks this often whether that time has passed. At the worst it renews a lease 40
+// seconds after the last time, with 80 of its 120 seconds left for a slow answer or a busy process.
+const SYNC_LEASE_LOOK_MS = 10_000;
 const syncTasks = createRuntimeTaskTracker();
 
 type EnvelopeCursor = {
@@ -214,6 +219,48 @@ const retryAfterMs = (error: unknown, fallback: number): number => {
 export const extendSyncLease = async (lock: SyncLock, phase: string): Promise<void> => {
   if (await mailProviderOperationMutex().extend(lock, { ttlMs: SYNC_LEASE_MS })) return;
   throw Object.assign(new Error(`Mail sync lease was lost ${phase}`), { code: "SYNC_LEASE_LOST" });
+};
+
+/** A provider lease and the delivery of the job that holds it, renewed together. */
+type HeldSyncLease = {
+  lock: SyncLock;
+  /**
+   * Proves that the lease is still this job's before the next step. A lease confirmed less than
+   * SYNC_LEASE_HEARTBEAT_MS ago needs no write: nobody else can take it before it runs out. An
+   * older one is renewed, and the step fails when another process took the mailbox over.
+   */
+  confirm: (phase: string) => Promise<void>;
+};
+
+const leaseClock = () => ({ wall: Date.now(), steady: performance.now() });
+// The longer of both: a machine that was suspended may stop the steady clock, and the wall clock
+// can be set back.
+const heldForMs = (since: ReturnType<typeof leaseClock>): number => Math.max(Date.now() - since.wall, performance.now() - since.steady);
+
+/** `askedAt` is read before the lease is asked for, so its age is never counted too low. */
+const holdSyncLease = (lock: SyncLock, askedAt: ReturnType<typeof leaseClock>, jobHeartbeat: () => Promise<void>): HeldSyncLease => {
+  let confirmedAt = askedAt;
+  let renewal: Promise<void> | null = null;
+  const renew = async (phase: string): Promise<void> => {
+    const startedAt = leaseClock();
+    await extendSyncLease(lock, phase);
+    try {
+      await jobHeartbeat();
+    } catch (cause) {
+      throw Object.assign(new Error("Mail sync job lease was lost during background work"), { code: "SYNC_JOB_LEASE_LOST", cause });
+    }
+    confirmedAt = startedAt;
+  };
+  return {
+    lock,
+    confirm: async (phase) => {
+      if (heldForMs(confirmedAt) < SYNC_LEASE_HEARTBEAT_MS) return;
+      renewal ??= renew(phase).finally(() => {
+        renewal = null;
+      });
+      await renewal;
+    },
+  };
 };
 
 const loadResolvedRuntimeSnapshot = async (connectionId: string, secretRevision: number | null) => {
@@ -2708,57 +2755,26 @@ export const commitSyncBatch = async (params: {
 };
 
 /**
- * Imports one batch of the folder. Syncs and background work take turns with commands of the
- * same mailbox. A sync that checks for new mail gets a head start over background work; a batch
- * that continues with older mail is `background` work. The first batch after the provider pushed
- * a change ranks as a `command`, see `pushedSyncKey`.
+ * Works on one folder under a provider lease its caller holds: one batch of the folder, or only a
+ * STATUS when that shows nothing new. A failure is recorded for the folder, its binding and the
+ * mailbox before it is thrown. `mailboxId` is `null` when the folder is no longer synchronized.
  */
-export const syncFolderBatch = async (
+const runFolderBatch = async (
+  lease: HeldSyncLease,
+  resource: string,
   folderId: string,
-  jobHeartbeat: () => Promise<void>,
-  priority: ProviderLeasePriority = "sync",
-  options: { remoteResourceId?: string; park?: (left: string | null) => string } = {},
-): Promise<SyncBatchResult> => {
-  // A job that knows its folder's remote mailbox asks for the lease before it reads the folder,
-  // so a turn that finds the lease busy costs no database statement. The batch reads the folder
-  // under the lease either way.
-  const preloaded = options.remoteResourceId ? null : await loadSyncFolder(folderId);
-  const resource = preloaded ? preloaded.remote_resource_id : options.remoteResourceId;
-  if (!resource) return emptyBatch();
+): Promise<{ batch: SyncBatchResult; mailboxId: string | null }> => {
   let mailboxId: string | null = null;
-
-  const turn = await acquireProviderLease({
-    resource,
-    waiter: `sync-folder:${folderId}`,
-    priority,
-    ttlMs: SYNC_LEASE_MS,
-    ...(options.park ? { park: options.park } : {}),
-  });
-  if (!turn.lock) throw Object.assign(leaseUnavailable(turn, "Mail sync resource is busy"), { parked: turn.parked, left: turn.left });
-  const { lock } = turn;
-  await countServedFolderTurn(resource);
   let selectedBindingId: string | null = null;
   let selectedSecretRevision: number | null = null;
   let activeFence: FenceClaim | null = null;
   // An unchanged folder claims no fence. Until the batch claims one, a failure claims it to
   // record the failed run, as a batch that claimed it before reading the provider does.
   const failedRun: { claimFence: (() => Promise<FenceClaim>) | null } = { claimFence: null };
-  let batch: SyncBatchResult;
-  let next: { waiter: string; priority: ProviderLeasePriority } | undefined;
   try {
-    batch = await withLeaseHeartbeat<SyncBatchResult>({
-      intervalMs: SYNC_LEASE_HEARTBEAT_MS,
-      heartbeat: async () => {
-        await extendSyncLease(lock, "during background work");
-        try {
-          await jobHeartbeat();
-        } catch (cause) {
-          throw Object.assign(new Error("Mail sync job lease was lost during background work"), {
-            code: "SYNC_JOB_LEASE_LOST",
-            cause,
-          });
-        }
-      },
+    const batch = await withLeaseHeartbeat<SyncBatchResult>({
+      intervalMs: SYNC_LEASE_LOOK_MS,
+      heartbeat: () => lease.confirm("during background work"),
       work: async (_assertLeaseActive, signal) => {
         const folder = await loadSyncFolder(folderId);
         if (!folder || folder.remote_resource_id !== resource) return emptyBatch();
@@ -2792,7 +2808,7 @@ export const syncFolderBatch = async (
             const draftsFolder = folder.is_drafts;
             const readStatus = async (): Promise<FolderStatus> => {
               const status = await imapSmtpConnector.getFolderStatus(runtime, folderExecution.path, signal);
-              await extendSyncLease(lock, "after status refresh");
+              await lease.confirm("after status refresh");
               return status;
             };
             const draftCounter = (uidValidity: string) => (maxUid: number) =>
@@ -2840,7 +2856,7 @@ export const syncFolderBatch = async (
               signal,
             });
             const envelopeBatch = envelope.batch;
-            if (envelopeBatch) await extendSyncLease(lock, "after envelope fetch");
+            if (envelopeBatch) await lease.confirm("after envelope fetch");
             // Once this batch commits, Mail holds every UID this count covers; see checkVanishedMessages.
             cursor.countedMessages = cursor.backfillComplete && cursor.highestSeenUid === currentHighUid ? status.messages : null;
 
@@ -2853,7 +2869,7 @@ export const syncFolderBatch = async (
               highestModseq: status.highestModseq,
               signal,
             });
-            if (flagChanges.length > 0) await extendSyncLease(lock, "after flag fetch");
+            if (flagChanges.length > 0) await lease.confirm("after flag fetch");
 
             const reconcileWindow = await fetchReconcileStep({
               cursor,
@@ -2872,9 +2888,9 @@ export const syncFolderBatch = async (
               ),
               signal,
             });
-            if (reconcileWindow) await extendSyncLease(lock, "after UID reconciliation");
+            if (reconcileWindow) await lease.confirm("after UID reconciliation");
 
-            await extendSyncLease(lock, "before commit");
+            await lease.confirm("before commit");
             const result = await commitSyncBatch({
               folder,
               folderId,
@@ -2924,13 +2940,7 @@ export const syncFolderBatch = async (
         );
       },
     });
-    // Reserve the turn for the continuation runSyncFolderJob resubmits for a request made while
-    // this batch ran, with the rank that continuation asks with.
-    const requested =
-      !(batch.hasMore && batch.syncPending) && Number(await redis.send("EXISTS", [syncRequestKey(folderId)]).catch(() => 0)) > 0;
-    const pushed = requested && Number(await redis.send("EXISTS", [pushedSyncKey(folderId)]).catch(() => 0)) > 0;
-    if (batch.hasMore || requested)
-      next = { waiter: `sync-folder:${folderId}`, priority: pushed ? "command" : batch.syncPending || requested ? "sync" : "background" };
+    return { batch, mailboxId };
   } catch (error) {
     await recordProviderFailure(resource, error);
     const code = normalizeSyncErrorCode(error);
@@ -2942,7 +2952,7 @@ export const syncFolderBatch = async (
       code !== "SYNC_LEASE_LOST" &&
       code !== "SYNC_JOB_LEASE_LOST" &&
       (await mailProviderOperationMutex()
-        .extend(lock, { ttlMs: SYNC_LEASE_MS })
+        .extend(lease.lock, { ttlMs: SYNC_LEASE_MS })
         .catch(() => false))
     ) {
       const fence = await failedRun.claimFence().catch(() => null);
@@ -2973,18 +2983,60 @@ export const syncFolderBatch = async (
       });
     }
     throw error;
+  }
+};
+
+/**
+ * Imports one batch of the folder. Syncs and background work take turns with commands of the
+ * same mailbox. A sync that checks for new mail gets a head start over background work; a batch
+ * that continues with older mail is `background` work. The first batch after the provider pushed
+ * a change ranks as a `command`, see `pushedSyncKey`.
+ */
+export const syncFolderBatch = async (
+  folderId: string,
+  jobHeartbeat: () => Promise<void>,
+  priority: ProviderLeasePriority = "sync",
+  options: { remoteResourceId?: string; park?: (left: string | null) => string } = {},
+): Promise<SyncBatchResult> => {
+  // A job that knows its folder's remote mailbox asks for the lease before it reads the folder,
+  // so a turn that finds the lease busy costs no database statement. The batch reads the folder
+  // under the lease either way.
+  const preloaded = options.remoteResourceId ? null : await loadSyncFolder(folderId);
+  const resource = preloaded ? preloaded.remote_resource_id : options.remoteResourceId;
+  if (!resource) return emptyBatch();
+
+  const askedAt = leaseClock();
+  const turn = await acquireProviderLease({
+    resource,
+    waiter: `sync-folder:${folderId}`,
+    priority,
+    ttlMs: SYNC_LEASE_MS,
+    ...(options.park ? { park: options.park } : {}),
+  });
+  if (!turn.lock) throw Object.assign(leaseUnavailable(turn, "Mail sync resource is busy"), { parked: turn.parked, left: turn.left });
+  const { lock } = turn;
+  await countServedFolderTurn(resource);
+  let result: Awaited<ReturnType<typeof runFolderBatch>>;
+  let next: { waiter: string; priority: ProviderLeasePriority } | undefined;
+  try {
+    result = await runFolderBatch(holdSyncLease(lock, askedAt, jobHeartbeat), resource, folderId);
+    const { batch } = result;
+    // Reserve the turn for the continuation runSyncFolderJob resubmits for a request made while
+    // this batch ran, with the rank that continuation asks with.
+    const requested =
+      !(batch.hasMore && batch.syncPending) && Number(await redis.send("EXISTS", [syncRequestKey(folderId)]).catch(() => 0)) > 0;
+    const pushed = requested && Number(await redis.send("EXISTS", [pushedSyncKey(folderId)]).catch(() => 0)) > 0;
+    if (batch.hasMore || requested)
+      next = { waiter: `sync-folder:${folderId}`, priority: pushed ? "command" : batch.syncPending || requested ? "sync" : "background" };
   } finally {
     await releaseProviderLease(lock, next);
   }
   // Only a batch that worked on its folder reached the provider; one whose folder was gone did not.
-  if (mailboxId) await recordProviderReachable(resource);
+  if (result.mailboxId) await recordProviderReachable(resource);
   // The immediate wake follows lease release; the recovery publisher can race this release,
   // in which case the hydration job resubmits through normal provider contention.
-  if (batch.imported > 0) {
-    const hydrated = mailboxId;
-    if (hydrated) await (syncTasks.run(() => publishMailboxHydration(hydrated)) ?? Promise.resolve());
-  }
-  return batch;
+  if (result.mailboxId && result.batch.imported > 0) await wakeMailboxHydration(result.mailboxId);
+  return result.batch;
 };
 
 /**
@@ -3033,18 +3085,75 @@ const folderSyncAwaited = async (folderId: string): Promise<boolean> =>
 // records a run, for example when no binding may read the folder, so its runs cannot say so.
 const syncGaveUpKey = (folderId: string): string => `mail:sync-gave-up:${folderId}`;
 
-/** The folder's job gave up; a sync request that waits for the folder learns when. */
-const markFolderDegraded = async (folderId: string): Promise<void> => {
+/** The sync of the folders gave up; a sync request that waits for one of them learns when. */
+const markFoldersDegraded = async (folderIds: string[]): Promise<void> => {
   try {
     // Database time, like the request time it is compared with.
-    const [folder] = await sql<{ gave_up_at: Date }[]>`
-      UPDATE mail.folders SET sync_status = 'degraded' WHERE id = ${folderId}::uuid AND sync_status <> 'excluded' RETURNING now() AS gave_up_at
+    const folders = await sql<{ id: string; gave_up_at: Date }[]>`
+      UPDATE mail.folders SET sync_status = 'degraded'
+      WHERE id = ANY(${toPgUuidArray(folderIds)}::uuid[]) AND sync_status <> 'excluded'
+      RETURNING id, now() AS gave_up_at
     `;
-    if (!folder) return;
-    await redis.send("SET", [syncGaveUpKey(folderId), String(folder.gave_up_at.getTime()), "PX", String(FOLDER_SYNC_REQUEST_MS)]);
+    await Promise.all(
+      folders.map((folder) =>
+        redis.send("SET", [syncGaveUpKey(folder.id), String(folder.gave_up_at.getTime()), "PX", String(FOLDER_SYNC_REQUEST_MS)]),
+      ),
+    );
   } catch (cause) {
-    log.error("Failed to mark a Mail folder as degraded", { folderId, error: cause });
+    log.error("Failed to mark Mail folders as degraded", { folderIds, error: cause });
   }
+};
+
+// The folder has a job of its own: it imports older mail, waits after a failure, waits for the
+// lease, or answers a request. The scheduler then asks that job, as a person's request does,
+// instead of having the mailbox check look at the folder too, so a pause after a failure stays one.
+// A job removes the mark in the step in which it finds no further request. It outlasts the longest
+// pause, SYNC_FOLDER_DATA_ERROR_RECHECK_MS; one that is lost only costs an additional check.
+const folderJobKey = (folderId: string): string => `mail:sync-job:${folderId}`;
+const FOLDER_JOB_MARK_MS = 20 * 60_000;
+
+// KEYS: request marker, job mark. Removes the mark unless a request came. Returns 1 when it did.
+const closeFolderJobScript = `
+  if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
+  redis.call("DEL", KEYS[2])
+  return 1
+`;
+
+/** Ends the folder's job; false when a sync was requested meanwhile, so the job has to go on. */
+const closeFolderJob = async (folderId: string): Promise<boolean> =>
+  Number(await redis.send("EVAL", [closeFolderJobScript, "2", syncRequestKey(folderId), folderJobKey(folderId)])) === 1;
+
+// A job that found no further request ends within milliseconds, but its key stays taken until the
+// broker confirms the end.
+const FOLDER_JOB_END_MS = 5_000;
+const FOLDER_JOB_END_LOOK_MS = 50;
+
+const submitFolderJob = async (input: SyncFolderJobInput, delayMs?: number): Promise<{ duplicate: boolean }> =>
+  syncFolderJob().submit({ coalesce: true, key: `folder:${input.folderId}`, input, ...(delayMs ? { delayMs } : {}) });
+
+/** Queues the folder's own job; one that is queued or running already keeps its input. */
+const queueFolderJob = async (input: SyncFolderJobInput, delayMs?: number): Promise<{ ending: boolean }> => {
+  const mark = await redis.send("SET", [folderJobKey(input.folderId), "1", "PX", String(FOLDER_JOB_MARK_MS), "GET"]);
+  const { duplicate } = await submitFolderJob(input, delayMs);
+  return { ending: duplicate && mark === null };
+};
+
+/**
+ * Queues a job for a sync request. One that comes while the folder's last job ends, after that
+ * job's final look for requests, joined a job that no longer sees it: it asks again until that job
+ * is gone, without keeping the caller waiting. A job of a Mail process on an earlier version has no
+ * mark either and looks for the request itself.
+ */
+const requestFolderJob = async (input: SyncFolderJobInput): Promise<void> => {
+  if (!(await queueFolderJob(input)).ending) return;
+  const again = syncTasks.run(async () => {
+    const deadline = performance.now() + FOLDER_JOB_END_MS;
+    do await Bun.sleep(FOLDER_JOB_END_LOOK_MS);
+    while ((await submitFolderJob(input)).duplicate && performance.now() < deadline);
+  });
+  void again?.catch((error) =>
+    log.warn("A Mail folder sync request waits for the next scheduled check", { ...input, code: normalizeSyncErrorCode(error) }),
+  );
 };
 
 /**
@@ -3152,6 +3261,7 @@ const runSyncFolderJobOutcome = async (
   let pushed = ctx.input.pushed === true;
   let carried: { remoteResourceId?: string } = ctx.input.remoteResourceId ? { remoteResourceId: ctx.input.remoteResourceId } : {};
   try {
+    await redis.send("SET", [folderJobKey(folderId), "1", "PX", String(FOLDER_JOB_MARK_MS)]);
     // The first turn reads which remote mailbox the folder belongs to, as each turn did before;
     // every later turn carries it.
     if (!carried.remoteResourceId) {
@@ -3185,8 +3295,7 @@ const runSyncFolderJobOutcome = async (
       ctx.resubmit({ delayMs: 0, input: { folderId, backfill: !data.syncPending, ...carried } });
     }
     // A sync requested while this batch ran may have come after the batch checked for new mail.
-    else if (Number(await redis.send("EXISTS", [syncRequestKey(folderId)])) > 0)
-      ctx.resubmit({ delayMs: 0, input: { folderId, ...carried } });
+    else if (!(await closeFolderJob(folderId))) ctx.resubmit({ delayMs: 0, input: { folderId, ...carried } });
     return data;
   } catch (error) {
     const code = normalizeSyncErrorCode(error);
@@ -3197,6 +3306,7 @@ const runSyncFolderJobOutcome = async (
     if (left && left.backfill !== true) backfill = false;
     if (code === "MAILBOX_TRANSPORT_CHANGED") {
       countFolderBatch("deferred");
+      if (!(await closeFolderJob(folderId))) ctx.resubmit({ delayMs: 0, input: { folderId, ...carried } });
       return { deferred: code };
     }
     if (code === "MAIL_RATE_LIMITED") {
@@ -3212,8 +3322,9 @@ const runSyncFolderJobOutcome = async (
     // up keeps its rank as for a busy lease: the job comes back once, when the window ends.
     if (code === "PROVIDER_UNREACHABLE") {
       countFolderBatch("unreachable");
-      await markFolderDegraded(folderId);
+      await markFoldersDegraded([folderId]);
       if (pushed) ctx.resubmit({ delayMs: providerBusyRetryAfterMs(error), input: { folderId, backfill, pushed, ...carried } });
+      else if (!(await closeFolderJob(folderId))) ctx.resubmit({ delayMs: 0, input: { folderId, ...carried } });
       return { deferred: code };
     }
     // A sibling job holds the remote resource: routine contention, not a failed attempt. A job
@@ -3231,7 +3342,7 @@ const runSyncFolderJobOutcome = async (
     // The failed run and the resource error are already recorded; retries and dead letters
     // would only repeat them, because the scheduler queues a degraded folder again.
     if (isPermanentDataError(error)) {
-      await markFolderDegraded(ctx.input.folderId);
+      await markFoldersDegraded([ctx.input.folderId]);
       log.error("Mail folder sync stopped on data the database rejected", {
         folderId: ctx.input.folderId,
         error,
@@ -3288,7 +3399,8 @@ export const onSyncFolderJobError = async ({
     attempt: context.attempt,
     code: normalizeSyncErrorCode(error),
   });
-  await markFolderDegraded(context.input.folderId).catch(() => undefined);
+  await redis.del(folderJobKey(context.input.folderId)).catch(() => undefined);
+  await markFoldersDegraded([context.input.folderId]).catch(() => undefined);
   return { action: "dead_letter", reason: errorText(error) };
 };
 
@@ -3298,6 +3410,236 @@ const startSyncFolderJob = async (): Promise<void> => {
     { concurrency: MAIL_PROVIDER_JOB_CONCURRENCY, onError: onSyncFolderJobError },
     tracedSyncFolderJob,
   );
+};
+
+/**
+ * `mail:check-folders`: one job per remote mailbox looks at all its folders that are due
+ * (folder-check-queue.ts) while it holds the provider lease once. `inboxOnly` ends its first turn
+ * after the Inbox. A job of its own, so a Mail process on an earlier version never gets one.
+ */
+type FolderCheckInput = { remoteResourceId: string; checkId: string; inboxOnly?: boolean };
+
+const folderCheckJob = lazySync((sync) =>
+  sync.job<FolderCheckInput>({
+    id: "mail:check-folders",
+    // The delivery lasts as long as the lease and is renewed with it. When a process stops, the
+    // check goes on as soon as the lease it left behind has run out.
+    delivery: { ...SYNC_FOLDER_DELIVERY, ackWaitMs: SYNC_LEASE_MS, backoffMs: [...SYNC_FOLDER_DELIVERY.backoffMs] },
+  }),
+);
+
+/**
+ * Mailboxes that one process checks at once. A check mostly waits for the pacer, which lets a
+ * mailbox start five operations a second, so sixteen checks get through as many folders as the
+ * places for folder jobs do when each folder has a job.
+ */
+export const FOLDER_CHECK_CONCURRENCY = 16;
+// A check gives its place to the next mailbox after this long, so slow or very large mailboxes
+// take turns with the others. A mailbox of a hundred folders gets through in one turn.
+const FOLDER_CHECK_TURN_MS = 20_000;
+// After a check let waiting work go first, it asks for the lease again after this long.
+const FOLDER_CHECK_YIELD_MS = 250;
+const folderCheckWaiter = (remoteResourceId: string): string => `${FOLDER_CHECK_WAITER_PREFIX}${remoteResourceId}`;
+
+type FolderCheckSummary = Pick<SyncBatchResult, "imported" | "flagsUpdated" | "removed" | "draftImportsQueued" | "draftExportsQueued"> & {
+  /** Folders checked in this turn, and how many of them failed, or were given up with their mail server. */
+  folders: number;
+  failed: number;
+  unreachable: number;
+};
+
+/**
+ * Checks one due folder under the check's lease. What takes longer than one batch goes on in a
+ * job of the folder's own: older mail and further windows, and every retry after a failure, so
+ * each folder fails, waits and gives up on its own. Only a lost lease ends the check.
+ */
+const checkDueFolder = async (lease: HeldSyncLease, resource: string, folderId: string, summary: FolderCheckSummary): Promise<boolean> => {
+  await countServedFolderTurn(resource);
+  summary.folders += 1;
+  try {
+    const { batch, mailboxId } = await runFolderBatch(lease, resource, folderId);
+    countFolderBatch(batch.unchanged ? "unchanged" : "committed");
+    for (const effect of ["imported", "flagsUpdated", "removed", "draftImportsQueued", "draftExportsQueued"] as const)
+      summary[effect] += batch[effect];
+    if (batch.hasMore || batch.imported > 0) await lease.confirm("after a folder check");
+    if (batch.hasMore) {
+      countFolderSyncTrigger("continuation");
+      await queueFolderJob({ folderId, backfill: !batch.syncPending, remoteResourceId: resource });
+    }
+    if (mailboxId && batch.imported > 0) await wakeMailboxHydration(mailboxId);
+    return mailboxId !== null;
+  } catch (error) {
+    const code = normalizeSyncErrorCode(error);
+    if (code === "SYNC_LEASE_LOST" || code === "SYNC_JOB_LEASE_LOST") throw error;
+    await lease.confirm("after a failed folder check");
+    if (code === "MAILBOX_TRANSPORT_CHANGED") {
+      countFolderBatch("deferred");
+      return false;
+    }
+    if (code === "MAIL_RATE_LIMITED") {
+      countFolderBatch("deferred");
+      countFolderSyncTrigger("rate_limited");
+      await queueFolderJob({ folderId, remoteResourceId: resource }, retryAfterMs(error, 5_000));
+      return false;
+    }
+    countFolderBatch("failed");
+    summary.failed += 1;
+    const rejected = isPermanentDataError(error);
+    if (rejected) {
+      await markFoldersDegraded([folderId]);
+      log.error("Mail folder sync stopped on data the database rejected", {
+        folderId,
+        error,
+        recheckInMs: SYNC_FOLDER_DATA_ERROR_RECHECK_MS,
+      });
+    } else log.warn("Mail folder check failed; the folder tries again on its own", { folderId, code });
+    await queueFolderJob(
+      { folderId, remoteResourceId: resource },
+      rejected ? SYNC_FOLDER_DATA_ERROR_RECHECK_MS : SYNC_FOLDER_DELIVERY.backoffMs[0],
+    );
+    return false;
+  }
+};
+
+/** Runs one turn of a `mail:check-folders` job; exported so tests can drive it. */
+export const runFolderCheckJob = async (
+  ctx: Pick<JobContext<FolderCheckInput>, "input" | "heartbeat" | "resubmit">,
+): Promise<FolderCheckSummary> => {
+  const { remoteResourceId: resource, checkId, inboxOnly } = ctx.input;
+  const input: FolderCheckInput = { remoteResourceId: resource, checkId };
+  const summary: FolderCheckSummary = {
+    folders: 0,
+    failed: 0,
+    unreachable: 0,
+    imported: 0,
+    flagsUpdated: 0,
+    removed: 0,
+    draftImportsQueued: 0,
+    draftExportsQueued: 0,
+  };
+  // Another job of the mailbox, or an earlier delivery of this one, may have done everything.
+  if (await closeFolderCheck(resource, checkId)) return summary;
+  const askedAt = leaseClock();
+  const waiter = folderCheckWaiter(resource);
+  const turn = await acquireProviderLease({ resource, waiter, priority: "sync", ttlMs: SYNC_LEASE_MS });
+  if (!turn.lock) {
+    // It does not park as folder jobs do: a Mail process on an earlier version that releases the
+    // lease would not know how to wake it.
+    if (turn.unreachableForMs === null) {
+      ctx.resubmit({ delayMs: turn.retryAfterMs });
+      return summary;
+    }
+    // The mail server did not answer recent connection attempts. Every folder still due shows that
+    // its sync gave up, and the scheduler asks again once the breaker's window ends.
+    const folderIds = await dropDueFolders(resource);
+    summary.unreachable = folderIds.length;
+    for (const _folderId of folderIds) countFolderBatch("unreachable");
+    if (folderIds.length > 0) await markFoldersDegraded(folderIds);
+    if (!(await closeFolderCheck(resource, checkId))) ctx.resubmit({ delayMs: 0, input });
+    return summary;
+  }
+  const lease = holdSyncLease(turn.lock, askedAt, () => ctx.heartbeat());
+  const turnEndsAt = performance.now() + FOLDER_CHECK_TURN_MS;
+  let reached = false;
+  let delayMs = 0;
+  let next: { waiter: string; priority: ProviderLeasePriority } | undefined;
+  try {
+    for (;;) {
+      await lease.confirm("before a folder check");
+      // While Mail stops or is quiesced, the tracker takes nothing more: the folders left wait for
+      // the job's next turn, in any process.
+      const folderId = await (syncTasks.run(() => takeDueFolder(resource, { inboxOnly })) ?? null);
+      if (!folderId) break;
+      if (await checkDueFolder(lease, resource, folderId, summary)) reached = true;
+      await lease.confirm("after a folder check");
+      await finishDueFolder(resource, folderId);
+      if (summary.failed > 0 && (await providerBreakerOpenForMs(resource)) > 0) {
+        reached = false;
+        break;
+      }
+      if (performance.now() >= turnEndsAt) break;
+      // A send, a move, or a folder someone asked for goes first, after one folder at most.
+      if (await providerLeaseWaitedFor(turn, { yieldToForeground: true })) {
+        delayMs = FOLDER_CHECK_YIELD_MS;
+        break;
+      }
+    }
+    if ((await dueFolderCount(resource)) > 0) next = { waiter, priority: "sync" };
+  } finally {
+    await releaseProviderLease(turn.lock, next);
+  }
+  if (reached) await recordProviderReachable(resource);
+  if (!(await closeFolderCheck(resource, checkId))) ctx.resubmit({ delayMs, input });
+  return summary;
+};
+
+/** A turn that only found unchanged folders, or had to wait, is routine. */
+export const summarizeFolderCheck = (summary: FolderCheckSummary): FolderCheckSummary | null => {
+  const { folders: _folders, ...effects } = summary;
+  return Object.values(effects).some((count) => count > 0) ? summary : null;
+};
+const tracedFolderCheckJob = trace.backgroundJob("mail:check-folders", runFolderCheckJob, summarizeFolderCheck);
+
+let folderCheckJobWorker: Worker | undefined;
+const startFolderCheckJob = async (): Promise<void> => {
+  folderCheckJobWorker = await folderCheckJob().process(
+    {
+      concurrency: FOLDER_CHECK_CONCURRENCY,
+      onError: async ({ context, error }) => {
+        if (context.attempt < SYNC_FOLDER_MAX_ATTEMPTS) return { action: "retry" };
+        // The folders stay due; the scheduler's next run starts a new job for them.
+        log.error("Mail folder check exhausted retries", {
+          remoteResourceId: context.input.remoteResourceId,
+          attempt: context.attempt,
+          code: normalizeSyncErrorCode(error),
+        });
+        return { action: "dead_letter", reason: errorText(error) };
+      },
+    },
+    tracedFolderCheckJob,
+  );
+};
+
+/**
+ * Has the due folders checked, one job per remote mailbox. A folder that has a job of its own is
+ * asked for there instead (`folderJobKey`).
+ */
+const submitFolderChecks = async (folders: ReadonlyArray<{ id: string; remote_resource_id: string; inbox: boolean }>): Promise<void> => {
+  if (folders.length === 0) return;
+  await (syncTasks.run(async () => {
+    const jobs = await redis.mget(...folders.map((folder) => folderJobKey(folder.id))).catch(() => []);
+    const checks = new Map<string, Array<{ id: string; inbox: boolean }>>();
+    for (const [index, folder] of folders.entries()) {
+      if (jobs[index] != null) {
+        await submitSyncFolderJob(folder.id, "scheduled", false, false, folder.remote_resource_id);
+        continue;
+      }
+      countFolderSyncTrigger("scheduled");
+      const due = checks.get(folder.remote_resource_id) ?? [];
+      due.push(folder);
+      checks.set(folder.remote_resource_id, due);
+    }
+    const submit = async (remoteResourceId: string, due: Array<{ id: string; inbox: boolean }>, inboxOnly: boolean): Promise<void> => {
+      if (due.length === 0) return;
+      const checkId = await addDueFolders(remoteResourceId, due);
+      await folderCheckJob().submit({
+        coalesce: true,
+        key: `folders:${remoteResourceId}:${checkId}`,
+        input: { remoteResourceId, checkId, ...(inboxOnly ? { inboxOnly } : {}) },
+      });
+    };
+    // With more mailboxes than places, every Inbox still goes first: the other folders follow once
+    // each mailbox has its job for the Inbox queued, and that job ends its first turn after it.
+    const inboxesFirst = checks.size > FOLDER_CHECK_CONCURRENCY;
+    if (inboxesFirst)
+      for (const [resource, due] of checks)
+        await submit(
+          resource,
+          due.filter((folder) => folder.inbox),
+          true,
+        );
+    for (const [resource, due] of checks) await submit(resource, inboxesFirst ? due.filter((folder) => !folder.inbox) : due, false);
+  }) ?? Promise.resolve());
 };
 
 // An open reader may hold an envelope-only snapshot of a message in this batch.
@@ -4197,6 +4539,22 @@ export const stopHydrationRuntime = async (): Promise<void> => {
   hydrationJobWorker = undefined;
 };
 
+/** Starts only the folder workers and their submissions, without the Mail schedulers, for integration tests. */
+export const startFolderSyncRuntime = async (): Promise<void> => {
+  syncTasks.open();
+  await startSyncFolderJob();
+  await startFolderCheckJob();
+};
+
+export const stopFolderSyncRuntime = async (): Promise<void> => {
+  await stopRuntimeJobs(
+    syncTasks,
+    [folderCheckJobWorker, syncFolderJobWorker].filter((worker): worker is Worker => worker !== undefined),
+  );
+  folderCheckJobWorker = undefined;
+  syncFolderJobWorker = undefined;
+};
+
 // One rediscovery attempt must fit the job's delivery window, which is also the
 // 300-second wait documented for `cld mail rediscover`. Heartbeats keep a working
 // attempt's leases alive inside that window; they must never keep a stuck
@@ -4345,11 +4703,7 @@ const submitSyncFolderJob = async (
     // Before the request marker, so a job that reads the request also finds the push.
     if (pushed) await redis.send("SET", [pushedSyncKey(folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
     await redis.send("SET", [syncRequestKey(folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
-    await syncFolderJob().submit({
-      coalesce: true,
-      key: `folder:${folderId}`,
-      input: { folderId, ...(remoteResourceId ? { remoteResourceId } : {}) },
-    });
+    await requestFolderJob({ folderId, ...(remoteResourceId ? { remoteResourceId } : {}) });
     // Only a submitted request stands in for the scheduled sync.
     if (trigger !== "scheduled") await redis.send("SET", [recentRequestKey(folderId), "1", "PX", String(RECENT_REQUEST_MS)]);
   });
@@ -4483,7 +4837,7 @@ const boundDueFolders = async <F extends { id: string; remote_resource_id: strin
   const left = new Set<string>();
   for (const [resource, group] of byResource) {
     const served = Number(await redis.get(servedTurnsKey(resource, lastMinute)).catch(() => null)) || 0;
-    const waiting = await providerLeaseWaiterCount(resource, "sync-folder:");
+    const waiting = (await providerLeaseWaiterCount(resource, "sync-folder:")) + (await dueFolderCount(resource));
     if (served === 0 && waiting === 0) continue;
     // At least one: under a lasting backlog each folder still gets its turn within as many runs.
     const room = Math.max(1, waiting > 0 ? served - waiting : 2 * served);
@@ -4557,7 +4911,7 @@ export const submitDueFolderSyncs = async (limit = DUE_FOLDER_SYNCS_PER_RUN): Pr
   // Likewise only a run that reaches every eligible folder bounds a mailbox: within a page, its
   // turn would keep landing on the same folders.
   const due = folders.length < limit ? await boundDueFolders(reachable) : reachable;
-  for (const folder of due) await submitSyncFolderJob(folder.id, "scheduled", false, false, folder.remote_resource_id);
+  await submitFolderChecks(due);
   // A release wakes the parked folder job next in line. One that did not, because its process
   // stopped or the lease ran out, is woken here: at most one turn per mailbox and run. A mailbox
   // whose breaker is open is left alone; its jobs would only find the breaker.
@@ -4756,6 +5110,7 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
     syncTasks.open();
     startFolderSyncActivityReport();
     await startSyncFolderJob();
+    await startFolderCheckJob();
     await startHydrationJob();
     startHydrationPublisher();
     await startRediscoveryJob();
@@ -4856,7 +5211,7 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
   stop: async () => {
     stopHydrationPublisher();
     stopFolderSyncActivityReport();
-    for (const worker of [rediscoveryJobWorker, syncFolderJobWorker, hydrationJobWorker]) worker?.stop();
+    for (const worker of [rediscoveryJobWorker, folderCheckJobWorker, syncFolderJobWorker, hydrationJobWorker]) worker?.stop();
     syncTasks.close();
     try {
       await stopRuntimeResources([
@@ -4868,7 +5223,9 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
         () =>
           stopRuntimeJobs(
             syncTasks,
-            [rediscoveryJobWorker, syncFolderJobWorker, hydrationJobWorker].filter((worker): worker is Worker => worker !== undefined),
+            [rediscoveryJobWorker, folderCheckJobWorker, syncFolderJobWorker, hydrationJobWorker].filter(
+              (worker): worker is Worker => worker !== undefined,
+            ),
           ),
       ]);
     } finally {

@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-12-05
+updated: 2026-12-27
 ---
 
 # Diagnose delayed Mail content
@@ -178,6 +178,10 @@ other turn while the Inbox receives mail without pause. The listener's own
 minute check, polling on a server without IDLE, and announced flag changes or
 removals alone rank like any folder check.
 
+The scheduled checks of a mailbox share one job and one provider lease, see
+[Quiet checks and write rates](mail-background-database-work.md#quiet-checks-and-write-rates).
+The following applies to folder syncs with a job of their own.
+
 A folder sync that finds the mailbox's provider lease held does not ask again
 every few seconds. It parks with its place and rank in the line, and the release
 that makes it next wakes it. A woken folder keeps the free lease for its job for
@@ -190,8 +194,7 @@ the line when it next reaches the mailbox, usually within a minute; on an
 installation with more than 500 eligible folders that can take a few runs. A
 waiter that is not woken within five minutes leaves the line, and its folder
 returns with its next scheduled sync. In the folder sync activity log, `busy` counts the turns that
-found the lease held, which is about once per waiting folder and scheduler run
-instead of every few seconds, and `woken` counts the wakes that started a job.
+found the lease held, about once per waiting folder, and `woken` counts the wakes that started a job.
 
 Inspect `cld mail sync runs --mailbox <mailbox> --state failed` and the mailbox
 sync status. A long batch may perform flag or UID reconciliation before its

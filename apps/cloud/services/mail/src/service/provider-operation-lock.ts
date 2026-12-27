@@ -345,6 +345,9 @@ export const wakeParkedProviderWaiter = async (resource: string): Promise<void> 
   }
 };
 
+/** The waiter of a mailbox's folder check (sync-runtime.ts): this prefix and the remote mailbox. */
+export const FOLDER_CHECK_WAITER_PREFIX = "check-folders:";
+
 let waker: ((waiter: string, left: string) => Promise<void>) | null = null;
 
 /**
@@ -362,10 +365,10 @@ export const onParkedProviderWaiterWake = (
 // KEYS: places, presence, priorities, last turn, entry times, parked, woken. ARGV: waiter, acquired
 // priority or empty, place TTL, keep place. Record an acquired turn and leave the line together,
 // unless the caller needs to keep its place while taking another lock. Leaving later does not
-// change the turn. A waiter that leaves is no longer parked.
+// change the turn. A waiter that leaves is no longer parked. ARGV[5] names the turn's holder.
 const leaveLeaseLineScript = `
   if ARGV[2] ~= "" then
-    redis.call("HSET", KEYS[4], "waiter", ARGV[1], "priority", ARGV[2])
+    redis.call("HSET", KEYS[4], "waiter", ARGV[5], "priority", ARGV[2])
     redis.call("PEXPIRE", KEYS[4], ARGV[3])
   end
   redis.call("HDEL", KEYS[6], ARGV[1])
@@ -398,6 +401,9 @@ const leaveLeaseLine = async (
     acquired?.priority ?? "",
     String(LEASE_PLACE_TTL_MS),
     acquired?.keepPlace ? "1" : "0",
+    // The last holder's continuation keeps its natural place. A folder check goes on with another
+    // folder, though, so its next turn ranks as another waiter's: a command goes before it.
+    waiter.startsWith(FOLDER_CHECK_WAITER_PREFIX) ? "" : waiter,
   ]);
 };
 
@@ -551,12 +557,12 @@ export const providerLeaseWaitedFor = async (
     .catch(() => false);
 };
 
-// KEYS: places, presence. Reports whether present work other than a folder sync is in line.
+// KEYS: places, presence. Reports whether present work other than folder syncs and checks is in line.
 const otherWorkWaitsScript = `
   local time = redis.call("TIME")
   local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
   for _, waiter in ipairs(redis.call("ZRANGE", KEYS[1], 0, -1)) do
-    if string.sub(waiter, 1, 12) ~= "sync-folder:" then
+    if string.sub(waiter, 1, 12) ~= "sync-folder:" and string.sub(waiter, 1, ${FOLDER_CHECK_WAITER_PREFIX.length}) ~= "${FOLDER_CHECK_WAITER_PREFIX}" then
       local presentUntil = redis.call("ZSCORE", KEYS[2], waiter)
       if presentUntil and tonumber(presentUntil) >= now then return 1 end
     end
@@ -610,10 +616,11 @@ export const providerLeaseWaiterCount = async (resource: string, prefix: string)
 export const releaseProviderLease = async (lock: Lock, next?: { waiter: string; priority: ProviderLeasePriority }): Promise<void> => {
   if (next) await enterLeaseLine(lock.resource, next.waiter, next.priority, false).catch(() => undefined);
   if (probeLease === lock) probeLease = null;
-  await mailProviderOperationMutex()
+  const released = await mailProviderOperationMutex()
     .release(lock)
     .catch(() => false);
-  await wakeParkedProviderWaiter(lock.resource);
+  // A lease that ran out may belong to someone else by now, whose release wakes the line.
+  if (released) await wakeParkedProviderWaiter(lock.resource);
 };
 
 /**
