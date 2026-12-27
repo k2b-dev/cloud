@@ -9,7 +9,15 @@ export type EarlyView = {
   parts: (string | number)[];
   /** Hidden in Markdown: CodeMirror sizes the gutter for the note's last line number, which can lie past the early view. */
   lastNumber: string;
+  /** What the bar above the text says when a table of the note needs a look, and what its button offers. */
+  check?: { text: string; detail: string; action: string } | null;
 };
+
+/**
+ * A stored text as the editor shows it. A note opened for writing holds every character of the saved document, where each
+ * of the two signs of a Windows line end is a line break of its own.
+ */
+export const editorText = (stored: string, readOnly: boolean): string => stored.replace(readOnly ? /\r\n?/g : /\r/g, "\n");
 
 /** The early view's HTML, with the blocks' drawings in their places. */
 export const earlyViewHtml = ({ parts }: EarlyView, blocks: BlockPreviewResult["blocks"] | undefined): string =>

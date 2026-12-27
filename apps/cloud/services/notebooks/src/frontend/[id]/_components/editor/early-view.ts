@@ -15,6 +15,7 @@ import {
 import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import { createNotebookTablePresentation } from "@k2b/editor/markdown/shared-tables";
 import { personColor } from "@k2b/ui";
+import { tableCheck } from "@k2b/ui/text-editor";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { notebookTableOptions } from "../../../../lib/table-options";
 import { type AnnotationMark, staticAnnotations } from "../../../lib/editor/annotations";
@@ -23,7 +24,7 @@ import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 import { earlyViewClasses } from "./early-view-styles";
-import type { EarlyView } from "./note-preview";
+import { type EarlyView, editorText } from "./note-preview";
 import { titleLineExtension } from "./title-line";
 
 /** Lines for a 2160 px viewport plus the 1000 px CodeMirror draws beyond it, at Source mode's 19.6 px a line. */
@@ -51,8 +52,6 @@ type Input = {
   imageSize?: MarkdownUrlOptions["imageSize"];
 };
 
-const normalized = (text: string) => text.replace(/\r\n?/g, "\n");
-
 /** Where a construct begins that is open at the end of `text`: drawn from a part of it, it would look like something else. */
 const openConstruct = (text: string): number | null => {
   const directive = [...text.matchAll(/^ {0,3}:::.*$/gm)].at(-1);
@@ -79,9 +78,11 @@ const beforeBrackets = (text: string): string => {
   return text;
 };
 
-/** The first part of a note that the early view draws, bounded however long the note is. Formatted, it ends between two blocks. */
-export const earlyText = (source: string, mode: "rich" | "source" = "rich"): string => {
-  const text = normalized(source);
+/**
+ * The first part of a note's text (`editorText`) that the early view draws, bounded however long the note is. Formatted,
+ * it ends between two blocks.
+ */
+export const earlyText = (text: string, mode: "rich" | "source" = "rich"): string => {
   let end = 0;
   for (let line = 0; line < EARLY_VIEW_BUDGET.lines && end <= text.length; line++) {
     const next = text.indexOf("\n", end);
@@ -102,7 +103,7 @@ export const earlyText = (source: string, mode: "rich" | "source" = "rich"): str
 };
 
 /** Whether the early view needs the drawing of the note's blocks, which the server renders once for the whole note. */
-export const earlyViewNeedsBlocks = (source: string): boolean => extractNotebookDirectiveRanges(earlyText(source)).length > 0;
+export const earlyViewNeedsBlocks = (text: string): boolean => extractNotebookDirectiveRanges(earlyText(text)).length > 0;
 
 /** The open comments' passages in the note's text, moved by any edit saved after the comments were read. */
 const openMarks = (projection: AnnotationProjection | null, text: string, me: string, locale: string): AnnotationMark[] => {
@@ -150,7 +151,7 @@ export const earlyViewExtensions = (
 };
 
 export const drawEarlyView = (input: Input): EarlyView => {
-  const text = normalized(input.text);
+  const text = editorText(input.text, !input.editable);
   const part = earlyText(text, input.mode);
   const rich = input.mode === "rich";
   const marks = openMarks(input.annotations, text, input.me, input.locale).filter(({ from }) => from <= part.length);
@@ -188,5 +189,9 @@ export const drawEarlyView = (input: Input): EarlyView => {
     }
   }
   if (rich && rows > GROUP_ROWS) add("</div>");
-  return { parts, lastNumber: "9".repeat(String(text.split("\n").length).length) };
+  return {
+    parts,
+    lastNumber: "9".repeat(String(text.split("\n").length).length),
+    check: beforeBrackets(text) === text ? tableCheck(text, input.locale) : null,
+  };
 };

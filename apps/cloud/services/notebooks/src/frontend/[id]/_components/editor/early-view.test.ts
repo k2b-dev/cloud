@@ -158,6 +158,20 @@ test("a character that a person cannot see is a sign, and the text behind it sta
   expect(html("one\r\ntwo\rthree\tfour 👩‍👩‍👧 שלום")).not.toContain("cm-specialChar");
 });
 
+test("a line end of two signs is drawn as the editor shows it: two lines for writing, one for reading", async () => {
+  const lines = async (editable: boolean) => texts(html("one\r\ntwo\rthree", { editable }), "[data-line]");
+  expect(await lines(true)).toEqual(["one", "", "two", "three"]);
+  expect(await lines(false)).toEqual(["one", "two", "three"]);
+});
+
+test("the early view says that a table needs a look, and not before a paragraph that takes too long to read", () => {
+  const extra = "| A |\n| --- |\n| 1 | 2 |";
+  expect(earlyViewOf(extra).check?.text).toBe("Check table");
+  expect(earlyViewOf("| A |\n| 1 |").check?.action).toBe("Check Markdown");
+  expect(earlyViewOf("| A |\n| --- |\n| 1 |").check).toBeNull();
+  expect(earlyViewOf(`${"[".repeat(50_000)}\n\n${extra}`).check).toBeNull();
+});
+
 test("Markdown mode shows every line as it is written", async () => {
   const text = "# Title\n\n**bold** <b>x</b>\n- [ ] task";
   expect(await texts(html(text, { mode: "source" }), "[data-line]")).toEqual([
@@ -170,7 +184,6 @@ test("Markdown mode shows every line as it is written", async () => {
 
 test("a note without text has the editor's one empty line, and line separators normalize", () => {
   expect(html("")).toBe('<div data-line="1" class="notebook-note-preview__line"><br></div>');
-  expect(earlyText("one\r\ntwo\rthree")).toBe("one\ntwo\nthree");
 });
 
 test("a long note ends between two blocks, in both modes", () => {

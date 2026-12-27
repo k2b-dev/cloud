@@ -313,6 +313,8 @@ export const serverState = {
   /** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
   snapshot: notes.markdown.snapshot,
   openedId: "note01",
+  /** The text of the note that `given` opens. */
+  given: "",
   /** The server cannot open another note for now. */
   routeStateDown: false,
   /** The other note of the notebook. */
@@ -415,26 +417,27 @@ export const startNoteServer = async () => {
         });
         return Response.json({ markdown: draft, blocks, diagnostics: [], headings: headings.map(({ id, line }) => ({ id, line })) });
       }
-      const { text: note, snapshot: served } =
-        notes[
-          (
-            [
-              "short",
-              "many",
-              "long",
-              "headings",
-              "chart",
-              "bars5",
-              "bars15",
-              "bars30",
-              "print",
-              "parity",
-              "kinds",
-              "press",
-              "signs",
-            ] as const
-          ).find((name) => url.searchParams.has(name)) ?? "markdown"
-        ];
+      const { text: note, snapshot: served } = url.searchParams.has("given")
+        ? { text: serverState.given, snapshot: snapshot(serverState.given) }
+        : notes[
+            (
+              [
+                "short",
+                "many",
+                "long",
+                "headings",
+                "chart",
+                "bars5",
+                "bars15",
+                "bars30",
+                "print",
+                "parity",
+                "kinds",
+                "press",
+                "signs",
+              ] as const
+            ).find((name) => url.searchParams.has(name)) ?? "markdown"
+          ];
       // Only the page itself names the note; other requests, such as the icon, fall through to the default one.
       const inShell = url.pathname === "/app/notebooks/book01/notes/note01";
       if (url.pathname === "/" || inShell) {

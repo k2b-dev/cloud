@@ -130,7 +130,7 @@ import {
   type NoteNavigationTarget,
   resolveSameNotebookNoteTarget,
 } from "./note-navigation";
-import { NOTE_PREVIEW_ID } from "./note-preview";
+import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
 import { createNotePrintCopy } from "./note-print-copy";
 import { isBlankNoteText } from "./page-templates";
 import { participantCursors, presenceLocations } from "./presence-locations";
@@ -604,7 +604,7 @@ function EditorInstance(
   const doc = new Y.Doc({ gc: true });
   const ytext = doc.getText("codemirror");
   /** The saved text the editor shows until collaboration starts; a newer save by someone else replaces it. */
-  const baseText = (props.initialContent ?? "").replace(/\r\n?/g, "\n");
+  const baseText = editorText(props.initialContent ?? "", !!props.readOnly);
   const awareness = new Awareness(doc);
 
   // The websocket supplies the authenticated identity for remote cursor presence.

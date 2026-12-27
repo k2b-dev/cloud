@@ -292,12 +292,19 @@ const drawnHeights = new WeakMap<HTMLElement, DrawnHeight>();
  */
 const bleed = (view: EditorView, wrap: HTMLElement): number => {
   const content = view.contentDOM;
-  const line = content.querySelector<HTMLElement>(".cm-line");
+  // A plain line: one of a list or a quote is indented. Without any, an empty one says where the text begins.
+  let line = content.querySelector<HTMLElement>(':scope > [class="cm-line"]');
+  const probe = line ? null : wrap.appendChild(document.createElement("div"));
+  if (probe) {
+    probe.className = "cm-line";
+    line = probe;
+  }
   const cell = wrap.querySelector<HTMLElement>(".k2b-ste-cell");
   const wanted =
     Number.parseFloat(getComputedStyle(wrap).paddingLeft) +
     (cell ? Number.parseFloat(getComputedStyle(cell).paddingLeft) : 0) -
     (line ? Number.parseFloat(getComputedStyle(line).paddingLeft) : 0);
+  probe?.remove();
   const start = content.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(content).paddingLeft);
   let limit = 0;
   for (let element = content.parentElement; element; element = element.parentElement)
@@ -828,6 +835,16 @@ export const tableGridHtml = (
     (raw, row, column) => options.cellHtml(raw, t, row, column),
   );
   return `<div class="k2b-ste-table" data-header="${hasHeader(t)}" data-readonly="${options.editable ? 0 : 1}">${html}</div>`;
+};
+
+/** What the bar above the editor says about the tables of `doc`, for a page without a browser; `null` when all are sound. */
+export const tableCheck = (doc: string, locale: string): { text: string; detail: string; action: string } | null => {
+  const { extraCells, missingSeparator } = T.inspectTableStructure(doc);
+  if (!extraCells && !missingSeparator) return null;
+  const { t } = textEditorMessages.resolve([locale]);
+  return missingSeparator
+    ? { text: t.checkTable, detail: t.checkSeparatorDetail, action: t.reviewMarkdown }
+    : { text: t.checkTable, detail: t.checkTableDetail, action: t.completeColumns };
 };
 
 const buildGrid = (view: EditorView, t: T.Table, wrap: HTMLElement) => {

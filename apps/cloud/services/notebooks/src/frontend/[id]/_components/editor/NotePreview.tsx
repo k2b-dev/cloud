@@ -1,7 +1,7 @@
 import type { BlockPreviewResult } from "@k2b/editor/markdown";
 import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { prompts, ScrollArea, useLocale } from "@k2b/ui";
+import { Button, prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
 import { earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
@@ -76,6 +76,23 @@ export default function NotePreview(props: Props) {
         {/* k2b-ui gap: no v2 scroll area; the editor's scroller is the same v1 ScrollArea, so nothing moves when it mounts. */}
         <ScrollArea class="relative min-h-0 flex-1 cursor-text" style={{ "scroll-padding-block": fadeScrollPadding }}>
           {props.head}
+          {/* The bar of the shared text editor. Its button works once the person can write. */}
+          <Show when={props.view.check}>
+            {(check) => (
+              <div class="k2b-ste-status">
+                <span />
+                <span class="k2b-ste-check" title={check().detail}>
+                  <i class="ti ti-alert-triangle" aria-hidden="true" />
+                  {check().text}
+                </span>
+                <Show when={!props.readOnly}>
+                  <Button size="sm" variant="ghost" disabled>
+                    {check().action}
+                  </Button>
+                </Show>
+              </div>
+            )}
+          </Show>
           <div class="notebook-note-preview__scroller">
             <div class="notebook-note-preview__content">
               {props.mode === "source" && (

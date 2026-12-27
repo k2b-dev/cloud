@@ -1118,7 +1118,8 @@ export function TextEditor(props: TextEditorProps) {
               size="sm"
               variant="ghost"
               disabled={blocked() || (!missingSeparator() && unavailable())}
-              hidden={props.readOnly}
+              // While the document still opens, the button already has its room.
+              hidden={props.readOnly && !props.host?.settling?.()}
               tooltip={missingSeparator() ? t().checkSeparatorDetail : unavailable() ? t().structureUnavailable : t().checkTableDetail}
               onMouseDown={preserveSelection}
               onClick={() => {
