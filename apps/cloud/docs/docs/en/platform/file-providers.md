@@ -227,7 +227,10 @@ If your application makes a file again while it shows, such as the PDF of
 a draft, give the item of every version the same `stateOf`, for example
 `draft:42`. The small and the large view then keep the page, the place, and
 the zoom level until the new version is drawn, and the large view stays
-open. If someone opens the large view while a new version loads, it starts
+open. `Expand` keeps its place for all versions of a file, because the large
+view returns the focus to it. While there is nothing to open, for example
+after a failure, pass it a `reason`. The button is then switched off and says
+why. If someone opens the large view while a new version loads, it starts
 with the version in the small one. Return the new item as soon as your
 application starts to make the file, and let its `src` wait for the result:
 both views then show that a newer version is on its way, and an error with

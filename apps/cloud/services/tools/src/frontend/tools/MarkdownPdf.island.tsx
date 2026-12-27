@@ -348,10 +348,9 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
                 end={
                   <>
                     {/* The shown PDF stays while a newer one is made, and so does its way to the large view. After a
-                        failure there is no page to enlarge, only "Try again" in the preview. */}
-                    <Show when={!failed()}>
-                      <viewer.Expand />
-                    </Show>
+                        failure there is no page to enlarge, only "Try again" in the preview. The button keeps its
+                        place, because the large view gives the focus back to it. */}
+                    <viewer.Expand reason={failed() ? t().pdfFailed : undefined} />
                     <Show
                       when={busy()}
                       fallback={

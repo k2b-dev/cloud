@@ -37,15 +37,17 @@ export function SmallViewer(props: {
 const messages = i18n.define({
   baseLocale: "en",
   messages: {
-    en: { expand: "Open large preview" },
-    de: { expand: "Große Vorschau öffnen" },
+    en: { expand: "Open large preview", empty: "This file is empty.", noPreview: "There is no preview for this file." },
+    de: { expand: "Große Vorschau öffnen", empty: "Diese Datei ist leer.", noPreview: "Für diese Datei ist keine Vorschau verfügbar." },
   },
 });
 
 /**
  * Put Expand in the surrounding head and Preview in its body. Keep one stable item per file revision. For a file that is
  * made again while it shows, return one item per state with the same `stateOf`: both views then keep the page, the place
- * and the scale until the newer state is drawn, and the large view stays open.
+ * and the scale until the newer state is drawn, and the large view stays open. Expand stays in the head for all states of
+ * a file, because the large view gives the focus back to it. Pass it a `reason` while there is nothing to open, such as
+ * after a failure: it is switched off then and keeps the focus.
  */
 export function createSmallViewer(item: Accessor<LightboxItem | undefined>, settleMs?: number) {
   const locale = useLocale();
@@ -69,13 +71,22 @@ export function createSmallViewer(item: Accessor<LightboxItem | undefined>, sett
     const current = item();
     return current && current.file?.size !== 0 && (current.src || current.load || current.preview || current.content);
   };
-  const Expand = () => (
-    <Show when={canExpand()}>
-      <span class="k2-ui">
-        <Button variant="ghost" icon="arrows-maximize" label={messages.resolve([locale()]).t.expand} onClick={open} />
-      </span>
-    </Show>
-  );
+  /** The file, once one of its states could open large. */
+  const offered = createMemo((before: { first: LightboxItem } | undefined) => {
+    const current = file();
+    return canExpand() || before === current ? current : undefined;
+  });
+  const Expand = (props: { reason?: string }) => {
+    const t = () => messages.resolve([locale()]).t;
+    const reason = () => props.reason ?? (canExpand() ? undefined : item()?.file?.size === 0 ? t().empty : t().noPreview);
+    return (
+      <Show when={offered()}>
+        <span class="k2-ui">
+          <Button variant="ghost" icon="arrows-maximize" label={t().expand} disabled={Boolean(reason())} reason={reason()} onClick={open} />
+        </span>
+      </Show>
+    );
+  };
   const Preview = () => (
     <Show keyed when={file()}>
       {({ first }) => {
@@ -85,9 +96,19 @@ export function createSmallViewer(item: Accessor<LightboxItem | undefined>, sett
         const current = () => item() ?? first;
         const state = createMemo(() => large()?.from ?? current());
         const start = createMemo(() => large()?.page);
-        // One stable item per state, on the page the small view showed as the large one opened. It is not a copy: a
-        // name or a download that changes with the state stays current.
-        const shown = createMemo(on([state, start], ([state, page]) => mergeProps(state, { page })));
+        // One stable item per state, on the page the small view showed as the large one opened: a state that is passed
+        // again is the one on the stage. It is not a copy: a name or a download that changes with the state stays current.
+        const paged = createMemo(
+          on(start, (page) => {
+            const made = new WeakMap<LightboxItem, LightboxItem>();
+            return (state: LightboxItem) => {
+              const item = made.get(state) ?? mergeProps(state, { page });
+              made.set(state, item);
+              return item;
+            };
+          }),
+        );
+        const shown = createMemo(on([paged, state], ([paged, state]) => paged(state)));
         return (
           <>
             <SmallViewer

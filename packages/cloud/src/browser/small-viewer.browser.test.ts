@@ -61,7 +61,9 @@ beforeAll(async () => {
       if (url.pathname !== "/") return new Response(null, { status: 404 });
       return new Response(
         '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">' +
-          '<link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/ui/v2.css"></head>' +
+          '<link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/ui/v2.css">' +
+          // stands for the full stylesheet, without which a text has no preview
+          "<style>body{--k2b-surface:Canvas}</style></head>" +
           '<body class="k2-ui"><script src="/harness.js"></script></body></html>',
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
@@ -77,7 +79,12 @@ afterAll(async () => {
 const SMALL = "dialog.k2-lightbox[data-compact]:not([open])";
 const LARGE = "dialog.k2-lightbox[open]";
 type Harness = {
-  give: (state: number, options?: { pages?: number; stateOf?: string | null; hold?: boolean }) => void;
+  give: (
+    state: number,
+    options?: { pages?: number; stateOf?: string | null; hold?: boolean; kind?: "pdf" | "md" | "zip" | "drawing" | "txt" },
+  ) => void;
+  again: (state: number) => void;
+  asked: number[];
   answer: (state: number) => void;
   refuse: (state: number) => void;
 };
@@ -90,6 +97,8 @@ const open = async () => {
 };
 const give = (page: Page, state: number, options?: Parameters<Harness["give"]>[1]) =>
   page.evaluate(([state, options]) => (window as unknown as Harness).give(state, options), [state, options] as const);
+const again = (page: Page, state: number) => page.evaluate((state) => (window as unknown as Harness).again(state), state);
+const asked = (page: Page) => page.evaluate(() => (window as unknown as Harness).asked);
 const answer = (page: Page, state: number) => page.evaluate((state) => (window as unknown as Harness).answer(state), state);
 const refuse = (page: Page, state: number) => page.evaluate((state) => (window as unknown as Harness).refuse(state), state);
 const jump = (page: Page, viewer: string) => page.locator(`${viewer} .k2-lightbox-jump`).inputValue();
@@ -220,6 +229,125 @@ test("another file closes the large view and starts on its first page, also with
       await settled(page);
       expect(await jump(page, SMALL)).toBe("1");
     }
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+for (const [kind, words] of [
+  ["zip", "There is no preview for this file."],
+  ["drawing", "Drawing 2"],
+] as const)
+  test(`the large view opens at once on a state that is a ${kind}, not on the PDF before it`, async () => {
+    const page = await open();
+    try {
+      await give(page, 1);
+      await stateShows(page, SMALL, 1);
+      await give(page, 2, { kind });
+      await page.locator(SMALL).getByText(words).waitFor();
+      // what Download of the large view hands out, in every frame from its first one
+      await page.evaluate((large) => {
+        const seen = new Set<string | null>();
+        Object.assign(window, { seen });
+        const look = () => {
+          const download = document.querySelector(`${large} .k2-lightbox-download a`);
+          if (download) seen.add(download.getAttribute("href"));
+          requestAnimationFrame(look);
+        };
+        look();
+      }, LARGE);
+      await page.getByRole("button", { name: "Open large preview" }).click();
+      await page.locator(LARGE).getByText(words).waitFor();
+      await settled(page);
+      expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual(["/download?state=2"]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("the large view opens on the wait for a state of another kind, not on the PDF that is gone", async () => {
+  const page = await open();
+  try {
+    await give(page, 1);
+    await stateShows(page, SMALL, 1);
+    await give(page, 2, { kind: "md", hold: true });
+    await page.locator(`${SMALL} .k2-lightbox-placeholder`).waitFor();
+    await page.getByRole("button", { name: "Open large preview" }).click();
+    await page.locator(`${LARGE} .k2-lightbox-placeholder`).waitFor();
+    expect(await page.locator(`${LARGE} [data-pdf-page]`).count()).toBe(0);
+    expect(await page.locator(`${LARGE} .k2-lightbox-download a`).getAttribute("href")).toBe("/download?state=2");
+    await answer(page, 2);
+    await page.locator(LARGE).getByText("Words of 2").waitFor();
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("dropping a newer state asks nobody again, in both views", async () => {
+  const page = await open();
+  try {
+    for (const [kind, first] of [
+      ["pdf", 1],
+      ["md", 11],
+    ] as const) {
+      const options = { kind, stateOf: kind };
+      const shows = (viewer: string) =>
+        kind === "pdf" ? stateShows(page, viewer, first) : page.locator(viewer).getByText(`Words of ${first}`).waitFor();
+      await give(page, first, options);
+      await shows(SMALL);
+      await page.getByRole("button", { name: "Open large preview" }).click();
+      await shows(LARGE);
+      const before = (await asked(page)).length;
+      await give(page, first + 1, { ...options, hold: true });
+      for (const viewer of [SMALL, LARGE]) await page.locator(`${viewer} .k2-lightbox-newer`).waitFor();
+      await again(page, first);
+      for (const viewer of [SMALL, LARGE]) await page.locator(`${viewer} .k2-lightbox-newer`).waitFor({ state: "detached" });
+      await settled(page);
+      for (const viewer of [SMALL, LARGE]) await shows(viewer);
+      // once for each view, and never again for the state that shows
+      expect((await asked(page)).slice(before)).toEqual([first + 1, first + 1]);
+      await page.keyboard.press("Escape");
+      await page.locator(LARGE).waitFor({ state: "detached" });
+    }
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("the large view gives the focus back to its button, also after a failure and on a state with nothing to open", async () => {
+  const page = await open();
+  const expand = page.getByRole("button", { name: "Open large preview" });
+  const focused = () => expand.evaluate((button) => button === document.activeElement);
+  try {
+    await give(page, 1);
+    await stateShows(page, SMALL, 1);
+    await expand.focus();
+    await page.keyboard.press("Enter");
+    await stateShows(page, LARGE, 1);
+    await give(page, 2, { hold: true });
+    await page.locator(`${LARGE} .k2-lightbox-newer`).waitFor();
+    await refuse(page, 2);
+    await page.locator(LARGE).getByRole("button", { name: "Try again" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(LARGE).waitFor({ state: "detached" });
+    expect(await focused()).toBe(true);
+    await give(page, 3);
+    await stateShows(page, SMALL, 3);
+    await page.keyboard.press("Enter");
+    await stateShows(page, LARGE, 3);
+    await give(page, 4, { kind: "txt" });
+    await page.locator(LARGE).getByText("This file is empty.").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(LARGE).waitFor({ state: "detached" });
+    // the button stays, switched off with its reason, and a press on it opens nothing
+    expect(await focused()).toBe(true);
+    expect(await expand.getAttribute("aria-disabled")).toBe("true");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await page.locator(LARGE).count()).toBe(0);
+    // another file without anything to open does not offer it at all
+    await give(page, 5, { kind: "txt", stateOf: "draft:2" });
+    await expand.waitFor({ state: "detached" });
   } finally {
     await page.close();
   }

@@ -754,6 +754,61 @@ test("both previews show that a newer PDF is made, that it failed, and make it a
   }
 }, 120_000);
 
+for (const width of [1440, 390])
+  test(`the large preview gives the focus back to its button after making the PDF failed, at ${width} px`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    const small = "dialog.k2-lightbox[data-inline]";
+    const large = "dialog.k2-lightbox[open]";
+    const answers = [Promise.withResolvers<"made" | "failed">(), Promise.withResolvers<"made" | "failed">()];
+    let sent = 0;
+    await page.route("**/tools/api/markdown/pdf", async (route) => {
+      const state = ++sent;
+      const end = await (answers[state - 1]?.promise ?? "made");
+      if (page.isClosed()) return;
+      await (end === "made"
+        ? route.fulfill({ contentType: "application/pdf", body: statePdf(state, 3) })
+        : route.fulfill({ status: 500, json: { message: "Der Server ist nicht erreichbar." } })
+      ).catch(() => undefined);
+    });
+    const expand = page.getByRole("button", { name: "Große Vorschau öffnen" });
+    const retry = (viewer: string) => page.locator(viewer).getByRole("button", { name: "Erneut versuchen" });
+    const focused = () => expand.evaluate((button) => button === document.activeElement);
+    const close = async () => {
+      await page.keyboard.press("Escape");
+      await page.locator(large).waitFor({ state: "detached" });
+    };
+    try {
+      await page.goto(`${server.url.href}?screen=markdown-pdf`);
+      const text = page.getByRole("textbox", { name: "Markdown" });
+      const create = page.getByRole("button", { name: "PDF erstellen" }).first();
+      await text.fill("# Fassung 1");
+      await create.click();
+      answers[0]!.resolve("made");
+      await stateShows(page, small, 1);
+      await text.fill("# Fassung 2");
+      await create.click();
+      await expand.focus();
+      await page.keyboard.press("Enter");
+      await stateShows(page, large, 1);
+      answers[1]!.resolve("failed");
+      await retry(large).waitFor();
+      await close();
+      expect(await focused()).toBe(true);
+      // there is no page to enlarge: the button says so, and a press makes nothing
+      expect(await expand.getAttribute("aria-disabled")).toBe("true");
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect({ sent, open: await page.locator(large).count() }).toEqual({ sent: 2, open: 0 });
+      if (shots) await page.screenshot({ path: resolve(shots, `markdown-pdf-failed-closed-light-${width}.png`) });
+      await retry(small).click();
+      await stateShows(page, small, 3);
+      expect(await expand.getAttribute("aria-disabled")).toBeNull();
+    } finally {
+      for (const answer of answers) answer.resolve("failed");
+      await page.close();
+    }
+  }, 120_000);
+
 test("a cancelled document conversion unlocks the picker and its late answer never replaces the next result", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   let release = () => {};
