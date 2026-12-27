@@ -291,8 +291,12 @@ export const rule: Rule = {
     const uiCustomProperties = declaredIn(readCssFiles(uiStylesRoot));
     // @k2b/ui v2 keeps its tokens beside its primitives (`src/v2/v2.css`). Cloud's shared stylesheets read them, to hand
     // a v2 page its app colour, and so does a screen ported from its mockup in its `*.port.css`; an app's app.css builds
-    // v2 with the primitives and reads no v2 token itself.
-    const uiV2CustomProperties = declaredIn(readCssFiles(join(packagesRoot, "ui", "src", "v2")));
+    // v2 with the primitives and reads no v2 token itself. The segmented control's tokens are one file for v1 and v2,
+    // which lies with the v1 styles.
+    const uiV2CustomProperties = declaredIn([
+      ...readCssFiles(join(packagesRoot, "ui", "src", "v2")),
+      ...readCssFiles(uiStylesRoot).filter((file) => file.endsWith("/segmented-tokens.css")),
+    ]);
     const shared = new Set(sharedStylesheets);
 
     // The UI workspace controller owns these at runtime: it writes the saved and resized widths inline on each

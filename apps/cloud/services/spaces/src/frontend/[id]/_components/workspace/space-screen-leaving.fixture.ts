@@ -46,12 +46,15 @@ export const field = (tab: Page, text: Text) =>
 /** The browser of a test file, which starts and stops it in its own hooks. */
 export const createLeavingBrowser = () => {
   const screen = createScreenBrowser(resolve(import.meta.dir, "space-screen.browser-harness.tsx"));
-  /** One item on a server that needs `slow` ms for a save, and gives a save up when the browser cancels it. */
+  /**
+   * One item on a server that needs `slow` ms for a save, or waits for `until`, and gives a save up when the browser
+   * cancels it.
+   */
   const openSpace = async (view: View) => {
     const props = spaceScreenProps(`${ITEM}&description`);
     const detail = props.state.selectedItemDetail!;
     detail.checklist = [{ id: "Chk001", label: "Shelf B, top row", completed: false, createdAt: at, updatedAt: at }];
-    const server = { slow: 300, saves: [] as Record<string, unknown>[], refuse: 0 };
+    const server = { slow: 300, until: undefined as Promise<void> | undefined, saves: [] as Record<string, unknown>[], refuse: 0 };
     const stored = (text: Text) => (text === "subtask" ? detail.checklist[0]!.label : detail.item[text]);
     /** Someone else gives the text other words. The page learns of it with the next `refresh`. */
     const change = (text: Text, words: string) => {
@@ -61,7 +64,7 @@ export const createLeavingBrowser = () => {
     const path = "/api/spaces/Space1/items/Item05";
     const save = async (url: URL, request: Request) => {
       const body: Record<string, unknown> = await request.json();
-      await Bun.sleep(server.slow);
+      await (server.until ?? Bun.sleep(server.slow));
       if (request.signal.aborted) return new Response(null, { status: 499 });
       server.saves.push(body);
       if (server.refuse) return Response.json({ message: "Spaces is unavailable" }, { status: server.refuse });
