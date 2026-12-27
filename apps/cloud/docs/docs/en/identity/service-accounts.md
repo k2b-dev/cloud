@@ -90,7 +90,7 @@ loads something personal finds no person and must refuse, as for an agent.
 `account.ownerName` of the [caller](/en/docs/identity/authentication); the ID of
 the owner is not.
 
-### Create the account
+### Create one
 
 `serviceAccounts.createOwnOfPerson({ name, userId })` from `@k2b/cloud/services`
 creates the account. It has no permission at first. Give it a key with

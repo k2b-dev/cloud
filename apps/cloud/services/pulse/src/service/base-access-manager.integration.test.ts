@@ -108,6 +108,11 @@ suite("Pulse base keeps a manager", () => {
     }
   });
 
+  test("an account of a person with rights of its own cannot create a base", async () => {
+    const own = machineScope(crypto.randomUUID(), null, ["read", "write", "admin"]);
+    expect((await checkBaseCreation({ user: own, agent: true })).ok).toBe(false);
+  });
+
   test("Code reads a public base and nothing more, also when everyone has Manage", async () => {
     const baseId = await insertBase();
     const { id } = await insertCodeAccount(`pulse.base:${baseId}`);
