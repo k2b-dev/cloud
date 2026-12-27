@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { inSight } from "../../../../../../../../packages/ui/test/dialog-places";
 import { outgoingMailBrowserFixture } from "./OutgoingMail.browser-fixture";
 
 // Which senders an app may use, as cards: each one sends what the choice always sent, and nothing in the form moves
@@ -48,14 +49,15 @@ test("each answer sends what it always sent", async () => {
     await mode(value).check();
     if (value === "selected") await page.getByRole("checkbox", { name: /Newsletter/ }).check();
     await save().click();
-    await page.getByText("Synthetic refusal").first().waitFor();
+    await page.getByText("Could not change access", { exact: true }).first().waitFor();
   }
   expect(sent).toEqual([{ mode: "default" }, { mode: "selected", profiles: ["newsletter"] }, { mode: "selected", profiles: [] }]);
 });
 
 for (const width of [1440, 390])
   test(`at ${width} px nothing moves while an administrator chooses or saving is refused`, async () => {
-    await page.route(`**${path}`, (route) => route.fulfill({ status: 500, json: {} }));
+    let refusal: unknown = {};
+    await page.route(`**${path}`, (route) => route.fulfill({ status: 500, json: refusal }));
     for (const locale of ["en", "de"]) {
       await goto(width, locale);
       const places = async () => {
@@ -85,6 +87,20 @@ for (const width of [1440, 390])
         .first()
         .waitFor();
       expect({ locale, places: await places() }).toEqual({ locale, places: before });
+      // the reasons the server names have their room too, its own words never show, and each reason is in sight
+      for (const [code, says] of [
+        ["profile_unknown", /no longer exists|gibt es nicht mehr/],
+        ["invalid_profile", /entries are not valid|Angaben sind ungültig/],
+        ["other", /^(Could not change access|Der Zugriff konnte nicht geändert werden)$/],
+      ] as const) {
+        refusal = { code, message: `Internal words ${"and more ".repeat(40)}` };
+        await save().click();
+        const reason = section().locator(".k2-fswap [role=none]:not(:disabled)").getByText(says);
+        await reason.waitFor();
+        expect({ locale, code, seen: await inSight(reason), places: await places() }).toEqual({ locale, code, seen: true, places: before });
+      }
+      refusal = {};
+      expect(await page.getByText("and more").count()).toBe(0);
       expect(await mode("none").isChecked()).toBe(true);
       expect((await measureV2Layout(page, { root: "main.k2-ui" })).problems).toEqual([]);
     }

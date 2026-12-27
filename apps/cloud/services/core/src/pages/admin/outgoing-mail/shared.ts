@@ -20,7 +20,7 @@ export const MB = 1024 * 1024;
  * Reads the server's `{ code, message }` error body. Known codes get the reader's language; the
  * server's own text stays only for codes without a translation, such as the SMTP answer of `smtp_failed`.
  */
-export const failure = async (response: { json: () => Promise<unknown> }, fallback: string, t: Messages) => {
+export const failure = async (response: { json: () => Promise<unknown> }, fallback: string, t: Messages, unknown?: "fallback") => {
   const body = await response.json().catch(() => null);
   if (!body || typeof body !== "object") return new Error(fallback);
   const code = "code" in body && typeof body.code === "string" ? body.code : undefined;
@@ -32,7 +32,7 @@ export const failure = async (response: { json: () => Promise<unknown> }, fallba
     profile_is_default: t.profileIsDefault,
     invalid_profile: t.invalidEntries,
   };
-  return new Error((code ? known[code] : undefined) ?? message ?? fallback);
+  return new Error((code ? known[code] : undefined) ?? (unknown ? undefined : message) ?? fallback);
 };
 
 export const loadState = async (signal: AbortSignal, t: Messages): Promise<SendersState> => {

@@ -22,6 +22,7 @@ import {
   Text,
 } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
+import { revealError } from "../_area/reveal-error";
 import { outgoingMailMessages } from "./messages";
 import { OUTGOING_MAIL_HREF } from "./paths";
 import { type AccessMode, accessLabel, api, CORE_APP_ID, failure, logLabel } from "./shared";
@@ -37,6 +38,7 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
   const [selected, setSelected] = createSignal<string[]>(props.app.profiles);
   const saving = () => saveMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
+  let failedLine: HTMLDivElement | undefined;
   const defaultProfile = () => props.profiles.find((profile) => profile.isDefault);
   const valid = () => mode() !== "selected" || selected().length > 0;
   const defaultEffect = () => (defaultProfile() ? t().accessDefaultHint({ name: defaultProfile()!.name }) : t().accessDefaultHintNone);
@@ -55,13 +57,14 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
             ? { mode: "default" as const }
             : { mode: "selected" as const, profiles: intent.mode === "none" ? [] : intent.selected };
         const response = await api.apps[":appId"].$put({ param: { appId: props.app.appId }, json }, { init: { signal: abortSignal } });
-        if (!response.ok) throw await failure(response, t().accessFailed, t());
+        if (!response.ok) throw await failure(response, t().accessFailed, t(), "fallback");
         return swapPage(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
         const words = failed instanceof Error ? failed.message : t().accessFailed;
         setError(words);
         announce(words, { assertive: true });
+        revealError(() => failedLine);
         throw failed;
       }
     },
@@ -103,10 +106,14 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
         shown={error() ? "failed" : "quiet"}
         versions={{
           quiet: null,
+          // the longest words there are, so every other one has its room
+          longest: <Text icon="alert-circle">{t().invalidEntries}</Text>,
           failed: (
-            <Text tone="bad" icon="alert-circle">
-              {error() ?? t().accessFailed}
-            </Text>
+            <div ref={failedLine}>
+              <Text tone="bad" icon="alert-circle">
+                {error() ?? t().accessFailed}
+              </Text>
+            </div>
           ),
         }}
       />
