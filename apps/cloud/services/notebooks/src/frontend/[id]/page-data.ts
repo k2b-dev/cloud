@@ -144,7 +144,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   });
   const readonlyMode = presentationMode !== "write";
   /** The note as the editor will show it, for the first view and its blocks. */
-  const text = editorText(selected.note?.contentMd ?? "");
+  const text = editorText(selected.note?.contentMd ?? "", readonlyMode);
   const selectedCommentNote = selectedRow && selected.note && !isVersionsMode && !isGraphMode && !isBookMode ? selectedRow : null;
   const selectedInternalId = selectedRow?.id ?? null;
   const sidebarFilter = parseSidebarFilter(new URL(c.req.url).searchParams);

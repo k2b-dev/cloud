@@ -151,7 +151,7 @@ export const earlyViewExtensions = (
 };
 
 export const drawEarlyView = (input: Input): EarlyView => {
-  const text = editorText(input.text);
+  const text = editorText(input.text, !input.editable);
   const part = earlyText(text, input.mode);
   const rich = input.mode === "rich";
   const marks = openMarks(input.annotations, text, input.me, input.locale).filter(({ from }) => from <= part.length);
