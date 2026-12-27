@@ -1584,7 +1584,9 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
-  `Row` does this for its `action`), `flush` (a `ghost` or `text` button
+  `Row` does this for its `action`), `reserve` (the other words it shows while
+  it stands, such as "Reject" where it names what a choice above does: as wide
+  as the longest from the start), `flush` (a `ghost` or `text` button
   with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
   longest value even inside a wrapper that fits its contents),
@@ -1694,7 +1696,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
-  server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
+  server's page on, and grows with its words up to ten lines, then scrolls;
+  with `still` it keeps its `rows` and scrolls inside, for a short note in a
+  dialog where nothing may move), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
   `onKeyDown` (Enter to search, Escape to clear; while
   `isComposingKey(event)` from `@k2b/stdlib/browser` is true, Enter
   belongs to the input method and must not search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
@@ -2594,6 +2598,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   as a text button "From a file" beside the buttons of "New base";
   while the status has words they take its place. The phone's sheet leaves
   it out, so offer that task another way there.
+  `firstFocus` names the field that takes the focus where that is not the first
+  one, such as the name below a question that is answered already; the phone
+  still skips text fields.
   From the first press or key in it, a dialog keeps its top: content that
   grows (the part a choice shows) does not centre it again, it grows down.
   A dialog about one thing (a base to export, a field to change) carries

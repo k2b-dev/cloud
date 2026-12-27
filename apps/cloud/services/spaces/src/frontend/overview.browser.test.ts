@@ -338,7 +338,7 @@ describe("the Spaces home on v2", () => {
       const dialog = tab.getByRole("dialog", { name: "New space" });
       await dialog.waitFor();
       await dialog.getByRole("button", { name: "Create" }).click();
-      await dialog.getByText("Required.").waitFor();
+      await dialog.getByText("Enter a name for the space.").waitFor();
       expect(created).toEqual([]);
       await dialog.getByRole("textbox", { name: "Name" }).fill("Night shift");
       await dialog.getByRole("button", { name: "Create" }).click();

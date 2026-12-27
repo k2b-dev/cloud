@@ -447,6 +447,11 @@ type InputBase = {
   multiline?: boolean;
   /** The lines a multi-line field shows at least; 3 (80 px) when not set. */
   rows?: number;
+  /**
+   * With `multiline`: the field keeps its `rows` and scrolls inside instead of growing, so nothing below it moves while
+   * a person writes, such as a short note in a dialog.
+   */
+  still?: boolean;
   /** The smallest number a `number` field takes. */
   min?: number;
   /** The largest number a `number` field takes. */
@@ -711,6 +716,7 @@ export const Input = (incoming: InputProps) => {
       data-invalid={invalid() ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? (props.rows ?? 3) : undefined}
+      data-still={props.multiline && props.still ? "" : undefined}
       data-align={props.amount && !props.multiline ? "end" : props.align}
       data-amount={props.amount && !props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
@@ -2937,7 +2943,8 @@ export type ChoiceProps = {
   | {
       multiple?: false;
       /**
-       * Presents the options as radio tiles in a two-column group, one per row on a phone. With a `picture` each, two
+       * Presents the options as radio tiles in a two-column group, three in one line where they have the room, one per
+       * row on a phone. With a `picture` each, two
        * stand side by side, three and four as soon as their column has the room.
        * Use individual TileButtons for other arrangements.
        */
@@ -3037,7 +3044,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       aria-disabled={props.disabled ? "true" : undefined}
       data-inline={inline() ? "" : undefined}
       data-wide={inline() && props.wide ? "" : undefined}
-      data-cards={cards() ? "" : undefined}
+      data-cards={cards() ? String(options().length) : undefined}
       data-pictures={pictures() ? String(options().length) : undefined}
     >
       <For each={options()}>

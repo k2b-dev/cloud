@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { DirectoryResult } from "../src/contracts";
+import type { ReplaceAnswer, ReplaceQuestion } from "../src/frontend/ReplaceDialog";
 import { menuButton } from "./browser-with-uploads";
 
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -16,6 +17,12 @@ const existingNames = new Set<string>();
 const starts: { path: string; onConflict: string; idempotencyKey: string }[] = [];
 let holdDirectories = false;
 let restoreTimeout = () => {};
+const checked: string[][] = [];
+let checkFails = false;
+const questions: (ReplaceQuestion & { answer: (value: ReplaceAnswer | null) => void })[] = [];
+mock.module("../src/frontend/ReplaceDialog", () => ({
+  openReplaceDialog: (question: ReplaceQuestion) => new Promise<ReplaceAnswer | null>((answer) => questions.push({ ...question, answer })),
+}));
 mock.module("../src/api/client", () => ({
   apiClient: {
     bases: {
@@ -32,6 +39,20 @@ mock.module("../src/api/client", () => ({
                 signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
               });
             return Response.json({ base: initial.base, entry: { name: "", path: input.json.path, directory: true } });
+          },
+          // the check before a question: which of these files are there
+          batch: {
+            $post: async (input: { json: { paths: string[]; dryRun: boolean } }) => {
+              expect(input.json.dryRun).toBe(true);
+              checked.push(input.json.paths);
+              if (checkFails) return Response.json({ message: "Storage is not available" }, { status: 503 });
+              return Response.json({
+                base: initial.base,
+                results: input.json.paths.map((path) =>
+                  existingNames.has(path) ? { path, state: "failed", error: "path_conflict" } : { path, state: "planned" },
+                ),
+              });
+            },
           },
         },
         uploads: {
@@ -150,6 +171,9 @@ afterEach(async () => {
   commitCode = "";
   starts.length = 0;
   existingNames.clear();
+  checked.length = 0;
+  checkFails = false;
+  questions.length = 0;
   holdDirectories = false;
   globalThis.fetch = originalFetch;
 });
@@ -232,10 +256,9 @@ test("an existing name asks before replacing and skipping leaves the file untouc
   Object.defineProperty(input, "files", { configurable: true, value: [new File([], "notes.txt")] });
   input.dispatchEvent(new Event("change", { bubbles: true }));
   await flush();
-  const dialog = dom.document.querySelector("dialog")!;
-  expect(dialog.textContent).toContain("notes.txt");
-  const buttons = [...dialog.querySelectorAll("button")];
-  buttons.find((button) => button.textContent?.trim() === "Skip")!.click();
+  expect(questions).toHaveLength(1);
+  expect(questions[0]).toMatchObject({ names: ["notes.txt"], total: 1, versioned: false });
+  questions[0]!.answer("skip");
   await flush();
   expect(calls).toEqual(["open Documents/notes.txt 0 error"]);
   expect(created).toBe("");
@@ -642,7 +665,10 @@ test("Only new files leaves no resume keys for the five existing names", async (
   for (const file of files) existingNames.add(`Documents/${file.name}`);
   pickFiles(dom, [...files, new File([], "new.txt", { lastModified: 123 })]);
   await flush();
-  answer(dom, "Upload only the 5 new files");
+  // the question knows all five before the first one is replaced or skipped
+  expect(questions).toHaveLength(1);
+  expect(questions[0]).toMatchObject({ names: files.map((file) => file.name), total: 6 });
+  questions[0]!.answer("skip");
   await flush();
   // The panel renders only its visible rows, so the requests show what happened: one question, five skips, one new file.
   expect(calls.slice(10)).toEqual([
@@ -656,29 +682,52 @@ test("Only new files leaves no resume keys for the five existing names", async (
 test("a commit write conflict asks exactly once and replacement uses a fresh overwrite key", async () => {
   const dom = await mountBrowser();
   commitCode = "write_conflict";
-  const questions = new Set<Element>();
-  const observer = new MutationObserver(() => {
-    for (const dialog of dom.document.querySelectorAll("dialog")) questions.add(dialog);
-  });
-  observer.observe(dom.document.body, { childList: true, subtree: true });
-  try {
-    pickFiles(dom, [new File([], "notes.txt", { lastModified: 123 })]);
-    await flush();
-    expect(calls).toContain("abort");
-    expect(dom.document.querySelector("dialog")?.textContent).toContain("notes.txt");
-    answer(dom, "Replace existing");
-    await flush();
-    expect(starts.map((start) => start.onConflict)).toEqual(["error", "overwrite"]);
-    expect(starts[1]!.idempotencyKey).not.toBe(starts[0]!.idempotencyKey);
-    expect(dom.document.querySelector("dialog")).toBeNull();
-    expect(questions.size).toBe(1);
-    expect(dom.document.querySelector('.filesv2-upload-row[data-status="failed"] .filesv2-upload-row__reason')?.textContent).toBe(
-      "This file changed. Check it before replacing.",
-    );
-    expect(uploadKeys()).toEqual([]);
-  } finally {
-    observer.disconnect();
-  }
+  pickFiles(dom, [new File([], "notes.txt", { lastModified: 123 })]);
+  await flush();
+  expect(calls).toContain("abort");
+  expect(questions[0]).toMatchObject({ names: ["notes.txt"], total: 1 });
+  questions[0]!.answer("overwrite");
+  await flush();
+  expect(starts.map((start) => start.onConflict)).toEqual(["error", "overwrite"]);
+  expect(starts[1]!.idempotencyKey).not.toBe(starts[0]!.idempotencyKey);
+  expect(questions).toHaveLength(1);
+  expect(dom.document.querySelector('.filesv2-upload-row[data-status="failed"] .filesv2-upload-row__reason')?.textContent).toBe(
+    "This file changed. Check it before replacing.",
+  );
+  expect(uploadKeys()).toEqual([]);
+});
+
+test("the question counts what the storage holds, not the part of the folder the page has loaded", async () => {
+  // the page lists one of the three; another came since, and the listed one of another case is a different file
+  const listed = (name: string) => ({ ...file, name, path: `Documents/${name}` });
+  const dom = await mountBrowser(() => ({ ...initial, items: [listed("a.txt"), listed("C.txt")] }));
+  for (const name of ["a.txt", "b.txt", "C.txt"]) existingNames.add(`Documents/${name}`);
+  const files = ["a.txt", "b.txt", "c.txt"].map((name) => new File([], name));
+  pickFiles(dom, files);
+  await flush();
+  expect(checked).toEqual([["Documents/a.txt", "Documents/b.txt", "Documents/c.txt"]]);
+  expect(questions).toHaveLength(1);
+  expect(questions[0]).toMatchObject({ names: ["a.txt", "b.txt"], total: 3 });
+  questions[0]!.answer(null);
+  await flush();
+  expect(calls).toEqual([]);
+  // without an answer from the storage the question still comes, about what the page lists
+  checkFails = true;
+  pickFiles(dom, files);
+  await flush();
+  expect(questions[1]).toMatchObject({ names: ["a.txt"], total: 3 });
+  questions[1]!.answer("overwrite");
+  await flush();
+  expect(calls[0]).toBe("open Documents/a.txt 0 overwrite");
+  expect(calls).not.toContain("open Documents/b.txt 0 overwrite");
+});
+
+test("a listed name that has left the storage since asks nothing", async () => {
+  const dom = await mountBrowser(() => ({ ...initial, items: [file] }));
+  pickFiles(dom, [new File([], "notes.txt")]);
+  await flush();
+  expect(questions).toEqual([]);
+  expect(calls).toEqual(["open Documents/notes.txt 0 error", "commit"]);
 });
 
 test("receipt_unknown fails visibly and Try again reconciles the same upload key", async () => {

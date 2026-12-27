@@ -416,10 +416,7 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await name.fill("Wareneingang prüfen");
       await pickIcon(page, dialog, /^Symbol/, "package");
       await dialog.getByRole("button", { name: "Vorlage speichern" }).click();
-      await dialog.getByRole("alert").waitFor();
-      expect(await dialog.getByRole("alert").textContent()).toContain(
-        "Die Vorlage konnte nicht gespeichert werden. Deine Eingaben bleiben.",
-      );
+      await dialog.getByText("Die Vorlage konnte nicht gespeichert werden. Deine Eingaben bleiben.").waitFor();
       expect(await name.inputValue()).toBe("Wareneingang prüfen");
       await shoot(page, "desktop-08-save-failed");
       await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
@@ -512,7 +509,7 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await dialog.waitFor();
       await dialog.getByRole("textbox", { name: /^Name/ }).fill("Inventur");
       await dialog.getByRole("button", { name: "Vorlage speichern" }).click();
-      await dialog.getByRole("alert").waitFor();
+      await dialog.getByText("Die Vorlage konnte nicht gespeichert werden. Deine Eingaben bleiben.").waitFor();
       await dialog.getByRole("textbox", { name: /^Titel/ }).fill("Inventur Regal {{week}}");
       await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
       await dialog.waitFor({ state: "detached" });

@@ -60,7 +60,7 @@ import FileThumbnail from "./FileThumbnail";
 import FolderPreview from "./FolderPreview";
 import { issueMessage } from "./feedback";
 import { apiFailure, contentLease } from "./file-preview";
-import { askReplace, type FilesUploads, type ReplacePolicy } from "./files-uploads";
+import { askReplace, type FilesUploadGroup, type FilesUploads, keepAnswer, namesTaken, replaceQuestion } from "./files-uploads";
 import type { HistoryActions, HistoryEnvironment } from "./history-actions";
 import { useHistoryMessages } from "./history-messages";
 import { openDestinationDialog } from "./MoveDialog";
@@ -139,8 +139,7 @@ export default function Browser(props: {
   history?: InspectorHistory;
   onBrowseChange?: (options: BrowseOptions) => void;
   onChanged?: (selectPath?: string | null) => void | Promise<void>;
-  onShare?: (paths: readonly string[]) => void;
-  onShareInbox?: (folder: string) => void;
+  onShare?: (entries: readonly FileEntry[]) => void;
   /** Collabora is configured: office files open in the editor and the plus menu offers new documents. */
   editor?: EditorInfo | null;
   onEdit?: (entry: FileEntry) => void;
@@ -401,6 +400,7 @@ export default function Browser(props: {
     // The target is where the files were dropped or picked; navigating while a question is open does not move it.
     const signal = questions.signal;
     const base = baseId();
+    const versioned = props.directory.base.versioningEnabled;
     const root = input.root;
     const label = folderLabel(root);
     // Names in a folder dropped onto from its parent are not listed here; the upload asks when one already exists.
@@ -420,12 +420,29 @@ export default function Browser(props: {
         directories = [...directories.filter((path) => !systemEntry(path)), ...[...system].map(parentPath)];
       }
     }
-    let policy: ReplacePolicy = "ask";
-    const conflicts = files.filter((file) => !relativeName(file).includes("/") && known.has(file.name)).length;
-    if (conflicts) {
-      const decided = await askReplace(b(), files.find((file) => known.has(file.name))?.name ?? "", conflicts, files.length, signal);
-      if (!decided || signal.aborted) return;
-      policy = decided;
+    const group: FilesUploadGroup = {
+      baseId: base,
+      root,
+      folders: [],
+      files: files.map(relativeName),
+      versioned,
+      existing: "ask",
+      replace: new Set(),
+      stored: new Set(),
+    };
+    const listed = new Set(group.files.filter((path) => known.has(path)));
+    if (listed.size) {
+      // The page may hold a part of the folder or an old state of it: the question counts what the storage holds now.
+      const taken = await namesTaken(base, root, group.files, t().unavailable, signal).then(
+        (found) => found.files,
+        () => listed,
+      );
+      if (signal.aborted) return;
+      if (taken.size) {
+        const decided = await askReplace(replaceQuestion(group, taken, signal));
+        if (!decided || signal.aborted) return;
+        keepAnswer(group, taken, decided);
+      }
     }
     const folders = new Set<string>(directories.filter(Boolean));
     for (const file of files) {
@@ -449,7 +466,7 @@ export default function Browser(props: {
       return;
     }
     props.uploads.add(
-      { baseId: base, root, folders: [...folders].sort(), policy, total: files.length },
+      { ...group, folders: [...folders].sort() },
       { key: JSON.stringify([base, root]), label, href: filesUrl(base, root) },
       files.map((file) => ({ file, path: relativeName(file) })),
     );
@@ -591,6 +608,7 @@ export default function Browser(props: {
     if (!name) return;
     const base = baseId();
     const path = folder() ? `${folder()}/${name}` : name;
+    const versioned = props.directory.base.versioningEnabled;
     runAction(async () => {
       let onConflict: "error" | "overwrite" = "error";
       for (;;) {
@@ -605,7 +623,7 @@ export default function Browser(props: {
           return;
         } catch (error) {
           if (!(error instanceof UploadConflict) || onConflict === "overwrite") throw error;
-          if ((await askReplace(b(), name, 1, 1, questions.signal)) !== "overwrite") return;
+          if ((await askReplace({ names: [name], total: 1, versioned, signal: questions.signal })) !== "overwrite") return;
           onConflict = "overwrite";
         }
       }
@@ -1006,12 +1024,9 @@ export default function Browser(props: {
       ],
       [
         ...(props.onShare && shareable(items)
-          ? [{ label: b().shareSelection, icon: "ti ti-world-share", action: () => props.onShare?.(items.map((entry) => entry.path)) }]
+          ? [{ label: b().shareSelection, icon: "ti ti-world-share", action: () => props.onShare?.(items) }]
           : []),
         ...cloudId.items(item && entryRef(item)),
-        ...(props.onShareInbox && item?.directory && item.actions?.write !== false
-          ? [{ label: b().shareInbox, icon: "ti ti-inbox", action: () => props.onShareInbox?.(item.path) }]
-          : []),
       ],
       searching()
         ? []
@@ -1633,10 +1648,7 @@ export default function Browser(props: {
       onCopy: (item) => void moveOrCopy([item], true),
       onTrash: (item) => void trashItems([item]),
       get onShare() {
-        return props.onShare ? (item: FileEntry) => props.onShare?.([item.path]) : undefined;
-      },
-      get onShareInbox() {
-        return props.onShareInbox ? (item: FileEntry) => props.onShareInbox?.(item.path) : undefined;
+        return props.onShare ? (item: FileEntry) => props.onShare?.([item]) : undefined;
       },
       onChanged: refresh,
       get onMarksChanged() {
@@ -2254,7 +2266,7 @@ export default function Browser(props: {
                             label={b().shareSelection}
                             icon="ti ti-world-share"
                             priority={6}
-                            onClick={() => props.onShare?.(selected().map((item) => item.path))}
+                            onClick={() => props.onShare?.(selected())}
                           />
                         </Show>
                         <Show when={!searching()}>
@@ -2311,7 +2323,7 @@ export default function Browser(props: {
               onDownload: (file) => startDownload([file]),
               onOpen: editable(entry) ? (file) => open(file) : undefined,
               readOnly: (file) => file.actions?.write === false,
-              onShare: props.onShare && shareable([entry]) ? (file) => props.onShare!([file.path]) : undefined,
+              onShare: props.onShare && shareable([entry]) ? (file) => props.onShare!([file]) : undefined,
             })}
           />
         )}

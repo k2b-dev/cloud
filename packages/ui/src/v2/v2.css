@@ -9202,6 +9202,10 @@
   align-items: baseline;
   text-align: start;
 }
+/* a deed's own words (Button reserve) stand in the middle of that place, as they do in every other button */
+.k2-ui .k2-btn-label[data-reserve="center"] {
+  justify-items: center;
+}
 .k2-ui .k2-btn-label[data-reserve]::after {
   grid-area: 1 / 1;
 }
@@ -9540,8 +9544,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+/* three stand in one line where each has 200 px, such as in a wide dialog */
+.k2-ui .k2-choices[data-cards="3"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(200px, (100% - 16px) / 3)), 1fr));
+}
 @media not all and (min-width: 64rem) {
-  .k2-ui .k2-choices[data-cards] {
+  .k2-ui .k2-choices:is([data-cards], [data-cards="3"]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -10578,6 +10586,9 @@
   field-sizing: content;
   min-height: calc(var(--k2-rows) * 20px);
   max-height: 200px;
+}
+.k2-ui .k2-input[data-still] > textarea {
+  max-height: calc(var(--k2-rows) * 20px);
 }
 .k2-ui .k2-input > .k2-icon {
   color: var(--k2-subtle);
