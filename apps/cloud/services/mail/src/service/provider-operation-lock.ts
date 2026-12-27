@@ -652,8 +652,13 @@ export const recordProviderFailure = async (resource: string, error: unknown): P
   return Number(openForMs);
 };
 
-/** Whether `lock` probes a provider that timed out before and has not answered since. */
+/** Whether `lock` probes a provider that timed out before. */
 export const probesProvider = (lock: Lock): boolean => probeLease === lock;
+
+/** Lets the next mailbox probe while the holder of `lock` waits for something other than its provider. */
+export const endProviderProbe = (lock: Lock): void => {
+  if (probesProvider(lock)) probeLease = null;
+};
 
 /**
  * Records that the provider of `resource` answered: a sync, body download, or rediscovery under

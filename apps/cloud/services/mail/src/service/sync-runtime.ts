@@ -90,6 +90,7 @@ import { isProviderAuthenticationFailure, providerErrorCode, providerErrorMessag
 import { providerMessageLookupQuery } from "./provider-message-lookup";
 import {
   acquireProviderLease,
+  endProviderProbe,
   FOLDER_CHECK_WAITER_PREFIX,
   MAIL_PROVIDER_JOB_CONCURRENCY,
   mailProviderOperationMutex,
@@ -3476,11 +3477,13 @@ type FolderCheckSummary = Pick<SyncBatchResult, "imported" | "flagsUpdated" | "r
  * job of the folder's own: older mail and further windows, and every retry after a failure, so
  * each folder fails, waits and gives up on its own. Only a lost lease ends the check.
  *
- * Each answer of the mail server counts at once, not at the end of the turn: it closes the breaker,
- * so other mailboxes may probe and a later timeout starts with the first pause again.
+ * A checked folder counts at once, not at the end of the turn: it closes the breaker, so other
+ * mailboxes may probe and a later timeout starts with the first pause again. A STATUS alone does
+ * not, as in a folder's own job: a mail server may answer it and still time out on every import.
  *
  * A changed folder needs a place to import. `waits` tells whether the check may wait for one any
- * longer. Returns false when it may not: the folder is still to be checked.
+ * longer. `postponed` means that it may not, and that the folder is still to be checked;
+ * `unanswered`, that the check ended without showing that the mail server is well.
  */
 const checkDueFolder = async (
   lease: HeldSyncLease,
@@ -3488,28 +3491,28 @@ const checkDueFolder = async (
   folderId: string,
   summary: FolderCheckSummary,
   waits: () => Promise<boolean>,
-): Promise<boolean> => {
+): Promise<"answered" | "unanswered" | "postponed"> => {
   await countServedFolderTurn(resource);
   summary.folders += 1;
   const place: { current: ImportPlace | null } = { current: null };
   try {
     const { batch, mailboxId, answered } = await runFolderBatch(lease, resource, folderId, async (signal) => {
-      await recordProviderReachable(resource);
       place.current = await importPlace({
         everyMs: FOLDER_CHECK_IMPORT_LOOK_MS,
         waits: async () => {
           signal.throwIfAborted();
+          endProviderProbe(lease.lock);
           return waits();
         },
       });
       return place.current !== null;
     });
-    if (answered) await recordProviderReachable(resource);
     if (batch.deferred) {
       summary.folders -= 1;
       countFolderBatch("deferred");
-      return false;
+      return "postponed";
     }
+    if (answered) await recordProviderReachable(resource);
     countFolderBatch(batch.unchanged ? "unchanged" : "committed");
     for (const effect of ["imported", "flagsUpdated", "removed", "draftImportsQueued", "draftExportsQueued"] as const)
       summary[effect] += batch[effect];
@@ -3519,20 +3522,20 @@ const checkDueFolder = async (
       await queueFolderJob({ folderId, backfill: !batch.syncPending, remoteResourceId: resource });
     }
     if (mailboxId && batch.imported > 0) await wakeMailboxHydration(mailboxId);
-    return true;
+    return answered ? "answered" : "unanswered";
   } catch (error) {
     const code = normalizeSyncErrorCode(error);
     if (code === "SYNC_LEASE_LOST" || code === "SYNC_JOB_LEASE_LOST") throw error;
     await lease.confirm("after a failed folder check");
     if (code === "MAILBOX_TRANSPORT_CHANGED") {
       countFolderBatch("deferred");
-      return true;
+      return "unanswered";
     }
     if (code === "MAIL_RATE_LIMITED") {
       countFolderBatch("deferred");
       countFolderSyncTrigger("rate_limited");
       await queueFolderJob({ folderId, remoteResourceId: resource }, retryAfterMs(error, 5_000));
-      return true;
+      return "unanswered";
     }
     countFolderBatch("failed");
     summary.failed += 1;
@@ -3549,7 +3552,7 @@ const checkDueFolder = async (
       { folderId, remoteResourceId: resource },
       rejected ? SYNC_FOLDER_DATA_ERROR_RECHECK_MS : SYNC_FOLDER_DELIVERY.backoffMs[0],
     );
-    return true;
+    return "unanswered";
   } finally {
     place.current?.leave();
   }
@@ -3596,6 +3599,7 @@ export const runFolderCheckJob = async (
   const turnEndsAt = performance.now() + FOLDER_CHECK_TURN_MS;
   // A send, a move, or a folder someone asked for goes first, after one folder at most.
   const waitedFor = () => providerLeaseWaitedFor(turn, { yieldToForeground: true });
+  let probing = probesProvider(turn.lock);
   let delayMs = 0;
   let postponed = false;
   let next: { waiter: string; priority: ProviderLeasePriority } | undefined;
@@ -3606,13 +3610,13 @@ export const runFolderCheckJob = async (
       // the job's next turn, in any process.
       const folderId = await (syncTasks.run(() => takeDueFolder(resource, { inboxOnly })) ?? null);
       if (!folderId) break;
-      const checked = await checkDueFolder(lease, resource, folderId, summary, async () => {
+      const outcome = await checkDueFolder(lease, resource, folderId, summary, async () => {
         // It also stops waiting when its turn is over or Mail stops.
         if (performance.now() >= turnEndsAt) return false;
         return (await (syncTasks.run(waitedFor) ?? true)) === false;
       });
       await lease.confirm("after a folder check");
-      if (!checked) {
+      if (outcome === "postponed") {
         // The folder stays taken, so the next turn starts with it.
         postponed = true;
         delayMs = FOLDER_CHECK_YIELD_MS;
@@ -3622,7 +3626,8 @@ export const runFolderCheckJob = async (
       if (summary.failed > 0 && (await providerBreakerOpenForMs(resource)) > 0) break;
       // The folder did not show that the mail server is back. One process probes one mailbox at a
       // time, so the check lines up again behind the other mailboxes that wait to probe.
-      if (probesProvider(turn.lock)) {
+      if (outcome === "answered") probing = false;
+      if (probing) {
         delayMs = FOLDER_CHECK_YIELD_MS;
         break;
       }

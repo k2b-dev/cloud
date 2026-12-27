@@ -3,6 +3,7 @@ import { redis, sql } from "@k2b/cloud";
 import { jetstreamManager } from "@nats-io/jetstream";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { connectTestNats, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { imapSmtpConnector } from "./connectors";
 import { type CheckedMailbox, useCheckedMailboxes } from "./folder-check-fixture";
 import * as folderChecks from "./folder-check-queue";
 import * as hydrationWork from "./hydration-work";
@@ -621,6 +622,21 @@ suite("mail folder checks", () => {
       expect(pause).toBeLessThan(20_000);
     });
 
+    test("a server that answers a STATUS but times out on every import is left alone for longer each time", async () => {
+      const mailbox = await server.connect("import-timeout", { folders: 1 });
+      server.deliver(mailbox, "INBOX");
+      const pauses: number[] = [];
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        spyOn(imapSmtpConnector, "fetchEnvelopeBatch").mockRejectedValueOnce(timedOut());
+        await turn(mailbox, await addDue(mailbox));
+        pauses.push(await providerLeases.providerBreakerOpenForMs(mailbox.resourceId));
+        await providerLeases.resetProviderBreaker(mailbox.resourceId);
+      }
+      // 15, 30 and 60 seconds, each with up to a quarter more.
+      expect(pauses[1]).toBeGreaterThan(29_000);
+      expect(pauses[2]).toBeGreaterThan(59_000);
+    });
+
     /** Takes every place to import and returns what gives them back. */
     const takeImportPlaces = async (): Promise<() => void> => {
       const places: ImportPlace[] = [];
@@ -633,19 +649,26 @@ suite("mail folder checks", () => {
     };
 
     test("a check waits for a place to import only as long as no other work wants the mailbox", async () => {
-      const mailbox = await server.connect("no-place", { folders: 2 });
+      const [mailbox, other] = [await server.connect("no-place", { folders: 2 }), await server.connect("no-place-other", { folders: 1 })];
       await comesBack(mailbox);
+      await comesBack(other);
       const message = server.deliver(mailbox, "INBOX");
       const checkId = await addDue(mailbox);
       const leave = await takeImportPlaces();
       try {
         const waiting = turn(mailbox, checkId);
         await waitFor(() => server.checked(mailbox).length === 1, "the changed folder");
-        // The server answered, so the check does not keep other mailboxes from trying theirs.
-        await waitFor(
-          async () => (await redis.exists(`mail:provider-lease-line:{${mailbox.resourceId}}:breaker`)) === false,
-          "the breaker",
-        );
+        // Meanwhile the check does not keep other mailboxes from trying their servers.
+        await waitFor(async () => {
+          const { lock } = await providerLeases.acquireProviderLease({
+            resource: other.resourceId,
+            waiter: "command:test",
+            priority: "command",
+            ttlMs: 60_000,
+          });
+          if (lock) await providerLeases.releaseProviderLease(lock);
+          return lock !== null;
+        }, "the other mailbox's turn");
         const command = await providerLeases.acquireProviderLease({
           resource: mailbox.resourceId,
           waiter: "command:test",
