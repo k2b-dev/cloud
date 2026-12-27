@@ -14,7 +14,7 @@ import type NoteEditor from "./NoteEditor";
 import "../detail/ssr-test-plugin";
 import { earlyViewOf } from "./early-view.fixture";
 import { blocksOf, everyKind, IMAGE_SIZES, PICTURE } from "./every-kind.fixture";
-import { NOTE_PREVIEW_ID } from "./note-preview";
+import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
 
 const { default: NotePreview } = await import("./NotePreview");
 const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
@@ -454,7 +454,7 @@ export const startNoteServer = async () => {
       const notePage = wholePage || url.searchParams.has("lastChange");
       const details = url.searchParams.has("details");
       // The server drew the note's blocks in time, or left them to the editor.
-      const blocks = url.searchParams.has("late") ? null : blocksOf(note, readOnly ? "readonly" : "write");
+      const blocks = url.searchParams.has("late") ? null : blocksOf(editorText(note), readOnly ? "readonly" : "write");
       const early = { blocks, complete: blocks !== null, imageSizes: IMAGE_SIZES };
       const props = {
         ...(notePage ? change : {}),

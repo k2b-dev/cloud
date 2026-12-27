@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Write and share notes

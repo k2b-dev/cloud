@@ -61,13 +61,13 @@ const FOUND = {
   "Windows line ends": `# Stock\n\nFirst.\nSecond.\n\n- One\n- Two\n\n${TABLE}\n\nLast.`.replaceAll("\n", "\r\n"),
 };
 for (const [name, note] of Object.entries(FOUND))
-  test(`nothing moves when the editor takes over: ${name}`, async () => {
-    const found: string[] = [];
-    for (const width of [1440, 390])
+  for (const width of [1440, 390])
+    test(`nothing moves when the editor takes over: ${name}, ${width}px`, async () => {
+      const found: string[] = [];
       for (const mode of ["writing", "reading", "Markdown"] as const)
-        found.push(...(await moves(note, mode, width)).map((what) => `${width}px, ${mode}: ${what}`));
-    expect(found).toEqual([]);
-  }, 60_000);
+        found.push(...(await moves(note, mode, width)).map((what) => `${mode}: ${what}`));
+      expect(found).toEqual([]);
+    }, 60_000);
 
 // Always the same notes. Another seed shows another note: `untidyNote(seed)` prints it.
 for (const [mode, width] of [
@@ -78,11 +78,15 @@ for (const [mode, width] of [
   ["reading", 390],
   ["Markdown", 390],
 ] as const)
-  test(`nothing moves when the editor takes over an untidy note: ${mode}, ${width}px`, async () => {
-    const found: string[] = [];
-    for (let seed = 1; seed <= 6; seed++) {
-      const note = untidyNote(seed * 100 + width + mode.length);
-      found.push(...(await moves(note, mode, width)).slice(0, 3).map((what) => `${JSON.stringify(note)}: ${what}`));
-    }
-    expect(found).toEqual([]);
-  }, 60_000);
+  for (const seeds of [
+    [1, 2, 3],
+    [4, 5, 6],
+  ])
+    test(`nothing moves when the editor takes over an untidy note: ${mode}, ${width}px, notes ${seeds}`, async () => {
+      const found: string[] = [];
+      for (const seed of seeds) {
+        const note = untidyNote(seed * 100 + width + mode.length);
+        found.push(...(await moves(note, mode, width)).slice(0, 3).map((what) => `${what} in ${JSON.stringify(note)}`));
+      }
+      expect(found).toEqual([]);
+    }, 60_000);

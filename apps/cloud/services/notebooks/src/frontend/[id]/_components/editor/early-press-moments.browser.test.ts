@@ -252,8 +252,8 @@ for (const across of ACROSS)
           }
           await settle(page);
           await up();
-          // Longer than a late click may take.
-          await page.waitForTimeout(400);
+          // Longer than a late click may take. The page's own timers run in order, also on a busy machine.
+          await page.evaluate(() => new Promise((resolve) => setTimeout(() => setTimeout(resolve, 400))));
           if (across === "the early view is drawn anew") await startEditor();
           await takeOver();
           open();
