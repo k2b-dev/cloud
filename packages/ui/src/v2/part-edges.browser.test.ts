@@ -36,7 +36,7 @@ const fromEdgeToEdge: Record<string, string> = {
   FilterBar: "the line above a list",
   ListGroup: "a group line of a list",
   Notice: "a tinted band",
-  Pending: "a section, whose line runs across a form and a popover",
+  Pending: "a section, whose tiles stand on the edge themselves",
   RecordHead: "the head of a record",
   Row: "a row of a list",
   Section: "a section, whose line runs across a form and a popover",
