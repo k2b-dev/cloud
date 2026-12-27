@@ -182,6 +182,28 @@ suite("mail folder checks", () => {
       expect(await server.stored(mailbox, "Folder-19")).toHaveLength(1);
     });
 
+    test("a check goes on with the folders left when Mail stops in the middle of it", async () => {
+      const mailbox = await server.connect("stops", { folders: 8 });
+      await onlyDue(mailbox);
+      const message = server.deliver(mailbox, "Folder-7");
+      let stopping: Promise<void> | null = null;
+      server.onStatus = (account, path) => {
+        if (account === mailbox.account && path !== "INBOX") stopping ??= stopFolderSyncRuntime();
+      };
+      await submitDueFolderSyncs(EVERY_FOLDER);
+      await waitFor(() => stopping !== null, "the stop");
+      await stopping;
+      const before = new Set(server.checked(mailbox));
+      expect(before.size).toBe(2);
+      server.statuses.length = 0;
+      await startFolderSyncRuntime();
+      await waitFor(() => settled(mailbox), "the folders left");
+      // The folder that was being checked was finished before Mail stopped, so none is checked twice.
+      const after = new Set(server.checked(mailbox));
+      expect([...before, ...after].sort()).toEqual([...mailbox.folders.keys()].sort());
+      expect(await server.stored(mailbox, "Folder-7")).toEqual([message]);
+    });
+
     test("a refused folder recovers through its own job", async () => {
       const mailbox = await server.connect("recovers", { folders: 3 });
       await onlyDue(mailbox);
