@@ -43,8 +43,9 @@ type Side = "tables" | "saved" | "history";
 const SIDE_MIN = 300;
 /** How many fields that match a search stand under a table before a line offers the others. */
 const FIRST_HITS = 5;
-/** How long the tables follow a letter before the page gets a frame. */
-const SLICE_MS = 40;
+/** How long the tables follow a letter before the page gets a frame: each time twice as long, up to the longest. */
+const FIRST_SLICE_MS = 40;
+const LONGEST_SLICE_MS = 160;
 /** What stands under a table's line. */
 type TableLines = { open: boolean; fields: SqlFieldInfo[]; more: number };
 
@@ -653,18 +654,18 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const [whole, setWhole] = createSignal<ReadonlySet<string>>(new Set());
   const treeId = createUniqueId();
   // A letter in the search changes lines under every table, and WebKit takes about a millisecond for each element that
-  // comes or goes. So the tables up to `reach` follow at once and the others frame by frame, and the page stays free.
+  // comes or goes. So the tables up to `reach` follow at once and the others slice by slice, and the page stays free.
   const [reach, setReach] = createSignal(Number.POSITIVE_INFINITY);
   let nextFrame = 0;
-  const follow = () => {
-    const until = performance.now() + SLICE_MS;
+  const follow = (slice: number) => {
+    const until = performance.now() + slice;
     const all = found().length;
     let done = reach();
     while (done < all) {
       setReach(++done);
       if (performance.now() >= until) break;
     }
-    if (done < all) nextFrame = requestAnimationFrame(follow);
+    if (done < all) nextFrame = requestAnimationFrame(() => follow(Math.min(slice * 2, LONGEST_SLICE_MS)));
     else setReach(Number.POSITIVE_INFINITY);
   };
   const search = (next: string) => {
@@ -675,7 +676,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       setTurned(new Set<string>());
       setWhole(new Set<string>());
     });
-    follow();
+    follow(FIRST_SLICE_MS);
   };
   onCleanup(() => cancelAnimationFrame(nextFrame));
   const isOpen = (name: string) => (term() ? hits().has(name) !== turned().has(name) : expanded().has(name));

@@ -124,8 +124,8 @@ const showSide = async (tab: Page, view: View, which: "Tabellen" | "Gemerkt" | "
   await tab.locator(".sq-seg").getByText(which, { exact: true }).click();
 };
 const isFocused = (target: Locator) => target.evaluate((element) => element === document.activeElement);
-/** The tables follow a search a few per frame; the tree says so until the last one did. */
-const treeDone = (tab: Page) => tab.locator(".sq-tree:not([aria-busy])").waitFor();
+/** The tables follow a search a few at a time; the tree says so until the last one did. */
+const treeDone = (tab: Page) => tab.locator(".sq-tree:not([aria-busy])").waitFor({ timeout: 20_000 });
 /** Whether the note that an answer is from before an edit shows whole: the answer's line cuts what has no room in it. */
 const noteShows = async (tab: Page) => {
   await settled(tab);
@@ -806,14 +806,10 @@ describe("Grids v2 SQL console", () => {
       }
     }, 30_000);
 
-    test(`the worst case keeps its shape: cut names and types say their full words, the lists end as they should (${view.name})`, async () => {
+    test(`the worst case keeps its shape: cut names and types say their full words (${view.name})`, async () => {
       const { context, tab, errors } = await openWorst(view);
       try {
         await showSide(tab, view, "Tabellen");
-        // a table found by its own name stays closed
-        await searchTables(tab, "tabelle 1");
-        expect(await tab.locator(".sq-tree .tb").count()).toBeGreaterThan(50);
-        expect(await tab.locator(".sq-tree .fl").count()).toBe(0);
         // a name or a type that is cut has its full words on hover
         for (const word of ["f_abrechnung", "verweis"]) {
           await searchTables(tab, word);
@@ -827,6 +823,20 @@ describe("Grids v2 SQL console", () => {
           expect(cut.length).toBeGreaterThanOrEqual(199);
           expect(cut).not.toContain(false);
         }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+    test(`the worst case keeps its shape: a table found by its name stays closed, the lists end as they should (${view.name})`, async () => {
+      const { context, tab, errors } = await openWorst(view);
+      try {
+        await showSide(tab, view, "Tabellen");
+        // a table found by its own name stays closed
+        await searchTables(tab, "tabelle 1");
+        expect(await tab.locator(".sq-tree .tb").count()).toBeGreaterThan(50);
+        expect(await tab.locator(".sq-tree .fl").count()).toBe(0);
         await searchTables(tab, "");
         if (view === wide) {
           await tab
@@ -847,7 +857,7 @@ describe("Grids v2 SQL console", () => {
     }, 30_000);
   }
 
-  test("a letter in the search of 200 tables reaches the first at once and the others frame by frame", async () => {
+  test("a letter in the search of 200 tables reaches the first at once and the others slice by slice", async () => {
     const { context, tab, errors } = await openWorst(wide);
     try {
       // the clock runs 10 ms with each look, so a slice of the search is a few tables on every machine
