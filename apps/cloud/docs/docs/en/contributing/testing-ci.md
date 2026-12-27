@@ -484,7 +484,10 @@ requires a release entry for what the changed files ship. On a release pull
 request, and again in the merge queue, it writes the release from the entries of
 the base commit into a temporary folder and fails when a version, a pin, a
 changelog or `bun.lock` differs. It reads only Git, the installed Changesets and
-Bun, so it needs no network. `scripts/check-changeset.test.ts` and
+Bun. The checkout of the job brings the history without file contents
+(`filter: blob:none`), so in CI Git loads missing old contents from GitHub while
+the check runs. When GitHub cannot be reached, the step fails. In a full clone
+the check needs no network. `scripts/check-changeset.test.ts` and
 `scripts/release.test.ts` run both cases on a copy of the real manifests.
 `scripts/release-workflows.test.ts` compares the order of the npm jobs in
 `release.yml` with the dependencies and peers in the manifests. See

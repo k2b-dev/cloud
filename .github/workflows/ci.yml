@@ -199,7 +199,9 @@ jobs:
         with:
           # The first parent is the base branch, for the release entry check. For any other branch than main, the check
           # also looks for the commit of main that the change contains, which needs the history and origin/main.
+          # The history comes without file contents; Git loads an old one only when the job reads it.
           fetch-depth: ${{ (github.base_ref == 'main' || github.event.merge_group.base_ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '2' || '0' }}
+          filter: blob:none
       - name: Require a Conventional Commit pull request title
         if: github.event_name == 'pull_request'
         env:
