@@ -20,7 +20,10 @@ export type CalendarPages = {
 type Size = { width: number; height?: number; touch?: boolean; reducedMotion?: "reduce" };
 
 const styles = ["v2.css", "time-calendar/time-calendar.css"];
-/** The trial views and the icons, whose font is not part of the library. */
+/**
+ * The trial views and the icons, whose font is not part of the library. Before the calendar is measured the page gives the
+ * weeks their height and cuts off those that do not fit, as the real ones do it.
+ */
 const trial = `
   html, body { height: 100%; margin: 0 }
   #root { height: 100% }
@@ -29,7 +32,12 @@ const trial = `
   .trial-pages[data-axis="y"] { flex-direction: column }
   .trial-pages > div { flex: 0 0 100% }
   .trial-rows { flex: 1; overflow: hidden; margin-top: 28px }
-  .trial-rows > div { box-sizing: border-box; height: var(--row, 100px); border-top: 1px solid var(--k2-line); transform: translateY(var(--shift, 0)) }`;
+  .trial-rows > div { box-sizing: border-box; height: var(--row, 100px); border-top: 1px solid var(--k2-line); transform: translateY(var(--shift, 0)) }
+  .k2-tcal:not([data-measured]) .trial-rows > div { height: round(down, calc((100cqh - 84px) / var(--fit, var(--month, 6)) + 0.01px), 1px) }
+  @container k2-tcal (height < 612px) { .trial-rows { --month: 5 } }
+  @container k2-tcal (height < 484px) { .trial-rows { --month: 4 } }
+  @container k2-tcal (height < 404px) { .trial-rows { --month: 3 } }
+  @container k2-tcal (height < 324px) { .trial-rows { --month: 2 } }`;
 
 export const calendarPages = async (): Promise<CalendarPages> => {
   const folder = mkdtempSync(resolve(tmpdir(), "k2-time-calendar-"));

@@ -74,10 +74,21 @@ export type TimeCalendarPlace = {
   date: string;
   /** The first day in the picture. Leave it out to open where `date` belongs, such as a month at its first week. */
   from?: string;
+  /**
+   * Whether `date` lay outside of the picture, because the person had rolled on. The calendar tells it only where `step`,
+   * `date` and `from` do not say it, as on a low page. Give it back with them: it decides whether a smaller page moves on
+   * to the day.
+   */
+  away?: boolean;
   /** Day and week: height of an hour in px. Worth remembering per device; the calendar keeps it within its limits. */
   hourHeight?: number;
   /** Day and week: the time at the upper edge, in minutes since midnight. */
   minute?: number;
+  /**
+   * Only from the application, and never told: a number other than the last one it gave, such as a counter, moves the
+   * calendar here in any case (`TimeCalendarProps.place`).
+   */
+  go?: number;
 };
 
 export type TimeCalendarPlaceChange = {
@@ -162,7 +173,7 @@ export type TimeCalendarProps = {
   timeZone: string;
   /** Sunday (0) or Monday (1). Defaults to Monday. */
   weekStart?: 0 | 1;
-  /** The server's clock when it rendered, so that server and browser draw the same today. The calendar goes on from it, and from a newer one. */
+  /** The server's clock when it rendered, so that server and browser draw the same today. The calendar goes on from it, and from a newer one, with the time that passes. */
   now: Date | string;
 
   /**
@@ -173,8 +184,16 @@ export type TimeCalendarProps = {
   /** `false` for entries that only have days: no step "day", and the week shows days instead of hours. */
   times?: boolean;
   /**
-   * Where the calendar opens. It moves by itself from there. A later value that differs from the last one given or
-   * reported moves it, such as after Back.
+   * Where the calendar opens. It moves by itself from there and tells `onPlaceChange` where it stands.
+   *
+   * A place that it told is an answer when it comes back, and an answer never moves it: once for each time it was told, as
+   * late as it likes and in any order. Give it back with everything in it; a height or a time of your own may be added. The
+   * newest place that the application knows moves nothing either, so it can be given again and again. Every other place is
+   * a wish and moves the calendar, also one that it told before, such as after Back.
+   *
+   * An application that does not give every place back can wish for one that still waits for its answer. The two look the
+   * same, so the person stays where they went. A new `go` in the place moves the calendar without doubt. The calendar
+   * remembers the last thousand places that did not come back.
    */
   place: TimeCalendarPlace;
   onPlaceChange?: (place: TimeCalendarPlace, change: TimeCalendarPlaceChange) => void;

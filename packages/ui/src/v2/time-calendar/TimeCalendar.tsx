@@ -1,9 +1,9 @@
-import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, For, on, onCleanup, onMount, Show } from "solid-js";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
 import { browserClock, type Clock } from "./clock";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
 import { Head } from "./head";
-import { asPhone, drawsBoth } from "./phone-first";
+import { firstPictures, inRooms } from "./phone-first";
 import type { SliderHandle } from "./slider";
 import type { ScaleStep } from "./steps";
 import type { TimeCalendarProps } from "./types";
@@ -153,12 +153,14 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     return entry?.view({
       calendar: own.calendar,
       ready: (handle) => {
+        // One of the first pictures that goes away before anybody can use it.
+        if (own.calendar !== calendar) return;
         mine = handle;
         calendar.attach(handle);
       },
     });
   };
-  const both = createMemo(() => drawsBoth(calendar));
+  const pictures = createMemo(() => firstPictures(calendar));
   return (
     <CalendarProvider value={calendar}>
       <section
@@ -171,16 +173,24 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
       >
         <Head ref={(element) => (head = element)} slider={(handle) => (slider = handle)} />
         <div ref={area} class="k2-tcal-area">
-          <div class="k2-tcal-picture" data-wide={both() ? "" : undefined}>
+          <div
+            class="k2-tcal-picture"
+            data-rooms={pictures().length > 1 ? "" : undefined}
+            style={pictures().length > 1 ? inRooms(pictures()[0]!.rooms) : undefined}
+          >
             <Show when={calendar.picture()} keyed>
               {(_picture) => <Picture calendar={calendar} />}
             </Show>
           </div>
-          <Show when={both()}>
-            <div class="k2-tcal-picture" data-narrow="">
-              <Picture calendar={asPhone(calendar)} />
-            </div>
-          </Show>
+          <For each={pictures().slice(1)}>
+            {(first) => (
+              <div class="k2-tcal-picture" data-rooms="" style={inRooms(first.rooms)}>
+                <CalendarProvider value={first.calendar}>
+                  <Picture calendar={first.calendar} />
+                </CalendarProvider>
+              </div>
+            )}
+          </For>
         </div>
       </section>
     </CalendarProvider>

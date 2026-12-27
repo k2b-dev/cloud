@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount } f
 import { useCalendar } from "./calendar";
 import { isStill } from "./glide";
 import { weeksAt } from "./measures";
-import { asPhone, drawsBoth } from "./phone-first";
+import { firstPictures, inRooms, roomsWithChoice } from "./phone-first";
 import { type ScaleStep, type SliderForm, type SliderWords, sliderFace, sliderPlace, sliderSlots, stepBeside, WEEKS_OF } from "./steps";
 import type { Words } from "./words";
 
@@ -30,8 +30,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const [near, setNear] = createSignal<ScaleStep>();
   const listed = () => calendar.step() === "list";
   const checked = createMemo(() => near() ?? (listed() ? undefined : (calendar.step() as ScaleStep)));
-  /** The step that the first picture of a phone shows, as long as nobody knows the width. */
-  const onPhone = createMemo(() => (drawsBoth(calendar) ? asPhone(calendar).step() : undefined));
+  /** The rooms whose first picture shows another step than the chosen one, as long as nobody knows the size. */
+  const instead = createMemo(() => firstPictures(calendar).filter(({ calendar: picture }) => picture.step() !== calendar.step()));
   // Before the size is known these are all steps, and CSS hides the ones without room.
   const steps = calendar.offered;
   const stop = () => {
@@ -183,8 +183,11 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     root.querySelector<HTMLElement>(`[data-step="${next}"]`)?.focus();
   };
 
+  const shownIn = createMemo(() => roomsWithChoice(calendar));
+
   const Step = (item: { step: ScaleStep; at?: number }) => {
     const name = () => stepName(item.step, calendar.words().messages);
+    const standsIn = () => instead().flatMap(({ calendar: picture, rooms }) => (picture.step() === item.step ? rooms : []));
     return (
       <button
         type="button"
@@ -193,11 +196,11 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
         data-step={item.step}
         data-point={item.at === undefined ? undefined : ""}
         aria-checked={checked() === item.step}
-        data-narrow-checked={onPhone() === item.step ? "" : undefined}
+        data-instead={standsIn().length > 0 ? "" : undefined}
         aria-label={name()}
         title={item.at === undefined ? undefined : name()}
         tabindex={stop() === item.step ? 0 : -1}
-        style={item.at === undefined ? undefined : pointStyle(item.at)}
+        style={item.at === undefined ? (standsIn().length > 0 ? inRooms(standsIn()) : undefined) : pointStyle(item.at)}
         onClick={(event) => {
           if (swallow && event.detail > 0) return;
           calendar.open(item.step);
@@ -228,6 +231,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       aria-label={calendar.words().messages.steps}
       data-listed={listed() ? "" : undefined}
       data-placed={widths() ? "" : undefined}
+      data-rooms={shownIn() && ""}
+      style={shownIn() && inRooms(shownIn()!)}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}

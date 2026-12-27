@@ -1,13 +1,13 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { announce } from "../announce";
 import { Icon } from "../icon";
 import { tipText } from "../tips";
 import { type Calendar, useCalendar } from "./calendar";
 import { partsOfDay } from "./days";
 import { focusMonth } from "./measures";
-import { asPhone, drawsBoth } from "./phone-first";
+import { firstPictures, inRooms } from "./phone-first";
 import { Slider, type SliderHandle } from "./slider";
-import { type TitledPicture, titleOf } from "./title";
+import { type TitledPicture, type TitleForm, titleOf } from "./title";
 import { createTitleFit } from "./title-fit";
 
 /** A quick answer says nothing about loading; only a slow one does. */
@@ -30,11 +30,36 @@ const pictureOf = (calendar: Calendar): TitledPicture => {
   }
 };
 
-/** Words of the title, with the ones of a phone beside them as long as nobody knows the width. */
-const Words = (props: { wide: string; narrow: string | undefined }) => (
-  <Show when={props.narrow !== undefined} fallback={props.wide}>
-    <span data-wide="">{props.wide}</span>
-    <span data-narrow="">{props.narrow}</span>
+/** The words of a title and the quiet ones after it. Only one form is the heading, not those that can stand in for it. */
+const Form = (props: { form: TitleForm; shorter?: boolean }) => (
+  <>
+    <Show when={props.shorter} fallback={<h2>{props.form[0]}</h2>}>
+      <div data-title="">{props.form[0]}</div>
+    </Show>
+    <Show when={props.form[1]}>
+      <small>{props.form[1]}</small>
+    </Show>
+  </>
+);
+
+/** A title before anything is measured: CSS shows the first of its forms that fits, and the last one gives way. */
+const Forms = (props: { forms: readonly TitleForm[]; shorter?: boolean }) => (
+  <Show
+    when={props.forms.length > 1}
+    fallback={
+      <div class="k2-tcal-form">
+        <Form form={props.forms[0]!} shorter={props.shorter} />
+      </div>
+    }
+  >
+    <div class="k2-tcal-forms">
+      <div class="k2-tcal-shorter" aria-hidden="true">
+        <Forms forms={props.forms.slice(1)} shorter />
+      </div>
+      <div class="k2-tcal-form">
+        <Form form={props.forms[0]!} shorter={props.shorter} />
+      </div>
+    </div>
   </Show>
 );
 
@@ -46,10 +71,19 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
   const [room, setRoom] = createSignal<number>();
   const [fonts, setFonts] = createSignal(0);
 
-  const title = createMemo(() => titleOf(pictureOf(calendar), calendar.words(), calendar.weekStart()));
-  const onPhone = createMemo(() =>
-    drawsBoth(calendar) ? titleOf(pictureOf(asPhone(calendar)), calendar.words(), calendar.weekStart()).forms[0] : undefined,
-  );
+  const titled = (picture: Calendar) => titleOf(pictureOf(picture), calendar.words(), calendar.weekStart());
+  const title = createMemo(() => titled(calendar));
+  const pictures = createMemo(() => firstPictures(calendar));
+  const failed = () => calendar.loading() === "failed";
+  /** The forms of the title of a first picture. Beside the news that days are missing the title only gives way. */
+  const formsOf = (picture: Calendar): readonly TitleForm[] => {
+    const { forms } = titled(picture);
+    if (failed()) return [[forms[0]![0], ""]];
+    const all = forms.filter((form, at) => form.join() !== forms[at - 1]?.join());
+    const [next, last] = [all.at(-2), all.at(-1)!];
+    // The last form drops its quiet words by itself.
+    return next?.[0] === last[0] && !last[1] ? all.slice(0, -1) : all;
+  };
   let fit: ReturnType<typeof createTitleFit> | undefined;
   const shown = createMemo(
     () => {
@@ -64,12 +98,8 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
     const { from, to } = picture.visible();
     return calendar.today() >= from && calendar.today() < to;
   };
-  /** Whether today is in the picture. The first one says it for both widths, because CSS chooses between them. */
-  const here = createMemo(() => {
-    const wide = showsToday(calendar);
-    if (!drawsBoth(calendar) || showsToday(asPhone(calendar)) === wide) return wide ? "" : undefined;
-    return wide ? "wide" : "narrow";
-  });
+  /** The pictures that show today: all of them, none, or the rooms of some, because CSS chooses the first picture. */
+  const here = createMemo(() => pictures().filter(({ calendar: picture }) => showsToday(picture)));
   const [slow, setSlow] = createSignal(false);
   const listed = () => calendar.view() === "list";
 
@@ -117,18 +147,26 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
   };
   return (
     <header ref={props.ref} class="k2-tcal-head">
-      <div ref={heading} class="k2-tcal-heading" data-news={calendar.loading() === "failed" || slow() ? "" : undefined}>
-        <h2>
-          <Words wide={shown()[0]} narrow={onPhone()?.[0]} />
-        </h2>
+      <div ref={heading} class="k2-tcal-heading" data-news={failed() || slow() ? "" : undefined}>
         <Show
-          when={calendar.loading() === "failed"}
+          when={calendar.measured()}
           fallback={
-            <Show when={slow() || shown()[1] || onPhone()?.[1]}>
-              <small>{slow() ? t().loading : <Words wide={shown()[1]} narrow={onPhone()?.[1]} />}</small>
-            </Show>
+            <For each={pictures()}>
+              {({ calendar: picture, rooms }) => (
+                <div
+                  class="k2-tcal-first"
+                  data-rooms={pictures().length > 1 ? "" : undefined}
+                  style={pictures().length > 1 ? inRooms(rooms) : undefined}
+                >
+                  <Forms forms={formsOf(picture)} />
+                </div>
+              )}
+            </For>
           }
         >
+          <Form form={failed() ? [shown()[0], ""] : slow() ? [shown()[0], t().loading] : shown()} />
+        </Show>
+        <Show when={failed()}>
           <small data-failed="">
             {t().notLoaded} ·{" "}
             <button type="button" onClick={() => calendar.retry()}>
@@ -142,7 +180,8 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
           type="button"
           class="k2-tcal-today"
           title={calendar.words().date(calendar.today(), { weekday: "long" })}
-          data-here={here()}
+          data-here={here().length === 0 ? undefined : here().length === pictures().length ? "" : "rooms"}
+          style={here().length > 0 && here().length < pictures().length ? inRooms(here().flatMap(({ rooms }) => rooms)) : undefined}
           onClick={() => calendar.goToNow()}
         >
           {t().today}
