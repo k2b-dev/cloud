@@ -21,6 +21,7 @@ import { oauthTokens } from "../../services/oauth-tokens";
 import { serviceAccountCredentials } from "../../services/service-account-credentials";
 import type { ServiceAccount } from "../../services/service-accounts";
 import { type AuthenticatedSession, isAppPagePath, type SessionIdle, type SessionKind, session } from "../../services/session";
+import { oauthActingUser, oauthOpensAdministration } from "../../services/session/user";
 import { createLoginRedirectUrl } from "../../shared/redirect";
 import { isAppSessionActor } from "../actor";
 import { type RequestCaller, requestCaller } from "../caller";
@@ -177,6 +178,9 @@ type AuthenticatedActorResult = {
   actor: RequestActor | null;
 };
 
+/** A request reads by its method. A mutating method may still only read, which its route declares. */
+const requestAccess = (c: Context): "read" | "write" => (["GET", "HEAD", "OPTIONS"].includes(c.req.method) ? "read" : "write");
+
 const actorResolutionByRequest = new WeakMap<Context, Promise<AuthenticatedActorResult>>();
 
 /** Tells work that writes on its own, such as the audit log, which account acts in this request. */
@@ -287,25 +291,28 @@ const loadAuthenticatedActorUncached = async (
         ),
       ),
     });
+    const access = requestAccess(c);
     if (authResult.kind === "user") {
       if (isAccountExpired(authResult.user.accountExpires)) return { token: null, user: null, actor: null };
-      const actor: RequestActor = { kind: "user", user: authResult.user, oauthScopes: authResult.scopes };
+      const user = oauthActingUser(authResult.user, authResult.scopes, access);
+      const actor: RequestActor = { kind: "user", user, oauthScopes: authResult.scopes };
       c.set("actor", actor);
-      c.set("accessSubject", { type: "user", userId: authResult.user.id });
-      c.set("user", authResult.user);
+      c.set("accessSubject", { type: "user", userId: user.id });
+      c.set("user", user);
       c.set("oauthScopes", authResult.scopes);
       c.set("credentialKind", "oauth");
       c.set("credentialScopes", authResult.scopes);
-      return { token: null, user: authResult.user, actor };
+      return { token: null, user, actor };
     }
 
     if (authResult.delegatedUser && isAccountExpired(authResult.delegatedUser.accountExpires)) {
       return { token: null, user: null, actor: null };
     }
+    const delegatedUser = authResult.delegatedUser && oauthActingUser(authResult.delegatedUser, authResult.scopes, access);
     const actor: RequestActor = {
       kind: "service_account",
       serviceAccount: authResult.serviceAccount,
-      delegatedUser: authResult.delegatedUser,
+      delegatedUser,
       scopes: authResult.scopes,
       credentialId: null,
       oauthClientId: authResult.oauthClientId,
@@ -315,13 +322,13 @@ const loadAuthenticatedActorUncached = async (
     c.set("oauthScopes", authResult.scopes);
     c.set("credentialKind", "oauth");
     c.set("credentialScopes", authResult.scopes);
-    if (authResult.delegatedUser) {
-      c.set("accessSubject", { type: "user", userId: authResult.delegatedUser.id });
-      c.set("user", authResult.delegatedUser);
+    if (delegatedUser) {
+      c.set("accessSubject", { type: "user", userId: delegatedUser.id });
+      c.set("user", delegatedUser);
     } else {
       c.set("accessSubject", { type: "service_account", serviceAccountId: authResult.serviceAccount.id });
     }
-    return { token: null, user: authResult.delegatedUser, actor };
+    return { token: null, user: delegatedUser, actor };
   }
 
   return { token: null, user: null, actor: null };
@@ -396,10 +403,18 @@ const readOnlyMiddleware = <E extends Env = AuthContext>(handler: MiddlewareHand
   return handler;
 };
 
+/** Roles that open administration. Every other role says what kind of account somebody has. */
+const ADMINISTRATION_ROLES: readonly RoleOrSpecial[] = ["admin", "group-manager"];
+
+/** Pages and APIs below `/admin`, `/api/admin` and `/api/<app>/admin` belong to administration, whatever role their route names. */
+const isAdministrationPath = (path: string): boolean => /^\/(?:api\/(?:[^/]+\/)?)?admin(?:\/|$)/.test(path);
+
 /**
  * Universal auth middleware. Handles authentication AND authorization.
  * OAuth and API requests require write authority for methods other than GET,
  * HEAD and OPTIONS, unless the route explicitly declares `auth.readOnly`.
+ * Administration also requires OAuth `read` or `admin` to read: routes that name only
+ * the roles `admin` or `group-manager`, and every path of administration.
  * Browser sessions retain their authority; full personal keys have an admin ceiling.
  *
  * @param args - Roles to check (OR logic) + optional RoleOptions at the end. Special roles:
@@ -429,6 +444,7 @@ const requireRole = (...args: (RoleOrSpecial | RoleOptions)[]) => {
   const hasOptions = typeof lastArg === "object" && lastArg !== null && ("onReject" in lastArg || "oauthAudience" in lastArg);
   const options: RoleOptions = hasOptions ? (args.pop() as RoleOptions) : {};
   const roles = args as RoleOrSpecial[];
+  const administration = roles.every((role) => ADMINISTRATION_ROLES.includes(role));
 
   return readOnlyMiddleware(
     createMiddleware<AuthContext>(async (c, next) => {
@@ -453,6 +469,13 @@ const requireRole = (...args: (RoleOrSpecial | RoleOptions)[]) => {
       // All other roles require authentication
       if (!actor) {
         return handleReject(c, options, "unauthenticated");
+      }
+
+      // Before the role: a program without the scope learns what it lacks instead of looking for a missing role.
+      const oauthScopes = c.get("oauthScopes");
+      if (oauthScopes && (administration || isAdministrationPath(c.req.path)) && !oauthOpensAdministration(oauthScopes, requestAccess(c))) {
+        if (options.onReject) return handleReject(c, options, "forbidden");
+        return oauthScopeRequired(c, requiredScope(c) ?? "read", "admin");
       }
 
       // "authenticated" = any logged-in user
@@ -502,13 +525,16 @@ const requireUser = (options: RoleOptions = {}) =>
     }),
   );
 
+const oauthScopeRequired = (c: Context, ...scopes: string[]) =>
+  c.json({ code: "FORBIDDEN", message: `OAuth scope ${scopes.join(" or ")} is required` }, 403);
+
 /** Require one OAuth scope when the caller uses OAuth. Sessions and API credentials are unaffected. */
 const requireOAuthScope = (...requiredScopes: string[]) =>
   readOnlyMiddleware(
     createMiddleware<AuthContext>(async (c, next) => {
       const scopes = c.get("oauthScopes");
       if (!scopes || requiredScopes.some((scope) => scopes.includes(scope))) return next();
-      return c.json({ code: "FORBIDDEN", message: `OAuth scope ${requiredScopes.join(" or ")} is required` }, 403);
+      return oauthScopeRequired(c, ...requiredScopes);
     }),
   );
 
@@ -522,8 +548,9 @@ const readOnly = requireOAuthScope("read", "admin");
 /** Internal protocol dispatchers check scope against the resolved operation. */
 export const oauthScopeByOperation = createMiddleware<AuthContext>(async (_c, next) => next());
 
-export const requireOAuthMutationScope = createMiddleware<AuthContext>(async (c, next) => {
-  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
+/** What the request needs by its method and its route's declaration. `null`: the operation behind the route checks its own scope. */
+const requiredScope = (c: Context<AuthContext>): "read" | "write" | null => {
+  if (requestAccess(c) === "read") return "read";
   // Only an explicit method registration can relax the default. A declaration
   // accidentally mounted with `.use()` or on a wildcard cannot exempt a subtree.
   const matched = matchedRoutes(c);
@@ -540,8 +567,14 @@ export const requireOAuthMutationScope = createMiddleware<AuthContext>(async (c,
     !first.path.includes("*") &&
     (handler === readOnly || handler === oauthScopeByOperation) &&
     routes.every((route) => route.method === first.method && route.path === first.path);
-  if (declared && handler === oauthScopeByOperation) return next();
-  const required = declared ? "read" : "write";
+  if (declared && handler === oauthScopeByOperation) return null;
+  return declared ? "read" : "write";
+};
+
+export const requireOAuthMutationScope = createMiddleware<AuthContext>(async (c, next) => {
+  if (requestAccess(c) === "read") return next();
+  const required = requiredScope(c);
+  if (!required) return next();
   const actor = c.get("actor");
   if (
     c.get("credentialKind") === "api_key" ||

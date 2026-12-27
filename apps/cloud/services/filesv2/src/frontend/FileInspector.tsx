@@ -545,7 +545,7 @@ function createVersions(base: () => BaseSummary, entry: () => FileEntry, onStale
       const confirmed = await apiClient.bases[":baseId"].entry.$get({ param, query: { path } }, { init: { signal: abortSignal } });
       if (!confirmed.ok) return apiFailure(confirmed, t().detailsFailed);
       const result = await confirmed.json();
-      return { key, items, base: result.base, file: result.entry };
+      return { key, items, base: result.base, file: result.entry, rule: result.versionRule };
     },
   });
   type Loaded = NonNullable<ReturnType<typeof versions.data>>;
@@ -587,7 +587,9 @@ function createVersions(base: () => BaseSummary, entry: () => FileEntry, onStale
           ? "ready"
           : "loading";
   const write = () => entry().actions?.write !== false && versions.data()?.file.actions?.write !== false;
-  return { items, state, write, refreshing: versions.refreshing, refresh: () => versions.refresh() };
+  /** Which versions of this file stay, read with the list. */
+  const rule = () => versions.data()?.rule;
+  return { items, state, rule, write, refreshing: versions.refreshing, refresh: () => versions.refresh() };
 }
 export type Versions = ReturnType<typeof createVersions>;
 

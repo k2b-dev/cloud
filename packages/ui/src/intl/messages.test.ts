@@ -20,6 +20,7 @@ const catalogs = {
   Install: (await import("../feedback/install-messages")).checkInstallMessages,
   Qr: (await import("../inputs/qr-messages")).checkQrMessages,
   Button: (await import("../v2/button-messages")).checkButtonMessages,
+  Pending: (await import("../v2/pending-messages")).checkPendingMessages,
   Emoji: (await import("../inputs/emoji/emoji-messages")).checkEmojiMessages,
   Signature: (await import("../inputs/signature-messages")).checkSignatureMessages,
   FileBrowser: (await import("../content/file-browser-messages")).checkFileBrowserMessages,
@@ -100,6 +101,8 @@ const catalogs = {
   V2Steps: (await import("../v2/steps-messages")).checkStepsMessages,
   V2RowBox: (await import("../v2/row-box-messages")).checkRowBoxMessages,
   V2Reveal: (await import("../v2/reveal-messages")).checkRevealMessages,
+  V2TimeCalendar: (await import("../v2/time-calendar/messages")).checkTimeCalendarMessages,
+  TimeCalendarEntry: (await import("../v2/time-calendar/entry-messages")).checkEntryMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

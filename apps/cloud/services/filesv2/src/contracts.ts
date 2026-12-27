@@ -37,10 +37,43 @@ export const ConfigurationSchema = z.object({
   freeipa: AreaConfigurationSchema.extend({ autoCreate: z.boolean().default(false) }),
   collabora: CollaboraConfigurationSchema.default({ url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" }),
 });
-export const ConfigurationInputSchema = ConfigurationSchema.extend({ token: z.string().max(4096).optional() });
+/**
+ * How many versions of a file in object storage stay: the `last` ones, and the newest of each of the newest `days`,
+ * `weeks` and `months` that have one (UTC, weeks from Monday). The four add up. The newest version always stays.
+ */
+export type VersionRetention = { last: number; days: number; weeks: number; months: number };
+export const DEFAULT_VERSION_RETENTION: VersionRetention = { last: 10, days: 30, weeks: 0, months: 12 };
+/**
+ * The upper limits cover a year of days, five years of weeks and ten years of months. All four at their limit keep 845
+ * versions of a file, so the version list, which reads all of them at once, stays below 1000 rows.
+ */
+export const VERSION_RETENTION_LIMITS = {
+  last: { min: 1, max: 100 },
+  days: { min: 0, max: 365 },
+  weeks: { min: 0, max: 260 },
+  months: { min: 0, max: 120 },
+} as const satisfies Record<keyof VersionRetention, { min: number; max: number }>;
+export const VERSION_RETENTION_FIELDS = ["last", "days", "weeks", "months"] as const satisfies readonly (keyof VersionRetention)[];
+export const validVersionNumber = (field: keyof VersionRetention, value: number): boolean =>
+  Number.isInteger(value) && value >= VERSION_RETENTION_LIMITS[field].min && value <= VERSION_RETENTION_LIMITS[field].max;
+/** Which rule decides about the versions of a file: the numbers, nothing at the moment (`paused`), or its file server. */
+export type VersionRule = VersionRetention | "paused" | "server";
+const VersionNumbersSchema = z.object({ last: z.number(), days: z.number(), weeks: z.number(), months: z.number() });
+export const ConfigurationInputSchema = ConfigurationSchema.extend({
+  token: z.string().max(4096).optional(),
+  /** Absent or null keeps the saved numbers. The server checks the limits and names the number it refuses. */
+  versions: VersionNumbersSchema.nullish(),
+  /**
+   * The numbers `versions` was made from, as they were read, null when they could not be read. If others are saved by
+   * now, the whole request is refused, so nobody lowers numbers without having seen them. Absent, nothing is compared.
+   */
+  versionsBefore: VersionNumbersSchema.nullable().optional(),
+});
 export type Configuration = z.infer<typeof ConfigurationSchema>;
 export type ConfigurationInput = z.infer<typeof ConfigurationInputSchema>;
-export type PublicConfiguration = Configuration & { tokenConfigured: boolean; unreadable: boolean };
+export type StoredConfiguration = Configuration & { tokenConfigured: boolean; unreadable: boolean };
+/** `versions` is null while the stored settings cannot be read; no version is removed then. */
+export type PublicConfiguration = StoredConfiguration & { versions: VersionRetention | null };
 export type Availability = { localLinuxEnabled: boolean; freeipaEnabled: boolean };
 export const InventoryStateSchema = z.enum(["existing", "missing", "unassigned", "conflict", "unknown", "orphaned", "retired", "legacy"]);
 export type InventoryState = z.infer<typeof InventoryStateSchema>;
@@ -99,6 +132,8 @@ export type EntryResult = {
   resourceId?: string;
   /** Shared labels on this stable entry. Absent for a storage root or a backend without durable IDs. */
   tags?: string[];
+  /** Which versions of this file stay. Only where one file is read by its path, and its storage keeps versions. */
+  versionRule?: VersionRule;
 };
 /** Use the same entry budget as Contacts and the same label budget as a Notebooks tag. */
 export const ENTRY_TAG_LIMIT = 100;
@@ -355,6 +390,8 @@ export type AdminResult = {
   next: string | null;
   issue: string | null;
   provisioning?: HomeProvisioningOverview;
+  /** The installation's "Keep deleted objects" in days, for the settings page. */
+  deletedObjectDays?: number;
 };
 export const BrowseOptionsSchema = z.object({
   sort: z.enum(["name", "modified", "size"]).default("name"),
@@ -577,6 +614,8 @@ export type AdminBrowseResult = {
   items: AdminEntry[];
   next: string | null;
   versioningEnabled?: boolean;
+  /** Which versions of the files here stay, where the storage keeps versions. */
+  versionRule?: VersionRule;
 };
 export type OperationResult = { id: string; state: "complete" | "pending"; path: string };
 export type ArchiveEntry = {

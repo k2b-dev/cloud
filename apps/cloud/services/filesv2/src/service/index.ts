@@ -16,7 +16,7 @@ import {
   serviceAccounts,
 } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
-import { type ExecutionContext, type ExecutionIdentity, FilegateError, type Node, type Page, type RootInfo } from "@k2b/filegate";
+import { type ExecutionContext, type ExecutionIdentity, FilegateError, type Node, type Page } from "@k2b/filegate";
 import { z } from "zod";
 import type { ActivityInput, ActivityPage } from "../activity-contracts";
 import { filegateErrorCode } from "../api/filegate-error";
@@ -132,11 +132,13 @@ import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
 import { S3_ARCHIVE_TICKET, s3ArchiveLease, s3ArchiveTransfer } from "./s3-archive";
-import { newLocalRoot, resolveS3Nodes, S3_ROOT, s3FileLimit, storageLocationKey, storageServer } from "./s3-root";
+import { deletionDelayDays } from "./s3-objects";
+import { type FilesRootInfo, newLocalRoot, resolveS3Nodes, S3_ROOT, s3FileLimit, storageLocationKey, storageServer } from "./s3-root";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
 import { uploadStreamChunks } from "./stream-chunks";
 import { createTrashLifecycle } from "./trash-lifecycle";
+import { checkVersionNumbers, readVersionNumbers, versionRule } from "./version-numbers";
 
 export { FilesError } from "./errors";
 
@@ -353,7 +355,7 @@ export function createFilesService(
   async function inspect(
     root: FilesRoot,
     item: Candidate,
-    info: RootInfo,
+    info: FilesRootInfo,
     serverUrl: string,
     actor: RequestActor,
     adopt = false,
@@ -1211,7 +1213,9 @@ export function createFilesService(
       }
       throw error;
     }
-    return entryResult(current);
+    const result = await entryResult(current);
+    if (current.node.directory || !current.info.versioning.enabled) return result;
+    return { ...result, versionRule: await versionRule(current.root) };
   }
   async function entryResult(current: Awaited<ReturnType<typeof authorized>>): Promise<EntryResult> {
     await observeContact(current, current.target, { stableId: current.info.stableIds ? current.node.id : undefined });
@@ -1402,7 +1406,7 @@ export function createFilesService(
     ]).catch(() => {});
   };
   /** Say why a file does not fit before anything is reserved or sent. */
-  async function checkFileSize(current: { root: FilesRoot; info: RootInfo }, size: number) {
+  async function checkFileSize(current: { root: FilesRoot; info: FilesRootInfo }, size: number) {
     if (size > current.info.available) throw new FilesError("insufficient_space", 409);
     if (current.root.s3 && size > (await s3FileLimit())) throw new FilesError("file_too_large", 409);
   }
@@ -2289,7 +2293,7 @@ export function createFilesService(
         // Bases of one area may live in its Filegate root or in S3; each root is asked once. The first failure in a root
         // hides that root's remaining bases without asking it again, so a hanging root costs one timeout, not one per
         // base; the bases in other roots stay listed.
-        const roots = new Map<string, Promise<{ root: FilesRoot; info: RootInfo }>>();
+        const roots = new Map<string, Promise<{ root: FilesRoot; info: FilesRootInfo }>>();
         const failed = new Set<string>();
         const rootOf = (name: string) => {
           let found = roots.get(name);
@@ -3663,6 +3667,7 @@ export function createFilesService(
       const actor = call.actor;
       const self = await requireAdmin(actor);
       validateConfiguration(input);
+      if (input.versions) checkVersionNumbers(input.versions);
       if (input.freeipa.enabled && !self.availability.freeipaEnabled) throw new FilesError("freeipa_disabled");
       const current = await deps.readConfiguration();
       if (current.unreadable && !input.token) throw new FilesError("configuration_unreadable", 409);
@@ -3708,8 +3713,10 @@ export function createFilesService(
       const actor = call.actor;
       const self = await requireAdmin(actor);
       const config = await deps.readConfiguration();
-      const { token: _token, ...configuration } = config;
+      const { token: _token, ...stored } = config;
+      const configuration = { ...stored, versions: await readVersionNumbers() };
       const output: AdminResult = { configuration, availability: self.availability, root: null, items: [], next: null, issue: null };
+      if (input.view === "settings") output.deletedObjectDays = await deletionDelayDays();
       if (input.view === "overview") {
         const progress = await homeProvisioning.page({ area: input.area, pendingOnly: true });
         output.provisioning = HomeProvisioningOverviewSchema.parse({ ...progress, area: input.area, counts: progress.counts[input.area] });
@@ -3727,7 +3734,7 @@ export function createFilesService(
       const expired = () => signal.aborted || Date.now() >= deadline;
       const connection = deps.connect(config, signal);
       const root = connection.root(input.area === "cloud" && !config.url ? S3_ROOT : config[input.area].root);
-      const rootInfos = new Map<string, RootInfo>();
+      const rootInfos = new Map<string, FilesRootInfo>();
       const rootInfo = async (target: FilesRoot) => {
         const cached = rootInfos.get(target.name);
         if (cached) return cached;

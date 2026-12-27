@@ -319,6 +319,37 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
   });
 }, 30_000);
 
+test("the reason of a failed save goes with it: a later save and the next change do not show it", async () => {
+  await open(1440, async (page) => {
+    const save = (name: string) => bar(page).getByRole("button", { name });
+    const slow = (fails: boolean) =>
+      page.evaluate((value) => {
+        window.__saveFails = value;
+        window.__saveMs = 400;
+      }, fails);
+    // typed back while the save that fails runs: nothing is open, so the reason has no place any more
+    await slow(true);
+    await field(page, "Name").fill("Mira S.");
+    await save("Speichern").click();
+    await field(page, "Name").fill("Mira Solberg");
+    await bar(page).waitFor({ state: "detached" });
+    await field(page, "Name").fill("Mira S.");
+    await save("Speichern").waitFor();
+    expect(await bar(page).getByRole("alert").count()).toBe(0);
+
+    // a retry that succeeds while somebody types on: the new change is open, not failed
+    await save("Speichern").click();
+    await bar(page).getByRole("alert").waitFor();
+    await slow(false);
+    await save("Erneut versuchen").click();
+    await field(page, "Name").fill("Mira");
+    await save("Speichern").waitFor();
+    expect(await bar(page).getByRole("alert").count()).toBe(0);
+    expect(await field(page, "Name").inputValue()).toBe("Mira");
+    expect(await page.evaluate(() => window.__saves?.length)).toBe(1);
+  });
+}, 30_000);
+
 /** The boxes of Verwerfen and the save button, rounded to whole pixels. */
 type Box = { left: number; top: number; right: number; bottom: number };
 const buttonBoxes = (page: Page) =>

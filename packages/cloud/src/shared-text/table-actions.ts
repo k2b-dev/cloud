@@ -172,8 +172,14 @@ const moveColumns = (source: string, table: T.Table, column: number, to: number)
  * Reparse a reconstructed Y.Text and plan disjoint model edits without mutation.
  * Apply in descending source order in one Yjs transaction, under the writer's
  * current-head CAS. Only an explicit source draft replaces a whole table.
+ * An application whose tables calculate passes how its formulas follow the step.
  */
-export const planTableAction = (text: Y.Text, intent: TableActionIntent, maxLength: number): SharedTextChange[] => {
+export const planTableAction = (
+  text: Y.Text,
+  intent: TableActionIntent,
+  maxLength: number,
+  moveFormulas?: T.MoveFormulas,
+): SharedTextChange[] => {
   try {
     const source = text.toString();
     if (!Number.isSafeInteger(maxLength) || maxLength < 0) return reject();
@@ -220,7 +226,22 @@ export const planTableAction = (text: Y.Text, intent: TableActionIntent, maxLeng
     const checkExpansion = (length: number) => {
       if (source.length + length > maxLength) throw new TableActionLimitError();
     };
-    const columnInsertion = (column: number) => {
+    /** The structural edits, and with them the edits of the formulas that name cells by address. */
+    const follow = (
+      action: T.MenuAction,
+      row: number,
+      column: number,
+      plan: (source: string, table: T.Table) => SharedTextChange[],
+    ): SharedTextChange[] => {
+      const step = moveFormulas ? T.stepOf(table, action, row, column) : null;
+      if (!moveFormulas || !step) return plan(source, table);
+      const { cells, structure } = T.planWithCells(source, table, moveFormulas(table, step), plan);
+      return [
+        ...structure.map((change, index) => (index === 0 ? { ...change, step } : change)),
+        ...cells.map((change) => ({ ...change, formula: true as const })),
+      ].sort((a, b) => a.from - b.from || a.to - b.to);
+    };
+    const columnInsertion = (table: T.Table, column: number) => {
       let length = 0;
       for (const [row, line] of table.lines.entries()) {
         length +=
@@ -231,7 +252,7 @@ export const planTableAction = (text: Y.Text, intent: TableActionIntent, maxLeng
       }
       return T.insertColumn(table, column);
     };
-    const rowInsertion = (after: number) => {
+    const rowInsertion = (table: T.Table, after: number) => {
       checkExpansion((table.lines[0]?.lineBreak || "\n").length + 1 + 4 * table.columns);
       return T.insertRow(table, after);
     };
@@ -246,38 +267,44 @@ export const planTableAction = (text: Y.Text, intent: TableActionIntent, maxLeng
         }
         return T.completeColumns(table);
       }
-      case "rowAbove":
-        return rowInsertion(Math.max(0, resolveRow(intent.row) - 1));
-      case "rowBelow":
-        return rowInsertion(resolveRow(intent.row));
-      case "deleteRow":
-        return T.deleteRow(table, resolveRow(intent.row));
+      case "rowAbove": {
+        const row = resolveRow(intent.row);
+        return follow(intent.action, row, 0, (_, table) => rowInsertion(table, Math.max(0, row - 1)));
+      }
+      case "rowBelow": {
+        const row = resolveRow(intent.row);
+        return follow(intent.action, row, 0, (_, table) => rowInsertion(table, row));
+      }
+      case "deleteRow": {
+        const row = resolveRow(intent.row);
+        return follow(intent.action, row, 0, (_, table) => T.deleteRow(table, row));
+      }
       case "moveRowUp": {
         const row = resolveRow(intent.row);
         const to = resolveRow(intent.neighbor);
         if (to !== row - 1) return reject();
-        return T.moveRow(source, table, row, to);
+        return follow(intent.action, row, 0, (source, table) => T.moveRow(source, table, row, to));
       }
       case "moveRowDown": {
         const row = resolveRow(intent.row);
         const to = resolveRow(intent.neighbor);
         if (to !== row + 1) return reject();
-        return T.moveRow(source, table, row, to);
+        return follow(intent.action, row, 0, (source, table) => T.moveRow(source, table, row, to));
       }
       case "moveColLeft": {
         const column = resolveColumn(intent.column);
         const to = resolveColumn(intent.neighbor);
         if (to !== column - 1) return reject();
-        return moveColumns(source, table, column, to);
+        return follow(intent.action, 0, column, (source, table) => moveColumns(source, table, column, to));
       }
       case "moveColRight": {
         const column = resolveColumn(intent.column);
         const to = resolveColumn(intent.neighbor);
         if (to !== column + 1) return reject();
-        return moveColumns(source, table, column, to);
+        return follow(intent.action, 0, column, (source, table) => moveColumns(source, table, column, to));
       }
       case "toggleHeader":
-        return T.toggleHeader(source, table);
+        return follow(intent.action, 0, 0, (source, table) => T.toggleHeader(source, table));
       case "deleteTable":
         return T.deleteTable(table);
       case "replaceSource": {
@@ -293,12 +320,18 @@ export const planTableAction = (text: Y.Text, intent: TableActionIntent, maxLeng
         checkExpansion(intent.source.length - intent.expected.length);
         return intent.source === intent.expected ? [] : [{ from: table.from, to: table.to, insert: intent.source }];
       }
-      case "colLeft":
-        return columnInsertion(resolveColumn(intent.column));
-      case "colRight":
-        return columnInsertion(resolveColumn(intent.column) + 1);
-      case "deleteCol":
-        return T.deleteColumn(table, resolveColumn(intent.column));
+      case "colLeft": {
+        const column = resolveColumn(intent.column);
+        return follow(intent.action, 0, column, (_, table) => columnInsertion(table, column));
+      }
+      case "colRight": {
+        const column = resolveColumn(intent.column);
+        return follow(intent.action, 0, column, (_, table) => columnInsertion(table, column + 1));
+      }
+      case "deleteCol": {
+        const column = resolveColumn(intent.column);
+        return follow(intent.action, 0, column, (_, table) => T.deleteColumn(table, column));
+      }
       case "alignLeft":
         return T.setAlign(table, resolveColumn(intent.column), "left");
       case "alignCenter":

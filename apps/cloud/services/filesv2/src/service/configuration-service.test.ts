@@ -6,6 +6,7 @@ import { HomeProvisioningQuerySchema, type HomeProvisioningResult } from "../con
 import { bindings } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
 import { createFilesService } from "./index";
+import * as versionNumbers from "./version-numbers";
 
 const actor: RequestActor = {
   kind: "user",
@@ -90,11 +91,13 @@ test("a new token allows the explicit full replacement", async () => {
   expect(write).toHaveBeenCalledWith({ ...input, token: "new-token" }, testCall(actor));
 });
 test("administration reports unreadable before area disabled and does not connect", async () => {
+  spyOn(versionNumbers, "readVersionNumbers").mockResolvedValue(null);
   const { service, connect } = fixture();
   const result = await service.admin(testCall(actor), { area: "cloud", kind: "users" });
   expect(result.issue).toBe("configuration_unreadable");
   expect(result.configuration.unreadable).toBe(true);
   expect(result.configuration).not.toHaveProperty("token");
+  expect(result.configuration.versions).toBeNull();
   expect(connect).not.toHaveBeenCalled();
 });
 test("reset requires the canonical admin permission", async () => {

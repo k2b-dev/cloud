@@ -58,6 +58,21 @@ export const app = defineApp({
         },
       },
     },
+    "filesv2.versions": {
+      adminWrite: "application",
+      kind: "string",
+      label: "Files versions",
+      default: "",
+      description: "Managed through File administration. How many versions of a file in object storage stay.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Dateiversionen",
+            description: "Wird in der Dateien-Administration verwaltet. Wie viele Versionen einer Datei im Objektspeicher bleiben.",
+          },
+        },
+      },
+    },
   },
 });
 export const { ssr, plugin } = app;

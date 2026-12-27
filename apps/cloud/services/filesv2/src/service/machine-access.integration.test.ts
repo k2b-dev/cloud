@@ -1058,11 +1058,13 @@ suite("Files machine storage through actual API tokens", () => {
           .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
           .sign(oauthPrivateKey);
       const administrative = await sign("admin");
-      const restricted = await Promise.all([sign("read"), sign("write")]);
+      const [readOnly, writeOnly] = await Promise.all([sign("read"), sign("write")]);
+      const restricted = [readOnly, writeOnly];
       const storageInput = { ownerId: owner.id, area: "cloud" };
       const grantsInput = { principal: { type: "user", userId: admin.user.id }, path: "", permission: "admin" };
+      await data(await request(readOnly, "/admin/machine-storage"));
+      expect((await request(writeOnly, "/admin/machine-storage")).status).toBe(403);
       for (const bearer of restricted) {
-        await data(await request(bearer, "/admin/machine-storage"));
         expect((await request(bearer, "/admin/machine-storage", "POST", storageInput)).status).toBe(403);
       }
       const [absent] = await sql<

@@ -7,6 +7,7 @@ import { clipboard } from "@k2b/stdlib/browser";
 import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
 import { displayCell, type Table } from "@k2b/ui/text-editor/model";
 import { isFormula } from "../formula";
+import { moveTableFormulas, renameTableColumn } from "../formula-references";
 import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
 import { applyLigatures } from "./ligatures";
 import {
@@ -248,17 +249,19 @@ const activeFormulaPreview = (options: TablePresentationOptions): Extension =>
     };
   });
 
-/** Spread renderCell into the parent's existing TableHost; add extension only in grid mode.
+/** Spread renderCell and formulas into the parent's existing TableHost; add extension only in grid mode.
  * This factory does not install tableGrid, the old tablesExtension, or any key handlers. */
 export const createNotebookTablePresentation = (
   options: TablePresentationOptions,
 ): {
   renderCell: NonNullable<TableHost["renderCell"]>;
+  formulas: NonNullable<TableHost["formulas"]>;
   extension: Extension;
 } => {
   const snapshots = new WeakMap<Table, { locale: string; presentation: ReturnType<typeof createPrettyTablePresentation> }>();
   return {
     extension: [presentationTheme, activeFormulaPreview(options)],
+    formulas: { move: moveTableFormulas, rename: renameTableColumn },
     renderCell(element, _raw, table, row, column) {
       const locale = options.locale?.() ?? (element.ownerDocument.documentElement.lang || "en");
       let snapshot = snapshots.get(table);

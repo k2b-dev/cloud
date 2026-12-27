@@ -2,9 +2,11 @@ import type { ResourceApiKey, ResourceApiKeysProps } from "@k2b/cloud/access/ui"
 import { mutation } from "@k2b/stdlib/solid";
 import { type Accessor, onCleanup, type Setter } from "solid-js";
 import type { PulseSource } from "../../contracts";
-import { jsonFetch } from "../http";
+import { answeredInTime, jsonFetch, messageFromBody } from "../http";
 import { usePulseMessages } from "../use-messages";
 import {
+  answerLost,
+  codeFromBody,
   createPulseSource,
   SourceCreateError,
   SourceEditError,
@@ -28,6 +30,8 @@ type SourceControllerDeps = {
   writeBlocked: Accessor<boolean>;
 };
 
+const RECONCILE_WAIT_MS = 15_000;
+
 export const createSourceController = (deps: SourceControllerDeps) => {
   const t = usePulseMessages();
   let disposed = false;
@@ -47,19 +51,22 @@ export const createSourceController = (deps: SourceControllerDeps) => {
   });
   const editMutation = mutation.create<PulseSource, { baseId: string; sourceId: string; patch: Record<string, unknown> }>({
     mutation: ({ baseId, sourceId, patch }, { abortSignal }) =>
-      jsonFetch<PulseSource>(
-        `/api/pulse/bases/${baseId}/sources/${sourceId}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(patch),
-          signal: abortSignal,
-        },
-        "REQUEST_FAILED",
-        (status, body) =>
-          new SourceEditError(
-            status === 409 ? "conflict" : status >= 500 ? "uncertain" : "rejected",
-            body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : "REQUEST_FAILED",
-          ),
+      answeredInTime(abortSignal, (signal) =>
+        jsonFetch<PulseSource>(
+          `/api/pulse/bases/${baseId}/sources/${sourceId}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify(patch),
+            signal,
+          },
+          "REQUEST_FAILED",
+          (status, body) =>
+            new SourceEditError(
+              status === 409 ? "conflict" : answerLost(status, codeFromBody(body)) ? "uncertain" : "rejected",
+              messageFromBody(body, "REQUEST_FAILED"),
+              status,
+            ),
+        ),
       ),
   });
   const removeMutation = mutation.create<void, { baseId: string; sourceId: string }>({
@@ -96,12 +103,21 @@ export const createSourceController = (deps: SourceControllerDeps) => {
     revokeApiKeyMutation.abort();
   });
   const reconcile = async (tasks: Array<() => Promise<void>>, message: string): Promise<boolean> => {
+    // a list that does not come holds the dialog that waits for it no longer than this
+    let late: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.all(tasks.map((task) => task()));
+      await Promise.race([
+        Promise.all(tasks.map((task) => task())),
+        new Promise((_, reject) => {
+          late = setTimeout(reject, RECONCILE_WAIT_MS);
+        }),
+      ]);
       return !disposed;
     } catch {
       if (!disposed) deps.notify(message, "bad");
       return false;
+    } finally {
+      clearTimeout(late);
     }
   };
   const requireWritable = (): boolean => {
@@ -128,6 +144,7 @@ export const createSourceController = (deps: SourceControllerDeps) => {
     }
   };
 
+  /** Creates a source; a refusal or a lost answer comes back as `SourceCreateError`, for the dialog to show it. */
   const createSource = async (input: CreateSourceInput) => {
     if (disposed || !requireWritable()) return false;
     const baseId = deps.selectedBaseId();
@@ -159,8 +176,7 @@ export const createSourceController = (deps: SourceControllerDeps) => {
         await reconcile([deps.refreshBaseData], t().sourceCreateUncertain);
         throw new SourceCreateError("uncertain", t().sourceCreateUncertain);
       }
-      deps.notify(error instanceof Error ? error.message : t().sourceAddFailed, "bad");
-      return false;
+      throw error;
     } finally {
       deps.setLoading(false);
     }

@@ -30,7 +30,7 @@ apps/cloud/services/filesv2/src/frontend/StorageOverview.browser.test.ts | 1
 apps/cloud/services/filesv2/src/frontend/UploadPanel.browser.test.ts | 3
 apps/cloud/services/mail/src/frontend/_components/MailComposerEditor.browser.test.ts | 8
 apps/cloud/services/mail/src/frontend/_components/MailConversationList.browser.test.ts | 45
-apps/cloud/services/mail/src/frontend/_components/MailFolderSettings.browser.test.ts | 13
+apps/cloud/services/mail/src/frontend/_components/MailFolderSettings.browser.test.ts | 12
 apps/cloud/services/mail/src/frontend/_components/MailMessageBody.browser.test.ts | 4
 apps/cloud/services/mail/src/frontend/_components/email-design-preview-document.browser.test.ts | 1
 apps/cloud/services/notebooks/src/frontend/[id]/_components/book/book-links.browser.test.ts | 4

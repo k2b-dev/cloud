@@ -1,5 +1,16 @@
-import { type Accessor, createComputed, createEffect, createSignal, type JSX, on, onCleanup, onMount } from "solid-js";
-import { clampZoom, type FitMode, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
+import {
+  type Accessor,
+  batch,
+  createComputed,
+  createEffect,
+  createRenderEffect,
+  createSignal,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+} from "solid-js";
+import { clampZoom, type FitMode, fitAcross, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
 
 /**
  * A picture on its sheet. Its zoom counts from the picture's own size: it opens fitted into the view, never larger than
@@ -8,6 +19,8 @@ import { clampZoom, type FitMode, followsStart, type LightboxPoint, type Reading
  */
 export const LightboxImage = (props: {
   src: string;
+  /** What `src` belongs to; another one is a newer state of the picture, also at the same address. */
+  state: unknown;
   name: string;
   zoom: Accessor<number>;
   angle: number;
@@ -27,7 +40,9 @@ export const LightboxImage = (props: {
   let area!: HTMLDivElement;
   let stack!: HTMLDivElement;
   let sheet!: HTMLDivElement;
-  let image!: HTMLImageElement;
+  /** The picture on the sheet. A newer one takes its place once it is loaded, together with its size. */
+  const [image, setImage] = createSignal<HTMLImageElement>();
+  let drawnState: unknown;
 
   const sideways = () => props.angle % 180 !== 0;
   const drawn = () => {
@@ -44,10 +59,15 @@ export const LightboxImage = (props: {
     // the stylesheet owns the room around the sheet; the picture reads it from there
     const inset = 2 * Number.parseFloat(getComputedStyle(stack).paddingInlineStart);
     const [width, height] = sideways() ? [own.height, own.width] : [own.width, own.height];
-    const across = (area.clientWidth - inset) / width;
+    const across = () =>
+      fitAcross(
+        area,
+        (room) => clampZoom((room - inset) / width),
+        (zoom) => height * zoom + inset,
+      );
     // a whole picture needs no scroll bars, so the room of those a larger one showed belongs to it
     const whole = Math.min((area.offsetWidth - inset) / width, (area.offsetHeight - inset) / height);
-    const value = clampZoom(mode === "width" ? across : mode === "page" ? whole : Math.min(1, whole));
+    const value = clampZoom(mode === "width" ? across() : mode === "page" ? whole : Math.min(1, whole));
     props.place.start = mode === "start" ? value : undefined;
     props.onScale(value);
   };
@@ -90,6 +110,52 @@ export const LightboxImage = (props: {
       { defer: true },
     ),
   );
+
+  createEffect(
+    on(
+      () => [props.state, props.src] as const,
+      ([state, src]) => {
+        // a newer state that still loaded gave way to the shown one
+        if (natural() && state === drawnState) return;
+        const next = document.createElement("img");
+        let left = false;
+        onCleanup(() => {
+          left = true;
+        });
+        next.className = "k2-lightbox-image";
+        next.draggable = false;
+        next.decoding = "sync";
+        next.onload = () => {
+          if (left) return;
+          const newer = natural() !== undefined;
+          drawnState = state;
+          batch(() => {
+            setImage(next);
+            // an SVG without a size of its own takes the browser's default one
+            setNatural({ width: next.naturalWidth || 300, height: next.naturalHeight || 150 });
+          });
+          const { left: x = 0, top: y = 0 } = props.place;
+          const zoom = newer ? props.zoom() : props.place.zoom;
+          if (zoom === undefined || followsStart(props.place, zoom)) fit("start");
+          else if (!newer) area.scrollTo(x, y);
+          props.onReady();
+        };
+        next.onerror = () => {
+          if (!left) props.onError();
+        };
+        next.src = src;
+        if (!natural()) setImage(next);
+      },
+    ),
+  );
+  createRenderEffect(() => {
+    const shown = image();
+    if (!shown) return;
+    shown.alt = props.name;
+    shown.style.width = `${drawn().width}px`;
+    shown.style.height = `${drawn().height}px`;
+    shown.style.transform = `translate(-50%, -50%) rotate(${props.angle}deg)`;
+  });
 
   onMount(() => {
     props.onFit(fit);
@@ -139,27 +205,7 @@ export const LightboxImage = (props: {
           onPointerUp={stop}
           onPointerCancel={stop}
         >
-          <img
-            ref={image}
-            class="k2-lightbox-image"
-            src={props.src}
-            alt={props.name}
-            draggable={false}
-            style={{
-              width: `${drawn().width}px`,
-              height: `${drawn().height}px`,
-              transform: `translate(-50%, -50%) rotate(${props.angle}deg)`,
-            }}
-            onLoad={() => {
-              // an SVG without a size of its own takes the browser's default one
-              setNatural({ width: image.naturalWidth || 300, height: image.naturalHeight || 150 });
-              const { left = 0, top = 0, zoom } = props.place;
-              if (zoom === undefined || followsStart(props.place, zoom)) fit("start");
-              else area.scrollTo(left, top);
-              props.onReady();
-            }}
-            onError={props.onError}
-          />
+          {image()}
         </div>
       </div>
     </div>

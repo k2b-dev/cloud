@@ -239,7 +239,7 @@ if (!testInfra.database) {
                 ...principal,
                 credential_kind: "oauth",
                 credential_id: "pool-credential",
-                scopes: ["openid", `${targetAppId}:read`],
+                scopes: ["openid", "read"],
               },
             },
             options,
@@ -251,7 +251,7 @@ if (!testInfra.database) {
       expect(await verify(signed.token)).toMatchObject({
         credential_kind: "oauth",
         credential_id: "pool-credential",
-        scopes: ["openid", `${targetAppId}:read`],
+        scopes: ["openid", "read"],
       });
     });
 
