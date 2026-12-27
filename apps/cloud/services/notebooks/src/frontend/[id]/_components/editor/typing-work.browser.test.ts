@@ -51,10 +51,8 @@ const READS_AFTER_A_PAUSE = 6;
 const READS_FOR_A_CLICK = 6;
 /** The toolbar checks that its tab stop is still shown, once for each state it takes; it has 26 controls. */
 const BOXES_FOR_A_CLICK = 4;
-/** Each kind of block that is found in the text looks for its own once. The tables are followed instead. */
-const READS_FOR_A_KEY = 7;
-/** A new line can end or begin a table too. */
-const READS_FOR_A_LINE = 8;
+/** Each kind of block that is found in the text looks for its own once. */
+const READS_FOR_A_KEY = 8;
 /** Previews, notices, diagrams, anchors and data blocks: each is taken out and put in again once, because it moved. */
 const BLOCKS_FOR_A_KEY = 20;
 
@@ -62,9 +60,9 @@ const NOTHING = { updates: 0, withoutEdit: [], selections: 0, cellCarets: 0, tab
 const LIMITED = { noteReads: expect.any(Number), blocks: expect.any(Number) };
 
 /** One change to the editor for each key, and no table drawn again. */
-const expectKeys = (work: ReturnType<typeof summary>, keys: number, reads = READS_FOR_A_KEY) => {
+const expectKeys = (work: ReturnType<typeof summary>, keys: number) => {
   expect(work).toEqual({ ...NOTHING, ...LIMITED, updates: keys, selections: keys });
-  expect(work.noteReads).toBeLessThanOrEqual(reads * keys);
+  expect(work.noteReads).toBeLessThanOrEqual(READS_FOR_A_KEY * keys);
   expect(work.blocks).toBeLessThanOrEqual(BLOCKS_FOR_A_KEY * keys);
 };
 /** The previews and the draft read the text after the pause; the previews that arrive are the only change. */
@@ -167,7 +165,7 @@ test("a new line above the blocks changes the editor once and draws no table aga
     await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
     await page.keyboard.type(" ");
     await pause(page);
-    expectKeys(summary(await count(page, () => page.keyboard.press("Enter"), { typing: true })), 1, READS_FOR_A_LINE);
+    expectKeys(summary(await count(page, () => page.keyboard.press("Enter"), { typing: true })), 1);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

@@ -1,41 +1,87 @@
-import type { ChangeSet, Text } from "@codemirror/state";
-import { lineEdit } from "./line-edit";
-import { type Line, scanTables, type Table, type TableScan } from "./markdown-table";
+/** Reads the tables of a text. Only the editor uses this directly; `markdown-table.ts` holds what others may use. */
+import { GFM, parser } from "@lezer/markdown";
+import type { Align, Cell, Line, Table } from "./markdown-table";
 
-const moved = (table: Table, delta: number): Table => {
-  const line = (line: Line): Line => ({
-    ...line,
-    from: line.from + delta,
-    to: line.to + delta,
-    pipes: line.pipes.map((pipe) => pipe + delta),
-    cells: line.cells.map((cell) => ({ ...cell, from: cell.from + delta, to: cell.to + delta })),
-  });
-  return { ...table, from: table.from + delta, to: table.to + delta, lines: table.lines.map(line) };
-};
+const gfm = parser.configure(GFM);
 
-/**
- * The tables after a change, without reading the whole text: words outside tables only move the tables behind them, and
- * a row is read again with its own table alone. `null` when the change can do more than that.
- */
-export const followTables = (scan: TableScan, changes: ChangeSet, before: Text, after: Text): TableScan | null => {
-  const edit = lineEdit(changes, before, after);
-  if (!edit) return null;
-  const { line, delta } = edit;
-  const index = scan.tables.findIndex((table) => line.from >= table.from && line.from <= table.to);
-  // A row outside every table belongs to a damaged one.
-  if (edit.kind === "row" && index < 0) return null;
-  let edited: Table | undefined;
-  const old = scan.tables[index];
-  if (old) {
-    const text = after.sliceString(old.from, old.to + delta);
-    const [table, ...more] = scanTables(text).tables;
-    if (!table || more.length || table.from || table.to !== text.length || table.lines.length !== old.lines.length) return null;
-    edited = moved(table, old.from);
-    // The slice ends without the line break that its last line has in the text.
-    edited.lines.at(-1)!.lineBreak = old.lines.at(-1)!.lineBreak;
+const parseLine = (text: string, from: number, lineBreak: string): Line => {
+  const pipes: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === "|") pipes.push(from + i);
   }
-  return {
-    missingSeparator: scan.missingSeparator,
-    tables: scan.tables.map((table, at) => (at === index ? edited! : table.from > line.from ? moved(table, delta) : table)),
+  const leadingPipe = pipes[0] === from + text.search(/[^ \t]/);
+  const trailingPipe = pipes.length > (leadingPipe ? 1 : 0) && pipes.at(-1) === from + text.trimEnd().length - 1;
+  const cells: Cell[] = [];
+  let start = leadingPipe ? pipes[0]! + 1 : from;
+  const addCell = (end: number) => {
+    const segment = text.slice(start - from, end - from);
+    const trimmed = segment.trim();
+    const at = start + (trimmed ? segment.length - segment.trimStart().length : Math.min(1, segment.length));
+    cells.push({ from: at, to: at + trimmed.length, text: trimmed });
   };
+  for (const pipe of leadingPipe ? pipes.slice(1) : pipes) {
+    addCell(pipe);
+    start = pipe + 1;
+  }
+  if (!trailingPipe) addCell(from + text.length);
+  return { from, to: from + text.length, pipes, leadingPipe, trailingPipe, cells, lineBreak };
 };
+
+const alignOf = (text: string): Align =>
+  text.startsWith(":") ? (text.endsWith(":") ? "center" : "left") : text.endsWith(":") ? "right" : null;
+
+export type TableScan = {
+  tables: Table[];
+  /** Two adjacent pipe-framed rows in a paragraph: a damaged separator makes GFM read a table as one. */
+  missingSeparator: boolean;
+};
+
+/** The tables and the damaged ones, from one parse. Only top-level blocks count, never code, quotations or lists. */
+export const scanTables = (doc: string): TableScan => {
+  const tables: Table[] = [];
+  let missingSeparator = false;
+  // Both need a pipe. Avoid parsing ordinary prose.
+  if (!doc.includes("|")) return { tables, missingSeparator };
+  const lines: { text: string; from: number; normalizedFrom: number; lineBreak: string }[] = [];
+  let from = 0,
+    normalizedFrom = 0;
+  for (const match of doc.matchAll(/([^\r\n]*)(\r\n|\r|\n|$)/g)) {
+    if (match[0] === "" && from === doc.length) break;
+    const text = match[1]!,
+      lineBreak = match[2]!;
+    lines.push({ text, from, normalizedFrom, lineBreak });
+    from += match[0].length;
+    normalizedFrom += text.length + (lineBreak ? 1 : 0);
+  }
+  const lineAt = (pos: number) => lines.findLastIndex((line) => line.normalizedFrom <= pos);
+  const normalized = doc.replace(/\r\n?/g, "\n");
+  for (let node = gfm.parse(normalized).topNode.firstChild; node; node = node.nextSibling) {
+    if (node.name === "Paragraph") {
+      let consecutive = 0;
+      for (const text of normalized.slice(node.from, node.to).split("\n")) {
+        const line = parseLine(text, 0, "");
+        consecutive = line.leadingPipe && line.trailingPipe ? consecutive + 1 : 0;
+        if (consecutive > 1) missingSeparator = true;
+      }
+    }
+    if (node.name !== "Table") continue;
+    const rows = lines.slice(lineAt(node.from), lineAt(node.to) + 1).map((line) => parseLine(line.text, line.from, line.lineBreak));
+    const header = rows[0]!,
+      separator = rows[1];
+    if (!separator) continue;
+    tables.push({
+      from: header.from,
+      to: rows.at(-1)!.to,
+      lines: rows,
+      align: separator.cells.map((cell) => alignOf(cell.text)),
+      columns: header.cells.length,
+    });
+  }
+  return { tables, missingSeparator };
+};
+
+export const tableIssues = ({ tables, missingSeparator }: TableScan): { extraCells: boolean; missingSeparator: boolean } => ({
+  extraCells: tables.some((table) => table.lines.some((line) => line.cells.length > table.columns)),
+  missingSeparator,
+});

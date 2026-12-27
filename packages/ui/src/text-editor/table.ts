@@ -35,7 +35,7 @@ import { type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
 import { textEditorMessages } from "./messages";
-import { followTables } from "./table-scan";
+import { scanTables, type TableScan, tableIssues } from "./table-scan";
 
 export type TableTarget = { tableFrom: number; rowFrom: number; columnFrom: number; row: number; column: number };
 /** Resolve a server-returned identity against the current document immediately before focus. */
@@ -135,20 +135,15 @@ const rebuilding = new WeakSet<EditorView>();
 const targeted = new WeakSet<EditorView>();
 const refreshTables = StateEffect.define<null>();
 
-const scans = new WeakMap<Text, T.TableScan>();
-const scanText = (doc: Text): T.TableScan => {
-  const scan = scans.get(doc) ?? T.scanTables(doc.toString());
+const scans = new WeakMap<Text, TableScan>();
+/** One reading serves everybody who asks about the same document; every edit makes a new one. */
+const scanOf = ({ doc }: EditorState): TableScan => {
+  const scan = scans.get(doc) ?? scanTables(doc.toString());
   scans.set(doc, scan);
   return scan;
 };
-/** The note's tables, followed through every change; only a change that can make or end a block reads the text again. */
-export const tableScan = StateField.define<T.TableScan>({
-  create: (state) => scanText(state.doc),
-  update: (scan, tr) => (tr.docChanged ? (followTables(scan, tr.changes, tr.startState.doc, tr.newDoc) ?? scanText(tr.newDoc)) : scan),
-});
-const scanOf = (state: EditorState) => state.field(tableScan, false) ?? scanText(state.doc);
 /** Problems in the tables of this document that must stay visible before formatted output is sent. */
-export const tableIssuesIn = (state: EditorState) => T.tableIssues(scanOf(state));
+export const tableIssuesIn = (state: EditorState) => tableIssues(scanOf(state));
 
 // Browsers write a trailing or doubled space as U+00A0; a typed no-break space between words stays.
 
@@ -1928,7 +1923,6 @@ export const tableGrid = (): Extension => [
       },
     };
   }),
-  tableScan,
   StateField.define<DecorationSet>({
     create: (state) => decorate(state),
     update: (value, tr) =>

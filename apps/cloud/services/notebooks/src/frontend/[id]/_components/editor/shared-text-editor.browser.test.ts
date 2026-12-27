@@ -170,6 +170,31 @@ describe("Notebook on the shared text editor", () => {
       }
     });
 
+  // A valid definition of a link lets the tag below begin an HTML block, and the table in it is only text. An edit in one
+  // line so decides about a table two lines below, which the edited line does not show.
+  for (const [change, link, tag, keys, before, after] of [
+    ["makes a link definition invalid", "[site]: https://example.com", '<a id="costs">', [..." our site"], 0, 1],
+    ["makes a link definition valid", "[a]: /x y", "<br>", ["Backspace", "Backspace"], 1, 0],
+  ] as const)
+    test(`an edit that ${change} above an HTML line changes the table below at once`, async () => {
+      const { page, close } = await open({
+        doc: `# Note\n\n${link}\n${tag}\n| A | B |\n| - | - |\n| 1 | 2 |\n\nLast line`,
+      });
+      try {
+        const tables = page.locator(".k2b-ste-table");
+        await playwrightExpect(page.locator(".cm-line", { hasText: "Last line" })).toBeVisible();
+        await playwrightExpect(tables).toHaveCount(before);
+        await page.evaluate((link) => window.noteHarness.placeCaret(link, link.length), link);
+        for (const key of keys) await page.keyboard.press(key === " " ? "Space" : key);
+        await playwrightExpect(tables).toHaveCount(after);
+        await page.locator(".cm-line", { hasText: "Last line" }).click();
+        await page.keyboard.type(" more");
+        await playwrightExpect(tables).toHaveCount(after);
+      } finally {
+        await close();
+      }
+    });
+
   test("tag actions on touch pick an existing tag, never apply a stale choice and honor lost write access", async () => {
     const doc = "Start\n\n#green #blue\n\nEnd";
     const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 }, colorScheme: "dark" } });
