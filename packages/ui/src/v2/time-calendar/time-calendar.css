@@ -186,8 +186,9 @@
   display: flex;
   min-width: 0;
 }
-.k2-ui .k2-tcal-heading[data-news] > .k2-tcal-first {
-  flex: 0 1 auto;
+.k2-ui .k2-tcal-first {
+  align-items: baseline;
+  gap: 0 10px;
 }
 .k2-ui .k2-tcal-forms {
   flex-wrap: wrap;
@@ -214,7 +215,7 @@
   flex: 9999999 0 auto;
   flex-wrap: nowrap;
 }
-.k2-ui .k2-tcal-heading > small > button {
+.k2-ui .k2-tcal-heading small > button {
   color: var(--k2-text);
   text-decoration: underline;
   text-underline-offset: 2px;

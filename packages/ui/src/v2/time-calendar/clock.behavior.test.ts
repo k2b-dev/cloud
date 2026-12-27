@@ -44,9 +44,14 @@ test("a clock of the device that is set back does not hold up the time", () => {
     clock.set(-back * 60_000);
     clock.run(HOUR);
     expect({ back, time: time() }).toEqual({ back, time: "2027-03-10 11:54" });
+    // A clock that was set back hides as much sleep, so the calendar is late until it is right again.
     clock.sleep(8 * HOUR);
     clock.run(20_000);
-    expect({ back, time: time() }).toEqual({ back, time: "2027-03-10 19:54" });
+    const late = { 1: "2027-03-10 19:52", 60: "2027-03-10 17:54" }[back] ?? "2027-03-10 11:54";
+    expect({ back, time: time() }).toEqual({ back, time: late });
+    clock.set(2 * back * 60_000);
+    clock.run(HOUR);
+    expect({ back, time: time() }).toEqual({ back, time: "2027-03-10 20:54" });
     dispose();
   }
 });
@@ -67,6 +72,68 @@ test("a clock that is set forward changes nothing where the browser counts sleep
   unsure.clock.set(-HOUR);
   unsure.clock.run(HOUR / 2);
   expect(unsure.time()).toBe("2027-03-10 11:24");
+});
+
+test("once the clock of the device is right again, so is the calendar, also after sleep", () => {
+  const back = calendarAt("2027-03-10T09:24:00Z");
+  for (const [set, run, time] of [
+    [-HOUR, HOUR / 2, "2027-03-10 10:54"],
+    [HOUR, HOUR / 2, "2027-03-10 11:24"],
+    [0, 5 * HOUR, "2027-03-10 16:24"],
+  ] as const) {
+    back.clock.set(set);
+    back.clock.run(run);
+    expect(back.time()).toBe(time);
+  }
+  dispose();
+
+  const forward = calendarAt("2027-03-10T09:24:00Z");
+  forward.clock.set(HOUR);
+  forward.clock.run(HOUR / 2);
+  forward.clock.sleep(2 * HOUR);
+  forward.clock.run(HOUR / 2);
+  forward.clock.set(-HOUR);
+  forward.clock.run(HOUR);
+  expect(forward.time()).toBe("2027-03-10 14:24");
+});
+
+test("a clock that someone sets a few times between sleep never leaves the calendar wrong once it is right again", () => {
+  let state = 6937;
+  const random = (below: number) => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return Math.floor((state / 2_147_483_648) * below);
+  };
+  for (let series = 0; series < 300; series++) {
+    const { clock, time } = calendarAt("2027-03-10T09:24:00Z");
+    const log: string[] = [];
+    let [passed, wrong] = [0, 0];
+    const run = (ms: number) => {
+      clock.run(ms);
+      passed += ms;
+    };
+    for (let deed = 1 + random(4); deed > 0; deed--) {
+      if (random(2)) {
+        const by = (random(2) ? 1 : -1) * (1 + random(180)) * 60_000;
+        clock.set(by);
+        wrong += by;
+        log.push(`set ${by}`);
+      } else {
+        const ms = (1 + random(300)) * 60_000;
+        clock.sleep(ms);
+        passed += ms;
+        log.push(`sleep ${ms}`);
+      }
+      // Now and then the clock is set while the computer sleeps, and the page sees both at once.
+      if (random(4)) run(20_000 * (1 + random(90)));
+    }
+    if (wrong !== 0) clock.set(-wrong);
+    run(60_000);
+    const right = Math.floor(9 * 60 + 24 + 60 + passed / 60_000);
+    const day = `2027-03-${10 + Math.floor(right / 1440)}`;
+    const expected = `${day} ${Math.floor((right % 1440) / 60)}:${String(right % 60).padStart(2, "0")}`;
+    expect({ series, log, time: time() }).toEqual({ series, log, time: expected });
+    dispose();
+  }
 });
 
 test("after sleep the time and the day are right as soon as the page shows, also over midnight and both changes of the clocks", () => {

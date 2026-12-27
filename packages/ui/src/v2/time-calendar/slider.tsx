@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount } f
 import { useCalendar } from "./calendar";
 import { isStill } from "./glide";
 import { weeksAt } from "./measures";
-import { firstPictures, inRooms, roomsWithChoice } from "./phone-first";
+import { byLooks, inRooms } from "./phone-first";
 import { type ScaleStep, type SliderForm, type SliderWords, sliderFace, sliderPlace, sliderSlots, stepBeside, WEEKS_OF } from "./steps";
 import type { Words } from "./words";
 
@@ -34,8 +34,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const [near, setNear] = createSignal<ScaleStep>();
   const listed = () => calendar.step() === "list";
   const checked = createMemo(() => near() ?? (listed() ? undefined : (calendar.step() as ScaleStep)));
-  /** The rooms whose first picture shows another step than the chosen one, as long as nobody knows the size. */
-  const instead = createMemo(() => firstPictures(calendar).filter(({ calendar: picture }) => picture.step() !== calendar.step()));
+  /** The rooms that show another step than the chosen one, as long as nobody knows the size. */
+  const instead = createMemo(() => byLooks(calendar, (room) => room.step()).slice(1));
   // Before the size is known these are all steps, and CSS hides the ones without room.
   const steps = calendar.offered;
   const stop = () => {
@@ -197,11 +197,15 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     root.querySelector<HTMLElement>(`[data-step="${next}"]`)?.focus();
   };
 
-  const shownIn = createMemo(() => roomsWithChoice(calendar));
+  /** Only one step is no choice. The rooms that have more, if these are not all of them. */
+  const shownIn = createMemo(() => {
+    const [some, none] = byLooks(calendar, (room) => room.offered().length > 1);
+    return none && some!.rooms;
+  });
 
   const Step = (item: { step: ScaleStep; at?: number }) => {
     const name = () => stepName(item.step, calendar.words().messages);
-    const standsIn = () => instead().flatMap(({ calendar: picture, rooms }) => (picture.step() === item.step ? rooms : []));
+    const standsIn = () => instead().flatMap(({ calendar: room, rooms }) => (room.step() === item.step ? rooms : []));
     return (
       <button
         type="button"

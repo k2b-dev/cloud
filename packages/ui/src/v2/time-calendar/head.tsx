@@ -5,7 +5,7 @@ import { tipText } from "../tips";
 import { type Calendar, useCalendar } from "./calendar";
 import { partsOfDay } from "./days";
 import { focusMonth } from "./measures";
-import { firstPictures, inRooms } from "./phone-first";
+import { byLooks, inRooms } from "./phone-first";
 import { Slider, type SliderHandle } from "./slider";
 import { type TitledPicture, type TitleForm, titleOf } from "./title";
 import { createTitleFit } from "./title-fit";
@@ -73,17 +73,17 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
 
   const titled = (picture: Calendar) => titleOf(pictureOf(picture), calendar.words(), calendar.weekStart());
   const title = createMemo(() => titled(calendar));
-  const pictures = createMemo(() => firstPictures(calendar));
-  const failed = () => calendar.loading() === "failed";
-  /** The forms of the title of a first picture. Beside the news that days are missing the title only gives way. */
-  const formsOf = (picture: Calendar): readonly TitleForm[] => {
-    const { forms } = titled(picture);
-    if (failed()) return [[forms[0]![0], ""]];
+  const failed = (room = calendar) => room.loading() === "failed";
+  /** The forms of the first title in a room. Beside the news that days are missing the title only gives way. */
+  const formsOf = (room: Calendar): readonly TitleForm[] => {
+    const { forms } = titled(room);
+    if (failed(room)) return [[forms[0]![0], ""]];
     const all = forms.filter((form, at) => form.join() !== forms[at - 1]?.join());
     const [next, last] = [all.at(-2), all.at(-1)!];
     // The last form drops its quiet words by itself.
     return next?.[0] === last[0] && !last[1] ? all.slice(0, -1) : all;
   };
+  const titles = createMemo(() => byLooks(calendar, (room) => [failed(room), ...formsOf(room)].join("|")));
   let fit: ReturnType<typeof createTitleFit> | undefined;
   const shown = createMemo(
     () => {
@@ -94,12 +94,15 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
     undefined,
     { equals: (a, b) => a[0] === b[0] && a[1] === b[1] },
   );
-  const showsToday = (picture: Calendar) => {
-    const { from, to } = picture.visible();
+  const showsToday = (room: Calendar) => {
+    const { from, to } = room.visible();
     return calendar.today() >= from && calendar.today() < to;
   };
-  /** The pictures that show today: all of them, none, or the rooms of some, because CSS chooses the first picture. */
-  const here = createMemo(() => pictures().filter(({ calendar: picture }) => showsToday(picture)));
+  /** The rooms that show today, if some do and some do not. */
+  const here = createMemo(() => {
+    const [one, other] = byLooks(calendar, showsToday);
+    return other && (showsToday(calendar) ? one! : other).rooms;
+  });
   const [slow, setSlow] = createSignal(false);
   const listed = () => calendar.view() === "list";
 
@@ -145,20 +148,31 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
       </button>
     );
   };
+  const Failed = () => (
+    <small data-failed="">
+      {t().notLoaded} ·{" "}
+      <button type="button" onClick={() => calendar.retry()}>
+        {t().retry}
+      </button>
+    </small>
+  );
   return (
     <header ref={props.ref} class="k2-tcal-head">
       <div ref={heading} class="k2-tcal-heading" data-news={failed() || slow() ? "" : undefined}>
         <Show
           when={calendar.measured()}
           fallback={
-            <For each={pictures()}>
-              {({ calendar: picture, rooms }) => (
+            <For each={titles()}>
+              {({ calendar: room, rooms }) => (
                 <div
                   class="k2-tcal-first"
-                  data-rooms={pictures().length > 1 ? "" : undefined}
-                  style={pictures().length > 1 ? inRooms(rooms) : undefined}
+                  data-rooms={titles().length > 1 ? "" : undefined}
+                  style={titles().length > 1 ? inRooms(rooms) : undefined}
                 >
-                  <Forms forms={formsOf(picture)} />
+                  <Forms forms={formsOf(room)} />
+                  <Show when={failed(room)}>
+                    <Failed />
+                  </Show>
                 </div>
               )}
             </For>
@@ -166,13 +180,8 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
         >
           <Form form={failed() ? [shown()[0], ""] : slow() ? [shown()[0], t().loading] : shown()} />
         </Show>
-        <Show when={failed()}>
-          <small data-failed="">
-            {t().notLoaded} ·{" "}
-            <button type="button" onClick={() => calendar.retry()}>
-              {t().retry}
-            </button>
-          </small>
+        <Show when={calendar.measured() && failed()}>
+          <Failed />
         </Show>
       </div>
       <div class="k2-tcal-nav">
@@ -180,8 +189,8 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
           type="button"
           class="k2-tcal-today"
           title={calendar.words().date(calendar.today(), { weekday: "long" })}
-          data-here={here().length === 0 ? undefined : here().length === pictures().length ? "" : "rooms"}
-          style={here().length > 0 && here().length < pictures().length ? inRooms(here().flatMap(({ rooms }) => rooms)) : undefined}
+          data-here={here() ? "rooms" : showsToday(calendar) ? "" : undefined}
+          style={here() && inRooms(here()!)}
           onClick={() => calendar.goToNow()}
         >
           {t().today}

@@ -186,14 +186,15 @@ export type TimeCalendarProps = {
   /**
    * Where the calendar opens. It moves by itself from there and tells `onPlaceChange` where it stands.
    *
-   * A place that it told is an answer when it comes back, and an answer never moves it: once for each time it was told, as
-   * late as it likes and in any order. Give it back with everything in it; a height or a time of your own may be added. The
-   * newest place that the application knows moves nothing either, so it can be given again and again. Every other place is
-   * a wish and moves the calendar, also one that it told before, such as after Back.
+   * - The same place as the last one given moves nothing, also as a new object. So it can be given again and again while
+   *   something else changes. To ask for the very same place twice, add a new `go`.
+   * - A place that it told is an answer when it comes back, and an answer never moves it: once for each time it was told, as
+   *   late as it likes and in any order. Give it back with everything in it; another height or time of your own is fine.
+   * - Every other place is a wish and moves the calendar, also one that it told before, such as after Back.
    *
    * An application that does not give every place back can wish for one that still waits for its answer. The two look the
-   * same, so the person stays where they went. A new `go` in the place moves the calendar without doubt. The calendar
-   * remembers the last thousand places that did not come back.
+   * same, so the person stays where they went. A new `go` moves the calendar without doubt. The calendar remembers the last
+   * thousand places that did not come back.
    */
   place: TimeCalendarPlace;
   onPlaceChange?: (place: TimeCalendarPlace, change: TimeCalendarPlaceChange) => void;

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { launchHookMs } from "../../../test/browser";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
+import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import type { TimeCalendarStep } from "./types";
 
 let pages: CalendarPages;
@@ -45,7 +46,7 @@ const picture = () => {
 };
 
 type Size = { width: number; height: number; touch?: boolean };
-type Case = Size & { step: TimeCalendarStep; date: string; from?: string; steps?: readonly TimeCalendarStep[] };
+type Case = Size & Pick<CalendarScene, "date" | "from" | "load" | "steps"> & { step: TimeCalendarStep };
 
 /** Opens every page and compares what stands there before the scripts start with what stands there afterwards. */
 const sameBeforeAndAfter = async (cases: readonly Case[]) => {
@@ -114,4 +115,33 @@ test("also a very low page, a tablet for fingers and an application with other s
     { ...size, step: "month" as const, date, steps: ["month"] as const },
   ]);
   await sameBeforeAndAfter([...low, ...fingers, ...others]);
+}, 120_000);
+
+test("weeks that a low page cuts off count neither as today nor as days that failed to load", async () => {
+  const sizes: Size[] = [
+    { width: 1440, height: 900 },
+    { width: 1126, height: 480 },
+    { width: 844, height: 390 },
+    { width: 700, height: 900 },
+    { width: 390, height: 844 },
+  ];
+  // Today is March 10. From February 1 it lies in the sixth week, and from the 15th in the fourth.
+  const today = ["2027-02-01", "2027-02-15", "2027-02-28", "2027-03-10"].map((date) => ({ date }));
+  // Only the fifth or the sixth week of March failed. All other days are there, so nothing is on its way.
+  const failed = [
+    { from: "2027-03-29", to: "2027-04-05" },
+    { from: "2027-04-05", to: "2027-04-12" },
+  ].map((week) => ({
+    date: "2027-03-10",
+    load: [
+      { from: "2027-01-01", to: week.from, state: "loaded" as const },
+      { ...week, state: "failed" as const },
+      { from: week.to, to: "2027-07-01", state: "loaded" as const },
+    ],
+  }));
+  await sameBeforeAndAfter(
+    sizes.flatMap((size) =>
+      (["month", "4weeks", "3weeks"] as const).flatMap((step) => [...today, ...failed].map((place) => ({ ...size, step, ...place }))),
+    ),
+  );
 }, 120_000);

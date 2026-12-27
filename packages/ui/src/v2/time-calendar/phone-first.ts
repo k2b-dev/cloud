@@ -40,6 +40,7 @@ const asSized = (calendar: Calendar, size: Size): Calendar => {
     const step = toldStep(calendar.chosen(), options());
     return openingFirst(lens(), { step, day: calendar.day(), from: readDay(place.from), away: place.away });
   };
+  const visible = () => ({ from: from(), to: from() + daysInView(lens(), from()) });
   return {
     ...calendar,
     size: () => size,
@@ -56,13 +57,30 @@ const asSized = (calendar: Calendar, size: Size): Calendar => {
     wholeMonth: () => showsMonth(lens()),
     columns: () => columnsOf(size.width, isPhone ? "phone" : view() === "hours" ? "hours" : "weeks", step() === "day" ? 1 : 7),
     from,
-    visible: () => ({ from: from(), to: from() + daysInView(lens(), from()) }),
+    visible,
+    loading: () => calendar.loadingOf(visible()),
   };
 };
 export const asPhone = (calendar: Calendar): Calendar => asSized(calendar, PHONE);
 
-/** One of the first pictures and the rooms that show it. */
-export type FirstPicture = { readonly calendar: Calendar; readonly rooms: readonly string[] };
+/** The calendar as some rooms show it, and their names. */
+export type InRooms = { readonly calendar: Calendar; readonly rooms: readonly string[] };
+
+/**
+ * Nobody knows the size of the calendar yet, so a part of it is drawn once for all rooms in which it looks the same, and CSS
+ * chooses one before any script runs. Each part says with `looks` what it shows itself: two rooms with the same title can
+ * differ in whether they show today. The first one is the calendar's own; the others go away as soon as the size is known.
+ */
+export const byLooks = (calendar: Calendar, looks: (room: Calendar) => unknown): readonly InRooms[] => {
+  const found = new Map<unknown, { calendar: Calendar; rooms: string[] }>([[looks(calendar), { calendar, rooms: [OWN] }]]);
+  for (const [name, size] of calendar.measured() ? [] : ROOMS) {
+    const sized = asSized(calendar, size);
+    const same = found.get(looks(sized));
+    if (same) same.rooms.push(name);
+    else found.set(looks(sized), { calendar: sized, rooms: [name] });
+  }
+  return [...found.values()];
+};
 
 /** What someone can tell apart: the view with its step, its first day, and the month that the title names. */
 const looksOf = (calendar: Calendar): string => {
@@ -71,32 +89,8 @@ const looksOf = (calendar: Calendar): string => {
   return [view, calendar.step(), from, length].join();
 };
 
-/**
- * Nobody knows the size of the calendar yet, so the first picture is drawn once for all rooms that show the same, and CSS
- * chooses one before any script runs. The view cuts off the weeks that a lower room has no place for. The first one is the
- * calendar's own; the others go away as soon as the size is known.
- */
-export const firstPictures = (calendar: Calendar): readonly FirstPicture[] => {
-  const found = new Map<string, { calendar: Calendar; rooms: string[] }>([[looksOf(calendar), { calendar, rooms: [OWN] }]]);
-  for (const [name, size] of calendar.measured() ? [] : ROOMS) {
-    const sized = asSized(calendar, size);
-    const looks = looksOf(sized);
-    if (!found.has(looks)) found.set(looks, { calendar: sized, rooms: [] });
-    found.get(looks)!.rooms.push(name);
-  }
-  return [...found.values()];
-};
-
-/**
- * The rooms where there is more than one step to choose from, so that the slider shows. Nothing if these are all rooms or
- * the size is known.
- */
-export const roomsWithChoice = (calendar: Calendar): readonly string[] | undefined => {
-  if (calendar.measured()) return undefined;
-  const options = { steps: calendar.props.steps, times: calendar.times() };
-  const rooms = ROOMS.flatMap(([name, size]) => (offeredSteps(size, options).length > 1 ? [name] : []));
-  return rooms.length < ROOMS.length ? [OWN, ...rooms] : undefined;
-};
+/** The first pictures. The view cuts off the weeks that a lower room has no place for, so these need none of their own. */
+export const firstPictures = (calendar: Calendar): readonly InRooms[] => byLooks(calendar, looksOf);
 
 /** The style of something with `data-rooms`, which shows in these rooms only: a value that is missing in all others. */
 export const inRooms = (rooms: readonly string[]) => ({

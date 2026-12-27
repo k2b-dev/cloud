@@ -29,7 +29,8 @@ const calendarAt = (
   { room = ROOMY, onPlaceChange, ...shape }: Shape & Pick<TimeCalendarProps, "onPlaceChange"> & { room?: Room } = {},
 ) => {
   const clock = manualClock();
-  const [given, setPlace] = createSignal(place);
+  // Setting the same object again reads the place again, as it does when something else changes beside it.
+  const [given, setPlace] = createSignal(place, { equals: false });
   let jumps = 0;
   let calendar!: Calendar;
   createRoot((end) => {
@@ -63,7 +64,13 @@ const calendarAt = (
   clock.run(200);
   const picture = () => ({ view: calendar.view(), step: calendar.step(), from: keyOfDay(calendar.from()), day: keyOfDay(calendar.day()) });
   const shows = (day: Day) => day >= calendar.visible().from && day < calendar.visible().to;
-  return { calendar, clock, setPlace, resize, picture, shows, jumps: () => jumps };
+  const hours = () => ({ height: calendar.hourHeight(), minute: calendar.minute });
+  /** Someone scrolls the hours. */
+  const scroll = (minute: number) => {
+    calendar.minute = minute;
+    calendar.touch();
+  };
+  return { calendar, clock, given, setPlace, resize, picture, hours, scroll, shows, jumps: () => jumps };
 };
 
 /** The same numbers in every run. */
@@ -98,11 +105,103 @@ test("a person who pages on stays there, however late the application gives each
   }
 });
 
-test("a place that the application chooses itself moves the calendar, also the one it gave last", () => {
+test("the unchanged place that is read again moves nothing, also as a new object and while other answers are late", () => {
+  for (const copies of [false, true]) {
+    const again = (place: TimeCalendarPlace) => (copies ? { ...place } : place);
+    // The events of each week arrive after 200 ms and lie in one signal with the place, which stays the first one.
+    const start: TimeCalendarPlace = { step: "week", date: "2027-03-15" };
+    const events = calendarAt(start, { onPlaceChange: () => events.clock.after(200, () => events.setPlace(again(start))) });
+    for (let click = 0; click < 3; click++) {
+      events.calendar.turn(1);
+      events.clock.run(1000);
+    }
+    expect({ copies, from: events.picture().from }).toEqual({ copies, from: "2027-04-05" });
+    dispose();
+
+    // Each place comes back after 300 ms, and the one before it is read once more in between.
+    const late = calendarAt(start, { onPlaceChange: (place) => late.clock.after(300, () => late.setPlace({ ...place })) });
+    late.calendar.turn(1);
+    late.clock.run(1000);
+    late.calendar.turn(1);
+    late.clock.run(250);
+    late.setPlace(again(late.given()));
+    expect({ copies, from: late.picture().from }).toEqual({ copies, from: "2027-03-29" });
+    late.clock.run(1000);
+    expect({ copies, from: late.picture().from }).toEqual({ copies, from: "2027-03-29" });
+    dispose();
+  }
+});
+
+test("heights and times that come back in another order never move the hours", () => {
+  const told: TimeCalendarPlace[] = [];
+  const { calendar, clock, setPlace, scroll, jumps } = calendarAt(
+    { step: "week", date: "2027-03-17", minute: 480 },
+    { onPlaceChange: (place) => told.push(place) },
+  );
+  for (const minute of [406, 0, 406]) {
+    scroll(minute);
+    clock.run(1000);
+  }
+  expect(told.map(({ minute }) => minute)).toEqual([406, 0, 406]);
+  for (const at of [0, 2, 1]) {
+    setPlace({ ...told[at]! });
+    expect({ at, minute: calendar.minute, jumps: jumps() }).toEqual({ at, minute: 406, jumps: 0 });
+  }
+});
+
+test("an application that adds a height or a time of its own to each place never moves the calendar with it", () => {
+  for (const own of [{ hourHeight: 70 }, { minute: 300 }, { hourHeight: 70, minute: 300 }]) {
+    const page = calendarAt(
+      { step: "week", date: "2027-03-17" },
+      { onPlaceChange: (place) => page.clock.after(400, () => page.setPlace({ ...place, ...own })) },
+    );
+    page.scroll(480);
+    for (let click = 0; click < 3; click++) {
+      page.calendar.turn(1);
+      page.clock.run(250);
+    }
+    page.clock.run(2000);
+    expect({ own, from: page.picture().from, jumps: page.jumps() }).toEqual({ own, from: "2027-04-05", jumps: 0 });
+    dispose();
+  }
+});
+
+test("an application that keeps only the days in its address can go back after someone scrolled the hours", () => {
+  const page = calendarAt(
+    { step: "week", date: "2027-03-17" },
+    { onPlaceChange: ({ step, date, from }) => page.setPlace({ step, date, from }) },
+  );
+  for (const minute of [300, 600, 420]) {
+    page.scroll(minute);
+    page.clock.run(1000);
+  }
+  page.calendar.turn(1);
+  page.clock.run(1000);
+  expect(page.picture().from).toBe("2027-03-22");
+  page.setPlace({ step: "week", date: "2027-03-17" });
+  expect(page.picture().from).toBe("2027-03-15");
+});
+
+test("a new height or time for the days in the picture is a wish, unless someone moved the hours since", () => {
+  const page = calendarAt({ step: "week", date: "2027-03-17" }, { onPlaceChange: (place) => page.setPlace({ ...place }) });
+  page.scroll(480);
+  page.clock.run(1000);
+  page.setPlace({ ...page.given(), hourHeight: 70 });
+  page.setPlace({ ...page.given(), minute: 300 });
+  expect(page.hours()).toEqual({ height: 70, minute: 300 });
+  page.clock.run(1000);
+  page.scroll(600);
+  page.setPlace({ ...page.given(), minute: 200 });
+  expect(page.hours()).toEqual({ height: 70, minute: 600 });
+});
+
+test("a place that the application chooses itself moves the calendar, and the very same one again with a new `go`", () => {
   const { calendar, clock, setPlace, picture } = calendarAt({ step: "week", date: "2027-03-10" }, { onPlaceChange: () => {} });
   calendar.open("month");
   clock.run(1000);
   setPlace({ step: "week", date: "2027-03-10" });
+  expect(picture().step).toBe("month");
+  setPlace({ step: "week", date: "2027-03-10", go: 1 });
   expect(picture()).toEqual({ view: "hours", step: "week", from: "2027-03-08", day: "2027-03-10" });
   dispose();
 
@@ -172,62 +271,86 @@ test("late heights and times of an hour change nothing, neither in the hours nor
 
 test("whatever a person does while answers take up to three seconds and overtake each other, only a chosen place moves the calendar", () => {
   const random = randomOf(6956);
-  const seen = { late: 0, overtaken: 0, chosen: 0, older: 0 };
-  for (let series = 0; series < 600; series++) {
+  const seen = { late: 0, overtaken: 0, chosen: 0, older: 0, again: 0, hours: 0, own: 0 };
+  for (let series = 0; series < 900; series++) {
     const answers = (["every", "last", "none"] as const)[series % 3]!;
-    /** What was told and has not come back, by its place. */
+    // A height or a time that the application adds to each place it gives back.
+    const adds = answers === "none" ? undefined : [undefined, undefined, { hourHeight: 70 }, { minute: 300 }][random(4)];
+    /** What was told and has not come back, by its days. */
     const open: string[] = [];
     const told: TimeCalendarPlace[] = [];
     let newest = 0;
     let latest = 0;
     const key = ({ step, date, from }: TimeCalendarPlace) => `${step} ${date} ${from ?? ""}`;
+    const words = (place: TimeCalendarPlace) => `${key(place)} ${place.hourHeight} ${place.minute}`;
     const start = { step: STEPS[random(STEPS.length)]!, date: keyOfDay(dayOfKey("2027-03-10") + random(60) - 30) };
     const log: string[] = [];
+    /** Gives a place that is no wish: nothing that a person sees may move. */
+    const still = (place: TimeCalendarPlace, what: string) => {
+      const looks = () => ({
+        ...page.picture(),
+        jumps: page.jumps(),
+        // Outside the hours nobody sees them, and there they open with what the application adds.
+        ...(page.calendar.view() === "hours" && page.hours()),
+      });
+      const before = looks();
+      page.setPlace(place);
+      log.push(`${what} ${words(place)}`);
+      expect({ series, log, ...looks() }).toEqual({ series, log, ...before });
+    };
     const page = calendarAt(start, {
       onPlaceChange: (place) => {
         told.push(place);
         open.push(key(place));
+        log.push(`told ${words(place)}`);
         const mine = ++newest;
         if (answers === "none") return;
         page.clock.after(random(3001), () => {
           if (answers === "last" && mine !== newest) return;
-          const [before, jumps] = [page.picture(), page.jumps()];
           if (key(place) !== key(told.at(-1)!)) seen.late++;
           if (mine < latest) seen.overtaken++;
+          if (adds) seen.own++;
           latest = Math.max(latest, mine);
-          open.splice(open.indexOf(key(place)), 1);
-          // An address gives new objects with the same words.
-          page.setPlace({ ...place });
-          log.push(`back ${key(place)}`);
-          expect({ series, log, picture: page.picture(), jumps: page.jumps() }).toEqual({ series, log, picture: before, jumps });
+          // An address gives new objects with the same words. One with the words of the last place says nothing new.
+          const answer = { ...place, ...adds };
+          if (words(answer) !== words(page.given())) open.splice(open.indexOf(key(place)), 1);
+          still(answer, "back");
         });
       },
     });
     const { calendar, clock, setPlace, picture } = page;
     for (let deed = 0; deed < 14; deed++) {
-      const choice = random(12);
+      const choice = random(16);
       if (choice < 4) calendar.turn(random(2) ? 1 : -1);
       else if (choice < 6 && WEEKS.includes(calendar.view())) calendar.roll(random(13) - 6);
       else if (choice < 8) calendar.open(STEPS[random(STEPS.length)]!);
       else if (choice === 8) calendar.goToNow();
-      else if (choice === 9) calendar.setHourHeight(40 + random(60));
-      else {
+      else if (choice === 9) calendar.setHourHeight(40 + random(4) * 10);
+      else if (choice < 12) {
+        page.scroll(random(4) * 200);
+        if (calendar.view() === "hours") seen.hours++;
+      } else if (choice < 14) {
+        still(random(2) ? page.given() : { ...page.given() }, "again");
+        seen.again++;
+      } else {
         // A place of the application's own: another day, one from before, or one that is sure in any case.
         const older = told[random(Math.max(1, told.length))];
         const sure = random(2) === 0;
-        const wish = {
+        const wish: TimeCalendarPlace = {
           ...(older && random(3) ? older : { step: STEPS[random(STEPS.length)]!, date: keyOfDay(dayOfKey("2027-06-01") + deed) }),
         };
         const known = told.at(-1);
-        // What never came back, or is the newest that the application knows, can as well be an answer.
-        if (!sure && (open.includes(key(wish)) || (known && key(known) === key(wish)))) continue;
+        // What never came back, or is the newest that the application knows or gave, can as well be an answer.
+        const unsure = open.includes(key(wish)) || (known && key(known) === key(wish)) || key(page.given()) === key(wish);
+        if (!sure && unsure) continue;
+        const { height, minute } = page.hours();
         setPlace(sure ? { ...wish, go: series * 100 + deed } : wish);
-        log.push(`own ${key(wish)}${sure ? " sure" : ""}`);
+        log.push(`own ${words(wish)}${sure ? " sure" : ""}`);
         seen.chosen++;
         if (older && key(older) === key(wish)) seen.older++;
-        const now = picture();
-        const fresh = createFresh(wish);
-        expect({ series, log, ...now }).toEqual({ series, log, ...fresh });
+        const now = { ...picture(), ...page.hours() };
+        const hours = { height: wish.hourHeight ?? height, minute: wish.minute ?? minute };
+        expect({ series, log, ...now }).toEqual({ series, log, ...createFresh(wish), ...hours });
         told.push(wish);
       }
       log.push(`${choice} ${picture().step} ${picture().from}`);

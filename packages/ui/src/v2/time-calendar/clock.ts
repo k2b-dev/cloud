@@ -23,33 +23,23 @@ export const browserClock: Clock = {
   },
 };
 
-/** Both clocks of a device differ by less than this between two looks, unless it slept or someone set the time of day. */
-const APART = 1000;
-
 /**
- * Counts the ms that really passed, also asleep and with a clock of the device that someone sets. Each call looks at the
- * clocks again, and `anew` begins a count of its own, from which nothing is taken back.
+ * Counts the ms that really passed, also asleep and with a clock of the device that someone sets. `anew` begins a count of
+ * its own.
  *
- * `now` cannot be set, so it counts, and what it misses is sleep. Where `now` stands still in sleep, a clock that is set
- * forward looks the same as sleep and counts as well: sleep is common, and a calendar that is hours late afterwards is
- * worse. It is taken back when the clock is put right again.
+ * `now` cannot be set, so it counts, and what it misses is sleep: so far the time of day has run ahead of it. Someone who
+ * sets the clock forward looks the same, and one that was set back hides as much sleep. So the count can be wrong while the
+ * clock of the device is, but it never stands still, and it is right again as soon as that clock is.
  */
 export const createPassed = (clock: Clock): ((anew?: boolean) => number) => {
-  let [now, wall] = [clock.now(), clock.wall()];
-  let passed = 0;
-  let asleep = 0;
+  const [now, wall] = [clock.now(), clock.wall()];
+  /** The sleep in the counts before this one, and how far the time of day was ahead when this one began. */
+  let [slept, before] = [0, 0];
   return (anew = false) => {
-    const [way, wayOnWall] = [clock.now() - now, clock.wall() - wall];
-    now += way;
-    wall += wayOnWall;
-    passed += way;
-    const missed = clock.countsSleep ? 0 : wayOnWall - way;
-    const wasSet = missed < -APART && Math.abs(asleep + missed) < APART;
-    if (missed > APART || wasSet) {
-      passed += missed;
-      asleep = wasSet ? 0 : missed;
-    }
-    if (anew) asleep = 0;
-    return passed;
+    const way = clock.now() - now;
+    const ahead = clock.countsSleep ? 0 : Math.max(0, clock.wall() - wall - way);
+    const asleep = Math.max(0, ahead - before);
+    if (anew) [slept, before] = [slept + asleep, ahead];
+    return way + slept + (anew ? 0 : asleep);
   };
 };
