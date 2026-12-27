@@ -296,6 +296,21 @@ const steps = [
   ["two lines", "The payment did not go through, because the bank cannot be reached at the moment. Try again later."],
   ["gone", undefined],
 ] as const;
+test("390 px: an error under the field in use comes into view when the foot grows with it", () =>
+  withPage(390, 420, async (page) => {
+    await page.locator(".k2-dialog-body input:not([type=radio])").nth(purpose).focus();
+    await page.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, body.scrollHeight));
+    await settled(page);
+    // longer than the two lines the sheet keeps for its words: the content gives room while the error adds its line
+    await page.evaluate((words) => window.__k2Refuse!("Dieser Verwendungszweck ist schon vergeben.", `${words} ${words}`), long);
+    await settled(page);
+    const below = await page.evaluate(() => {
+      const body = document.querySelector(".k2-dialog-body")!.getBoundingClientRect();
+      return document.querySelector(".k2-field-message[data-error]")!.getBoundingClientRect().bottom - body.bottom;
+    });
+    expect(below).toBeLessThanOrEqual(0.5);
+  }));
+
 for (const [width, height, last] of [
   [1440, 900, false],
   [1440, 400, true],

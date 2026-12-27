@@ -13,6 +13,7 @@ declare global {
     __k2SetStatus?: (status: string) => void;
     __k2SetToned?: (status: string | undefined) => void;
     __k2SetQuoted?: (status: string) => void;
+    __k2Refuse?: (error: string, status: string) => void;
   }
 }
 
@@ -22,6 +23,12 @@ const [status, setStatus] = createSignal<string | undefined>(wide ? undefined : 
 const [toned, setToned] = createSignal(false);
 // `__k2SetQuoted`: a status with a width of its own, such as a text that is quoted in full
 const [quoted, setQuoted] = createSignal(false);
+// `__k2Refuse`: a save refused at the purpose, with words in the foot at the same time
+const [refused, setRefused] = createSignal<string>();
+window.__k2Refuse = (error, text) => {
+  setRefused(error);
+  window.__k2SetToned?.(text);
+};
 window.__k2SetQuoted = (text) => {
   setQuoted(true);
   setStatus(text);
@@ -85,7 +92,7 @@ render(
           Die Zahlung wird mit dem Tag des Eingangs gebucht. Ein Rest bleibt als Teilzahlung bei der Rechnung stehen, bis die nächste
           Zahlung kommt oder jemand ihn ausbucht; die Mahnung wartet so lange.
         </Text>
-        <Field name="purpose" label="Verwendungszweck">
+        <Field name="purpose" label="Verwendungszweck" error={refused()}>
           <Input value="RE-2611-042" />
         </Field>
       </Dialog>
