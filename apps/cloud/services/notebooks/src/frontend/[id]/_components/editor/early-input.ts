@@ -583,7 +583,7 @@ export const followEarlyPresses = (options: {
   const replay = async () => {
     const input = window.notebookEarlyInput;
     const view = options.view();
-    if (!input || !view) return;
+    if (!input || !view || stopped) return;
     const mine = input.presses.filter((press) => press.note === options.noteId);
     for (const press of mine) if (!kept.has(press)) kept.set(press, placeNow(view, press));
     // A jump to a heading would leave the row of a change that waits, so everything waits with it.
@@ -610,7 +610,8 @@ export const followEarlyPresses = (options: {
     const again = input?.presses.some((other) => JSON.stringify(other) === JSON.stringify(press));
     if (!input || again) return void kept.delete(press);
     input.presses.push(press);
-    void replay();
+    // Not within the click of a key: the browser lets no second click through to the same button until that one has ended.
+    setTimeout(() => void replay());
   };
   /**
    * The press that began while the document was still opening. It may open, or a row be drawn anew, before the button, the

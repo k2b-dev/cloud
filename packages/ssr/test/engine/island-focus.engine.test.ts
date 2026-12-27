@@ -5,6 +5,7 @@ import { toJSON } from "seroval";
 import { launchBrowser } from "../../../ui/test/browser";
 import { buildIslands } from "../../src/build";
 import { islandIdFromFile } from "../../src/island-id";
+import { TYPED_INPUT_SCRIPT } from "../../src/typed-fields";
 import { makeTempRoot } from "../temp-root";
 
 setDefaultTimeout(30_000);
@@ -47,7 +48,7 @@ beforeAll(async () => {
       }
       // The island loads only when the test calls mountIsland(), like a script that runs late on a slow device.
       return new Response(
-        `<!doctype html><html><head><style>solid-island{display:contents}</style></head><body>
+        `<!doctype html><html><head><style>solid-island{display:contents}</style></head><body><script>${TYPED_INPUT_SCRIPT}</script>
         <solid-island data-id="${islandId}"><!--ssr-props:${JSON.stringify(toJSON({}))}-->${markup}</solid-island>
         <script type="module">window.mountIsland = () => import('/_ssr/v1/${islandId}.js');</script></body></html>`,
         { headers: { "content-type": "text/html" } },
@@ -101,14 +102,17 @@ for (const field of ["#target", "input"])
       await page.focus(field);
       if (field === "input") await page.keyboard.type("typed");
       await page.evaluate(async () => {
+        // The person scrolls later than the browser itself has shown the caret.
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         window.scrollTo(0, 1500);
         await (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland();
       });
       await page.waitForFunction(() => document.documentElement.dataset.mounted === "yes");
-      expect(await page.evaluate((field) => [document.activeElement === document.querySelector(field), scrollY], field)).toEqual([
-        true,
-        1500,
-      ]);
+      const place = await page.evaluate(async (field) => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return [document.activeElement === document.querySelector(field), scrollY, document.querySelector("input")!.value];
+      }, field);
+      expect(place).toEqual([true, 1500, field === "input" ? "typed" : ""]);
     } finally {
       await page.close();
     }

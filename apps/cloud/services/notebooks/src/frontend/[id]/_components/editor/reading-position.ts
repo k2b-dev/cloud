@@ -64,9 +64,10 @@ export const keepReadingPosition = (
       if (!moves) return;
       const after = lineBox(view, moved(from));
       // WebKit drops a fraction of a pixel from the scroll offset.
-      const delta = Math.round(after.top + offset + within * Math.max(0, after.height - first) - scroller.getBoundingClientRect().top);
-      if (delta === 0) return;
-      scroller.scrollTop += delta;
+      const delta = after.top + offset + within * Math.max(0, after.height - first) - scroller.getBoundingClientRect().top;
+      // Half a pixel stays: rounded up, it would move the text by one pixel with every call.
+      if (Math.abs(delta) <= 0.5) return;
+      scroller.scrollTop += Math.round(delta);
     }
   };
 };
