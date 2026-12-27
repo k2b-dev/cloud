@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCodeLanguages, SPECIAL_CHAR_REGEX } from "@k2b/editor/markdown";
+import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import tailwind from "bun-plugin-tailwind";
 import type { Page } from "playwright";
 import { toJSON } from "seroval";
@@ -12,6 +13,7 @@ import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "./NoteEditor";
 import "../detail/ssr-test-plugin";
+import { earlyText } from "./early-view";
 import { earlyViewOf } from "./early-view.fixture";
 import { blocksOf, everyKind, IMAGE_SIZES, PICTURE } from "./every-kind.fixture";
 import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
@@ -319,6 +321,8 @@ export const serverState = {
   /** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
   snapshot: notes.markdown.snapshot,
   openedId: "note01",
+  /** The saved text of the page served last. */
+  openedText: markdown,
   /** The text of the note that `given` opens. */
   given: "",
   /** The server cannot open another note for now. */
@@ -412,16 +416,9 @@ export const startNoteServer = async () => {
       if (url.pathname.endsWith("/block-preview")) {
         // Book's rendering of the posted draft, as the API returns it; the saved note in read-only mode.
         const body: unknown = await request.json();
-        const draft =
-          typeof body === "object" && body && "markdown" in body && typeof body.markdown === "string" ? body.markdown : markdown;
-        const { blocks, headings } = renderNotebookBook({
-          markdown: draft,
-          notebookId: "book01",
-          noteId: "note01",
-          locale: "en",
-          linkMode: "write",
-        });
-        return Response.json({ markdown: draft, blocks, diagnostics: [], headings: headings.map(({ id, line }) => ({ id, line })) });
+        const draft = typeof body === "object" && body && "markdown" in body && typeof body.markdown === "string" ? body.markdown : null;
+        // A Windows line end counts as one, as in `loadBookBlockPreview`.
+        return Response.json(blocksOf((draft ?? serverState.openedText).replace(/\r\n?/g, "\n"), draft === null ? "readonly" : "write"));
       }
       const { text: note, snapshot: served } = url.searchParams.has("given")
         ? { text: serverState.given, snapshot: snapshot(serverState.given) }
@@ -449,6 +446,7 @@ export const startNoteServer = async () => {
       if (url.pathname === "/" || inShell) {
         serverState.snapshot = served;
         serverState.openedId = "note01";
+        serverState.openedText = note;
       }
       const mode = url.searchParams.get("mode") === "source" ? "source" : "rich";
       const readOnly = url.searchParams.has("readonly");
@@ -460,8 +458,13 @@ export const startNoteServer = async () => {
       const notePage = wholePage || url.searchParams.has("lastChange");
       const details = url.searchParams.has("details");
       // The server drew the note's blocks in time, or left them to the editor.
-      const blocks = url.searchParams.has("late") ? null : blocksOf(editorText(note), readOnly ? "readonly" : "write");
-      const early = { blocks, complete: blocks !== null, imageSizes: IMAGE_SIZES };
+      const text = editorText(note, readOnly);
+      const blocks = url.searchParams.has("late") ? null : blocksOf(text, readOnly ? "readonly" : "write");
+      // The page brings the blocks of the first view only (`loadEarlyBlocks`).
+      const lastLine = earlyText(text).split("\n").length;
+      if (blocks) blocks.blocks = blocks.blocks.filter(({ line }) => line <= lastLine);
+      const complete = blocks !== null && extractNotebookDirectiveRanges(text).every(({ line }) => line <= lastLine);
+      const early = { blocks, complete, imageSizes: IMAGE_SIZES };
       const props = {
         ...(notePage ? change : {}),
         early,

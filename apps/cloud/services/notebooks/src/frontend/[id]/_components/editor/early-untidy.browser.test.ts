@@ -69,6 +69,35 @@ for (const [name, note] of Object.entries(FOUND))
       expect(found).toEqual([]);
     }, 60_000);
 
+for (const width of [1440, 390])
+  test(`a note with Windows line ends that nobody changed is read whole, also far below its first view: ${width}px`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      const rows = Array.from({ length: 200 }, (_, index) => `Line ${index + 1}.`).join("\n");
+      const chart = ":::chart\ntype: bar\ntitle: Count\ndata: @stock\nx: Item\ny: Count\n:::";
+      serverState.given = `# Stock\n\n:::toc\n:::\n\n@stock\n${TABLE}\n\n## Rows\n\n${rows}\n\n${chart}`.replaceAll("\n", "\r\n");
+      const { takeOver } = await openEarly(page, "given&page&readonly");
+      const before = await rowsOnScreen(page);
+      const answered = page.waitForResponse("**/block-preview");
+      await takeOver();
+      await answered;
+      await settle(page);
+      expect(differences(before, await rowsOnScreen(page))).toEqual([]);
+      await page.evaluate(() => {
+        const port = document.querySelector(".cm-content")!.closest(".k2b-scroll-area")!;
+        const end = () => {
+          port.scrollTop = port.scrollHeight;
+          if (!document.querySelector(".cm-content .notebook-book-chart")) requestAnimationFrame(end);
+        };
+        end();
+      });
+      await page.locator(".cm-content .notebook-book-chart svg").waitFor();
+      expect(await page.getByText("The saved note changed").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 40_000);
+
 // Always the same notes. Another seed shows another note: `untidyNote(seed)` prints it.
 for (const [mode, width] of [
   ["writing", 1440],

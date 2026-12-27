@@ -190,6 +190,81 @@ for (const width of [1440, 390])
         }
       }, 40_000);
 
+/** What a person can press besides, and what stands there once it was done exactly once. */
+const OTHERS: Record<string, { element: (view: Locator) => Locator; done: (page: Page) => Promise<unknown> }> = {
+  // Pressed twice, the section would be open again.
+  "the arrow of a section": {
+    element: (view) =>
+      view.locator('[data-line]:has-text("Ein Abschnitt"), .cm-line:has-text("Ein Abschnitt")').locator(".note-section-arrow"),
+    done: (page) => page.locator(".cm-line").filter({ hasText: "Dieser Text gehört dazu." }).waitFor({ state: "detached" }),
+  },
+  "the button that copies a result": {
+    element: (view) => view.locator(".cm-notebook-formula-copy"),
+    done: async (page) => expect(await page.evaluate(() => Reflect.get(window, "copied"))).toEqual(["2"]),
+  },
+  "the button for one more tag": {
+    element: (view) => view.locator(".cm-tag-add").first(),
+    done: (page) => page.locator(".nb-tag-picker").waitFor(),
+  },
+};
+const recordCopies = (page: Page) =>
+  page.addInitScript(() => {
+    const copied: string[] = [];
+    Reflect.set(window, "copied", copied);
+    const writeText = async (text: string) => void copied.push(text);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  });
+
+for (const width of [1440, 390])
+  for (const moment of MOMENTS)
+    test(`a press that leaves the text as it is comes too when the person scrolls far: pressed ${moment}, ${width}px`, async () => {
+      const context = await openPage(width);
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      const errors = collectErrors(page);
+      let open = () => {};
+      try {
+        await recordCopies(page);
+        open = await holdDocument(page);
+        const { preview, release, takeOver } = await openEarly(page, "press&page&anew=wait");
+        const drawnAnew = async () => {
+          const old = await preview.elementHandle();
+          release();
+          await page.waitForFunction((old) => !old?.isConnected, old);
+        };
+        const startEditor = async () => {
+          await page.evaluate(() => window.dispatchEvent(new Event("start-editor")));
+          await takeOver();
+        };
+        if (moment !== "before the page's code runs") await drawnAnew();
+        if (moment === "while the document opens") await startEditor();
+        await settle(page);
+        const view = moment === "while the document opens" ? page.locator(".cm-content") : preview;
+        for (const { element } of Object.values(OTHERS)) await (width === 390 ? element(view).tap() : element(view).click());
+        await view
+          .locator("[data-line], .cm-line")
+          .first()
+          .evaluate((row) => {
+            row.closest(".k2b-scroll-area")!.scrollTop = 1800;
+          });
+        await settle(page);
+        const place = await readingPlace(page);
+        if (moment === "before the page's code runs") await drawnAnew();
+        if (moment !== "while the document opens") await startEditor();
+        open();
+        await writable(page);
+        await settle(page);
+        await expectSamePlace(page, place);
+        await scrollToTop(page);
+        for (const { done } of Object.values(OTHERS)) await done(page);
+        expect(await page.getByText(CHANGED).count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        open();
+        await context.close();
+      }
+    }, 40_000);
+
 /** The two halves of one press. A finger's mouse events and its click come right after it has left. */
 const HALVES: Record<string, (page: Page, element: Locator) => Promise<{ down: () => Promise<unknown>; up: () => Promise<unknown> }>> = {
   "a mouse": async (page, element) => {
@@ -223,12 +298,13 @@ for (const across of ACROSS)
   for (const by of Object.keys(HALVES))
     test(`one press is one action when ${across} in the middle of it: ${by}`, async () => {
       const found: string[] = [];
-      for (const name of names) {
+      for (const name of [...names, ...Object.keys(OTHERS)]) {
         const context = await openPage(1440);
         const page = await context.newPage();
         page.setDefaultTimeout(10_000);
         let open = () => {};
         try {
+          await recordCopies(page);
           open = await holdDocument(page);
           const { preview, release, takeOver } = await openEarly(page, "press&page&anew=wait");
           const drawnAnew = async () => {
@@ -244,7 +320,7 @@ for (const across of ACROSS)
           }
           await settle(page);
           const view = across === "the document opens" ? page.locator(".cm-content") : preview;
-          const { down, up } = await HALVES[by]!(page, CHANGES[name]!.element(view));
+          const { down, up } = await HALVES[by]!(page, (CHANGES[name] ?? OTHERS[name])!.element(view));
           await down();
           if (across === "the early view is drawn anew") await drawnAnew();
           else if (across === "the editor comes") await startEditor();
@@ -262,7 +338,9 @@ for (const across of ACROSS)
           await writable(page);
           await settle(page);
           if (await page.getByText(CHANGED).count()) found.push(`${name}: a message`);
-          await expectDocument(page, [name]).catch((error: Error) => found.push(`${name}: ${error.message}`));
+          await (CHANGES[name] ? expectDocument(page, [name]) : OTHERS[name]!.done(page)).catch((error: Error) =>
+            found.push(`${name}: ${error.message}`),
+          );
         } finally {
           open();
           await context.close();

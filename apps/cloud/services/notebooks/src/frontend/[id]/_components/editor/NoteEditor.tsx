@@ -605,7 +605,7 @@ function EditorInstance(
   const doc = new Y.Doc({ gc: true });
   const ytext = doc.getText("codemirror");
   /** The saved text the editor shows until collaboration starts; a newer save by someone else replaces it. */
-  const baseText = editorText(props.initialContent ?? "");
+  const baseText = editorText(props.initialContent ?? "", !!props.readOnly);
   const awareness = new Awareness(doc);
 
   // The websocket supplies the authenticated identity for remote cursor presence.

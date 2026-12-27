@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { loadCodeLanguages, renderStaticRows, SPECIAL_CHAR_REGEX } from "@k2b/editor/markdown";
 import { PERSON_COLORS, PERSON_COLORS_DARK } from "@k2b/ui";
+import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { staticAnnotations } from "../../../lib/editor/annotations";
 import { NOTE_BLOCKS, type NoteBlockKind } from "../../../lib/editor/note-blocks";
 import { EARLY_VIEW_BUDGET, earlyText } from "./early-view";
@@ -158,8 +159,24 @@ test("a character that a person cannot see is a sign, and the text behind it sta
   expect(html("one\r\ntwo\rthree\tfour 👩‍👩‍👧 שלום")).not.toContain("cm-specialChar");
 });
 
-test("a line end of two signs is drawn as the editor shows it: as two line breaks", async () => {
+test("a line end of two signs is drawn as the editor shows it: two line breaks while writing, one while reading", async () => {
   expect(await texts(html("one\r\ntwo\rthree"), "[data-line]")).toEqual(["one", "", "two", "three"]);
+  expect(await texts(html("one\r\ntwo\rthree", { editable: false }), "[data-line]")).toEqual(["one", "two", "three"]);
+});
+
+test("a comment behind Windows line ends marks its own words, for writing and for reading", async () => {
+  const text = "one\r\ntwo\r\nthree four";
+  const from = text.indexOf("three");
+  const item = {
+    id: "comment01",
+    state: "open",
+    from,
+    to: from + "three".length,
+    orphan: false,
+    author: { kind: "user", id: "someone", name: "Ada" },
+  } as AnnotationProjection["items"][number];
+  const annotations = { text, items: [item] } as unknown as AnnotationProjection;
+  for (const editable of [true, false]) expect(await texts(html(text, { editable, annotations }), ".cm-annotation")).toEqual(["three"]);
 });
 
 test("the early view says that a table needs a look, and not before a paragraph that takes too long to read", () => {

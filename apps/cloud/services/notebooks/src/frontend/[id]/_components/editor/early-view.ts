@@ -24,7 +24,7 @@ import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 import { earlyViewClasses } from "./early-view-styles";
-import { type EarlyView, editorText } from "./note-preview";
+import { type EarlyView, editorAnnotations, editorText } from "./note-preview";
 import { titleLineExtension } from "./title-line";
 
 /** Lines for a 2160 px viewport plus the 1000 px CodeMirror draws beyond it, at Source mode's 19.6 px a line. */
@@ -151,10 +151,12 @@ export const earlyViewExtensions = (
 };
 
 export const drawEarlyView = (input: Input): EarlyView => {
-  const text = editorText(input.text);
+  const text = editorText(input.text, !input.editable);
   const part = earlyText(text, input.mode);
   const rich = input.mode === "rich";
-  const marks = openMarks(input.annotations, text, input.me, input.locale).filter(({ from }) => from <= part.length);
+  const marks = openMarks(input.annotations && editorAnnotations(input.annotations, !input.editable), text, input.me, input.locale).filter(
+    ({ from }) => from <= part.length,
+  );
   // The blocks were drawn from the whole note; this state holds its beginning, where their lines are the same.
   const blocks = input.blocks?.markdown === text ? { ...input.blocks, markdown: part } : undefined;
   const state = staticState(Text.of(part.split("\n")), [
