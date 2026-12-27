@@ -1,7 +1,7 @@
 /**
  * Counts the work of one key and one click in a long note instead of timing it, so every run can hold it (#6943). A key
- * may change the editor once, must not read the whole note again, and leaves every other block as it is drawn. The
- * nightly run times the same note (`typing-budget.test-fixture.ts`).
+ * may change the editor once and leaves every table as it is drawn. The nightly run times the same note
+ * (`typing-budget.test-fixture.ts`).
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
@@ -43,24 +43,35 @@ const typed = async (page: Page) => {
   await pause(page);
   const keys = await count(page, () => page.keyboard.type(KEYS, { delay: 40 }), { typing: true });
   const after = await count(page, () => pause(page));
-  return { keys: summary(keys), partsRead: keys.partsRead / KEYS.length, after: summary(after) };
+  return { keys: summary(keys), after: summary(after) };
 };
 
 const READS_AFTER_A_PAUSE = 6;
-/** The caret lands in the cell's tag, which then shows its source. */
-const READS_FOR_A_CLICK = 1;
+/** Each kind of block that is found in the text looks for its own once the button is up. */
+const READS_FOR_A_CLICK = 6;
 /** The toolbar checks that its tab stop is still shown, once for each state it takes; it has 26 controls. */
 const BOXES_FOR_A_CLICK = 4;
-/** A new line can end or begin any block, so each kind of block that is found in the text looks for its own once. */
-const READS_FOR_A_LINE = 7;
+/** Each kind of block that is found in the text looks for its own once. The tables are followed instead. */
+const READS_FOR_A_KEY = 7;
+/** A new line can end or begin a table too. */
+const READS_FOR_A_LINE = 8;
+/** Previews, notices, diagrams, anchors and data blocks: each is taken out and put in again once, because it moved. */
+const BLOCKS_FOR_A_KEY = 20;
 
-/** The previews and the draft read the text after the pause; nothing that is drawn changes. */
+const NOTHING = { updates: 0, withoutEdit: [], selections: 0, cellCarets: 0, tables: 0, toolbarBoxes: 0 };
+const LIMITED = { noteReads: expect.any(Number), blocks: expect.any(Number) };
+
+/** One change to the editor for each key, and no table drawn again. */
+const expectKeys = (work: ReturnType<typeof summary>, keys: number, reads = READS_FOR_A_KEY) => {
+  expect(work).toEqual({ ...NOTHING, ...LIMITED, updates: keys, selections: keys });
+  expect(work.noteReads).toBeLessThanOrEqual(reads * keys);
+  expect(work.blocks).toBeLessThanOrEqual(BLOCKS_FOR_A_KEY * keys);
+};
+/** The previews and the draft read the text after the pause; the previews that arrive are the only change. */
 const expectPause = (after: ReturnType<typeof summary>) => {
-  expect(after).toEqual({ ...NOTHING, noteReads: expect.any(Number) });
+  expect(after).toEqual({ ...NOTHING, ...LIMITED, updates: 1, withoutEdit: expect.any(Array) });
   expect(after.noteReads).toBeLessThanOrEqual(READS_AFTER_A_PAUSE);
 };
-
-const NOTHING = { updates: 0, withoutEdit: [], selections: 0, cellCarets: 0, noteReads: 0, blocks: {}, surface: 0, toolbarBoxes: 0 };
 
 /** Tall enough that every kind of block below the paragraph is drawn. */
 const open = async () => {
@@ -68,14 +79,12 @@ const open = async () => {
   return { page, errors: pageErrors(page) };
 };
 
-test("a key in the text changes the editor once, reads no whole note and leaves every other block alone", async () => {
+test("a key in the text changes the editor once and draws no table again", async () => {
   const { page, errors } = await open();
   try {
     await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
-    const { keys, partsRead, after } = await typed(page);
-    expect(keys).toEqual({ ...NOTHING, updates: KEYS.length, selections: KEYS.length });
-    // The visible lines may be read, but all reads of a key together stay below the length of the note.
-    expect(partsRead).toBeLessThan(1);
+    const { keys, after } = await typed(page);
+    expectKeys(keys, KEYS.length);
     expectPause(after);
     expect(errors).toEqual([]);
   } finally {
@@ -83,76 +92,13 @@ test("a key in the text changes the editor once, reads no whole note and leaves 
   }
 }, 60_000);
 
-/** `‸` is the caret. A line is words unless it is block syntax itself, whatever it starts with and whatever it holds. */
-const LINES = [
-  "– a dash ‸line",
-  "→ an arrow ‸line",
-  "… and so ‸on",
-  "€ 12 ‸costs",
-  "+49 731 12‸34",
-  "-5 degr‸ees",
-  "§ 12 of the ‸law",
-  "~5 peo‸ple",
-  "%done n‸ow",
-  "A or ‸B | C here",
-  "email <a@b.de>‸ now",
-  "<a@b.de> wro‸te",
-  "```js\nif (a ‸|| b) {\n}\n```",
-  "```js\nconst total = ‸5;\n```",
-  "- [x] A | ‸B",
-  "> Quoted | wor‸ds",
-  "#12 is ‸open",
-  "@anna will ‸call",
-  "$12 a mo‸nth",
-  "🎉 Fer‸tig",
-  "Übe‸r",
-  "(c‸) in brackets",
-  "[^1]: A sou‸rce",
-];
-
-/** Lines of random words, signs and code, the same in every run. */
-const randomLines = () => {
-  let seed = 6943;
-  const pick = <T>(from: readonly T[]) => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return from[Math.floor((seed / 2 ** 32) * from.length)]!;
-  };
-  const words = ["word", "Straße", "über", "naïve", "12", "a || b", "x => y", "5 < 6", "<b@c.de>", "f(x)", "arr[0]", "日本語"];
-  const signs = [..."–—→…€§%&„“»«()[]{}/;,.!?+-=~|*_\\", "🎉", "👩‍👩‍👧", "✓", "&&", "-5", "+49", "::", "--flag"];
-  return Array.from({ length: 12 }, () => `${pick([...signs, ...words])} ${pick(words)} ${pick(signs)} ${pick(words)} an‸d on`);
-};
-
-test("a key in a line reads no whole note, whatever the line starts with or holds", async () => {
-  const lines = [...LINES, ...randomLines()];
-  const plain = (text: string) => text.replaceAll("‸", "");
-  const note = longNote.replace(writingLine(3), () => `${writingLine(3)}\n\n${lines.map(plain).join("\n\n")}`);
-  const page = await openNote(browser, server.url, note, writingLine(3), { width: 1280, height: 2600 });
-  const errors = pageErrors(page);
-  try {
-    const found: Record<string, unknown> = {};
-    for (const line of lines) {
-      await page.evaluate(([text, offset]) => window.noteHarness.placeCaret(text, offset), [plain(line), line.indexOf("‸")] as const);
-      await page.keyboard.type("a");
-      await pause(page);
-      const { noteReads, blocks } = summary(await count(page, () => page.keyboard.type("bc", { delay: 40 }), { typing: true }));
-      found[line] = { noteReads, blocks };
-    }
-    expect(found).toEqual(Object.fromEntries(lines.map((line) => [line, { noteReads: 0, blocks: {} }])));
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-}, 180_000);
-
-test("a key in a table cell changes the editor once, reads no whole note and leaves every other block alone", async () => {
+test("a key in a table cell changes the editor once and draws no other table again", async () => {
   const { page, errors } = await open();
   try {
     await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
     await page.locator(".k2b-ste-cell", { hasText: "Part 3.2" }).click({ position: ON_WORDS });
-    const { keys, partsRead, after } = await typed(page);
-    expect(keys).toEqual({ ...NOTHING, updates: KEYS.length, selections: KEYS.length });
-    // The visible lines may be read, but all reads of a key together stay below the length of the note.
-    expect(partsRead).toBeLessThan(1);
+    const { keys, after } = await typed(page);
+    expectKeys(keys, KEYS.length);
     expectPause(after);
     expect(errors).toEqual([]);
   } finally {
@@ -178,8 +124,8 @@ test("a click into a table cell places the caret once and measures only the tool
       selections: 1,
       cellCarets: 1,
       noteReads: expect.any(Number),
-      blocks: {},
-      surface: 0,
+      blocks: 0,
+      tables: 0,
     });
     expect(click.noteReads).toBeLessThanOrEqual(READS_FOR_A_CLICK);
     expect(toolbarBoxes).toBeLessThanOrEqual(BOXES_FOR_A_CLICK);
@@ -215,28 +161,26 @@ test("a click shows the caret in the cell first, and the toolbar gets the menu o
   }
 }, 60_000);
 
-test("a new line above the blocks moves them and draws none of them again", async () => {
+test("a new line above the blocks changes the editor once and draws no table again", async () => {
   const { page, errors } = await open();
   try {
     await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
     await page.keyboard.type(" ");
     await pause(page);
-    const { updates, noteReads, blocks } = summary(await count(page, () => page.keyboard.press("Enter"), { typing: true }));
-    expect({ updates, blocks }).toEqual({ updates: 1, blocks: {} });
-    expect(noteReads).toBeLessThanOrEqual(READS_FOR_A_LINE);
+    expectKeys(summary(await count(page, () => page.keyboard.press("Enter"), { typing: true })), 1, READS_FOR_A_LINE);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
   }
 }, 60_000);
 
-test("the menu after / on a new line reads no whole note and draws no block again", async () => {
+test("the menu after / on a new line draws no table again", async () => {
   const { page, errors } = await open();
   try {
     await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
     await page.keyboard.press("Enter");
     await pause(page);
-    const { noteReads, blocks } = summary(
+    const { noteReads, blocks, tables } = summary(
       await count(
         page,
         async () => {
@@ -246,16 +190,24 @@ test("the menu after / on a new line reads no whole note and draws no block agai
         { typing: true },
       ),
     );
-    expect({ noteReads, blocks }).toEqual({ noteReads: 0, blocks: {} });
+    expect(tables).toBe(0);
+    expect(noteReads).toBeLessThanOrEqual(READS_FOR_A_KEY);
+    expect(blocks).toBeLessThanOrEqual(BLOCKS_FOR_A_KEY);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
   }
 }, 60_000);
 
-/** The counts that are held for every key, with the blocks by name, so a failure names each one once. */
-const summary = ({ otherBlocks, suggestions: _suggestions, lateParses: _lateParses, partsRead: _partsRead, ...counts }: EditorWork) => {
-  const blocks: Record<string, number> = {};
-  for (const name of otherBlocks) blocks[name] = (blocks[name] ?? 0) + 1;
-  return { ...counts, blocks };
+/** The counts that are held for every key. A table that is drawn again counts apart from the other blocks. */
+const summary = ({
+  otherBlocks,
+  suggestions: _suggestions,
+  lateParses: _lateParses,
+  partsRead: _partsRead,
+  surface: _surface,
+  ...counts
+}: EditorWork) => {
+  const tables = otherBlocks.filter((block) => block.startsWith("k2b-ste-table")).length;
+  return { ...counts, tables, blocks: otherBlocks.length - tables };
 };

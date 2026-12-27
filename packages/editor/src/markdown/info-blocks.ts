@@ -6,22 +6,18 @@ import {
   blockWidgetLineNavigationExtension,
   type CursorZoneState,
   cursorZoneStateField,
+  placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
-import { showBlockSource } from "./_lib/drawn-block";
 import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
 
-/**
- * Optional inline presentation for an application with its own references. The source starts at `from` in the note when
- * the notice is drawn, and at `current()` later: an edit above only moves the drawn notice.
- */
-type DecorateBody = (body: HTMLElement, source: string, from: number, current: () => number) => void;
+/** Optional inline presentation for an application with its own references. The source starts at `from` in the note. */
+type DecorateBody = (body: HTMLElement, source: string, from: number) => void;
 
 type InfoBlockData = {
-  /** Where the body starts inside the notice. */
-  bodyOffset: number;
+  bodyFrom: number;
   type: MarkdownInfoBlockType;
   title?: string;
   content: string;
@@ -45,8 +41,7 @@ const renderContent = (content: string): string => {
 class InfoBlockWidget extends WidgetType {
   constructor(
     private blockData: InfoBlockData,
-    /** Only for the decoration of the body while it is drawn; an equal notice elsewhere stays as it is. */
-    private from: number,
+    private fromPos: number,
     private locale: string,
     private decorateBody?: DecorateBody,
   ) {
@@ -61,7 +56,8 @@ class InfoBlockWidget extends WidgetType {
     container.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
-      showBlockSource(view, container);
+      view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
+      view.focus();
     };
     container.ondblclick = (event) => {
       event.stopPropagation();
@@ -76,8 +72,7 @@ class InfoBlockWidget extends WidgetType {
     });
     const body = container.querySelector<HTMLElement>(`.${NOTICE_CARD_CLASSES.body}`);
     if (body) {
-      const { content, bodyOffset } = this.blockData;
-      this.decorateBody?.(body, content, this.from + bodyOffset, () => view.posAtDOM(container) + bodyOffset);
+      this.decorateBody?.(body, this.blockData.content, this.blockData.bodyFrom);
       applyLigatures(body);
     }
     return container;
@@ -86,9 +81,10 @@ class InfoBlockWidget extends WidgetType {
   override eq(other: WidgetType) {
     return (
       other instanceof InfoBlockWidget &&
+      other.fromPos === this.fromPos &&
       other.locale === this.locale &&
       other.decorateBody === this.decorateBody &&
-      other.blockData.bodyOffset === this.blockData.bodyOffset &&
+      other.blockData.bodyFrom === this.blockData.bodyFrom &&
       other.blockData.type === this.blockData.type &&
       other.blockData.title === this.blockData.title &&
       other.blockData.content === this.blockData.content
@@ -136,8 +132,8 @@ const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: Decor
     // can edit the raw `:::xxx` markers.
     if (selectionIntersectsRange(cursor, sourceVisibleStart, sourceVisibleEnd)) continue;
 
-    const bodyOffset = opener.length + 1 + notice.body.length - notice.body.trimStart().length;
-    const blockData = { type: notice.type, title: notice.title, content: notice.body.trim(), bodyOffset };
+    const bodyFrom = opener.to + 1 + notice.body.length - notice.body.trimStart().length;
+    const blockData = { type: notice.type, title: notice.title, content: notice.body.trim(), bodyFrom };
     decorations.push(
       Decoration.replace({
         widget: new InfoBlockWidget(blockData, blockStart, locale, decorateBody),
@@ -153,8 +149,8 @@ const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: Decor
 /** `locale` names an untitled notice's type for screen readers; sighted readers see its type icon and tone tint. */
 export const infoBlocksExtension = (locale: string, decorateBody?: DecorateBody): Extension => {
   // Container context anywhere above a notice decides whether it renders, so
-  // every change that can make or end a block rescans, like the query and table-of-contents blocks.
-  const stateField = cursorZoneStateField((state) => findInfoBlocks(state, locale, decorateBody), "text");
+  // every document change rescans, like the query and table-of-contents blocks.
+  const stateField = cursorZoneStateField((state) => findInfoBlocks(state, locale, decorateBody));
 
   const theme = EditorView.theme({
     ".cm-notice-card-widget": {

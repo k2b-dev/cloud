@@ -15,7 +15,7 @@
  *  - superscript: a single `^`, no whitespace, closing `^`.
  */
 
-import type { EditorState, Extension, Range, Text, Transaction } from "@codemirror/state";
+import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
 import { RangeSet, StateField } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
 import { Decoration, EditorView } from "@codemirror/view";
@@ -53,22 +53,24 @@ const findSubSup = (state: EditorState): SubSupState => {
   return { decorations: RangeSet.of(decorations, true), ranges };
 };
 
-/** The words that an edit touches, up to the next spaces. */
-const wordsAround = (doc: Text, from: number, to: number): string => {
-  const first = doc.lineAt(from);
-  const last = doc.lineAt(to);
-  const before = /\S*$/.exec(first.text.slice(0, from - first.from))![0];
-  const after = /^\S*/.exec(last.text.slice(to - last.from))![0];
-  return before + doc.sliceString(from, to) + after;
-};
+const intersectsRanges = (ranges: Array<{ from: number; to: number }>, from: number, to: number): boolean =>
+  ranges.some((range) => from <= range.to && to >= range.from);
 
-/** Both marks stand inside one word, so an edit in words without a pair of `~` or `^` only moves them. */
-const changesMightAffectSubSup = (tr: Transaction): boolean => {
+const changesMightAffectSubSup = (tr: Transaction, ranges: Array<{ from: number; to: number }>): boolean => {
   let might = false;
-  tr.changes.iterChanges((fromA, toA, fromB, toB) => {
-    might ||= [wordsAround(tr.startState.doc, fromA, toA), wordsAround(tr.state.doc, fromB, toB)].some((words) =>
-      /~\S*~|\^\S*\^/.test(words),
-    );
+  tr.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+    if (might) return;
+    if (intersectsRanges(ranges, fromA, toA)) {
+      might = true;
+      return;
+    }
+    if (/[~^]/.test(inserted.toString())) {
+      might = true;
+      return;
+    }
+    const from = Math.max(0, fromB - 2);
+    const to = Math.min(tr.state.doc.length, toB + 2);
+    might = /[~^]/.test(tr.state.doc.sliceString(from, to));
   });
   return might;
 };
@@ -88,7 +90,7 @@ export const subSupExtension = (): Extension => {
     },
     update(value, tr) {
       if (tr.docChanged) {
-        if (changesMightAffectSubSup(tr)) return findSubSup(tr.state);
+        if (changesMightAffectSubSup(tr, value.ranges)) return findSubSup(tr.state);
         return { decorations: value.decorations.map(tr.changes), ranges: mapRanges(tr, value.ranges) };
       }
       return value;

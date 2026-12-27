@@ -1,6 +1,6 @@
 /**
  * Random clicks, keys, menus and undo in a note with every kind of block, while a second person writes too. The editor
- * draws a block again only when it has to (#6943), so at the end the note must read, and look, as if it had just opened.
+ * keeps a table as it is drawn (#6943), so at the end the note must read, and look, as if it had just opened.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";

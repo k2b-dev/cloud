@@ -7,13 +7,12 @@
  * Only visible ranges are scanned. The Markdown syntax tree decides what is
  * prose; code, HTML, URLs, links, marks and table rules are skipped. Notebook
  * syntax that the tree does not model (math, data, query and TOC blocks, YAML
- * front matter) is read from the whole text, and only when a visible
- * candidate needs it. An edit that cannot change it moves it along.
+ * front matter) is resolved once per document version, and only when a
+ * visible candidate needs it.
  */
 import { syntaxTree } from "@codemirror/language";
 import { type Text as DocText, type EditorSelection, type Extension, Prec, type Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
-import { lineEdit } from "@k2b/ui/text-editor/model";
 import {
   holdsDecorations,
   markdownEditorFocused,
@@ -22,10 +21,10 @@ import {
   revealedSelection,
 } from "./_lib/cursor-zone-field";
 import type { MarkdownRangeOptions } from "./_lib/list-structure";
-import { blockMathPattern, hasMathMarker, inlineMathPattern, mathMarkers } from "./_lib/math-syntax";
+import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
 import { findLigatures, frontMatterLength, type LigatureMatch } from "./lib/ligatures";
 
-type Span = { from: number; to: number; math?: boolean };
+type Span = { from: number; to: number };
 
 /** Syntax-tree nodes whose text is never prose. Children are not visited. */
 const EXCLUDED_NODES = new Set([
@@ -66,24 +65,12 @@ const notebookSyntax = (doc: DocText, options: MarkdownRangeOptions, cache: Weak
   if (frontMatter) spans.push({ from: 0, to: frontMatter });
   if (hasMathMarker(markdown)) {
     for (const pattern of [blockMathPattern(), inlineMathPattern()]) {
-      for (const match of markdown.matchAll(pattern)) spans.push({ from: match.index, to: match.index + match[0].length, math: true });
+      for (const match of markdown.matchAll(pattern)) spans.push({ from: match.index, to: match.index + match[0].length });
     }
   }
   spans.push(...(options.excludedRanges?.(markdown) ?? []));
   cache.set(doc, spans);
   return spans;
-};
-
-/** Carries the spans over to the new text when an edit of words only moves them and leaves the marks of every formula. */
-const followNotebookSyntax = ({ changes, startState, state }: ViewUpdate, cache: WeakMap<DocText, Span[]>): void => {
-  const spans = cache.get(startState.doc);
-  const edit = spans && lineEdit(changes, startState.doc, state.doc);
-  if (!edit || mathMarkers(edit.line.text) !== mathMarkers(startState.doc.lineAt(edit.line.from).text)) return;
-  cache.set(
-    state.doc,
-    // Words right beside a formula stay outside of it; words at the end of an open block belong to it.
-    spans.map(({ from, to, math }) => ({ from: changes.mapPos(from, math ? 1 : -1), to: changes.mapPos(to, math ? -1 : 1), math })),
-  );
 };
 
 /** Ligature candidates in the visible prose. */
@@ -185,7 +172,6 @@ export const ligaturesExtension = (options: MarkdownRangeOptions = {}): Extensio
           }
 
           update(update: ViewUpdate) {
-            if (update.docChanged) followNotebookSyntax(update, cache);
             const refresh = update.transactions.some(refreshesMarkdownDecorations);
             // While the button is down only pointer selections wait for the release; scrolling and edits keep the press-time selection.
             const held =

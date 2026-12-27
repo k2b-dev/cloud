@@ -16,7 +16,9 @@ import {
   createNotebookTablePresentation,
   listCommandsExtension,
   localChartPreviews,
+  markdownEditorFocused,
   notebookSourceFormulasExtension,
+  refreshMarkdownDecorationsEffect,
 } from "@k2b/editor/markdown";
 import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
@@ -334,6 +336,19 @@ function Harness() {
           release();
         }
       },
+      async readAgain(how) {
+        const current = view()!;
+        if (how === "click" || !current.state.field(markdownEditorFocused)) {
+          current.dispatch({ effects: refreshMarkdownDecorationsEffect.of() });
+          return;
+        }
+        // CodeMirror tells both changes of the focus a moment later.
+        const told = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
+        current.focus();
+        await told();
+        current.contentDOM.blur();
+        while (current.state.field(markdownEditorFocused)) await told();
+      },
       besideNew: () => drawnBesideNew(view()!),
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });
@@ -463,6 +478,8 @@ export type NoteHarness = {
   peerType: (after: string, insert: string) => void;
   /** One edit in the text, by this person or by the second one. */
   edit: (from: number, to: number, insert: string, by: "me" | "peer") => void;
+  /** What a click does once its button is up, or what leaving the editor does: both read the note again. */
+  readAgain: (how: "click" | "leave") => Promise<void>;
   /** What the editor draws now, and what one shows that is built from the same text and selection. */
   besideNew: () => { open: string[]; built: string[] };
   peerCursor: (inside: string, color?: string) => void;

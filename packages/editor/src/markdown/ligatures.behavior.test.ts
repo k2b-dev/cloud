@@ -75,18 +75,6 @@ describe("editor display ligatures", () => {
     }
   });
 
-  test("words typed beside a formula stay prose and those inside it stay literal", () => {
-    using editor = mount("Costs $12 a month\n\n$x -> y$\n");
-    const at = (text: string) => editor.view.state.doc.toString().indexOf(text);
-    editor.view.dispatch({ changes: { from: at("$x"), insert: "a -> b" } });
-    editor.view.dispatch({ changes: { from: at(" y$"), insert: " -> z" } });
-    editor.view.dispatch({ changes: { from: at(" y$") + 3, insert: "c => d" } });
-    editor.view.dispatch({ changes: { from: at(" a month"), insert: " => 13" } });
-    expect(editor.view.state.doc.toString()).toBe("Costs $12 => 13 a month\n\na -> b$x -> -> z y$c => d\n");
-    editor.view.dispatch({ selection: { anchor: 0 } });
-    expect(editor.symbols()).toEqual(["⇒", "→", "⇒"]);
-  });
-
   test("a cursor or selection touching a sequence reveals its characters", () => {
     const doc = "a -> b and c => d";
     using editor = mount(doc, doc.indexOf("->") + 1);

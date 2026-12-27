@@ -4,10 +4,10 @@ import {
   blockWidgetLineNavigationExtension,
   type CursorZoneState,
   cursorZoneStateField,
+  placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
-import { showBlockSource } from "./_lib/drawn-block";
 import { extractNamedBlocks } from "./lib/named-blocks";
 
 /**
@@ -18,7 +18,10 @@ export const blockAnchorsDrawnElsewhere = Facet.define<string, ReadonlySet<strin
 
 /** The anchor line `@name` above a block, shown as a quiet label until the caret enters the line. */
 class NamedBlockHandleWidget extends WidgetType {
-  constructor(private name: string) {
+  constructor(
+    private name: string,
+    private fromPos: number,
+  ) {
     super();
   }
 
@@ -31,13 +34,14 @@ class NamedBlockHandleWidget extends WidgetType {
     el.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
-      showBlockSource(view, el);
+      view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
+      view.focus();
     };
     return el;
   }
 
   override eq(other: WidgetType) {
-    return other instanceof NamedBlockHandleWidget && other.name === this.name;
+    return other instanceof NamedBlockHandleWidget && other.name === this.name && other.fromPos === this.fromPos;
   }
 
   override ignoreEvent() {
@@ -61,7 +65,7 @@ export const namedBlocksExtension = (): Extension => {
       if (state.facet(blockAnchorsDrawnElsewhere).has(block.type)) continue;
       if (selectionIntersectsRange(cursor, sourceVisibleRange.from, sourceVisibleRange.to)) continue;
       const handleDecoration = Decoration.replace({
-        widget: new NamedBlockHandleWidget(block.name),
+        widget: new NamedBlockHandleWidget(block.name, block.handleStart),
         block: true,
       }).range(block.handleStart, block.handleEnd);
       decorations.push(handleDecoration);
@@ -74,7 +78,7 @@ export const namedBlocksExtension = (): Extension => {
       ranges,
       hasSyntax: decorations.length > 0,
     };
-  }, "text");
+  });
 
   return [
     stateField,

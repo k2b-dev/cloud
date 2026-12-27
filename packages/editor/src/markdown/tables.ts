@@ -289,19 +289,19 @@ const buildLivePreviewDecorations = (state: EditorState, tableNode: { from: numb
 
 /**
  * DataTable-style table preview. Click → dispatches cursor to the table's
- * start, read from the widget's own element, so the source-show range fires
- * and the user can edit inline.
+ * start (`fromPos`, captured at decoration time) so the source-show
+ * range fires and the user can edit inline.
  *
  * The click handler lives on the widget DOM, not in a view-level
  * `mousedown`, because `view.posAtDOM(target)` falls back to
  * `state.doc.length` for nodes inside a `contenteditable=false` widget
  * — that fallback was the cause of the "click jumps to end of doc" bug.
+ * Capturing the start position at construction sidesteps the problem.
  */
 class TableWidget extends WidgetType {
   constructor(
     private data: TableData,
-    /** Where the table starts behind its anchor line. */
-    private offset: number,
+    private fromPos: number,
     private presentation: PrettyTableOptions,
   ) {
     super();
@@ -330,7 +330,7 @@ class TableWidget extends WidgetType {
       }
       event.preventDefault();
       event.stopPropagation();
-      view.dispatch({ selection: { anchor: view.posAtDOM(container) + this.offset }, effects: placeMarkdownCaret.of() });
+      view.dispatch({ selection: { anchor: this.fromPos }, effects: placeMarkdownCaret.of() });
       view.focus();
     };
     // CM's default `dblclick` handler runs INDEPENDENTLY of mousedown.
@@ -351,7 +351,7 @@ class TableWidget extends WidgetType {
   override eq(other: WidgetType) {
     return (
       other instanceof TableWidget &&
-      other.offset === this.offset &&
+      other.fromPos === this.fromPos &&
       other.presentation === this.presentation &&
       sameTableData(this.data, other.data)
     );
@@ -491,7 +491,7 @@ const scanTables = (state: EditorState, presentation: PrettyTableOptions): Table
       }
 
       const blockDeco = Decoration.replace({
-        widget: new TableWidget(data, node.from - rangeFrom, presentation),
+        widget: new TableWidget(data, node.from, presentation),
         block: true,
       }).range(rangeFrom, node.to);
       decorations.push(blockDeco);

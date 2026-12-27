@@ -35,47 +35,6 @@ export const changedMarkdownBlocks = (tr: Transaction): readonly MarkdownSpan[] 
   return merged;
 };
 
-/** What the tree marks as something else than words. A `$`, a `#` or another mark of a notebook inside it is only a sign. */
-const NOT_PROSE = new Set(["FencedCode", "CodeBlock", "InlineCode", "HeaderMark", "URL"]);
-type NamedSpan = MarkdownSpan & { name: string };
-const notProse = (tree: Tree, from: number, to: number): NamedSpan[] => {
-  const found: NamedSpan[] = [];
-  tree.iterate({
-    from,
-    to,
-    enter: ({ name, from, to }) => {
-      if (!NOT_PROSE.has(name)) return;
-      found.push({ name, from, to });
-      return false;
-    },
-  });
-  return found;
-};
-
-/**
- * Whether an edit makes words code or code words again, anywhere in the note: an open fence takes everything below it, a
- * backtick the rest of its paragraph. The edited line does not tell. While the parser is not done with the note, its
- * last part is left out; the finished tree arrives in a transaction of its own.
- */
-export const changesProse = (tr: Transaction): boolean => {
-  const before = syntaxTree(tr.startState);
-  const after = syntaxTree(tr.state);
-  const back = tr.changes.invertedDesc;
-  const end = after.length < tr.state.doc.length ? after.length : Number.POSITIVE_INFINITY;
-  const moved = (was: number, now: number) => now < tr.changes.mapPos(was, -1) || now > tr.changes.mapPos(was, 1);
-  return changedMarkdownBlocks(tr).some(({ from, to }) => {
-    const old = notProse(before, back.mapPos(from, -1), back.mapPos(to, 1)).filter((span) => tr.changes.mapPos(span.to, -1) < end);
-    const now = notProse(after, from, to).filter((span) => span.to < end);
-    return (
-      old.length !== now.length ||
-      now.some((span, index) => {
-        const was = old[index]!;
-        return span.name !== was.name || moved(was.from, span.from) || moved(was.to, span.to);
-      })
-    );
-  });
-};
-
 export const mergeMarkdownSpans = (spans: MarkdownSpan[]): MarkdownSpan[] => {
   const merged: MarkdownSpan[] = [];
   for (const span of spans.sort((a, b) => a.from - b.from)) {

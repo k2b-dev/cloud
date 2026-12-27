@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import type { EditorState, Extension, Range, Text, Transaction } from "@codemirror/state";
+import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import katex from "katex";
@@ -8,11 +8,11 @@ import {
   blockWidgetLineNavigationExtension,
   type CursorZoneState,
   cursorZoneStateField,
+  placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
-import { showBlockSource } from "./_lib/drawn-block";
-import { blockMathPattern, inlineMathPattern, mathMarkers } from "./_lib/math-syntax";
+import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
 import { codeFenceLanguage } from "./lib/markdown-fences";
 
 // =============================================================================
@@ -101,7 +101,10 @@ class InlineMathWidget extends WidgetType {
 }
 
 class BlockMathWidget extends WidgetType {
-  constructor(private latex: string) {
+  constructor(
+    private latex: string,
+    private fromPos: number,
+  ) {
     super();
   }
 
@@ -112,7 +115,8 @@ class BlockMathWidget extends WidgetType {
     container.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
-      showBlockSource(view, container);
+      view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
+      view.focus();
     };
     container.ondblclick = (event) => {
       event.stopPropagation();
@@ -138,7 +142,7 @@ class BlockMathWidget extends WidgetType {
   }
 
   override eq(other: WidgetType) {
-    return other instanceof BlockMathWidget && other.latex === this.latex;
+    return other instanceof BlockMathWidget && other.latex === this.latex && other.fromPos === this.fromPos;
   }
 
   override ignoreEvent() {
@@ -146,18 +150,23 @@ class BlockMathWidget extends WidgetType {
   }
 }
 
-/** Whether an edit can make, end or change the place of a formula: it changes the marks in its lines, or one of the lines
- *  has the mark of a formula that stands alone, which only counts without words beside it. A code block in the
- *  language `math` is a formula too. Edits inside a drawn formula are found by its range, and the field sees when an edit
- *  makes a formula code. */
+/** Predicate for the incremental cursor-zone mode. Cheap O(insert + 4)
+ *  scan to decide whether a doc change might introduce or remove a
+ *  math marker — `$` or a backslash delimiter in the inserted text or the ±2 char
+ *  window around it. False positives (e.g. typing `$` inside code)
+ *  fall back to a baseline rebuild; false negatives would leave
+ *  stale decorations, so the predicate is intentionally generous. */
 const changesMightAffectMath = (tr: Transaction): boolean => {
   let might = false;
-  tr.changes.iterChanges((fromA, toA, fromB, toB) => {
+  tr.changes.iterChanges((_fromA, _toA, fromB, toB, inserted) => {
     if (might) return;
-    const lines = (doc: Text, from: number, to: number) => doc.sliceString(doc.lineAt(from).from, doc.lineAt(to).to);
-    const before = lines(tr.startState.doc, fromA, toA);
-    const after = lines(tr.state.doc, fromB, toB);
-    might = mathMarkers(before) !== mathMarkers(after) || /\$\$|\\[[\]]/.test(after) || /(?:```|~~~).*math/i.test(`${before}\n${after}`);
+    if (hasMathMarker(inserted.toString())) {
+      might = true;
+      return;
+    }
+    const from = Math.max(0, fromB - 2);
+    const to = Math.min(tr.state.doc.length, toB + 2);
+    might = hasMathMarker(tr.state.doc.sliceString(from, to));
   });
   return might;
 };
@@ -189,7 +198,7 @@ const buildKatexDecorations = (state: EditorState): CursorZoneState => {
           if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
           const latex = lines.slice(1, -1).join("\n");
           const blockDecoration = Decoration.replace({
-            widget: new BlockMathWidget(latex),
+            widget: new BlockMathWidget(latex, node.from),
             block: true,
           }).range(node.from, node.to);
           decorations.push(blockDecoration);
@@ -215,7 +224,7 @@ const buildKatexDecorations = (state: EditorState): CursorZoneState => {
    * same match → infinite loop → tab freeze. Observed when the doc
    * contained a `$$…$$` or `\[…\]` inside a code block.
    */
-  const scanMath = (re: RegExp, makeWidget: (latex: string) => WidgetType, blockWidget: boolean) => {
+  const scanMath = (re: RegExp, makeWidget: (latex: string, from: number) => WidgetType, blockWidget: boolean) => {
     let match: RegExpExecArray | null = re.exec(doc);
     while (match !== null) {
       const from = match.index;
@@ -243,16 +252,15 @@ const buildKatexDecorations = (state: EditorState): CursorZoneState => {
       const skip = intersectsMarkdownSpans(code, from, to) || cursorInside;
       match = re.exec(doc);
       if (skip) continue;
-      const decoration = Decoration.replace(blockWidget ? { widget: makeWidget(latex), block: true } : { widget: makeWidget(latex) }).range(
-        from,
-        to,
-      );
+      const decoration = Decoration.replace(
+        blockWidget ? { widget: makeWidget(latex, from), block: true } : { widget: makeWidget(latex, from) },
+      ).range(from, to);
       decorations.push(decoration);
       if (blockWidget) atomicDecorations.push(decoration);
     }
   };
 
-  scanMath(blockMathPattern(), (latex) => new BlockMathWidget(latex), true);
+  scanMath(blockMathPattern(), (latex, from) => new BlockMathWidget(latex, from), true);
   scanMath(inlineMathPattern(), (latex) => new InlineMathWidget(latex), false);
 
   return {

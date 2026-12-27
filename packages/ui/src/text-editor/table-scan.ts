@@ -39,9 +39,3 @@ export const followTables = (scan: TableScan, changes: ChangeSet, before: Text, 
     tables: scan.tables.map((table, at) => (at === index ? edited! : table.from > line.from ? moved(table, delta) : table)),
   };
 };
-
-const shown = ({ columns, align, lines }: Table) =>
-  JSON.stringify([columns, align, lines.map((line) => line.cells.map((cell) => cell.text))]);
-
-/** Whether two tables show the same, wherever they stand in the text. */
-export const sameTable = (a: Table, b: Table): boolean => a === b || shown(a) === shown(b);

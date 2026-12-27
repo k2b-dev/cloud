@@ -14,6 +14,7 @@
  *  - every structural action is one transaction, so one undo step.
  */
 import { history, historyKeymap, isolateHistory } from "@codemirror/commands";
+import { syntaxTree } from "@codemirror/language";
 import {
   type ChangeDesc,
   ChangeSet,
@@ -34,7 +35,7 @@ import { type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
 import { textEditorMessages } from "./messages";
-import { followTables, sameTable } from "./table-scan";
+import { followTables } from "./table-scan";
 
 export type TableTarget = { tableFrom: number; rowFrom: number; columnFrom: number; row: number; column: number };
 /** Resolve a server-returned identity against the current document immediately before focus. */
@@ -340,15 +341,12 @@ class GridWidget extends WidgetType {
     readonly table: T.Table,
     readonly readOnly: boolean,
     readonly drawn: DrawnHeight,
-    /** Changes with every requested refresh: a shape deferred during composition is patched although the table is equal. */
-    readonly refresh: object | null,
   ) {
     super();
   }
-  // An edit elsewhere leaves the grid as it is drawn; its place in the text is read from the DOM when it matters.
-  override eq(other: GridWidget) {
-    return other.readOnly === this.readOnly && other.refresh === this.refresh && sameTable(other.table, this.table);
-  }
+  // Always update the existing DOM on document/refresh transactions. A shape
+  // deferred during composition must be patched even when the next table value
+  // is equal; app-owned formulas may also depend on cells outside this table.
   override toDOM(view: EditorView) {
     const wrap = document.createElement("div");
     wrap.className = "k2b-ste-table";
@@ -897,7 +895,7 @@ const patchGrid = (view: EditorView, t: T.Table, dom: HTMLElement, refreshPresen
     parent.toggleAttribute("data-extra", extra);
     if (el.dataset.raw === raw) {
       if (!refreshPresentation || !view.state.facet(tableHost)?.renderCell) return;
-      // Another cell of this table changed: only a result that depends on it is drawn again.
+      // The host may read more than this cell, so every result is made again. Only another one changes the page.
       if (el.dataset.editing !== "1") {
         const next = el.cloneNode(false) as HTMLElement;
         renderCell(view, next, raw, t, r, c);
@@ -1878,20 +1876,17 @@ export const htmlTableGrid = (html: string): string[][] | null => {
   return rows.filter((row) => row.length).length ? rows.filter((row) => row.length) : null;
 };
 
-const decorate = (state: EditorState, previous: DecorationSet = Decoration.none, changes?: ChangeDesc, refresh?: object): DecorationSet => {
+const decorate = (state: EditorState, previous: DecorationSet = Decoration.none, changes?: ChangeDesc): DecorationSet => {
   const drawn = new Map<number, DrawnHeight>();
-  let last = refresh ?? null;
   for (const cursor = previous.iter(); cursor.value; cursor.next()) {
     const widget = cursor.value.spec.widget;
-    if (!(widget instanceof GridWidget)) continue;
-    drawn.set(changes ? changes.mapPos(cursor.from, 1) : cursor.from, widget.drawn);
-    last ??= widget.refresh;
+    if (widget instanceof GridWidget) drawn.set(changes ? changes.mapPos(cursor.from, 1) : cursor.from, widget.drawn);
   }
   return Decoration.set(
     tablesIn(state).map((t) => {
       const shape = shapeOf(t);
       const known = drawn.get(t.from);
-      const widget = new GridWidget(t, state.readOnly, known?.shape === shape ? known : { shape, height: null }, last);
+      const widget = new GridWidget(t, state.readOnly, known?.shape === shape ? known : { shape, height: null });
       return Decoration.replace({ widget, block: true }).range(t.from, t.to);
     }),
     true,
@@ -1936,12 +1931,13 @@ export const tableGrid = (): Extension => [
   tableScan,
   StateField.define<DecorationSet>({
     create: (state) => decorate(state),
-    update: (value, tr) => {
-      const refresh = tr.effects.some((e) => e.is(refreshTables)) ? {} : undefined;
-      return tr.docChanged || refresh || tr.startState.readOnly !== tr.state.readOnly
-        ? decorate(tr.state, value, tr.changes, refresh)
-        : value;
-    },
+    update: (value, tr) =>
+      tr.docChanged ||
+      tr.effects.some((e) => e.is(refreshTables)) ||
+      tr.startState.readOnly !== tr.state.readOnly ||
+      syntaxTree(tr.startState) !== syntaxTree(tr.state)
+        ? decorate(tr.state, value, tr.changes)
+        : value,
     provide: (field) => [EditorView.decorations.from(field), EditorView.atomicRanges.of((view) => view.state.field(field))],
   }),
   followChanges,

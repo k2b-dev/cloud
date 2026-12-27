@@ -1,6 +1,4 @@
-import { RangeSet } from "@codemirror/state";
-import { type Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import { lineEdit } from "@k2b/ui/text-editor/model";
+import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
 /**
  * The note page's arrangement: CodeMirror grows inside the page's scroll area
@@ -18,27 +16,6 @@ const noteScrollerTheme = EditorView.theme({
   "&.cm-editor .cm-scroller": { overflowX: "clip", overflowY: "visible" },
 });
 
-const drawnSets = (sets: readonly (DecorationSet | ((view: EditorView) => DecorationSet))[]) =>
-  sets.filter((set): set is DecorationSet => typeof set !== "function");
-
-/** Whether an update draws whole lines or blocks, and not only words inside lines and cells that are there. */
-const drawsBlocks = ({ startState, state, changes, docChanged }: ViewUpdate): boolean => {
-  const edit = docChanged ? lineEdit(changes, startState.doc, state.doc) : null;
-  if (docChanged && !edit) return true;
-  let blocks = false;
-  const compare = (before?: Decoration | null, after?: Decoration | null) => {
-    // The table of an edited row stays and changes its cells in place.
-    if (edit?.kind === "row" && before && after) return;
-    blocks ||= before?.spec.block === true || after?.spec.block === true;
-  };
-  // Only a field can give block decorations; those of a view plugin are functions here.
-  RangeSet.compare(drawnSets(startState.facet(EditorView.decorations)), drawnSets(state.facet(EditorView.decorations)), changes.desc, {
-    compareRange() {},
-    comparePoint: (_from, _to, before, after) => compare(before, after),
-  });
-  return blocks;
-};
-
 /**
  * CodeMirror builds the lines it scrolled to in several DOM steps and locks the
  * content's height only for the last one. A layout between the earlier steps
@@ -52,21 +29,11 @@ const drawsBlocks = ({ startState, state, changes, docChanged }: ViewUpdate): bo
  */
 const lockHeightWhileRendering = ViewPlugin.fromClass(
   class {
-    private viewport: { from: number; to: number };
-
-    constructor(private readonly view: EditorView) {
-      this.viewport = view.viewport;
-    }
+    constructor(private readonly view: EditorView) {}
 
     // Plugins update right before CodeMirror's DOM update, with the height it knows from its height map.
     // CSS pixels, as in CodeMirror's own lock.
-    update(update: ViewUpdate) {
-      const { view, changes } = update;
-      const from = changes.mapPos(this.viewport.from, -1);
-      const to = changes.mapPos(this.viewport.to, 1);
-      this.viewport = view.viewport;
-      // Resolving the lock costs a style pass, so a key that only changes words goes without it.
-      if (from === view.viewport.from && to === view.viewport.to && !drawsBlocks(update)) return;
+    update({ view }: ViewUpdate) {
       const content = view.contentDOM;
       content.style.minHeight = `${view.contentHeight / view.scaleY}px`;
       void getComputedStyle(content).minHeight;

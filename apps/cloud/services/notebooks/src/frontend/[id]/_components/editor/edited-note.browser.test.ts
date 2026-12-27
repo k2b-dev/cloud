@@ -1,6 +1,6 @@
 /**
- * The editor draws again only what an edit can change (#6943). An edit can change the meaning of text far away, such as
- * a fence that opens above a formula. So after each edit the open editor must show what a new one shows.
+ * An edit can change the meaning of text far away, such as a fence that opens above a formula. The next click, and
+ * leaving the editor, read the note again. After either the open editor must show what a new one shows (#6943).
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
@@ -80,6 +80,8 @@ const PIECES = [
   "- [ ] ",
   " -> ",
   "#tag ",
+  "#project/alpha ",
+  "/alpha",
   "$x$",
   "`$y$`",
   "echo $HOME\n",
@@ -113,7 +115,7 @@ const showsTheSame = async (page: Page, context: string) => {
 };
 
 test.each([1, 2, 3])(
-  "the open editor shows what a new one shows after each of many random edits by two people, seed %d",
+  "after an edit and a click, or after leaving, the open editor shows what a new one shows, by two people, seed %d",
   async (seed) => {
     const next = random(seed);
     const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
@@ -126,14 +128,16 @@ test.each([1, 2, 3])(
       let open: { end: string; at: number }[] = [];
       const edit = async (from: number, to: number, insert: string) => {
         const by = next() < 0.3 ? "peer" : "me";
-        const context = JSON.stringify({ by, from, to, insert, text });
+        const how = next() < 0.3 ? "leave" : "click";
+        const context = JSON.stringify({ by, how, from, to, insert, text });
         text = text.slice(0, from) + insert + text.slice(to);
         const after = await page.evaluate(
-          ([from, to, insert, by]) => {
+          async ([from, to, insert, by, how]) => {
             window.noteHarness.edit(from, to, insert, by);
+            await window.noteHarness.readAgain(how);
             return { text: window.noteHarness.editorText(), ...window.noteHarness.besideNew() };
           },
-          [from, to, insert, by] as const,
+          [from, to, insert, by, how] as const,
         );
         expect(after.text).toBe(text);
         expect(after.open, context).toEqual(after.built);
@@ -169,33 +173,3 @@ test.each([1, 2, 3])(
   },
   120_000,
 );
-
-test("formulas are drawn again as soon as a code block above them is closed, also when another person writes it", async () => {
-  const costs = "# Costs\n\nWrite here\n\n$$\nE = mc^2\n$$\n\nInline $a^2 + b^2$ here.\n\nLast line";
-  for (const line of ["echo $HOME", "const a = `${b}`;"])
-    for (const by of ["me", "peer"] as const) {
-      const page = await openNote(browser, server.url, costs, "Costs", VIEWPORT);
-      const errors = pageErrors(page);
-      try {
-        const formulas = page.locator(".cm-katex-block, .cm-katex-inline");
-        expect(await formulas.count()).toBe(2);
-        if (by === "me") {
-          await page.evaluate(() => window.noteHarness.placeCaret("Write here", "Write here".length));
-          for (const key of ["Enter", "Enter", "`", "`", "`", "Escape", "Enter"]) await page.keyboard.press(key);
-          await page.keyboard.type(line);
-          for (const key of ["Enter", "`", "`", "`"]) await page.keyboard.press(key);
-        } else
-          await page.evaluate((line) => {
-            let at = "# Costs\n\nWrite here".length;
-            for (const key of ["\n", "\n", "`", "`", "`", "\n", ...line, "\n", "`", "`", "`"])
-              window.noteHarness.edit(at, at++, key, "peer");
-          }, line);
-        await page.evaluate(() => window.noteHarness.settle());
-        expect(await formulas.count(), `${line}, ${by}`).toBe(2);
-        await showsTheSame(page, `${line}, ${by}`);
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
-      }
-    }
-}, 120_000);

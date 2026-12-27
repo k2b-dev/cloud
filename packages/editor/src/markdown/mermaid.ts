@@ -9,10 +9,10 @@ import {
   blockWidgetLineNavigationExtension,
   type CursorZoneState,
   cursorZoneStateField,
+  placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
-import { drawnBlockRemoved, onDrawnBlockRemoved, showBlockSource } from "./_lib/drawn-block";
 import { codeFenceLanguage } from "./lib/markdown-fences";
 import { MermaidEditorPreview, type MermaidPreviewState } from "./mermaid-preview";
 import { renderMermaid } from "./mermaid-render";
@@ -49,28 +49,42 @@ const evictOldestSvg = (globalSvgCache: Map<string, { svg: string; timestamp: nu
   if (oldestKey !== undefined) globalSvgCache.delete(oldestKey);
 };
 
-/** Mermaid draws into an element with this id, which must be unique in the page. */
-let renders = 0;
-const nextRenderId = () => `mermaid-${++renders}-${Date.now()}`;
+interface MermaidBlockParams {
+  code: string;
+  id: string;
+  fromPos: number;
+}
 
 class MermaidWidget extends WidgetType {
+  private code: string;
+  private id: string;
+  private fromPos: number;
+  private renderTimer: ReturnType<typeof setTimeout> | null = null;
+  private dispose?: () => void;
+
   constructor(
-    private code: string,
+    { code, id, fromPos }: MermaidBlockParams,
     private options: MermaidOptions,
     private globalSvgCache: Map<string, { svg: string; timestamp: number }>,
   ) {
     super();
+    this.code = code;
+    this.id = `mermaid-${id}`;
+    this.fromPos = fromPos;
   }
 
   override eq(other: MermaidWidget) {
-    return other.code === this.code;
+    return other.code === this.code && other.fromPos === this.fromPos;
   }
 
   override toDOM(view: EditorView) {
     const container = document.createElement("div");
     container.className = "cm-mermaid-widget !m-0";
     container.setAttribute("contenteditable", "false");
-    const edit = () => showBlockSource(view, container);
+    const edit = () => {
+      view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
+      view.focus();
+    };
     // At fit a press edits the source, as it always has. Zoomed in, a press
     // may start a pan, so only a click without dragging edits.
     const zoomedIn = () => container.querySelector(".k2b-zoom-pan[data-zoomed]") !== null;
@@ -96,7 +110,7 @@ class MermaidWidget extends WidgetType {
     // Bump the timestamp so the LRU reflects "recently used".
     if (cached) cached.timestamp = Date.now();
     const [state, setState] = createSignal<MermaidPreviewState>(cached ? { kind: "ready", svg: cached.svg } : { kind: "loading" });
-    const dispose = render(
+    this.dispose = render(
       () =>
         createComponent(MermaidEditorPreview, {
           state,
@@ -109,44 +123,49 @@ class MermaidWidget extends WidgetType {
     );
     // Only schedule the expensive mermaid.render (~50–200ms Dagre layout)
     // when there is nothing cached to display.
-    let drawn = true;
-    const timer = cached
-      ? undefined
-      : setTimeout(
-          () =>
-            void this.renderDiagram((state) => {
-              if (drawn) setState(state);
-            }),
-          500,
-        );
-    // The pending drawing keeps a reference to the element; a removed one must not render into a detached node.
-    onDrawnBlockRemoved(container, () => {
-      drawn = false;
-      clearTimeout(timer);
-      dispose();
-    });
+    if (!cached) this.debouncedRender(setState);
 
     container.appendChild(wrapper);
     return container;
   }
 
-  /** The code block was deleted or changed, or it scrolled out of the drawn part of the note. */
-  override destroy(dom: HTMLElement) {
-    drawnBlockRemoved(dom);
+  /** Called by CM when the widget's DOM is being removed (user
+   *  deleted the code block, scrolled it out of the viewport, or
+   *  the doc changed enough to invalidate the decoration). Without
+   *  this, the 500ms debounced timer keeps a reference to the
+   *  detached element and renders into a node that is no longer in
+   *  the document — wasted work that piles up on rapid edits. */
+  override destroy(_dom: HTMLElement) {
+    if (this.renderTimer) {
+      clearTimeout(this.renderTimer);
+      this.renderTimer = null;
+    }
+    this.dispose?.();
+    this.dispose = undefined;
+  }
+
+  private debouncedRender(setState: (state: MermaidPreviewState) => void) {
+    if (this.renderTimer) clearTimeout(this.renderTimer);
+
+    this.renderTimer = setTimeout(() => {
+      this.renderTimer = null;
+      void this.renderDiagram(setState);
+    }, 500);
   }
 
   private async renderDiagram(setState: (state: MermaidPreviewState) => void) {
     try {
       const cacheKey = svgCacheKey(this.code);
-      const { svg } = await renderMermaid(mermaid, this.options.configuration({ dark: isDarkTheme() }), nextRenderId(), this.code);
+      const renderId = `${this.id}-${Date.now()}`;
+      const { svg } = await renderMermaid(mermaid, this.options.configuration({ dark: isDarkTheme() }), renderId, this.code);
 
       this.globalSvgCache.set(cacheKey, { svg, timestamp: Date.now() });
 
       if (this.globalSvgCache.size > SVG_CACHE_MAX) evictOldestSvg(this.globalSvgCache);
 
-      setState({ kind: "ready", svg });
+      if (this.dispose) setState({ kind: "ready", svg });
     } catch (error) {
-      setState({ kind: "error", message: error instanceof Error ? error.message : String(error) });
+      if (this.dispose) setState({ kind: "error", message: error instanceof Error ? error.message : String(error) });
     }
   }
 
@@ -154,7 +173,7 @@ class MermaidWidget extends WidgetType {
    *  render poorly outside a browser. */
   private async renderExportSvg(): Promise<string> {
     const config = this.options.configuration({ dark: isDarkTheme() });
-    return (await renderMermaid(mermaid, { ...config, htmlLabels: false }, nextRenderId(), this.code)).svg;
+    return (await renderMermaid(mermaid, { ...config, htmlLabels: false }, `${this.id}-export-${Date.now()}`, this.code)).svg;
   }
 
   override ignoreEvent() {
@@ -179,6 +198,7 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
     const atomicDecorations: Range<Decoration>[] = [];
     const ranges: { from: number; to: number }[] = [];
     const cursor = revealedSelection(state)?.main;
+    let widgetId = 0;
 
     syntaxTree(state).iterate({
       enter: ({ type, from, to }) => {
@@ -192,7 +212,15 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
             if (selectionIntersectsRange(cursor, from, to)) return false;
             const code = lines.slice(1, -1).join("\n");
             const decoration = Decoration.replace({
-              widget: new MermaidWidget(code, options, cache),
+              widget: new MermaidWidget(
+                {
+                  code,
+                  id: `${from}-${widgetId++}`,
+                  fromPos: from,
+                },
+                options,
+                cache,
+              ),
               block: true,
             }).range(from, to);
             decorations.push(decoration);

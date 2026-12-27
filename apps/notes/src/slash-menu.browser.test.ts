@@ -190,6 +190,24 @@ describe("Notes: slash menu", () => {
     await page.getByText("plan.pdf").first().waitFor();
   }, 15_000);
 
+  test("a tag at the end of the note becomes a pill after the person left the editor and clicks another line", async () => {
+    await newNote();
+    await page.keyboard.type("Milch");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Brot");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Plan #kitchen");
+    await content().evaluate((element) => (element as HTMLElement).blur());
+    await settled(page);
+    await page.locator(".cm-line", { hasText: "Milch" }).click();
+    const pill = page.locator(".n-tagpill", { hasText: "#kitchen" });
+    await pill.waitFor();
+    await page.locator(".cm-line", { hasText: "Brot" }).click();
+    await page.keyboard.type("abc");
+    await pill.waitFor();
+    expect(await content().innerText()).toContain("abc");
+  }, 15_000);
+
   test("selecting a row moves nothing, keeps its icon tile, and the hint stays quieter than the label", async () => {
     await newNote();
     await page.keyboard.type("/");

@@ -146,6 +146,30 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
+  for (const by of ["typed", "written by another person"] as const)
+    test(`a tag with a slash that is ${by} becomes one pill, and its x removes all of it`, async () => {
+      const { page, close } = await open({ doc: "# Costs\n\nWrite here\n\nLast line" });
+      try {
+        const words = " #project/alpha for the kickoff";
+        if (by === "typed") {
+          await page.evaluate(() => window.noteHarness.placeCaret("Write here", "Write here".length));
+          await page.keyboard.type(words);
+        } else
+          await page.evaluate((words) => {
+            for (let at = 0; at < words.length; at++) window.noteHarness.peerType(`Write here${words.slice(0, at)}`, words[at]!);
+          }, words);
+        await page.locator(".cm-line", { hasText: "Last line" }).click();
+        const pill = page.locator(".cm-tag-pill");
+        await playwrightExpect(pill).toHaveText(["#project/alpha"]);
+        expect(await pill.getAttribute("href")).toBe("/app/notebooks/Book01/tags/project%2Falpha");
+        await page.locator(".nb-inline-tag").hover();
+        await page.locator(".cm-tag-remove").click();
+        expect(await text(page)).toBe("# Costs\n\nWrite here for the kickoff\n\nLast line");
+      } finally {
+        await close();
+      }
+    });
+
   test("tag actions on touch pick an existing tag, never apply a stale choice and honor lost write access", async () => {
     const doc = "Start\n\n#green #blue\n\nEnd";
     const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 }, colorScheme: "dark" } });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ChangeSet, Text } from "@codemirror/state";
 import { lineEdit, scanTables } from "./markdown-table";
-import { followTables, sameTable } from "./table-scan";
+import { followTables } from "./table-scan";
 
 const note = `Intro with words
 
@@ -154,13 +154,6 @@ describe("tables followed through edits", () => {
       const changes = ChangeSet.of({ from, insert: "x" }, doc.length);
       expect(followTables(scan, changes, doc, changes.apply(doc)), at).not.toBeNull();
     }
-  });
-
-  test("a table that only moved is the same table; a changed cell or alignment is not", () => {
-    const [table] = scanTables("| A | B |\n| - | - |\n| 1 | 2 |").tables;
-    expect(sameTable(table!, scanTables("New line\n\n| A | B |\n| - | - |\n| 1 | 2 |").tables[0]!)).toBe(true);
-    expect(sameTable(table!, scanTables("| A | B |\n| - | - |\n| 1 | 3 |").tables[0]!)).toBe(false);
-    expect(sameTable(table!, scanTables("| A | B |\n| - | -: |\n| 1 | 2 |").tables[0]!)).toBe(false);
   });
 });
 

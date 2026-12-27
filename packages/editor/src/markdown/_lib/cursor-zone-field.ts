@@ -5,7 +5,7 @@
  *
  * # Two modes
  *
- * The field supports three operating modes:
+ * The field supports two operating modes:
  *
  *  - **Default mode** (no `incremental` option): rebuild on every
  *    doc change and every newly delivered syntax tree, rebuild on
@@ -16,19 +16,12 @@
  *  - **Incremental mode** (with `incremental.changesMightAffectSyntax`):
  *    on doc change, skip the rebuild when the doc has no relevant
  *    marker syntax AND the change doesn't introduce any, OR when
- *    the existing ranges are unaffected by the change. A change that
- *    makes words code, or code words, always rebuilds. A newly
+ *    the existing ranges are unaffected by the change. A newly
  *    delivered syntax tree always rebuilds, also when it arrives
  *    with a doc change that carries it past its old end. Used by
  *    extensions whose `build` does a full `doc.toString() +
  *    regex.matchAll()` pass (katex, tag-pill) — those
  *    rebuilds are expensive enough to be worth gating.
- *
- *  - **Text mode** (`"text"`): for blocks that `build` finds in the
- *    text alone, such as notices and anchor lines. An edit of words
- *    inside one line cannot make or end such a block, so everything
- *    only moves with it (`followBlocks`). Any other change reads the
- *    whole text again. A new syntax tree changes nothing here.
  *
  * Each caller (images, links, tag-pill, info-blocks, katex) tracks
  * the source-byte ranges where editing should reveal raw markdown
@@ -51,8 +44,6 @@ import type { EditorSelection, EditorState, Extension, SelectionRange, Transacti
 import { Prec, StateEffect, StateField } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
 import { Decoration, EditorView, keymap, ViewPlugin } from "@codemirror/view";
-import { lineEdit } from "@k2b/ui/text-editor/model";
-import { changesProse } from "./changed-blocks";
 
 export type CursorZoneRange = { from: number; to: number };
 
@@ -66,8 +57,6 @@ export type CursorZoneState = {
   /** Source-byte ranges where the cursor "activates" the source
    *  (i.e. hides the widget so the user can edit raw markdown). */
   ranges: CursorZoneRange[];
-  /** Set by the field: the ranges that show their source, see `revealedRanges`. */
-  revealed?: string;
   /** Incremental mode only: `true` if the doc currently contains
    *  any relevant marker syntax. Lets the field skip the rebuild
    *  when both this AND the per-change predicate return falsy. */
@@ -77,9 +66,7 @@ export type CursorZoneState = {
 export type IncrementalOptions = {
   /** Cheap predicate run on every doc-change transaction. Returns
    *  `true` if the inserted text OR a small window around the
-   *  change might introduce / remove relevant marker syntax. It
-   *  need not care about code: the field compares the code that the
-   *  parser found before and after the change, anywhere in the note.
+   *  change might introduce / remove relevant marker syntax.
    *
    *  Bias: when in doubt, return `true` — a false positive only
    *  costs a rebuild (back to baseline). A false negative leaves
@@ -307,45 +294,31 @@ export const blockWidgetLineNavigationExtension = <T>(
   );
 };
 
-/** Which of the ranges show their source, by their place in the list. A state keeps the answer it was drawn with; as
- *  long as it stays the same, a moved caret, a released press and a changed focus draw nothing again. */
-export const revealedRanges = (state: EditorState, ranges: CursorZoneRange[]): string => {
+/** Identity of the range the cursor currently sits inside, or
+ *  `null` if it sits outside all ranges. A cursor-only transaction
+ *  needs a rebuild only when this answer changes. */
+const cursorKey = (state: EditorState, ranges: CursorZoneRange[]): string | null => {
   const cursor = revealedSelection(state)?.main;
-  return cursor ? ranges.flatMap((range, index) => (selectionIntersectsRange(cursor, range.from, range.to) ? [index] : [])).join(",") : "";
+  if (ranges.length === 0 || !cursor) return null;
+  const hits: number[] = [];
+  for (const r of ranges) {
+    if (selectionIntersectsRange(cursor, r.from, r.to)) hits.push(r.from);
+  }
+  return hits.length > 0 ? hits.sort((a, b) => a - b).join(",") : null;
 };
 
-/** Whole lines, moved with an edit. */
-export const followRange = <T extends CursorZoneRange>(tr: Transaction, range: T): T => ({
-  ...range,
-  from: tr.changes.mapPos(range.from, -1),
-  to: tr.changes.mapPos(range.to, 1),
-});
-
-/**
- * The ranges of blocks that were found in the text alone, moved along with an edit inside one line of words, or `null`
- * when the text must be scanned again: the edit can make or end a block, it changes a drawn block, or the caret enters
- * or leaves one. With the ranges, the decorations are the old ones, mapped through the changes.
- */
-export const followBlocks = <T extends CursorZoneRange>(tr: Transaction, ranges: T[], drawn: DecorationSet): T[] | null => {
-  const edit = lineEdit(tr.changes, tr.startState.doc, tr.newDoc);
-  if (!edit) return null;
-  let changesDrawn = false;
-  drawn.between(edit.line.from, edit.line.to - edit.delta, () => {
-    changesDrawn = true;
-    return false;
-  });
-  if (changesDrawn) return null;
-  const moved = ranges.map((range) => followRange(tr, range));
-  return revealedRanges(tr.startState, ranges) === revealedRanges(tr.state, moved) ? moved : null;
-};
+const intersectsAnyRange = (ranges: CursorZoneRange[], from: number, to: number): boolean =>
+  ranges.some((r) => (from >= r.from && from < r.to) || (to > r.from && to <= r.to) || (from <= r.from && to >= r.to));
 
 /** True if any of the transaction's changed regions intersects (or
  *  touches the boundary of) one of `ranges`. Pre-change positions
  *  are used because `ranges` haven't been mapped through `tr` yet. */
 const changesIntersectRanges = (tr: Transaction, ranges: CursorZoneRange[]): boolean => {
+  if (ranges.length === 0) return false;
   let intersects = false;
   tr.changes.iterChangedRanges((fromA, toA) => {
-    intersects ||= ranges.some((r) => fromA <= r.to && toA >= r.from);
+    if (intersects) return;
+    intersects = intersectsAnyRange(ranges, fromA, toA) || ranges.some((r) => fromA === r.from || fromA === r.to);
   });
   return intersects;
 };
@@ -370,51 +343,45 @@ const treeGrewPastOldEnd = (tr: Transaction): boolean =>
 
 export const cursorZoneStateField = (
   build: (state: EditorState) => CursorZoneState,
-  mode?: IncrementalOptions | "text",
+  incremental?: IncrementalOptions,
 ): StateField<CursorZoneState> => {
-  const incremental = mode === "text" ? undefined : mode;
-  const read = (state: EditorState): CursorZoneState => {
-    const value = build(state);
-    return { ...value, revealed: revealedRanges(state, value.ranges) };
-  };
   return StateField.define<CursorZoneState>({
-    create: read,
+    create: build,
     update(value, tr) {
-      const refresh = refreshesMarkdownDecorations(tr);
+      if (refreshesMarkdownDecorations(tr)) {
+        return build(tr.state);
+      }
       if (tr.docChanged) {
-        if (refresh) return read(tr.state);
-        const followed = mode === "text" ? followBlocks(tr, value.ranges, value.decorations) : null;
-        if (followed)
-          return {
-            ...value,
-            decorations: value.decorations.map(tr.changes),
-            atomicDecorations: value.atomicDecorations?.map(tr.changes),
-            ranges: followed,
-          };
         if (incremental && !treeGrewPastOldEnd(tr)) {
           const decorations = value.decorations.map(tr.changes);
           const atomicDecorations = value.atomicDecorations?.map(tr.changes);
-          const mightAffect = incremental.changesMightAffectSyntax(tr) || changesProse(tr);
+          const mightAffect = incremental.changesMightAffectSyntax(tr);
           // No syntax anywhere AND change doesn't introduce any →
           // nothing to scan, just keep an empty state.
           if (!value.hasSyntax && !mightAffect) {
-            return { decorations, atomicDecorations, ranges: [], revealed: "", hasSyntax: false };
+            return { decorations, atomicDecorations, ranges: [], hasSyntax: false };
           }
           // Have syntax, change misses the ranges AND introduces
-          // no new markers AND the caret did not jump into or out of
-          // a range (an undo) → keep current decorations, just remap
+          // no new markers → keep current decorations, just remap
           // range positions through the change.
-          if (value.hasSyntax && !mightAffect && !changesIntersectRanges(tr, value.ranges)) {
-            const ranges = mapRanges(tr, value.ranges);
-            if (revealedRanges(tr.state, ranges) === value.revealed)
-              return { decorations, atomicDecorations, ranges, revealed: value.revealed, hasSyntax: true };
+          if (value.hasSyntax && !changesIntersectRanges(tr, value.ranges) && !mightAffect) {
+            return {
+              decorations,
+              atomicDecorations,
+              ranges: mapRanges(tr, value.ranges),
+              hasSyntax: true,
+            };
           }
         }
-        return read(tr.state);
+        return build(tr.state);
       }
-      if (mode !== "text" && treeOrDocChanged(tr)) return read(tr.state);
-      if (!refresh && (holdsDecorations(tr) || !tr.selection)) return value;
-      return revealedRanges(tr.state, value.ranges) === value.revealed ? value : read(tr.state);
+      if (treeOrDocChanged(tr)) return build(tr.state);
+      if (holdsDecorations(tr)) return value;
+      if (!tr.selection) return value;
+      const oldKey = cursorKey(tr.startState, value.ranges);
+      const newKey = cursorKey(tr.state, value.ranges);
+      if (oldKey === newKey) return value;
+      return build(tr.state);
     },
     provide(field) {
       return [

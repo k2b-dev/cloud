@@ -8,7 +8,7 @@
  * full-doc scan is microseconds — well within tick budget.
  */
 
-import type { EditorState, Extension, Range, Text, Transaction } from "@codemirror/state";
+import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
 import { RangeSet, StateField } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
 import { Decoration, EditorView } from "@codemirror/view";
@@ -35,16 +35,24 @@ const findMarks = (state: EditorState): MarkState => {
   return { decorations: RangeSet.of(decorations, true), ranges };
 };
 
-/** A mark starts and ends with `==` and holds no other `=`, so an edit away from both only moves the marks. */
-const changesMightAffectMarks = (tr: Transaction): boolean => {
+const intersectsRanges = (ranges: Array<{ from: number; to: number }>, from: number, to: number): boolean =>
+  ranges.some((range) => from <= range.to && to >= range.from);
+
+const changesMightAffectMarks = (tr: Transaction, ranges: Array<{ from: number; to: number }>): boolean => {
   let might = false;
   tr.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
     if (might) return;
-    const around = (doc: Text, from: number, to: number) => doc.sliceString(Math.max(0, from - 2), Math.min(doc.length, to + 2));
-    might =
-      /=/.test(inserted.toString() + tr.startState.doc.sliceString(fromA, toA)) ||
-      /==/.test(around(tr.startState.doc, fromA, toA)) ||
-      /==/.test(around(tr.state.doc, fromB, toB));
+    if (intersectsRanges(ranges, fromA, toA)) {
+      might = true;
+      return;
+    }
+    if (inserted.toString().includes("=")) {
+      might = true;
+      return;
+    }
+    const from = Math.max(0, fromB - 2);
+    const to = Math.min(tr.state.doc.length, toB + 2);
+    might = tr.state.doc.sliceString(from, to).includes("=");
   });
   return might;
 };
@@ -64,7 +72,7 @@ export const markExtension = (): Extension => {
     },
     update(value, tr) {
       if (tr.docChanged) {
-        if (changesMightAffectMarks(tr)) return findMarks(tr.state);
+        if (changesMightAffectMarks(tr, value.ranges)) return findMarks(tr.state);
         return { decorations: value.decorations.map(tr.changes), ranges: mapRanges(tr, value.ranges) };
       }
       return value;

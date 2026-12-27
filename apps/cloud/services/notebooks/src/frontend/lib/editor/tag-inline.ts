@@ -84,7 +84,7 @@ export const inlineTag = (
   span.append(link);
 
   // The decoration may have moved since it was created. Resolve its current
-  // source only on activation.
+  // source only on activation. A notice is rebuilt when its source moves.
   const current = () => {
     const root = span.closest<HTMLElement>(".cm-editor");
     const view = root && EditorView.findFromDOM(root);
@@ -133,31 +133,34 @@ export const addTagButton = (notebookId: string, group: readonly string[], curre
 // A notice and an unfocused cell are block widgets. Work on the already
 // rendered text, keeping formatting, links and code intact. The source, not
 // the displayed width of an escaped pipe or a bold span, gives the offsets.
-export const tagBody = (notebookId: string) => (body: HTMLElement, raw: string, _from: number, start: () => number | undefined) => {
-  if (!raw.includes("#")) return;
-  const protectedSpans = Array.from(raw.matchAll(/`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)/g));
-  const occurrences = tagOccurrences(raw, (from) => protectedSpans.some((m) => m.index <= from && from < m.index + m[0].length));
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-  const hits: { node: Text; index: number; name: string }[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!(node instanceof Text) || node.parentElement?.closest("code, a:not(.cm-tag-pill)")) continue;
-    for (const m of node.data.matchAll(TAG_REGEX)) hits.push({ node, index: m.index + m[1]!.length, name: m[2]!.toLowerCase() });
-  }
-  // An unsupported rendering must never edit a different occurrence.
-  if (hits.length !== occurrences.length || hits.some((h, i) => h.name !== occurrences[i]!.name)) return;
-  for (let i = hits.length - 1; i >= 0; i--) {
-    const { node, index, name } = hits[i]!;
-    const match = occurrences[i]!;
-    const el = inlineTag(notebookId, name, match.group, { start, offset: match.from, length: raw.length });
-    const old = node.parentElement?.closest(".cm-tag-pill");
-    if (old) old.replaceWith(el);
-    else {
-      const token = node.splitText(index);
-      token.splitText(name.length + 1);
-      token.replaceWith(el);
+// A notice is drawn again when it moves, so it starts at `from`; a cell stays drawn and passes `start`.
+export const tagBody =
+  (notebookId: string) =>
+  (body: HTMLElement, raw: string, from: number, start: () => number | undefined = () => from) => {
+    if (!raw.includes("#")) return;
+    const protectedSpans = Array.from(raw.matchAll(/`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)/g));
+    const occurrences = tagOccurrences(raw, (from) => protectedSpans.some((m) => m.index <= from && from < m.index + m[0].length));
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    const hits: { node: Text; index: number; name: string }[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!(node instanceof Text) || node.parentElement?.closest("code, a:not(.cm-tag-pill)")) continue;
+      for (const m of node.data.matchAll(TAG_REGEX)) hits.push({ node, index: m.index + m[1]!.length, name: m[2]!.toLowerCase() });
     }
-  }
-};
+    // An unsupported rendering must never edit a different occurrence.
+    if (hits.length !== occurrences.length || hits.some((h, i) => h.name !== occurrences[i]!.name)) return;
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const { node, index, name } = hits[i]!;
+      const match = occurrences[i]!;
+      const el = inlineTag(notebookId, name, match.group, { start, offset: match.from, length: raw.length });
+      const old = node.parentElement?.closest(".cm-tag-pill");
+      if (old) old.replaceWith(el);
+      else {
+        const token = node.splitText(index);
+        token.splitText(name.length + 1);
+        token.replaceWith(el);
+      }
+    }
+  };
 
 export const taggedCells = (notebookId: string, render: NonNullable<TableHost["renderCell"]>): NonNullable<TableHost["renderCell"]> => {
   const decorate = tagBody(notebookId);
@@ -167,7 +170,7 @@ export const taggedCells = (notebookId: string, render: NonNullable<TableHost["r
     const cellIn = (table: Table) => table.lines[row === 0 ? 0 : row + 1]?.cells[column];
     const cell = cellIn(table);
     if (!cell) return;
-    // Edits elsewhere move the table without drawing its cells again, so the place is looked up when it matters.
+    // Every edit asks for the cell again, and an equal one stays. An edit may have moved it, so its place is looked up.
     decorate(element, raw, cell.from, () => {
       const wrap = element.closest<HTMLElement>(".k2b-ste-table");
       const view = wrap && EditorView.findFromDOM(wrap.closest<HTMLElement>(".cm-editor")!);
