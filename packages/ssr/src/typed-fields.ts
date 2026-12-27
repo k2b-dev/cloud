@@ -150,12 +150,13 @@ export const restoreTypedFields = (root: Element, carried: readonly Carried[]): 
 /**
  * Gives the focus back. While everything around the element is scrolled as before (`inPlace`), nothing scrolls: the person
  * may read somewhere else by now. WebKit scrolls to a text field all the same when the page was not laid out since the
- * field was drawn, so that comes first. Otherwise the element comes into view, which WebKit does not do for every field.
+ * field was drawn, so that comes first. Otherwise the element comes into view, which WebKit does not do for every field. An
+ * element that did not take the focus is not the one the person had, so nothing scrolls to it.
  */
 export const restoreFocus = (element: HTMLElement, inPlace: boolean) => {
   element.getBoundingClientRect();
   element.focus({ preventScroll: inPlace });
-  if (!inPlace) element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  if (!inPlace && document.activeElement === element) element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
 };
 
 /**

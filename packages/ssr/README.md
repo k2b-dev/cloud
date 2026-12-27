@@ -33,8 +33,9 @@ re-rendering follow:
   focused before the island mounted passes its focus to the element at the
   same place in the new markup, which hears the focus like any other, and typed
   text moves to the same field (see below). Nothing scrolls for it: the page
-  stays, and scroll areas of the island around that element return to their
-  place. Only if one of them cannot, the element is scrolled into view;
+  and every scroll area around that element stay where the person scrolled
+  them, inside the island and around it. Only if one of them cannot, the
+  element is scrolled into view, unless it did not take the focus;
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 

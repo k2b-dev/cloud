@@ -15,6 +15,7 @@ let server: ReturnType<typeof Bun.serve>;
 let root: string;
 let origin: string;
 let islandId: string;
+let placesId: string;
 
 // The island's server markup, as the page sends it before the island's script runs.
 const link = `<a href="?section=history"><span>History</span></a>`;
@@ -39,6 +40,26 @@ beforeAll(async () => {
     }`,
   );
   islandId = islandIdFromFile(island, root);
+  const places = join(root, "Places.island.tsx");
+  writeFileSync(
+    places,
+    `import { onMount } from "solid-js";
+    export default function Places(props) {
+      const asked = new URLSearchParams(location.search);
+      // Either makes the browser lay out the page while the island is empty.
+      const reads = { scrollY: () => window.scrollY, innerWidth: () => window.innerWidth, nothing: () => 0 }[asked.get("reads")];
+      document.documentElement.dataset.read = String(reads());
+      onMount(() => { document.documentElement.dataset.mounted = String(Number(document.documentElement.dataset.mounted ?? 0) + 1); });
+      if (props.first) return <p style="white-space:pre">{"Line\\n".repeat(props.first)}</p>;
+      const draws = asked.get("draws");
+      const cells = draws === "other" ? Array.from({ length: 12 }, () => <i>Cell</i>) : [];
+      const lines = "Line\\n".repeat(draws === "fewer" ? 5 : 150);
+      if (draws === "cells first") return [<p style="white-space:pre">{lines}</p>, <i>Cell</i>, <i>Cell</i>, <i>Cell</i>, <div class="area" style="height:300px;overflow:auto">{lines}</div>];
+      const content = () => [<p style="white-space:pre">{lines}</p>, cells, <button class="target">Press</button>, <input class="target" name="target" value="" />, <p style="white-space:pre">{lines}</p>];
+      return asked.get("where") === "inside" ? <div class="area" style="height:300px;overflow:auto">{content()}</div> : <section>{content()}</section>;
+    }`,
+  );
+  placesId = islandIdFromFile(places, root);
   await buildIslands({ pattern: "**/*.island.tsx", cwd: root, outdir: join(root, "_ssr"), dev: false, verbose: false });
   server = Bun.serve({
     hostname: "127.0.0.1",
@@ -50,6 +71,26 @@ beforeAll(async () => {
         return (await file.exists())
           ? new Response(file, { headers: { "content-type": "text/javascript" } })
           : new Response("missing", { status: 404 });
+      }
+      if (url.pathname === "/places") {
+        const lines = `<p style="white-space:pre">${"Line\n".repeat(150)}</p>`;
+        const content = `${lines}<button class="target">Press</button><input class="target" name="target" value="">${lines}`;
+        const area = '<div class="area" style="height:300px;overflow:auto">';
+        const where = url.searchParams.get("where");
+        const drawn = where === "inside" ? `${area}${content}</div>` : `<section>${content}</section>`;
+        const wrapper = (props: object, markup: string) =>
+          `<solid-island data-id="${placesId}"><!--ssr-props:${JSON.stringify(toJSON(props))}-->${markup}</solid-island>`;
+        const first = wrapper({ first: 150 }, lines);
+        // With "outside" the focused element stands in the page itself, between lines and an island.
+        const island = url.searchParams.has("outside")
+          ? `${content.slice(0, -lines.length)}${first}`
+          : `${url.searchParams.has("two") ? first : ""}${wrapper({}, drawn)}`;
+        return new Response(
+          `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>solid-island{display:contents}</style></head><body><script>${TYPED_INPUT_SCRIPT}</script>
+          ${where === "around" ? `${area}${island}</div>` : island}
+          <script type="module">window.mountIsland = () => import('/_ssr/v1/${placesId}.js');</script></body></html>`,
+          { headers: { "content-type": "text/html" } },
+        );
       }
       // The island loads only when the test calls mountIsland(), like a script that runs late on a slow device.
       return new Response(
@@ -163,6 +204,94 @@ for (const [field, typed] of [
       await page.close();
     }
   });
+
+const readTarget = (selector: string) => {
+  const element = document.querySelector(selector)!;
+  const area = document.querySelector(".area") ?? document.scrollingElement!;
+  const port = area === document.scrollingElement ? { top: 0, bottom: innerHeight } : area.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  return {
+    top: area.scrollTop,
+    focused: document.activeElement === element,
+    visible: box.top >= port.top - 1 && box.bottom <= port.bottom + 1,
+    value: document.querySelector("input")!.value,
+  };
+};
+/** Focuses the element, scrolls on a little, lets the island draw, and says where the person then is. */
+const placeAfterMount = async (width: number, query: string, target: string) => {
+  const context = await browser.newContext(
+    width === 390 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width, height: 800 } },
+  );
+  const page = await context.newPage();
+  try {
+    await page.goto(`${origin}/places?${query}`);
+    await page.waitForFunction(() => typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function");
+    await page.focus(target);
+    if (target.startsWith("input")) await page.keyboard.type("typed");
+    await scrolledToFocus(page);
+    await page.evaluate((target) => {
+      const area = document.querySelector(".area") ?? document.scrollingElement!;
+      const top = area === document.scrollingElement ? 0 : area.getBoundingClientRect().top;
+      area.scrollTop += document.querySelector(target)!.getBoundingClientRect().top - top - 60;
+    }, target);
+    const before = await page.evaluate(readTarget, target);
+    expect(before).toMatchObject({ focused: true, visible: true });
+    expect(before.top).toBeGreaterThan(1000);
+    await page.evaluate(() => (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland());
+    await page.waitForFunction((count) => document.documentElement.dataset.mounted === count, query.includes("two") ? "2" : "1");
+    await scrolledToFocus(page);
+    return { before, after: await page.evaluate(readTarget, target) };
+  } finally {
+    await context.close();
+  }
+};
+for (const where of ["inside", "around", "page"])
+  for (const reads of ["nothing", "scrollY", "innerWidth"])
+    for (const draws of ["the same", "other", "fewer"])
+      test(`no scroll place is lost while an island draws: ${where}, it reads ${reads} and draws ${draws} elements`, async () => {
+        for (const width of [1440, 390])
+          for (const target of ["button.target", "input.target"]) {
+            const { before, after } = await placeAfterMount(width, new URLSearchParams({ where, reads, draws }).toString(), target);
+            const typed = target === "input.target";
+            const found = `${target}, ${width}px`;
+            expect({ found, value: after.value }).toEqual({ found, value: typed ? "typed" : "" });
+            // Where fewer lines leave no such place, the element comes into view.
+            if (draws === "fewer") expect({ found, ...after }).toMatchObject({ found, focused: true, visible: true });
+            else {
+              expect({ found, moved: Math.abs(after.top - before.top) > 1 }).toEqual({ found, moved: false });
+              // Among other elements only typed text finds its field again, and nothing scrolls to what stands there now.
+              if (draws === "the same" || typed) expect({ found, ...after }).toMatchObject({ found, focused: true });
+              if (draws === "the same") expect(after.visible).toBe(true);
+            }
+          }
+      });
+test("nothing scrolls to what stands in the place of the focused element and cannot take the focus", async () => {
+  for (const width of [1440, 390])
+    for (const reads of ["nothing", "scrollY", "innerWidth"]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      try {
+        await page.goto(`${origin}/places?where=inside&draws=cells first&reads=${reads}`);
+        await page.waitForFunction(() => typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function");
+        await page.focus("button.target");
+        await scrolledToFocus(page);
+        expect(await page.evaluate(() => [document.querySelector(".area")!.scrollTop > 0, window.scrollY])).toEqual([true, 0]);
+        await page.evaluate(() => (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland());
+        await page.waitForFunction(() => document.documentElement.dataset.mounted === "1");
+        await scrolledToFocus(page);
+        expect(await page.evaluate(() => [document.querySelector(".area")!.scrollTop, window.scrollY])).toEqual([0, 0]);
+      } finally {
+        await page.close();
+      }
+    }
+});
+test.each(["two", "outside"])("no scroll place is lost when an island without the focus draws: %s", async (page) => {
+  for (const width of [1440, 390])
+    for (const reads of ["scrollY", "innerWidth"]) {
+      const { before, after } = await placeAfterMount(width, `where=page&draws=the same&${page}&reads=${reads}`, "button.target");
+      expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+      expect(after).toMatchObject({ focused: true, visible: true });
+    }
+});
 
 test("a heading focused by page navigation keeps focus when the island replaces the server markup", async () => {
   const page = await browser.newPage();
