@@ -36,18 +36,19 @@ type NamedServiceAccount = {
 export const namedServiceAccounts = async (ids: readonly string[], options: { deleted?: boolean } = {}) => {
   if (!ids.length) return new Map<string, NamedServiceAccount>();
   const wanted = toPgUuidArray([...ids]);
-  const kept = options.deleted
-    ? sql`UNION ALL
-      SELECT id, name, kind, NULL, NULL, 'disabled', NULL, owned_by_user_id, account_access, true
-      FROM auth.deleted_service_accounts kept
-      WHERE id = ANY(${wanted}::uuid[]) AND NOT EXISTS (SELECT 1 FROM auth.service_accounts sa WHERE sa.id = kept.id)`
-    : sql``;
-  const accounts = await sql<NamedServiceAccount[]>`
-    SELECT id, name, kind, title, handle, status, avatar_hash, owned_by_user_id, account_access, false AS deleted
-    FROM auth.service_accounts
-    WHERE id = ANY(${wanted}::uuid[])
-    ${kept}
-  `;
+  const accounts = options.deleted
+    ? await sql<NamedServiceAccount[]>`
+        SELECT id, name, kind, title, handle, status, avatar_hash, owned_by_user_id, account_access, false AS deleted
+        FROM auth.service_accounts
+        WHERE id = ANY(${wanted}::uuid[])
+        UNION ALL
+        SELECT id, name, kind, NULL, NULL, 'disabled', NULL, owned_by_user_id, account_access, true
+        FROM auth.deleted_service_accounts kept
+        WHERE id = ANY(${wanted}::uuid[]) AND NOT EXISTS (SELECT 1 FROM auth.service_accounts live WHERE live.id = kept.id)`
+    : await sql<NamedServiceAccount[]>`
+        SELECT id, name, kind, title, handle, status, avatar_hash, owned_by_user_id, account_access, false AS deleted
+        FROM auth.service_accounts
+        WHERE id = ANY(${wanted}::uuid[])`;
   return new Map(accounts.map((account) => [account.id, account]));
 };
 

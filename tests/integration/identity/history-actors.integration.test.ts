@@ -360,19 +360,24 @@ suiteFor(
     work = async () => {
       late = answered.promise.then(() => write("test.history.late"));
       await withoutRequestSql(() => write("test.history.shared"));
-      return new ReadableStream({
-        async pull(controller) {
-          await write("test.history.stream");
-          controller.close();
+      // The browser reads the stream after the answer.
+      return new ReadableStream(
+        {
+          async pull(controller) {
+            await write("test.history.stream");
+            controller.close();
+          },
         },
-      });
+        { highWaterMark: 0 },
+      );
     };
     const response = await get(headers);
     answered.resolve();
     await late;
     await response.text();
-    for (const action of ["test.history.late", "test.history.shared", "test.history.stream"])
-      expect((await entry(action)).actor).toEqual({ userId: null, uid: null, provider: null, roles: [] });
+    const nobody = { userId: null, uid: null, provider: null, roles: [] };
+    const written = ["late", "shared", "stream"].map(async (name) => [name, (await entry(`test.history.${name}`)).actor]);
+    expect(Object.fromEntries(await Promise.all(written))).toEqual({ late: nobody, shared: nobody, stream: nobody });
   });
 
   test("a job that waits for the connection of a request does not take its account", async () => {
@@ -457,7 +462,7 @@ suiteFor(
     const kept = await sql`SELECT to_jsonb(kept)::text AS row FROM auth.deleted_service_accounts kept`;
     expect(JSON.stringify(kept)).not.toMatch(/Salaries|b_1|b_9/);
     const found = await accountsAppService.entity.list({
-      actor: { userId: anna, isAdmin: true, provider: "local" } as never,
+      actor: { userId: anna, uid: "anna", roles: ["user", "admin"], provider: "local" },
       pagination: { page: 1, perPage: 50 },
       kinds: ["service_account"],
       search: "warehouse",

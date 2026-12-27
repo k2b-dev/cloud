@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Digest } from "@k2b/ui/v2";
+import { Digest, Section } from "@k2b/ui/v2";
 import { For } from "solid-js";
 import { render } from "solid-js/web";
 import { HistoryActor, type HistoryActorNames, historyActivity } from "./v2";
@@ -36,14 +36,9 @@ render(
             time: "10:30",
           }))}
         />
-        <h2>Alone</h2>
-        <For each={actors}>
-          {(actor) => (
-            <div data-alone>
-              <HistoryActor actor={actor} />
-            </div>
-          )}
-        </For>
+        <Section title="Alone">
+          <For each={actors}>{(actor) => <HistoryActor actor={actor} />}</For>
+        </Section>
       </main>
     </LocaleProvider>
   ),

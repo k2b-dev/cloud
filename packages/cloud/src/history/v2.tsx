@@ -63,9 +63,9 @@ export const HistoryActor = (props: { actor: HistoryActorNames }) => {
   return (
     <Inline>
       <Avatar {...historyActorFace(props.actor, locale())} decorative />
-      <span>
+      <Text>
         <HistoryActorName actor={props.actor} />
-      </span>
+      </Text>
     </Inline>
   );
 };

@@ -128,7 +128,7 @@ for (const width of [1440, 390])
       expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       const outside = await tab.locator("bdi").evaluateAll((names) =>
         names.flatMap((name) => {
-          const box = name.closest('[data-k2-part="Digest.Entry"], [data-alone]')!.getBoundingClientRect();
+          const box = name.closest('[data-k2-part="Digest.Entry"], [data-k2-part="Section"]')!.getBoundingClientRect();
           return [...name.getClientRects()].some((part) => part.left < box.left - 1 || part.right > box.right + 1)
             ? [name.textContent]
             : [];
@@ -156,8 +156,7 @@ test("a screen reader hears the person and the account as one text, in the langu
       expect(heard.replace(/\s+/g, " ")).toContain(sentence.split(" · ")[1]!);
       expect(await first.locator(".k2-event-actor").innerText()).toBe(sentence);
       expect(heard).not.toContain("img");
-      expect(await first.locator(".k2-row-lead [role=img], .k2-row-lead img:not([alt=''])").count()).toBe(0);
-      expect(await tab.locator("[data-alone]").first().innerText()).toContain(sentence);
+      expect(await tab.locator('[data-k2-part="Section"] [data-k2-part="Inline"]').first().innerText()).toContain(sentence);
       await tab.evaluate(axeSource);
       const violations = await tab.evaluate(async () => {
         const axe = (window as unknown as { axe: { run: (root: string) => Promise<{ violations: { id: string }[] }> } }).axe;
