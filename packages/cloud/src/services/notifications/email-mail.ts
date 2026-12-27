@@ -54,12 +54,12 @@ const notificationMailMessage = async (
 export const sendNotificationMail = async (
   to: string,
   subject: string,
-  body: { content?: string; rawHtml?: string },
+  { carriesAccess, ...body }: { content?: string; rawHtml?: string; carriesAccess?: boolean },
   key?: string,
   signal?: AbortSignal,
 ): Promise<MailRecord> => {
   try {
-    return await sendMail("core", await notificationMailMessage(to, subject, body, key), signal, { trustedHtml: true });
+    return await sendMail("core", await notificationMailMessage(to, subject, body, key), signal, { trustedHtml: true, carriesAccess });
   } catch (error) {
     throw notificationMailError(error);
   }

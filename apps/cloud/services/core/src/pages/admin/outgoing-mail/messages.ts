@@ -211,6 +211,9 @@ export const outgoingMailMessages = i18n.define({
       contentHint: "Reading the content is recorded in the audit log.",
       showContent: "Show content",
       contentPurged: "The content was removed after the retention period.",
+      contentAccess:
+        "This mail gives access to an account. Cloud never shows its content and removes it once the mail is sent or given up.",
+      contentAccessPurged: "The content was removed because this mail gave access to an account.",
       contentFailed: "Could not load the content",
       textBody: "Text",
       htmlSource: "HTML source",
@@ -283,6 +286,9 @@ export const outgoingMailMessages = i18n.define({
       contentHint: "Das Lesen des Inhalts wird im Audit-Log festgehalten.",
       showContent: "Inhalt anzeigen",
       contentPurged: "Der Inhalt wurde nach Ablauf der Aufbewahrung entfernt.",
+      contentAccess:
+        "Diese Mail gibt Zugang zu einem Konto. Cloud zeigt ihren Inhalt nie an und entfernt ihn, sobald sie verschickt oder aufgegeben ist.",
+      contentAccessPurged: "Der Inhalt wurde entfernt, weil diese Mail Zugang zu einem Konto gab.",
       contentFailed: "Der Inhalt konnte nicht geladen werden",
       textBody: "Text",
       htmlSource: "HTML-Quelltext",

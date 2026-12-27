@@ -55,6 +55,7 @@ const row: MessageRow = {
   cursor_created_at: new Date().toISOString(),
   sent_at: new Date(),
   content_purged_at: null,
+  carries_access: false,
 };
 let send: ReturnType<typeof spyOn<typeof sender, "sendMail">>;
 let lookup: ReturnType<typeof spyOn<typeof outgoingMailMessages, "read">>;
@@ -81,9 +82,21 @@ test("email uses Core's default profile, framed HTML, and a stable delivery key"
   expect(call?.[1]).toMatchObject({ to: record.to, subject: "Subject", text: "Hello", key: `notification-delivery:${id}` });
   expect(call?.[1]).not.toHaveProperty("profile");
   expect(call?.[1].html).toContain("<!DOCTYPE html>");
-  expect(call?.[3]).toEqual({ trustedHtml: true });
+  expect(call?.[3]).toEqual({ trustedHtml: true, carriesAccess: false });
   await deliver();
   expect(send.mock.calls[1]?.[1].key).toBe(call?.[1].key);
+});
+test("email of a kind that carries access is accepted with that marker", async () => {
+  const driver = getNotificationChannel("email");
+  if (!driver) throw new Error("Email driver missing");
+  const payload = driver.createPayload({
+    presentation: { title: "Sign in" },
+    mailCarriesAccess: true,
+    destination: { key: "key", label: "r***@example.org", context: { email: "reader@example.org" } },
+    event: { id, definitionId: "core.magicLink" },
+  });
+  await driver.deliver(payload, { deliveryId: id });
+  expect(send.mock.calls[0]?.[3]).toEqual({ trustedHtml: true, carriesAccess: true });
 });
 test("email ignores the obsolete Message-ID in persisted notification payloads", async () => {
   await deliver();
