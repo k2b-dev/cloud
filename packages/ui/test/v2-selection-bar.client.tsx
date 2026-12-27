@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Chip, Notice, Pane, SelectionBar, StatusRow, Table, Tabs, UnsavedBar, Workspace } from "../src/v2";
+import { Bar, Button, Chip, Notice, Pane, SelectionBar, StatusRow, Table, Tabs, Text, UnsavedBar, Workspace } from "../src/v2";
 
 // An article list as in the approved mockup (cloud-dev/selection-bar): views in the head, the list's statement and its
 // filters in the status row, a table that chooses rows, the floating bar of what is chosen, and the save bar of a
@@ -13,6 +13,11 @@ declare global {
     __selNested?: boolean;
     /** Set before the fixture mounts: the list is a column of a split that scrolls, a notice over its endless table. */
     __selSplit?: boolean;
+    /**
+     * Set before the fixture mounts: the list stands inside a column of a split, under a line of text, in a split of its
+     * own or in a plain pane. That outer column scrolls, not the list's.
+     */
+    __selDeep?: "split" | "pane";
     /** Set before the fixture mounts: the head's end holds a second deed beside the primary, as a busy list's head does. */
     __selHead?: boolean;
     /** Set before the fixture mounts: what is chosen and whether a change waits as the page opens. */
@@ -53,6 +58,7 @@ if (!root) throw new Error("selection-bar: #root is missing");
 // the list in a split inside a column whose status row holds the filters, as Files does
 const nested = window.__selNested === true;
 const split = window.__selSplit === true;
+const deep = window.__selDeep;
 const start = window.__selStart;
 render(() => {
   const [chosen, setChosen] = createSignal<readonly string[]>(rows.slice(0, start?.chosen ?? 0).map((row) => row.id));
@@ -175,7 +181,17 @@ render(() => {
   );
   return (
     <Workspace primary={{ label: "Neuer Artikel", icon: "plus" }}>
-      {split ? (
+      {deep ? (
+        <Pane.Split>
+          <Pane label="Ablage">
+            <Text>Alle Artikel im Lager Süd.</Text>
+            {deep === "split" ? <Pane.Split>{list()}</Pane.Split> : list()}
+          </Pane>
+          <Pane label="Artikel im Detail">
+            <Button>Öffnen</Button>
+          </Pane>
+        </Pane.Split>
+      ) : split ? (
         <Pane.Split>
           {list()}
           <Pane label="Artikel im Detail">

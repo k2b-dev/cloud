@@ -2834,7 +2834,10 @@ spacing and level-three section headings.
   the floating main action gives way). Put it last in the `Pane` of the list, also while
   nothing is chosen: its room stays at the end of the list, so nothing
   moves when it comes. A column of a split fades its end while more lies
-  below; while entries are chosen it does not, so the bar keeps its colour.
+  below. While entries are chosen, the column at whose bottom the bar stands
+  does not fade, so the bar keeps its colour: the list's own column, or the
+  column around the pane or split that holds the list. Deeper nesting, such
+  as a split in a split inside a column, still fades the bar.
   Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
   deed that destroys stands best in `more`, `danger`, and asks first; on the solid

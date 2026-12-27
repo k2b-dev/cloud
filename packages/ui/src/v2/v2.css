@@ -19781,8 +19781,18 @@
   height: var(--k2-h-control-small);
 }
 /* the end fade of a column gives way while a floating bar stands at its bottom, the save bar or the bar of what is
-   chosen: the mask covers everything in the column and would wash the bar out */
-.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved, > .k2-selbar[data-on]) {
+   chosen: the mask covers everything in the column and would wash the bar out. The bar of a list in a column of
+   another pane (below) stands at the bottom of that outer column, so the rule names the paths down to it; never a
+   search through everything the column holds, which the browser would repeat with every change in it */
+.k2-ui
+  .k2-split
+  > .k2-pane
+  > .k2-scroll:has(
+    > .k2-unsaved,
+    > .k2-selbar[data-on],
+    > .k2-pane > .k2-scroll > .k2-selbar[data-on],
+    > .k2-split > .k2-pane > .k2-scroll > .k2-selbar[data-on]
+  ) {
   -webkit-mask-image: none;
   mask-image: none;
 }
