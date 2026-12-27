@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../test/browser";
-import { atTime, changes, finger, leftovers, nextFrames, soon } from "../../../test/time-calendar-hand";
+import { atRest, atTime, changes, finger, leftovers, nextFrames, soon } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import type { TimeCalendarEvent } from "./types";
@@ -202,3 +202,55 @@ test("a task dropped on a full time stays in view when its own ring is clicked",
     expect(await page.locator("[data-front] [data-entry='hand']").getAttribute("data-done")).toBe("");
   });
 }, 20_000);
+
+test("the edges that change a length take at most a third of the height, at every height of the hours", async () => {
+  const day = "2027-03-10";
+  // Each begins a little later in its hour, so that they lie differently between the pixels.
+  const lengths = [15, 20, 30, 40, 45, 50, 60, 75, 90];
+  const events = lengths.flatMap((length, at): TimeCalendarEvent[] =>
+    ["2027-03-09", day, "2027-03-11"].map((date, nr) => {
+      const from = at * 120 + 5 + nr * 10;
+      return { id: `${length} ${date}`, title: "Termin", start: `${date}T${clock(from)}`, end: `${date}T${clock(from + length)}` };
+    }),
+  );
+  await pages.open({ views: "real", step: "week", date: day, events, edits: "apply" }, { width: 1126, height: 820 }, async (page) => {
+    for (const hourHeight of [undefined, 16, 21, 27, 33, 38.5, 47, 60.3, 90, 168]) {
+      if (hourHeight) {
+        await page.evaluate(({ date, hourHeight }) => window.calendarPage.setPlace({ step: "week", date, hourHeight, minute: 0 }), {
+          date: day,
+          hourHeight,
+        });
+        await atRest(page);
+      }
+      // settled: the hours are at rest, and nothing else moves here
+      const found = await page.evaluate(() => {
+        const wrong: string[] = [];
+        let [seen, pulled] = [0, 0];
+        const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
+        for (const entry of document.querySelectorAll<HTMLElement>("[data-front] [data-entry]")) {
+          entry.scrollIntoView({ block: "center" });
+          const { left, top, bottom, width, height } = entry.getBoundingClientRect();
+          for (const step of [1, 0.25]) {
+            const rows = { all: 0, start: 0, end: 0 };
+            for (let y = Math.floor(top) - 2; y < bottom + 2; y += step) {
+              const at = document.elementFromPoint(left + width / 2, y);
+              if (at?.closest("[data-entry]") !== entry) continue;
+              rows.all++;
+              const grip = at.closest<HTMLElement>("[data-grip]")?.dataset.grip;
+              if (grip === "start" || grip === "end") rows[grip]++;
+            }
+            seen++;
+            if (rows.end > 0) pulled++;
+            const edges = (rows.start + rows.end) * 3 > rows.all;
+            // From 30 px on both ends can be pulled, from 15 px on the lower one, and none below that.
+            const there = [rows.start > 0, rows.end > 0].join() === [height >= 30, height >= 15].join();
+            if (edges || !there) wrong.push(`${entry.dataset.entry} ${height} px, step ${step}: ${JSON.stringify(rows)}`);
+          }
+        }
+        scroller.scrollTop = 0;
+        return { wrong, seen, pulled: pulled > 0 };
+      });
+      expect({ hourHeight, ...found }).toEqual({ hourHeight, wrong: [], seen: 54, pulled: true });
+    }
+  });
+}, 60_000);
