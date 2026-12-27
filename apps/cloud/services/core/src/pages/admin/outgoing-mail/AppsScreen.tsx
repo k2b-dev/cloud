@@ -22,10 +22,11 @@ import {
   Text,
 } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
+import { FailedLine } from "../_area/FailedLine";
 import { revealError } from "../_area/reveal-error";
 import { outgoingMailMessages } from "./messages";
 import { OUTGOING_MAIL_HREF } from "./paths";
-import { type AccessMode, accessLabel, api, CORE_APP_ID, failure, logLabel } from "./shared";
+import { type AccessMode, accessLabel, api, CORE_APP_ID, failure, knownReasons, logLabel } from "./shared";
 
 const PATH = OUTGOING_MAIL_HREF.apps;
 
@@ -57,7 +58,7 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
             ? { mode: "default" as const }
             : { mode: "selected" as const, profiles: intent.mode === "none" ? [] : intent.selected };
         const response = await api.apps[":appId"].$put({ param: { appId: props.app.appId }, json }, { init: { signal: abortSignal } });
-        if (!response.ok) throw await failure(response, t().accessFailed, t(), "fallback");
+        if (!response.ok) throw await failure(response, t().accessFailed, t(), "behind");
         return swapPage(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
@@ -102,20 +103,12 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
         )}
       </For>
       {/* why saving failed, in a room of its own from the start, so the button keeps its place */}
-      <Field.Swap
-        shown={error() ? "failed" : "quiet"}
-        versions={{
-          quiet: null,
-          // the longest words there are, so every other one has its room
-          longest: <Text icon="alert-circle">{t().invalidEntries}</Text>,
-          failed: (
-            <div ref={failedLine}>
-              <Text tone="bad" icon="alert-circle">
-                {error() ?? t().accessFailed}
-              </Text>
-            </div>
-          ),
+      <FailedLine
+        ref={(element) => {
+          failedLine = element;
         }}
+        words={error()}
+        known={[t().accessFailed, ...Object.values(knownReasons(t()))]}
       />
       <Bar
         end={
@@ -136,6 +129,7 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
   const [content, setContent] = createSignal<string[]>(props.app.logContentApps ?? []);
   const saving = () => saveMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
+  let failedLine: HTMLDivElement | undefined;
   // Core's system email is never readable by apps; grants for apps that went offline stay visible.
   const candidates = () =>
     [
@@ -160,11 +154,14 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
           },
           { init: { signal: abortSignal } },
         );
-        if (!response.ok) throw await failure(response, t().logAccessFailed, t());
+        if (!response.ok) throw await failure(response, t().logAccessFailed, t(), "behind");
         return swapPage(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
-        setError(failed instanceof Error ? failed.message : t().logAccessFailed);
+        const words = failed instanceof Error ? failed.message : t().logAccessFailed;
+        setError(words);
+        announce(words, { assertive: true });
+        revealError(() => failedLine);
         throw failed;
       }
     },
@@ -208,13 +205,13 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
           )}
         </For>
       </Show>
-      <Show when={error()}>
-        {(message) => (
-          <Notice tone="bad" title={t().logAccessFailed}>
-            {message()}
-          </Notice>
-        )}
-      </Show>
+      <FailedLine
+        ref={(element) => {
+          failedLine = element;
+        }}
+        words={error()}
+        known={[t().logAccessFailed, ...Object.values(knownReasons(t()))]}
+      />
       <Bar
         end={
           <Button mutation={saveMutation} failed={false} action={() => void save()}>

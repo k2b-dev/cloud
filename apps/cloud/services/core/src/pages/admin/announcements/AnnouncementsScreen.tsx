@@ -27,6 +27,8 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { useClearCache } from "../_area/clear-cache";
+import { FailedLine } from "../_area/FailedLine";
+import { connectionLost, withReason } from "../_area/failure";
 import { revealError } from "../_area/reveal-error";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
@@ -144,11 +146,23 @@ const refusedFields = (draft: Draft): Refused => {
   };
 };
 type Refused = { title?: boolean; body?: boolean; publishedAt?: boolean; expiresAt?: boolean };
-/** The field an answer of the server names first ("expiresAt: …"): what this browser's clock could not know. */
-const refusedByServer = async (response: { json(): Promise<unknown> }): Promise<Refused | undefined> => {
+/** An answer of the server that refuses a step: its status and its own words. */
+class Refusal extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+const refusal = async (response: { status: number; json(): Promise<unknown> }): Promise<Refusal> => {
   const body = await response.json().catch(() => null);
   const said = body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : "";
-  const field = (["title", "body", "publishedAt", "expiresAt"] as const).find((name) => said.startsWith(`${name}:`));
+  return new Refusal(response.status, said);
+};
+/** The field an answer of the server names first ("expiresAt: …"): what this browser's clock could not know. */
+const refusedByServer = (answer: Refusal): Refused | undefined => {
+  const field = (["title", "body", "publishedAt", "expiresAt"] as const).find((name) => answer.message.startsWith(`${name}:`));
   return field && { [field]: true };
 };
 
@@ -196,6 +210,13 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
     revealError(() => failedLine);
   };
 
+  /** The general sentence with its reason: the lost connection, an entry that is gone, or what the server says. */
+  const reasoned = (general: string, failure: unknown) => {
+    if (!(failure instanceof Refusal)) return connectionLost(failure) ?? general;
+    if (failure.status === 404) return t().announcementGone;
+    return withReason(general, failure.status < 500 ? failure.message : undefined);
+  };
+
   const saveMutation = mutation.create({
     onBefore: () => ({ intent: { draft: draft(), entry: entry() } }),
     mutation: async (_: void, { abortSignal, intent }) => {
@@ -231,18 +252,19 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               { init: { signal: abortSignal } },
             );
         if (!response.ok) {
-          const refusal = await refusedByServer(response);
-          if (refusal) {
-            setRefused(refusal);
+          const answer = await refusal(response);
+          const fields = refusedByServer(answer);
+          if (fields) {
+            setRefused(fields);
             return void revealError();
           }
-          throw new Error();
+          throw answer;
         }
         toast(current ? t().updated : t().created, { status: "ok" });
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        fail(current ? t().updateFailed : t().createFailed);
+        fail(reasoned(current ? t().updateFailed : t().createFailed, failure));
         throw failure;
       }
     },
@@ -261,12 +283,12 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
           { param: { id: current.id } },
           { init: { signal: abortSignal } },
         );
-        if (!response.ok) throw new Error();
+        if (!response.ok) throw await refusal(response);
         toast(t().deleted, { status: "ok" });
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        fail(t().deleteFailed);
+        fail(reasoned(t().deleteFailed, failure));
         throw failure;
       }
     },
@@ -451,18 +473,12 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               />
             </Field.Row>
             {/* what went wrong as a whole, in a room of its own from the start, so nothing moves when it comes */}
-            <Field.Swap
-              shown={error() ? "failed" : "quiet"}
-              versions={{
-                quiet: null,
-                failed: (
-                  <div ref={failedLine}>
-                    <Text tone="bad" icon="alert-circle">
-                      {error() ?? t().updateFailed}
-                    </Text>
-                  </div>
-                ),
+            <FailedLine
+              ref={(element) => {
+                failedLine = element;
               }}
+              words={error()}
+              known={[t().createFailed, t().updateFailed, t().deleteFailed, t().announcementGone]}
             />
           </Pane>
         ) : undefined}

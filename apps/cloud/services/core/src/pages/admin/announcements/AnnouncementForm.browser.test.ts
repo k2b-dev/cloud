@@ -51,12 +51,12 @@ test("an announcement and a banner send what they always sent, new and stored", 
     await title().fill("Maintenance");
     await body().fill("On Saturday.");
     await button("Create").click();
-    await page.locator(".k2-fswap").getByText("Could not create the announcement.").waitFor();
+    await page.locator(".k2-fswap [role=none]:not(:disabled)").getByText("Could not create the announcement.").waitFor();
     expect(sent.pop()).toEqual({ kind: value, title: "Maintenance", body: "On Saturday.", tone: "info" });
     await goto(stored);
     await kind(value).check();
     await button("Save").click();
-    await page.locator(".k2-fswap").getByText("Could not update the announcement.").waitFor();
+    await page.locator(".k2-fswap [role=none]:not(:disabled)").getByText("Could not update the announcement.").waitFor();
     expect(sent.pop()).toMatchObject({ kind: value, title: "Wartung am Samstag", tone: "warning", expiresAt: null });
   }
 });
@@ -117,7 +117,7 @@ for (const size of [
     await title().fill("Maintenance ");
     refusal = { status: 500, json: { message: "Internal server error" } };
     await button("Create").click();
-    await page.locator(".k2-fswap").getByText("Could not create the announcement.").waitFor();
+    await page.locator(".k2-fswap [role=none]:not(:disabled)").getByText("Could not create the announcement.").waitFor();
     expect(await page.getByText("Internal server error").count()).toBe(0);
     // on the phone the form scrolls to the words; back at its start everything stands where it stood
     await kind("banner").evaluate((radio) => radio.closest(".k2-field")?.scrollIntoView({ block: "end" }));
@@ -146,6 +146,9 @@ const words = {
     create: "Create",
     save: "Save",
     failed: "Could not create the announcement.",
+    unknown: "Could not create the announcement: A new rule of the server.",
+    lost: "No connection to the server. Check your connection and try again.",
+    gone: "This announcement no longer exists. Go back to the list.",
     required: "Required",
     start: "From when?",
     end: "Until when?",
@@ -157,6 +160,9 @@ const words = {
     create: "Erstellen",
     save: "Speichern",
     failed: "Die Ankündigung konnte nicht erstellt werden.",
+    unknown: "Die Ankündigung konnte nicht erstellt werden: A new rule of the server.",
+    lost: "Keine Verbindung zum Server. Prüfe deine Verbindung und versuche es erneut.",
+    gone: "Diese Ankündigung gibt es nicht mehr. Gehe zurück zur Liste.",
     required: "Pflichtfeld",
     start: "Ab wann?",
     end: "Bis wann?",
@@ -182,9 +188,9 @@ for (const size of [
     const field = (name: string) => pane().locator(".k2-field").filter({ hasText: name });
 
     test(`at ${size.width} px, ${lang}: every refusal comes into sight wherever the form is scrolled`, async () => {
-      await page.route("**/api/admin/core/announcements**", (route) =>
-        route.fulfill({ status: 500, json: { message: `Internal server error ${"and more ".repeat(40)}` } }),
-      );
+      const internal = { status: 500, json: { message: `Internal server error ${"and more ".repeat(40)}` } };
+      let answer: typeof internal | "lost" = internal;
+      await page.route("**/api/admin/core/announcements**", (route) => (answer === "lost" ? route.abort() : route.fulfill(answer)));
       // a low window is the worst place for words at either end of the form
       for (const height of [size.height, 520]) {
         await goto("new", { width: size.width, height }, lang);
@@ -195,14 +201,22 @@ for (const size of [
         expect({ height, missing: await inSight(field(t.required).first()) }).toEqual({ height, missing: true });
         await inputs().nth(0).fill("Maintenance");
         await inputs().nth(1).fill("On Saturday.");
-        await inputs().nth(0).focus();
-        await button(t.create).click();
-        const failed = page.locator(".k2-fswap").getByText(t.failed);
-        await failed.waitFor();
-        expect({ height, failed: await inSight(failed) }).toEqual({ height, failed: true });
-        // the fixed buttons of the phone stay where they are
-        if (size.width === 390) expect({ height, place: await place(t.create) }).toEqual({ height, place: before });
-        expect(await page.getByText("and more").count()).toBe(0);
+        for (const [next, says] of [
+          [internal, t.failed],
+          [{ status: 400, json: { message: "A new rule of the server." } }, t.unknown],
+          [{ status: 404, json: { message: "Announcement not found" } }, t.gone],
+          ["lost", t.lost],
+        ] as const) {
+          answer = next;
+          await inputs().nth(0).focus();
+          await button(t.create).click();
+          const failed = page.locator(".k2-fswap [role=none]:not(:disabled)").getByText(says, { exact: true });
+          await failed.waitFor();
+          expect({ height, says, failed: await inSight(failed) }).toEqual({ height, says, failed: true });
+          // the fixed buttons of the phone stay where they are
+          if (size.width === 390) expect({ height, says, place: await place(t.create) }).toEqual({ height, says, place: before });
+          expect(await page.getByText("and more").count()).toBe(0);
+        }
       }
     });
 

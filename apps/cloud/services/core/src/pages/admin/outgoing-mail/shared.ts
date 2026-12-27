@@ -1,5 +1,6 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import type { AdminMailApp, AdminMailProfile } from "@k2b/cloud/contracts";
+import { withReason } from "../_area/failure";
 import type { outgoingMailMessages } from "./messages";
 
 // What the sections of Outgoing mail share: the API, its error words, and how access is worded.
@@ -16,23 +17,35 @@ export const api = coreClient.admin.core["outgoing-mail"];
 export const CORE_APP_ID = "core";
 export const MB = 1024 * 1024;
 
+/** The reasons the server names with a code, in the reader's language. */
+export const knownReasons = (t: Messages): Record<string, string> => ({
+  revision_conflict: t.conflict,
+  profile_exists: t.profileExists,
+  profile_unknown: t.profileUnknown,
+  profile_is_default: t.profileIsDefault,
+  invalid_profile: t.invalidEntries,
+});
+
 /**
  * Reads the server's `{ code, message }` error body. Known codes get the reader's language; the
- * server's own text stays only for codes without a translation, such as the SMTP answer of `smtp_failed`.
+ * server's own text stays only for codes without a translation, such as the SMTP answer of `smtp_failed`. With
+ * `behind` it follows the general sentence instead of standing alone, and a failure of the server itself, whose words
+ * name no reason, leaves that sentence as it is.
  */
-export const failure = async (response: { json: () => Promise<unknown> }, fallback: string, t: Messages, unknown?: "fallback") => {
+export const failure = async (
+  response: { status: number; json: () => Promise<unknown> },
+  fallback: string,
+  t: Messages,
+  unknown?: "behind",
+) => {
   const body = await response.json().catch(() => null);
   if (!body || typeof body !== "object") return new Error(fallback);
   const code = "code" in body && typeof body.code === "string" ? body.code : undefined;
   const message = "message" in body && typeof body.message === "string" ? body.message : undefined;
-  const known: Record<string, string> = {
-    revision_conflict: t.conflict,
-    profile_exists: t.profileExists,
-    profile_unknown: t.profileUnknown,
-    profile_is_default: t.profileIsDefault,
-    invalid_profile: t.invalidEntries,
-  };
-  return new Error((code ? known[code] : undefined) ?? (unknown ? undefined : message) ?? fallback);
+  const known = code ? knownReasons(t)[code] : undefined;
+  if (known) return new Error(known);
+  if (unknown) return new Error(withReason(fallback, response.status < 500 ? message : undefined));
+  return new Error(message ?? fallback);
 };
 
 export const loadState = async (signal: AbortSignal, t: Messages): Promise<SendersState> => {
