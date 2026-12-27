@@ -1,0 +1,51 @@
+no session: list -> 401 {"message":"Authentication required"}
+no session: API reference -> 200 {"openapi":"3.1.0","info":{"title":"Files","description":"Keep files in storages and share them with people and groups.","version":"0.0.1"},"servers":[{"url":"/api/files"}],"components":{},"paths":{"/storages":{"get":{"operationId":"getStorages","tags":["Storages"],"summary":"List storages","description":"The storages the caller can read, each once and with the caller's own permission: My files first, then the oldest
+old Files answers -> 200 {"openapi":"3.1.0","info":{"title":"Files","description":"Cloud and FreeIPA files with direct downloads.","version":"0.0.1"},"servers":[{"url":"/api/filesv2"}],"components":{},"paths":{"/wopi/files/{id}":{"get":{"operationId":"getWopiFilesById","summary":"Describe the file and the user's rights (Collabora WOPI, editor token in access_token)","security":[],"responses":{},"parameters":[{"schema":{"type":"string"},"in":
+page /app/files -> 502 Bad Gateway — no app registered for this path
+Mara: list (My files appears) -> 200 {"items":[{"id":"01a2b9cf-f93d-7325-ba60-b2b1e93aa18d","name":null,"personal":true,"permission":"admin","createdAt":"2026-12-27T23:22:24.444Z","deletedAt":null,"removedAt":null}],"nextCursor":null}
+Mara: create -> 201 {"id":"01a2b9cf-f97b-7296-8d44-14e9c4e39cf0","name":"Team plans","personal":false,"permission":"admin","createdAt":"2026-12-27T23:22:24.507Z","deletedAt":null,"removedAt":null}
+Mara: delete the second -> 200 {"message":"Storage deleted"}
+Nora: open closed -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+Nora: open deleted -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+Nora: open My files of Mara -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+Nora: open unknown -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+Nora: open no ID -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+administrator: open closed -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+administrator: open deleted -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+administrator: open My files of Mara -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+administrator: open unknown -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+administrator: open no ID -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+Mara: share with Nora -> 201 {"id":"e21896fc-21cf-4b32-a7ea-cee0532fa1d3","principal":{"type":"user","userId":"f833bce4-6780-44c7-85e2-c6730e3b1d8d"},"permission":"write","createdAt":"2026-12-27T23:22:24.860Z","displayName":"Nora","avatarHash":null}
+Nora: open -> 200 {"id":"01a2b9cf-f97b-7296-8d44-14e9c4e39cf0","name":"Team plans","personal":false,"permission":"write","createdAt":"2026-12-27T23:22:24.507Z","deletedAt":null,"removedAt":null}
+Nora: rename -> 403 {"message":"Insufficient permissions","code":"FORBIDDEN"}
+Mara: leave as the last manager -> 409 {"message":"The last entry with “Manage” access can't be lowered or removed. Give another person or group “Manage” access first.","code":"LAST_MANAGER"}
+Mara: share My files -> 409 {"message":"My files cannot be shared, renamed, or deleted.","code":"PERSONAL_STORAGE"}
+administrator: every storage -> 200 {"items":[{"id":"01a2b9cf-f93d-7325-ba60-b2b1e93aa18d","name":null,"owner":{"id":"cd2300c8-a579-4d35-9e1d-9d72d3a23575","name":"Mara","uid":"mara","exists":true},"managers":[{"principal":{"type":"user","userId":"cd2300c8-a579-4d35-9e1d-9d72d3a23575"},"name":"Mara","canAct":true}],"createdAt":"2026-12-27T23:22:24.444Z","deletedAt":null,"removedAt":null},{"id":"01a2b9cf-f97b-7296-8d44-14e9c4e39cf0","name":"Team plans",
+Nora: every storage -> 403 {"message":"Insufficient permissions"}
+administrator: name a manager while Mara can act -> 409 {"message":"This storage already has a manager.","code":"CONFLICT"}
+Mara locked: open own storage -> 401 {"message":"Authentication required"}
+administrator: manager for My files of the locked Mara -> 409 {"message":"My files cannot be shared, renamed, or deleted.","code":"PERSONAL_STORAGE"}
+administrator: hand over My files of the locked Mara -> 409 {"message":"Only My files of a deleted account can be handed over.","code":"NOT_ABANDONED"}
+administrator: name Otto beside the locked Mara -> 200 {"message":"Manager named"}
+administrator: open it -> 404 {"message":"Storage not found","code":"NOT_FOUND"}
+daily run now {
+  abandoned: 1,
+  removed: 0,
+  failed: 0,
+}
+daily run on day 29 {
+  abandoned: 0,
+  removed: 0,
+  failed: 0,
+}
+administrator: hand over My files of the deleted Mara -> 200 {"message":"Storage handed over"}
+Otto: list -> 200 {"items":[{"id":"01a2b9d0-37c6-778a-96e2-5a95ab6ba901","name":null,"personal":true,"permission":"admin","createdAt":"2026-12-27T23:22:40.453Z","deletedAt":null,"removedAt":null},{"id":"01a2b9cf-f93d-7325-ba60-b2b1e93aa18d","name":"Files of Mara","personal":false,"permission":"admin","createdAt":"2026-12-27T23:22:24.444Z","deletedAt":null,"removedAt":null},{"id":"01a2b9cf-f97b-7296-8d44-14e9c4e39cf0","name":"Team plan
+daily run on day 31 {
+  abandoned: 0,
+  removed: 1,
+  failed: 0,
+}
+Otto: open the handed over storage -> 200 {"id":"01a2b9cf-f93d-7325-ba60-b2b1e93aa18d","name":"Files of Mara","personal":false,"permission":"admin","createdAt":"2026-12-27T23:22:24.444Z","deletedAt":null,"removedAt":null}
+audit [{"action":"files.storage.manager","outcome":"allowed","target_type":"files_storage"},{"action":"files.storage.handover","outcome":"allowed","target_type":"files_storage"}]
+activity [{"action":"storage.created","actor_name":"Mara","shared":true},{"action":"access.granted","actor_name":"Mara","shared":true},{"action":"storage.created","actor_name":"Mara","shared":false},{"action":"access.granted","actor_name":"Mara","shared":false},{"action":"storage.deleted","actor_name":"Mara","shared":false},{"action":"access.granted","actor_name":"Mara","shared":true},{"action":"manager.named","actor_name":"Admin","shared":true},{"action":"storage.deleted","actor_name":null,"shared":false},{"action":"storage.handed_over","actor_name":"Admin","shared":false},{"action":"access.granted","actor_name":"Admin","shared":false},{"action":"storage.removed","actor_name":null,"shared":false}]
+dashboard links 200 [ "/app/filesv2" ]
