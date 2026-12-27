@@ -1200,7 +1200,9 @@ function measureInPage(options: InPage): DomResult {
       const weight = Number(style.fontWeight);
       // Settings give the resource, its subtitle, the page and its groups distinct type.
       // Match only the four owning elements, including their line heights.
+      // The number of a `Pending` tile is a step heavier than its label, as the approved tile draws it.
       if (
+        (weight === 650 && size === (parent.closest(".k2-ws[data-k2-touch]") ? 16 : 13) && parent.matches(".k2-pending-label > b")) ||
         (weight === 600 && size === 19 && lineHeight === 25 && parent.matches(".k2-settings-panel > .k2-settings-title")) ||
         (weight === 500 &&
           size === 12 &&
