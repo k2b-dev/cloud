@@ -104,9 +104,9 @@ Upgrade Mail before the first size cleanup if its existing backfill history
 must be preserved: Mail imports the last 30 days of its retained backfill
 traces into its own activity journal. Traces already deleted cannot be imported.
 The backfill activity index builds concurrently in the background; journal
-writes and imports remain idempotent before it finishes. Avoid deploying across
-the cleanup slot (default `app.cleanup_schedule`: `0 4 * * *`) until Mail's
-import is complete.
+writes and imports remain idempotent before it finishes. Size cleanup runs at
+minute 17 of every hour: deploy soon after it, so that Mail's import is complete
+before the next one.
 
 Automatic Sync background runs now keep individual traces for failures,
 retries, and runs of at least 30 seconds. That threshold is Sync 7's default
