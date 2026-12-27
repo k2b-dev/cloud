@@ -419,8 +419,9 @@ const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
       if (!Number.isInteger(from) || from < 0 || from >= pages.length) return [];
       const [found, dict] = [source.get(value), source.dict(value)];
       const [style, prefix, start] = ["S", "P", "St"].map((key) => source.get(dict?.get(name(key))));
-      if ((found && !dict) || (style && !(style instanceof PDFName)) || (prefix && !isText(prefix)))
-        throw source.damaged("A page label is damaged.");
+      if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
+      // Acrobat can write an empty text here.
+      if (found && !dict) lost.add("PageLabels.Nums");
       const first = start instanceof PDFNumber ? start.asNumber() : start ? 0 : 1;
       const counts = Number.isInteger(first) && first > 0 && first <= LARGEST;
       if (!counts) lost.add("PageLabels.St");
