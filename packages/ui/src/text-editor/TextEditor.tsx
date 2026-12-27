@@ -72,8 +72,8 @@ export type TextEditorProps = {
   /** `false` when the host renders its own formatting toolbar and mode control; place `controls.TableMenu` in it. */
   toolbar?: boolean;
   /** Collaboration supplies history and server-owned structure here. */
-  host?: Pick<TableHost, "structure" | "renderCell" | "onCellSelection" | "tabMovesFocus" | "settling"> &
-    Partial<Pick<TableHost, "undo" | "redo" | "boundary">>;
+  host?: Pick<TableHost, "structure" | "renderCell" | "formulas" | "onCellSelection" | "tabMovesFocus" | "settling"> &
+    Partial<Pick<TableHost, "undo" | "redo" | "boundary" | "groupUndo">>;
   maxLength: number;
   maxPasteCells?: number;
   onChange?: (text: string) => void;

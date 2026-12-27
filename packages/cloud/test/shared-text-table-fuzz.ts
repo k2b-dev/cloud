@@ -6,6 +6,7 @@
  * are scoped to a case and restored in finally. Never run cases concurrently.
  */
 import { spyOn } from "bun:test";
+import { moveTableFormulas } from "@k2b/editor/formula-references";
 import {
   ConflictError,
   type Job,
@@ -66,6 +67,10 @@ const composeContext = {
 };
 export const INITIAL = `Before\n\n${T.tableFromGrid([baseMarks.slice(0, 3), baseMarks.slice(3, 6), baseMarks.slice(6)])}\n\nAfter`;
 
+/** Below the marked cells of INITIAL, formulas that name three of them by address. Typing leaves these cells alone. */
+const FORMULAS = `Before\n\n${T.tableFromGrid([baseMarks.slice(0, 3), baseMarks.slice(3, 6), baseMarks.slice(6), ["=A2", "=CONCAT($B3)", "=COUNT(A2:C3)"]])}\n\nAfter`;
+const FORMULA_TARGETS = [baseMarks.slice(3, 4), baseMarks.slice(7, 8), [baseMarks[3]!, baseMarks[8]!]];
+
 function randomFor(seed: number) {
   return () => {
     seed += 0x6d2b79f5;
@@ -110,7 +115,7 @@ export function inspectTable(source: string) {
 }
 
 type Intent = { added: string[]; removed: string[] };
-type Frame = Intent & { label: string };
+type Frame = Intent & { label: string; structural: boolean; refused?: true };
 type Token = { created: boolean; deletions: number; owner: number };
 type Effects = { created: { token: string; value: boolean }[]; deleted: { token: string; delta: number }[] };
 const effectsOf = (intent: Intent, created = true, delta = 1): Effects => ({
@@ -142,6 +147,7 @@ const counters = () => ({
   redo: 0,
   retainedColumns: 0,
   noOpUndo: 0,
+  skippedRefusals: 0,
   historyRefusals: 0,
   jobs: 0,
   repairPlans: 0,
@@ -159,6 +165,7 @@ const counters = () => ({
   tokenChecks: 0,
   recoveryRequired: 0,
   recoveryChecks: 0,
+  formulaChecks: 0,
 });
 type Coverage = ReturnType<typeof counters>;
 type Replica = {
@@ -207,11 +214,13 @@ class ScheduleCase {
   constructor(
     readonly seed: number,
     readonly profile: Profile,
+    readonly formulas = false,
   ) {
+    const initial = formulas ? FORMULAS : INITIAL;
     const base = new Y.Doc();
     base.clientID = 17;
-    base.getText(SHARED_TEXT_NAME).insert(0, INITIAL);
-    this.stored = { state: Y.encodeStateAsUpdate(base), text: INITIAL, cursor: null, restoreRevision: REVISION };
+    base.getText(SHARED_TEXT_NAME).insert(0, initial);
+    this.stored = { state: Y.encodeStateAsUpdate(base), text: initial, cursor: null, restoreRevision: REVISION };
     base.destroy();
     this.replicas = [101, 202, 303].map((clientID) => {
       const doc = createDoc(this.stored);
@@ -352,6 +361,7 @@ class ScheduleCase {
           receiptCursor: request.receiptCursor,
           restoreRevision: REVISION,
           maxLength: LIMIT,
+          ...(this.formulas ? { moveFormulas: moveTableFormulas } : {}),
         });
       } catch (error) {
         if (!(error instanceof SharedTextInverseDependencyError)) throw error;
@@ -510,10 +520,10 @@ class ScheduleCase {
     this.networkTail.push(event);
     if (this.networkTail.length > 8) this.networkTail.shift();
   }
-  record(replica: number, label: string, intent: Intent) {
+  record(replica: number, label: string, intent: Intent, structural = false) {
     const history = this.replicas[replica]!;
     history.manager.stopCapturing();
-    history.undo.push({ ...intent, label });
+    history.undo.push({ ...intent, label, structural });
     history.redo = [];
     for (const ch of intent.added) {
       this.check(!this.tokens.has(ch), "oracle.reusedToken");
@@ -575,7 +585,7 @@ class ScheduleCase {
     const row = pick % 3 === 0 ? 1 : pick % T.rowCount(table);
     const column = pick % 3 === 0 ? 0 : Math.floor(pick / 3) % table.columns;
     const cell = T.gridLine(table, row)?.cells[column];
-    if (!cell) return;
+    if (!cell || (this.formulas && cell.text.startsWith("="))) return;
     const token = String.fromCharCode(this.nextToken++);
     const shown = T.displayCell(cell.text);
     const boundaries = [0];
@@ -603,11 +613,16 @@ class ScheduleCase {
   }
   async undo(replica: number, redo = false) {
     const r = this.replicas[replica]!;
-    const frame = (redo ? r.redo : r.undo).pop();
+    // A refused step stays in its place and the next request reaches the step
+    // before it. When only refused steps are left, they get another try.
+    const from = redo ? r.redo : r.undo;
+    const frame = from.findLast((frame) => !frame.refused) ?? from.at(-1);
     this.trace.push({ [redo ? "redo" : "undo"]: replica, frame: frame?.label ?? "empty" });
     if (!frame) return;
+    if (frame.refused) for (const other of from) delete other.refused;
     const vector = Y.encodeStateVector(r.doc);
     const structural = r.receipt.nextStructural(redo ? "redo" : "undo");
+    this.check(structural === frame.structural, "history.unexpectedOrder", frame);
     // A structural receipt also delivers withheld peer events. Compare its
     // authoritative before/after state; equal local bytes can represent two
     // DIFFERENT empty columns (seed9). Native frames still compare locally.
@@ -630,7 +645,7 @@ class ScheduleCase {
         !(!structural && error instanceof SharedTextNativeHistoryError && error.reason === "dependency")
       )
         throw error;
-      (redo ? r.redo : r.undo).push(frame);
+      frame.refused = true;
       this.check(
         this.text(replica) === localBefore && toBase64(Y.encodeStateVector(r.doc)) === toBase64(vector),
         "history.refusalMutatedLocal",
@@ -676,9 +691,20 @@ class ScheduleCase {
       this.check(this.coverage.retainedColumns > retainedBefore, "history.unexplainedNoOp", frame);
       this.trace.push({ noOpUndo: replica, label: frame.label });
     }
+    if (from.at(-1) !== frame) this.coverage.skippedRefusals++;
+    from.splice(from.indexOf(frame), 1);
     (redo ? r.undo : r.redo).push(frame);
     for (const ch of frame.added) this.tokens.get(ch)!.created = redo;
     for (const ch of frame.removed) this.tokens.get(ch)!.deletions += redo ? 1 : -1;
+    // Exactly the characters of this step come or go, also when a refused step
+    // was skipped. Every other character stays, whoever typed it.
+    const present = marks(before);
+    const own = new Set([...frame.added, ...frame.removed]);
+    const expected = [
+      ...present.filter((ch) => !own.has(ch)),
+      ...[...own].filter((ch) => this.tokens.get(ch)!.created && this.tokens.get(ch)!.deletions === 0),
+    ];
+    this.check(marks(after).sort().join("") === expected.sort().join(""), "history.changedOtherCharacters", { frame, before, after });
     const effects = effectsOf(frame, redo, redo ? 1 : -1);
     if (!structural)
       this.outbox.push({
@@ -833,7 +859,7 @@ class ScheduleCase {
           const doc = new Y.Doc();
           try {
             Y.applyUpdate(doc, current.state());
-            return planTableAction(doc.getText(SHARED_TEXT_NAME), intent, LIMIT);
+            return planTableAction(doc.getText(SHARED_TEXT_NAME), intent, LIMIT, this.formulas ? moveTableFormulas : undefined);
           } finally {
             doc.destroy();
           }
@@ -860,7 +886,7 @@ class ScheduleCase {
         this.deliver(packet);
       await pending.applied;
       this.check(!r.receipt.hasPending(), "receipt.pendingAfterDelivery");
-      this.record(replica, intent.action, { added: [], removed });
+      this.record(replica, intent.action, { added: [], removed }, true);
       this.confirm(effectsOf({ added: [], removed }));
       this.coverage.receipts++;
       this.coverage.serverAccepted++;
@@ -948,6 +974,7 @@ class ScheduleCase {
       "convergence.pending",
     );
     this.coverage.convergenceChecks++;
+    if (this.formulas) this.checkFormulas(texts[0]!);
     for (const [replica, text] of texts.entries()) {
       const state = inspectTable(text);
       const counts = new Map<string, number>();
@@ -993,6 +1020,26 @@ class ScheduleCase {
         Y.applyUpdate(target.doc, Y.encodeStateAsUpdate(source.doc, Y.encodeStateVector(target.doc)), "remote");
         this.check(target.doc.getText(SHARED_TEXT_NAME).toString() === before, "convergence.antiEntropyChangedText");
       }
+  }
+  /** Every address still names the marked cell that it named at the start. */
+  checkFormulas(source: string) {
+    const table = T.findTables(source)[0];
+    if (!table) return;
+    const rows = table.lines.filter((_, line) => line !== 1).map((line) => line.cells.map((cell) => T.displayCell(cell.text)));
+    const formulas = rows.flat().filter((text) => text.startsWith("="));
+    const holds =
+      formulas.length === 3 &&
+      formulas.every((formula, index) => {
+        const addresses = [...formula.matchAll(/([A-Z])(\d+)/g)];
+        return (
+          addresses.length === FORMULA_TARGETS[index]!.length &&
+          addresses.every((address, at) =>
+            (rows[Number(address[2]) - 1]?.[address[1]!.charCodeAt(0) - 65] ?? "").includes(FORMULA_TARGETS[index]![at]!),
+          )
+        );
+      });
+    this.check(holds, "formulas.addressLostItsCell", { formulas, source });
+    this.coverage.formulaChecks++;
   }
   async destroy() {
     await this.pipeline.stop();
@@ -1176,7 +1223,7 @@ async function generated(run: ScheduleCase) {
   run.check(run.coverage.pending > 0 && run.coverage.reordered > 0 && run.coverage.duplicates > 0, "coverage.deliveryMissing");
 }
 
-export async function runGate1Case(seed: number, profile: Profile) {
+export async function runGate1Case(seed: number, profile: Profile, { formulas = false }: { formulas?: boolean } = {}) {
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError("Invalid seed");
   let writerId = 1000;
   const transact = Y.Doc.prototype.transact;
@@ -1194,7 +1241,7 @@ export async function runGate1Case(seed: number, profile: Profile) {
   const timeSpy = spyOn(Date, "now").mockReturnValue(NOW);
   let run: ScheduleCase | undefined;
   try {
-    run = new ScheduleCase(seed, profile);
+    run = new ScheduleCase(seed, profile, formulas);
     try {
       if (profile === "append-undo") await appendUndo(run);
       else if (profile === "anchors") await anchors(run);
@@ -1225,7 +1272,7 @@ export async function runGate1Case(seed: number, profile: Profile) {
         productionCheckAndSendGuard: "production structural predicate + Mail renderer refusal; DOM and send ordering separate",
         realNats: "not run",
       },
-      reproduce: `bun --no-env-file packages/cloud/test/shared-text-table-fuzz.ts --cases 1 --start ${seed} --profile ${profile}`,
+      reproduce: `bun --no-env-file packages/cloud/test/shared-text-table-fuzz.ts --cases 1 --start ${seed} --profile ${profile}${formulas ? " --formulas on" : ""}`,
     };
   } finally {
     try {
@@ -1239,12 +1286,13 @@ export async function runGate1Case(seed: number, profile: Profile) {
 
 export type Gate1Result = Awaited<ReturnType<typeof runGate1Case>>;
 
-const help = `Usage: bun --no-env-file packages/cloud/test/shared-text-table-fuzz.ts [--cases 1] [--start 1] [--profile both|realistic|adversarial|append-undo|anchors]
+const help = `Usage: bun --no-env-file packages/cloud/test/shared-text-table-fuzz.ts [--cases 1] [--start 1] [--profile both|realistic|adversarial|append-undo|anchors] [--formulas on|off]
 
 Deterministic UNIT schedules over the actual anchored action/ordered repair writers.
 --cases counts seeds per selected profile; both runs realistic + adversarial.
 Default: 2 total cases. Failure: bounded JSONL witness once per invariant/profile,
 summary counts and nonzero exit. Original seed208 raw damage remains in evidence.
+--formulas on puts formulas with cell addresses below the marked cells; each address has to keep its cell.
 No automatic minimization reruns or services. Run long sweeps via scripts/heavy.ts.
 Nightly 10,000 TOTAL: --cases 5000 --start 1 --profile both.
 Final Mail send ordering, browser indication, provider and real-NATS proof remain separate.
@@ -1256,18 +1304,20 @@ if (import.meta.main) {
   else {
     let cases = 1,
       start = 1,
-      profile = "both";
+      profile = "both",
+      formulas = "off";
     try {
       const seen = new Set<string>();
       for (let at = 0; at < args.length; at += 2) {
         const key = args[at]!,
           value = args[at + 1];
-        if (!["--cases", "--start", "--profile"].includes(key) || seen.has(key) || value === undefined)
+        if (!["--cases", "--start", "--profile", "--formulas"].includes(key) || seen.has(key) || value === undefined)
           throw new Error("Invalid arguments");
         seen.add(key);
         if (key === "--cases") cases = Number(value);
         if (key === "--start") start = Number(value);
         if (key === "--profile") profile = value;
+        if (key === "--formulas") formulas = value;
       }
       if (
         !Number.isSafeInteger(cases) ||
@@ -1275,7 +1325,8 @@ if (import.meta.main) {
         !Number.isSafeInteger(start) ||
         start < 0 ||
         start + cases > 0x100000000 ||
-        !["both", "realistic", "adversarial", "append-undo", "anchors"].includes(profile)
+        !["both", "realistic", "adversarial", "append-undo", "anchors"].includes(profile) ||
+        !["on", "off"].includes(formulas)
       )
         throw new Error("Invalid cases/start/profile");
       const profiles: Profile[] = (["realistic", "adversarial", "append-undo", "anchors"] as const).filter((selected) =>
@@ -1290,7 +1341,7 @@ if (import.meta.main) {
           surviving = 0,
           intentionallyAbsent = 0;
         for (let seed = start; seed < start + cases; seed++) {
-          const result = await runGate1Case(seed, selected);
+          const result = await runGate1Case(seed, selected, { formulas: formulas === "on" });
           failedCases += Number(result.errors.length > 0);
           rawBrokenCases += Number(result.coverage.rawBroken > 0);
           settledBrokenCases += Number(result.coverage.settledBroken > 0);
@@ -1310,6 +1361,7 @@ if (import.meta.main) {
           JSON.stringify({
             kind: "summary",
             profile: selected,
+            formulas,
             start,
             cases,
             failedCases,
