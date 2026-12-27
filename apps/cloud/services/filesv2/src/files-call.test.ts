@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import type { CapabilityExecutionContext, ServiceAccount } from "@k2b/cloud/contracts";
 import type { AuthContext, RequestActor } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { testActor } from "../test/files-call";
-import { capabilityCall, requestCall } from "./files-call";
+import { capabilityCall, hasNoStorage, requestCall } from "./files-call";
 import { systemCall, visitorCall } from "./service/activity";
 import { FilesError } from "./service/errors";
 
@@ -72,6 +72,9 @@ test("the key of an object of another app gets no Files call", async () => {
       status: "active",
       createdBy: null,
       createdAt: "2026-01-01T00:00:00Z",
+      owner: { kind: "resource", ref: { type: "contacts.book", id: "22222222-2222-4222-8222-222222222222" } },
+      access: "own",
+      managedBy: null,
     },
   };
   const app = new Hono<AuthContext>()
@@ -84,6 +87,40 @@ test("the key of an object of another app gets no Files call", async () => {
   const response = await app.request("/");
   expect(response.status).toBe(403);
   expect(await response.text()).toBe("forbidden");
+});
+const thing = { type: "contacts.book", id: "book" };
+const facts: [name: string, facts: Partial<ServiceAccount>, refused: boolean][] = [
+  ["an agent", { owner: { kind: "organization" }, access: "own", managedBy: null }, false],
+  ["a personal key", { owner: { kind: "person", userId: "person" }, access: "owner", managedBy: null }, false],
+  [
+    "Code of an object",
+    { owner: { kind: "resource", ref: thing }, access: "own", managedBy: { appId: "core", for: { type: "core.code", id: "code" } } },
+    false,
+  ],
+  ["the key of an object", { owner: { kind: "resource", ref: thing }, access: "own", managedBy: null }, true],
+  [
+    "the account of an app",
+    { owner: { kind: "resource", ref: { type: "cloud.app", id: "contacts" } }, access: "own", managedBy: { appId: "contacts", for: null } },
+    true,
+  ],
+  ["an account without an owner", {}, true],
+];
+test.each(facts)("the owner decides whether %s has something in Files", (_name, accountFacts, refused) => {
+  const serviceAccount: ServiceAccount = {
+    id: "account",
+    name: "test",
+    // The same kind each time: it must not matter.
+    kind: "agent",
+    status: "active",
+    delegatedUserId: null,
+    appId: null,
+    resourceType: null,
+    resourceId: null,
+    createdBy: null,
+    createdAt: "2026-01-01T00:00:00Z",
+    ...accountFacts,
+  };
+  expect(hasNoStorage({ kind: "service_account", serviceAccount, delegatedUser: null, scopes: [] })).toBe(refused);
 });
 test("app session context or actor marker selects app", async () => {
   expect(await request({ session: "app" })).toMatchObject({ via: "app" });
@@ -139,6 +176,9 @@ test("machine capability actors preserve their own identity and subject", () => 
       resourceId: null,
       createdBy: null,
       createdAt: "2026-01-01T00:00:00Z",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
     },
   };
   const call = capabilityCall({

@@ -7,10 +7,16 @@ import { FilesError } from "./service/errors";
 import { filesRequestActor } from "./service/machine-access";
 
 /**
- * Files stores nothing for an object of another app: no storage, favorites, recent files, shares or templates. The key
- * of such an object may sign in to the app, but gets nothing here.
+ * Files stores nothing for an object or an app: no storage, favorites, recent files, shares or templates. Its key may
+ * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it. An account that does
+ * not say who owns it gets nothing either.
  */
-export const hasNoStorage = (actor: RequestActor) => actor.kind === "service_account" && actor.serviceAccount.kind === "resource_bound";
+export const hasNoStorage = (actor: RequestActor): boolean => {
+  if (actor.kind !== "service_account") return false;
+  const { owner, managedBy } = actor.serviceAccount;
+  if (managedBy?.appId === "core" && managedBy.for?.type === "core.code") return false;
+  return owner?.kind !== "person" && owner?.kind !== "organization";
+};
 
 export function requestCall(c: Pick<Context<AuthContext>, "get" | "req">): UserFilesCall {
   const actor = c.get("actor");
