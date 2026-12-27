@@ -135,8 +135,8 @@ const css =
   (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
   (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
-/** Milliseconds the preview endpoint waits before it answers. */
-let previewDelay = 0;
+/** While set, the preview endpoint answers only once the test lets it. */
+let previewHeld: Promise<void> | undefined;
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -145,7 +145,7 @@ const server = Bun.serve({
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     const match = /^\/api\/mail\/mailboxes\/Box001\/conversations\/([^/]+)\/preview$/u.exec(pathname);
     if (match?.[1]) {
-      if (previewDelay) await Bun.sleep(previewDelay);
+      await previewHeld;
       return Response.json(previewFor(match[1]));
     }
     return new Response(
@@ -334,7 +334,8 @@ describe("Mail quick look", () => {
   }, 30_000);
 
   test("starts the request once the mouse rests on a row and aborts it when the row is left before the answer", async () => {
-    previewDelay = 2_000;
+    const answer = Promise.withResolvers<void>();
+    previewHeld = answer.promise;
     const page = await load();
     try {
       await pointAt(page, row("Cv0003"));
@@ -359,11 +360,13 @@ describe("Mail quick look", () => {
       await page.clock.runFor(400);
       expect(await shown(page)).toBe("Room booking 4");
       expect((await requests(page)).at(-1)).toEqual({ path: previewPath("Cv0004"), aborted: false });
+      answer.resolve();
       await settle(page);
       expect(await box(page, card)).toEqual(loadingBox);
       expect(await page.locator(`${card} .mail-quick-look__text`).innerText()).toContain("thanks.");
     } finally {
-      previewDelay = 0;
+      previewHeld = undefined;
+      answer.resolve();
       await close(page);
     }
   }, 30_000);
@@ -732,13 +735,14 @@ describe("Mail quick look", () => {
   }, 30_000);
 
   test("keeps the loaded content while a live update of the conversation loads", async () => {
+    const answer = Promise.withResolvers<void>();
     const page = await load();
     try {
       await pointAt(page, row("Cv0002"));
       await page.clock.runFor(201);
       await settle(page);
       const before = await page.locator(`${card} .mail-quick-look__text`).innerText();
-      previewDelay = 2_000;
+      previewHeld = answer.promise;
       await page.evaluate(
         (next) => window.setMailItems(next),
         items.map((entry) => (entry.conversationId === "Cv0002" ? { ...entry, revision: entry.revision + 1 } : entry)),
@@ -748,7 +752,8 @@ describe("Mail quick look", () => {
       expect(await page.locator(`${card} .mail-quick-look__text`).innerText()).toBe(before);
       expect((await requests(page)).filter((request) => request.path === previewPath("Cv0002"))).toHaveLength(2);
     } finally {
-      previewDelay = 0;
+      previewHeld = undefined;
+      answer.resolve();
       await close(page);
     }
   }, 30_000);

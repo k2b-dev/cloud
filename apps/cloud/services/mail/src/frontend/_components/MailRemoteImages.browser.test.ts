@@ -76,8 +76,8 @@ const RULE: RemoteContentAllowRule = { id: "00000000-0000-4000-8000-0000000000aa
 
 type ImageMode = "ok" | "fail" | "large";
 let imageMode: ImageMode = "ok";
-/** Milliseconds each image waits, so the loading state stays visible. */
-let imageDelay = 0;
+/** While set, an image of the first message is answered only once the test lets it. */
+let imagesHeld: Promise<void> | undefined;
 const ruleCalls: string[] = [];
 let imageRequests = 0;
 
@@ -121,7 +121,7 @@ const server = Bun.serve({
     }
     if (pathname.startsWith("/api/mail/mailboxes/Box001/messages/Msg001/remote-images/")) {
       imageRequests += 1;
-      if (imageDelay) await Bun.sleep(imageDelay);
+      await imagesHeld;
       if (imageMode === "fail") return new Response("Upstream failed", { status: 502 });
       if (imageMode === "large") return new Response(LARGE, { headers: { "Content-Type": "image/png" } });
       const index = imageIds.indexOf(pathname.split("/").at(-1)!);
@@ -253,7 +253,8 @@ describe("Mail external images row", () => {
   for (const [width, context] of screens) {
     test(`at ${width}px every state keeps one 48px row and the message never moves`, async () => {
       imageMode = "ok";
-      imageDelay = 400;
+      const answer = Promise.withResolvers<void>();
+      imagesHeld = answer.promise;
       const page = await open(context);
       try {
         const blocked = await row(page);
@@ -266,6 +267,7 @@ describe("Mail external images row", () => {
         expect(loading).toMatchObject({ height: 48, top: blocked.top, textLeft: blocked.textLeft, frameTop: blocked.frameTop, fits: true });
         expect(loading.announcement).toBe("Bilder werden geladen …");
         await shoot(page, `3-laedt-${width}`);
+        answer.resolve();
 
         await waitKind(page, "once");
         await settled(page);
@@ -282,6 +284,8 @@ describe("Mail external images row", () => {
         expect(once.focused).toContain("Immer laden");
         await shoot(page, `4-einmal-geladen-${width}`);
       } finally {
+        imagesHeld = undefined;
+        answer.resolve();
         await page.context().close();
       }
     }, 30_000);
@@ -289,7 +293,6 @@ describe("Mail external images row", () => {
 
   test("the blocked row reads in order: Load images, then the menu with its rules and the tracking note", async () => {
     imageMode = "ok";
-    imageDelay = 0;
     const page = await open(desktop);
     try {
       await page.getByRole("button", { name: "Bilder laden" }).focus();
@@ -337,7 +340,6 @@ describe("Mail external images row", () => {
 
   test("always from the sender saves the rule, loads at once, and can be taken back from the quiet line", async () => {
     imageMode = "ok";
-    imageDelay = 0;
     ruleCalls.length = 0;
     const page = await open(desktop);
     try {
@@ -375,7 +377,6 @@ describe("Mail external images row", () => {
   for (const [width, context] of screens) {
     test(`at ${width}px a rule from the server shows the quiet line from the start and revokes every matching rule`, async () => {
       imageMode = "ok";
-      imageDelay = 0;
       ruleCalls.length = 0;
       const domainRule: RemoteContentAllowRule = { id: "00000000-0000-4000-8000-0000000000cc", scope: "domain", value: DOMAIN };
       const page = await open(context, { allowRules: [RULE, domainRule] });
@@ -429,7 +430,7 @@ describe("Mail external images row", () => {
   for (const [width, context] of screens) {
     test(`at ${width}px a failed load stays in the row with a retry that works`, async () => {
       imageMode = "fail";
-      imageDelay = 0;
+      const answer = Promise.withResolvers<void>();
       const page = await open(context);
       try {
         const blocked = await row(page);
@@ -444,15 +445,17 @@ describe("Mail external images row", () => {
         expect(failed.focused).toContain(width === "390" ? "Erneut laden" : "Erneut versuchen");
         await shoot(page, `6-fehler-${width}`);
         imageMode = "ok";
-        imageDelay = 300;
+        imagesHeld = answer.promise;
         await page.getByRole("button", { name: width === "390" ? "Erneut laden" : "Erneut versuchen" }).click();
         // A retry goes straight to loading and then hands the focus to the quiet line's control.
         await waitKind(page, "loading");
+        answer.resolve();
         await waitKind(page, "once");
         await settled(page);
         expect((await row(page)).focused).toContain("Immer laden");
       } finally {
-        imageDelay = 0;
+        imagesHeld = undefined;
+        answer.resolve();
         await page.context().close();
       }
     }, 30_000);
@@ -460,7 +463,6 @@ describe("Mail external images row", () => {
 
   test("a rule removed here never loads images again, also after the message body mounts again", async () => {
     imageMode = "ok";
-    imageDelay = 0;
     const page = await open(desktop, { allowRules: [RULE] });
     try {
       await waitKind(page, "always");
@@ -481,7 +483,6 @@ describe("Mail external images row", () => {
 
   test("removing another message's rule does not start a new load in a message that stays allowed", async () => {
     imageMode = "large";
-    imageDelay = 0;
     const page = await open(desktop, { allowRules: [RULE] });
     try {
       await waitKind(page, "limited");
@@ -515,7 +516,6 @@ describe("Mail external images row", () => {
 
   test("a snapshot that no longer lists a rule saved here ends the always line", async () => {
     imageMode = "ok";
-    imageDelay = 0;
     const page = await open(desktop);
     try {
       await page.getByRole("button", { name: "Weitere Optionen für externe Bilder" }).click();
@@ -543,7 +543,6 @@ describe("Mail external images row", () => {
   for (const [width, context] of screens) {
     test(`at ${width}px the size limit stays as a row without a button`, async () => {
       imageMode = "large";
-      imageDelay = 0;
       const page = await open(context);
       try {
         const blocked = await row(page);
