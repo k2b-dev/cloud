@@ -11,7 +11,7 @@ import {
   type PDFString,
 } from "@cantoo/pdf-lib";
 import type { Why } from "./account";
-import type { PdfFieldInfo, PdfNotice } from "./contracts";
+import type { PdfAppendNotice, PdfFieldInfo } from "./contracts";
 import { allPages, type Copier, pageOf, placesOf } from "./copy";
 import { decisionOf } from "./entries";
 import { pageOfTag } from "./files";
@@ -19,7 +19,7 @@ import { ByName, isText, type Key, name, type Pace, partsOf, perSource, type Sou
 
 /** The parts of a document that lie beside its pages. Each function writes its part of the result from all files. */
 
-type Notify = (notice: PdfNotice) => void;
+type Notify = (notice: PdfAppendNotice) => void;
 type Field = PdfFieldInfo & { signed: boolean };
 
 const KINDS: Record<string, PdfFieldInfo["kind"]> = { "/Tx": "text", "/Btn": "button", "/Ch": "choice", "/Sig": "signature" };

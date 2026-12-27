@@ -5,7 +5,7 @@ Import `pdf` from `@k2b/stdlib/pdf`. The consuming package needs the optional pe
 
 ```text
 pdf.inspect: (file: Uint8Array, options?: PdfOptions) => Promise<PdfResult<PdfInfo>>
-pdf.append: (files: readonly Uint8Array[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
+pdf.append: (files: readonly Uint8Array[], options?: PdfOptions) => Promise<PdfAppendResult>
 pdf.reorderPages: (file: Uint8Array, order: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?: readonly number[] }, options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 ```
@@ -14,15 +14,19 @@ pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?:
 type PdfOptions = { maxBytes?: number; maxPages?: number; signal?: AbortSignal };
 type PdfFile = { bytes: Uint8Array; notices: PdfNotice[] };
 type PdfResult<T> = Result<T, PdfError>;
-type PdfError = ServiceError<PdfErrorCode> & { document?: number };
+type PdfError = ServiceError<PdfErrorCode>;
+
+type PdfAppendResult = Result<PdfAppendedFile, PdfAppendError>;
+type PdfAppendedFile = { bytes: Uint8Array; notices: PdfAppendNotice[] };
+type PdfAppendError = ServiceError<PdfAppendErrorCode> & { document?: number };
 ```
 
 A PDF with form fields can only be the first file of `append`. `FORM_NOT_FIRST`: one file
 has fields, so put that file, `document`, first. `SEVERAL_FORMS`: more than one has
 fields, and only one can. Every page of the files stays in the result. Page numbers start
 at 1. A list names no page twice. `reorderPages` names every page. `rotatePages` turns
-clockwise from the current position. `document` in errors and notices counts the files
-from 0.
+clockwise from the current position. Only errors and notices of `append` have `document`.
+It counts the files from 0.
 
 ```ts
 import { pdf } from "@k2b/stdlib/pdf";
@@ -46,9 +50,9 @@ not read bookmarks, layers and what the pages draw, so a damaged file can pass h
 ## Show what was lost
 
 Always handle `notices`. Write the texts in the application. Codes of `PdfNotice`:
-`signature_invalidated`, `comment_look_changed`, `attachments_removed`,
-`xfa_removed`, `bookmarks_removed`, `links_removed`, `destinations_removed`, `tags_removed`,
-`reading_order_unchanged`, `metadata_removed`, `document_entry_removed`,
+`signature_invalidated`, `attachments_removed`, `xfa_removed`, `bookmarks_removed`,
+`links_removed`, `destinations_removed`, `reading_order_unchanged` and `document_entry_removed`.
+`PdfAppendNotice` has these and `comment_look_changed`, `tags_removed`, `metadata_removed`,
 `document_entry_shared`, `standard_unverified` and `multiple_invoices`.
 
 With `comment_look_changed` text comments of that file may get another font, so ask the
@@ -86,9 +90,8 @@ target that names its page by a number that the file does not have.
 ## Errors and limits
 
 Codes of `PdfErrorCode`: `DAMAGED`, `PASSWORD_REQUIRED`, `RESTRICTED`, `UNSUPPORTED`,
-`TOO_LARGE`, `TOO_MANY_PAGES`, `FORM_NOT_FIRST`, `SEVERAL_FORMS`,
-`INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing
-peer). There is no partial result.
+`TOO_LARGE`, `TOO_MANY_PAGES`, `INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing peer).
+`PdfAppendErrorCode` has these, `FORM_NOT_FIRST` and `SEVERAL_FORMS`. There is no partial result.
 
 | Limit | Default |
 |---|---|

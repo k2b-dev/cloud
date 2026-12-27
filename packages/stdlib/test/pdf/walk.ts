@@ -12,7 +12,7 @@ import {
   PDFStream,
   PDFString,
 } from "@cantoo/pdf-lib";
-import type { PdfNotice } from "../../src/pdf";
+import type { PdfAppendNotice } from "../../src/pdf";
 import { openPdfjs } from "./readers";
 
 /**
@@ -32,7 +32,7 @@ const BACK = new Set(["P", "Pg", "Parent"]);
 const ACTIONS = new Set(["A", "PA", "NA", "OpenAction"]);
 const INHERITED = ["Resources", "MediaBox", "CropBox"];
 /** The notice about the loss of such an entry has a code of its own. */
-const CODES: Record<string, PdfNotice["code"]> = {
+const CODES: Record<string, PdfAppendNotice["code"]> = {
   StructTreeRoot: "tags_removed",
   Metadata: "metadata_removed",
   "AcroForm.XFA": "xfa_removed",
@@ -86,7 +86,7 @@ class Walk {
   constructor(
     private readonly document: PDFDocument,
     private readonly offset: number,
-    private readonly side?: { index: number; notices: readonly PdfNotice[]; first: PDFDocument },
+    private readonly side?: { index: number; notices: readonly PdfAppendNotice[]; first: PDFDocument },
   ) {
     for (const [index, page] of document.getPages().entries())
       if (!this.positions.has(page.node)) this.positions.set(page.node, index + offset);
@@ -521,7 +521,7 @@ const labelsOf = async (bytes: Uint8Array) => {
 const changedPages = async (
   files: readonly Uint8Array[],
   documents: readonly PDFDocument[],
-  result: { bytes: Uint8Array; notices: readonly PdfNotice[] },
+  result: { bytes: Uint8Array; notices: readonly PdfAppendNotice[] },
   after: PDFDocument,
 ): Promise<string[]> => {
   const [got, ...labels] = await Promise.all([result.bytes, ...files].map(labelsOf));
@@ -549,12 +549,12 @@ const changedPages = async (
 };
 
 /** A bookmark can also lose only its action. */
-const codesOf = (kind: Holder["kind"]): PdfNotice["code"][] => (kind === "bookmarks_removed" ? [kind, "links_removed"] : [kind]);
+const codesOf = (kind: Holder["kind"]): PdfAppendNotice["code"][] => (kind === "bookmarks_removed" ? [kind, "links_removed"] : [kind]);
 
 /** What is gone from the files although no notice names it. Empty when nothing is. */
 export const missing = async (
   files: readonly Uint8Array[],
-  result: { bytes: Uint8Array; notices: readonly PdfNotice[] },
+  result: { bytes: Uint8Array; notices: readonly PdfAppendNotice[] },
 ): Promise<string[]> => {
   const documents = await Promise.all(files.map(open));
   const whole = await open(result.bytes);

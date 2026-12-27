@@ -1,8 +1,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Draft } from "../../test/pdf/collection";
+import { asAppended } from "../../test/pdf/compare";
 import { readPdfjs } from "../../test/pdf/readers";
 import { WORDS } from "../../test/pdf/words";
-import { type PdfFile, type PdfNotice, type PdfResult, pdf } from ".";
+import type { Result } from "../result";
+import { type PdfAppendError, type PdfAppendedFile, type PdfAppendNotice, pdf } from ".";
 
 setDefaultTimeout(60_000);
 
@@ -12,24 +14,24 @@ const plain = (pages: number) => {
   return draft.build();
 };
 const [one, three] = [plain(1), plain(3)];
-const data = <T>(result: PdfResult<T>): T => {
+const data = <T>(result: Result<T, PdfAppendError>): T => {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.data;
 };
 /** The file joined behind another one and with itself. A file with form fields cannot stand there. */
-const behind = async (file: Uint8Array): Promise<Record<string, PdfFile>> => ({
+const behind = async (file: Uint8Array): Promise<Record<string, PdfAppendedFile>> => ({
   second: data(await pdf.append([three, file])),
   twice: data(await pdf.append([file, file])),
 });
 /** The file as the only one or in front. */
-const alone = async (file: Uint8Array): Promise<Record<string, PdfFile>> => ({
+const alone = async (file: Uint8Array): Promise<Record<string, PdfAppendedFile>> => ({
   first: data(await pdf.append([file, one])),
-  moved: data(await pdf.reorderPages(file, [2, 1])),
-  turned: data(await pdf.rotatePages(file, { degrees: 90 })),
+  moved: asAppended(data(await pdf.reorderPages(file, [2, 1]))),
+  turned: asAppended(data(await pdf.rotatePages(file, { degrees: 90 }))),
 });
 /** Every function that writes a file, in each place that the file can have. */
 const results = async (file: Uint8Array) => ({ ...(await alone(file)), ...(await behind(file)) });
-const textOf = (file: PdfFile) => Buffer.from(file.bytes).toString("latin1");
+const textOf = (file: PdfAppendedFile) => Buffer.from(file.bytes).toString("latin1");
 
 /** Types of parts that the code knows, of others, and one that means nothing. */
 const TYPES = [
@@ -168,7 +170,7 @@ const NAMED: Record<string, string> = {
 };
 /** Parts that go only from another file than the first, or only when pages move or files come together. */
 const ONLY_SECOND = ["bookmarks", "layers", "view of layers", "article", "bead", "preferences", "intent", "metadata"];
-const namesLoss = (notices: readonly PdfNotice[], loss: string) =>
+const namesLoss = (notices: readonly PdfAppendNotice[], loss: string) =>
   ["Data", "Object", "List"].every((entry) =>
     notices.some((notice) =>
       notice.code === "document_entry_removed" ? notice.entry === loss.replace("*", entry) : (notice.code as string) === loss,
@@ -423,5 +425,5 @@ test("what programs write at the top of the page tree stays if no page moves", a
     expect(textOf(plainLevel[place]!)).not.toContain("(top)");
   }
   // A level below the top is written anew.
-  expect((await results(file("/Below (gone)"))).turned!.notices).toEqual(removed(0, "Below") as PdfNotice[]);
+  expect((await results(file("/Below (gone)"))).turned!.notices).toEqual(removed(0, "Below") as PdfAppendNotice[]);
 });

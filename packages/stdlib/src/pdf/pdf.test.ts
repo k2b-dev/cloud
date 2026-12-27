@@ -30,17 +30,18 @@ import { appending, changes, expected } from "../../test/pdf/compare";
 import { concat, latin1, RawPdf } from "../../test/pdf/raw-pdf";
 import { type ReadPdf, readPdfjs } from "../../test/pdf/readers";
 import { einvoice } from "../finance";
-import { type PdfError, type PdfResult, pdf } from ".";
+import type { Result } from "../result";
+import { type PdfAppendError, pdf } from ".";
 import { Pace, Source } from "./source";
 
 // Each test runs every function on one file and reads all results with pdf.js.
 setDefaultTimeout(30_000);
 
-const data = <T>(result: PdfResult<T>): T => {
+const data = <T>(result: Result<T, PdfAppendError>): T => {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.data;
 };
-const refused = (result: PdfResult<unknown>): PdfError => {
+const refused = (result: Result<unknown, PdfAppendError>): PdfAppendError => {
   if (result.ok) throw new Error("expected a refusal");
   return result.error;
 };
@@ -137,8 +138,12 @@ describe("damaged and protected files", () => {
   for (const { name, bytes } of brokenTrailers())
     test(name, async () => {
       expect((await pdf.inspect(bytes)).ok).toBe(true);
-      for (const result of await Promise.all(all(bytes).slice(1)))
-        expect(refused(result)).toMatchObject({ code: "DAMAGED", status: 422, document: 0 });
+      const [, alone, ...others] = (await Promise.all(all(bytes))).map((result) => (result.ok ? undefined : result.error));
+      expect(alone).toMatchObject({ code: "DAMAGED", status: 422, document: 0 });
+      for (const error of others) {
+        expect(error).toMatchObject({ code: "DAMAGED", status: 422 });
+        expect(error).not.toHaveProperty("document");
+      }
       // The ID of an appended file is not used.
       const appended = await pdf.append([file("plain"), bytes]);
       if (name === "bad-id") expect(appended.ok).toBe(true);
@@ -268,20 +273,20 @@ describe("inspect", () => {
 });
 
 describe("what the result cannot keep", () => {
-  const notices = async (result: ReturnType<typeof pdf.append>) => data(await result).notices;
+  const notices = async <T>(result: Promise<Result<{ notices: T }, PdfAppendError>>) => data(await result).notices;
   test("nothing to report for plain files", async () => {
     expect(await notices(pdf.append([file("plain"), file("plain-compressed"), file("attachments")]))).toEqual([]);
     expect(await notices(pdf.rotatePages(file("attachments"), { degrees: 90 }))).toEqual([]);
   });
   test("signatures, in every function", async () => {
     const signed = file("signed");
-    const notice = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;
-    expect(await notices(pdf.append([signed, file("plain")]))).toEqual([notice]);
+    const notice = { code: "signature_invalidated", field: "Signature1" } as const;
+    expect(await notices(pdf.append([signed, file("plain")]))).toEqual([{ ...notice, document: 0 }]);
     expect(await notices(pdf.rotatePages(signed, { degrees: 90 }))).toEqual([notice]);
     expect(await notices(pdf.reorderPages(signed, [2, 1]))).toEqual([notice]);
     expect(await notices(pdf.rotatePages(file("certified"), { degrees: 90 }))).toEqual([
       notice,
-      { code: "document_entry_removed", document: 0, entry: "Perms" },
+      { code: "document_entry_removed", entry: "Perms" },
     ]);
   });
   for (const type of ["/Type /Page", ""])
@@ -303,9 +308,9 @@ describe("what the result cannot keep", () => {
       );
       const { bytes, notices } = data(await pdf.rotatePages(draft.build(catalog), { degrees: 90 }));
       expect(notices).toEqual([
-        { code: "bookmarks_removed", document: 0, count: 1 },
-        { code: "destinations_removed", document: 0, count: 1 },
-        { code: "links_removed", document: 0, count: 1 },
+        { code: "bookmarks_removed", count: 1 },
+        { code: "destinations_removed", count: 1 },
+        { code: "links_removed", count: 1 },
       ]);
       const read = await readPdfjs(bytes);
       expect(read.bookmarks).toEqual(["0 two -> 2"]);
@@ -389,7 +394,7 @@ describe("what the result cannot keep", () => {
   });
   test("a field that only a page shows", async () => {
     expect(data(await pdf.inspect(file("field-unlisted")))).toMatchObject({ fields: [{ name: "customer", kind: "text" }] });
-    const signature = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;
+    const signature = { code: "signature_invalidated", field: "Signature1" } as const;
     expect(data(await pdf.inspect(file("signed-unlisted")))).toMatchObject({ signatures: ["Signature1"] });
     expect(await notices(pdf.rotatePages(file("signed-unlisted"), { degrees: 90 }))).toEqual([signature]);
   });
@@ -457,8 +462,8 @@ describe("what the result cannot keep", () => {
       // The page has a script of its own.
       { code: "document_entry_shared", document: 1, entry: "JavaScript" },
     ]);
-    expect(await notices(pdf.reorderPages(file("tagged"), [3, 1, 2]))).toEqual([{ code: "reading_order_unchanged", document: 0 }]);
-    expect(await notices(pdf.rotatePages(file("xfa-static"), { degrees: 90 }))).toEqual([{ code: "xfa_removed", document: 0 }]);
+    expect(await notices(pdf.reorderPages(file("tagged"), [3, 1, 2]))).toEqual([{ code: "reading_order_unchanged" }]);
+    expect(await notices(pdf.rotatePages(file("xfa-static"), { degrees: 90 }))).toEqual([{ code: "xfa_removed" }]);
   });
   test("electronic invoices", async () => {
     const one = invoice("invoice", "<a/>");
@@ -510,7 +515,6 @@ test("an object that names the whole document brings no second one", async () =>
   expect(notices.filter(({ code }) => code !== "signature_invalidated")).toEqual(
     ["Private", "Outlines", "Names", "PageLabels.Unknown", "Names.Dests.Unknown"].map((entry) => ({
       code: "document_entry_removed",
-      document: 0,
       entry,
     })),
   );
@@ -781,7 +785,7 @@ describe("limits, page numbers and cancelling", () => {
         return draft.build(`/PageLabels << /Nums [0 << /P (${text}) /S /D >>] >>`, { compressed: true });
       };
       const order = Array.from({ length: 1000 }, (_, index) => 1000 - index);
-      expect(refused(await pdf.reorderPages(labels(long), order))).toMatchObject({ code: "TOO_LARGE", document: 0 });
+      expect(refused(await pdf.reorderPages(labels(long), order))).toMatchObject({ code: "TOO_LARGE" });
       expect((await pdf.reorderPages(labels("Appendix "), order)).ok).toBe(true);
     });
   });
@@ -824,7 +828,7 @@ describe("limits, page numbers and cancelling", () => {
     test(name, async () => {
       expect(bytes.length).toBeLessThan(400_000);
       expect(refused(await pdf.inspect(bytes))).toMatchObject({ code: "TOO_LARGE" });
-      expect(refused(await pdf.rotatePages(bytes, { degrees: 90 }))).toMatchObject({ code: "TOO_LARGE", document: 0 });
+      expect(refused(await pdf.rotatePages(bytes, { degrees: 90 }))).toMatchObject({ code: "TOO_LARGE" });
     });
   test("impossible calls", async () => {
     const plain = file("plain");
@@ -868,11 +872,11 @@ describe("the newest state of a file counts", () => {
     // A deleted object stays deleted, also if the page still names it and the hidden table still has it.
     for (const bytes of [file("hybrid-revised"), revisedHybrid(true)]) {
       for (const result of [
-        await pdf.rotatePages(bytes, { degrees: 180 }),
-        await pdf.reorderPages(bytes, [1, 2]),
-        await pdf.append([bytes, file("plain")]),
+        data(await pdf.rotatePages(bytes, { degrees: 180 })),
+        data(await pdf.reorderPages(bytes, [1, 2])),
+        data(await pdf.append([bytes, file("plain")])),
       ]) {
-        const [page] = (await readPdfjs(data(result).bytes)).pages;
+        const [page] = (await readPdfjs(result.bytes)).pages;
         expect(page).toMatchObject({ text: "Amount 900 new", width: 500, height: 600 });
         expect(page!.annotations.map(({ target }) => target)).toEqual(["https://example.com/new"]);
       }

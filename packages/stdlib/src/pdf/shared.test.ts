@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { PDFArray, PDFContext, PDFDict } from "@cantoo/pdf-lib";
 import { Draft } from "../../test/pdf/collection";
-import { pdf } from ".";
+import type { Result } from "../result";
+import { type PdfAppendError, pdf } from ".";
 
 setDefaultTimeout(60_000);
 
@@ -147,7 +148,7 @@ const CASES: Record<string, (draft: Draft) => string> = {
 };
 
 /** Ends with a result or a named refusal after a number of looks that has a limit. */
-const run = async (label: string, work: () => ReturnType<typeof pdf.append> | ReturnType<typeof pdf.inspect>) => {
+const run = async (label: string, work: () => Promise<Result<unknown, PdfAppendError>>) => {
   looks = 0;
   const result = await work();
   const code = result.ok ? "ok" : result.error.code;

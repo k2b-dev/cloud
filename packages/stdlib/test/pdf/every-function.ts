@@ -1,4 +1,5 @@
-import { type PdfResult, pdf } from "../../src/pdf";
+import { type PdfAppendError, pdf } from "../../src/pdf";
+import type { Result } from "../../src/result";
 
 /** Runs in Bun and in a browser page, so everything in and out is plain text. */
 const encode = (bytes: Uint8Array) => {
@@ -13,7 +14,7 @@ export const everyFunction = async (file: string, other: string): Promise<string
   const [bytes, second] = [decode(file), decode(other)];
   const info = await pdf.inspect(bytes);
   const pages = info.ok && info.data.protection !== "password" ? info.data.pages.map((page) => page.number) : [1];
-  const results: PdfResult<unknown>[] = [
+  const results: Result<unknown, PdfAppendError>[] = [
     info,
     await pdf.append([bytes, second]),
     await pdf.append([second, bytes]),

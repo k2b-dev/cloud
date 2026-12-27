@@ -9,9 +9,7 @@ import type { Result, ServiceError } from "../result";
  *   is packed or protected in a way that the library does not know, for example with a certificate. Also when something
  *   would be lost or changed that no notice can name.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
- * - `FORM_NOT_FIRST`: one file has form fields and is not the first one. It works when this file, `document`, comes first.
- * - `SEVERAL_FORMS`: more than one file has form fields. Only one can. `document` is the second of them.
- * - `INVALID_INPUT`: the call names no file, a page that does not exist, or an impossible rotation.
+ * - `INVALID_INPUT`: the call names no file or no page, a page that does not exist, or an impossible rotation.
  * - `ABORTED`: the signal stopped the work.
  * - `UNAVAILABLE`: the optional package `@cantoo/pdf-lib` is not installed.
  */
@@ -22,15 +20,21 @@ export type PdfErrorCode =
   | "UNSUPPORTED"
   | "TOO_LARGE"
   | "TOO_MANY_PAGES"
-  | "FORM_NOT_FIRST"
-  | "SEVERAL_FORMS"
   | "INVALID_INPUT"
   | "ABORTED"
   | "UNAVAILABLE";
 
-/** `document` is the zero-based position of the file in the call, when one file is the reason. */
-export type PdfError = ServiceError<PdfErrorCode> & { document?: number };
+/**
+ * Only `append` has two more reasons:
+ * - `FORM_NOT_FIRST`: one file has form fields and is not the first one. It works when this file, `document`, comes first.
+ * - `SEVERAL_FORMS`: more than one file has form fields. Only one can. `document` is the second of them.
+ */
+export type PdfAppendErrorCode = PdfErrorCode | "FORM_NOT_FIRST" | "SEVERAL_FORMS";
+
+export type PdfError = ServiceError<PdfErrorCode>;
 export type PdfResult<T> = Result<T, PdfError>;
+/** `document` is the zero-based position of the file in the call, when one file is the reason. */
+export type PdfAppendError = ServiceError<PdfAppendErrorCode> & { document?: number };
 
 export type PdfOptions = {
   /** Largest size of all files of the call together, in bytes. Default 100 MiB. */
@@ -40,20 +44,13 @@ export type PdfOptions = {
   signal?: AbortSignal;
 };
 
-/**
- * Something that the result does not carry on as it was in `document`, the zero-based position of the file in the call.
- * Texts for people belong to the caller.
- */
-export type PdfNotice = { document: number } & (
+/** Something that the result does not carry on as it was. Texts for people belong to the caller. */
+export type PdfNotice =
   | /** The file was signed. The field is still there, but its signature no longer fits the content. */ {
       code: "signature_invalidated";
       field: string;
     }
-  | /**
-   * Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form.
-   * Only the first file keeps its form.
-   */ { code: "comment_look_changed" }
-  | /** Files that belonged to something that is not in the result, for example to a tag of an appended file. */ {
+  | /** Files that belonged to something that is not in the result, or that nothing in the document shows. */ {
       code: "attachments_removed";
       files: string[];
     }
@@ -67,16 +64,21 @@ export type PdfNotice = { document: number } & (
       code: "destinations_removed";
       count: number;
     }
-  | /** The tags for screen readers of an appended file. */ { code: "tags_removed" }
   | /** Screen readers still follow the order before the pages moved. */ { code: "reading_order_unchanged" }
-  | /** Title, author and other data about an appended file. */ { code: "metadata_removed" }
   | /**
-   * Another setting of the document, named as in the PDF standard, for example `Names.JavaScript`. An entry of a page that
-   * the standard does not know has `Page.` in front of its name.
-   */ {
-      code: "document_entry_removed";
-      entry: string;
-    }
+   * Another setting of the document, named as in the PDF standard, for example `Perms`. An entry of a page that the standard
+   * does not know has `Page.` in front of its name.
+   */ { code: "document_entry_removed"; entry: string };
+
+/** A notice of `append`. `document` is the zero-based position of the file in the call. Some notices only `append` has. */
+export type PdfAppendNotice = { document: number } & (
+  | PdfNotice
+  | /**
+   * Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form.
+   * Only the first file keeps its form.
+   */ { code: "comment_look_changed" }
+  | /** The tags for screen readers of an appended file. */ { code: "tags_removed" }
+  | /** Title, author and other data about an appended file. */ { code: "metadata_removed" }
   | /**
    * This setting or action of the file, named as in the PDF standard, now also counts for the pages of the other files.
    * Examples are `Lang`, `OutputIntents` and `JavaScript`.
@@ -92,6 +94,9 @@ export type PdfNotice = { document: number } & (
 );
 
 export type PdfFile = { bytes: Uint8Array<ArrayBuffer>; notices: PdfNotice[] };
+/** The result of `append`. */
+export type PdfAppendedFile = { bytes: Uint8Array<ArrayBuffer>; notices: PdfAppendNotice[] };
+export type PdfAppendResult = Result<PdfAppendedFile, PdfAppendError>;
 
 export type PdfPageInfo = {
   /** One-based page number, as every function here takes it. */

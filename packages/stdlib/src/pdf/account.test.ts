@@ -3,7 +3,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNull, PDFNumber, PDFString 
 import { Draft, layerPages, MEMBERSHIPS, PRINTED, REVERSED, readable } from "../../test/pdf/collection";
 import { readPdfjs } from "../../test/pdf/readers";
 import { MISREAD, marked, missing } from "../../test/pdf/walk";
-import { type PdfNotice, pdf } from ".";
+import { type PdfAppendNotice, pdf } from ".";
 import { Copier } from "./copy";
 
 setDefaultTimeout(60_000);
@@ -97,10 +97,11 @@ const LAYERS = (more: string, view: string) =>
   withEntries((draft) => `/OCProperties << /OCGs [${draft.pdf.add("<< /Type /OCG /Name (layer) >>")} 0 R] /D << ${view} >> ${more} >>`);
 
 describe("small things of an appended file", () => {
-  const removed = (...entries: string[]): PdfNotice[] => entries.map((entry) => ({ code: "document_entry_removed", document: 1, entry }));
-  const lost: PdfNotice[] = [{ code: "links_removed", document: 1, count: 1 }];
+  const removed = (...entries: string[]): PdfAppendNotice[] =>
+    entries.map((entry) => ({ code: "document_entry_removed", document: 1, entry }));
+  const lost: PdfAppendNotice[] = [{ code: "links_removed", document: 1, count: 1 }];
   const nothing = () => "";
-  const CASES: Record<string, { first?: Uint8Array; file: Uint8Array; notices: PdfNotice[] }> = {
+  const CASES: Record<string, { first?: Uint8Array; file: Uint8Array; notices: PdfAppendNotice[] }> = {
     "the name of the list of layers and how it is shown": {
       first: LAYERS("", ""),
       file: LAYERS("", "/Name (view) /Creator (program) /ListMode /VisiblePages"),
@@ -177,12 +178,10 @@ test("a form that lists a field below another one, which does not know it", asyn
   draft.pdf.set(unknown, `<< /T (unknown) /Parent ${parent} 0 R >>`);
   draft.page();
   const file = draft.build(`/AcroForm << /Fields [${parent} 0 R ${unknown} 0 R] >>`);
-  for (const result of [await pdf.append([file, plain]), await pdf.rotatePages(file, { degrees: 90 }), await pdf.reorderPages(file, [1])])
-    expect(result.ok ? "ok" : result.error).toMatchObject({
-      code: "UNSUPPORTED",
-      message: "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.",
-      document: 0,
-    });
+  const message = "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.";
+  expect(await pdf.append([file, plain])).toMatchObject({ error: { code: "UNSUPPORTED", message, document: 0 } });
+  for (const result of [await pdf.rotatePages(file, { degrees: 90 }), await pdf.reorderPages(file, [1])])
+    expect(result.ok ? "ok" : result.error).toEqual({ code: "UNSUPPORTED", status: 422, message });
 });
 
 describe("one list for all files", () => {
@@ -227,7 +226,7 @@ describe("one list for all files", () => {
       });
   }
   test("a layer that is off for some use stays visible, and a notice says that this is gone", async () => {
-    const use: PdfNotice[] = [{ code: "document_entry_removed", document: 1, entry: "OCProperties.OCGs.Usage" }];
+    const use: PdfAppendNotice[] = [{ code: "document_entry_removed", document: 1, entry: "OCProperties.OCGs.Usage" }];
     for (const usage of [PRINTED, "/Usage << /Print << /PrintState /OFF >> >>"])
       for (const [label, catalog] of Object.entries(WITHOUT)) {
         const file = layerPages("open", catalog, { usage });

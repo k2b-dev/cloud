@@ -22,7 +22,7 @@ describe("the words of the PDF tool", () => {
 
   test("say for every entry that is not kept what a person notices, never the bare name", () => {
     // the second description of a form has a finding of its own
-    const gone = [...ENTRIES].flatMap(([name, decision]) => (decision === "gone" && name !== "AcroForm.XFA" ? [name] : []));
+    const gone = [...ENTRIES].flatMap(([name, { decision }]) => (decision === "gone" && name !== "AcroForm.XFA" ? [name] : []));
     expect(gone).toEqual(["Perms"]);
     for (const locale of locales) {
       // the others are what packages/stdlib/docs/pdf.md names

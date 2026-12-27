@@ -1,5 +1,6 @@
-import type { PdfErrorCode, PdfFile, PdfNotice } from "../../src/pdf";
+import type { PdfAppendError, PdfAppendErrorCode, PdfAppendedFile, PdfAppendNotice, PdfFile } from "../../src/pdf";
 import { pdf } from "../../src/pdf";
+import type { Result } from "../../src/result";
 import type { ReadPage, ReadPdf } from "./readers";
 
 /** One change with the pages that the result must have, as `[file, page, clockwise turn]`, all counted from 0. */
@@ -8,12 +9,17 @@ export type Change = {
   files: Uint8Array[];
   sources: ReadPdf[];
   picks: [file: number, page: number, turn: number][];
-  run: () => Promise<PdfFile>;
+  run: () => Promise<PdfAppendedFile>;
   /** The reason why there is no result. */
-  refusal?: PdfErrorCode;
+  refusal?: PdfAppendErrorCode;
 };
 
-const unwrap = async (result: ReturnType<typeof pdf.append>) => {
+/** The result of a function for one file, with the position that `append` gives to its first file. */
+export const asAppended = ({ bytes, notices }: PdfFile): PdfAppendedFile => ({
+  bytes,
+  notices: notices.map((notice) => ({ ...notice, document: 0 })),
+});
+const unwrap = async <T>(result: Promise<Result<T, PdfAppendError>>) => {
   const settled = await result;
   if (!settled.ok) throw new Error(`${settled.error.code}: ${settled.error.message}`);
   return settled.data;
@@ -48,20 +54,27 @@ export const changes = (file: Entry, other: Entry): Change[] => {
       name: "reverse the order",
       ...alone,
       picks: one(back),
-      run: () =>
-        unwrap(
-          pdf.reorderPages(
-            bytes,
-            back.map((i) => i + 1),
+      run: async () =>
+        asAppended(
+          await unwrap(
+            pdf.reorderPages(
+              bytes,
+              back.map((i) => i + 1),
+            ),
           ),
         ),
     },
-    { name: "rotate all by 90", ...alone, picks: one(all, () => 90), run: () => unwrap(pdf.rotatePages(bytes, { degrees: 90 })) },
+    {
+      name: "rotate all by 90",
+      ...alone,
+      picks: one(all, () => 90),
+      run: async () => asAppended(await unwrap(pdf.rotatePages(bytes, { degrees: 90 }))),
+    },
     {
       name: "rotate the first by 270",
       ...alone,
       picks: one(all, (i) => (i === 0 ? 270 : 0)),
-      run: () => unwrap(pdf.rotatePages(bytes, { degrees: 270, pages: [1] })),
+      run: async () => asAppended(await unwrap(pdf.rotatePages(bytes, { degrees: 270, pages: [1] }))),
     },
   ];
 };
@@ -70,7 +83,7 @@ export const changes = (file: Entry, other: Entry): Change[] => {
  * The attached files that must be in the result. A notice names those that are gone, but another file with the same name
  * may still be there.
  */
-export const remainingFiles = (files: readonly string[], notices: readonly PdfNotice[], found: readonly string[]) => {
+export const remainingFiles = (files: readonly string[], notices: readonly PdfAppendNotice[], found: readonly string[]) => {
   const named = notices.flatMap((notice) => (notice.code === "attachments_removed" ? notice.files : []));
   const left = [...found];
   return files.filter((file) => {
@@ -81,7 +94,7 @@ export const remainingFiles = (files: readonly string[], notices: readonly PdfNo
 };
 
 /** True when the page has text comments of a file for which a notice says that they may look different. */
-export const mayLookDifferent = ({ sources, picks }: Change, notices: readonly PdfNotice[], position: number) => {
+export const mayLookDifferent = ({ sources, picks }: Change, notices: readonly PdfAppendNotice[], position: number) => {
   const [file, index] = picks[position]!;
   return (
     notices.some((notice) => notice.code === "comment_look_changed" && notice.document === file) &&
@@ -90,7 +103,7 @@ export const mayLookDifferent = ({ sources, picks }: Change, notices: readonly P
 };
 
 /** What a reader must find in the result, worked out from what it finds in the files that went in. */
-export const expected = (change: Change, notices: readonly PdfNotice[], found: ReadPdf): ReadPdf => {
+export const expected = (change: Change, notices: readonly PdfAppendNotice[], found: ReadPdf): ReadPdf => {
   const { sources, picks } = change;
   const positions = new Map<string, number>();
   for (const [position, [file, page]] of picks.entries())

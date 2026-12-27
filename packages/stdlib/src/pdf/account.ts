@@ -1,5 +1,5 @@
 import { PDFArray, type PDFContext, PDFDict, PDFName, PDFNull, PDFNumber, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
-import type { PdfNotice } from "./contracts";
+import type { PdfAppendNotice } from "./contracts";
 import { ByName, isText, type Key, name, type Pace, partsOf, Refusal, type Source, type SourcePage } from "./source";
 
 /**
@@ -33,7 +33,7 @@ const OWN_CODES = new Map<string, "tags_removed" | "metadata_removed" | "xfa_rem
 ]);
 export const whyOf = (entry: string): Why => OWN_CODES.get(entry) ?? `document_entry_removed ${entry}`;
 /** The notice that a setting or another part of a document is gone. */
-export const removed = (document: number, entry: string): PdfNotice => {
+export const removed = (document: number, entry: string): PdfAppendNotice => {
   const code = OWN_CODES.get(entry);
   return code ? { code, document } : { code: "document_entry_removed", document, entry };
 };
@@ -290,7 +290,7 @@ class Comparison {
     private readonly side: Side,
     private readonly document: number,
     private readonly result: Result,
-    notices: readonly PdfNotice[],
+    notices: readonly PdfAppendNotice[],
   ) {
     const { source } = side;
     const { catalog } = source;
@@ -658,7 +658,7 @@ class Comparison {
 }
 
 /** Compares every file with the finished result and refuses it when something is gone or changed that no notice names. */
-export const checkAccount = async (sides: readonly Side[], whole: Whole, notices: readonly PdfNotice[], pace: Pace) => {
+export const checkAccount = async (sides: readonly Side[], whole: Whole, notices: readonly PdfAppendNotice[], pace: Pace) => {
   const result = new Result(whole, sides[0]!.source);
   for (const [document, side] of sides.entries()) await new Comparison(side, document, result, notices).run(pace);
 };

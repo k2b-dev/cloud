@@ -17,13 +17,13 @@ import {
   PDFRef,
   PDFString,
 } from "@cantoo/pdf-lib";
-import type { PdfErrorCode } from "./contracts";
+import type { PdfAppendErrorCode } from "./contracts";
 import { Roles } from "./roles";
 
 /** Ends the work with a named error. */
 export class Refusal extends Error {
   constructor(
-    readonly code: PdfErrorCode,
+    readonly code: PdfAppendErrorCode,
     message: string,
     readonly document?: number,
   ) {

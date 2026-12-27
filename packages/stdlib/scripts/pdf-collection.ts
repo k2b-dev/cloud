@@ -16,7 +16,7 @@ import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
-import { type PdfNotice, pdf } from "../src/pdf";
+import { type PdfAppendNotice, pdf } from "../src/pdf";
 import { comments, invoice, large, PARTNERS, readable, type Sample } from "../test/pdf/collection";
 import { appending, type Change, changes, expected, mayLookDifferent, remainingFiles } from "../test/pdf/compare";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
@@ -72,7 +72,7 @@ type Row = { name: string; pages: number; result: string; problems: string[]; no
 const rows: Row[] = [];
 
 const partner = invoice("companion", "<companion/>");
-const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[], seen: PopplerPdf[] | undefined, row: Row) => {
+const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfAppendNotice[], seen: PopplerPdf[] | undefined, row: Row) => {
   const problems: string[] = [];
   const got = await readPdfjs(bytes);
   const want = expected(change, notices, got);

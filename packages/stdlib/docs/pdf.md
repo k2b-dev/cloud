@@ -79,8 +79,11 @@ for each of these pages, even if only one of them draws it.
 ## Find out what was not kept
 
 `notices` is data for your program. Your application writes the texts for people. Each
-notice has a `code` and `document`, the position of the file in the call, counted from 0.
-An empty list means that nothing in the table below happened.
+notice has a `code`. After `append` it also has `document`, the position of the file in the
+call, counted from 0. An empty list means that nothing in the table below happened.
+
+Some codes only `append` can give. The table says which ones. So its notices have a type of
+their own, `PdfAppendNotice`. The notices of the other functions are of the type `PdfNotice`.
 
 Before a function returns, it compares each file with the result. If something is gone or
 different and no notice names it, there is no result, and the call ends with `UNSUPPORTED`.
@@ -89,19 +92,19 @@ different and no notice names it, there is no result, and the call ends with `UN
 | `code` | Further values | Meaning |
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
-| `comment_look_changed` | | Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form, and only the first file keeps its form. |
+| `comment_look_changed` | | Only `append`: Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form, and only the first file keeps its form. |
 | `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a tag of an appended file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
 | `links_removed` | `count` | These links and other actions, also those of bookmarks, named something that is not in the result, such as an article or a tag without a page in an appended file. When you append, this is also for a link to a named place that its own file does not have. When you append, this is also for actions that could act on another file: one that resets, sends, fills or hides form fields and stands in an appended file, one that finds a movie by its title, and every kind of action that the PDF standard does not know. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, another file uses the same name, or one list of the file has the name twice for different pages. Links and bookmarks of the file still work. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
-| `tags_removed` | | The tags for screen readers of an appended file are gone. |
+| `tags_removed` | | Only `append`: The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
-| `metadata_removed` | | Title, author and other data about an appended file are gone. |
+| `metadata_removed` | | Only `append`: Title, author and other data about an appended file are gone. |
 | `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. |
-| `document_entry_shared` | `entry` | A setting or an action of this file now also counts for the pages of the other files. The [table below](#what-each-file-brings) says what that changes. |
-| `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
-| `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
+| `document_entry_shared` | `entry` | Only `append`: A setting or an action of this file now also counts for the pages of the other files. The [table below](#what-each-file-brings) says what that changes. |
+| `standard_unverified` | `standard` | Only `append`: The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
+| `multiple_invoices` | `files` | Only `append`: The result holds more than one electronic invoice. Do not send it as one. |
 
 ### What each file brings
 
@@ -238,9 +241,9 @@ These things differ in the result, but a person who reads it misses nothing:
 
 ## Handle errors
 
-Every function returns a [`Result`](./core.md#result). An error has a stable `code`, a
-`status` for HTTP and, if one file is the reason, `document`. There is never a partial
-result.
+Every function returns a [`Result`](./core.md#result). An error has a stable `code` and a
+`status` for HTTP. An error of `append` also has `document` if one file is the reason.
+There is never a partial result.
 
 | `code` | `status` | Reason |
 |---|---|---|
@@ -250,8 +253,8 @@ result.
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also when something in the file would be lost or changed and no notice can name it. The message then says where it stands. One example is a form that lists a field below another field which does not know it. |
 | `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
-| `FORM_NOT_FIRST` | 422 | One file has form fields and is not the first one. Put this file, `document`, first. |
-| `SEVERAL_FORMS` | 422 | More than one file has form fields, and only one can. `document` is the second of them. |
+| `FORM_NOT_FIRST` | 422 | Only `append`: One file has form fields and is not the first one. Put this file, `document`, first. |
+| `SEVERAL_FORMS` | 422 | Only `append`: More than one file has form fields, and only one can. `document` is the second of them. |
 | `INVALID_INPUT` | 400 | The call names no file, a page that does not exist or an impossible rotation |
 | `ABORTED` | 408 | The signal stopped the work |
 | `UNAVAILABLE` | 503 | `@cantoo/pdf-lib` is not installed |
@@ -382,13 +385,13 @@ self.onmessage = async ({ data: files }: MessageEvent<Uint8Array[]>) => {
 
 ```ts
 // page.ts
-import type { PdfFile, PdfResult } from "@k2b/stdlib/pdf";
+import type { PdfAppendResult } from "@k2b/stdlib/pdf";
 
 /** Gives undefined when the work takes longer than `time` milliseconds or the worker fails. */
 export const append = (files: Uint8Array[], time = 30_000) =>
-  new Promise<PdfResult<PdfFile> | undefined>((resolve) => {
+  new Promise<PdfAppendResult | undefined>((resolve) => {
     const worker = new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" });
-    const end = (result?: PdfResult<PdfFile>) => {
+    const end = (result?: PdfAppendResult) => {
       clearTimeout(timer);
       worker.terminate();
       resolve(result);

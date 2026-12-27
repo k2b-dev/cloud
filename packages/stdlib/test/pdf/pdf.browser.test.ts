@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs } from "../../../ui/test/browser";
-import { type PdfFile, type PdfResult, pdf } from "../../src/pdf";
+import { type PdfAppendResult, pdf } from "../../src/pdf";
 import { damaged, protectedFiles, readable } from "./collection";
 import { everyFunction } from "./every-function";
 import { exampleOf } from "./examples";
@@ -86,7 +86,7 @@ test("the example of the documentation: a worker gives the result, and one that 
     const run = (time: number) =>
       page.evaluate(
         async ([url, file, time]) => {
-          const { append }: { append: (files: Uint8Array[], time: number) => Promise<PdfResult<PdfFile> | undefined> } = await import(
+          const { append }: { append: (files: Uint8Array[], time: number) => Promise<PdfAppendResult | undefined> } = await import(
             String(url)
           );
           const bytes = Uint8Array.from(atob(String(file)), (char) => char.charCodeAt(0));

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFObject, PDFRawStream, PDFRef, PDFString } from "@cantoo/pdf-lib";
 import { Draft, readable } from "../../test/pdf/collection";
+import { asAppended } from "../../test/pdf/compare";
 import { readPdfjs } from "../../test/pdf/readers";
-import { type PdfFile, type PdfNotice, pdf } from ".";
+import { type PdfAppendedFile, type PdfAppendNotice, pdf } from ".";
 import { ACTIONS, ENTRIES, PAGE_ENTRIES } from "./entries";
 
-const append = async (...files: Uint8Array[]): Promise<PdfFile> => {
+const append = async (...files: Uint8Array[]): Promise<PdfAppendedFile> => {
   const result = await pdf.append(files);
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.data;
@@ -44,7 +45,7 @@ type Case = {
   value: string | ((parts: { page: number; link: number; field: string; draft: Draft }) => string);
   kept?: RegExp;
   /** The notices when the file is the first one, and when it is the second one, if they are not the usual ones. */
-  notices?: [PdfNotice[], PdfNotice[]];
+  notices?: [PdfAppendNotice[], PdfAppendNotice[]];
 };
 const SCRIPT = "<< /S /JavaScript /JS (var a;) >>";
 /** The script in the first file counts for all files as well. */
@@ -52,7 +53,7 @@ const runs = (entry: string): Case["notices"] => [
   ["JavaScript", entry].map((entry) => ({ code: "document_entry_shared", document: 0, entry })),
   [{ code: "document_entry_removed", document: 1, entry }],
 ];
-const code = (one: string) => [{ code: one, document: 1 } as PdfNotice];
+const code = (one: string) => [{ code: one, document: 1 } as PdfAppendNotice];
 const CASES: Record<string, Case> = {
   Type: { value: "/Catalog", kept: /\/Type \/Catalog/ },
   Version: { value: "/2.0", kept: /^%PDF-2\.0/ },
@@ -163,8 +164,8 @@ describe("entries that stand once in a file", () => {
       const bytes = fileWith(entry, value, { form });
       const [first, second] = [await append(bytes, plain), await append(plain, fileWith(entry, value))];
       const [before, one, two] = [await read(bytes, entry), await read(first.bytes, entry), await read(second.bytes, entry)];
-      const removed = (document: number): PdfNotice => ({ code: "document_entry_removed", document, entry });
-      const shared: PdfNotice = { code: "document_entry_shared", document: 0, entry };
+      const removed = (document: number): PdfAppendNotice => ({ code: "document_entry_removed", document, entry });
+      const shared: PdfAppendNotice = { code: "document_entry_shared", document: 0, entry };
       expect([first.notices, second.notices]).toEqual(
         notices ??
           {
@@ -183,7 +184,7 @@ describe("entries that stand once in a file", () => {
   for (const [entry, { value }] of Object.entries(CASES))
     test(`${entry} in two copies of a file`, async () => {
       const bytes = fileWith(entry, value);
-      const about = (list: readonly PdfNotice[]) => list.filter((notice) => "entry" in notice && notice.entry === entry);
+      const about = (list: readonly PdfAppendNotice[]) => list.filter((notice) => "entry" in notice && notice.entry === entry);
       const usual = [...about((await append(bytes, plain)).notices), ...about((await append(plain, bytes)).notices)];
       expect(about((await append(bytes, bytes)).notices)).toEqual(ENTRIES.get(entry)!.general ? [] : usual);
     });
@@ -301,7 +302,7 @@ describe("a link or a button acts on its own file", () => {
     expect(await targets((await append(links([utf8], "https://example.com/"), plain)).bytes)).toEqual([
       "https://example.com/gr%C3%B6%C3%9Fe.html",
     ]);
-    const removed: PdfNotice[] = [{ code: "document_entry_removed", document: 0, entry: "URI" }];
+    const removed: PdfAppendNotice[] = [{ code: "document_entry_removed", document: 0, entry: "URI" }];
     expect((await append(links(["page.html"], "no address"), plain)).notices).toEqual(removed);
     expect((await append(links(["gr\xf6\xdfe.html"], "https://example.com/"), plain)).notices).toEqual(removed);
     expect((await append(links(["https://example.org"], "no address"), plain)).notices).toEqual([]);
@@ -309,7 +310,7 @@ describe("a link or a button acts on its own file", () => {
   test("links to another file have no start address in the result", async () => {
     const link = (action: string, { base = true } = {}) =>
       linking("files", [action], { catalog: base ? "/URI << /Base (https://example.com/docs/) >>" : "" });
-    const start = (document: number): PdfNotice => ({ code: "document_entry_removed", document, entry: "URI" });
+    const start = (document: number): PdfAppendNotice => ({ code: "document_entry_removed", document, entry: "URI" });
     for (const kind of ["GoToR", "Launch"]) {
       const place = kind === "GoToR" ? "/D [0 /Fit]" : "";
       for (const file of ["(terms.pdf)", "<< /Type /Filespec /F (terms.pdf) /UF <FEFF0074> >>", "<< /DOS (terms.pdf) >>"]) {
@@ -338,8 +339,8 @@ describe("a link or a button acts on its own file", () => {
     }
   });
   /** `second` are the notices when the file is the second one. Then `value` names a comment, because that file has no field. */
-  type ActionCase = { value: string; second?: PdfNotice[] };
-  const lost = (document: number): PdfNotice => ({ code: "links_removed", document, count: 1 });
+  type ActionCase = { value: string; second?: PdfAppendNotice[] };
+  const lost = (document: number): PdfAppendNotice => ({ code: "links_removed", document, count: 1 });
   // Of an appended file, articles and the parts of a mailing go, and with them what names one.
   const KINDS: Record<string, ActionCase> = {
     GoTo: { value: "/D [PAGE /Fit]" },
@@ -368,7 +369,7 @@ describe("a link or a button acts on its own file", () => {
     test(`an action of the kind ${kind}`, async () => {
       const decision = ACTIONS.get(kind) ?? "gone";
       const [bytes, other] = [true, false].map((form) => linking("kinds", [`/S /${kind} ${value}`], { form })) as [Uint8Array, Uint8Array];
-      const shared: PdfNotice = { code: "document_entry_shared", document: 0, entry: kind };
+      const shared: PdfAppendNotice = { code: "document_entry_shared", document: 0, entry: kind };
       const [one, two] = {
         each: [[], []],
         first: [[], [lost(1)]],
@@ -391,7 +392,7 @@ describe("a link or a button acts on its own file", () => {
     });
   test("actions that need no notice, and more that do", async () => {
     const run = async (action: string) => (await append(plain, linking("x", [action]))).notices;
-    const script: PdfNotice[] = [{ code: "document_entry_shared", document: 1, entry: "JavaScript" }];
+    const script: PdfAppendNotice[] = [{ code: "document_entry_shared", document: 1, entry: "JavaScript" }];
     expect(await run("/S /Named /N /NextPage")).toEqual([]);
     expect(await run("/S /Rendition /JS (mark)")).toEqual(script);
     expect(await run("/S /Movie /T (title)")).toEqual([lost(1)]);
@@ -527,12 +528,12 @@ describe("positions of pages", () => {
   const swap = async (bytes: Uint8Array, order = [2, 1]) => {
     const result = await pdf.reorderPages(bytes, order);
     if (!result.ok) throw new Error(result.error.message);
-    return result.data;
+    return asAppended(result.data);
   };
-  const removed = (entry: string): PdfNotice => ({ code: "document_entry_removed", document: 0, entry });
+  const removed = (entry: string): PdfAppendNotice => ({ code: "document_entry_removed", document: 0, entry });
   const unknown = ["Unknown", "Names.Unknown", "AcroForm.Unknown"].map((entry): [string, Case] => [entry, { value: "(mark)" }]);
   test("each entry of the document says what a new order does to it", async () => {
-    const special: Record<string, PdfNotice[]> = {
+    const special: Record<string, PdfAppendNotice[]> = {
       DPartRoot: [removed("DPartRoot")],
       StructTreeRoot: [{ code: "reading_order_unchanged", document: 0 }],
       Perms: [removed("Perms")],
@@ -677,7 +678,7 @@ describe("positions of pages", () => {
       return draft.build();
     })();
     const none = Array.from({ length: 7 }, () => undefined);
-    const lost = (document: number, links: number): PdfNotice[] => [
+    const lost = (document: number, links: number): PdfAppendNotice[] => [
       { code: "bookmarks_removed", document, count: 3 },
       { code: "destinations_removed", document, count: 2 },
       { code: "links_removed", document, count: links },
@@ -723,7 +724,7 @@ describe("positions of pages", () => {
       return { notices: result.data.notices, value: (await read(result.data.bytes, "ViewerPreferences")).value };
     };
     expect(await run([4, 3, 2, 1])).toEqual({
-      notices: [{ code: "document_entry_removed", document: 0, entry: "ViewerPreferences.PrintPageRange" }],
+      notices: [{ code: "document_entry_removed", entry: "ViewerPreferences.PrintPageRange" }],
       value: "<</DisplayDocTitle true>>",
     });
     expect(await run([1, 2, 3, 4])).toEqual({ notices: [], value: "<</DisplayDocTitle true /PrintPageRange [1 1]>>" });
@@ -800,7 +801,7 @@ describe("a target that names a tag", () => {
         .filter((_, index) => index % 2 === 1) ?? [];
     return { links, bookmarks, places: places.map(show) };
   };
-  const tags: PdfNotice = { code: "tags_removed", document: 1 };
+  const tags: PdfAppendNotice = { code: "tags_removed", document: 1 };
 
   test("leads to the page of the tag in an appended file", async () => {
     const targets = [
@@ -854,7 +855,7 @@ describe("a target that names a tag", () => {
 });
 
 describe("parts of a document that only its pages name", () => {
-  const gone = (entry: string): PdfNotice => ({ code: "document_entry_removed", document: 1, entry });
+  const gone = (entry: string): PdfAppendNotice => ({ code: "document_entry_removed", document: 1, entry });
   /** Two pages with an article and a mailing. `listed`: the catalog names them as well. */
   const make = (listed: boolean) => {
     const draft = new Draft("parts");

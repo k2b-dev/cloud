@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Draft } from "../../test/pdf/collection";
 import { KEYS, WORDS } from "../../test/pdf/words";
-import { type PdfFile, type PdfResult, pdf } from ".";
+import { type PdfAppendResult, type PdfFile, type PdfResult, pdf } from ".";
 
 /** All lists whose keys are names that a program or a person chose. */
 const LISTS = [
@@ -139,7 +139,7 @@ const plain = (() => {
   return draft.build();
 })();
 
-const text = (result: PdfResult<PdfFile>) => {
+const text = (result: PdfAppendResult | PdfResult<PdfFile>) => {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   // The number of the file is made from its bytes.
   const written = Buffer.from(result.data.bytes)
@@ -191,7 +191,7 @@ describe("a name that somebody chose never means what the same key means elsewhe
       const lost = ({ notices }: typeof first) => notices.filter(({ code }) => code === "attachments_removed");
       expect([first, turned].flatMap(lost)).toEqual([]);
       // The data of a mailing goes when pages move, with the file in it.
-      expect(lost(moved)).toEqual([{ code: "attachments_removed", document: 0, files: ["data mailing.txt"] }]);
+      expect(lost(moved)).toEqual([{ code: "attachments_removed", files: ["data mailing.txt"] }]);
       expect(turned.notices).toEqual([]);
       for (const { written } of [first, second, moved, turned]) expect(written.match(/\/qqqq /g)!.length).toBeGreaterThan(20);
     });

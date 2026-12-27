@@ -13,7 +13,7 @@ import {
 import { Draft } from "../../test/pdf/collection";
 import { hex, unicode } from "../../test/pdf/raw-pdf";
 import { readPdfjs } from "../../test/pdf/readers";
-import { type PdfFile, type PdfResult, pdf } from ".";
+import { type PdfAppendResult, type PdfFile, type PdfResult, pdf } from ".";
 
 /**
  * Inside a file, a name is its bytes. These pairs differ in their bytes, but look the same when somebody decodes them, or are
@@ -31,7 +31,8 @@ const PAIRS: Record<string, [a: string, b: string]> = {
 };
 const nameOf = (bytes: string) => `/${bytes.replace(/../g, "#$&")}`;
 
-const data = (result: PdfResult<PdfFile>) => {
+type Answer = PdfAppendResult | PdfResult<PdfFile>;
+const data = (result: Answer) => {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.data;
 };
@@ -114,7 +115,7 @@ const plain = (() => {
   return draft.build();
 })();
 /** Each function with the position of the first page of the file. */
-const calls = (bytes: Uint8Array, count: number): [string, number, () => ReturnType<typeof pdf.append>][] => [
+const calls = (bytes: Uint8Array, count: number): [string, number, () => Promise<Answer>][] => [
   ["rotatePages", 0, () => pdf.rotatePages(bytes, { degrees: 90 })],
   [
     "reorderPages",
@@ -170,8 +171,12 @@ describe("names of several files, and names that stand twice", () => {
       withPlaces(["/Dest (x)"], (two, three) => `/Names << /Dests << /Names [(x) ${two} <78> ${same ? two : three}] >> >>`);
     for (const [call, position, run] of calls(twice(false), 3)) {
       const { bytes, notices } = data(await run());
-      const document = call === "append behind" ? 1 : 0;
-      expect({ call, notices }).toEqual({ call, notices: [{ code: "destinations_removed", document, count: 1 }] });
+      const document = new Map([
+        ["append in front", 0],
+        ["append behind", 1],
+      ]).get(call);
+      const place = document === undefined ? {} : { document };
+      expect({ call, notices }).toEqual({ call, notices: [{ code: "destinations_removed", ...place, count: 1 }] });
       expect(await goals(bytes, position)).toEqual(["page 2"]);
     }
     for (const [, , run] of calls(twice(true), 3)) expect(data(await run()).notices).toEqual([]);

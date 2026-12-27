@@ -11,7 +11,7 @@ import {
   type PDFRef,
 } from "@cantoo/pdf-lib";
 import { checkAccount, removed } from "./account";
-import type { PdfAttachmentInfo, PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
+import type { PdfAppendedFile, PdfAppendNotice, PdfAttachmentInfo, PdfInfo, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
 import { addedEntries, countsForAll, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
@@ -181,7 +181,7 @@ const fileId = (source: Source, picks: readonly Pick[], objects: number, context
  * Writes a new file with the picked pages. The first file is the base: its settings, metadata, scripts and form stay. Of
  * the other files come pages, attached files, bookmarks, named places, layers and page numbers.
  */
-export const assemble = (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfFile> =>
+export const assemble = (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfAppendedFile> =>
   step(opened.length === 1 ? 0 : undefined, () => build(opened, picks, limits));
 
 /** Only the first file can have fields. Those of another file would share names, fonts and settings with them. */
@@ -196,14 +196,14 @@ const checkForms = async (opened: readonly Opened[], pace: Pace) => {
   throw new Refusal("FORM_NOT_FIRST", "This file has form fields, so it must be the first one.", found[0]);
 };
 
-const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfFile> => {
+const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfAppendedFile> => {
   const pace = new Pace(limits.signal);
   await pace.pause();
   for (const { source } of opened) source.begin();
   await checkForms(opened, pace);
   const out = PDFContext.create();
-  const notices: PdfNotice[] = [];
-  const notify = (notice: PdfNotice) => notices.push(notice);
+  const notices: PdfAppendNotice[] = [];
+  const notify = (notice: PdfAppendNotice) => notices.push(notice);
 
   const refs = picks.map(() => out.nextRef());
   const kept = opened.map(() => new Map<PDFRef, number>());
