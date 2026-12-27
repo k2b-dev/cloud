@@ -75,6 +75,10 @@ afterAll(async () => {
   }
 });
 
+/** WebKit scrolls to a focused field only with its next frames, which would undo a scroll that follows at once. */
+const scrolledToFocus = (page: Awaited<ReturnType<Browser["newPage"]>>) =>
+  page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
 test("focus taken on the server markup moves to the same element when the island renders", async () => {
   const page = await browser.newPage();
   try {
@@ -106,6 +110,7 @@ for (const field of ["#target", "input"])
       await page.waitForFunction(() => typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function");
       await page.focus(field);
       if (field === "input") await page.keyboard.type("typed");
+      await scrolledToFocus(page);
       await page.evaluate(async () => {
         window.scrollTo(0, 1500);
         await (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland();
@@ -135,6 +140,7 @@ for (const [field, typed] of [
         await page.waitForFunction(() => typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function");
         await page.focus(field);
         if (typed) await page.keyboard.type(typed);
+        await scrolledToFocus(page);
         await page.evaluate(async () => {
           document.querySelector(".area")!.scrollTop = 1500;
           await (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland();
