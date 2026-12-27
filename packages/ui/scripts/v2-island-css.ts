@@ -126,7 +126,7 @@ const namesSomething = (selector: Selector): boolean => {
  * A `:has()` that asks its ways through wrappers beside the anchor only when a wrapper stands there. For `:has(+ .b)`
  * WebKit walks all later siblings of the anchor, for a way into a wrapper everything in them too, once per argument:
  * the rows of a long list paid for it with the square of their number. Every such way starts with a wrapper, so one
- * cheap question first saves the others. The wrappers stand in `:where()`, so the selector keeps its weight.
+ * cheap question first saves the others. It stands in a `:where()`, so the selector keeps its weight.
  */
 const besideWrappers = (alternatives: string[]): string => {
   const has = (list: string[]) => (list.length ? [`:has(${list.join(",")})`] : []);
@@ -136,8 +136,8 @@ const besideWrappers = (alternatives: string[]): string => {
   const rest = alternatives.filter((way) => !next.includes(way) && !later.includes(way));
   const ways = [
     ...has(rest),
-    ...has(next).map((ways) => `:has(+${WRAPPER})${ways}`),
-    ...has(later).map((ways) => `:has(~${WRAPPER})${ways}`),
+    ...has(next).map((ways) => `:where(:has(+solid-island,+solid-client))${ways}`),
+    ...has(later).map((ways) => `:where(:has(~solid-island,~solid-client))${ways}`),
   ];
   return ways.length === 1 ? ways[0]! : `:is(${ways.join(",")})`;
 };

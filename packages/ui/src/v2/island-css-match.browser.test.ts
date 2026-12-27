@@ -188,6 +188,7 @@ test("after every change of a page, the form that ships has restyled the same el
   const run = async (form: 0 | 1) => {
     const page = await open();
     try {
+      // settled: nothing here moves or loads; each look comes right after its change, which is the question
       return await page.evaluate(
         ({ start, changes, rules }) => {
           const { build } = window as unknown as Harness;

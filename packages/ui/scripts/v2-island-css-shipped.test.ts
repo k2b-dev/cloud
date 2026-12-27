@@ -23,9 +23,11 @@ test("in the shipped sheet, a place in a wrapper names the wrapper's tag inside 
 });
 
 test("ways through a wrapper beside the anchor are asked only when a wrapper stands there", () => {
-  const next = `:has(+${W}):has(+`;
+  const next = ":where(:has(+solid-island,+solid-client)):has(+";
   expect(shippedV2Css(".a:has(+ .b){x:1}", none)).toStartWith(`.a:is(:has(+.b),${next}`);
-  expect(shippedV2Css(".a:has(~ .b, > .c){x:1}", none)).toBe(`.a:is(:has(~.b,>.c,>${W}>.c),:has(~${W}):has(~${W}>.b)){x:1}`);
+  expect(shippedV2Css(".a:has(~ .b, > .c){x:1}", none)).toBe(
+    `.a:is(:has(~.b,>.c,>${W}>.c),:where(:has(~solid-island,~solid-client)):has(~${W}>.b)){x:1}`,
+  );
   expect(shippedV2Css(".a:has(> .c){x:1}", none)).toBe(`.a:has(>.c,>${W}>.c){x:1}`);
 });
 

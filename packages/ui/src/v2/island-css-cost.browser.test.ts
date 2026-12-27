@@ -224,6 +224,7 @@ const insertTime = async (css: string): Promise<number> => {
           `</div></div></div>`,
       ),
     );
+    // settled: the insertions and the style and layout they cause are what is timed, warm-up included
     return await tab.evaluate(
       ({ row, singles }) => {
         const list = document.getElementById("filled")!;
