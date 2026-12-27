@@ -2664,18 +2664,19 @@ export const splitRecurring = async (params: {
       const previousExdate = split.previousExdate.length > 0 ? toPgTimestampArray(split.previousExdate) : null;
 
       // Nothing stays before the cut, as at the first event or when the earlier ones were deleted: the series moves whole.
+      // This holds only if every zone has none: the installation can show an event there that the person does not see.
       const later = await tx<{ id: string }[]>`
         SELECT id FROM spaces.items WHERE recurring_event_id = ${source.id} AND recurrence_id >= ${recurrenceId}::timestamptz
       `;
-      const nothingBefore =
-        split.isFirstOccurrence ||
-        (await seriesLeftEmpty(tx, {
+      let nothingBefore = true;
+      for (const dateConfig of zones)
+        nothingBefore &&= await seriesLeftEmpty(tx, {
           series: { ...source, starts_at: source.starts_at, ends_at: source.ends_at, recurrence_rrule: source.recurrence_rrule },
           rrule: split.previousRrule,
           exdate: split.previousExdate,
           leaving: later.map((row) => row.id),
-          dateConfig: params.dateConfig,
-        }));
+          dateConfig,
+        });
       const plan = await planSeriesMove(tx, {
         seriesId: source.id,
         onlyLater: !nothingBefore,

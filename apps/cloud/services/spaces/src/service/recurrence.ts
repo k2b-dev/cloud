@@ -57,7 +57,6 @@ export type ResolvedRecurringOccurrence = {
 };
 
 export type SplitRecurringEvent = {
-  isFirstOccurrence: boolean;
   previousRrule: string;
   previousExdate: string[];
   nextRrule: string;
@@ -596,7 +595,6 @@ export const splitRecurringEvent = (params: {
   const previous = endRecurrenceBefore(params.event, occurrence.recurrenceId, params.zones ?? [params.dateConfig ?? {}]);
 
   return {
-    isFirstOccurrence: ordinal === 0,
     previousRrule: previous.rrule,
     previousExdate: previous.exdate,
     nextRrule,

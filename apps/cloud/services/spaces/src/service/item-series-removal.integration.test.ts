@@ -1362,6 +1362,70 @@ suite("Spaces series removal", () => {
     },
   );
 
+  // The installation has a Friday event that lies on the person's Saturday, so only the installation shows it.
+  const sydneyZones = { installation: "UTC", person: "Australia/Sydney", time: "09:00", to: "11:00", cut: "2027-05-10" };
+  test.each([
+    { name: "Friday removed", ...sydneyZones, start: "2027-05-07", removed: ["2027-05-07"], kept: "2027-05-07T23:00:00.000Z" },
+    {
+      name: "Tuesday to Friday removed",
+      ...sydneyZones,
+      start: "2027-05-04",
+      removed: ["2027-05-04", "2027-05-05", "2027-05-06", "2027-05-07"],
+      kept: "2027-05-07T23:00:00.000Z",
+    },
+    {
+      name: "Friday removed",
+      installation: "Europe/Berlin",
+      person: "Asia/Tokyo",
+      time: "06:30",
+      to: "09:00",
+      cut: "2027-05-10",
+      start: "2027-05-07",
+      removed: ["2027-05-07"],
+      kept: "2027-05-07T21:30:00.000Z",
+    },
+    // The cut is the first event the person sees.
+    { name: "nothing removed", ...sydneyZones, start: "2027-05-08", removed: [], kept: "2027-05-07T23:00:00.000Z" },
+    // Nothing is left before the cut in any zone, so the series moves whole.
+    {
+      name: "Friday removed",
+      ...sydneyZones,
+      installation: "Australia/Sydney",
+      start: "2027-05-07",
+      removed: ["2027-05-07"],
+      kept: null,
+    },
+    { name: "Thursday removed", ...sydneyZones, start: "2027-05-06", removed: ["2027-05-06"], cut: "2027-05-07", kept: null },
+  ])(
+    "$name from $start by a person in $person, then the following ones changed: $installation keeps $kept before the cut",
+    async (given) => {
+      installationZone = given.installation;
+      const zones = [{ timeZone: given.installation }, { timeZone: given.person }] as const;
+      const at = (day: string, time: string) => local(given.person, day, time).toISOString();
+      const space = await board();
+      const rrule = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=15";
+      const id = await series(space, { startsAt: at(given.start, given.time), rrule, dateConfig: zones[1] });
+      for (const day of given.removed) expect(await remove(space, id, at(day, given.time), "this")).toEqual(done());
+      const recurrenceId = at(given.cut, given.time);
+      const earlier = async (zone: DateContext) => (await calendar(space, zone)).filter((event) => event < `Standup ${recurrenceId}`);
+      const kept = given.kept ? [`Standup ${given.kept}`] : [];
+      expect(await earlier(zones[0])).toEqual(kept);
+      expect(await earlier(zones[1])).toEqual([]);
+      const shown = await count(space, zones[1]);
+
+      const data = { recurrenceId, startsAt: at(given.cut, given.to), endsAt: at(given.cut, "12:00"), allDay: false };
+      const split = await items.splitRecurring({ id, data, createdBy: space.user.id, dateConfig: zones[1] });
+
+      expect(await earlier(zones[0])).toEqual(kept);
+      expect(await earlier(zones[1])).toEqual([]);
+      // The person sees as many events as before, and the installation the kept one beside them.
+      expect(await count(space, zones[1])).toBe(shown);
+      expect(await count(space, zones[0])).toBe(shown + kept.length);
+      expect(await rows(space)).toHaveLength(given.kept ? 2 : 1);
+      expect(split.ok && split.data.id === id).toBe(!given.kept);
+    },
+  );
+
   test("a series that moves and gets shorter keeps its changed event and the comments in the database", async () => {
     installationZone = "Europe/Berlin";
     const dateConfig = { timeZone: installationZone };

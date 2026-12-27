@@ -270,7 +270,6 @@ describe("recurrence series changes", () => {
         nextStart: "2026-07-04T10:00:00.000Z",
       }),
     ).toEqual({
-      isFirstOccurrence: false,
       previousRrule: "FREQ=DAILY;COUNT=3",
       previousExdate: ["2026-07-02T09:00:00.000Z"],
       nextRrule: "FREQ=DAILY;UNTIL=20260710T100000Z;COUNT=3",
@@ -293,17 +292,17 @@ describe("recurrence series changes", () => {
     ).toBeNull();
   });
 
-  test("identifies a split at the first occurrence", () => {
-    expect(
-      splitRecurringEvent({
-        event: {
-          ...baseEvent,
-          recurrence: { rrule: "FREQ=DAILY;COUNT=2" },
-        },
-        recurrenceId: baseEvent.start,
-        nextStart: "2026-05-04T10:00:00.000Z",
-      })?.isFirstOccurrence,
-    ).toBe(true);
+  test("a split at the first occurrence leaves no event before it", () => {
+    const split = splitRecurringEvent({
+      event: {
+        ...baseEvent,
+        recurrence: { rrule: "FREQ=DAILY;COUNT=2" },
+      },
+      recurrenceId: baseEvent.start,
+      nextStart: "2026-05-04T10:00:00.000Z",
+    })!;
+    const before = { ...baseEvent, recurrence: { rrule: split.previousRrule } };
+    expect(expandRecurringEvents({ events: [before], rangeStart: baseEvent.start, rangeEnd: "2027-01-01T00:00:00Z" })).toEqual([]);
   });
 });
 
