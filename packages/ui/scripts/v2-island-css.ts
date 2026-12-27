@@ -398,9 +398,9 @@ const paths = (parsed: Parsed, context: Context): string[] => {
 /**
  * Two selectors that match nothing and keep WebKit's look up to date. When an element comes or goes, WebKit asks
  * `.a:has(> .b:last-child)` again for the neighbour that was or becomes last, but only below a parent it has marked as
- * "my children ask for the last place". `:has()` sets that mark from the anchor, above the parent, and WebKit clears it
- * when it styles the parent next, so the anchor keeps an outdated look, also with v2.css as written. A selector that asks
- * the children themselves sets the mark for good, whether it matches or not.
+ * "my children ask for the last place". `:has()` sets that mark while WebKit styles the anchor, and WebKit clears it when
+ * it goes on to the children, so the anchor kept an outdated look, also with v2.css as written. A selector that asks the
+ * children themselves sets the mark again each time, whether it matches or not.
  */
 export const PLACE_MARKS = ".k2-ui :first-child:not(*),.k2-ui :last-child:not(*){color:inherit}";
 

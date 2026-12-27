@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
 import { PLACE_MARKS, shippedV2Css, transparentIslands } from "./v2-island-css";
 import { v2Parts } from "./v2-parts";
@@ -63,3 +64,16 @@ test("inside :has(), no place of the shipped sheet stands on a wrapper without i
       ).processSync(node.selector);
   expect([...found]).toEqual([]);
 }, 30_000);
+
+test("the marks that keep WebKit up to date end the shipped sheet and stay when Bun minifies it", async () => {
+  expect(shipped.trimEnd()).toEndWith(PLACE_MARKS);
+  const folder = mkdtempSync(join(tmpdir(), "v2-place-marks-"));
+  try {
+    const entry = join(folder, "marks.css");
+    writeFileSync(entry, PLACE_MARKS);
+    const build = await Bun.build({ entrypoints: [entry], minify: true });
+    expect((await build.outputs[0]!.text()).trim()).toBe(PLACE_MARKS);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

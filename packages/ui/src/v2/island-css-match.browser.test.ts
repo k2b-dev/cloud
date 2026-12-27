@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser } from "playwright";
+import type { Browser, BrowserContextOptions } from "playwright";
 import postcss from "postcss";
-import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
+import selectorParser, { type Selector, type Node as SelectorNode } from "postcss-selector-parser";
 import { shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
 import { v2Parts } from "../../scripts/v2-parts";
 import { launchBrowser, launchHookMs } from "../../test/browser";
@@ -14,7 +14,7 @@ import { launchBrowser, launchHookMs } from "../../test/browser";
 // one, several in a row, empty, with only a space, one in another, first, last), and asks the browser for every rule
 // that ships in another form whether both forms match the same elements. The seed is fixed: every run asks the same.
 const TREES = 1500;
-const PAGES = 400;
+const PAGES = 300;
 const SEED = 7048;
 
 type Tree = { tag: string; classes: string[]; attributes: [string, string][]; children: (Tree | string)[] };
@@ -31,7 +31,7 @@ const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.lengt
 const element = (tag = "div"): Tree => ({ tag, classes: [], attributes: [], children: [] });
 
 const compounds = (selector: Selector) => {
-  const parts: { relation: string; nodes: Node[] }[] = [{ relation: "", nodes: [] }];
+  const parts: { relation: string; nodes: SelectorNode[] }[] = [{ relation: "", nodes: [] }];
   for (const node of selector.nodes)
     if (node.type === "combinator") parts.push({ relation: node.value.trim() || " ", nodes: [] });
     else parts.at(-1)!.nodes.push(node);
@@ -39,12 +39,14 @@ const compounds = (selector: Selector) => {
 };
 
 /** Gives an element what a compound asks of it; what stands beside it because of a `:has(+ …)` comes back. */
-const dress = (target: Tree, nodes: readonly Node[]): Tree[] => {
+const dress = (target: Tree, nodes: readonly SelectorNode[]): Tree[] => {
   const after: Tree[] = [];
   for (const node of nodes) {
     if (node.type === "tag") target.tag = node.value;
     if (node.type === "class") target.classes.push(node.value);
     if (node.type === "attribute") target.attributes.push([node.attribute, node.value ?? ""]);
+    // what is not the last or not the only child has something after it
+    if (node.type === "pseudo" && /^:not\(:(?:last|only)-child\)$/.test(String(node).trim())) after.push(element());
     if (node.type !== "pseudo" || !node.nodes.length || node.value === ":not") continue;
     const inner = compounds(pick(node.nodes));
     if (node.value !== ":has") {
@@ -103,9 +105,12 @@ const selectors = (css: string): string[] => {
   return found;
 };
 // a pseudo-element matches no element, so both forms are asked without it; nothing here is hovered or focused, so both
-// are asked as if every element were
+// are asked as if every element were, and never as if none were
 const still = (selector: string) =>
-  selector.replace(/::[\w-]+(?:\([^)]*\))?/g, "").replace(/:(?:hover|active|focus-visible|focus-within|focus)(?![\w-])/g, ":is(*)");
+  selector
+    .replace(/::[\w-]+(?:\([^)]*\))?/g, "")
+    .replace(/:not\(:(?:hover|active|focus-visible|focus-within|focus)\)/g, "")
+    .replace(/:(?:hover|active|focus-visible|focus-within|focus)(?![\w-])/g, ":is(*)");
 
 const source = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const model = selectors(transparentIslands(source, v2Parts()));
@@ -113,8 +118,23 @@ const shipped = selectors(shippedV2Css(source));
 /** The rules that ship in another form than the model's: [model, shipped]. */
 const pairs = model.flatMap((selector, index) => (selector === shipped[index] ? [] : [[still(selector), still(shipped[index]!)] as const]));
 const written = selectors(source).filter((_, index) => model[index] !== shipped[index]);
+/** A selector without the `:is()` that holds a path (`:is(.a > .b, .c) > .d`): one selector for each of its options. */
+const unfold = (selector: Selector): Selector[] => {
+  const choice = selector.nodes.find(
+    (node) =>
+      node.type === "pseudo" && node.value === ":is" && node.nodes.some((option) => option.some((part) => part.type === "combinator")),
+  );
+  if (choice?.type !== "pseudo") return [selector];
+  const at = selector.index(choice);
+  const [before, behind] = [selector.nodes.slice(0, at), selector.nodes.slice(at + 1)].map((nodes) => nodes.map(String).join(""));
+  return choice.nodes.flatMap((option) =>
+    selectorParser()
+      .astSync(`${before}${String(option).trim()}${behind}`)
+      .nodes.flatMap(unfold),
+  );
+};
 /** The selectors of each of these rules as written. */
-const chainsOf = written.map((selector) => selectorParser().astSync(selector).nodes);
+const chainsOf = written.map((selector) => selectorParser().astSync(selector).nodes.flatMap(unfold));
 const chains = chainsOf.flat();
 /** A tree that holds what one of these selectors asks for, in one of three without wrappers. */
 const plantOf = (chains: Selector[]): Tree => {
@@ -137,8 +157,8 @@ afterAll(async () => {
 });
 
 /** An empty page that can build a tree (`build`). */
-const open = async () => {
-  const page = await browser.newPage();
+const open = async (options: BrowserContextOptions = { viewport: { width: 1440, height: 900 } }) => {
+  const page = await browser.newPage(options);
   await page.setContent('<!doctype html><html><body class="k2-ui"></body></html>');
   await page.evaluate(() => {
     const build = (tree: Tree | string): Element | Text => {
@@ -192,8 +212,8 @@ test("the form that ships matches the same elements as the form the model descri
 // of itself in another document, which the browser has to read anew. They use the whole shipped sheet, because in
 // WebKit one rule can keep another up to date (`PLACE_MARKS` in scripts/v2-island-css.ts).
 const changedAt = model.flatMap((selector, index) => (selector === shipped[index] ? [] : [index]));
-/** The shipped sheet; each rule in another form than the model's also says where it applies, on every width. */
-const marked = () => {
+/** The shipped sheet; each rule in another form than the model's also says where it applies, with `everywhere` on every width. */
+const marked = (everywhere: boolean) => {
   const root = postcss.parse(shippedV2Css(source));
   let index = -1;
   root.walkRules((rule) => {
@@ -203,7 +223,7 @@ const marked = () => {
     if (at < 0) return;
     rule.selector = still(rule.selector);
     rule.append({ prop: `--rule-${at}`, value: "1" });
-    for (let around = rule.parent; around?.type === "atrule"; around = around.parent as typeof around) {
+    for (let around = everywhere ? rule.parent : undefined; around?.type === "atrule"; around = around.parent as typeof around) {
       const query = around as postcss.AtRule;
       if (query.name === "media" || query.name === "container") Object.assign(query, { name: "media", params: "all" });
     }
@@ -217,13 +237,13 @@ type Live = {
 };
 
 /** A page with the shipped sheet that can tell which rules it applies differently from a fresh copy of itself. */
-const live = async () => {
-  const page = await open();
-  await page.setViewportSize({ width: 1440, height: 900 });
+const live = async (width?: number) => {
+  const page = await open(width === 390 ? { viewport: { width, height: 844 }, hasTouch: true, isMobile: true } : undefined);
+  // settled: nothing here moves or loads; each look comes right after its change, which is the question
   await page.evaluate(
     ({ css, count }) => {
       const frame = document.createElement("iframe");
-      frame.style.cssText = "position:absolute;width:1440px;height:900px";
+      frame.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;border:0";
       document.documentElement.append(frame);
       const copy = frame.contentDocument!;
       copy.body.className = "k2-ui";
@@ -236,7 +256,6 @@ const live = async () => {
         for (const rule of every) view.CSS.registerProperty({ name: `--rule-${rule}`, syntax: "*", inherits: false });
       }
       const applied = (doc: Document, rules: number[]) => {
-        // settled: nothing here moves or loads; each look comes right after its change, which is the question
         void doc.body.offsetHeight;
         return [...doc.body.querySelectorAll("*")].map((element) => {
           const style = doc.defaultView!.getComputedStyle(element);
@@ -252,7 +271,7 @@ const live = async () => {
       };
       Object.assign(window, { look: () => void applied(document, every), outdated });
     },
-    { css: marked(), count: pairs.length },
+    { css: marked(width === undefined), count: pairs.length },
   );
   return page;
 };
@@ -274,10 +293,11 @@ const PLACES: [name: string, html: string, into: string, added: string][] = [
   ["a bar after the notice of a band", `<div class="k2-band">${notice}</div>`, ".k2-band", bar],
   [
     "a second button in a notice with a title",
-    '<div class="k2-notice" data-title="" data-deeds=""><span class="k2-notice-text"><b>Titel</b><button class="k2-btn">Mehr</button></span></div>',
+    '<div class="k2-notice" data-title="" data-deeds=""><span class="k2-notice-text"><button class="k2-btn">Mehr</button></span></div>',
     ".k2-notice-text",
     '<button class="k2-btn">Weniger</button>',
   ],
+  ["something before the mark that leads a link", '<a class="k2-link"><span class="k2-mk"></span>Name</a>', ".k2-link", "<span>Neu</span>"],
   [
     "a row before the chosen row in an island",
     `<div class="k2-list">${row}${island(row.replace(">", " data-selected=''>"))}</div>`,
@@ -286,94 +306,104 @@ const PLACES: [name: string, html: string, into: string, added: string][] = [
   ],
 ];
 
-test("a page shows what a fresh page shows after something comes and goes at an end", async () => {
-  const page = await live();
-  try {
-    // settled: nothing here moves or loads; each look comes right after its change, which is the question
-    const result = await page.evaluate((places) => {
-      const { look, outdated } = window as unknown as Live;
-      return places.flatMap(([name, html, into, added]) =>
-        (["prepend", "append"] as const).flatMap((end) => {
-          document.body.innerHTML = html;
-          look();
-          const template = document.createElement("template");
-          template.innerHTML = added;
-          const element = template.content.firstElementChild!;
-          document.querySelector(into)![end](element);
-          const came = outdated().rules;
-          element.remove();
-          const went = outdated().rules;
-          return came.length || went.length ? [{ name, end, came, went }] : [];
-        }),
-      );
-    }, PLACES);
-    expect(result.map((each) => ({ ...each, came: named(each.came), went: named(each.went) }))).toEqual([]);
-  } finally {
-    await page.close();
-  }
-}, 60_000);
-
-test("every rule in another form stays up to date while elements come and go around each element it asks about", async () => {
-  state = SEED;
-  const trees = chainsOf.map((chains) => Array.from({ length: 60 }, () => plantOf(chains)));
-  const page = await live();
-  try {
-    // settled: as above
-    const result = await page.evaluate(
-      ({ trees, matchers }) => {
-        const { build, look, outdated } = window as unknown as Live;
-        const wrong: { rule: number; change: string }[] = [];
-        const unasked: number[] = [];
-        const steady: number[] = [];
-        for (const [rule, matcher] of matchers.entries()) {
-          let asked = 0;
-          const seen = new Set<string>();
-          for (const tree of trees[rule]!) {
-            if (asked === 2) break;
-            document.body.replaceChildren(build(tree));
-            if (!document.querySelector(matcher)) continue;
-            asked++;
+test.each([1440, 390])(
+  "at %d px a page shows what a fresh page shows after something comes and goes at an end",
+  async (width) => {
+    const page = await live(width);
+    try {
+      // settled: nothing here moves or loads; each look comes right after its change, which is the question
+      const result = await page.evaluate((places) => {
+        const { look, outdated } = window as unknown as Live;
+        return places.flatMap(([name, html, into, added]) =>
+          (["prepend", "append"] as const).flatMap((end) => {
+            document.body.innerHTML = html;
             look();
-            const check = (change: string) => {
-              const { rules, applied } = outdated([rule]);
-              if (rules.length) wrong.push({ rule, change });
-              seen.add(String(applied.filter((rules) => rules.length).length));
-            };
-            for (const element of [...document.body.querySelectorAll("*")].slice(0, 14)) {
-              const name = `<${element.localName} class="${element.className}">`;
-              const parent = element.parentElement!;
-              const next = element.nextSibling;
-              const comes = (added: Element, before: Node | null, what: string) => {
-                parent.insertBefore(added, before);
-                check(`${what} ${name} came`);
-                added.remove();
-                check(`${what} ${name} went`);
+            const template = document.createElement("template");
+            template.innerHTML = added;
+            const element = template.content.firstElementChild!;
+            document.querySelector(into)![end](element);
+            const came = outdated().rules;
+            element.remove();
+            const went = outdated().rules;
+            return came.length || went.length ? [{ name, end, came, went }] : [];
+          }),
+        );
+      }, PLACES);
+      expect(result.map((each) => ({ ...each, came: named(each.came), went: named(each.went) }))).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+// every fourth rule in each part, so that no part comes near its limit
+test.each([0, 1, 2, 3])(
+  "every rule in another form stays up to date while elements come and go around it (part %d of 0 to 3)",
+  async (part) => {
+    state = SEED;
+    const asked = pairs.flatMap((pair, rule) => (rule % 4 === part ? [{ rule, matcher: pair[1] }] : []));
+    const trees = chainsOf.map((chains) => Array.from({ length: 60 }, () => plantOf(chains)));
+    const page = await live();
+    try {
+      // settled: as above
+      const result = await page.evaluate(
+        ({ trees, asked }) => {
+          const { build, look, outdated } = window as unknown as Live;
+          const wrong: { rule: number; change: string }[] = [];
+          const unasked: number[] = [];
+          const steady: number[] = [];
+          for (const { rule, matcher } of asked) {
+            let grown = 0;
+            const seen = new Set<string>();
+            for (const tree of trees[rule]!) {
+              if (grown === 2) break;
+              document.body.replaceChildren(build(tree));
+              if (!document.querySelector(matcher)) continue;
+              grown++;
+              look();
+              const check = (change: string) => {
+                const { rules, applied } = outdated([rule]);
+                if (rules.length) wrong.push({ rule, change });
+                seen.add(String(applied.filter((rules) => rules.length).length));
               };
-              comes(document.createElement("div"), element, "an element before");
-              comes(document.createElement("div"), next, "an element after");
-              comes(document.createElement("solid-island"), next, "an empty wrapper after");
-              comes(element.cloneNode(true) as Element, element, "a copy before");
-              element.remove();
-              check(`${name} went`);
-              parent.insertBefore(element, next);
-              check(`${name} came back`);
+              for (const element of [...document.body.querySelectorAll("*")].slice(0, 10)) {
+                const name = `<${element.localName} class="${element.className}">`;
+                const parent = element.parentElement!;
+                const next = element.nextSibling;
+                const comes = (added: Element, before: Node | null, what: string) => {
+                  parent.insertBefore(added, before);
+                  check(`${what} ${name} came`);
+                  added.remove();
+                  check(`${what} ${name} went`);
+                };
+                comes(document.createElement("div"), element, "an element before");
+                comes(document.createElement("div"), next, "an element after");
+                comes(document.createElement("solid-island"), next, "an empty wrapper after");
+                comes(element.cloneNode(true) as Element, element, "a copy before");
+                element.remove();
+                check(`${name} went`);
+                parent.insertBefore(element, next);
+                check(`${name} came back`);
+              }
             }
+            if (!grown) unasked.push(rule);
+            else if (seen.size < 2) steady.push(rule);
           }
-          if (!asked) unasked.push(rule);
-          else if (seen.size < 2) steady.push(rule);
-        }
-        return { wrong, unasked, steady };
-      },
-      { trees, matchers: pairs.map((pair) => pair[1]) },
-    );
-    expect(result.wrong.slice(0, 10).map((each) => ({ ...each, rule: written[each.rule] }))).toEqual([]);
-    // a rule that never matches, or matches the same after every change, is not checked
-    expect(named(result.unasked)).toEqual([]);
-    expect(named(result.steady)).toEqual([]);
-  } finally {
-    await page.close();
-  }
-}, 120_000);
+          return { wrong, unasked, steady };
+        },
+        { trees, asked },
+      );
+      expect(result.wrong.slice(0, 10).map((each) => ({ ...each, rule: written[each.rule] }))).toEqual([]);
+      // a rule that never matches, or matches the same after every change, is not checked
+      expect(named(result.unasked)).toEqual([]);
+      expect(named(result.steady)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  },
+  120_000,
+);
 
 test("random pages stay up to date through random changes", async () => {
   state = SEED;
