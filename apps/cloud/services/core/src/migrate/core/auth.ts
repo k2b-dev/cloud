@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/identity";
 import { addColumns, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { migrate as migrateAccessBasis } from "./access-basis";
 import { migrateAccountAdminSchema } from "./account-admins";
 import { migrateAccountSources } from "./account-sources";
 import { migrateAppBootstrap } from "./app-bootstrap";
@@ -928,10 +929,11 @@ export const migrate = async (): Promise<void> => {
       IF account.kind = 'code' THEN
         RAISE EXCEPTION 'Code accounts cannot hold credentials' USING ERRCODE = '23514';
       END IF;
-      IF NEW.kind = 'app_key' AND NOT (
+      -- An account of a person with rights of its own has no kind, so the answer can be unknown. Only a yes counts.
+      IF NEW.kind = 'app_key' AND (
         account.kind = 'resource_bound' AND account.resource_type = 'cloud.app'
         AND account.resource_id = account.app_id
-      ) THEN
+      ) IS NOT TRUE THEN
         RAISE EXCEPTION 'App keys require a cloud.app account' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
@@ -943,9 +945,9 @@ export const migrate = async (): Promise<void> => {
     CREATE OR REPLACE FUNCTION auth.check_service_account_credential_transition() RETURNS trigger AS $$
     BEGIN
       IF EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = NEW.id AND (
-        NEW.kind = 'code' OR (c.kind = 'app_key' AND NOT (
+        NEW.kind = 'code' OR (c.kind = 'app_key' AND (
           NEW.kind = 'resource_bound' AND NEW.resource_type = 'cloud.app' AND NEW.resource_id = NEW.app_id
-        ))
+        ) IS NOT TRUE)
       )) THEN
         RAISE EXCEPTION 'Account credentials do not match its kind or binding' USING ERRCODE = '23514';
       END IF;
@@ -1096,6 +1098,7 @@ export const migrate = async (): Promise<void> => {
     "code_access_transition",
     "CREATE TRIGGER code_access_transition AFTER UPDATE ON auth.service_accounts FOR EACH ROW WHEN (((new.managed_by_app IS NOT NULL) AND (new.managed_by_app IS DISTINCT FROM old.managed_by_app))) EXECUTE FUNCTION auth.check_code_access_transition()",
   );
+  await migrateAccessBasis();
   console.log("  ✓ auth.access table");
 
   await sql`

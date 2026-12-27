@@ -24,6 +24,7 @@ import {
 } from "../../../packages/cloud/src/server";
 import { CODE_VERSION_MANDATE_WORKLOAD_TYPE, mandates } from "../../../packages/cloud/src/services/mandates";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
+import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import {
   createTestAppSession,
   createTestBrowserSignIn,
@@ -366,6 +367,26 @@ suiteFor(
       account: { kind: "service_account", id, name: "Box import", avatarHash: picture, ownerName: null },
       person: null,
       credential: { kind: "api_key", id: created.data.credential.id, scopes: ["read"], expiresAt: null },
+      relayedBy: null,
+      mandate: null,
+    });
+    for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
+  });
+
+  test("an account of a person with rights of its own shows whose it is and brings nothing of them", async () => {
+    const account = await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: ownerId, createdBy: ownerId });
+    if (!account.ok) throw new Error(account.error.message);
+    const created = await serviceAccountCredentials.createApiToken({
+      serviceAccountId: account.data.id,
+      name: "Backup",
+      scopes: ["read", "write"],
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    const start = await follow({ bearer: created.data.token });
+    expect(start.caller).toEqual({
+      account: { kind: "service_account", id: account.data.id, name: "Backup", avatarHash: null, ownerName: "Mia Muster" },
+      person: null,
+      credential: { kind: "api_key", id: created.data.credential.id, scopes: ["read", "write"], expiresAt: null },
       relayedBy: null,
       mandate: null,
     });

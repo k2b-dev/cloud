@@ -128,13 +128,17 @@ export const directoryShares = {
       return ok();
     });
   },
-  search: async (params: { actor: RequestActor; query: Omit<entities.EntityListParams, "visibility">; requestId?: string }) => {
+  search: async (params: {
+    actor: RequestActor;
+    query: Omit<entities.EntityListParams, "visibility" | "ownAccountsOf">;
+    requestId?: string;
+  }) => {
     const { actor, query } = params;
     const result = await (async () => {
       if (
         actor.kind !== "service_account" ||
         actor.delegatedUser ||
-        !["standalone", "agent"].includes(actor.serviceAccount.kind) ||
+        !["standalone", "agent"].includes(actor.serviceAccount.kind ?? "") ||
         !actor.scopes.includes("read")
       )
         return fail(err.forbidden("Directory read access required"));
@@ -147,7 +151,13 @@ export const directoryShares = {
         query.userMemberOfGroupIds?.length
       )
         return fail(err.forbidden("Directory shares do not include group relationships"));
-      return ok(await entities.list({ ...query, visibility: { type: "directory_shares", serviceAccountId: actor.serviceAccount.id } }));
+      return ok(
+        await entities.list({
+          ...query,
+          visibility: { type: "directory_shares", serviceAccountId: actor.serviceAccount.id },
+          ownAccountsOf: null,
+        }),
+      );
     })();
     return audit.recordResult({
       action: "accounts.directory.search",

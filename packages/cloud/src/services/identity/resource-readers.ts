@@ -24,7 +24,7 @@ type AccountRow = {
   resource_id: string | null;
 };
 
-/** Resolve at most 500 current accounts, including the person whose rights an account uses, account-category policy, expiry, and FreeIPA locks.
+/** Resolve at most 500 current accounts, including the person who owns an account, account-category policy, expiry, and FreeIPA locks.
  * Grants and resource bindings remain the resource provider's responsibility.
  */
 export const resolveResourceReaders = async (principals: readonly ResourcePrincipal[]): Promise<ResourceReader[]> => {
@@ -40,7 +40,7 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
     SELECT u.id, category.value AS category_enabled FROM auth.users u
     LEFT JOIN settings.entries category ON category.key = 'user.category.' ||
       CASE WHEN u.provider = 'ipa' THEN 'freeipa' WHEN u.profile = 'guest' THEN 'guest' ELSE 'login' END || '.enabled'
-    WHERE u.id = ANY(${toPgUuidArray([...userIds, ...accounts.flatMap((account) => (account.account_access === "owner" && account.owned_by_user_id ? [account.owned_by_user_id] : []))])}::uuid[])
+    WHERE u.id = ANY(${toPgUuidArray([...userIds, ...accounts.flatMap((account) => (account.owned_by_user_id ? [account.owned_by_user_id] : []))])}::uuid[])
       AND (u.account_expires IS NULL OR u.account_expires > clock_timestamp())
       AND NOT ${accountLockedSql(sql`u.id`)}
   `;
@@ -68,6 +68,8 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
             },
           ]
         : [];
+    // With rights of its own it still reads nothing while the person who owns it may not sign in.
+    if (account.owned_by_user_id && !allowedUsers.has(account.owned_by_user_id)) return [];
     return [
       {
         principal,

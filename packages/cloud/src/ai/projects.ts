@@ -208,6 +208,7 @@ export const projectAccessMatch = (input: AiResourceContext | null): SQLQuery =>
           groupId: sql`access.group_id`,
           serviceAccountId: sql`access.service_account_id`,
           authenticatedOnly: sql`access.authenticated_only`,
+          basisId: sql`access.basis_id`,
         },
       });
 };

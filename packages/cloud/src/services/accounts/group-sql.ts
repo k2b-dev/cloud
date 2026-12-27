@@ -112,6 +112,9 @@ export const buildManagedGroupScopeCondition = (params: { userId: SqlValue; grou
  */
 export const organizationAccountSql = () => sql`sa.owned_by_user_id IS NULL AND sa.owned_by_type IS NULL AND sa.managed_by_app IS NULL`;
 
+/** An account to which a person gave rights of its own, for a query that calls `auth.service_accounts` `sa`. */
+export const ownAccountOfPersonSql = () => sql`(sa.owned_by_user_id IS NOT NULL AND sa.account_access = 'own')`;
+
 /** Local recipient membership only; never supplies user roles or directory identity. */
 export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlValue) => sql`
   WITH RECURSIVE account_subject AS (

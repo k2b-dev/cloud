@@ -108,7 +108,17 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
             WHEN TG_TABLE_NAME = 'service_accounts' THEN jsonb_build_object('serviceAccountId', item->>'id')
             WHEN item->>'service_account_id' IS NOT NULL THEN jsonb_build_object('serviceAccountId', item->>'service_account_id')
             ELSE NULL END;
-          IF subject IS NOT NULL THEN PERFORM auth.publish_room_identity(subject);
+          IF subject IS NOT NULL THEN
+            PERFORM auth.publish_room_identity(subject);
+            -- What the accounts of a person with rights of their own reach also depends on the person. A listener knows
+            -- only the account and never its owner, so the change is told for each account. A session belongs to the
+            -- person alone.
+            IF subject ? 'userId' AND TG_TABLE_NAME <> 'session_families' THEN
+              FOR candidate IN SELECT id FROM auth.service_accounts
+                WHERE owned_by_user_id = (subject->>'userId')::uuid AND account_access = 'own' LOOP
+                PERFORM auth.publish_room_identity(jsonb_build_object('serviceAccountId', candidate.id));
+              END LOOP;
+            END IF;
           ELSE
             -- Structural group/grant changes resolve affected principals once at
             -- the source. A group-free grant applies to all accounts.

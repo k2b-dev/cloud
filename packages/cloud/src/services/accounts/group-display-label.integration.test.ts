@@ -81,11 +81,11 @@ suite("Core group display labels", () => {
           }),
         ],
       });
-      const found = await entities.list({ visibility: { type: "directory" }, search: label });
+      const found = await entities.list({ visibility: { type: "directory" }, ownAccountsOf: null, search: label });
       expect(found.items).toContainEqual(
         expect.objectContaining({ kind: "group", group: expect.objectContaining({ id, name: identifier, label }) }),
       );
-      const byIdentifier = await entities.list({ visibility: { type: "directory" }, search: identifier });
+      const byIdentifier = await entities.list({ visibility: { type: "directory" }, ownAccountsOf: null, search: identifier });
       expect(byIdentifier.items).toContainEqual(expect.objectContaining({ kind: "group", group: expect.objectContaining({ id }) }));
       expect(await (await app.request(`/?q=${identifier}`)).json()).toMatchObject({ items: [expect.objectContaining({ id })] });
       await sql`INSERT INTO auth.groups(id,cn,source,name,label)

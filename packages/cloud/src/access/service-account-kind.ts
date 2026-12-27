@@ -10,7 +10,7 @@ import type { accessMessages } from "./messages";
  * falls back to the key icon without a label instead of breaking the list.
  */
 export const serviceAccountKindDisplay = (
-  kind: ServiceAccountKind,
+  kind: ServiceAccountKind | null,
   t: ReturnType<typeof accessMessages.resolve>["t"],
 ): { icon: string; label?: string } => {
   switch (kind) {

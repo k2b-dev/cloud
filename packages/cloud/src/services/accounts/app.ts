@@ -1507,6 +1507,7 @@ export const accountsAppService = {
       const { page, perPage } = paginate(config.pagination);
       const result = await entities.list({
         visibility: canSearchDirectory ? { type: "directory" } : { type: "self_and_effective_groups", userId: config.actor.userId },
+        ownAccountsOf: config.actor.userId,
         search: config.search,
         codeAccountHandle: config.codeAccountHandle,
         locale: config.locale,

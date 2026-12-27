@@ -85,6 +85,8 @@ export const appAccessRevalidation = (c: Context<AuthContext>, app: AccessApp): 
       current.actor.kind === "service_account" &&
       original.actor.kind === "service_account" &&
       current.actor.serviceAccount.id === original.actor.serviceAccount.id &&
+      // The person who owns the account signed out everywhere.
+      current.actor.serviceAccount.ownerPerson?.epoch === original.actor.serviceAccount.ownerPerson?.epoch &&
       current.actor.credentialId === original.actor.credentialId
     );
   };
@@ -212,6 +214,7 @@ export const credentialExpiresAt = (c: Context<AuthContext>): number | undefined
   const deadlines = [
     proof?.kind === "session" ? proof.expiresAt : undefined,
     actor?.kind === "service_account" ? actor.credentialExpiresAt : undefined,
+    actor?.kind === "service_account" ? actor.serviceAccount.ownerPerson?.expiresAt : undefined,
     userFromActor(actor)?.accountExpires,
   ]
     .filter((value): value is string => typeof value === "string")

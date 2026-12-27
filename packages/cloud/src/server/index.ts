@@ -72,10 +72,12 @@ export type {
 } from "./services";
 export {
   AccessMutationBusyError,
+  accessAtRest,
   accessRevision,
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
   buildAccessPrincipalTierConditions,
+  buildAccessServiceAccountCondition,
   canBecomeFirstManager,
   createAccess,
   deleteAccess,
@@ -103,6 +105,7 @@ export {
   paginateItems,
   password,
   recursiveServiceAccountGroupIdsSubquery,
+  renewAccess,
   services,
   tryCatch,
   unwrap,

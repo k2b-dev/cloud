@@ -58,7 +58,13 @@ export const startLiveOutbox = async (appId: string): Promise<(() => Promise<voi
 const viewerOf = <Env extends AuthContext>(c: Context<Env>): LiveViewer => {
   const accessSubject = c.get("accessSubject");
   const scopes = c.get("credentialScopes") ?? [];
-  const principal = accessSubject.type === "user" ? `user:${accessSubject.userId}` : `service_account:${accessSubject.serviceAccountId}`;
+  const actor = c.get("actor");
+  // When the person who owns an account signs out everywhere, its open connections end like theirs.
+  const owner = actor.kind === "service_account" ? actor.serviceAccount.ownerPerson : undefined;
+  const principal =
+    accessSubject.type === "user"
+      ? `user:${accessSubject.userId}`
+      : `service_account:${accessSubject.serviceAccountId}${owner ? `:owner-epoch=${owner.epoch}` : ""}`;
   const credential =
     c.get("credentialKind") === "session"
       ? c.get("sessionKind") === "app"
@@ -67,7 +73,7 @@ const viewerOf = <Env extends AuthContext>(c: Context<Env>): LiveViewer => {
       : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
   return {
     id: `${principal}${credential}`,
-    actor: c.get("actor"),
+    actor,
     accessSubject,
     scopes,
   };

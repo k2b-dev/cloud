@@ -103,6 +103,7 @@ export const principalCondition = (subject: AccessSubject, db: typeof sql = sql)
       groupId: db`a.group_id`,
       serviceAccountId: db`a.service_account_id`,
       authenticatedOnly: db`a.authenticated_only`,
+      basisId: db`a.basis_id`,
     },
   });
 

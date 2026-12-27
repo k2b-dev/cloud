@@ -1,0 +1,432 @@
+// An account of a person with rights of its own, with real keys and real live sockets: every change that takes the person's
+// right to manage an object, or the person's sign-in, ends what the account does with the next request and on open connections.
+
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { Hono } from "hono";
+import { websocket } from "hono/bun";
+import { z } from "zod";
+import { bindResourceAppAccess } from "../../../packages/cloud/src/_internal/app-access-resources";
+import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
+import { appAccess, compileAppAccess } from "../../../packages/cloud/src/contracts/app-access";
+import { wakeIdentityAccessChanged } from "../../../packages/cloud/src/events/app-access";
+import { defineLive, startLiveOutbox } from "../../../packages/cloud/src/events/live";
+import { startLiveDelivery } from "../../../packages/cloud/src/events/live-delivery";
+import type { LiveChannel } from "../../../packages/cloud/src/events/live-engine";
+import { sql } from "../../../packages/cloud/src/runtime/clients";
+import {
+  type AuthContext,
+  auth,
+  createAccess,
+  getEffectivePermissions,
+  type RequestAuthority,
+  type RequestCaller,
+  userFromActor,
+} from "../../../packages/cloud/src/server";
+import { accountsAppService } from "../../../packages/cloud/src/services";
+import { canUseApp } from "../../../packages/cloud/src/services/app-access";
+import { useRegisteredTestApp } from "../../../packages/cloud/src/services/identity/application.test-fixture";
+import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
+import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
+import { session } from "../../../packages/cloud/src/services/session";
+import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
+import * as settings from "../../../packages/cloud/src/services/settings";
+import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../scripts/fixtures/sql-meter";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+
+if (testInfra.database && testInfra.valkey && testInfra.nats) {
+  const database = await useMigratedDatabase("own_account");
+  afterAll(() => database.drop());
+}
+await import("../../../scripts/fixtures/authorization-preload");
+
+const APP = "ownaccounttest";
+/** Objects of the test application: the entries that apply to each. */
+const things = new Map<string, string[]>();
+const channels = {
+  thing: {
+    eventOnly: true,
+    scope: z.object({ key: z.string() }).strict(),
+    keys: async ({ key }: { key: string }) => [key],
+    authorize: async (key, viewers) => {
+      const levels = await getEffectivePermissions({
+        accessIds: things.get(key) ?? [],
+        subjects: viewers.map((viewer) => viewer.accessSubject),
+      });
+      return new Set(viewers.filter((_, index) => levels[index] !== "none").map((viewer) => viewer.id));
+    },
+  } satisfies LiveChannel<{ key: string }>,
+};
+const live = defineLive({ appId: APP, event: z.object({ n: z.number() }) });
+
+let seen: { caller: RequestCaller; authority: RequestAuthority } | undefined;
+const app = new Hono<AuthContext>()
+  .get("/me", auth.requireRole("authenticated"), (c) => {
+    seen = { caller: auth.getCaller(c), authority: auth.getAuthority(c) };
+    return c.json(seen.caller);
+  })
+  .get("/mine", auth.requireUser(), (c) => c.json({ mine: true }))
+  .get("/things/:key", auth.requireRole("authenticated"), async (c) => {
+    const [level] = await getEffectivePermissions({
+      accessIds: things.get(c.req.param("key")) ?? [],
+      subjects: [c.get("accessSubject")],
+    });
+    return level === "none" ? c.json({ message: "Not found" }, 404) : c.json({ level });
+  })
+  .route("/accounts", createAccountsEntitiesRoutes())
+  .route("/live", live.routes(channels));
+let server: ReturnType<typeof Bun.serve> | undefined;
+
+/** Bun's client accepts headers; the DOM typing of `WebSocket` does not know them. */
+const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
+const open = async (headers: Record<string, string>, key: string) => {
+  const socket = new BunWebSocket(`ws://127.0.0.1:${server?.port}/live`, { headers });
+  const state = { frames: [] as string[], closed: null as { code: number; reason: string } | null };
+  socket.onmessage = (message) => {
+    const frame = z.object({ t: z.string(), id: z.string().optional() }).parse(JSON.parse(String(message.data)));
+    if (frame.id === "s") state.frames.push(frame.t);
+  };
+  socket.onclose = (close) => {
+    state.closed = { code: close.code, reason: close.reason };
+  };
+  await new Promise<void>((resolve, reject) => {
+    socket.onopen = () => resolve();
+    socket.onerror = () => reject(new Error("The live socket did not open"));
+  });
+  socket.send(JSON.stringify({ t: "sub", id: "s", channel: "thing", scope: { key } }));
+  return { socket, state };
+};
+const until = async (condition: () => boolean, what: string) => {
+  const deadline = Date.now() + 8_000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`Not in time: ${what}`);
+    await Bun.sleep(10);
+  }
+};
+
+let count = 0;
+const idOf = (rows: { id: string }[]) => {
+  const id = rows[0]?.id;
+  if (!id) throw new Error("The fixture row is missing");
+  return id;
+};
+const addPerson = async (profile: "user" | "guest" = "user", admin = false) =>
+  idOf(
+    await sql`INSERT INTO auth.users (uid, provider, profile, display_name, admin)
+      VALUES (${`own-account-${++count}`}, 'local', ${profile}, 'Mia Muster', ${admin}) RETURNING id`,
+  );
+const addGroup = async () => {
+  const name = `own-account-group-${++count}`;
+  return idOf(await sql`INSERT INTO auth.groups (cn, name, provider) VALUES (${name}, ${name}, 'local') RETURNING id`);
+};
+const addAccount = async (userId: string, name = `Backup ${++count}`) => {
+  const account = await serviceAccounts.createOwnOfPerson({ name, userId, createdBy: userId });
+  if (!account.ok) throw new Error(account.error.message);
+  const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name, scopes: ["read", "write"] });
+  if (!key.ok) throw new Error(key.error.message);
+  return { id: account.data.id, headers: { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() } };
+};
+const share = async (key: string, target: { userId?: string; groupId?: string }) => {
+  const id = idOf(
+    await sql`INSERT INTO auth.access (user_id, group_id, permission)
+      VALUES (${target.userId ?? null}::uuid, ${target.groupId ?? null}::uuid, 'admin') RETURNING id`,
+  );
+  things.set(key, [...(things.get(key) ?? []), id]);
+  return id;
+};
+const addTo = async (key: string, serviceAccountId: string) => {
+  const ids = things.get(key) ?? [];
+  const granted = await createAccess({
+    principal: { type: "service_account", serviceAccountId },
+    permission: "write",
+    resourceAccessIds: ids,
+  });
+  if (!granted.ok) throw new Error(granted.error.message);
+  things.set(key, [...ids, granted.data.id]);
+};
+const get = async (headers: Record<string, string>, path: string) => {
+  const answer = await app.request(path, { headers });
+  return { status: answer.status, text: await answer.text() };
+};
+const authorityOf = async (headers: Record<string, string>) => {
+  seen = undefined;
+  expect((await get(headers, "/me")).status).toBe(200);
+  if (!seen) throw new Error("Nobody signed in");
+  return (seen as { authority: RequestAuthority }).authority;
+};
+const join = (userId: string, groupId: string) =>
+  sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${userId}::uuid, ${groupId}::uuid)`;
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("an account of a person with rights of its own", () => {
+  let stopCore: (() => Promise<void>) | null = null;
+  let stopOutbox: (() => Promise<void>) | null = null;
+  useRegisteredTestApp(APP);
+  beforeAll(async () => {
+    server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
+    stopOutbox = await startLiveOutbox(APP);
+    stopCore = await startLiveDelivery("core");
+  });
+  afterAll(async () => {
+    await stopOutbox?.();
+    await stopCore?.();
+    await server?.stop(true);
+  });
+
+  test("a sign-in names its person, brings nothing of them, and costs as many statements as any other key", async () => {
+    const person = await addPerson("user", true);
+    const account = await addAccount(person, "Backup");
+    const answer = await get(account.headers, "/me");
+    expect(JSON.parse(answer.text)).toMatchObject({
+      account: { kind: "service_account", id: account.id, name: "Backup", ownerName: "Mia Muster" },
+      person: null,
+      credential: { kind: "api_key", scopes: ["read", "write"] },
+    });
+    expect(answer.text).not.toContain(person);
+    const { actor, accessSubject } = await authorityOf(account.headers);
+    if (actor.kind !== "service_account") throw new Error("fixture");
+    // Every way in which an application loads "my things" finds no person here.
+    expect(userFromActor(actor)).toBeNull();
+    expect(actor.delegatedUser).toBeNull();
+    expect(actor.serviceAccount).toMatchObject({ kind: null, delegatedUserId: null, createdBy: person });
+    expect(accessSubject).toEqual({ type: "service_account", serviceAccountId: account.id });
+    expect((await get(account.headers, "/mine")).status).toBe(403);
+
+    const organization = idOf(await sql`INSERT INTO auth.service_accounts (name, kind) VALUES ('Organization', 'standalone') RETURNING id`);
+    const other = await serviceAccountCredentials.createApiToken({
+      serviceAccountId: organization,
+      name: "Key",
+      scopes: ["read", "write"],
+    });
+    if (!other.ok) throw new Error(other.error.message);
+    const headers = { authorization: `Bearer ${other.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
+    await get(headers, "/me");
+    const meter = await meterSql();
+    try {
+      const own = await meter.during(() => get(account.headers, "/me"));
+      const organizational = await meter.during(() => get(headers, "/me"));
+      expect(own.length).toBeGreaterThan(0);
+      expect(own.length).toBe(organizational.length);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  type At = { person: string; group: string; child: string; row: string };
+  type Change = { by: "person" | "group" | "nested"; end: (at: At) => Promise<unknown>; back?: (at: At) => Promise<unknown> };
+  const removals: Record<string, Change> = {
+    "the person is removed": { by: "person", end: ({ row }) => sql`DELETE FROM auth.access WHERE id = ${row}::uuid` },
+    "the level is lowered": {
+      by: "person",
+      end: ({ row }) => sql`UPDATE auth.access SET permission = 'write' WHERE id = ${row}::uuid`,
+      back: ({ row }) => sql`UPDATE auth.access SET permission = 'admin' WHERE id = ${row}::uuid`,
+    },
+    "the person leaves the group": {
+      by: "group",
+      end: ({ person, group }) => sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${person}::uuid AND group_id = ${group}::uuid`,
+      back: ({ person, group }) => join(person, group),
+    },
+    "the person leaves the nested group": {
+      by: "nested",
+      end: ({ person, child }) => sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${person}::uuid AND group_id = ${child}::uuid`,
+      back: ({ person, child }) => join(person, child),
+    },
+    "the nested group leaves its group": {
+      by: "nested",
+      end: ({ group, child }) =>
+        sql`DELETE FROM auth.group_groups_v2 WHERE parent_group_id = ${group}::uuid AND child_group_id = ${child}::uuid`,
+      back: ({ group, child }) =>
+        sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group}::uuid, ${child}::uuid)`,
+    },
+    "the group is deleted": { by: "group", end: ({ group }) => sql`DELETE FROM auth.groups WHERE id = ${group}::uuid` },
+  };
+  test.each(Object.keys(removals))("%s: the next request is refused and the open subscription ends", async (name) => {
+    const change = removals[name];
+    if (!change) throw new Error("fixture");
+    const person = await addPerson();
+    const [group, child] = [await addGroup(), await addGroup()];
+    const key = `thing-${++count}`;
+    if (change.by === "nested")
+      await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group}::uuid, ${child}::uuid)`;
+    if (change.by !== "person") await join(person, change.by === "nested" ? child : group);
+    const row = await share(key, change.by === "person" ? { userId: person } : { groupId: group });
+    const account = await addAccount(person);
+    await addTo(key, account.id);
+    const at = { person, group, child, row };
+    expect(await get(account.headers, `/things/${key}`)).toEqual({ status: 200, text: JSON.stringify({ level: "write" }) });
+    const { socket, state } = await open(account.headers, key);
+    try {
+      await until(() => state.frames.length === 1, "the subscription is ready");
+      expect(state.frames).toEqual(["ready"]);
+      await change.end(at);
+      wakeIdentityAccessChanged();
+      expect((await get(account.headers, `/things/${key}`)).status).toBe(404);
+      await until(() => state.frames.includes("revoked"), name);
+      if (!change.back) return;
+      await change.back(at);
+      expect((await get(account.headers, `/things/${key}`)).status).toBe(200);
+    } finally {
+      socket.close();
+    }
+  });
+
+  const setPerson = (set: ReturnType<typeof sql>) => (person: string) => sql`UPDATE auth.users SET ${set} WHERE id = ${person}::uuid`;
+  const category = (enabled: boolean) => async () => settings.set("user.category.login.enabled", enabled);
+  const states: Record<string, { end: (person: string) => Promise<unknown>; back?: (person: string) => Promise<unknown>; signsIn?: true }> =
+    {
+      locked: { end: setPerson(sql`status = 'locked'`), back: setPerson(sql`status = 'active'`) },
+      expired: { end: setPerson(sql`account_expires = now() - interval '1 second'`), back: setPerson(sql`account_expires = NULL`) },
+      disabled: { end: category(false), back: category(true) },
+      deleted: { end: (person) => sql`DELETE FROM auth.users WHERE id = ${person}::uuid` },
+      // The account has its own key, so only what is open ends.
+      "signed out everywhere": { end: (person) => session.revokeAllForUser(person), signsIn: true },
+    };
+  test.each(Object.keys(states))("the person is %s: the account's connections end and it signs in only as they may", async (name) => {
+    const change = states[name];
+    if (!change) throw new Error("fixture");
+    const person = await addPerson();
+    const key = `thing-${++count}`;
+    await share(key, { userId: person });
+    const account = await addAccount(person);
+    await addTo(key, account.id);
+    const { socket, state } = await open(account.headers, key);
+    try {
+      await until(() => state.frames.length === 1, "the subscription is ready");
+      await change.end(person);
+      wakeIdentityAccessChanged();
+      expect((await get(account.headers, `/things/${key}`)).status).toBe(change.signsIn ? 200 : 401);
+      await until(() => state.closed !== null, name);
+      expect(state.closed?.code).toBe(1008);
+    } finally {
+      socket.close();
+      await change.back?.(person);
+    }
+    if (change.back) expect((await get(account.headers, `/things/${key}`)).status).toBe(200);
+  });
+
+  test("an open connection ends when the person's account expires, without any change in the database", async () => {
+    const person = await addPerson();
+    const key = `thing-${++count}`;
+    await share(key, { userId: person });
+    const account = await addAccount(person);
+    await addTo(key, account.id);
+    await sql`UPDATE auth.users SET account_expires = now() + interval '2 seconds' WHERE id = ${person}::uuid`;
+    const { socket, state } = await open(account.headers, key);
+    try {
+      await until(() => state.frames.length === 1, "the subscription is ready");
+      expect(state.closed).toBeNull();
+      await until(() => state.closed !== null, "the end of the account");
+      expect((await get(account.headers, "/me")).status).toBe(401);
+    } finally {
+      socket.close();
+    }
+  });
+
+  test("it enters the apps for all signed-in people, and only where its person may enter", async () => {
+    const [person, guest, administrator] = [await addPerson(), await addPerson("guest"), await addPerson("user", true)];
+    const allowed = new Set<string>();
+    const declaration = appAccess.resources({
+      adapters: {
+        thing: {
+          hasAnyRight: async (subject) => allowed.has(subject.type === "user" ? subject.userId : subject.serviceAccountId),
+        },
+      },
+    });
+    const apps = {
+      signedIn: { id: "own-signed-in", access: compileAppAccess(appAccess.signedIn()) },
+      noGuests: { id: "own-no-guests", access: compileAppAccess(appAccess.noGuests()) },
+      administrators: { id: "own-admins", access: compileAppAccess(appAccess.roles(["admin"])) },
+      list: { id: "own-list", access: compileAppAccess(appAccess.grants()) },
+      resources: { id: "own-resources", access: compileAppAccess(declaration) },
+    };
+    bindResourceAppAccess(apps.resources.id, declaration);
+    await sql`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES (${apps.list.id}, '2026-01-01T00:00:00Z')`;
+    const enters = async (account: { headers: Record<string, string> }) => {
+      const authority = await authorityOf(account.headers);
+      const entries = await Promise.all(
+        Object.entries(apps).map(async ([name, entry]) => [name, await canUseApp(authority, entry)] as const),
+      );
+      return entries.flatMap(([name, enter]) => (enter ? [name] : []));
+    };
+    const [ofPerson, ofGuest, ofAdministrator] = [await addAccount(person), await addAccount(guest), await addAccount(administrator)];
+    expect(await enters(ofPerson)).toEqual(["signedIn", "noGuests"]);
+    expect(await enters(ofGuest)).toEqual(["signedIn"]);
+    expect(await enters(ofAdministrator)).toEqual(["signedIn", "noGuests"]);
+
+    // An app that asks its objects: a right of the account alone does not open it.
+    allowed.add(ofPerson.id);
+    expect(await enters(ofPerson)).toEqual(["signedIn", "noGuests"]);
+    allowed.add(person);
+    expect(await enters(ofPerson)).toEqual(["signedIn", "noGuests", "resources"]);
+
+    // An app with a list: the person manages the list and adds the account.
+    const manages = await share("own-list", { userId: person });
+    await addTo("own-list", ofPerson.id);
+    for (const id of things.get("own-list") ?? [])
+      await sql`INSERT INTO auth.app_access (app_id, access_id) VALUES (${apps.list.id}, ${id}::uuid)`;
+    expect(await enters(ofPerson)).toContain("list");
+    expect(await enters(ofAdministrator)).not.toContain("list");
+    await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${manages}::uuid`;
+    expect(await enters(ofPerson)).not.toContain("list");
+  });
+
+  test("nobody finds the account of another person, over the route and the shared function", async () => {
+    const [mia, administrator, guest] = [await addPerson(), await addPerson("user", true), await addPerson("guest")];
+    const name = `Findable ${crypto.randomUUID()}`;
+    const account = await addAccount(mia, name);
+    const ofGuest = await addAccount(guest, `${name} of a guest`);
+    const Answer = z.object({
+      items: z.array(z.object({ serviceAccount: z.object({ id: z.string(), kind: z.string().nullable() }) })),
+      pagination: z.object({ total: z.number() }),
+    });
+    const queries: Record<string, URLSearchParams> = {
+      "part of the name": new URLSearchParams({ search: name.slice(0, 20) }),
+      "the exact name": new URLSearchParams({ search: name }),
+      "the id": new URLSearchParams({ service_account_ids: account.id }),
+      "the name and the id": new URLSearchParams({ search: name, service_account_ids: account.id, service_account_status: "active" }),
+    };
+    const searches = async (person: string) => {
+      const headers = {
+        cookie: `session_token=${await createTestSession(person)}`,
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+      };
+      const found: Record<string, unknown> = {};
+      for (const [label, query] of Object.entries(queries)) {
+        query.set("kinds", "service_account");
+        const answer = await get(headers, `/accounts/entities?${query}`);
+        expect(answer.status, label).toBe(200);
+        const { items, pagination } = Answer.parse(JSON.parse(answer.text));
+        found[label] = {
+          ids: items.map((item) => item.serviceAccount.id),
+          kinds: items.map((item) => item.serviceAccount.kind),
+          total: pagination.total,
+        };
+      }
+      return found;
+    };
+    const everywhere = (value: unknown) => Object.fromEntries(Object.keys(queries).map((label) => [label, value]));
+    expect(await searches(mia)).toEqual(everywhere({ ids: [account.id], kinds: [null], total: 1 }));
+    expect(await searches(administrator)).toEqual(everywhere({ ids: [], kinds: [], total: 0 }));
+    // A guest finds only the own one, which has another id.
+    expect(await searches(guest)).toMatchObject({ "part of the name": { ids: [ofGuest.id], total: 1 }, "the id": { ids: [], total: 0 } });
+
+    const listed = async (userId: string, roles: string[]) =>
+      (
+        await accountsAppService.entity.list({
+          actor: { userId, uid: "fixture", roles, provider: "local" },
+          search: name,
+          kinds: ["service_account"],
+        })
+      ).total;
+    expect(await listed(mia, ["user"])).toBe(1);
+    expect(await listed(administrator, ["user", "admin"])).toBe(0);
+    // Also not in the overview of all keys, which only an administrator reads.
+    expect((await serviceAccountCredentials.listOverview({ filter: { search: name } })).total).toBe(0);
+    // The account itself searches as a program and may not search at all.
+    expect((await get(account.headers, `/accounts/entities?search=${encodeURIComponent(name)}`)).status).toBe(403);
+  });
+});

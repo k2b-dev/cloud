@@ -45,6 +45,39 @@ const COLUMN_COMMENTS = {
   managed_for_id: "Id of the thing that a managed account exists for.",
 };
 
+/**
+ * The one form without a `kind`: the account of a person with rights of its own. None of the older kinds describes it, and
+ * a reader that knows only them must find nothing, so every column from before stays empty.
+ */
+const OWN_ACCOUNT_OF_PERSON = `owned_by_user_id IS NOT NULL AND account_access IS NOT DISTINCT FROM 'own' AND num_nonnulls(
+  delegated_user_id, app_id, resource_type, resource_id, owned_by_type, owned_by_id, managed_by_app, managed_for_type, managed_for_id, handle) = 0`;
+
+/** Both descriptions of an account agree. */
+const factsCheck = () => {
+  const row = factsOf("");
+  return `CASE WHEN kind IS NULL THEN ${OWN_ACCOUNT_OF_PERSON} ELSE
+    owned_by_user_id IS NOT DISTINCT FROM ${row.ownerUserId}
+    AND owned_by_type IS NOT DISTINCT FROM ${row.ownerType}
+    AND owned_by_id IS NOT DISTINCT FROM ${row.ownerId}
+    AND account_access IS NOT DISTINCT FROM ${row.access}
+    AND (managed_by_app IS NULL OR COALESCE(
+      (${row.isAppAccount} AND managed_by_app = app_id AND managed_for_type IS NULL)
+      OR (kind = 'code' AND managed_by_app = 'core' AND managed_for_type = 'core.code'), false))
+  END`;
+};
+
+/** Lets an account be without a `kind`, in that one form only. A start that finds it installed changes nothing. */
+const allowOwnAccountOfPerson = async (tx: SQL) => {
+  const [installed] = await tx`SELECT 1 FROM pg_constraint WHERE conrelid = 'auth.service_accounts'::regclass
+    AND conname = 'service_accounts_facts_check' AND pg_get_constraintdef(oid) LIKE '%kind IS NULL%'`;
+  if (installed) return;
+  await tx
+    .unsafe(`ALTER TABLE auth.service_accounts ALTER COLUMN kind DROP NOT NULL,
+      DROP CONSTRAINT IF EXISTS service_accounts_facts_check,
+      ADD CONSTRAINT service_accounts_facts_check CHECK (${factsCheck()})`)
+    .simple();
+};
+
 const FACT_COLUMNS = Object.keys(COLUMN_COMMENTS);
 const BEFORE_COLUMNS = ["kind", "name", "delegated_user_id", "app_id", "resource_type", "resource_id"];
 
@@ -82,7 +115,6 @@ const addFacts = async (tx: SQL) => {
     .simple();
   if (announces) await tx`ALTER TABLE auth.service_accounts ENABLE TRIGGER room_access_changed`.simple();
 
-  const row = factsOf("");
   await tx
     .unsafe(`ALTER TABLE auth.service_accounts
       ADD CONSTRAINT service_accounts_owner_check CHECK (
@@ -93,15 +125,6 @@ const addFacts = async (tx: SQL) => {
       ),
       ADD CONSTRAINT service_accounts_managed_check CHECK (
         (managed_for_type IS NULL) = (managed_for_id IS NULL) AND (managed_by_app IS NOT NULL OR managed_for_type IS NULL)
-      ),
-      ADD CONSTRAINT service_accounts_facts_check CHECK (
-        owned_by_user_id IS NOT DISTINCT FROM ${row.ownerUserId}
-        AND owned_by_type IS NOT DISTINCT FROM ${row.ownerType}
-        AND owned_by_id IS NOT DISTINCT FROM ${row.ownerId}
-        AND account_access IS NOT DISTINCT FROM ${row.access}
-        AND (managed_by_app IS NULL OR COALESCE(
-          (${row.isAppAccount} AND managed_by_app = app_id AND managed_for_type IS NULL)
-          OR (kind = 'code' AND managed_by_app = 'core' AND managed_for_type = 'core.code'), false))
       )`)
     .simple();
   // A disabled account counts too: otherwise an app could walk around the block of an administrator with a second one.
@@ -131,6 +154,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     const [installed] = await tx`SELECT 1 FROM pg_attribute
       WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'account_access' AND NOT attisdropped`;
     if (!installed) await addFacts(tx);
+    await allowOwnAccountOfPerson(tx);
 
     const row = factsOf("NEW.");
     const list = (prefix: string, columns: string[]) => `(${columns.map((column) => `${prefix}.${column}`).join(", ")})`;
@@ -158,7 +182,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
           from_before := ${list("NEW", BEFORE_COLUMNS)} IS DISTINCT FROM ${list("OLD", BEFORE_COLUMNS)}
             AND ${list("NEW", FACT_COLUMNS)} IS NOT DISTINCT FROM ${list("OLD", FACT_COLUMNS)};
         END IF;
-        IF from_before THEN
+        -- The older columns say nothing about an account without a kind, so there is nothing to derive from them.
+        IF from_before AND NEW.kind IS NOT NULL THEN
           NEW.owned_by_user_id := ${row.ownerUserId};
           NEW.owned_by_type := ${row.ownerType};
           NEW.owned_by_id := ${row.ownerId};

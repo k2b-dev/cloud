@@ -12,7 +12,12 @@ import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "../postgres";
 import type { ServiceAccountKind, ServiceAccountStatus } from "../service-accounts";
 import { buildBaseGroup, personalOwnerJoin } from "./base-group";
 import { buildBaseUser } from "./base-user";
-import { buildManagedGroupScopeCondition, recursiveGroupIdsSubquery, recursiveServiceAccountGroupIdsSubquery } from "./group-sql";
+import {
+  buildManagedGroupScopeCondition,
+  ownAccountOfPersonSql,
+  recursiveGroupIdsSubquery,
+  recursiveServiceAccountGroupIdsSubquery,
+} from "./group-sql";
 import { adminSql } from "./identity";
 
 type DbRow = Record<string, unknown>;
@@ -23,6 +28,8 @@ export type EntityListParams = {
     | { type: "directory" }
     | { type: "self_and_effective_groups"; userId: string }
     | { type: "directory_shares"; serviceAccountId: string };
+  /** The person who asks. Only they find their own accounts with rights of their own; nobody finds those of others. */
+  ownAccountsOf: string | null;
   search?: string;
   /** Internal only. Route verified Manage at a target and consumed the Valkey lookup budget. */
   codeAccountHandle?: string;
@@ -382,8 +389,11 @@ const buildQuerySpec = (params: EntityListParams): EntityQuerySpec => {
   return buildNoRelationSpec();
 };
 
-const serviceAccountKind = (value: unknown): ServiceAccountKind =>
-  value === "code" || value === "resource_bound" || value === "standalone" || value === "agent" ? value : "user_delegated";
+/** An account of a person with rights of its own has no kind. */
+const serviceAccountKind = (value: unknown): ServiceAccountKind | null => {
+  if (value === null || value === undefined) return null;
+  return value === "code" || value === "resource_bound" || value === "standalone" || value === "agent" ? value : "user_delegated";
+};
 
 const mapEntityRow = (row: DbRow): EntityListItem => {
   const direct = typeof row.direct === "boolean" ? row.direct : undefined;
@@ -457,6 +467,7 @@ export const list = async (
         : sql`(
           (kind = 'user' AND id = ${params.visibility.userId}::uuid)
           OR (kind = 'service_account' AND service_account_kind = 'code' AND code_handle = ${codeHandle})
+          OR (kind = 'service_account' AND service_account_kind IS NULL)
           OR (
             kind = 'group'
             AND id IN (${recursiveGroupIdsSubquery(params.visibility.userId)})
@@ -682,7 +693,11 @@ export const list = async (
           NULL::text AS personal_owner_display_name,
           LOWER(sa.name) AS sort_label
         FROM auth.service_accounts sa
-        WHERE (sa.kind <> 'code' OR (${codeHandle}::text IS NOT NULL AND sa.handle = ${codeHandle})) AND NOT ${otherRelation} AND ${machineRelation}
+        WHERE CASE
+            WHEN ${ownAccountOfPersonSql()} THEN sa.owned_by_user_id = ${params.ownAccountsOf}::uuid
+            WHEN sa.kind = 'code' THEN ${codeHandle}::text IS NOT NULL AND sa.handle = ${codeHandle}
+            ELSE TRUE
+          END AND NOT ${otherRelation} AND ${machineRelation}
       ),
       entity_rows AS (
         SELECT * FROM user_rows

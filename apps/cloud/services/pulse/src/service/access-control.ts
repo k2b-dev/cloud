@@ -106,6 +106,7 @@ export const grantOf = (subject: AccessSubject) => {
     groupId: sql`a.group_id`,
     serviceAccountId: sql`a.service_account_id`,
     authenticatedOnly: sql`a.authenticated_only`,
+    basisId: sql`a.basis_id`,
     permission: sql`a.permission`,
   };
   return { matches: buildAccessPrincipalCondition({ subject, columns }), level: buildAccessPrincipalPermission({ subject, columns }) };

@@ -32,7 +32,7 @@ export type KeySource = {
   expiresAt: string | Date | null;
   lastUsedAt: string | Date | null;
   createdAt: string | Date;
-  serviceAccount: { id: string; kind: string };
+  serviceAccount: { id: string; kind: string | null };
 };
 
 /** The key as an account's record shows it, with dates in the person's language and time zone. */

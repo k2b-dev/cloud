@@ -18,9 +18,11 @@ export type {
 } from "./access";
 export {
   AccessMutationBusyError,
+  accessAtRest,
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
   buildAccessPrincipalTierConditions,
+  buildAccessServiceAccountCondition,
   createAccess,
   deleteAccess,
   ensureManagerRemains,
@@ -35,6 +37,7 @@ export {
   listUsersWithAccess,
   lockAccessMutationAuthority,
   PERMISSION_LEVELS,
+  renewAccess,
   updateAccess,
 } from "./access";
 export { freeipa } from "./freeipa";

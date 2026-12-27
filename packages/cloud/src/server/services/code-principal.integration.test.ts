@@ -67,6 +67,7 @@ suite("Code accounts in normal grants", () => {
         groupId: sql`a.group_id`,
         serviceAccountId: sql`a.service_account_id`,
         authenticatedOnly: sql`a.authenticated_only`,
+        basisId: sql`a.basis_id`,
       };
       // A query that does not know the cap for Code gives it nothing public instead of the full level of the entry.
       const condition = buildAccessPrincipalCondition({ subject, columns });

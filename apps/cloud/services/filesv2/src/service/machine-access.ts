@@ -54,7 +54,7 @@ export const filesAuditActor = (actor: RequestActor) =>
     : { uid: actor.serviceAccount.name, provider: "service_account" };
 export const storageBaseId = (binding: Binding) => `${binding.area}:${binding.kind}:${binding.identity_id}`;
 export const machineActor = (actor: RequestActor) =>
-  actor.kind === "service_account" && ["standalone", "agent", "code"].includes(actor.serviceAccount.kind);
+  actor.kind === "service_account" && ["standalone", "agent", "code"].includes(actor.serviceAccount.kind ?? "");
 export function filesScope(actor: RequestActor): PermissionLevel {
   return actorCredentialScopeCeiling(actor, "filesv2");
 }
@@ -105,6 +105,7 @@ const principalCondition = (actor: RequestActor) =>
       groupId: sql`a.group_id`,
       serviceAccountId: sql`a.service_account_id`,
       authenticatedOnly: sql`a.authenticated_only`,
+      basisId: sql`a.basis_id`,
     },
   });
 /** Own Cloud bindings share the storage-grants read; backend selection adds no hot-path statement. */
@@ -367,7 +368,7 @@ export async function grantStorage(
   if (!(await machineStorage.owner(baseId))) throw new FilesError("not_found", 404);
   if (principal.type === "service_account") {
     const account = await serviceAccounts.get({ id: principal.serviceAccountId });
-    if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind))
+    if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
       throw new FilesError("forbidden", 403);
   } else if (principal.type !== "user" && principal.type !== "group") throw new FilesError("forbidden", 403);
   const id = await sql.begin(async (tx) => {
