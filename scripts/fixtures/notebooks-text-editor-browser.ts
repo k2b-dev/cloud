@@ -1,4 +1,5 @@
 /** Test-only server half: production planners and provenance, isolated per browser fixture. */
+
 import * as Y from "yjs";
 import { z } from "zod";
 import {
@@ -14,6 +15,7 @@ import {
   type SharedTextStructuralHistory,
 } from "../../packages/cloud/src/shared-text/structural-history";
 import { planTableAction, prepareTableActionFocus } from "../../packages/cloud/src/shared-text/table-actions";
+import { moveTableFormulas } from "../../packages/editor/src/formula-references";
 
 const Input = z.object({ session: z.uuid(), state: z.string(), request: NoteTableActionRequestSchema });
 
@@ -39,9 +41,10 @@ export const createBrowserTableServer = () => {
             : undefined;
         const original = "receiptCursor" in intent ? receipts.get(intent.receiptCursor) : undefined;
         if ("receiptCursor" in intent && !original) throw new Error("Unknown fixture receipt");
-        const inverse = original ? planStructuralInverse(text, original) : undefined;
+        const inverse = original ? planStructuralInverse(text, original, moveTableFormulas) : undefined;
         const changes = (
-          inverse?.changes ?? ("receiptCursor" in intent ? [] : planTableAction(text, intent, NOTE_TABLE_ACTION_MAX_LENGTH))
+          inverse?.changes ??
+          ("receiptCursor" in intent ? [] : planTableAction(text, intent, NOTE_TABLE_ACTION_MAX_LENGTH, moveTableFormulas))
         ).toSorted((a, b) => a.from - b.from);
         const before = Y.encodeStateVector(doc);
         const finish = prepareStructuralHistory(text, changes);

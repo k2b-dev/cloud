@@ -50,7 +50,9 @@ const kind = (statement: string) =>
                     ? statement.includes("COUNT(*)") || statement.includes("count(*)")
                       ? "deleted count"
                       : "deleted page"
-                    : statement;
+                    : statement.startsWith("SELECT id, name, kind, title, handle")
+                      ? "accounts that acted"
+                      : statement;
 
 suite("the activity page's data on its real path (integration)", () => {
   afterAll(async () => {
@@ -72,6 +74,24 @@ suite("the activity page's data on its real path (integration)", () => {
              'user', ${admin!.id}, ${`activity-data-${tag}`} || '-' || n,
              CASE WHEN n % 10 = 0 THEN '{"provenance":"system","service":"app-workload"}'::jsonb ELSE '{}'::jsonb END
       FROM generate_series(1, 20000) AS n`;
+    // The newest page names two kinds of actors: service accounts with the people whose rights they used, and people whose
+    // entries carry no sign-in name. Several of each show that the statements do not grow with them. Other test files
+    // share the log and may write either kind, so both are always here.
+    const people = await sql<{ id: string }[]>`
+      INSERT INTO auth.users (uid, provider, profile, display_name)
+      SELECT ${`activity-data-${tag}-person-`} || n, 'local', 'user', ${`Person ${tag} `} || n FROM generate_series(1, 6) AS n
+      RETURNING id`;
+    created.push(...people.map(({ id }) => id));
+    for (const [index, { id }] of people.entries())
+      await sql`
+        WITH account AS (
+          INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
+          VALUES (${`Key ${tag} ${index}`}, 'user_delegated', ${id}::uuid) RETURNING id
+        )
+        INSERT INTO audit.events (action, outcome, actor_user_id, actor_account_kind, actor_account_id, target_label)
+        SELECT 'accounts.user.update', 'allowed', ${id}::uuid, 'service_account', account.id, ${`activity-data-${tag}-by-account`} FROM account
+        UNION ALL
+        SELECT 'accounts.user.update', 'allowed', ${id}::uuid, NULL, NULL, ${`activity-data-${tag}-without-name`}`;
     await sql`ANALYZE audit.events`.simple();
 
     const headers = { cookie: `session_token=${await createTestSession(admin!.id)}`, "x-forwarded-for": uniqueCallerAddress() };
@@ -85,7 +105,7 @@ suite("the activity page's data on its real path (integration)", () => {
     app.route("/", new Hono<AuthContext>().get("/app/accounts/activity", auth.requireRole("admin", ssr.access), ...activityPage));
     const page = (address: string) => app.request(`/app/accounts/activity${address}`, { headers });
     const budget: Record<string, string[]> = {
-      "": ["audit bounded counts", "audit page"],
+      "": ["audit bounded counts", "audit page", "accounts that acted", "actor names", "actor names"],
       "?kind=notifications": ["batches page"],
       "?kind=reminders": ["reminders count", "reminders page"],
       "?kind=deleted": ["deleted count", "deleted page"],
@@ -113,20 +133,14 @@ suite("the activity page's data on its real path (integration)", () => {
           const statements = await meter.during(async () => {
             const response = await page(address);
             expect(response.status).toBe(200);
+            const shown = await response.text();
+            for (const index of address ? [] : people.keys()) expect(shown).toContain(`Key ${tag} ${index}`);
           });
           // besides the kind's own list: the signed-in person and the shell's screen preferences, as for every page,
           // and the open requests badge of the sidebar
-          // the audit page names actors whose events carry no uid in one more batch; other test files share the log
-          // and may write such events onto its newest page, so that one lookup may come, never more
-          const names = statements.filter((statement) => kind(statement) === "actor names");
-          expect(names.length, address || "audit").toBeLessThanOrEqual(address ? 0 : 1);
-          expect(
-            statements
-              .map(kind)
-              .filter((name) => name !== "actor names")
-              .sort(),
-            address || "audit",
-          ).toEqual(["open requests", "screen preferences", "session person", ...own].sort());
+          expect(statements.map(kind).sort(), address || "audit").toEqual(
+            ["open requests", "screen preferences", "session person", ...own].sort(),
+          );
           console.info(`activity${address || "?kind=audit"}: ${statements.length} statements`);
         } finally {
           await meter.close();

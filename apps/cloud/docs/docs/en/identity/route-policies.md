@@ -5,7 +5,7 @@ section: Identity and access
 order: 318
 description: Choose who may enter an API or SSR route before resolving resource permissions.
 tags: [identity, middleware, routes, policies]
-updated: 2026-12-16
+updated: 2026-12-26
 ---
 
 # Route policies
@@ -125,10 +125,29 @@ OAuth scope checks are independent: a scope never grants an administrator role
 or resource permission. Capability Actions and write streams also require
 `write` or `admin`, including when forwarded to another application.
 
-Administrator diagnostic reads accept OAuth `read` or `admin` plus the person's
-current administrator role. Routine settings mutations accept `write` or
-`admin` plus that role. Recovery and credential operations can retain explicit
-`admin` step-up; see [CLI administration](/en/docs/operations/cli-administration).
+Reading administration requires OAuth `read` or `admin` plus the person's
+current role. Cloud checks this in the policy itself, so a route declares
+nothing for it. The check covers:
+
+- every route whose policy names only `admin`, `group-manager`, or both;
+- every path below `/admin`, `/api/admin`, and `/api/<app>/admin`, whatever
+  role its policy names.
+
+It also applies to the GET request that opens a WebSocket or an event stream,
+and to calls forwarded to another application. A token without the scope
+receives `403 FORBIDDEN` with the message `OAuth scope read or admin is required`.
+A page with its own `onReject` handles the refusal there.
+
+On all other routes, a token without one of these scopes acts for the person
+without the `admin` role: `c.get("user")` and the actor omit it. A token with
+`write` alone keeps the role for methods other than GET, HEAD, and OPTIONS. In
+a forwarded call, `read`, `write`, or `admin` keeps the role, and the operation
+checks which of them it needs. A list that shows administrators more therefore
+needs no scope check of its own.
+
+Routine settings mutations accept `write` or `admin` plus the administrator
+role. Recovery and credential operations can retain explicit `admin` step-up;
+see [CLI administration](/en/docs/operations/cli-administration).
 
 Declare a read-only POST operation explicitly on its route:
 

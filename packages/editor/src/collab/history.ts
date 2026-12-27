@@ -2,7 +2,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { ySyncAnnotation } from "y-codemirror.next";
-import type { UndoManager } from "yjs";
+import { mergeDeleteSets, type UndoManager } from "yjs";
 
 /** A transaction's own history boundary; a local line break, such as Enter, is an undo step of its own. */
 const isolation = (tr: Transaction) => {
@@ -37,3 +37,24 @@ export const isolateYjsHistory = (undoManager: UndoManager): Extension => [
       undoManager.stopCapturing();
   }),
 ];
+
+/**
+ * Opens an undo step in the Yjs undo stack; the returned function closes it. Everything this person did in between is
+ * one step then, also after a pause. Pass it as `groupUndo` to the table host of an editor with formulas.
+ */
+export const groupUndoSteps = (undoManager: UndoManager): (() => void) => {
+  undoManager.stopCapturing();
+  const before = undoManager.undoStack.at(-1);
+  return () => {
+    const { undoStack } = undoManager;
+    const start = before ? undoStack.indexOf(before) + 1 : 0;
+    // Without the step before it, an undo went further back and there is no telling where this one started.
+    if (before && start === 0) return;
+    const [first, ...rest] = undoStack.slice(start);
+    if (!first || !rest.length) return;
+    first.insertions = mergeDeleteSets([first, ...rest].map((step) => step.insertions));
+    first.deletions = mergeDeleteSets([first, ...rest].map((step) => step.deletions));
+    undoStack.length = start + 1;
+    undoManager.stopCapturing();
+  };
+};

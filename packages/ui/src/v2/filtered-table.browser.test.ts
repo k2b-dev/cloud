@@ -254,10 +254,15 @@ test(
   15000,
 );
 
-test("pending counts lead to the same status filter as the editor", () =>
+test("a pending tile sets the same status filter as the editor, stays while it is set and takes it away", () =>
   example("pending", async (page) => {
-    await page.getByRole("button", { name: /Confirm delivery dates/ }).click();
+    const tile = page.getByRole("button", { name: /Confirm delivery dates/ });
+    await tile.click();
     expect(await ids(page)).toEqual(["A-1042", "A-1051"]);
     await button(page, "Edit filter Status is Open").waitFor({ state: "visible" });
-    expect(await page.getByText("Check production").count()).toBe(0);
+    expect(await tile.getAttribute("aria-pressed")).toBe("true");
+    expect(await page.getByText("Check production").count()).toBe(1);
+    await tile.click();
+    await button(page, "Edit filter Status is Open").waitFor({ state: "detached" });
+    expect(await tile.getAttribute("aria-pressed")).toBe("false");
   }));

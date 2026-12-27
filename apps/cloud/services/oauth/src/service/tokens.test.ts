@@ -1686,6 +1686,60 @@ suite("OAuth resource access tokens", () => {
     }
   });
 
+  test("the ID token and UserInfo tell a connected application the same about an administrator, with and without groups", async () => {
+    const userId = await insertUser({ admin: true });
+    const groupId = await insertGroup("claims");
+    let clientId: string | null = null;
+    try {
+      await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${userId}::uuid, ${groupId}::uuid)`;
+      const [person] = await sql<{ uid: string; mail: string }[]>`SELECT uid, mail FROM auth.users WHERE id = ${userId}::uuid`;
+      const [group] = await sql<{ name: string }[]>`SELECT name FROM auth.groups WHERE id = ${groupId}::uuid`;
+      const created = await oauth.clients.create({
+        actor: adminActor(userId),
+        data: {
+          name: `Claims client ${crypto.randomUUID()}`,
+          redirectUris: ["https://client.example.test/callback"],
+          scopes: ["openid", "profile", "email", "groups"],
+          audiences: ["cloud"],
+          allowedProfiles: ["user"],
+          accessMode: "profiles",
+          allowedUserIds: [],
+          allowedGroupIds: [],
+          isPublic: false,
+        },
+      });
+      if (!created.ok) throw new Error(created.error);
+      clientId = created.data.id;
+      const claims = {
+        sub: userId,
+        id: userId,
+        uid: person!.uid,
+        name: "OAuth Token Test",
+        display_name: "OAuth Token Test",
+        given_name: "OAuth",
+        family_name: "Token",
+        email: person!.mail,
+      };
+      for (const scopes of [
+        ["openid", "profile", "email"],
+        ["openid", "profile", "email", "groups"],
+      ] satisfies OAuthScope[][]) {
+        const expected = scopes.includes("groups") ? { ...claims, groups: [group!.name] } : claims;
+        const tokens = await createGrantedTokens({ userId, client: created.data, scopes });
+        const response = await oauthRoutes.request("/oauth/userinfo", { headers: { authorization: `Bearer ${tokens.accessToken}` } });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual(expected);
+        const { iss, aud, exp, iat, ...idToken } = jose.decodeJwt(tokens.idToken!);
+        expect(aud).toBe(created.data.clientId);
+        expect(idToken).toEqual(expected);
+      }
+    } finally {
+      if (clientId) await sql`DELETE FROM oauth.clients WHERE id = ${clientId}::uuid`;
+      await sql`DELETE FROM auth.groups WHERE id = ${groupId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  });
+
   test("expired accounts cannot authorize or refresh, failed refreshes do not rotate, and expiry ends earlier sign-ins", async () => {
     const userId = await insertUser();
     const sessionToken = await createSessionToken(userId);

@@ -165,7 +165,7 @@ Use a dialog for one short task that belongs to the page behind it, such as invi
 - **While `busy`.** The close button is disabled for you. Disable your own Cancel button yourself.
 - **Width.** The default fits a form. Take `wide` for a list or a table, and `stage` for a task in several columns, such as choosing files. A stage keeps one size, and its columns scroll on their own.
 - **Phone.** Below 1024 px the dialog comes up from the bottom. `footStart` is not shown there, so offer that action in another place as well.
-- **Status.** Screen readers announce it whenever its words change. Write a failure as `<Text tone="bad">…</Text>`. While `status` has words, it takes the place of `footStart`.
+- **Status.** Screen readers announce it whenever its words change. Write a failure as `<Text tone="bad">…</Text>`. While `status` has words, it takes the place of `footStart`. Keep it to two lines: in a `wide` dialog and on a phone they have their place from the start, so no field moves when the words come or go. Pass `undefined` while there is nothing to say.
 - **Headings.** The title is a level 2 heading, and a `Section` inside starts at level 3.
 - **Spacing.** The dialog pads its content. Do not add margins of your own.
 

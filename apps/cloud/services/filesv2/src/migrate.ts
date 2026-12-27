@@ -1,4 +1,6 @@
 import { sql } from "@k2b/cloud";
+import { logger } from "@k2b/cloud/services";
+import { buildConcurrentIndexesInBackground } from "@k2b/cloud/services/concurrent-index";
 import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import { migrateActivity } from "./data/activity-migration";
 import { migrateActivityObservations } from "./data/activity-observations-migration";
@@ -10,6 +12,7 @@ import { migrateSharing } from "./data/sharing-migration";
 import { migrateTemplates } from "./data/templates";
 import { migrateTrash } from "./migrate-trash";
 import { S3_ROOT } from "./service/s3-root";
+import { VERSION_INDEXES } from "./service/version-retention";
 
 export async function migrate(): Promise<void> {
   await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
@@ -168,4 +171,5 @@ export async function migrate(): Promise<void> {
     { name: "filesv2_entry_tags_by_name", definition: "(tag_key, base_id, file_id)" },
     { name: "filesv2_entry_tags_by_s3", definition: "(s3_id) WHERE s3_id IS NOT NULL" },
   ]);
+  void buildConcurrentIndexesInBackground(VERSION_INDEXES, { log: logger("filesv2:migrate"), purpose: "file versions" });
 }

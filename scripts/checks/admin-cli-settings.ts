@@ -61,7 +61,10 @@ const structured: Readonly<Record<string, { file: string; command: string }>> = 
     "tools.speedtest_server",
     "tools.speedtest_enabled",
   ].map((key) => [key, { file: "packages/cloud/src/cli/admin/settings.ts", command: "settings set" }]),
-  ["filesv2.configuration", { file: "apps/cloud/services/filesv2/src/cli-admin.ts", command: "admin configuration set" }],
+  ...["filesv2.configuration", "filesv2.versions"].map((key) => [
+    key,
+    { file: "apps/cloud/services/filesv2/src/cli-admin.ts", command: "admin configuration set" },
+  ]),
   ...["weather.default_lat", "weather.default_lon", "weather.cache_minutes"].map((key) => [
     key,
     { file: "packages/cloud/src/cli/admin/administration.ts", command: "weather config set" },

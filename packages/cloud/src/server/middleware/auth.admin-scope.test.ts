@@ -13,14 +13,16 @@ const user = buildProjectedUser({
   effective_admin: true,
 });
 const methods = ["POST", "PUT", "PATCH", "DELETE", "PROPFIND"];
+const readingMethods = ["GET", "HEAD", "OPTIONS"];
 beforeEach(() => setSystemTime(new Date("2026-01-02T03:04:05Z")));
 afterEach(() => setSystemTime());
 
-test("admin role policies cap OAuth mutations before newly registered handlers", async () => {
+test("admin role policies cap OAuth reads and mutations before newly registered handlers", async () => {
   const verify = spyOn(oauthTokens, "verifyAccessToken");
   try {
     for (const roles of [["admin"], ["admin", "group-manager"], ["authenticated", "admin"], ["*", "admin"]] as const) {
       const app = new Hono<AuthContext>().use(auth.requireRole(...roles)).all("/*", (c) => c.text("handler"));
+      const everybody = roles.some((role) => role === "authenticated" || role === "*");
       for (const scopes of [[], ["openid", "read"], ["write"], ["admin"]]) {
         verify.mockResolvedValue({ kind: "user", user, scopes, payload: {} });
         for (const method of methods) {
@@ -29,8 +31,12 @@ test("admin role policies cap OAuth mutations before newly registered handlers",
           expect(response.status).toBe(allowed ? 200 : 403);
           if (!allowed) expect(await response.json()).toEqual({ code: "FORBIDDEN", message: "OAuth scope write or admin is required" });
         }
-        for (const method of ["GET", "HEAD", "OPTIONS"]) {
-          expect((await app.request("/new-route", { method, headers: { authorization: "Bearer fixture" } })).status).toBe(200);
+        for (const method of readingMethods) {
+          const response = await app.request("/new-route", { method, headers: { authorization: "Bearer fixture" } });
+          const allowed = everybody || scopes.includes("read") || scopes.includes("admin");
+          expect(response.status).toBe(allowed ? 200 : 403);
+          if (!allowed && method === "GET")
+            expect(await response.json()).toEqual({ code: "FORBIDDEN", message: "OAuth scope read or admin is required" });
         }
       }
     }
@@ -39,14 +45,51 @@ test("admin role policies cap OAuth mutations before newly registered handlers",
   }
 });
 
-test("browser admin sessions keep access to every mutation method", async () => {
+test("every path of administration needs read or admin, whatever role its route names", async () => {
+  const verify = spyOn(oauthTokens, "verifyAccessToken");
+  const person = { ...user, roles: user.roles.filter((role) => role !== "admin") };
+  const app = new Hono<AuthContext>().use(auth.requireRole("user")).get("/*", (c) => c.text("handler"));
+  const status = async (path: string, scopes: string[]) => {
+    verify.mockResolvedValue({ kind: "user", user: person, scopes, payload: {} });
+    return (await app.request(path, { headers: { authorization: "Bearer fixture" } })).status;
+  };
+  try {
+    for (const path of ["/admin", "/admin/groups", "/api/admin/core/groups", "/api/demo/admin", "/api/demo/admin/rows"]) {
+      expect(await status(path, ["openid"])).toBe(403);
+      expect(await status(path, ["write"])).toBe(403);
+      expect(await status(path, ["read"])).toBe(200);
+      expect(await status(path, ["admin"])).toBe(200);
+    }
+    for (const path of ["/", "/administrators", "/api/demo", "/api/demo/items/admin", "/app/demo/admin"]) {
+      expect(await status(path, ["openid"])).toBe(200);
+    }
+  } finally {
+    verify.mockRestore();
+  }
+});
+
+test("a page of administration answers a missing scope through its own rejection", async () => {
+  const verify = spyOn(oauthTokens, "verifyAccessToken").mockResolvedValue({ kind: "user", user, scopes: ["openid"], payload: {} });
+  try {
+    const app = new Hono<AuthContext>()
+      .use(auth.requireRole("admin", { onReject: (c, reason) => c.text(reason, 418) }))
+      .get("/", (c) => c.text("handler"));
+    const response = await app.request("/", { headers: { authorization: "Bearer fixture" } });
+    expect(response.status).toBe(418);
+    expect(await response.text()).toBe("forbidden");
+  } finally {
+    verify.mockRestore();
+  }
+});
+
+test("browser admin sessions keep access to every method", async () => {
   const authenticate = spyOn(session, "authenticateRequest").mockResolvedValue({
     user,
     data: { userId: user.id, sid: "browser", authEpoch: 0, kind: "web", expiresAt: "2030-01-01T00:00:00Z" },
   });
   try {
     const app = new Hono<AuthContext>().use(auth.requireRole("admin")).all("/*", (c) => c.text("handler"));
-    for (const method of methods) {
+    for (const method of [...methods, ...readingMethods]) {
       expect((await app.request("/new-route", { method, headers: { cookie: "session_token=browser" } })).status).toBe(200);
     }
   } finally {

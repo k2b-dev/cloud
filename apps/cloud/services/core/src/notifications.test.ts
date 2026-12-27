@@ -1,11 +1,46 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { coreSettings, SIGN_IN_METHODS } from "@k2b/cloud/services";
 import { prepareNotificationEmail } from "@k2b/cloud/services/notifications/email-frame";
+import { mailAccessDecision } from "@k2b/cloud/services/notifications/mail-access";
 import * as settings from "@k2b/cloud/services/settings";
 import * as settingsStore from "@k2b/cloud/services/settings/store";
 import { app } from "./config";
+import { ACCESS_MAIL_SOURCES } from "./migrate/core/outgoing-mail-access";
 
 describe("Core notification definitions", () => {
+  test("every kind says whether its mail carries access to an account", () => {
+    const kinds = Object.values(app.notifications);
+    const carrying = (decision: boolean | undefined) =>
+      kinds
+        .filter((kind) => mailAccessDecision(kind) === decision)
+        .map((kind) => kind.id)
+        .sort();
+    expect(carrying(undefined)).toEqual([]);
+    // Sign-in links and codes, password resets and temporary passwords.
+    expect(carrying(true)).toEqual(["core.freeIpaWelcome", "core.loginLink", "core.magicLink", "core.passwordReset"]);
+    // A new kind stops here once, so that somebody reads what its mail contains.
+    expect(carrying(false)).toEqual([
+      "core.accountExpiryReminder",
+      "core.appDevicePaired",
+      "core.approvalWaiting",
+      "core.backgroundCosts",
+      "core.codeDatabaseExpiry",
+      "core.codePageReportResolved",
+      "core.codePageReported",
+      "core.codeReview",
+      "core.deviceEnrollment",
+      "core.deviceRevoked",
+      "core.ipaLoginHint",
+      "core.localWelcome",
+      "core.modelChanged",
+      "core.newBrowserSignIn",
+      "core.oauthNewAccess",
+      "core.turnCompleted",
+    ]);
+    // Mail of an earlier version is found by these kinds; none of them may stop to count as access.
+    const former = kinds.filter((kind) => mailAccessDecision(kind)).flatMap((kind) => [kind.id, ...(kind.formerly ?? [])]);
+    expect(former.sort()).toEqual([...ACCESS_MAIL_SOURCES].sort());
+  });
   test("device enrollment is user-bound, required, and localized without credentials", async () => {
     const notice = app.notifications.deviceEnrollment;
     expect(notice.id).toBe("core.deviceEnrollment");
