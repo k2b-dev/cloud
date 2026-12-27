@@ -5,7 +5,7 @@ section: Platform services
 order: 554
 description: Address Mail Actions at a mailbox or message, keep contained resources in that mailbox, and offer attachments in the file chooser.
 tags: [mail, capabilities, agents]
-updated: 2026-12-23
+updated: 2026-12-27
 ---
 
 # Mail capability targets
@@ -184,13 +184,28 @@ and has no `save`. See [File providers](/en/docs/platform/file-providers).
 
 The source has these folders:
 
-1. One folder for each mailbox the person can read and has not hidden. The
-   folder name is the mailbox's address, or the mailbox name if it has no
-   connection.
-2. Years, then months, newest first. Month names use the person's language.
-3. One folder for each sender in that month, named `Name (address)` or by
+1. **All files**, with the attachments of all mailboxes that the person can
+   read and has not hidden, newest first. The name filter searches the names
+   of all these files. The folder is missing if there is no such mailbox.
+2. One folder for each of these mailboxes. The folder name is the mailbox's
+   address, or the mailbox name if it has no connection.
+
+A mailbox folder has these levels:
+
+1. Years, then months, newest first. Month names use the person's language.
+2. One folder for each sender in that month, named `Name (address)` or by
    address only. Mail without a sender is under **Unknown sender**.
-4. The attachments from that sender in that month, newest first.
+3. The attachments from that sender in that month, newest first.
+
+Mail also answers `recent: true` with the files of **All files**. The time of
+a file is the date of its message, because Mail does not record when a person
+opens an attachment.
+
+Each file carries its sender as the short line, as the sender's folder names
+it. A JPEG, PNG, GIF, or WebP image of up to 25 MiB also carries the address of
+the small preview that the Mail list uses. That route checks access on its own.
+Other files have no picture. An image whose content is damaged or does not
+match its type still names the address, and the route answers `400`.
 
 Mail indexes every attachment it stores and decides when it lists one. These
 attachments are not in the source:
@@ -230,6 +245,12 @@ attachments of their assigned conversations, however large the mailbox is.
 A mailbox folder costs six statements, whatever the page size: one to find
 the mailbox, four for access, and one for the folder.
 
+**All files** and the recent files take one query over all mailboxes. For a
+mailbox that the person can read as a whole, it reads the newest attachments
+from the index `attachment_files_newest_idx`. For assigned access, it reads the
+attachments of the person's assigned conversations. The number of statements
+does not grow with the number of mailboxes.
+
 ### Upgrade
 
 The upgrade adds the table `mail.attachment_files` and its indexes. It
@@ -248,6 +269,13 @@ or syncing at that moment. It leaves that message for a later run and pauses
 for 50 ms between transactions. It reads each message body with the same
 rules that Mail uses when it stores a message. Until the job is done, the
 source shows only part of the older attachments.
+
+The release that adds **All files** also adds the index
+`attachment_files_newest_idx` to `mail.attachment_files`. Mail builds it in the
+background after it starts, with `CREATE INDEX CONCURRENTLY`, and logs
+"Building Mail background index". Mail stays usable while it builds. Until the
+index is ready, **All files** and the recent files work, but each page reads
+and sorts all attachments of the person's mailboxes.
 
 A replica that still runs an older image does not add attachments to the
 table. It also removes rows when it loads a message again, because loading

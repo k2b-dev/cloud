@@ -190,6 +190,7 @@ const catalog = i18n.define({
         `Saved for “${folder}”. Its parent “${parent}” keeps a stricter setting, which still applies.`,
       unnamedAttachment: "Unnamed attachment",
       unknownSender: "Unknown sender",
+      allFiles: "All files",
       attachmentMonth: ({ month }: { month: number }) =>
         ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][
           month - 1
@@ -428,6 +429,7 @@ const catalog = i18n.define({
         `Für „${folder}“ gespeichert. Der übergeordnete Ordner „${parent}“ hat eine strengere Einstellung, die weiter gilt.`,
       unnamedAttachment: "Anhang ohne Namen",
       unknownSender: "Unbekannter Absender",
+      allFiles: "Alle Dateien",
       attachmentMonth: ({ month }) =>
         ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"][
           month - 1

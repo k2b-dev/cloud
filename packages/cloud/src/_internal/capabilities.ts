@@ -88,7 +88,7 @@ import {
   UniversalSearchInputSchema,
 } from "../contracts/capabilities";
 import { discussionContainersPageIssues, discussionsIssues } from "../contracts/discussions";
-import { fileProviderIssues } from "../contracts/file-provider";
+import { fileProviderIssues, fileProviderOptionIssues } from "../contracts/file-provider";
 import { messageDraftsIssues } from "../contracts/message-drafts";
 import { typeViewIssues } from "../contracts/resource-types";
 import { canonicalLocale, localeFallbackChain, normalizeLocale } from "../shared/locale";
@@ -1512,7 +1512,9 @@ export const compileCapabilities = (
     throw new Error(
       `accountSource does not match the account-source contract:\n- ${sourceIssues.map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n- ")}`,
     );
-  const providerIssues = fileProviderIssues(manifest);
+  const requiredIssues = fileProviderIssues(manifest);
+  // The optional parts are read against the whole list contract, so they are only judged once the required one fits.
+  const providerIssues = requiredIssues.length > 0 ? requiredIssues : fileProviderOptionIssues(manifest);
   if (providerIssues.length > 0) {
     throw new Error(
       `fileProvider does not match the file-provider contract:\n- ${providerIssues

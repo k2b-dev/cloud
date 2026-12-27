@@ -218,9 +218,10 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Mail-Anhänge durchsuchen",
           doneTitle: "Mail-Anhänge aufgelistet",
           description:
-            "Eine Seite der Mail-Dateiquelle: Postfächer, dann Jahr-, Monats- und Absenderordner, dann Dateien. Mit next weiterlesen, bis es null ist; Dateien mit attachment.content.read öffnen.",
+            "Eine Seite der Mail-Dateiquelle: ein Ordner mit allen Dateien, dann Postfächer mit Jahr-, Monats- und Absenderordnern. Mit next weiterlesen, bis es null ist; Dateien mit attachment.content.read öffnen.",
           input: {
-            parent: "Ordner-ID aus dieser Quelle; weglassen für die Postfächer.",
+            parent: "Ordner-ID aus dieser Quelle; weglassen für alle Dateien und die Postfächer.",
+            recent: "Die neuesten Dateien aller Postfächer; ohne parent.",
             query: "Optionaler Namensfilter im Ordner.",
             cursor: "Cursor der vorigen Seite; parent, query und limit unverändert lassen.",
             limit: "Höchstzahl der Einträge.",

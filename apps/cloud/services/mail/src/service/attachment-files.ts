@@ -1,24 +1,27 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import type { FileProviderEntry, FileProviderListData } from "@k2b/cloud/contracts";
+import type { FileProviderEntry, FileProviderEntryPreview, FileProviderListData } from "@k2b/cloud/contracts";
 import { toPgTextArray } from "@k2b/cloud/services";
+import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
-import { IMAGE_PREVIEW_CONTENT_TYPES, MIN_LIST_IMAGE_BYTES } from "../attachment-preview-policy";
+import { attachmentPreviewKind, IMAGE_PREVIEW_CONTENT_TYPES, MIN_LIST_IMAGE_BYTES } from "../attachment-preview-policy";
 import { mailCapabilityMessages } from "../capability-messages";
 import { MAX_DRAFT_ATTACHMENT_BYTES } from "../contracts";
-import { getMailboxAccess, isCurrentActorActive, type MailboxAccess } from "./access";
+import { getAccessByMailbox, getMailboxAccess, isCurrentActorActive, type MailboxAccess } from "./access";
 import { capByCredentialScopes, type MailRequestContext, personalPrincipal } from "./auth";
 import { readableMailboxes } from "./focus";
 
 type SqlFragment = Bun.SQL.Query<unknown>;
 
 /**
- * The Mail file source over `mail.attachment_files` (see `attachment-file-index.ts`): mailboxes › years › months ›
- * senders › files. Folder IDs are paths of the mailbox's public ID, year, month and sender; files are attachment IDs,
- * which `attachment.content.read` opens with the same access rule.
+ * The Mail file source over `mail.attachment_files` (see `attachment-file-index.ts`): the files of all mailboxes, and
+ * mailboxes › years › months › senders › files. Folder IDs are paths of the mailbox's public ID, year, month and sender;
+ * files are attachment IDs, which `attachment.content.read` opens with the same access rule.
  */
 const MAILBOX = "[0-9A-Za-z]{6}";
+// The hyphen keeps it apart from every mailbox's public ID.
+const ALL_FILES = "all-files";
 // A sender's address is header text of up to 320 characters; encoded, it can outgrow the contract's 2,048-character IDs.
 // Short ones stay readable in the ID, longer ones go by their SHA-256, which the files query compares within the month.
 const SENDER_IN_ID = 512;
@@ -95,19 +98,20 @@ const contains = (column: SqlFragment, query: string | null) =>
 const scopedFiles = (mailboxId: string, access: MailboxAccess) =>
   access.scope === "mailbox"
     ? { with: sql``, from: sql`mail.attachment_files f`, mailbox: sql`f.mailbox_id = ${mailboxId}::uuid` }
-    : {
-        with: sql`WITH assigned_files AS MATERIALIZED (
-          SELECT DISTINCT ON (f.attachment_id) f.*
-          FROM mail.conversation_assignees assignee
-          JOIN mail.conversation_messages link ON link.conversation_id = assignee.conversation_id
-          JOIN mail.attachment_files f ON f.message_id = link.message_id
-          WHERE assignee.principal_id = ${access.userId ?? access.serviceAccountId}::uuid
-            AND f.mailbox_id = ${mailboxId}::uuid
-          ORDER BY f.attachment_id
-        )`,
-        from: sql`assigned_files f`,
-        mailbox: sql`true`,
-      };
+    : { with: assignedFiles([mailboxId], access), from: sql`assigned_files f`, mailbox: sql`true` };
+
+/** The attachments of the reader's own conversations in mailboxes where they may read only those. */
+const assignedFiles = (mailboxIds: readonly string[], access: Extract<MailboxAccess, { scope: "assigned" }>) => sql`
+  WITH assigned_files AS MATERIALIZED (
+    SELECT DISTINCT ON (f.attachment_id) f.*
+    FROM mail.conversation_assignees assignee
+    JOIN mail.conversation_messages link ON link.conversation_id = assignee.conversation_id
+    JOIN mail.attachment_files f ON f.message_id = link.message_id
+    WHERE assignee.principal_id = ${access.userId ?? access.serviceAccountId}::uuid
+      AND f.mailbox_id = ANY(${toPgUuidArray([...mailboxIds])}::uuid[])
+    ORDER BY f.attachment_id
+  )
+`;
 
 /**
  * What the source shows of an indexed attachment, decided when it reads: not an image the body shows in place through
@@ -162,7 +166,11 @@ const shown = () => sql`
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 
-const RootCursor = z.object({ key: z.string().max(400), id: z.string().regex(new RegExp(`^${MAILBOX}$`)) }).strict();
+// `null` continues after the folder of all files, before the first mailbox.
+const RootCursor = z
+  .object({ key: z.string().max(400), id: z.string().regex(new RegExp(`^${MAILBOX}$`)) })
+  .strict()
+  .nullable();
 const YearCursor = z.object({ year: z.number().int().min(1).max(9999) }).strict();
 const MonthCursor = z.object({ month: z.number().int().min(1).max(12) }).strict();
 const SenderCursor = z.object({ sender: z.string().max(1024) }).strict();
@@ -179,7 +187,7 @@ const readCursor = <T extends z.ZodType>(schema: T, cursor: string | undefined):
   return fail(err.badInput("Invalid cursor"));
 };
 
-export type AttachmentFileListInput = { parent?: string; query?: string; cursor?: string; limit: number };
+export type AttachmentFileListInput = { parent?: string; query?: string; cursor?: string; limit: number; recent?: true };
 
 /**
  * One page of the Mail file source. Every folder is one bounded query over the index after the access check, with at
@@ -191,7 +199,10 @@ export const listAttachmentFiles = async (
   locale: string,
 ): Promise<Result<FileProviderListData>> => {
   const query = input.query?.trim() || null;
-  if (input.parent === undefined) return listMailboxFolders(context, input, query);
+  const t = mailCapabilityMessages(locale);
+  if (input.recent && input.parent !== undefined) return fail(err.badInput("Recent files have no folder; omit parent"));
+  if (input.recent || input.parent === ALL_FILES) return listAllFiles(context, input, query, t);
+  if (input.parent === undefined) return listRoot(context, input, query, t);
   const folder = parseFolder(input.parent);
   if (!folder) return fail(err.notFound("Folder"));
   const [mailbox] = await sql<{ id: string }[]>`
@@ -200,7 +211,6 @@ export const listAttachmentFiles = async (
   if (!mailbox) return fail(err.notFound("Folder"));
   const access = await getMailboxAccess(context, mailbox.id);
   if (!access) return fail(err.notFound("Folder"));
-  const t = mailCapabilityMessages(locale);
   if (folder.level === "mailbox") return listYears(mailbox.id, folder.mailbox, access, input, query);
   if (folder.level === "year") return listMonths(mailbox.id, folder, access, input, query, t);
   if (folder.level === "month") return listSenders(mailbox.id, folder, access, input, query, t);
@@ -209,24 +219,42 @@ export const listAttachmentFiles = async (
 
 const page = (items: FileProviderEntry[], next: string | null): FileProviderListData => ({ writable: false, items, next });
 
-/** The mailboxes the reader may see and has not hidden, named by their address, in address order. */
-const listMailboxFolders = async (
-  context: MailRequestContext,
-  input: AttachmentFileListInput,
-  query: string | null,
-): Promise<Result<FileProviderListData>> => {
-  const cursor = readCursor(RootCursor, input.cursor);
-  if (!cursor.ok) return cursor;
-  if (capByCredentialScopes(context, "read") !== "read" || !(await isCurrentActorActive(context))) return ok(page([], null));
+/** The mailboxes the reader may see and has not hidden. */
+const shownMailboxes = (context: MailRequestContext) => {
   const principal = personalPrincipal(context);
   const principalMatches =
     principal.kind === "user"
       ? sql`preference.user_id = ${principal.id}::uuid`
       : sql`preference.user_id IS NULL AND preference.service_account_id = ${principal.id}::uuid`;
-  const rows = await sql<{ short_id: string; label: string; key: string }[]>`
-    SELECT m.short_id, labelled.label, labelled.key
+  return sql<{ id: string; short_id: string; name: string }[]>`
+    SELECT m.id, m.short_id, m.name
     FROM (${readableMailboxes(context)}) readable
     JOIN mail.mailboxes m ON m.id = readable.mailbox_id AND m.deleted_at IS NULL
+    WHERE NOT EXISTS (
+      SELECT 1 FROM mail.personal_mailbox_preferences preference
+      WHERE preference.mailbox_id = m.id AND preference.hidden_at IS NOT NULL AND ${principalMatches}
+    )
+  `;
+};
+
+/** The folder of all files, then the reader's mailboxes, named by their address, in address order. */
+const listRoot = async (
+  context: MailRequestContext,
+  input: AttachmentFileListInput,
+  query: string | null,
+  t: Messages,
+): Promise<Result<FileProviderListData>> => {
+  const cursor = readCursor(RootCursor, input.cursor);
+  if (!cursor.ok) return cursor;
+  if (capByCredentialScopes(context, "read") !== "read" || !(await isCurrentActorActive(context))) return ok(page([], null));
+  const allFiles =
+    input.cursor === undefined && (query === null || t.allFiles.toLowerCase().includes(query.toLowerCase()))
+      ? [{ kind: "folder" as const, id: ALL_FILES, name: t.allFiles }]
+      : [];
+  const limit = input.limit - allFiles.length;
+  const rows = await sql<{ short_id: string; label: string; key: string }[]>`
+    SELECT m.short_id, labelled.label, labelled.key
+    FROM (${shownMailboxes(context)}) m
     LEFT JOIN LATERAL (
       SELECT connection.email FROM mail.provider_connections connection
       WHERE connection.owner_mailbox_id = m.id AND connection.status <> 'revoked'
@@ -236,23 +264,41 @@ const listMailboxFolders = async (
     CROSS JOIN LATERAL (
       SELECT COALESCE(address.email, m.name) AS label, lower(COALESCE(address.email, m.name)) AS key
     ) labelled
-    WHERE NOT EXISTS (
-        SELECT 1 FROM mail.personal_mailbox_preferences preference
-        WHERE preference.mailbox_id = m.id AND preference.hidden_at IS NOT NULL AND ${principalMatches}
-      )
-      AND ${contains(sql`labelled.label`, query)}
+    WHERE ${contains(sql`labelled.label`, query)}
       AND (${cursor.data?.key ?? null}::text IS NULL OR (labelled.key, m.short_id) > (${cursor.data?.key ?? null}::text, ${cursor.data?.id ?? null}::text))
     ORDER BY labelled.key, m.short_id
-    LIMIT ${input.limit + 1}
+    LIMIT ${limit + 1}
   `;
-  const listed = rows.slice(0, input.limit);
+  const listed = rows.slice(0, limit);
   const last = listed.at(-1);
   return ok(
     page(
-      listed.map((row) => ({ kind: "folder" as const, id: row.short_id, name: providerName(row.label, row.short_id) })),
-      rows.length > input.limit && last ? JSON.stringify({ key: last.key, id: last.short_id }) : null,
+      [
+        // Without a mailbox to read there are no files either.
+        ...(rows.length > 0 || (allFiles.length > 0 && query !== null && (await shownMailboxes(context)).length > 0) ? allFiles : []),
+        ...listed.map((row) => ({ kind: "folder" as const, id: row.short_id, name: providerName(row.label, row.short_id) })),
+      ],
+      rows.length > limit ? JSON.stringify(last ? { key: last.key, id: last.short_id } : null) : null,
     ),
   );
+};
+
+/** The files of all shown mailboxes, newest first: the folder of all files and the recent files. */
+const listAllFiles = async (
+  context: MailRequestContext,
+  input: AttachmentFileListInput,
+  query: string | null,
+  t: Messages,
+): Promise<Result<FileProviderListData>> => {
+  const cursor = readCursor(FileCursor, input.cursor);
+  if (!cursor.ok) return cursor;
+  const mailboxes = await shownMailboxes(context);
+  const readable = await getAccessByMailbox(
+    context,
+    mailboxes.map((mailbox) => mailbox.id),
+  );
+  if (readable.size === 0) return ok(page([], null));
+  return ok(filesPage(await allFilesQuery(readable, { query, cursor: cursor.data, limit: input.limit }), input.limit, t));
 };
 
 const listYears = async (
@@ -365,6 +411,13 @@ const listMonths = async (
   );
 };
 
+/** A sender as people read it, `Name (address)` or the address: the name of their folder and the line of their files. */
+const senderLabel = (row: { sender_email: string; sender_name: string | null }, t: Messages) =>
+  providerName(
+    row.sender_email === "" ? null : row.sender_name ? `${row.sender_name} (${row.sender_email})` : row.sender_email,
+    t.unknownSender,
+  );
+
 const listSenders = async (
   mailboxId: string,
   folder: Extract<Folder, { level: "month" }>,
@@ -384,10 +437,7 @@ const listSenders = async (
       listed.map((row) => ({
         kind: "folder" as const,
         id: senderId(folder.mailbox, folder.year, folder.month, row.sender_email),
-        name: providerName(
-          row.sender_email === "" ? null : row.sender_name ? `${row.sender_name} (${row.sender_email})` : row.sender_email,
-          t.unknownSender,
-        ),
+        name: senderLabel(row, t),
         updatedAt: iso(row.latest),
       })),
       rows.length > input.limit && last ? JSON.stringify({ sender: last.sender_email }) : null,
@@ -413,23 +463,59 @@ const listFiles = async (
     cursor: cursor.data,
     limit: input.limit,
   });
-  const listed = rows.slice(0, input.limit);
+  return ok(filesPage(rows, input.limit, t));
+};
+
+type FileRow = {
+  attachment_id: string;
+  short_id: string;
+  message_short_id: string;
+  mailbox_short_id: string;
+  filename: string | null;
+  size_bytes: string | number;
+  content_type: string;
+  internal_date: Date;
+  sender_email: string;
+  sender_name: string | null;
+  position: string;
+};
+
+const fileColumns = () => sql`
+  f.attachment_id, a.short_id, message.short_id AS message_short_id, mailbox.short_id AS mailbox_short_id,
+  f.filename, f.size_bytes, f.content_type, f.internal_date, f.sender_email, f.sender_name,
+  -- Microseconds, so the cursor never falls between two rows of one millisecond.
+  to_char(f.internal_date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position
+`;
+const fileJoins = () => sql`
+  JOIN mail.attachments a ON a.id = f.attachment_id
+  JOIN mail.message_contents message ON message.id = f.message_id
+  JOIN mail.mailboxes mailbox ON mailbox.id = f.mailbox_id
+`;
+
+/** A page of files with their sender and, where the thumbnail route answers with a picture, its address. */
+const filesPage = (rows: readonly FileRow[], limit: number, t: Messages): FileProviderListData => {
+  const listed = rows.slice(0, limit);
   const last = listed.at(-1);
-  return ok(
-    page(
-      listed.map((row) => {
-        const type = mediaType(row.content_type);
-        return {
-          kind: "file" as const,
-          id: row.short_id,
-          name: providerName(row.filename, t.unnamedAttachment),
-          size: Number(row.size_bytes),
-          ...(type ? { mediaType: type } : {}),
-          updatedAt: iso(row.internal_date),
-        };
-      }),
-      rows.length > input.limit && last ? JSON.stringify({ at: last.position, id: last.attachment_id }) : null,
-    ),
+  return page(
+    listed.map((row): FileProviderEntry & FileProviderEntryPreview => {
+      const type = mediaType(row.content_type);
+      const size = Number(row.size_bytes);
+      return {
+        kind: "file",
+        id: row.short_id,
+        name: providerName(row.filename, t.unnamedAttachment),
+        size,
+        ...(type ? { mediaType: type } : {}),
+        updatedAt: iso(row.internal_date),
+        ...(attachmentPreviewKind(row.content_type, size) === "image"
+          ? {
+              thumbnailHref: `/api/mail/mailboxes/${row.mailbox_short_id}/messages/${row.message_short_id}/attachments/${row.short_id}/thumbnail`,
+            }
+          : {}),
+        detail: senderLabel(row, t),
+      };
+    }),
+    rows.length > limit && last ? JSON.stringify({ at: last.position, id: last.attachment_id }) : null,
   );
 };
 
@@ -471,34 +557,68 @@ const filesQuery = (mailboxId: string, access: MailboxAccess, at: FilePage) => {
     "hash" in at.sender
       ? sql`encode(sha256(convert_to(f.sender_email, 'UTF8')), 'hex') = ${at.sender.hash}`
       : sql`f.sender_email = ${at.sender.email}`;
-  return sql<
-    {
-      attachment_id: string;
-      short_id: string;
-      filename: string | null;
-      size_bytes: string | number;
-      content_type: string;
-      internal_date: Date;
-      position: string;
-    }[]
-  >`
+  return sql<FileRow[]>`
     ${scope.with}
-    SELECT f.attachment_id, a.short_id, f.filename, f.size_bytes, f.content_type, f.internal_date,
-      -- Microseconds, so the cursor never falls between two rows of one millisecond.
-      to_char(f.internal_date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position
+    SELECT ${fileColumns()}
     FROM ${scope.from}
-    JOIN mail.attachments a ON a.id = f.attachment_id
+    ${fileJoins()}
     WHERE ${scope.mailbox}
       AND f.month = make_date(${at.year}::int, ${at.month}::int, 1)
       AND ${sender}
-      AND ${contains(sql`COALESCE(f.filename, '')`, at.query)}
-      AND (${at.cursor?.at ?? null}::timestamptz IS NULL
-        OR (f.internal_date, f.attachment_id) < (${at.cursor?.at ?? null}::timestamptz, ${at.cursor?.id ?? null}::uuid))
-      AND ${shown()}
-    ORDER BY f.internal_date DESC, f.attachment_id DESC
-    LIMIT ${at.limit + 1}
+      AND ${afterCursor(at)}
+      AND ${listedFile(at)}
+    ${newestFirst(at.limit)}
+  `;
+};
+
+type FilePlace = { query: string | null; cursor: z.output<typeof FileCursor> | null; limit: number };
+const afterCursor = (at: FilePlace) =>
+  at.cursor ? sql`(f.internal_date, f.attachment_id) < (${at.cursor.at}::timestamptz, ${at.cursor.id}::uuid)` : sql`true`;
+/** What a page shows of its rows: the name filter and what the source shows at all. */
+const listedFile = (at: FilePlace) => sql`${contains(sql`COALESCE(f.filename, '')`, at.query)} AND ${shown()}`;
+const newestFirst = (limit: number) => sql`ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT ${limit + 1}`;
+
+/**
+ * The newest files of `rows`, by keyset. The rows are put in order first and checked one by one until the page is full:
+ * `shown()` asks every deny rule, which is far too much to do for each attachment of a mailbox. `OFFSET 0` keeps
+ * PostgreSQL from moving the check below the order.
+ */
+const newestFiles = (rows: SqlFragment, at: FilePlace) => sql`
+  SELECT f.*
+  FROM (SELECT f.* FROM ${rows} AND ${afterCursor(at)} ORDER BY f.internal_date DESC, f.attachment_id DESC OFFSET 0) f
+  WHERE ${listedFile(at)}
+  ${newestFirst(at.limit)}
+`;
+
+/**
+ * The newest files of several mailboxes, by keyset. Each mailbox the reader may read as a whole gives its own newest
+ * page from `attachment_files_newest_idx`; the mailboxes where they may read only assigned conversations share the
+ * rows of `assignedFiles`. One page is then taken from all of them.
+ */
+const allFilesQuery = (readable: ReadonlyMap<string, MailboxAccess>, at: FilePlace) => {
+  const whole: string[] = [];
+  const restricted: string[] = [];
+  let assigned: Extract<MailboxAccess, { scope: "assigned" }> | undefined;
+  for (const [mailboxId, access] of readable) {
+    if (access.scope === "mailbox") whole.push(mailboxId);
+    else {
+      restricted.push(mailboxId);
+      assigned = access;
+    }
+  }
+  return sql<FileRow[]>`
+    ${assigned ? assignedFiles(restricted, assigned) : sql``}
+    SELECT ${fileColumns()}
+    FROM (
+      SELECT newest.*
+      FROM unnest(${toPgUuidArray(whole)}::uuid[]) AS readable(mailbox_id)
+      CROSS JOIN LATERAL (${newestFiles(sql`mail.attachment_files f WHERE f.mailbox_id = readable.mailbox_id`, at)}) newest
+      ${assigned ? sql`UNION ALL (${newestFiles(sql`assigned_files f WHERE true`, at)})` : sql``}
+    ) f
+    ${fileJoins()}
+    ${newestFirst(at.limit)}
   `;
 };
 
 /** The folder queries, unexecuted, so tests can read their plans. */
-export const attachmentFileQueries = { months: monthsQuery, senders: sendersQuery, files: filesQuery };
+export const attachmentFileQueries = { months: monthsQuery, senders: sendersQuery, files: filesQuery, all: allFilesQuery };

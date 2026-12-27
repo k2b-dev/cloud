@@ -19,6 +19,7 @@ import {
   codeOwnerLookup,
   codeOwnerRead,
   defineCapabilities,
+  FileProviderEntryPreviewSchema,
   MessageDraftCreateDataSchema,
   type MessageDraftCreateInput,
   MessageDraftCreateInputSchema,
@@ -143,7 +144,8 @@ const replyQuoteSource = async (
 
 /**
  * What the Mail file source returns, within `FileProviderListDataSchema`: strict, so its SDK declarations leave out
- * the contract's optional fields Mail never sends (icons, tags, locations, incomplete searches).
+ * the contract's optional fields Mail never sends (icons, tags, locations, incomplete searches). Files carry their
+ * sender as the short line and, for images, the address of the thumbnail route.
  */
 const AttachmentFileEntryFacts = {
   id: z.string().min(1).max(2048),
@@ -153,10 +155,11 @@ const AttachmentFileEntryFacts = {
 // The contract's list input with short field notes; the Query's description says how to page.
 const AttachmentFilesListInputSchema = z
   .object({
-    parent: z.string().min(1).max(2048).optional().describe("Folder ID; omit for mailboxes."),
+    parent: z.string().min(1).max(2048).optional().describe("Folder ID; omit for all files and mailboxes."),
     query: z.string().max(200).optional().describe("Name filter."),
     cursor: z.string().min(1).max(16384).optional().describe("Previous next."),
     limit: z.number().int().min(1).max(100).default(50).describe("Page size."),
+    recent: z.literal(true).optional().describe("Newest files of all mailboxes; omit parent."),
   })
   .strict();
 const AttachmentFilesListDataSchema = z
@@ -172,6 +175,7 @@ const AttachmentFilesListDataSchema = z
               ...AttachmentFileEntryFacts,
               size: z.number().int().min(0),
               mediaType: z.string().min(1).max(255).optional(),
+              ...FileProviderEntryPreviewSchema.shape,
             })
             .strict(),
         ]),
@@ -2297,7 +2301,7 @@ const queryDefinitions = {
   "attachment.files.list": {
     title: "Browse mail attachments",
     description:
-      "One page of the Mail file source: mailboxes, then year, month and sender folders, then files. Continue with next until null; open files with attachment.content.read.",
+      "One page of the Mail file source: a folder of all files, then mailboxes with year, month and sender folders. Continue with next until null; open files with attachment.content.read.",
     input: AttachmentFilesListInputSchema,
     data: AttachmentFilesListDataSchema,
     openWorld: false,
