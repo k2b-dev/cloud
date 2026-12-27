@@ -505,6 +505,25 @@ test("a late approval cannot execute after the runner mailbox has ended", async 
   }
 }, 20_000);
 
+test("a script that ran out of memory says how much there is and what to do", async () => {
+  const f = fixture({ remote: true });
+  f.transport.mockImplementation(async (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/start")) return Response.json({ id: FIXTURE_JOB, deadlineAt: NOW + 60_000 });
+    if (path.endsWith("/poll")) return Response.json({ state: "succeeded", result: { kind: "chat", outcome: "memory_limit" }, calls: [] });
+    return Response.json({});
+  });
+  try {
+    const result = await f.execute("code_run", { code: "export default()=>1" });
+    expect(result).toMatchObject({ status: "error" });
+    expect(JSON.stringify(result)).toContain(
+      "The script needed more memory than a run has (128 MiB by default). Keep less data at once, for example pass on rows one by one.",
+    );
+  } finally {
+    await f.close();
+  }
+}, 20_000);
+
 test("closing a runner host drains a script that reported progress but never finishes", async () => {
   const f = fixture();
   try {

@@ -59,3 +59,20 @@ export default async () => {
   const file = await core.file.text.fromPieces.v1({ name: "large.txt", mediaType: "text/plain", pieces: largePieces() });
   return { name: file.name, size: file.size };
 }`;
+
+/** An ordinary wide table, near the limit of a file. Its many small values are what fills the memory of a script. */
+export const wideRows = `function* wideRows() {
+  for (let row = 1; row <= 115_000; row++) {
+    const cells = {};
+    for (let column = 0; column < 40; column++)
+      cells["column_" + column] = column % 4 === 0 ? row * 7 + column : column % 4 === 1 ? row / 8 : column % 4 === 2 ? "Grüße " + (row + column) : "article-" + row;
+    yield cells;
+  }
+}`;
+export const CHAT_CSV_SOURCE = `// @ts-nocheck
+import { core } from "@sdk";
+${wideRows}
+export default async () => {
+  const file = await core.file.sheet.rowsToCsv.v1({ name: "wide.csv", rows: wideRows() });
+  return { name: file.name, size: file.size };
+}`;

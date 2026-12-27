@@ -153,9 +153,13 @@ export class WorkerdEngine implements RunnerEngine {
         join(directory, "config.capnp"),
         `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
-  # Short-lived objects may fill 8 MiB instead of 16 MiB before V8 collects them. A script that passes on much
-  # data in small parts, such as the rows of a large file, then stays about 10 MiB further below processMemoryBytes.
-  v8Flags = ["--max-semi-space-size=8"],
+  # processMemoryBytes counts garbage too, and by default V8 first lets it grow by tens of MiB. So a script that passes
+  # on much data, such as the rows of a large file, was ended although it held almost nothing. The old space is now
+  # collected from 8 MiB on and then whenever it has grown by a fifth, at least 8 MiB. V8's parallel scavenger ignores
+  # that limit by up to 32 MiB, and marking in the background comes too late on a busy machine, so both are off.
+  # A full collection of such a heap takes about 5 ms.
+  v8Flags = ["--max-semi-space-size=4", "--initial-old-space-size=8", "--sqrt-allocation-limits-max-growing-factor=1.2",
+    "--no-parallel-scavenge", "--no-concurrent-marking"],
   services = [
     (name = "host", worker = (
       compatibilityDate = "2026-10-01", compatibilityFlags = ["experimental"],

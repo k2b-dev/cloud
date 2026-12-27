@@ -132,6 +132,8 @@ export function createRunnerCodeHost(options: Options) {
         }
         if (!["running", "queued"].includes(poll.state)) {
           const result = z.object({ kind: z.string(), outcome: z.string().optional(), code: z.string().optional() }).safeParse(poll.result);
+          if (result.success && result.data.outcome === "memory_limit")
+            throw new Error(artifactMessages.resolve([options.current().context.locale]).t.memoryLimit);
           if (poll.state !== "succeeded" || !result.success || result.data.outcome !== "succeeded")
             throw new Error(
               result.success ? (result.data.code ?? `Code runner: ${result.data.outcome ?? poll.state}`) : "Code runner result unavailable",

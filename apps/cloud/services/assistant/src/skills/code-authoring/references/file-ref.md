@@ -173,8 +173,9 @@ absent whenever an app owns the `files` export in the checking person's SDK.
 More than one call can carry goes through `core.file.sheet.rowsToCsv.v1({ name,
 rows, columns?, delimiter?, bom? })` or `core.file.text.fromPieces.v1({ name,
 mediaType, pieces })`. `rows` and `pieces` are a generator, an async generator
-or a list. Call the generator function: `rows: stockRows()`. The rows are never
-in memory all at once, and only the finished file counts as a call. A generator's
+or a list. Call the generator function: `rows: stockRows()`. Pass rows on
+as you read them: a list that the script collects first counts towards its 128 MiB
+of memory. Only the finished file counts as a call. A generator's
 first row makes the header, so name all columns in `columns` when later rows have
 more. The limits above count what is written: `code_file_size_limit` for the file,
 `code_file_limit` for the run. `code_file_pieces_invalid` names the piece or row

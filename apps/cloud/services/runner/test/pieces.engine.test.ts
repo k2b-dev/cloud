@@ -1,6 +1,6 @@
 import { test as bunTest, expect } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
-import { CODE_FILE_PIECES_OPERATION, type CodeFilePieces } from "@k2b/cloud/code";
+import { CODE_FILE_LIMITS, CODE_FILE_PIECES_OPERATION, type CodeFilePieces } from "@k2b/cloud/code";
 import { decodeChatValue, encodeChatValue } from "@k2b/cloud/code/chat-run";
 import type { RunnerBridge, RunnerCallResponse, RunnerJobLease } from "@k2b/cloud/code/runner";
 import { z } from "zod";
@@ -127,10 +127,10 @@ export async function main(input, cloud) {
   }
 }, 60_000);
 
-test("a script in a chat writes a 40 MiB file with the default memory, and no piece passes the chat", async () => {
+/** Runs one of the chat scripts of the image. `answer` is the turn host's reply to the finished file. */
+async function runChat(fixture: string, core: ReturnType<typeof receiver>, answer: (args: unknown[]) => { name: string; size: number }) {
   const engine = new WorkerdEngine();
   const stop = new AbortController();
-  const core = receiver();
   const now = Date.now();
   const job: RunnerJobLease = {
     kind: "chat",
@@ -152,38 +152,47 @@ test("a script in a chat writes a 40 MiB file with the default memory, and no pi
       .parse(decodeChatValue(call.input));
     if (message.type === "output") output.push(message.value);
     if (message.method !== "capabilities.run") return { ok: true, value: await encodeChatValue(null) };
-    expect(message.args?.slice(0, 2)).toEqual([
-      "core.file.text.from-pieces.v1",
-      { name: "large.txt", mediaType: "text/plain", pieces: `owner.${FILE}` },
-    ]);
-    return {
-      ok: true,
-      value: await encodeChatValue({ data: { id: "opaque", name: "large.txt", mediaType: "text/plain", size: LARGE_FILE_BYTES } }),
-    };
+    return { ok: true, value: await encodeChatValue({ data: { id: "opaque", mediaType: "text/plain", ...answer(message.args ?? []) } }) };
   };
   try {
-    const before = process.memoryUsage.rss();
-    const result = await executeChatJob(
-      job,
-      await Bun.file("/app/chat-pieces-fixture.json").text(),
-      limits,
-      engine,
-      { jobCall, pieces: core.pieces },
-      stop.signal,
-    );
-    expect({ result, output }).toEqual({
-      result: { kind: "chat", outcome: "succeeded" },
-      output: [{ name: "large.txt", size: LARGE_FILE_BYTES }],
-    });
-    expect(core.seen).toMatchObject({ bytes: LARGE_FILE_BYTES, state: "finished" });
-    expect(core.digest()).toBe(expected());
-    expect(mailbox).toBeLessThan(10_000);
-    report("chat", core.seen, before);
-    expect(core.seen.script).toBeLessThan(config.processMemoryBytes);
+    const result = await executeChatJob(job, await Bun.file(fixture).text(), limits, engine, { jobCall, pieces: core.pieces }, stop.signal);
+    return { result, output, mailbox };
   } finally {
     stop.abort();
     await engine.close();
   }
+}
+
+test("a script in a chat writes a 40 MiB file with the default memory, and no piece passes the chat", async () => {
+  const core = receiver();
+  const before = process.memoryUsage.rss();
+  const { mailbox, ...run } = await runChat("/app/chat-pieces-fixture.json", core, (args) => {
+    expect(args.slice(0, 2)).toEqual([
+      "core.file.text.from-pieces.v1",
+      { name: "large.txt", mediaType: "text/plain", pieces: `owner.${FILE}` },
+    ]);
+    return { name: "large.txt", size: LARGE_FILE_BYTES };
+  });
+  expect(run).toEqual({ result: { kind: "chat", outcome: "succeeded" }, output: [{ name: "large.txt", size: LARGE_FILE_BYTES }] });
+  expect(core.seen).toMatchObject({ bytes: LARGE_FILE_BYTES, state: "finished" });
+  expect(core.digest()).toBe(expected());
+  expect(mailbox).toBeLessThan(10_000);
+  report("chat", core.seen, before);
+  expect(core.seen.script).toBeLessThan(config.processMemoryBytes);
+}, 60_000);
+
+test("a script in a chat writes a wide CSV near the limit of a file with the default memory", async () => {
+  // Every number and text of a row is a small object of its own. V8 must collect them while the file is written: a script
+  // that keeps nothing was ended after 22 to 28 MiB when the collection came late.
+  const core = receiver();
+  const { result } = await runChat("/app/chat-csv-fixture.json", core, () => ({ name: "wide.csv", size: core.seen.bytes }));
+  console.log(
+    `CSV of ${Math.round(core.seen.bytes / MiB)} MiB in a chat: script process ${Math.round(core.seen.script / MiB)} MiB at most`,
+  );
+  expect(result).toEqual({ kind: "chat", outcome: "succeeded" });
+  expect(core.seen.state).toBe("finished");
+  expect(core.seen.bytes).toBeGreaterThan(40 * MiB);
+  expect(core.seen.bytes).toBeLessThan(CODE_FILE_LIMITS.fileBytes);
 }, 60_000);
 
 test("an attempt that ends in the middle of a file stops its generator", async () => {

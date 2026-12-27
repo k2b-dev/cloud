@@ -3,6 +3,7 @@ import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import {
   CODE_FILE_PIECES_OPERATION,
   CODE_FILE_STREAM_CHUNKS,
+  CODE_REQUEST_LIMITS,
   type CodeFilePieces,
   CodeFilePiecesSchema,
   generateCodeSdk,
@@ -46,7 +47,14 @@ beforeAll(async () => {
       if (body) {
         const { id, piece } = StreamSchema.parse(input);
         let pieces = piece;
-        for await (const bytes of body) await take({ op: "append", id, piece: pieces++, chunk: Buffer.from(bytes).toString("base64") });
+        const content = Buffer.from(await new Response(body).arrayBuffer());
+        for (let start = 0; start < content.length; start += CODE_REQUEST_LIMITS.fileChunkBytes)
+          await take({
+            op: "append",
+            id,
+            piece: pieces++,
+            chunk: content.toString("base64", start, start + CODE_REQUEST_LIMITS.fileChunkBytes),
+          });
         return { pieces };
       }
       return take(CodeFilePiecesSchema.parse(input));
