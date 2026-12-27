@@ -80,7 +80,7 @@ describe("checked invocation issuer", () => {
             access_subject_type: "user",
             access_subject_id: person.id,
             credential_kind: "oauth",
-            scopes: ["demo:read"],
+            scopes: ["read"],
           };
     const resolve = mock(async (...args: Parameters<typeof resolveIssuanceAuthority>) => {
       const resolved = await resolveIssuanceAuthority(...args);

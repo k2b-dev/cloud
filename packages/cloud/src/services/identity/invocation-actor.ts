@@ -1,3 +1,4 @@
+import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 
 import type { RequestActor } from "../../server/middleware/auth";
@@ -7,7 +8,14 @@ import { isAccountExpired } from "../account-model";
 import { hasReservedEmergencyUid } from "../accounts/identity";
 import { isServiceAccountOAuthAuthorityCurrent } from "../oauth-tokens";
 import type { ServiceAccount } from "../service-accounts";
-import { buildProjectedUser, loadCurrentUser, userProjectionJoin, userProjectionSql, withoutAdminRole } from "../session/user";
+import {
+  buildProjectedUser,
+  loadCurrentUser,
+  oauthActingUser,
+  userProjectionJoin,
+  userProjectionSql,
+  withoutAdminRole,
+} from "../session/user";
 import type { CloudInvocationClaims } from "./invocation-token";
 import { isNestedSourceCurrent, nestedInvocationLeases } from "./nested-invocation";
 
@@ -91,6 +99,10 @@ const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount => ({
   createdBy: row.service_account_created_by,
   createdAt: new Date(row.service_account_created_at).toISOString(),
 });
+
+/** An OAuth program keeps its limits through another app. The operation itself checks whether it needs `read` or `write`. */
+const actingUser = (user: User, claims: InvocationPrincipalClaims): User =>
+  claims.credential_kind === "oauth" ? oauthActingUser(user, claims.scopes, "write") : user;
 
 export const resolveInvocationAuthority = async (
   claims: InvocationPrincipalClaims,
@@ -183,7 +195,7 @@ export const resolveInvocationAuthority = async (
     if (!(await isAccountAllowed(current, query))) return null;
     // The mobile app's session never acts as an installation administrator, also not through another app.
     const app = claims.session_kind === "app";
-    const user = app ? withoutAdminRole(current) : current;
+    const user = app ? withoutAdminRole(current) : actingUser(current, claims);
     return {
       actor: {
         kind: "user",
@@ -233,7 +245,7 @@ export const resolveInvocationAuthority = async (
       return null;
   }
 
-  const delegatedUser = serviceAccount.delegatedUserId ? buildProjectedUser(row) : null;
+  const delegatedUser = serviceAccount.delegatedUserId ? actingUser(buildProjectedUser(row), claims) : null;
   if (
     delegatedUser &&
     hasReservedEmergencyUid(delegatedUser) &&

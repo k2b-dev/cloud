@@ -5,7 +5,7 @@ section: Platform services
 order: 535
 description: Send application mail through operator-managed profiles and read its delivery status.
 tags: [mail, smtp, permissions, services]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # Outgoing mail
@@ -602,7 +602,10 @@ retrying this send; `storeToken` must preserve an existing token's used state.
 
 Message text and HTML stay in the send log until content retention removes
 them (default 90 days). Administrators can read that content through an audited
-operation, so these links must be single-use and short-lived. Keep the link and
+operation, so these links must be single-use and short-lived. Cloud removes the
+content early only for its own
+[mail that gives access to an account](/en/docs/operations/outgoing-mail#mail-that-gives-access-to-an-account).
+Applications cannot request this for their mail. Keep the link and
 token value out of `ref`, `key`, headers, and the subject. See
 [Retention](/en/docs/operations/outgoing-mail#set-retention) and
 [Send log access](/en/docs/operations/outgoing-mail#inspect-the-send-log).
