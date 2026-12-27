@@ -123,6 +123,8 @@ export class ByName<T> {
 const MIB = 1024 * 1024;
 /** What a picture, or the content of one page, may unpack to. */
 export const MAX_DECODED = 128 * MIB;
+/** What may still be unpacked for one purpose, for example for the content of one page. Every step of a chain of filters counts. */
+type Budget = { left: number };
 /**
  * What reading one file may cost. Everything that a file holds or unpacks to is counted here, at the lowest place that reads
  * it. The limits grow with the size of the file, so a small file can never be as much work as a large one.
@@ -481,10 +483,14 @@ class PackedParser extends PDFObjectStreamParser {
  * Undoes the row filters of PNG, which most programs use for the cross-reference table. The library ignores them. `step`
  * is the distance to the byte that belongs to the dot on the left.
  */
-export const unfilter = (data: Uint8Array, columns: number, step = 1) => {
+export const unfilter = function* (data: Uint8Array, columns: number, step = 1): Generator<void, Uint8Array> {
   const rows = Math.floor(data.length / (columns + 1));
   const out = new Uint8Array(rows * columns);
-  for (let row = 0; row < rows; row++) {
+  for (let row = 0, next = PIECE; row < rows; row++) {
+    if (row * columns >= next) {
+      next += PIECE;
+      yield;
+    }
     const filter = data[row * (columns + 1)]!;
     if (filter > 4) throw damaged("Unknown filter in the cross-reference table.");
     for (let i = 0; i < columns; i++) {
@@ -507,29 +513,65 @@ export const unfilter = (data: Uint8Array, columns: number, step = 1) => {
   return out;
 };
 
+/** Finishes work that has pauses in it without taking one. */
+const finish = <T>(work: Generator<void, T>): T => {
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+};
+/** Finishes such work and lets other work run in between. */
+export const paced = async <T>(work: Generator<void, T>, pace: Pace): Promise<T> => {
+  let step = work.next();
+  while (!step.done) {
+    if (pace.due) await pace.pause();
+    step = work.next();
+  }
+  return step.value;
+};
+
 const tooLarge = () => new Refusal("TOO_LARGE", "The file unpacks to more than it may.");
+/** Blocks of the library that one step reads at most. */
+const BLOCKS = 1024;
+const BREAK = new Error("The next step goes on here.");
 /** Unpacks a stream piece by piece and stops with `TOO_LARGE` behind `limit` bytes. */
 export const unpackerOf = (stream: PDFRawStream, limit: number) => {
   const unpacker = decodePDFRawStream(stream);
+  // One content can hold a million small pictures. Each would take the memory of a large one.
+  const piece = Math.min(PIECE, Math.max(1024, stream.contents.length * 4));
   let asked = 0;
   // The library checks no size inside a packed block, and one block can hold any number of bytes.
   const grow: unknown = Reflect.get(unpacker, "ensureBuffer");
   if (typeof grow === "function")
     Reflect.set(unpacker, "ensureBuffer", (size: number): unknown => {
-      if (size > limit + PIECE) throw tooLarge();
+      if (size > limit + piece) throw tooLarge();
       asked = size;
       return grow.call(unpacker, size);
+    });
+  // A step can read a lot and give nothing. It stops between two blocks, so the next call goes on there.
+  const read: unknown = Reflect.get(unpacker, "readBlock");
+  let blocks = 0;
+  if (typeof read === "function")
+    Reflect.set(unpacker, "readBlock", (): void => {
+      if (blocks++ === BLOCKS) throw BREAK;
+      read.call(unpacker);
     });
   let size = 0;
   return {
     /** What came out of a block that then ended with an error. */
     get lost() {
-      return Math.max(0, asked - PIECE);
+      return Math.max(0, asked - piece);
     },
     /** Unpacks the next piece. Gives the size so far, or undefined at the end. */
     next(): number | undefined {
-      // Asking for the largest size at once would reserve that much memory.
-      const { length } = unpacker.getBytes(PIECE);
+      blocks = 0;
+      let length: number;
+      try {
+        // Asking for the largest size at once would reserve that much memory.
+        ({ length } = unpacker.getBytes(piece));
+      } catch (error) {
+        if (error === BREAK) return size;
+        throw error;
+      }
       size += length;
       if (size > limit) throw tooLarge();
       return length > 0 ? size : undefined;
@@ -638,7 +680,7 @@ export class Source {
   private readonly lookup: (ref: PDFRef) => PDFObject | undefined;
   readonly refs: () => Iterable<PDFRef>;
   /** What a stream holds without its filters. It may be a part of the input, so nobody writes into it. */
-  readonly unpack: (stream: PDFRawStream, limit: number) => Uint8Array;
+  readonly unpack: (stream: PDFRawStream, budget: Budget, pace: Pace) => Promise<Uint8Array>;
   /** Objects that hold the description of an attached file. */
   readonly carriers: PDFRef[] = [];
   /** What each object of the file is. */
@@ -665,7 +707,7 @@ export class Source {
     lookup: (ref: PDFRef) => PDFObject | undefined;
     refs: () => Iterable<PDFRef>;
     cost: Cost;
-    unpack: (stream: PDFRawStream, limit: number) => Uint8Array;
+    unpack: (stream: PDFRawStream, budget: Budget, pace: Pace) => Promise<Uint8Array>;
   }) {
     this.cost = parts.cost;
     this.trailer = parts.trailer;
@@ -716,7 +758,7 @@ export class Source {
         if (!(direct instanceof PDFNumber)) throw damaged("A group of objects is damaged.");
         return direct.asNumber();
       };
-      const plain = PDFRawStream.of(PDFDict.withContext(parser.objects), decode(stream));
+      const plain = PDFRawStream.of(PDFDict.withContext(parser.objects), finish(decode(stream)));
       plain.dict.set(name("First"), PDFNumber.of(numeric("First")));
       plain.dict.set(name("N"), PDFNumber.of(numeric("N")));
       return new PackedParser(plain, numeric("First"), numeric("N"), cost);
@@ -784,7 +826,7 @@ export class Source {
     };
     const direct = (value: PDFObject | undefined) => (value instanceof PDFRef ? lookup(value) : value);
     /** Unpacks a stream. Whatever the file packs is read with this, because the library itself has no limit. */
-    const decode = (stream: PDFRawStream, counter: Pick<Cost, "left" | "unpack"> = cost): Uint8Array => {
+    const decode = function* (stream: PDFRawStream, counter: Pick<Cost, "left" | "unpack"> = cost): Generator<void, Uint8Array> {
       const list = (key: string) => {
         const value = direct(stream.dict.get(name(key)));
         // Many streams can share one list. Real files name one or two filters.
@@ -807,7 +849,7 @@ export class Source {
         }
         // Each step of a chain of filters counts, and also what comes out before an error.
         try {
-          while (unpacker.next() !== undefined);
+          while (unpacker.next() !== undefined) yield;
         } catch (error) {
           counter.unpack(unpacker.lost);
           throw error;
@@ -824,19 +866,24 @@ export class Source {
         if (predictor === 2) throw new Refusal("UNSUPPORTED", "The file is packed in an unknown way.");
         if (predictor < 10 || setting("Colors", 1) !== 1 || setting("BitsPerComponent", 8) !== 8)
           throw damaged("Unknown filter in the file.");
-        data = unfilter(data, setting("Columns", 1));
+        data = yield* unfilter(data, setting("Columns", 1));
       }
       return data;
     };
-    const unpack = (stream: PDFRawStream, limit: number) => {
-      const left = Math.min(limit, cost.content);
-      const count = (size: number) => {
-        cost.content -= size;
+    const unpack = async (stream: PDFRawStream, budget: Budget, pace: Pace) => {
+      const counter = {
+        get left() {
+          return Math.min(budget.left, cost.content);
+        },
+        unpack(size: number) {
+          budget.left -= size;
+          cost.content -= size;
+        },
       };
-      const data = decode(stream, { left, unpack: count });
+      const data = await paced(decode(stream, counter), pace);
       // Content that is not packed counts as well, because many pages can share it.
-      if (data === stream.contents) count(data.length);
-      if (data.length > left) throw tooLarge();
+      if (data === stream.contents) counter.unpack(data.length);
+      if (counter.left < 0) throw tooLarge();
       return data;
     };
     const parser = new FileParser(bytes, cost, (value) => {
@@ -918,7 +965,7 @@ export class Source {
       const size = stream.dict.get(name("Size"));
       if (!(size instanceof PDFNumber)) throw damaged("The cross-reference table has no size.");
       const index = numbers("Index") ?? [0, size.asNumber()];
-      const data = decode(stream);
+      const data = finish(decode(stream));
       let position = 0;
       const field = (length: number, fallback: number) => {
         if (length === 0) return fallback;

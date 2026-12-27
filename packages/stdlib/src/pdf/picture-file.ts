@@ -1,6 +1,6 @@
 import { type PDFContext, PDFHexString, type PDFObject, PDFRawStream, type PDFRef } from "@cantoo/pdf-lib";
 import { crc32 } from "../finance/zip-store";
-import { MAX_DECODED, name, type Pace, Refusal, unfilter, unpackerOf } from "./source";
+import { MAX_DECODED, name, type Pace, paced, Refusal, unfilter, unpackerOf } from "./source";
 
 /** A PNG or JPEG, checked and ready for a PDF. */
 export type Picture = {
@@ -26,6 +26,31 @@ const join = (parts: readonly Uint8Array[]) => {
   }
   return out;
 };
+
+/** Where a stored dot is seen, by the rotation that a camera or a program wrote into the picture (Exif). */
+const TURNS: Record<number, Picture["seen"]> = {
+  2: (x, y) => [1 - x, y],
+  3: (x, y) => [1 - x, 1 - y],
+  4: (x, y) => [x, 1 - y],
+  5: (x, y) => [y, x],
+  6: (x, y) => [1 - y, x],
+  7: (x, y) => [1 - y, 1 - x],
+  8: (x, y) => [y, 1 - x],
+};
+const turnOf = (exif: Uint8Array): number => {
+  const view = viewOf(exif);
+  const little = exif[0] === 0x49;
+  if (exif.length < 8) return 1;
+  const list = view.getUint32(4, little);
+  for (let at = list + 2; at + 12 <= exif.length && at < list + 2 + view.getUint16(list, little) * 12; at += 12)
+    if (view.getUint16(at, little) === 0x0112) return view.getUint16(at + 8, little);
+  return 1;
+};
+/** The size and the direction of a picture as a person sees it. */
+const upright = (width: number, height: number, turn: number): Pick<Picture, "width" | "height" | "seen"> => ({
+  ...(turn >= 5 && turn <= 8 ? { width: height, height: width } : { width, height }),
+  seen: TURNS[turn] ?? ((x, y) => [x, y]),
+});
 
 const DEVICE: Record<number, readonly [space: string, profile: string]> = {
   1: ["DeviceGray", "GRAY"],
@@ -132,7 +157,7 @@ const readPng = async (bytes: Uint8Array, scratch: PDFContext, pace: Pace): Prom
     const whole = new Uint8Array(height * (columns + 1));
     let from = 0;
     for (const { left, top, across, down, w, h, columns: own } of passes) {
-      const part = unfilter(rows.subarray(from, from + h * (own + 1)), own, step);
+      const part = await paced(unfilter(rows.subarray(from, from + h * (own + 1)), own, step), pace);
       from += h * (own + 1);
       for (let y = 0; y < h; y++) {
         const row = part.subarray(y * own, (y + 1) * own);
@@ -171,7 +196,7 @@ const readPng = async (bytes: Uint8Array, scratch: PDFContext, pace: Pace): Prom
   } else if (clear && (kind === 3 || clear.length >= channels * 2)) {
     // Either a value for each color of the list, or the one color that covers nothing.
     const key = kind === 3 ? [] : Array.from({ length: channels }, (_, i) => viewOf(clear).getUint16(i * 2) & ((1 << depth) - 1));
-    const plain = unfilter(rows, columns, step);
+    const plain = await paced(unfilter(rows, columns, step), pace);
     cover = { rows: new Uint8Array(height * (width + 1)), depth: 8 };
     for (let y = 0; y < height; y++) {
       const row = plain.subarray(y * columns, (y + 1) * columns);
@@ -196,9 +221,8 @@ const readPng = async (bytes: Uint8Array, scratch: PDFContext, pace: Pace): Prom
       throw error;
     }));
   return {
-    width,
-    height,
-    seen: (x, y) => [x, y],
+    // As in a JPEG. Chromium follows the rotation of a PNG, and WebKit does not.
+    ...upright(width, height, turnOf(chunks.get("eXIf") ?? new Uint8Array())),
     write: (out) => {
       const dots = (data: Uint8Array | "as packed", channels: number, depth: number, entries: Record<string, PDFObject>) => {
         const dictionary = {
@@ -221,26 +245,6 @@ const readPng = async (bytes: Uint8Array, scratch: PDFContext, pace: Pace): Prom
       return dots(colors === rows && !interlaced ? "as packed" : colors, own, depth, { ColorSpace: space, ...mask });
     },
   };
-};
-
-/** Where a stored dot is seen, by the rotation that a camera wrote into the picture (Exif). */
-const TURNS: Record<number, Picture["seen"]> = {
-  2: (x, y) => [1 - x, y],
-  3: (x, y) => [1 - x, 1 - y],
-  4: (x, y) => [x, 1 - y],
-  5: (x, y) => [y, x],
-  6: (x, y) => [1 - y, x],
-  7: (x, y) => [1 - y, 1 - x],
-  8: (x, y) => [y, 1 - x],
-};
-const turnOf = (exif: Uint8Array): number => {
-  const view = viewOf(exif);
-  const little = exif[0] === 0x49;
-  if (exif.length < 8) return 1;
-  const list = view.getUint32(4, little);
-  for (let at = list + 2; at + 12 <= exif.length && at < list + 2 + view.getUint16(list, little) * 12; at += 12)
-    if (view.getUint16(at, little) === 0x0112) return view.getUint16(at + 8, little);
-  return 1;
 };
 
 const readJpeg = async (bytes: Uint8Array, pace: Pace): Promise<Picture> => {
@@ -298,8 +302,7 @@ const readJpeg = async (bytes: Uint8Array, pace: Pace): Promise<Picture> => {
   const { width, height, ids } = frame;
   const data = join([...kept, Uint8Array.of(0xff, 0xd9)]);
   return {
-    ...(turn >= 5 && turn <= 8 ? { width: height, height: width } : { width, height }),
-    seen: TURNS[turn] ?? ((x, y) => [x, y]),
+    ...upright(width, height, turn),
     write: (out) =>
       out.register(
         out.stream(data, {

@@ -7,6 +7,8 @@ import type { Result, ServiceError } from "../result";
  * - `RESTRICTED`: the file opens without a password but is protected with an owner password.
  * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file, or the file
  *   is packed or protected in a way that the library does not know, for example with a certificate.
+ * - `PAGE_UNCLEAR`: a page that gets a picture draws in a way that programs read differently, so nothing is certain about
+ *   the result. The message names the page and the reason.
  * - `INVALID_PICTURE`: the picture is no PNG or JPEG, is cut off or damaged, or is of a kind that no PDF can show.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
  * - `INVALID_INPUT`: the call names no page, a page that does not exist, an impossible rotation, or a place for a picture
@@ -19,6 +21,7 @@ export type PdfErrorCode =
   | "PASSWORD_REQUIRED"
   | "RESTRICTED"
   | "UNSUPPORTED"
+  | "PAGE_UNCLEAR"
   | "INVALID_PICTURE"
   | "TOO_LARGE"
   | "TOO_MANY_PAGES"

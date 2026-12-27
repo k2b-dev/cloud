@@ -23,6 +23,24 @@ const inHole = (x: number, y: number, width: number, height: number) =>
 const u16 = (value: number) => [(value >> 8) & 255, value & 255];
 const u32 = (value: number) => [(value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255];
 
+/** What a camera or a program writes about a picture (Exif). `turn` says how it was held, from 1 to 8. */
+const exif = (turn: number, little: boolean) => {
+  const number = (value: number, size: number) => {
+    const bytes = u32(value).slice(4 - size);
+    return little ? bytes.reverse() : bytes;
+  };
+  return [
+    ...latin1(little ? "II" : "MM"),
+    ...number(42, 2),
+    ...number(8, 4),
+    ...number(2, 2),
+    // The maker of the camera, then how it was held.
+    ...[...number(0x010f, 2), ...number(2, 2), ...number(4, 4), ...latin1("Cam\0")],
+    ...[...number(0x0112, 2), ...number(3, 2), ...number(1, 4), ...number(turn, 2), 0, 0],
+    ...number(0, 4),
+  ];
+};
+
 export type PngOptions = {
   width?: number;
   height?: number;
@@ -33,6 +51,10 @@ export type PngOptions = {
   /** Kinds 0, 2 and 3: the first color covers nothing (`tRNS`). In kind 3 the second color covers half. */
   clear?: boolean;
   profile?: Uint8Array;
+  /** How the picture was held when it was taken, from 1 to 8. */
+  turn?: number;
+  /** The last byte of its number comes first. */
+  little?: boolean;
 };
 export const chunk = (type: string, data: Uint8Array | readonly number[]) => {
   const body = concat([latin1(type), Uint8Array.from(data)]);
@@ -49,7 +71,8 @@ const PASSES = [
   [0, 1, 1, 2],
 ] as const;
 
-export const png = ({ width = 40, height = 24, kind = 6, depth = 8, interlaced = false, clear = false, profile }: PngOptions = {}) => {
+export const png = (options: PngOptions = {}) => {
+  const { width = 40, height = 24, kind = 6, depth = 8, interlaced = false, clear = false, profile, turn, little = false } = options;
   const most = 2 ** depth - 1;
   const scale = (value: number) => Math.round((value / 255) * most);
   const numbers = (x: number, y: number): number[] => {
@@ -102,6 +125,7 @@ export const png = ({ width = 40, height = 24, kind = 6, depth = 8, interlaced =
     PNG_START,
     chunk("IHDR", [...u32(width), ...u32(height), depth, kind, 0, 0, interlaced ? 1 : 0]),
     ...(profile ? [chunk("iCCP", concat([latin1("made up\0\0"), new Uint8Array(deflateSync(profile))]))] : []),
+    ...(turn === undefined ? [] : [chunk("eXIf", exif(turn, little))]),
     ...(kind === 3 ? [chunk("PLTE", (depth === 1 ? QUARTERS.slice(0, 2) : QUARTERS).flat())] : []),
     ...(clear ? [chunk("tRNS", kind === 3 ? [0, 128] : numbers(0, 0).flatMap(u16))] : []),
     chunk("IDAT", packed.subarray(0, half)),
@@ -183,25 +207,10 @@ export const jpeg = (options: JpegOptions = {}) => {
       }
     }
   flush();
-  const number = (value: number, size: number) => {
-    const bytes = u32(value).slice(4 - size);
-    return little ? bytes.reverse() : bytes;
-  };
-  const exif = [
-    ...latin1("Exif\0\0"),
-    ...latin1(little ? "II" : "MM"),
-    ...number(42, 2),
-    ...number(8, 4),
-    ...number(2, 2),
-    // The maker of the camera, then how it was held.
-    ...[...number(0x010f, 2), ...number(2, 2), ...number(4, 4), ...latin1("Cam\0")],
-    ...[...number(0x0112, 2), ...number(3, 2), ...number(1, 4), ...number(turn ?? 1, 2), 0, 0],
-    ...number(0, 4),
-  ];
   return concat([
     Uint8Array.of(0xff, 0xd8),
     ...(adobe === undefined && colors !== "rgb by name" ? [segment(0xe0, [...latin1("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0])] : []),
-    ...(turn === undefined ? [] : [segment(0xe1, exif)]),
+    ...(turn === undefined ? [] : [segment(0xe1, [...latin1("Exif\0\0"), ...exif(turn, little)])]),
     ...(profile ? [segment(0xe2, concat([latin1("ICC_PROFILE\0"), Uint8Array.of(1, 1), profile]))] : []),
     ...(adobe === undefined ? [] : [segment(0xee, [...latin1("Adobe"), 0, 100, 0, 0, 0, 0, adobe])]),
     segment(0xfe, latin1("a comment")),

@@ -143,14 +143,14 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
 const DPARTS = name("DPartRoot");
 
 /** The standards that the file says it meets, for example `PDF/A-3B`. */
-const standardsOf = (source: Source): string[] => {
+const standardsOf = async (source: Source, pace: Pace): Promise<string[]> => {
   const stream = source.get(source.catalog.get(name("Metadata")));
   if (!(stream instanceof PDFRawStream)) return [];
   let text: string;
   try {
-    text = new TextDecoder().decode(source.unpack(stream, MAX_DECODED));
+    text = new TextDecoder().decode(await source.unpack(stream, { left: MAX_DECODED }, pace));
   } catch (error) {
-    if (error instanceof Refusal && error.code === "TOO_LARGE") throw error;
+    if (error instanceof Refusal && (error.code === "TOO_LARGE" || error.code === "ABORTED")) throw error;
     // No program can read it, so it says nothing.
     return [];
   }
@@ -335,7 +335,7 @@ const build = async (
   const order = picks.map(({ index }) => index);
   if (catalog.has(name("StructTreeRoot")) && order.some((index, i) => i > 0 && index < order[i - 1]!))
     notify({ code: "reading_order_unchanged" });
-  if (drawing) for (const standard of standardsOf(source)) notify({ code: "standard_unverified", standard });
+  if (drawing) for (const standard of await standardsOf(source, pace)) notify({ code: "standard_unverified", standard });
 
   const { packed, version } = source;
   const [major, minor] = version;

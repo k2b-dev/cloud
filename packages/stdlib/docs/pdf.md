@@ -112,7 +112,7 @@ In a browser, a click on a page that is shown `shown.width` pixels wide becomes 
 
 | Picture | What happens |
 |---|---|
-| PNG | All kinds work, also with transparency and interlaced ones. The page shows through where the picture is transparent. |
+| PNG | All kinds work, also with transparency and interlaced ones. The page shows through where the picture is transparent. A rotation in the file (Exif) counts as in a JPEG. Chromium shows such a PNG the same way, but WebKit ignores the rotation. |
 | JPEG | Works with gray, RGB and CMYK colors. If the camera was turned, the picture stands upright (Exif), as in a browser. |
 | Other formats, 12-bit, lossless or arithmetic JPEG | `INVALID_PICTURE` |
 | A file that is cut off or damaged | `INVALID_PICTURE`. A JPEG has no checksum, so a changed byte in the middle of its data is not always found. |
@@ -124,7 +124,8 @@ photo, does not get into the PDF.
 
 ### What changes in the file
 
-Everything else on the page stays as it was. Comments and form fields lie above the picture.
+Everything else on the page stays as it was. The content of the page is not rewritten: it only
+gets something in front of it and behind it. Comments and form fields lie above the picture.
 The text of the page stays, also below the picture, so do not use a picture to hide something.
 
 - **Digital signatures.** If somebody signed the file with a certificate, the signature is no
@@ -213,6 +214,7 @@ a `status` for HTTP. There is never a partial result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
+| `PAGE_UNCLEAR` | 422 | `placePicture`: programs could read the content of the page in different ways, so the result would not be certain. The message names the page and the reason |
 | `INVALID_PICTURE` | 422 | The picture is no PNG or JPEG, is cut off or damaged, or is a kind of JPEG that no PDF can show |
 | `TOO_LARGE` | 413 | The file, the picture or their unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The file has more pages than `maxPages` |
@@ -234,8 +236,20 @@ They refuse a file when, for example:
 - The number of pages, a page box or the order of the bookmarks is wrong.
 - A page or its content is missing, or the page tree contains itself.
 - A list of names, attached files or page numbers has no entries, or a key without a value.
-- The content of a page ends in the middle of a text or a list. Only `placePicture` checks
-  this, and only on the pages that get the picture.
+
+`placePicture` also reads the content of the pages that get the picture. It has to know what
+that content leaves open at its end, because an open scale or a hidden layer would change the
+picture too. It refuses the call with `PAGE_UNCLEAR` and changes nothing when, for example:
+
+- The content restores a state that it did not save.
+- It holds a word that is no instruction, such as `q1`, or an instruction with too few values.
+- It ends in the middle of an instruction, a text or a picture.
+- The end of a picture inside the content is not certain, because its data holds bytes that look
+  like the end as well.
+- The page has several parts, and a text or a picture goes on from one part to the next.
+
+Real files rarely do this. None of the 39 public files of our collection that open is refused.
+To put a picture on such a page, open the file in a viewer and print it to a new PDF first.
 
 Not all damage can be found. If a changed character gives another valid file, such as `80`
 instead of `30` in a color, the functions copy what the file says now. They also do not
@@ -249,7 +263,7 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Pages | 5000 | `maxPages` |
 | Unpacked structure of the file, without page content, metadata and pictures | 16 MiB and 32 times the size of the file, at most 128 MiB | Fixed. If a part is packed several times, each time counts. |
 | Unpacked PNG, for example 33 million dots with transparency | 128 MiB | Fixed |
-| Unpacked content of the pages that get a picture | 16 MiB and 32 times the size of the file, and at most 128 MiB for one page | Fixed. If pages share content, it counts for each of them. |
+| Unpacked content of the pages that get a picture | 16 MiB and 32 times the size of the file, and at most 128 MiB for one page | Fixed. If pages share content, it counts for each of them. If content is packed several times, each time counts. |
 | Values and names in the structure of the file, and rows of its tables | 1 million, and 4 for each byte of the file | Fixed. Four letters of a long name, text or number count as one value. |
 | One object, for example a list | 1 million of these values | Fixed. A text can have 4 million letters. |
 | Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |
@@ -438,7 +452,11 @@ compares a picture of every page at 96 dpi:
   same in every pixel.
 
 It also puts a picture on every page of these files and compares every dot around it with
-both readers. A made-up file gets a real digital signature from OpenSSL. `pdfsig` says
+both readers. The instructions of each page, as pdf.js reads them, must be the old ones with
+only the picture around them. A test in this package checks the same with 800 pages that are
+made at random: they hold words without a space between them, damaged bytes, streams that are cut
+anywhere, and pictures whose data looks like instructions. Each of them ends in the same page
+with the picture or in `PAGE_UNCLEAR`. A made-up file gets a real digital signature from OpenSSL. `pdfsig` says
 "Signature is Valid." before `placePicture` and "Digest Mismatch." afterwards.
 
 The script needs `pdfinfo`, `pdftotext`, `pdftoppm`, `pdfdetach`, `pdfsig` and `openssl`.

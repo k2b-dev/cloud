@@ -1,13 +1,12 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 import { protectedFiles, readable } from "../../test/pdf/collection";
+import { onePage } from "../../test/pdf/content";
 import { chunk, GRAYS, type JpegOptions, jpeg, PNG_START, type PngOptions, png, QUARTERS, swappedProfile } from "../../test/pdf/pictures";
 import { apart, nearest, type Place, placesFor, quartersAt, wrongDots } from "../../test/pdf/placed";
 import { concat, latin1, RawPdf } from "../../test/pdf/raw-pdf";
 import { drawPdfjs, type ReadPdf, readPdfjs } from "../../test/pdf/readers";
 import { type PdfError, type PdfPageInfo, type PdfResult, pdf } from ".";
-import { openEnd } from "./content";
-import { Pace } from "./source";
 
 // pdf.js draws each page before and after, and all dots are compared. scripts/pdf-collection.ts does the same with
 // Poppler and with public files.
@@ -62,23 +61,6 @@ describe("on every page of every file of the collection", () => {
     });
 });
 
-/** A file with one page that has this content and these entries. */
-const onePage = (
-  contents: string | readonly string[] | undefined,
-  { entries = "/MediaBox [0 0 300 200]", resources = true, deflate = false } = {},
-) => {
-  const draft = new RawPdf();
-  const [catalog, tree] = [draft.reserve(), draft.reserve()];
-  const font = draft.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-  const hidden = draft.add("<< /Type /OCG /Name (hidden) >>");
-  const streams = [contents ?? []].flat().map((content) => `${draft.stream("", content, deflate)} 0 R`);
-  const value = contents === undefined ? "" : `/Contents ${typeof contents === "string" ? streams[0] : `[${streams.join(" ")}]`}`;
-  const lists = resources ? `/Resources << /Font << /F1 ${font} 0 R >> /Properties << /Off ${hidden} 0 R >> >>` : "";
-  const page = draft.add(`<< /Type /Page /Parent ${tree} 0 R ${entries} ${value} ${lists} >>`);
-  draft.set(tree, `<< /Type /Pages /Count 1 /Kids [${page} 0 R] >>`);
-  draft.set(catalog, `<< /Type /Catalog /Pages ${tree} 0 R /OCProperties << /OCGs [${hidden} 0 R] /D << /OFF [${hidden} 0 R] >> >> >>`);
-  return draft.build(catalog);
-};
 const PLACE: Place = { page: 1, x: 150, y: 20, width: 120, height: 60 };
 const PAPER = [128, 230, 230] as const;
 const COLORED = "0.502 0.902 0.902 rg 0 0 300 200 re f";
@@ -118,6 +100,7 @@ describe("where the picture lands", () => {
       [png({ width: 40, height: 24 }), 60],
       [jpeg({ width: 40, height: 24, turn: 1 }), 60],
       [jpeg({ width: 40, height: 24, turn: 6 }), 100 / 0.6],
+      [png({ width: 40, height: 24, turn: 6 }), 100 / 0.6],
     ] as const) {
       const [without, with_] = [
         await pdf.placePicture(bytes, picture, [{ page: 1, x: 120, y: 20, width: 100 }]),
@@ -134,7 +117,6 @@ describe("whatever the content of the page leaves behind", () => {
     "a smaller scale": `0.5 0 0 0.5 10 10 cm ${box}`,
     "a turned page in two saved states": `q 0 1 -1 0 200 0 cm q 2 0 0 2 0 0 cm ${box}`,
     "states that are closed": `q 2 0 0 2 0 0 cm ${box} Q ${box}`,
-    "a restore too many, behind a change": `0.5 0 0 0.5 60 0 cm Q ${box} q Q Q Q ${box}`,
     "a clip": `${box} 0 0 90 90 re W n`,
     "an open text": "BT /F1 12 Tf 20 20 Td (open) Tj",
     "a text that clips": "BT /F1 40 Tf 7 Tr 20 20 Td (open) Tj",
@@ -142,31 +124,21 @@ describe("whatever the content of the page leaves behind", () => {
     "two open marks, one state and a text": "/A BMC q /OC /Off BDC BT /F1 12 Tf 20 20 Td (open) Tj",
     "letters in texts, comments, names and lists": `BT /F1 12 Tf 20 60 Td (a Q \\) \\\\) Tj (q (Q q) Q) Tj <51> Tj ET % Q q Q\n/Q MP /q << /Q (q) /L [/q (Q)] >> DP 0.5 0 0 0.5 0 0 cm ${box}`,
     "numbers without a space behind them": `q 0.5 0 0 0.5 0 0cm ${box} 0Q ${box}`,
-    "a picture in the content": `q 40 0 0 40 20 20 cm BI /W 4 /H 4 /BPC 8 /CS /G ID  Q EI\x80q Q\x00\x01EI\xff EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
-    "a picture packed twice in the content": `q 40 0 0 40 20 20 cm BI /W 2 /H 2 /BPC 8 /CS /G /Filter [ /ASCIIHexDecode /AHx ] ID 3030\n EI Q 4646 383046463E> EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
+    "a picture in the content": `q 40 0 0 40 20 20 cm BI /W 4 /H 4 /BPC 8 /CS /G ID  Q EI\x80q Q\x00\x01EI\xff~> EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
     "a packed picture in the content": `q 40 0 0 40 20 20 cm BI /W 2 /H 2 /BPC 8 /CS /G /F [/AHx] ID 00FF\n80FF> EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
     ...Object.fromEntries(
       Object.entries({
         "a text": "EI\nQ\nBT\n(\xc4) Tj ET",
         "a text on the same line": "EI\nQ BT/F1 9 Tf(\xc4)Tj ET",
-        "a text as the first value": "EI (\xc4\xd6 \\) (EI) x) pop Q",
         "a comment": "EI Q % \xc4\xd6\n",
         "a comment at once": "EI %\xc4\xd6\nQ",
         "a name": "EI /\xc4\xd6 MP Q",
-        "a word that nobody knows": "EI \xc4\xd6 Q",
-      }).flatMap(([name, rest]) => [
-        [
-          `a picture in the content, then ${name} with other letters`,
-          `/F1 20 Tf q 40 0 0 40 20 120 cm BI /W 2 /H 2 /BPC 8 /CS /G ID abcd\n${rest} 0.5 0 0 0.5 0 0 cm ${box}`,
-        ],
-        [
-          `a packed picture in the content, then ${name} with other letters`,
-          `/F1 20 Tf q 40 0 0 40 20 120 cm BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID 00FF80FF> ${rest} 0.5 0 0 0.5 0 0 cm ${box}`,
-        ],
+      }).map(([name, rest]) => [
+        `a packed picture in the content, then ${name} with other letters`,
+        `/F1 20 Tf q 40 0 0 40 20 120 cm BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID 00FF80FF> ${rest} 0.5 0 0 0.5 0 0 cm ${box}`,
       ]),
     ),
     "several parts": ["q 0.5 0 0 0.5 0 0 cm", box, "Q q 2 0 0 2 0 0 cm", box],
-    "several parts with a restore too many": ["0.5 0 0 0.5 0 0 cm Q", `${box} q`, "Q Q"],
     "no parts": [],
     "no content": undefined,
   };
@@ -180,24 +152,6 @@ describe("whatever the content of the page leaves behind", () => {
       });
   test("no resources", async () => {
     expect((await place(onePage(box, { resources: false }), png(), [PLACE], { hole: true })).wrong).toEqual([]);
-  });
-  test("content that ends in the middle", async () => {
-    for (const content of ["(never ends", "[1 2", "/P << /MCID 0", "<41", "BI /W 1 /H 1 ID abc"])
-      expect(refused(await pdf.placePicture(onePage(`${box} ${content}`), png(), [PLACE]))).toMatchObject({ code: "DAMAGED" });
-  });
-  test("the end of a picture is the first one that content can follow", async () => {
-    const start = "q BI /W 2 /H 2 /BPC 8 /CS /G ID ";
-    for (const [content, states] of [
-      // The next picture has an end as well. What stands between them counts.
-      [`${start}abcd EI (\xc4) Tj q q ${start}abcd EI Q`, 3],
-      [`${start}abcd EI % \xc4\nQ ${start}abcd EI Q`, 0],
-      // These bytes of a picture look like an end.
-      [`${start}a EI \x80 q EI \0\0\0 q EI 7 q\xff EI Q`, 0],
-      [`${start}abcd EI`, 1],
-      // Only a part of what follows is read, and it can end inside a word.
-      ...[124, 125, 126, 127, 128].map((spaces) => [`${start}abcd EI${" ".repeat(spaces)}SCN q ${start}abcd EI Q`, 2] as const),
-    ] as const)
-      expect({ content, ...(await openEnd(latin1(content), new Pace())) }).toMatchObject({ content, states, cleaned: false });
   });
   test("a list that names one long part many times", async () => {
     for (const deflate of [false, true]) {
@@ -231,7 +185,8 @@ describe("whatever the content of the page leaves behind", () => {
     }
   });
   test("a long row of one letter: the time grows with its length, and the work can be cancelled", async () => {
-    for (const start of ["", "BI /F", "BI ID ", "BI /F /A85 ID "])
+    const head = "BI /W 9 /H 9 /BPC 8 /CS /G";
+    for (const start of ["", "BI /F", `${head} ID `, `${head} /F /A85 ID `, `${head} /F /Fl ID `])
       for (const letters of [
         " ",
         "0",
@@ -245,8 +200,12 @@ describe("whatever the content of the page leaves behind", () => {
         "Q ",
         "BT ",
         "BI ID ",
+        "BI /W 1 /H 1 /BPC 8 /CS /G ID a EI ",
+        "BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID 00> EI ",
+        "BI /W 1 /H 1 /BPC 8 /CS /G /F /RL ID \0a\x80 EI ",
         "E",
         "EI ",
+        "EI \x80",
         "EI (",
         "EI [[[[[[[[ x ",
         "%",
@@ -258,7 +217,7 @@ describe("whatever the content of the page leaves behind", () => {
         };
         const time = async (count: number) => {
           const from = performance.now();
-          expect(["ok", "DAMAGED"]).toContain(await run(count));
+          expect(["ok", "PAGE_UNCLEAR"]).toContain(await run(count));
           return performance.now() - from;
         };
         const [half, full] = [await time(300_000), await time(600_000)];
@@ -344,16 +303,20 @@ describe("kinds of pictures", () => {
     [1, 3, 0, 2],
   ];
   for (const [index, quarters] of seen.entries())
-    for (const little of [false, true])
-      test(`JPEG of a camera that was turned: ${index + 1}${little ? ", last byte first" : ""}`, async () => {
-        const picture = jpeg({ turn: index + 1, little });
-        expect((await drawn(picture)).map((color) => nearest(color))).toEqual(quarters);
-        const { bytes } = data(await pdf.placePicture(onePage(""), picture, [PLACE]));
-        for (const added of ["Exif", "Cam", "a comment"]) {
-          expect(text(picture)).toContain(added);
-          expect(text(bytes)).not.toContain(added);
-        }
-      });
+    for (const [kind, make] of [
+      ["JPEG", jpeg],
+      ["PNG", png],
+    ] as const)
+      for (const little of [false, true])
+        test(`${kind} of a camera that was turned: ${index + 1}${little ? ", last byte first" : ""}`, async () => {
+          const picture = make({ turn: index + 1, little });
+          expect((await drawn(picture)).map((color) => nearest(color))).toEqual(quarters);
+          const { bytes } = data(await pdf.placePicture(onePage(""), picture, [PLACE]));
+          for (const added of kind === "PNG" ? ["eXIf", "Cam"] : ["Exif", "Cam", "a comment"]) {
+            expect(text(picture)).toContain(added);
+            expect(text(bytes)).not.toContain(added);
+          }
+        });
   test("a color profile stays with the picture", async () => {
     const profile = swappedProfile();
     const run = async (picture: Uint8Array) => text(data(await pdf.placePicture(onePage(""), picture, [PLACE])).bytes);

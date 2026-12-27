@@ -22,7 +22,7 @@ import { type Change, changes, expected, remainingFiles } from "../test/pdf/comp
 import { png } from "../test/pdf/pictures";
 import { placesFor, wrongAround, wrongInside } from "../test/pdf/placed";
 import { checkSignatures, distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
-import { drawPdfjs, type ReadPdf, readPdfjs } from "../test/pdf/readers";
+import { drawPdfjs, type ReadPdf, readInstructions, readPdfjs, wrongInstructions } from "../test/pdf/readers";
 import sourceList from "./pdf-collection-sources.json";
 
 type PublicSample = { name: string; url: string; sha256: string; license: string; refused?: string };
@@ -154,6 +154,9 @@ const pictureProblems = async (bytes: Uint8Array, read: ReadPdf, seen: PopplerPd
   for (const { code } of result.data.notices) codes.add(code);
   const undrawn = (file: ReadPdf) => ({ ...file, pages: file.pages.map((page) => ({ ...page, drawn: "" })) });
   if (!isDeepStrictEqual(undrawn(read), undrawn(await readPdfjs(result.data.bytes)))) problems.push("pdf.js finds something else");
+  const [old, now] = [await readInstructions(bytes), await readInstructions(result.data.bytes)];
+  for (const [index, page] of old.entries())
+    for (const problem of wrongInstructions(page, now[index]!)) problems.push(`pdf.js: page ${index + 1}: ${problem}`);
   // One public file has pages of 1.4 mm. A picture of a few dots shows no quarters, so only the dots around it count.
   const inside: typeof wrongInside = (before, after, page, places, options) => {
     const scale = after.width / page.width;

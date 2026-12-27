@@ -40,8 +40,10 @@ Call it a picture on the page and never a digital signature. `x` and `y` lead fr
 corner of the page to the top left corner of the picture, in points and as a person sees the page
 after crop and rotation. `inspect` gives `width` and `height` of the page in the same unit.
 Without `height` the picture keeps its proportions. A place that is not completely on the page is
-`INVALID_INPUT`, so move it back to the edge first. No dots are lost, and Exif data of a
-photo stays out. A digital signature of the file is no longer valid afterwards:
+`INVALID_INPUT`, so move it back to the edge first. No dots are lost. The rotation that a camera
+wrote (Exif) counts for JPEG and PNG, and all other Exif data stays out. A page whose content
+programs could read in different ways ends with `PAGE_UNCLEAR`, and nothing changes. The message
+names the page and the reason. Printing the file to a new PDF usually helps. A digital signature of the file is no longer valid afterwards:
 `signature_invalidated` says so. A file without that notice had none.
 
 ```ts
@@ -92,8 +94,8 @@ in the result.
 ## Errors and limits
 
 Codes of `PdfErrorCode`: `DAMAGED`, `PASSWORD_REQUIRED`, `RESTRICTED`, `UNSUPPORTED`,
-`INVALID_PICTURE`, `TOO_LARGE`, `TOO_MANY_PAGES`, `INVALID_INPUT`, `ABORTED` and `UNAVAILABLE`
-(missing peer). There is no partial result.
+`PAGE_UNCLEAR`, `INVALID_PICTURE`, `TOO_LARGE`, `TOO_MANY_PAGES`, `INVALID_INPUT`, `ABORTED` and
+`UNAVAILABLE` (missing peer). There is no partial result.
 
 | Limit | Default |
 |---|---|
@@ -101,7 +103,7 @@ Codes of `PdfErrorCode`: `DAMAGED`, `PASSWORD_REQUIRED`, `RESTRICTED`, `UNSUPPOR
 | `maxPages` | 5000 |
 | Unpacked structure of the file | 16 MiB and 32 times the size of the file, at most 128 MiB, fixed |
 | Unpacked PNG | 128 MiB, fixed |
-| Unpacked content of the pages that get a picture | 16 MiB and 32 times the size of the file, one page at most 128 MiB, fixed |
+| Unpacked content of the pages that get a picture | 16 MiB and 32 times the size of the file, one page at most 128 MiB, fixed. Each step of a chain of filters counts |
 | Values, names and table rows of the file | 1 million and 4 for each byte of the file, fixed. One object: 1 million |
 | Bytes read, also when a part is read again | 1 MiB and 8 times the size of the file with its unpacked structure, fixed |
 | Everything that the result, or the list of attached files of `inspect`, gets from the file | 32 MiB and twice the size of the file with its unpacked structure, fixed |

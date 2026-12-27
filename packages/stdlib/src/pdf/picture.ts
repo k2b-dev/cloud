@@ -1,5 +1,5 @@
 import { PDFArray, PDFContext, PDFDict, PDFNumber, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
-import { openEnd } from "./content";
+import { openEnd, type PageContent } from "./content";
 import type { PdfFile, PdfPicturePlace } from "./contracts";
 import { assemble, checkSize, type Limits, type Opened, open, turnOf, visibleBox, visibleSize } from "./engine";
 import { type Picture, readPicture } from "./picture-file";
@@ -53,20 +53,44 @@ const checkPlaces = (places: readonly PdfPicturePlace[], picture: Picture, { sou
     return { page, x, y, width, height };
   });
 
-/** What ends everything that the content of a page leaves open, and the content itself if readers skip a part of it. */
-const readContent = async (source: Source, page: SourcePage, pace: Pace): Promise<{ end: string; cleaned?: Uint8Array }> => {
+/** How many numbers one dot has in a color space. */
+const channelsOf = (source: Source, value: PDFObject | undefined): number | undefined => {
+  const space = source.get(value);
+  if (!(space instanceof PDFArray)) return undefined;
+  const [kind, second] = source.array(space).map((item) => source.get(item));
+  switch (kind) {
+    case name("Indexed"):
+    case name("Separation"):
+    case name("CalGray"):
+      return 1;
+    case name("CalRGB"):
+    case name("Lab"):
+      return 3;
+    case name("DeviceN"):
+      return second instanceof PDFArray ? second.size() : undefined;
+    case name("ICCBased"): {
+      const colors = second instanceof PDFRawStream ? source.get(second.dict.get(name("N"))) : undefined;
+      return colors instanceof PDFNumber ? colors.asNumber() : undefined;
+    }
+    default:
+      return undefined;
+  }
+};
+
+/** Ends everything that the content of a page leaves open, and the state that is saved in front of it. */
+const endOf = async (source: Source, page: SourcePage, number: number, pace: Pace): Promise<string> => {
   const value = source.get(page.dict.get(CONTENTS));
   const parts: Uint8Array[] = [];
+  const joints: number[] = [];
+  const budget = { left: MAX_DECODED };
   let size = 0;
   for (const item of value instanceof PDFArray ? source.array(value) : [value]) {
     const stream = source.get(item);
     if (!(stream instanceof PDFRawStream)) continue;
-    const part = source.unpack(stream, MAX_DECODED - size);
-    size += part.length + 1;
-    // A list can name one long part many times.
-    if (size > MAX_DECODED) throw new Refusal("TOO_LARGE", `The content of a page unpacks to more than ${MAX_DECODED} bytes.`);
+    if (parts.length > 0) joints.push(size++);
+    const part = await source.unpack(stream, budget, pace);
+    size += part.length;
     parts.push(part);
-    if (pace.due) await pace.pause();
   }
   const bytes = new Uint8Array(size).fill(NEW_LINE);
   let at = 0;
@@ -74,10 +98,32 @@ const readContent = async (source: Source, page: SourcePage, pace: Pace): Promis
     bytes.set(part, at);
     at += part.length + 1;
   }
-  const open = await openEnd(bytes, pace);
-  if (!open) throw source.damaged("The content of a page ends in the middle.");
-  const end = `${open.text ? "ET " : ""}${"EMC ".repeat(open.marks)}${"Q ".repeat(open.states + 1)}`;
-  return open.cleaned ? { end, cleaned: bytes } : { end };
+  const resources = source.dict(page.dict.get(RESOURCES) ?? page.inherited.get(RESOURCES));
+  const spaces = source.dict(resources?.get(name("ColorSpace")));
+  const unpackedSize: PageContent["unpackedSize"] = async (data, filters, { early }) => {
+    const dict = PDFDict.withContext(page.dict.context);
+    const list = PDFArray.withContext(page.dict.context);
+    const settings = PDFArray.withContext(page.dict.context);
+    for (const filter of filters) {
+      list.push(name(filter));
+      const own = PDFDict.withContext(page.dict.context);
+      own.set(name("EarlyChange"), PDFNumber.of(early ? 1 : 0));
+      settings.push(own);
+    }
+    dict.set(name("Filter"), list);
+    dict.set(name("DecodeParms"), settings);
+    try {
+      return (await source.unpack(PDFRawStream.of(dict, data), budget, pace)).length;
+    } catch (error) {
+      if (error instanceof Refusal && (error.code === "TOO_LARGE" || error.code === "ABORTED")) throw error;
+      return undefined;
+    }
+  };
+  const open = await openEnd(
+    { number, bytes, joints, channelsOf: (space) => channelsOf(source, spaces?.get(name(space))), unpackedSize },
+    pace,
+  );
+  return `${open.text ? "ET " : ""}${"EMC ".repeat(open.marks)}${"Q ".repeat(open.states + 1)}`;
 };
 
 /** Tells one picture from another in the ID of the file. */
@@ -132,7 +178,7 @@ export const placePicture = async (
       return entry;
     };
     for (const [index, list] of byPage) {
-      const { end, cleaned } = await readContent(source, pages[index]!, pace);
+      const end = await endOf(source, pages[index]!, index + 1, pace);
       const page = out.lookup(refs[index], PDFDict);
       const resources = copyOf(page.get(RESOURCES), (copy) => {
         const pictures = copyOf(copy.get(XOBJECT), (names) => {
@@ -149,13 +195,7 @@ export const placePicture = async (
       const drawing = list.map((place) => `q ${matrixOf(place, picture, content)} cm /${resources.label} Do Q\n`);
       const old = page.get(CONTENTS);
       const lookedUp = out.lookup(old);
-      const before = cleaned
-        ? [out.register(out.flateStream(cleaned))]
-        : lookedUp instanceof PDFArray
-          ? source.itemsToCopy(lookedUp)
-          : lookedUp && old
-            ? [old]
-            : [];
+      const before = lookedUp instanceof PDFArray ? source.itemsToCopy(lookedUp) : lookedUp && old ? [old] : [];
       const contents = PDFArray.withContext(out);
       for (const part of [start, ...before, out.register(out.stream(`\n${end}\n${drawing.join("")}`))]) contents.push(part);
       page.set(CONTENTS, contents);

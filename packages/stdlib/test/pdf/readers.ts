@@ -44,34 +44,102 @@ export const openPdfjs = async (bytes: Uint8Array, password?: string): Promise<P
   return getDocument({ data: bytes.slice(), password, verbosity: VerbosityLevel.ERRORS, useSystemFonts: false }).promise;
 };
 
-/** What pdf.js would draw for a page. Pictures and fonts count with their content, because their names differ per file. */
-const drawing = async (page: PDFPageProxy): Promise<string> => {
-  const { fnArray, argsArray } = await page.getOperatorList();
+/** Every instruction of a page with its values. Pictures and fonts count with their content, because their names differ per file. */
+const instructionsOf = async (page: PDFPageProxy, annotations: boolean): Promise<{ operator: number; values: unknown[] }[]> => {
+  const { AnnotationMode } = await pdfjs();
+  const { fnArray, argsArray } = await page.getOperatorList({
+    annotationMode: annotations ? AnnotationMode.ENABLE : AnnotationMode.DISABLE,
+  });
   const found = new Map<string, unknown>();
-  const parts: unknown[] = [];
+  let values: unknown[] = [];
   const describe = async (value: unknown): Promise<void> => {
     if (typeof value === "string") {
       // Names that pdf.js gives to pictures, fonts and patterns, and object numbers of comments.
       if (/^(\d+R|annot_)/.test(value)) return;
-      if (!/^(img|pattern|mask)_|^g_/.test(value)) return void parts.push(value);
+      if (!/^(img|pattern|mask)_|^g_/.test(value)) return void values.push(value);
       if (!found.has(value)) {
         const objects = value.startsWith("g_") ? page.commonObjs : page.objs;
         found.set(value, await new Promise((resolve) => objects.get(value, resolve)));
       }
       const object = found.get(value) as { name?: string; data?: unknown; width?: number; height?: number } | null;
-      if (object?.name) parts.push(object.name.replace(/^[A-Z]{6}\+/, ""));
+      if (object?.name) values.push(object.name.replace(/^[A-Z]{6}\+/, ""));
       else await describe(object && typeof object === "object" && "data" in object ? [object.width, object.height, object.data] : object);
     } else if (ArrayBuffer.isView(value))
-      parts.push(Bun.hash(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).toString(16));
+      values.push(Bun.hash(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).toString(16));
     else if (Array.isArray(value)) for (const item of value) await describe(item);
     else if (value && typeof value === "object") for (const item of Object.values(value)) await describe(item);
-    else parts.push(value ?? null);
+    else values.push(value ?? null);
   };
+  const list: { operator: number; values: unknown[] }[] = [];
   for (const [index, operator] of fnArray.entries()) {
-    parts.push(operator);
+    values = [];
     await describe(argsArray[index]);
+    list.push({ operator, values });
   }
-  return Bun.hash(JSON.stringify(parts)).toString(16);
+  return list;
+};
+/** What pdf.js would draw for a page, as one number. */
+const drawing = async (page: PDFPageProxy): Promise<string> =>
+  Bun.hash(JSON.stringify((await instructionsOf(page, true)).map(({ operator, values }) => [operator, ...values]))).toString(16);
+
+/** The instructions of each page as pdf.js reads them, without comments and form fields. */
+export const readInstructions = async (bytes: Uint8Array): Promise<string[][]> => {
+  const { OPS } = await pdfjs();
+  const names = new Map(Object.entries(OPS).map(([name, number]) => [number, name]));
+  const pdf = await openPdfjs(bytes);
+  try {
+    const pages: string[][] = [];
+    for (let number = 1; number <= pdf.numPages; number++) {
+      const list = await instructionsOf(await pdf.getPage(number), false);
+      // pdf.js adds these itself, to say which pictures and fonts it needs next.
+      pages.push(
+        list
+          .filter(({ operator }) => operator !== OPS.dependency)
+          .map((item) => `${names.get(item.operator)} ${JSON.stringify(item.values.filter((value) => value !== null))}`),
+      );
+    }
+    return pages;
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+};
+
+/** A picture, without and with transparency. */
+const PICTURES = [
+  ["save", "transform", "paintImageXObject", "restore"],
+  ["save", "transform", "save", "setGState", "paintImageXObject", "restore", "restore"],
+];
+/**
+ * What is wrong with the instructions of a page that got pictures. They must be the old ones, with a saved state in front,
+ * then whatever ends what the old ones leave open, and then only the pictures. pdf.js itself ends open states and marks at
+ * the end of a page, so both lists have these.
+ */
+export const wrongInstructions = (before: readonly string[], after: readonly string[], pictures = 1): string[] => {
+  const kind = (instruction: string) => instruction.slice(0, instruction.indexOf(" "));
+  const added = PICTURES.map((picture) => ["restore", ...Array.from({ length: pictures }, () => picture).flat()]).find(
+    (list) => after.slice(-list.length).map(kind).join() === list.join(),
+  );
+  if (kind(after[0] ?? " ") !== "save" || !added) return [`the picture is missing: ${after.slice(-8).map(kind).join()}`];
+  const old = after.slice(1, -added.length);
+  const first = old.findIndex((instruction, index) => instruction !== before[index]);
+  if (old.length === before.length + 1 && kind(old[first] ?? " ") === "endText") old.splice(first, 1);
+  if (old.length !== before.length || old.some((instruction, index) => instruction !== before[index])) {
+    const at = Math.max(0, first);
+    return [
+      `instruction ${at + 1} of ${before.length} was ${before.slice(at, at + 3).join()} and is ${after.slice(at + 1, at + 4).join()}`,
+    ];
+  }
+  // What the page began must be over in front of the picture.
+  const open = { states: 0, marks: 0, text: false };
+  for (const name of after.slice(1, -added.length).map(kind)) {
+    if (name === "save") open.states++;
+    else if (name === "restore" && --open.states < 0) return ["the page restores the state that was saved in front of it"];
+    else if (name.startsWith("beginMarkedContent")) open.marks++;
+    else if (name === "endMarkedContent") open.marks--;
+    else if (name === "beginText") open.text = true;
+    else if (name === "endText") open.text = false;
+  }
+  return open.states || open.marks > 0 || open.text ? [`the page leaves something open: ${JSON.stringify(open)}`] : [];
 };
 
 type Canvas = { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D };
