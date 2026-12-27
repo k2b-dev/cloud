@@ -1011,6 +1011,7 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   const position = (offset: number) =>
     remoteAfterLocal.mapPos(localSet.mapPos(sync.baseFrom, -1) + (localMap.offsets[offset] ?? localRaw.length), 1);
   const selection = { anchor: position(anchorOffset), head: position(headOffset) };
+  const writing = document.activeElement === el;
   sync.committing = true;
   const accepted = dispatchChanges(view, changes, false, selection);
   sync.committing = false;
@@ -1029,6 +1030,8 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   const target = current && currentWrap && cellAt(currentWrap, current.r, current.c);
   if (!target) {
     syncs.delete(view);
+    // The key ended the row, as `~~~` does, or erasing its only letter. The person writes on in the text, at the caret.
+    if (writing) view.focus();
     return;
   }
   // Composition deferred reconciliation. Even a connected element may now
