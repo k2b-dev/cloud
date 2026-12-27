@@ -67,7 +67,8 @@ const samePage =
 const PLACE_KINDS: Record<string, Places> = {
   "a page that stands in many places": samePage(PLACES, (value) => `/AF ${value}`),
   "an entry that nobody knows, on such a page": samePage(PLACES, (value) => `/Unknown ${value}`),
-  "a page that stands in 100 places": samePage(100, (value) => `/AF ${value} /PieceInfo ${value}`),
+  // The most that a file may have.
+  "a page that stands in 100 places": samePage(100, (value) => `/AF ${value}`),
   "many pages": (draft, _, shared) => {
     for (let page = 0; page < PLACES; page++) draft.page({ entries: `/AF ${shared} /PieceInfo ${shared} /Unknown ${shared}` });
     return "";

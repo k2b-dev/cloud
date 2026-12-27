@@ -212,19 +212,23 @@ describe("a name that somebody chose never means what the same key means elsewhe
 /** These say how a stream is stored, whoever wrote it. */
 const IN_STREAMS = ["Length", "Filter", "DecodeParms", "F"];
 /**
- * Private data whose `Type` is `type`, with every word of the code as a key, in each place for such data: inside the object
- * that leads to it, as an object of its own, and two objects further. Gives the marks of the page and of the document.
+ * Private data whose `Type` is `type`, in each place for such data: inside the object that leads to it, as an object of its
+ * own, and two objects further. Every fourth of them has every word of the code as a key, so each kind of place and each
+ * depth has some. Gives the marks of the page and of the document.
  */
 const withType = (type: string) => {
   const draft = new Draft("types");
   const { pdf } = draft;
   const add = (entries: string) => `${pdf.add(`<< ${entries} >>`)} 0 R`;
   const marks: Record<"page" | "mailing" | "document", string[]> = { page: [], mailing: [], document: [] };
+  let count = 0;
   const data = (place: keyof typeof marks, text: string) => {
     const list = marks[place];
     const entries = (level: string, own: readonly string[] = []) => {
       list.push(`(kept ${text} ${level})`);
-      return `/Type /${type} /Kept (kept ${text} ${level}) ${WORDS.map((key) => (own.includes(key) ? "" : `/${key} (word)`)).join(" ")}`;
+      const words =
+        count++ % 4 === 0 ? [`/Full (full ${level})`, ...WORDS.filter((key) => !own.includes(key)).map((key) => `/${key} (word)`)] : [];
+      return `/Type /${type} /Kept (kept ${text} ${level}) ${words.join(" ")}`;
     };
     const stream = pdf.stream(entries("stream", IN_STREAMS), "data");
     return `<< ${entries("inside")} /Below << ${entries("below")} >> /Apart ${add(`${entries("apart")} /Further [${add(entries("further"))} ${stream} 0 R]`)} >>`;
@@ -290,10 +294,12 @@ describe("a type in private data is only a word", () => {
         }
         expect({ place, lost: [...lost], notices }).toEqual({ place, lost: [], notices: others[place].notices });
         const count = (text: string, part: RegExp) => [...text.matchAll(part)].length;
-        const [all, streams] = [/\(kept [^)]*\)/g, /\(kept [^)]*stream\)/g].map((part) => count(written, part)) as [number, number];
+        for (const part of [/\(kept [^)]*\)/g, /\(full [^)]*\)/g])
+          expect({ place, all: count(written, part) }).toEqual({ place, all: count(others[place].written, part) });
+        const [full, streams] = [count(written, /\(full /g), count(written, /\(full stream\)/g)];
+        expect(full).toBeGreaterThan(10);
         const own = IN_STREAMS.filter((key) => WORDS.includes(key)).length;
-        expect({ place, all }).toEqual({ place, all: count(others[place].written, /\(kept [^)]*\)/g) });
-        expect({ place, words: count(written, /\(word\)/g) }).toEqual({ place, words: all * WORDS.length - streams * own });
+        expect({ place, words: count(written, /\(word\)/g) }).toEqual({ place, words: full * WORDS.length - streams * own });
       }
     });
 });

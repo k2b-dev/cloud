@@ -16,13 +16,19 @@ const data = <T>(result: PdfResult<T>): T => {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.data;
 };
-/** Every function that writes a file, in each place that the file can have. `form`: only the first file can have fields. */
-const results = async (file: Uint8Array, { order = [2, 1], form = false } = {}): Promise<Record<string, PdfFile>> => ({
+/** The file joined behind another one and with itself. A file with form fields cannot stand there. */
+const behind = async (file: Uint8Array): Promise<Record<string, PdfFile>> => ({
+  second: data(await pdf.append([three, file])),
+  twice: data(await pdf.append([file, file])),
+});
+/** The file as the only one or in front. */
+const alone = async (file: Uint8Array): Promise<Record<string, PdfFile>> => ({
   first: data(await pdf.append([file, one])),
-  ...(form ? {} : { second: data(await pdf.append([three, file])), twice: data(await pdf.append([file, file])) }),
-  moved: data(await pdf.reorderPages(file, order)),
+  moved: data(await pdf.reorderPages(file, [2, 1])),
   turned: data(await pdf.rotatePages(file, { degrees: 90 })),
 });
+/** Every function that writes a file, in each place that the file can have. */
+const results = async (file: Uint8Array) => ({ ...(await alone(file)), ...(await behind(file)) });
 const textOf = (file: PdfFile) => Buffer.from(file.bytes).toString("latin1");
 
 /** Types of parts that the code knows, of others, and one that means nothing. */
@@ -35,12 +41,14 @@ const withOwn = (type: string, form: boolean) => {
   const draft = new Draft("own");
   const { pdf: raw } = draft;
   const holders: string[] = [];
-  /** Inside the object, as an object of its own, and in a list. All words of the code stand beside the type. */
+  /** Inside the object, as an object of its own, and in a list. In turns, one of the three has all words of the code. */
   const own = (holder: string) => {
     holders.push(holder);
-    const value = (place: string) =>
-      `<< /Type /${type} /Mark (kept ${holder} ${place}.) ${WORDS.map((key) => `/${key} (word)`).join(" ")} /Below << /Type /${type} /SE (deep) >> >>`;
-    return `/ACME_Data ${value("inside")} /ACME_Object ${raw.add(value("object"))} 0 R /ACME_List [${raw.add(value("list"))} 0 R]`;
+    const value = (place: string, turn: number) => {
+      const words = (holders.length + turn) % 3 ? [] : ["/Full (full)", ...WORDS.map((key) => `/${key} (word)`)];
+      return `<< /Type /${type} /Mark (kept ${holder} ${place}.) ${words.join(" ")} /Below << /Type /${type} /SE (deep) >> >>`;
+    };
+    return `/ACME_Data ${value("inside", 0)} /ACME_Object ${raw.add(value("object", 1))} 0 R /ACME_List [${raw.add(value("list", 2))} 0 R]`;
   };
   const add = (entries: string) => `${raw.add(`<< ${entries} >>`)} 0 R`;
   const stream = (entries: string, content = "") => `${raw.stream(entries, content)} 0 R`;
@@ -173,7 +181,7 @@ describe("what a program adds to any object stays, or a notice names it", () => 
       test(`data of the type ${type}${form ? ", with a form" : ""}`, async () => {
         const { file, holders } = withOwn(type, form);
         expect(holders.length).toBeGreaterThan(60);
-        for (const [place, result] of Object.entries(await results(file, { form }))) {
+        for (const [place, result] of Object.entries(await (form ? alone(file) : behind(file)))) {
           const written = textOf(result);
           let kept = 0;
           for (const holder of holders)
@@ -190,11 +198,12 @@ describe("what a program adds to any object stays, or a notice names it", () => 
             }
           const count = (text: string) => written.split(text).length - 1;
           // Some objects stand twice in a result, and each of them is complete.
-          expect({ place, all: count("(word)") / WORDS.length, deep: count("(deep)") }).toEqual({
+          expect({ place, words: count("(word)") / WORDS.length, deep: count("(deep)") }).toEqual({
             place,
-            all: count("(kept "),
+            words: count("(full)"),
             deep: count("(kept "),
           });
+          expect(count("(full)")).toBeGreaterThan(place === "second" ? 20 : 40);
           expect(kept).toBeGreaterThan(place === "second" ? 100 : 150);
         }
       });

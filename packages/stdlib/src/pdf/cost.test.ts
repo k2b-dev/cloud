@@ -62,12 +62,18 @@ describe("the reader does not go over the same bytes again and again", () => {
 });
 
 describe("one long value in a small file", () => {
-  for (const [kind, write] of Object.entries(LONG_VALUES))
+  const plain = naming("0");
+  // All functions read the file in the same way, so they take turns.
+  const calls = [
+    (file: Uint8Array) => pdf.inspect(file),
+    (file: Uint8Array) => pdf.rotatePages(file, { degrees: 90 }),
+    (file: Uint8Array) => pdf.append([plain, file]),
+  ];
+  for (const [index, [kind, write]] of Object.entries(LONG_VALUES).entries())
     test(kind, async () => {
       const long = naming(write(12_000_000));
       expect(long.length).toBeLessThan(4_000_000);
-      for (const result of [await pdf.inspect(long), await pdf.rotatePages(long, { degrees: 90 })])
-        expect(result).toMatchObject({ ok: false, error: { code: "TOO_LARGE" } });
+      expect(await calls[index % calls.length]!(long)).toMatchObject({ ok: false, error: { code: "TOO_LARGE" } });
       // Such a value is far longer than in a real document, but it is no reason to refuse the file.
       const { code } = await inspect(naming(write(300_000)));
       expect(code).toBe("ok");

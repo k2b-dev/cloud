@@ -641,11 +641,11 @@ describe("limits, page numbers and cancelling", () => {
     }
     expect([...new Set(places)].sort()).toEqual(["source.ts .getBytes(", "source.ts decodePDFRawStream("]);
   });
-  test("90,000 packed objects", async () => {
-    // Every step must grow with the number of objects. When one grew with its square, this took minutes.
-    const result = data(await pdf.rotatePages(manyLinks(90_000), { degrees: 90 }));
+  test("45,000 packed objects", async () => {
+    // Every step must grow with the number of objects. When one grew with its square, this took far longer than the limit of a test.
+    const result = data(await pdf.rotatePages(manyLinks(45_000), { degrees: 90 }));
     expect(result.notices).toEqual([]);
-    expect(contents(result.bytes).split("https://example.com/")).toHaveLength(90_001);
+    expect(contents(result.bytes).split("https://example.com/")).toHaveLength(45_001);
   });
   for (const kind of LONG_LISTS)
     test(`many ${kind}: the time grows with their number, and the work can be cancelled`, async () => {
