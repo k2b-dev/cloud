@@ -14,6 +14,7 @@ import {
   newWindow,
   nextFrames,
   runClock,
+  soon,
 } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -397,6 +398,294 @@ test("Escape closes what is in front of a small window, and only the next one cl
     expect(await marked(page)).toEqual(["2027-03-23"]);
     await page.keyboard.press("Escape");
     expect(await marked(page)).toEqual([]);
+  });
+}, 60_000);
+
+/** Events with an address, a full day, and a page that opens events. */
+const layered = (rest: CalendarScene = {}) =>
+  scene({
+    opens: true,
+    events: [
+      ...shopEvents(),
+      ...["12", "15", "23"].map((day) => ({ id: `link ${day}`, title: "Lieferung", start: `2027-03-${day}T08:00`, href: `#${day}` })),
+      ...Array.from({ length: 9 }, (_, nr) => ({ id: `full ${nr}`, title: `Voll ${nr}`, start: "2027-03-16" })),
+    ],
+    ...rest,
+  });
+const LINK = ".k2-tcal-area [data-entry='link 23']";
+const MORE = ".k2-tcal-area [data-more='2027-03-16']";
+/** A place of a day where nothing lies, also when it is full. */
+const freeIn = (page: Page, key: string): Promise<At> =>
+  page.locator(`.k2-tcal-week [data-day="${key}"]`).evaluate((cell) => {
+    const { left, top, width, height } = cell.getBoundingClientRect();
+    const x = left + width / 2;
+    for (let y = top + height - 2; y > top; y--) if (!document.elementFromPoint(x, y)?.closest("a, button, [data-entry]")) return { x, y };
+    throw new Error("no free place");
+  });
+/** Goes there with the keyboard alone, which reaches the entries of the chosen day. */
+const tabTo = async (page: Page, selector: string) => {
+  for (let steps = 0; steps < 150; steps++) {
+    if (await page.evaluate((selector) => document.activeElement!.matches(selector), selector)) return;
+    await page.keyboard.press("Shift+Tab");
+  }
+  throw new Error(`no way to ${selector}`);
+};
+/** What stands over the calendar, and where the letters go. */
+const standing = async (page: Page) => {
+  const shown = await page.evaluate(() => [
+    ...[...document.querySelectorAll<HTMLElement>(".k2-tcal-window")].map((element) => element.dataset.kind!).sort(),
+    ...[...document.querySelectorAll("[role='alertdialog']")].map(() => "question"),
+  ]);
+  const { text, typing } = (await newWindow(page)) ?? {};
+  return { shown, text, typing };
+};
+
+test("of the layers of the calendar that stand over each other, Escape closes the front one alone, and the text stays", async () => {
+  const keys = (selector: string) => async (page: Page) => {
+    await tabTo(page, selector);
+    await page.keyboard.press("Enter");
+  };
+  const click = (selector: string) => (page: Page) => page.locator(selector).first().click();
+  const ask = (page: Page) => page.evaluate(() => window.calendarPage.ask("v2"));
+  const inList = ".k2-tcal-window[data-kind='day'] [data-entry]";
+  type Front = { name: string; day: string; steps: ((page: Page) => Promise<unknown>)[]; shown: string[][] };
+  const fronts: Front[] = [
+    { name: "card", day: "2027-03-23", steps: [keys(LINK)], shown: [["card", "new"]] },
+    { name: "list", day: "2027-03-16", steps: [keys(MORE)], shown: [["day", "new"]] },
+    // An entry without an address is no link, so the calendar has to hear the key.
+    { name: "card from the list, keys", day: "2027-03-16", steps: [keys(MORE), keys(inList)], shown: [["card", "new"]] },
+    { name: "card from the list, mouse", day: "2027-03-16", steps: [keys(MORE), click(inList)], shown: [["card", "new"]] },
+    {
+      name: "question over the card",
+      day: "2027-03-23",
+      steps: [keys(LINK), ask],
+      shown: [
+        ["card", "new", "question"],
+        ["card", "new"],
+      ],
+    },
+  ];
+  const opens: Record<string, (page: Page, day: string) => Promise<unknown>> = {
+    async mouse(page, day) {
+      const { x, y } = await freeIn(page, day);
+      await page.mouse.dblclick(x, y);
+    },
+    async keyboard(page, day) {
+      await page.locator('.k2-tcal-week [data-day][tabindex="0"]').focus();
+      for (let now = ""; now !== day; ) {
+        now = await page.evaluate(() => (document.activeElement as HTMLElement).dataset.day!);
+        if (now !== day) await page.keyboard.press(now < day ? "ArrowRight" : "ArrowLeft");
+      }
+      await page.keyboard.press("n");
+    },
+  };
+  await Promise.all(
+    Object.entries(opens).map(([way, open]) =>
+      pages.open(layered(), WIDE, async (page) => {
+        for (const { name, day, steps, shown } of fronts) {
+          await open(page, day);
+          await page.keyboard.type("Lange Beschreibung");
+          for (const step of steps) {
+            await step(page);
+            await nextFrames(page);
+          }
+          for (const now of shown) {
+            expect([way, name, await soon(async () => (await standing(page)).shown, now)]).toEqual([way, name, now]);
+            // a question takes no key while it still opens
+            await page.waitForTimeout(100);
+            await page.keyboard.press("Escape");
+          }
+          const left = { shown: ["new"], text: "Lange Beschreibung", typing: true };
+          expect([way, name, await soon(() => standing(page), left)]).toEqual([way, name, left]);
+          await page.keyboard.press("Escape");
+          expect([way, name, await standing(page), await leftovers(page)]).toEqual([way, name, { shown: [] }, []] as never);
+        }
+        // what stands in front works with the mouse as well, and a press beside both closes only that
+        await open(page, "2027-03-16");
+        await page.keyboard.type("Regale");
+        await keys(MORE)(page);
+        await click(inList)(page);
+        await page.locator(".k2-tcal-window[data-kind='card']").getByRole("button").click();
+        expect(await page.evaluate(() => window.calendarPage.opened)).toHaveLength(1);
+        expect([way, await standing(page)]).toEqual([way, { shown: ["new"], text: "Regale", typing: true }]);
+        await keys(MORE)(page);
+        const { x, y } = await inDay(page, "2027-03-02");
+        await page.mouse.click(x, y);
+        expect([way, await standing(page)]).toEqual([way, { shown: ["new"], text: "Regale", typing: true }]);
+      }),
+    ),
+  );
+  // a finger that holds is such a layer as well
+  await pages.open(layered(), { ...WIDE, touch: true }, async (page) => {
+    for (const [from, key, kind] of [
+      [LINK, "Enter", "card"],
+      [MORE, "Enter", "day"],
+      ['.k2-tcal-week [data-day="2027-03-25"]', "n", "new"],
+    ] as const) {
+      const at = await inDay(page, "2027-03-03");
+      await page.locator(from).first().focus();
+      await finger(page, "pointerdown", at);
+      await page.waitForTimeout(450);
+      await page.keyboard.press(key);
+      await nextFrames(page);
+      expect([kind, (await standing(page)).shown]).toEqual([kind, [kind]]);
+      await page.keyboard.press("Escape");
+      await nextFrames(page);
+      expect([kind, (await standing(page)).shown, await marked(page)]).toEqual([kind, [], ["2027-03-03"]]);
+      await page.keyboard.press("Escape");
+      expect([kind, await marked(page)]).toEqual([kind, []]);
+      await finger(page, "pointerup", at);
+    }
+  });
+}, 60_000);
+
+test("the window with a text goes on with its times after a card in front of it has closed", async () => {
+  const lefts: number[][] = [];
+  for (const card of [false, true]) {
+    await pages.open(layered({ step: "week", manual: true }), WIDE, async (page) => {
+      const { x, y } = await atTime(page, "2027-03-10", 12.2);
+      await page.mouse.dblclick(x, y);
+      await page.keyboard.type("Regale");
+      if (card) {
+        await page.locator(".k2-tcal-area [data-front] [data-entry='link 12']").first().focus();
+        await page.keyboard.press("Enter");
+        expect((await standing(page)).shown).toEqual(["card", "new"]);
+        await page.keyboard.press("Escape");
+        expect((await standing(page)).shown).toEqual(["new"]);
+      }
+      // settled: the time of the calendar only runs when the test says so
+      const places = [(await boxes(page, ".k2-tcal-window"))[0]!.left];
+      await page.evaluate(() => window.calendarPage.calendar!.turn(1));
+      for (let frame = 0; frame < 4; frame++) {
+        await runClock(page, 16);
+        // settled: as above
+        places.push((await boxes(page, ".k2-tcal-window"))[0]!.left);
+      }
+      lefts.push(places);
+    });
+  }
+  expect(new Set(lefts[0]).size).toBeGreaterThan(2);
+  expect(lefts[1]).toEqual(lefts[0]!);
+}, 20_000);
+
+test("a press beside the window with a text is held back until its button lets go, whatever key comes meanwhile", async () => {
+  const targets: Record<"month" | "week", Record<string, string | ((page: Page) => Promise<At>)>> = {
+    month: {
+      event: ".k2-tcal-area [data-entry='link 15']",
+      more: MORE,
+      "free day": (page) => inDay(page, "2027-03-02"),
+      arrow: ".k2-tcal-arrow >> nth=1",
+      outside: "#counter",
+    },
+    week: {
+      event: ".k2-tcal-area [data-front] [data-entry='start-5']",
+      "free hour": (page) => atTime(page, "2027-03-08", 19.2),
+      arrow: ".k2-tcal-arrow >> nth=1",
+      outside: "#counter",
+    },
+  };
+  /** The key while the button is down, and what the title is once two more letters are typed. */
+  const keys = { none: "Textyz", x: "Textxyz", Shift: "Textyz", Tab: "Textyz", Escape: undefined };
+  /** Playwright has only a mouse. The browser sends the click of a pen or a finger a moment after it lets go. */
+  const other = (page: Page, pointerType: string, { x, y }: At, down: boolean) =>
+    page.evaluate(
+      async ({ pointerType, x, y, down }) => {
+        const init = { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0 };
+        const target = document.elementFromPoint(x, y)!;
+        const pointer = { ...init, pointerType, pointerId: 7, isPrimary: true, buttons: down ? 1 : 0 };
+        target.dispatchEvent(new PointerEvent(down ? "pointerdown" : "pointerup", pointer));
+        if (down) return;
+        await new Promise((done) => setTimeout(done, 20));
+        for (const type of ["mousedown", "mouseup", "click"]) target.dispatchEvent(new MouseEvent(type, { ...init, detail: 1 }));
+      },
+      { pointerType, ...{ x, y }, down },
+    );
+  const press = async (page: Page, pointer: string, at: At, meanwhile: () => Promise<unknown>) => {
+    if (pointer !== "mouse") {
+      await other(page, pointer, at, true);
+      await meanwhile();
+      return other(page, pointer, at, false);
+    }
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await meanwhile();
+    await page.mouse.up();
+  };
+  const place = (page: Page) =>
+    page.evaluate(() => {
+      const { calendar, opened } = window.calendarPage;
+      return {
+        day: calendar!.day(),
+        from: calendar!.from(),
+        opened: opened.length,
+        menus: document.querySelectorAll("[role='menu']").length,
+      };
+    });
+  await Promise.all(
+    (["month", "week"] as const).flatMap((step) =>
+      ["mouse", "pen", "touch"].map((pointer) =>
+        pages.open(layered({ step }), WIDE, async (page) => {
+          await page.evaluate(() => {
+            const button = document.createElement("button");
+            button.id = "counter";
+            button.textContent = "0";
+            button.style.cssText = "position: fixed; bottom: 0; left: 0";
+            button.onclick = () => {
+              button.textContent = String(Number(button.textContent) + 1);
+            };
+            document.body.append(button);
+          });
+          const free = await freePlace(page, step);
+          for (const [name, target] of Object.entries(targets[step])) {
+            for (const [key, expected] of Object.entries(keys)) {
+              const what = [step, pointer, name, key].join(", ");
+              await page.mouse.dblclick(free.x, free.y);
+              await page.keyboard.type("Text");
+              // settled: nothing of the calendar moves when a window opens
+              const box = typeof target === "string" ? await page.locator(target).first().boundingBox() : undefined;
+              const at = box
+                ? { x: box.x + box.width / 2, y: box.y + Math.min(box.height / 2, 8) }
+                : await (target as (page: Page) => Promise<At>)(page);
+              const before = await place(page);
+              const count = Number(await page.locator("#counter").innerText());
+              // settled: as above
+              await press(page, pointer, at, async () => key !== "none" && (await page.keyboard.press(key)));
+              await nextFrames(page);
+              await page.keyboard.type("yz");
+              const { shown, text } = await standing(page);
+              expect([what, shown, await place(page)]).toEqual([what, expected === undefined ? [] : ["new"], before]);
+              // a button of the page takes its click, and the focus with it
+              if (name === "outside") expect([what, text?.slice(0, 4)]).toEqual([what, expected?.slice(0, 4)]);
+              else expect([what, text]).toEqual([what, expected]);
+              expect([what, Number(await page.locator("#counter").innerText())]).toEqual([what, count + (name === "outside" ? 1 : 0)]);
+              // once it is over, a click means what it says again
+              if (name === "more") {
+                await page.locator(MORE).dispatchEvent("click", { detail: 1 });
+                expect([what, (await standing(page)).shown]).toEqual([what, expected === undefined ? ["day"] : ["day", "new"]]);
+                await page.keyboard.press("Escape");
+              }
+              if (expected !== undefined) await page.keyboard.press("Escape");
+              expect([what, (await standing(page)).shown]).toEqual([what, []]);
+            }
+          }
+        }),
+      ),
+    ),
+  );
+  // a button that was let go outside of the browser, where nobody told the page
+  await pages.open(layered(), WIDE, async (page) => {
+    const free = await freePlace(page, "month");
+    await page.mouse.dblclick(free.x, free.y);
+    await page.keyboard.type("Text");
+    await page.evaluate(() => {
+      const init = { pointerId: 7, pointerType: "mouse", isPrimary: true, bubbles: true, cancelable: true };
+      const day = document.querySelector('.k2-tcal-week [data-day="2027-03-02"]')!;
+      day.dispatchEvent(new PointerEvent("pointerdown", { ...init, buttons: 1 }));
+      day.dispatchEvent(new PointerEvent("pointermove", { ...init, buttons: 0 }));
+    });
+    await nextFrames(page);
+    await page.locator(MORE).dispatchEvent("click", { detail: 1 });
+    expect((await standing(page)).shown).toEqual(["day", "new"]);
   });
 }, 60_000);
 

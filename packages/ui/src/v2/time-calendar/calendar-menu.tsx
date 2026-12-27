@@ -5,6 +5,7 @@ import type { Clicks } from "./clicks";
 import type { Creating } from "./creating";
 import { DAY_MINUTES, dayOfKey, dayOfMinute } from "./days";
 import { editMessages } from "./edit-messages";
+import { titleOfNew } from "./layers";
 import { halfHour, oneHour, type Times, wholeDay } from "./target";
 
 /** The menu of the calendar: the application's own on an entry, and creating and opening on a day or an hour. */
@@ -110,7 +111,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
         calendar.closeWindow();
         stays = calendar.closeOnRoll(close);
       }}
-      focusAfter={() => root.querySelector<HTMLElement>(".k2-tcal-new-title") ?? origin?.()}
+      focusAfter={() => titleOfNew(root) ?? origin?.()}
     />
   );
 };

@@ -3,6 +3,7 @@ import type { SaveChange } from "./changes";
 import { clamp, dayOfKey, keyOfDay } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
+import { titleOfNew } from "./layers";
 import { type Pressed, watchPress } from "./press";
 
 const closest = (target: EventTarget | null, name: string): HTMLElement | undefined =>
@@ -67,13 +68,14 @@ export const watchClicks = (
     const day = keyOfDay(clamp(calendar.from(), entry.first, entry.until));
     calendar.openWindow(
       { kind: "card", entry, anchor: () => (now() ?? dayCell(day))?.getBoundingClientRect(), beside, ...(x !== undefined && { x }) },
-      () => now() ?? anyDay(),
+      () => titleOfNew(root) ?? now() ?? anyDay(),
     );
     return true;
   };
   const listDay = (key: string, back?: HTMLElement) => {
-    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect() }, () =>
-      back?.isConnected ? back : (focusCell(key) ?? anyDay()),
+    calendar.openWindow(
+      { kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect() },
+      () => titleOfNew(root) ?? (back?.isConnected ? back : (focusCell(key) ?? anyDay())),
     );
   };
 

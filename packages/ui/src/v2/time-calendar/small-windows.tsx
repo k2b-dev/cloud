@@ -1,6 +1,6 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { coveredForEscape, standAbove } from "../../internal/open-layers";
+import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
 import { type Calendar, useCalendar } from "./calendar";
 import { isSameEntry } from "./changes";
@@ -8,6 +8,7 @@ import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
 import { entryMessages } from "./entry-messages";
+import { isInFront } from "./layers";
 import { eventTone, toneStyle } from "./tones";
 
 /** The one small window that lies on the picture. */
@@ -71,7 +72,7 @@ export const placeOf = (shown: { kind?: SmallWindow["kind"]; beside?: boolean; x
  * takes the key first, an input method needs it for itself, and while the page hides the calendar it means what shows instead.
  */
 export const isEscapeFor = (event: KeyboardEvent, root: Element, calendar: Calendar): boolean =>
-  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && !calendar.isHidden() && !coveredForEscape(root);
+  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && !calendar.isHidden() && isInFront(root);
 
 /** The surface: above everything on the page, beside what it belongs to, and closed by what people expect to close it. */
 const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLElement | undefined; children: JSX.Element }) => {
@@ -92,7 +93,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     };
     place();
     (props.focus?.() ?? root).focus({ preventScroll: true });
-    calendar.followWindow(place);
+    onCleanup(calendar.followWindow(place));
     const grown = new ResizeObserver(place);
     grown.observe(root);
     const stop = new AbortController();
@@ -120,7 +121,6 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     );
     const uncover = calendar.cover(root);
     onCleanup(() => {
-      calendar.followWindow(undefined);
       grown.disconnect();
       stop.abort();
       uncover();
