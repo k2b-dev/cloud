@@ -29,9 +29,10 @@ const demo = async (
     head: ['document.documentElement.classList.add("k2-ui")'],
     ...options,
   });
+  const errors = pageErrors(page);
   try {
     await steps(page);
-    expect(pageErrors(page)).toEqual([]);
+    expect(errors).toEqual([]);
   } finally {
     await page.close();
   }
@@ -203,7 +204,7 @@ for (const label of ["Angebote freigeben", "Erinnerungen senden"])
           await settled(page);
           expect(await focused(page)).toEqual([label, true]);
           expect(await pressed.locator("xpath=../self::*[@data-set]").count()).toBe(set ? 1 : 0);
-          expect(await pressed.isVisible()).toBe(true);
+          await pressed.waitFor({ state: "visible" });
         }
         // a live update that no press started
         await change(page, { reversed: true, turn: 20 });
