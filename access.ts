@@ -1,0 +1,950 @@
+import { err, fail, ok, type Result } from "@k2b/stdlib";
+import type { SQLQuery } from "bun";
+import { HTTPException } from "hono/http-exception";
+import { type ManagerCandidate, removesLastManager } from "../../access/managers";
+import { accessMessages } from "../../access/messages";
+import { sql } from "../../runtime/clients";
+import { recursiveGroupIdsSubquery, recursiveServiceAccountGroupIdsSubquery } from "../../services/accounts/group-sql";
+import { toPgUuidArray } from "../../services/postgres";
+import type { ServiceAccountKind } from "../../services/service-accounts";
+import type { RequestAuthority } from "../middleware/auth";
+import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../request-timeout";
+
+export type AccessDb = typeof sql;
+
+// ==========================
+// Permission Levels
+// ==========================
+
+export const PERMISSION_LEVELS = ["none", "read", "write", "admin"] as const;
+export type PermissionLevel = (typeof PERMISSION_LEVELS)[number];
+
+/** Compare permission levels (returns true if a >= b) */
+export const hasPermission = (userLevel: PermissionLevel, requiredLevel: PermissionLevel): boolean => {
+  const levels = PERMISSION_LEVELS;
+  return levels.indexOf(userLevel) >= levels.indexOf(requiredLevel);
+};
+
+// ==========================
+// Principal Types
+// ==========================
+
+export type PrincipalType = "user" | "group" | "service_account" | "authenticated" | "public";
+
+export type Principal =
+  | { type: "user"; userId: string }
+  | { type: "group"; groupId: string }
+  | { type: "service_account"; serviceAccountId: string }
+  | { type: "authenticated" }
+  | { type: "public" };
+
+export type AccessSubject =
+  | { type: "user"; userId: string; delegatedByServiceAccountId?: string | null }
+  | { type: "service_account"; serviceAccountId: string };
+
+export type EffectiveGroup = {
+  id: string;
+  name: string;
+};
+
+export type AccessPrincipalColumns = {
+  userId: SQLQuery;
+  groupId: SQLQuery;
+  serviceAccountId: SQLQuery;
+  authenticatedOnly: SQLQuery;
+  /**
+   * The level of the entry. With it the predicates also match public entries for Code, which may only read them, whatever
+   * level they give. So read every level through `buildAccessPrincipalPermission()` and never from this column. Without
+   * it, Code matches no public entry.
+   */
+  permission?: SQLQuery;
+};
+
+export type AccessPrincipalTierConditions = {
+  serviceAccount: SQLQuery;
+  user: SQLQuery;
+  group: SQLQuery;
+  authenticated: SQLQuery;
+  public: SQLQuery;
+};
+
+// ==========================
+// Access Entry Types
+// ==========================
+
+export type AccessEntry = {
+  id: string;
+  principal: Principal;
+  permission: PermissionLevel;
+  createdAt: string;
+  // Resolved display info (populated by service)
+  displayName?: string;
+  groupLabel?: string;
+  avatarHash?: string | null;
+  serviceAccountKind?: ServiceAccountKind;
+  serviceAccountHandle?: string;
+  serviceAccountDescription?: string;
+  serviceAccountHref?: string;
+};
+
+export type AccessUserSource =
+  | { type: "direct" }
+  | {
+      type: "group";
+      /** Top-level group from the access grant, not the nested membership group. */
+      groupId: string;
+      groupName: string;
+    };
+
+export type AccessUser = {
+  id: string;
+  uid: string;
+  displayName: string;
+  avatarHash: string | null;
+  permission: Exclude<PermissionLevel, "none">;
+  source: AccessUserSource;
+};
+
+type DbAccess = {
+  id: string;
+  user_id: string | null;
+  group_id: string | null;
+  service_account_id: string | null;
+  authenticated_only: boolean;
+  permission: PermissionLevel;
+  created_at: Date;
+};
+
+type DbAccessUser = {
+  id: string;
+  uid: string;
+  display_name: string;
+  avatar_hash: string | null;
+  permission: Exclude<PermissionLevel, "none">;
+  direct: boolean;
+  source_group_id: string | null;
+  source_group_name: string | null;
+};
+
+// ==========================
+// Helper Functions
+// ==========================
+
+const uniqueIds = (values: string[] | null | undefined): string[] => [...new Set((values ?? []).filter(Boolean))];
+
+const escapeLikePattern = (value: string): string => value.replace(/[\\%_]/g, (match) => `\\${match}`);
+
+const PERMISSION_RANK: Record<PermissionLevel, number> = {
+  none: 1,
+  read: 2,
+  write: 3,
+  admin: 4,
+};
+
+/**
+ * Builds a typed access principal from one database access row.
+ */
+const principalFromDb = (row: DbAccess): Principal => {
+  if (row.user_id) return { type: "user", userId: row.user_id };
+  if (row.group_id) return { type: "group", groupId: row.group_id };
+  if (row.service_account_id) return { type: "service_account", serviceAccountId: row.service_account_id };
+  if (row.authenticated_only) return { type: "authenticated" };
+  return { type: "public" };
+};
+
+/**
+ * Maps raw access rows into the normalized AccessEntry shape used by app services.
+ */
+const mapToAccessEntry = (row: DbAccess): AccessEntry => ({
+  id: row.id,
+  principal: principalFromDb(row),
+  permission: row.permission,
+  createdAt: row.created_at.toISOString(),
+});
+
+// ==========================
+// Core Access Service
+// ==========================
+
+/** An app looks after the account and may remove it at any time, so it never manages anything. The database refuses it too. */
+const managedAccountCannotManage = () => err.badInput("The account of a Code or of an app cannot receive manage access");
+
+/**
+ * Create a new access entry.
+ * Returns the created entry ID.
+ */
+export const createAccess = async (
+  params: { principal: Principal; permission: PermissionLevel },
+  db: AccessDb = sql,
+): Promise<Result<{ id: string }>> => {
+  const { principal, permission } = params;
+
+  let userId: string | null = null;
+  let groupId: string | null = null;
+  let serviceAccountId: string | null = null;
+  let authenticatedOnly = false;
+
+  if (principal.type === "user") {
+    userId = principal.userId;
+    // Verify user exists
+    const [user] = await db<{ id: string }[]>`
+      SELECT id FROM auth.users WHERE id = ${userId}::uuid
+    `;
+    if (!user) {
+      return fail(err.notFound("User"));
+    }
+  } else if (principal.type === "group") {
+    groupId = principal.groupId;
+    // Verify group exists
+    const [group] = await db<{ id: string }[]>`
+      SELECT id FROM auth.groups WHERE id = ${groupId}::uuid
+    `;
+    if (!group) {
+      return fail(err.notFound("Group"));
+    }
+  } else if (principal.type === "service_account") {
+    serviceAccountId = principal.serviceAccountId;
+    const [serviceAccount] = await db<{ id: string; managed: boolean }[]>`
+      SELECT id, managed_by_app IS NOT NULL AS managed FROM auth.service_accounts WHERE id = ${serviceAccountId}::uuid AND status = 'active' FOR SHARE
+    `;
+    if (!serviceAccount) {
+      return fail(err.notFound("Service account"));
+    }
+    if (serviceAccount.managed && permission === "admin") return fail(managedAccountCannotManage());
+  } else if (principal.type === "authenticated") {
+    authenticatedOnly = true;
+  }
+  // public: user/group null, authenticated_only false
+
+  const [row] = await db<{ id: string }[]>`
+    INSERT INTO auth.access (user_id, group_id, service_account_id, authenticated_only, permission)
+    VALUES (${userId}::uuid, ${groupId}::uuid, ${serviceAccountId}::uuid, ${authenticatedOnly}, ${permission}::auth.permission_level)
+    RETURNING id
+  `;
+
+  if (!row) {
+    return fail(err.internal("Failed to create access entry"));
+  }
+
+  return ok({ id: row.id });
+};
+
+/**
+ * Get an access entry by ID.
+ */
+export const getAccess = async (params: { id: string }, db: AccessDb = sql): Promise<AccessEntry | null> => {
+  const [row] = await db<DbAccess[]>`
+    SELECT id, user_id, group_id, service_account_id, authenticated_only, permission, created_at
+    FROM auth.access
+    WHERE id = ${params.id}::uuid
+  `;
+  return row ? mapToAccessEntry(row) : null;
+};
+
+/**
+ * Update an access entry's permission level.
+ */
+export const updateAccess = async (params: { id: string; permission: PermissionLevel }, db: AccessDb = sql): Promise<Result<void>> => {
+  if (params.permission === "admin") {
+    const [account] = await db`SELECT account.id FROM auth.service_accounts account
+      JOIN auth.access entry ON entry.service_account_id = account.id
+      WHERE entry.id = ${params.id}::uuid AND account.managed_by_app IS NOT NULL FOR SHARE OF account`;
+    if (account) return fail(managedAccountCannotManage());
+  }
+  const result = await db`
+    UPDATE auth.access
+    SET permission = ${params.permission}::auth.permission_level
+    WHERE id = ${params.id}::uuid
+  `;
+
+  if (result.count === 0) {
+    return fail(err.notFound("Access entry"));
+  }
+
+  return ok();
+};
+
+// Leave half the ordinary request budget for authorization, the mutation and its response.
+const ACCESS_DIRECTORY_LOCK_TIMEOUT_MS = (REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 2;
+
+const ACCESS_DIRECTORY_TABLES = [
+  "auth.groups",
+  "auth.group_groups_v2",
+  "auth.user_groups_v2",
+  "auth.service_account_groups",
+  "auth.ipa_user_effective_groups",
+  "settings.entries",
+] as const;
+
+/** Acquire the whole authority set without retaining partial locks while waiting on a writer. */
+const lockAccessDirectory = async (db: AccessDb): Promise<void> => {
+  const [settings] = await db<{ timeout: number; isolation: string }[]>`SELECT setting::int AS timeout,
+    current_setting('transaction_isolation') AS isolation FROM pg_settings WHERE name = 'statement_timeout'`;
+  if (!settings || settings.isolation !== "read committed") throw new Error("Access mutations require a READ COMMITTED transaction");
+  const deadline = performance.now() + Math.min(settings.timeout || ACCESS_DIRECTORY_LOCK_TIMEOUT_MS, ACCESS_DIRECTORY_LOCK_TIMEOUT_MS);
+  for (;;) {
+    if (performance.now() >= deadline) throw new AccessMutationBusyError();
+    let blockedTable: (typeof ACCESS_DIRECTORY_TABLES)[number] = ACCESS_DIRECTORY_TABLES[0];
+    await db`SAVEPOINT access_mutation_directory`;
+    try {
+      for (const table of ACCESS_DIRECTORY_TABLES) {
+        blockedTable = table;
+        // Identifiers come exclusively from the platform's constant table list.
+        await db.unsafe(`LOCK TABLE ${table} IN SHARE MODE NOWAIT`);
+      }
+      await db`RELEASE SAVEPOINT access_mutation_directory`;
+      return;
+    } catch (error) {
+      // IPA sync/provider transitions touch these tables in different orders.
+      // Release every partial lock before waiting, so that writer can finish.
+      await db`ROLLBACK TO SAVEPOINT access_mutation_directory`;
+      await db`RELEASE SAVEPOINT access_mutation_directory`;
+      if (!(error && typeof error === "object" && "errno" in error && error.errno === "55P03")) throw error;
+    }
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) throw new AccessMutationBusyError();
+    await db`SAVEPOINT access_mutation_directory_wait`;
+    try {
+      await db`SELECT set_config('statement_timeout', ${String(remaining)}, true)`;
+      // SHARE conflicts with autovacuum/ANALYZE as well as directory writes.
+      // Wait on this table alone, release it, then attempt the complete set.
+      await db.unsafe(`LOCK TABLE ${blockedTable} IN SHARE MODE`);
+    } catch (error) {
+      if (error && typeof error === "object" && "errno" in error && error.errno === "57014") throw new AccessMutationBusyError();
+      throw error;
+    } finally {
+      // This releases the wait lock and restores the caller's statement timeout.
+      await db`ROLLBACK TO SAVEPOINT access_mutation_directory_wait`;
+      await db`RELEASE SAVEPOINT access_mutation_directory_wait`;
+    }
+  }
+};
+
+/** Identity contention or an exhausted directory wait; retry the complete grant transaction. */
+export class AccessMutationBusyError extends HTTPException {
+  readonly code = "CONFLICT";
+  readonly retryable = true;
+
+  constructor() {
+    const message = "Access permissions are being updated. Try again.";
+    super(409, { message, res: Response.json({ code: "CONFLICT", message, retryable: true }, { status: 409 }) });
+    this.name = "AccessMutationBusyError";
+  }
+}
+
+/**
+ * Retain the live account and directory authority for a normal grant mutation.
+ * Call inside the write transaction BEFORE locking the target; then lock the
+ * target with the same lock every grant/ownership mutation uses and recheck the
+ * manager's effective permission on this connection. This helper grants nothing.
+ * `subject: null` is reserved for trusted initialization/recovery, not requests.
+ * Pass the recipient principal on create or accessId on update/delete so account
+ * deletion cannot invert the account -> target lock order through an FK cascade.
+ * Use READ COMMITTED. Wait for directory maintenance before taking identity locks, within half the
+ * ordinary request budget (or the caller's shorter timeout). Identity row
+ * contention still aborts immediately to avoid account-deletion cascade inversions.
+ */
+export const lockAccessMutationAuthority = async (
+  params: { subject: AccessSubject | null; principal?: Principal; accessId?: string | SQLQuery },
+  db: AccessDb,
+): Promise<boolean> => {
+  try {
+    await lockAccessDirectory(db);
+
+    const { subject, principal, accessId } = params;
+    const [entry] = accessId
+      ? await db<
+          { service_account_id: string | null; user_id: string | null }[]
+        >`SELECT service_account_id, user_id FROM auth.access WHERE id = ${accessId}::uuid`
+      : [];
+    const accountIds = uniqueIds([
+      subject?.type === "service_account" ? subject.serviceAccountId : (subject?.delegatedByServiceAccountId ?? ""),
+      principal?.type === "service_account" ? principal.serviceAccountId : (entry?.service_account_id ?? ""),
+    ]);
+    const accounts = accountIds.length
+      ? await db<
+          { id: string; status: string; owned_by_user_id: string | null }[]
+        >`SELECT id, status, owned_by_user_id FROM auth.service_accounts
+          WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) ORDER BY id FOR SHARE NOWAIT`
+      : [];
+    const subjectAccountId = subject?.type === "service_account" ? subject.serviceAccountId : subject?.delegatedByServiceAccountId;
+    if (subjectAccountId && !accounts.some((account) => account.id === subjectAccountId && account.status === "active")) return false;
+    const userIds = uniqueIds([
+      subject?.type === "user" ? subject.userId : "",
+      principal?.type === "user" ? principal.userId : (entry?.user_id ?? ""),
+      ...accounts.flatMap((account) => (account.owned_by_user_id ? [account.owned_by_user_id] : [])),
+    ]);
+    const people = userIds.length
+      ? await db<
+          { id: string; active: boolean }[]
+        >`SELECT id, (account_expires IS NULL OR account_expires > statement_timestamp()) AS active
+          FROM auth.users WHERE id = ANY(${toPgUuidArray(userIds)}::uuid[]) ORDER BY id FOR SHARE NOWAIT`
+      : [];
+    if (subject?.type === "user" && !people.some((person) => person.id === subject.userId && person.active)) return false;
+    return true;
+  } catch (error) {
+    if (error && typeof error === "object" && "errno" in error && error.errno === "55P03") throw new AccessMutationBusyError();
+    throw error;
+  }
+};
+
+/**
+ * Refuse a grant change that would leave a resource without a manager.
+ *
+ * Pass the resource's entries before and after the change, read in the
+ * transaction that writes it after locking the resource, so concurrent changes
+ * see each other. A manager is an `admin` entry for a user, a group, all
+ * signed-in people, or an account of the organization that was created by hand;
+ * service-account entries need their `serviceAccountFacts` or their
+ * `serviceAccountKind`. Only a change from at least one
+ * manager to none fails, with status 409 and code `LAST_MANAGER`. An app whose
+ * own precedence lets another entry shadow `admin` drops the shadowed entries
+ * from both lists first. An app whose permission editor names `admin`
+ * differently passes that localized name as `level`, so the message uses the
+ * word the person sees; it defaults to the editor's “Manage”.
+ */
+export const ensureManagerRemains = (params: {
+  before: readonly ManagerCandidate[];
+  after: readonly ManagerCandidate[];
+  locale?: string | null;
+  level?: string;
+}): Result<void> => {
+  if (!removesLastManager(params.before, params.after)) return ok();
+  const { t } = accessMessages.resolve(params.locale ? [params.locale] : []);
+  return fail({ code: "LAST_MANAGER", message: t.lastManager({ level: params.level ?? t.manage }), status: 409 });
+};
+
+type EffectiveGroupParams = { userId: string | null; serviceAccountId?: never } | { serviceAccountId: string | null; userId?: never };
+
+/** Resolve authoritative memberships; machine recipients inherit local groups only. */
+export const getEffectiveGroups = async (params: EffectiveGroupParams, db: AccessDb = sql): Promise<EffectiveGroup[]> => {
+  const groupIds = params.userId
+    ? recursiveGroupIdsSubquery(params.userId)
+    : params.serviceAccountId
+      ? recursiveServiceAccountGroupIdsSubquery(params.serviceAccountId)
+      : null;
+  if (!groupIds) return [];
+  const rows = await db<{ id: string; name: string }[]>`
+    SELECT g.id, g.name
+    FROM auth.groups g
+    WHERE g.id IN (${groupIds})
+    ORDER BY g.name
+  `;
+  return rows;
+};
+
+export const getEffectiveGroupIds = async (params: EffectiveGroupParams, db: AccessDb = sql): Promise<string[]> =>
+  (await getEffectiveGroups(params, db)).map((group) => group.id);
+
+/**
+ * Delete an access entry.
+ */
+export const deleteAccess = async (params: { id: string }, db: AccessDb = sql): Promise<Result<void>> => {
+  const result = await db`
+    DELETE FROM auth.access
+    WHERE id = ${params.id}::uuid
+  `;
+
+  if (result.count === 0) {
+    return fail(err.notFound("Access entry"));
+  }
+
+  return ok();
+};
+
+// ==========================
+// Resource Access Helpers
+// ==========================
+
+/**
+ * Generic interface for resource access junction tables.
+ * Each app implements this to connect their resources to auth.access.
+ */
+export type ResourceAccessAdapter<TResourceId = string> = {
+  /**
+   * Whether any resource in this adapter has an effective read/write/admin right.
+   * Use an existence query, never enumerate resources. Preserve domain eligibility,
+   * principal semantics, resource binding and credential ceilings. Use db and signal.
+   * The key of another app's object can ask too: its binding counts only when `appId` is this app.
+   * Optional for existing adapters; required when selected by appAccess.resources().
+   */
+  hasAnyRight?: (subject: AccessSubject, context: { authority: RequestAuthority; db: AccessDb; signal: AbortSignal }) => Promise<boolean>;
+  /** Get all access entries for a resource */
+  list: (resourceId: TResourceId) => Promise<AccessEntry[]>;
+  /** Add an access entry to a resource */
+  add: (resourceId: TResourceId, accessId: string) => Promise<Result<void>>;
+  /** Remove an access entry from a resource */
+  remove: (resourceId: TResourceId, accessId: string) => Promise<Result<void>>;
+  /** Count access entries for a resource */
+  count: (resourceId: TResourceId) => Promise<number>;
+};
+
+type PrincipalTierParams = {
+  userId: string | SQLQuery | null;
+  serviceAccountId: string | SQLQuery | null;
+  authenticated: boolean | SQLQuery;
+  columns: AccessPrincipalColumns;
+};
+
+/** Read from the stored account, never from a caller-provided fact or optional opt-in flag. */
+const isCodeSubject = (serviceAccountId: string | SQLQuery) => sql`EXISTS (
+    SELECT 1 FROM auth.service_accounts code_account
+    WHERE code_account.id = ${serviceAccountId}::uuid AND code_account.managed_by_app = 'core' AND code_account.managed_for_type = 'core.code'
+  )`;
+
+const isPublicEntry = (columns: AccessPrincipalColumns) => sql`(
+      ${columns.userId} IS NULL
+      AND ${columns.groupId} IS NULL
+      AND ${columns.serviceAccountId} IS NULL
+      AND ${columns.authenticatedOnly} = false
+    )`;
+
+const principalTierConditions = (params: PrincipalTierParams): AccessPrincipalTierConditions => {
+  const { userId, serviceAccountId, authenticated, columns } = params;
+  // A known user or anonymous subject does not need machine-membership tables.
+  // Batched readers pass SQL expressions, so both membership branches remain.
+  const userGroups = userId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveGroupIdsSubquery(userId)})`;
+  // Holds only accounts of the organization, so the group of any other account gives it nothing.
+  const serviceAccountGroups =
+    serviceAccountId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveServiceAccountGroupIdsSubquery(serviceAccountId)})`;
+  return {
+    serviceAccount: sql`${columns.serviceAccountId} = ${serviceAccountId}::uuid`,
+    user: sql`${columns.userId} = ${userId}::uuid`,
+    group: sql`(${userGroups} OR ${serviceAccountGroups})`,
+    authenticated: sql`${authenticated} AND ${columns.authenticatedOnly} = true`,
+    public:
+      columns.permission || serviceAccountId === null
+        ? isPublicEntry(columns)
+        : sql`${isPublicEntry(columns)} AND NOT ${isCodeSubject(serviceAccountId)}`,
+  };
+};
+
+const principalPermission = (params: Pick<PrincipalTierParams, "serviceAccountId"> & { columns: Required<AccessPrincipalColumns> }) => {
+  const { serviceAccountId, columns } = params;
+  if (serviceAccountId === null) return columns.permission;
+  return sql`(CASE WHEN ${columns.permission} > 'read'::auth.permission_level AND ${isPublicEntry(columns)} AND ${isCodeSubject(serviceAccountId)}
+    THEN 'read'::auth.permission_level ELSE ${columns.permission} END)`;
+};
+
+/**
+ * Build canonical principal predicates for one auth.access row, separated by
+ * precedence tier.
+ *
+ * Apps provide column fragments because access rows are commonly joined under
+ * different aliases. The subject is authoritative: group membership is always
+ * resolved recursively from its user or service-account id and never accepted from a caller.
+ * Resource binding, credential scopes, and permission precedence remain the
+ * responsibility of the app using the predicate. Pass `columns.permission` to
+ * let Code read what is public, and read the level of an entry through
+ * `buildAccessPrincipalPermission()` then.
+ */
+export const buildAccessPrincipalTierConditions = (params: {
+  subject: AccessSubject | null;
+  columns: AccessPrincipalColumns;
+}): AccessPrincipalTierConditions =>
+  principalTierConditions({
+    userId: params.subject?.type === "user" ? params.subject.userId : null,
+    serviceAccountId: params.subject?.type === "service_account" ? params.subject.serviceAccountId : null,
+    authenticated: params.subject?.type === "user",
+    columns: params.columns,
+  });
+
+/**
+ * The level that a matching entry gives the subject, as an `auth.permission_level`. It is the level of the entry, except
+ * that Code only reads what is public. Use it wherever a query with `columns.permission` in its predicate returns,
+ * compares, or sorts by a level.
+ */
+export const buildAccessPrincipalPermission = (params: {
+  subject: AccessSubject | null;
+  columns: Required<AccessPrincipalColumns>;
+}): SQLQuery =>
+  principalPermission({
+    serviceAccountId: params.subject?.type === "service_account" ? params.subject.serviceAccountId : null,
+    columns: params.columns,
+  });
+
+const anyPrincipalTier = (tiers: AccessPrincipalTierConditions): SQLQuery =>
+  sql`(${tiers.serviceAccount} OR ${tiers.user} OR ${tiers.group} OR ${tiers.authenticated} OR ${tiers.public})`;
+
+/** Build one predicate that matches every principal tier for the subject. */
+export const buildAccessPrincipalCondition = (params: { subject: AccessSubject | null; columns: AccessPrincipalColumns }): SQLQuery => {
+  const tiers = buildAccessPrincipalTierConditions(params);
+  return anyPrincipalTier(tiers);
+};
+
+/** The columns of an `auth.access` row called `a`. */
+const accessRow = (): Required<AccessPrincipalColumns> => ({
+  userId: sql`a.user_id`,
+  groupId: sql`a.group_id`,
+  serviceAccountId: sql`a.service_account_id`,
+  authenticatedOnly: sql`a.authenticated_only`,
+  permission: sql`a.permission`,
+});
+
+/**
+ * Get the effective permission level for an actor on a resource.
+ * Returns the highest permission from:
+ * - Direct user or service-account access
+ * - Direct and nested group memberships for users and active accounts of the organization
+ * - Authenticated access for people, including guests
+ * - Public access for every subject, including anonymous callers
+ * Code has its own direct entry, and it reads what is public, also when the public entry allows more.
+ *
+ * Pass the transaction that locked the resource as `db` to authorize a change
+ * against the grants it writes.
+ */
+export const getEffectivePermission = async (
+  params: {
+    accessIds: string[];
+    subject?: AccessSubject | null;
+    /** @deprecated Pass subject instead. */
+    userId?: string | null;
+    /** @deprecated Membership is resolved from userId and this value is intentionally ignored. */
+    userGroups?: string[];
+    /** @deprecated Pass subject instead. */
+    serviceAccountId?: string | null;
+  },
+  db: AccessDb = sql,
+): Promise<PermissionLevel> => {
+  const accessIds = params.accessIds ?? [];
+  const subject =
+    "subject" in params
+      ? (params.subject ?? null)
+      : params.userId
+        ? { type: "user" as const, userId: params.userId }
+        : params.serviceAccountId
+          ? { type: "service_account" as const, serviceAccountId: params.serviceAccountId }
+          : null;
+  const legacyServiceAccountId = !("subject" in params) && !params.userId ? (params.serviceAccountId ?? null) : null;
+
+  if (accessIds.length === 0) return "none";
+
+  // Legacy callers did not provide resource binding or scope context. Keep
+  // their service-account lookup direct-only so the shared principal
+  // semantics require an explicit AccessSubject migration.
+  const columns = accessRow();
+  const principalMatch = legacyServiceAccountId
+    ? sql`a.service_account_id = ${legacyServiceAccountId}::uuid`
+    : buildAccessPrincipalCondition({ subject, columns });
+  // `none` is the lowest and `admin` the highest value of the type.
+  const rows = await db<{ permission: PermissionLevel }[]>`
+    SELECT ${buildAccessPrincipalPermission({ subject, columns })} AS permission
+    FROM auth.access a
+    WHERE a.id = ANY(${toPgUuidArray(accessIds)}::uuid[])
+      AND ${principalMatch}
+    ORDER BY 1 DESC
+    LIMIT 1
+  `;
+
+  return rows[0]?.permission ?? "none";
+};
+
+/**
+ * The permission a subject holds as a member: through its own, group, or authenticated grants, never through public
+ * access. Anyone with the link reads a public resource, so public access alone never shows who else has access.
+ * Pass the result to decide who may read a resource's `AccessMember` list.
+ */
+export const getMemberPermission = async (
+  params: { accessIds: string[]; subject: AccessSubject | null },
+  db: AccessDb = sql,
+): Promise<PermissionLevel> => {
+  if (params.accessIds.length === 0 || !params.subject) return "none";
+  const tiers = buildAccessPrincipalTierConditions({ subject: params.subject, columns: accessRow() });
+  const rows = await db<{ permission: PermissionLevel }[]>`
+    SELECT a.permission
+    FROM auth.access a
+    WHERE a.id = ANY(${toPgUuidArray(params.accessIds)}::uuid[])
+      AND (${tiers.serviceAccount} OR ${tiers.user} OR ${tiers.group} OR ${tiers.authenticated})
+    ORDER BY
+      CASE permission
+        WHEN 'admin' THEN 4
+        WHEN 'write' THEN 3
+        WHEN 'read' THEN 2
+        WHEN 'none' THEN 1
+      END DESC
+    LIMIT 1
+  `;
+  return rows[0]?.permission ?? "none";
+};
+
+/** A Postgres UUID[] literal that keeps `null` entries in place. */
+const uuidArrayWithNulls = (values: readonly (string | null)[]): string => `{${values.map((value) => value ?? "NULL").join(",")}}`;
+
+/**
+ * Effective permissions for shared or independent subject/resource pairs, with one query.
+ * Each position uses `getEffectivePermission()`'s direct, nested-group, authenticated
+ * and public rules, raised by an optional entry-established minimum.
+ * Use it where one decision is needed for many readers, such as a live
+ * channel's `authorize`. Pass the caller's database or transaction as the second
+ * argument to read its current grants and memberships; results are never cached.
+ */
+export const getEffectivePermissions = async (
+  params:
+    | {
+        /** Grant IDs, or a subquery selecting one uuid column from the resource's junction table. */
+        accessIds: readonly string[] | SQLQuery;
+        subjects: readonly AccessSubject[];
+      }
+    | {
+        /** One independent subject/resource decision per position, evaluated in one statement. */
+        resources: readonly {
+          accessIds: readonly string[] | SQLQuery;
+          subject: AccessSubject | null;
+          /** A minimum already established by the entry, combined with grants in this statement. */
+          atLeast?: PermissionLevel;
+        }[];
+      },
+  db: AccessDb = sql,
+): Promise<PermissionLevel[]> => {
+  const resources = "resources" in params ? params.resources : params.subjects.map((subject) => ({ accessIds: params.accessIds, subject }));
+  if (resources.length === 0) return [];
+  if (resources.every((resource) => Array.isArray(resource.accessIds) && resource.accessIds.length === 0 && !("atLeast" in resource)))
+    return resources.map(() => "none");
+  const grantIds = (accessIds: readonly string[] | SQLQuery): SQLQuery =>
+    Array.isArray(accessIds) ? sql`${toPgUuidArray([...accessIds])}::uuid[]` : sql`ARRAY(${accessIds})::uuid[]`;
+  const requests =
+    "resources" in params
+      ? params.resources
+          .map(
+            ({ subject, accessIds, atLeast }, position) => sql`SELECT ${position + 1}::int AS position,
+      ${subject?.type === "user" ? subject.userId : null}::uuid AS user_id,
+      ${subject?.type === "service_account" ? subject.serviceAccountId : null}::uuid AS service_account_id,
+      ${grantIds(accessIds)} AS access_ids, ${atLeast ?? "none"}::auth.permission_level AS at_least`,
+          )
+          .reduce((all, row) => sql`${all} UNION ALL ${row}`)
+      : sql`SELECT position, user_id, service_account_id, ${grantIds(params.accessIds)} AS access_ids, 'none'::auth.permission_level AS at_least
+      FROM unnest(${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "user" ? subject.userId : null)))}::uuid[],
+        ${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "service_account" ? subject.serviceAccountId : null)))}::uuid[])
+      WITH ORDINALITY AS subjects(user_id, service_account_id, position)`;
+  const reader = {
+    userId: sql`s.user_id`,
+    serviceAccountId: sql`s.service_account_id`,
+    authenticated: sql`s.user_id IS NOT NULL`,
+    columns: accessRow(),
+  };
+  const rows = await db<{ position: number; permission: PermissionLevel | null }[]>`
+    SELECT s.position::int AS position, GREATEST(s.at_least, COALESCE((
+      SELECT ${principalPermission(reader)}
+      FROM auth.access a
+      WHERE a.id = ANY(s.access_ids)
+        AND ${anyPrincipalTier(principalTierConditions(reader))}
+      ORDER BY 1 DESC
+      LIMIT 1
+    ), 'none'::auth.permission_level)) AS permission
+    FROM (${requests}) s
+  `;
+  const permissions = resources.map((): PermissionLevel => "none");
+  for (const row of rows) permissions[row.position - 1] = row.permission ?? "none";
+  return permissions;
+};
+
+/** Bounded background recipient projection, including all-signed-in grants.
+ * Unlike a share/member picker, this enumerates actual people who currently hold the requested right.
+ * Apps with precedence/deny rules must narrow these candidates with their own permission resolver.
+ */
+export async function listAccessRecipientUserIds(
+  params: {
+    accessIds: readonly string[];
+    afterId?: string;
+    userId?: string;
+    limit: number;
+    minimumPermission?: "write" | "admin";
+  },
+  db: AccessDb = sql,
+): Promise<string[]> {
+  if (!params.accessIds.length) return [];
+  const rows = await db<{ id: string }[]>`WITH RECURSIVE memberships(user_id,group_id) AS (
+    SELECT user_id,group_id FROM auth.user_groups_v2
+    UNION
+    SELECT m.user_id,g.parent_group_id FROM memberships m JOIN auth.group_groups_v2 g ON g.child_group_id=m.group_id
+  ) SELECT u.id FROM auth.users u WHERE u.profile='user'
+    AND u.id>${params.afterId ?? "00000000-0000-0000-0000-000000000000"}::uuid
+    AND (${params.userId ?? null}::uuid IS NULL OR u.id=${params.userId ?? null}::uuid)
+    AND EXISTS(SELECT 1 FROM auth.access a WHERE a.id=ANY(${toPgUuidArray([...params.accessIds])}::uuid[])
+      AND (a.permission='admin' OR (${params.minimumPermission === "write"} AND a.permission='write'))
+      AND (a.user_id=u.id OR a.authenticated_only OR a.group_id IN (SELECT group_id FROM memberships WHERE user_id=u.id)))
+    ORDER BY u.id LIMIT ${Math.min(50, Math.max(1, params.limit))}`;
+  return rows.map((row) => row.id);
+}
+
+/**
+ * Lists concrete users reachable from auth.access entries.
+ *
+ * Apps stay responsible for collecting the relevant access entry IDs from their
+ * own junction tables. This helper expands direct user grants and recursive
+ * group grants only. It intentionally does not expand public or
+ * authenticated-only grants into "all users", because those scopes are not
+ * bounded, predictable assignee/member lists.
+ */
+export const listUsersWithAccess = async (params: {
+  accessIds: string[];
+  search?: string;
+  userIds?: string[];
+  excludeUserIds?: string[];
+  minimumPermission?: Exclude<PermissionLevel, "none">;
+  /** Stable ID pagination for complete background recipient expansion. */
+  afterId?: string;
+  /** Apply the owning application's account-profile policy before pagination. */
+  profile?: "user" | "guest";
+  limit?: number;
+  db?: AccessDb;
+}): Promise<AccessUser[]> => {
+  const accessIds = uniqueIds(params.accessIds);
+  if (accessIds.length === 0) return [];
+
+  const requestedUserIds = uniqueIds(params.userIds);
+  const excludeUserIds = uniqueIds(params.excludeUserIds);
+  const query = params.search?.trim().toLowerCase();
+  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
+  const minimumRank = PERMISSION_RANK[params.minimumPermission ?? "read"];
+  const defaultLimit = requestedUserIds.length > 0 ? requestedUserIds.length : 20;
+  const limit = Math.min(Math.max(params.limit ?? defaultLimit, 1), 500);
+  const db = params.db ?? sql;
+  const userFilter = requestedUserIds.length > 0 ? db`AND id = ANY(${toPgUuidArray(requestedUserIds)}::uuid[])` : db``;
+
+  const rows = await db<DbAccessUser[]>`
+    WITH RECURSIVE
+      root_groups(root_group_id, root_group_name, group_id, permission, permission_rank) AS (
+        SELECT
+          a.group_id,
+          COALESCE(NULLIF(g.name, ''), g.cn),
+          a.group_id,
+          a.permission,
+          CASE a.permission
+            WHEN 'admin' THEN 4
+            WHEN 'write' THEN 3
+            WHEN 'read' THEN 2
+            ELSE 1
+          END
+        FROM auth.access a
+        JOIN auth.groups g ON g.id = a.group_id
+        WHERE a.id = ANY(${toPgUuidArray(accessIds)}::uuid[])
+          AND a.group_id IS NOT NULL
+          AND CASE a.permission
+            WHEN 'admin' THEN 4
+            WHEN 'write' THEN 3
+            WHEN 'read' THEN 2
+            ELSE 1
+          END >= ${minimumRank}
+
+        UNION
+
+        SELECT
+          rg.root_group_id,
+          rg.root_group_name,
+          gg.child_group_id,
+          rg.permission,
+          rg.permission_rank
+        FROM auth.group_groups_v2 gg
+        JOIN root_groups rg ON rg.group_id = gg.parent_group_id
+      ),
+      candidate_users AS (
+        SELECT
+          u.id,
+          u.uid,
+          COALESCE(NULLIF(u.display_name, ''), u.uid, u.id::text) AS display_name,
+          u.avatar_hash,
+          TRUE AS direct,
+          NULL::uuid AS source_group_id,
+          NULL::text AS source_group_name,
+          a.permission,
+          CASE a.permission
+            WHEN 'admin' THEN 4
+            WHEN 'write' THEN 3
+            WHEN 'read' THEN 2
+            ELSE 1
+          END AS permission_rank
+        FROM auth.access a
+        JOIN auth.users u ON u.id = a.user_id
+        WHERE a.id = ANY(${toPgUuidArray(accessIds)}::uuid[])
+          AND a.user_id IS NOT NULL
+          AND CASE a.permission
+            WHEN 'admin' THEN 4
+            WHEN 'write' THEN 3
+            WHEN 'read' THEN 2
+            ELSE 1
+          END >= ${minimumRank}
+
+        UNION ALL
+
+        SELECT
+          u.id,
+          u.uid,
+          COALESCE(NULLIF(u.display_name, ''), u.uid, u.id::text) AS display_name,
+          u.avatar_hash,
+          FALSE AS direct,
+          rg.root_group_id AS source_group_id,
+          rg.root_group_name AS source_group_name,
+          rg.permission,
+          rg.permission_rank
+        FROM root_groups rg
+        JOIN auth.user_groups_v2 ug ON ug.group_id = rg.group_id
+        JOIN auth.users u ON u.id = ug.user_id
+      ),
+      access_users AS (
+        SELECT
+          id,
+          uid,
+          display_name,
+          avatar_hash,
+          CASE MAX(permission_rank)
+            WHEN 4 THEN 'admin'
+            WHEN 3 THEN 'write'
+            ELSE 'read'
+          END AS permission,
+          BOOL_OR(direct) AS direct,
+          (
+            ARRAY_AGG(source_group_id ORDER BY permission_rank DESC, source_group_name, source_group_id)
+            FILTER (WHERE NOT direct AND source_group_id IS NOT NULL)
+          )[1] AS source_group_id,
+          (
+            ARRAY_AGG(source_group_name ORDER BY permission_rank DESC, source_group_name, source_group_id)
+            FILTER (WHERE NOT direct AND source_group_name IS NOT NULL)
+          )[1] AS source_group_name,
+          COALESCE(
+            STRING_AGG(DISTINCT source_group_name, ' ' ORDER BY source_group_name)
+            FILTER (WHERE NOT direct AND source_group_name IS NOT NULL),
+            ''
+          ) AS group_names
+        FROM candidate_users
+        GROUP BY id, uid, display_name, avatar_hash
+      )
+    SELECT id, uid, display_name, avatar_hash, permission, direct, source_group_id, source_group_name
+    FROM access_users
+    WHERE id <> ALL(${toPgUuidArray(excludeUserIds)}::uuid[])
+      AND (${params.profile ?? null}::text IS NULL OR EXISTS (
+        SELECT 1 FROM auth.users u WHERE u.id=access_users.id AND u.profile=${params.profile ?? null}
+      ))
+      AND (${params.afterId ?? null}::uuid IS NULL OR id > ${params.afterId ?? null}::uuid)
+      AND (direct OR (source_group_id IS NOT NULL AND source_group_name IS NOT NULL))
+      ${userFilter}
+      AND (
+        ${pattern}::text IS NULL
+        OR LOWER(display_name) LIKE ${pattern} ESCAPE '\\'
+        OR LOWER(uid) LIKE ${pattern} ESCAPE '\\'
+        OR LOWER(group_names) LIKE ${pattern} ESCAPE '\\'
+      )
+    -- A limit must never hide an exact login-name match.
+    ORDER BY
+      CASE WHEN ${params.afterId !== undefined} THEN id ELSE NULL END,
+      CASE WHEN LOWER(uid) = ${query || null}::text THEN 0 ELSE 1 END,
+      CASE WHEN LOWER(display_name) = ${query || null}::text THEN 0 ELSE 1 END,
+      LOWER(display_name), id
+    LIMIT ${limit}
+  `;
+
+  return rows.map((row) => ({
+    id: row.id,
+    uid: row.uid,
+    displayName: row.display_name,
+    avatarHash: row.avatar_hash,
+    permission: row.permission,
+    source: row.direct
+      ? { type: "direct" }
+      : {
+          type: "group",
+          groupId: row.source_group_id as string,
+          groupName: row.source_group_name as string,
+        },
+  }));
+};
