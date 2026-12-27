@@ -116,7 +116,7 @@ const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount & ServiceAcco
 
 /** An OAuth program keeps its limits through another app. The operation itself checks whether it needs `read` or `write`. */
 const actingUser = (user: User, claims: InvocationPrincipalClaims): User =>
-  claims.credential_kind === "oauth" ? oauthActingUser(user, claims.scopes, "write") : user;
+  claims.credential_kind === "oauth" ? oauthActingUser(user, claims.scopes ?? [], "write") : user;
 
 export const resolveInvocationAuthority = async (
   claims: InvocationPrincipalClaims,
