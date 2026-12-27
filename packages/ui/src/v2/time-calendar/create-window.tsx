@@ -177,6 +177,11 @@ const Open = (props: OpenProps) => {
       input.focus({ preventScroll: true });
     };
     document.addEventListener("pointerdown", pressed, { capture: true, signal });
+    // A click on nothing, such as the page around the calendar, has taken the focus along. Whoever marks words there needs it.
+    const clicked = (event: MouseEvent) => {
+      if (beside(event) && document.activeElement === document.body && document.getSelection()?.isCollapsed !== false) letGo();
+    };
+    document.addEventListener("click", clicked, { signal });
     const escape = (event: KeyboardEvent) => {
       if (!isEscapeFor(event, root)) return;
       event.preventDefault();

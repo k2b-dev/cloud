@@ -462,7 +462,8 @@ test("a press that another way to create has overtaken does nothing when it lets
   };
   const opens: Record<string, (page: Page) => Promise<unknown>> = {
     async n(page) {
-      await page.locator(".k2-tcal-area [data-day][tabindex='0']").first().focus();
+      // another day or hour than the one that is pressed
+      await page.locator('.k2-tcal-week [data-day="2027-03-25"], .k2-tcal-area [data-hour]').first().focus();
       await page.keyboard.press("n");
     },
     "a button of the page": (page) => page.evaluate(() => window.calendarPage.controller!.create()),
@@ -602,6 +603,26 @@ test("a press beside the window with a text is held back until its button lets g
       ),
     ),
   );
+  // it ends with its click, and where that never comes, with the next key
+  await pages.open(layered({ menus: true }), WIDE, async (page) => {
+    const free = await freePlace(page, "month");
+    const day = await inDay(page, "2027-03-02");
+    await page.mouse.dblclick(free.x, free.y);
+    await page.keyboard.type("Text");
+    // settled: nothing of the calendar moves
+    await press(page, "pen", day, async () => {});
+    await nextFrames(page);
+    await page.locator(MORE).dispatchEvent("click", { detail: 1 });
+    expect((await standing(page)).shown).toEqual(["day", "new"]);
+    await page.keyboard.press("Escape");
+    await finger(page, "pointerdown", day);
+    await finger(page, "pointerup", day);
+    await page.keyboard.press("Escape");
+    expect((await standing(page)).shown).toEqual([]);
+    await page.locator(".k2-tcal-area [data-entry='link 15']").first().focus();
+    await page.keyboard.press("Shift+F10");
+    await page.getByRole("menu").waitFor();
+  });
   // a button that was let go outside of the browser, where nobody told the page
   await pages.open(layered(), WIDE, async (page) => {
     const free = await freePlace(page, "month");

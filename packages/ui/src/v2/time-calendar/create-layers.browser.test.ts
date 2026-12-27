@@ -200,102 +200,109 @@ const openers: Record<"new" | "card" | "day", (page: Page, within?: string) => P
   },
 };
 
-test("whatever closes a card or a list, the next letters belong to the window with a text behind it, and else the keys still work", async () => {
-  type Step = "month" | "week";
-  const place = (step: Step, date: string) => (page: Page) => page.evaluate((next) => window.calendarPage.setPlace(next), { step, date });
-  const wheel = (x: number, y: number) => async (page: Page) => {
+type Step = "month" | "week";
+type Close = (page: Page) => Promise<unknown>;
+const place =
+  (step: Step, date: string): Close =>
+  (page) =>
+    page.evaluate((next) => window.calendarPage.setPlace(next), { step, date });
+const wheel =
+  (x: number, y: number): Close =>
+  async (page) => {
     await page.mouse.move(800, 740);
     await page.mouse.wheel(x, y);
   };
-  const beside = (at: (page: Page) => Promise<At>) => async (page: Page) => {
+const clickAt =
+  (at: (page: Page) => Promise<At>): Close =>
+  async (page) => {
     const { x, y } = await at(page);
     await page.mouse.click(x, y);
   };
-  type Way = { close: (page: Page) => Promise<unknown>; only?: "card"; onlyText?: boolean };
-  // the words and the edge of the window with the text take no focus from its title
-  const behind: Way = { close: (page) => page.locator(".k2-tcal-window-foot > span").last().click(), onlyText: true };
-  const ways: Record<Step, Record<string, Way>> = {
-    month: {
-      Escape: { close: (page) => page.keyboard.press("Escape") },
-      Open: { close: (page) => page.keyboard.press("Enter"), only: "card" },
-      "a click beside it": { close: beside((page) => inDay(page, "2027-03-02")) },
-      "a click on the window behind it": behind,
-      rolling: { close: wheel(0, 240) },
-      "another month from the page": { close: place("month", "2027-05-12") },
-      "a day far away from the page": { close: place("month", "2029-05-12") },
-      "another step from the page": { close: place("week", "2027-03-17") },
-      "the event goes away": {
-        async close(page) {
-          // the calendar compares with what stood there before, which needs one change
-          await page.evaluate((events) => window.calendarPage.setEvents(events), openingEvents());
-          await page.evaluate(() => window.calendarPage.setEvents([]));
-        },
-        only: "card",
-      },
-      "another program": { close: (page) => page.evaluate(() => void window.dispatchEvent(new Event("blur"))) },
-    },
-    week: {
-      Escape: { close: (page) => page.keyboard.press("Escape") },
-      Open: { close: (page) => page.keyboard.press("Enter"), only: "card" },
-      "a click beside it": { close: beside((page) => atTime(page, "2027-03-15", 19.2)), onlyText: true },
-      "a click on the window behind it": behind,
-      rolling: { close: wheel(0, 240) },
-      "a swipe to the next page": { close: wheel(300, 0) },
-      "the next page from the page": { close: (page) => page.evaluate(() => window.calendarPage.calendar!.turn(1)) },
-      "another week from the page": { close: place("week", "2027-05-12") },
-      "another step from the page": { close: place("month", "2027-03-17") },
-    },
-  };
-  const fronts = { card: ".k2-tcal-area [data-entry='link 15']", list: MORE };
-  const wrong: unknown[] = [];
-  const row = async (step: Step, front: keyof typeof fronts, name: string, { close }: Way, text: boolean) => {
-    const what = [step, front, name, text ? "in front of a text" : "alone"].join(", ");
-    let left: unknown;
-    await pages.open(layered({ step, date: "2027-03-17" }), WIDE, async (page) => {
-      if (text) {
-        const { x, y } = step === "month" ? await inDay(page, "2027-03-23") : await atTime(page, "2027-03-17", 12.2);
-        await page.mouse.dblclick(x, y);
-        await page.keyboard.type("Text");
-        // the next letters go to where the caret was
-        await page.keyboard.press("ArrowLeft");
-        await page.keyboard.press("ArrowLeft");
-      }
-      await page.locator(fronts[front]).first().focus();
-      await page.keyboard.press("Enter");
-      await nextFrames(page);
-      expect([what, (await standing(page)).shown]).toEqual([what, [front === "card" ? "card" : "day", ...(text ? ["new"] : [])]]);
-      // a new movement closes it, and not the end of the last one
-      await page.waitForTimeout(400);
-      await close(page);
-      if (text) {
-        await soon(() => standing(page), { shown: ["new"], text: "Text", typing: true });
-        await page.keyboard.type("yz");
-        left = await standing(page);
-      } else {
-        const { shown } = await soon(() => standing(page), { shown: [], text: undefined, typing: undefined });
-        await atRest(page);
-        left = { shown, focused: await page.evaluate(() => !!document.activeElement?.closest(".k2-tcal")) };
-      }
-    });
-    const right = text ? { shown: ["new"], text: "Teyzxt", typing: true } : { shown: [], focused: true };
-    if (!Bun.deepEquals(left, right)) wrong.push([what, left]);
-  };
-  const waiting = (["month", "week"] as const).flatMap((step) =>
-    (["card", "list"] as const).flatMap((front) =>
-      Object.entries(ways[step]).flatMap(([name, way]) =>
-        way.only && way.only !== front
-          ? []
-          : (way.onlyText ? [true] : [true, false]).map((text) => () => row(step, front, name, way, text)),
-      ),
-    ),
-  );
-  await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      for (let next = waiting.shift(); next; next = waiting.shift()) await next();
+const press =
+  (key: string): Close =>
+  (page) =>
+    page.keyboard.press(key);
+const both = (close: Close) => ({ month: close, week: close });
+const FRONTS = { card: ".k2-tcal-area [data-entry='link 15']", list: MORE };
+/**
+ * What closes a card or a list. `text`: only in front of a window with a text, because a click that means nothing else leaves
+ * the focus nowhere, with or without a card.
+ */
+const closers: Record<string, { close: Partial<Record<Step, Close>>; only?: "card"; text?: true }> = {
+  Escape: { close: both(press("Escape")) },
+  Open: { close: both(press("Enter")), only: "card" },
+  "a click beside it": {
+    close: { month: clickAt((page) => inDay(page, "2027-03-02")), week: clickAt((page) => atTime(page, "2027-03-15", 12.2)) },
+    text: true,
+  },
+  "a click on the window behind it": { close: both((page) => page.locator(".k2-tcal-window-foot > span").last().click()), text: true },
+  "a click on the page around the calendar": { close: both((page) => page.locator("#ground").click()), text: true },
+  rolling: { close: both(wheel(0, 240)) },
+  "a swipe": { close: { week: wheel(300, 0) } },
+  "the next page": { close: { week: (page) => page.evaluate(() => window.calendarPage.calendar!.turn(1)) } },
+  "another place from the page": { close: { month: place("month", "2027-05-12"), week: place("week", "2027-05-12") } },
+  "a place far away from the page": { close: { month: place("month", "2029-05-12"), week: place("week", "2029-05-16") } },
+  "another step from the page": { close: { month: place("week", "2027-03-17"), week: place("month", "2027-03-17") } },
+  "an event that goes away": {
+    close: both(async (page) => {
+      // the calendar compares with what stood there before, which needs one change
+      await page.evaluate((events) => window.calendarPage.setEvents(events), openingEvents());
+      await page.evaluate(() => window.calendarPage.setEvents([]));
     }),
-  );
-  expect(wrong).toEqual([]);
-}, 90_000);
+    only: "card",
+  },
+  "another program in front": { close: both((page) => page.evaluate(() => void window.dispatchEvent(new Event("blur")))) },
+};
+for (const [name, { close: closes, only, text: needsText }] of Object.entries(closers)) {
+  test(`${name} closes a card or a list, and the next letters belong to the text behind it, or else the keys still work`, async () => {
+    const row = (step: Step, front: keyof typeof FRONTS, close: Close, text: boolean) =>
+      pages.open(layered({ step, date: "2027-03-17" }), WIDE, async (page) => {
+        const what = [step, front, text ? "in front of a text" : "alone"].join(", ");
+        await page.evaluate(() => {
+          const ground = document.createElement("p");
+          ground.id = "ground";
+          ground.textContent = "Seite";
+          ground.style.cssText = "position: fixed; bottom: 0; left: 0; margin: 0";
+          document.body.append(ground);
+        });
+        if (text) {
+          const { x, y } = step === "month" ? await inDay(page, "2027-03-23") : await atTime(page, "2027-03-17", 12.2);
+          await page.mouse.dblclick(x, y);
+          await page.keyboard.type("Text");
+          // the next letters go to where the caret was
+          await page.keyboard.press("ArrowLeft");
+          await page.keyboard.press("ArrowLeft");
+        }
+        await page.locator(FRONTS[front]).first().focus();
+        await page.keyboard.press("Enter");
+        await nextFrames(page);
+        expect([what, (await standing(page)).shown]).toEqual([what, [front === "card" ? "card" : "day", ...(text ? ["new"] : [])]]);
+        // a new movement closes it, and not the end of the last one
+        await page.waitForTimeout(400);
+        await close(page);
+        if (text) {
+          const left = { shown: ["new"], text: "Text", typing: true };
+          expect([what, await soon(() => standing(page), left)]).toEqual([what, left]);
+          await page.keyboard.type("yz");
+          expect([what, (await standing(page)).text]).toEqual([what, "Teyzxt"]);
+          return;
+        }
+        expect([what, await soon(async () => (await standing(page)).shown, [])]).toEqual([what, []]);
+        await atRest(page);
+        expect([what, await page.evaluate(() => !!document.activeElement?.closest(".k2-tcal"))]).toEqual([what, true]);
+      });
+    await Promise.all(
+      (["month", "week"] as const).flatMap((step) => {
+        const close = closes[step];
+        if (!close) return [];
+        return (only ? [only] : (["card", "list"] as const)).map(async (front) => {
+          await row(step, front, close, true);
+          if (!needsText) await row(step, front, close, false);
+        });
+      }),
+    );
+  }, 30_000);
+}
 
 test("a card that closes takes the focus from nobody who works elsewhere", async () => {
   await pages.open(layered(), WIDE, async (page) => {
@@ -310,7 +317,8 @@ test("a card that closes takes the focus from nobody who works elsewhere", async
       await openers.card(page);
       await page.locator("#elsewhere").focus();
       await page.waitForTimeout(400);
-      await page.evaluate(() => window.calendarPage.calendar!.turn(1));
+      // the page itself, because a text holds the month where it is
+      await place("month", "2027-05-12")(page);
       await soon(async () => (await standing(page)).shown, text ? ["new"] : []);
       await page.keyboard.type("Notiz");
       expect([text, (await standing(page)).shown, await page.locator("#elsewhere").inputValue()]).toEqual([
@@ -319,7 +327,7 @@ test("a card that closes takes the focus from nobody who works elsewhere", async
         "Notiz",
       ]);
       await page.locator("#elsewhere").fill("");
-      await page.evaluate(() => window.calendarPage.calendar!.turn(-1));
+      await place("month", "2027-03-10")(page);
       await atRest(page);
       if (text) await page.keyboard.press("Escape");
     }
