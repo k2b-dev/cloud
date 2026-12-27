@@ -136,10 +136,10 @@ for (const dark of [false, true])
           const tint = getComputedStyle(element, element.matches(".k2-tcal-step") ? "::after" : undefined);
           return { fill: tint.backgroundColor, corner: tint.borderRadius, shadow: css.boxShadow, ink: css.color, weight: css.fontWeight };
         });
-      const both = async (state: (name: string) => Promise<unknown>) => {
+      const both = async <State>(state: (name: string) => Promise<State>) => {
         const [control, slider] = [await state('.k2-seg-item:has-text("Zeilen")'), await state('.k2-tcal-step[data-step="day"]')];
         expect(slider).toEqual(control);
-        return slider as Awaited<ReturnType<typeof paint>>;
+        return slider;
       };
       const quiet = await both(paint);
       const hover = await both(async (name) => {
