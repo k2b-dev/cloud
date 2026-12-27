@@ -16456,6 +16456,7 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  overflow-anchor: none;
   outline: none;
   touch-action: pan-x pan-y;
 }
@@ -16670,6 +16671,38 @@
   max-width: calc(100% - 24px);
   padding: 10px 14px;
   transform: translateX(-50%);
+}
+
+/* A newer state of the shown file takes a while: a thin line on the top edge, over the file, so nothing moves. */
+.k2-ui .k2-lightbox-newer {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--k2-data-blue) 15%, transparent);
+  pointer-events: none;
+}
+.k2-ui .k2-lightbox-newer::after {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: var(--k2-data-blue);
+  content: "";
+  animation: k2-lightbox-newer 900ms ease-in-out infinite;
+}
+@keyframes k2-lightbox-newer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(286%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-lightbox-newer::after {
+    width: 100%;
+    animation: none;
+  }
 }
 
 /* A text on its sheet: the reading measure and the type of a page, with its own first heading. */
