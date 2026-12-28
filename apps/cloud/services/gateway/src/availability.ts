@@ -17,8 +17,8 @@ export type AppUnavailableReason = "updating" | "unavailable";
 export const VANISHED_APP_MS = 15 * 60 * 1000;
 export const MAX_VANISHED_APPS = 32;
 /**
- * After Core appears in the registry the gateway waits this long before it calls an app unknown: the other apps start
- * once Core is healthy and register after it. The wait also covers a Core that comes back after a long outage.
+ * The gateway calls an app unknown only once Core has been in the registry for this long, counted anew each time Core
+ * appears after it was missing: the other apps start once Core is healthy and register after it.
  */
 export const APPS_SETTLE_MS = 60_000;
 /** A clean deregistration and the registry refresh that drops the app arrive separately; pair them within this window. */
@@ -90,7 +90,7 @@ export const createAvailability = ({ now = Date.now }: { now?: () => number } = 
   const vanished = new Map<string, VanishedApp>();
   const cleanRemovals = new Map<string, number>();
   const upstreamFailures = new Map<string, number>();
-  let coreAppearedAt: number | null = null;
+  let coreSince: number | null = null;
 
   const prune = () => {
     const cutoff = now() - VANISHED_APP_MS;
@@ -145,7 +145,7 @@ export const createAvailability = ({ now = Date.now }: { now?: () => number } = 
         vanished.set(id, { ...knownApp(previous, icons.get(id)?.src), reason: clean ? "updating" : "unavailable", at: now() });
       }
       for (const id of next.keys()) vanished.delete(id);
-      if (next.has("core") && !live.has("core")) coreAppearedAt = now();
+      coreSince = next.has("core") ? (coreSince ?? now()) : null;
       live = next;
       prune();
     },
@@ -184,9 +184,9 @@ export const createAvailability = ({ now = Date.now }: { now?: () => number } = 
     /** Registered right now. Unknown or malformed ids are simply not available. */
     isLive: (appId: string): boolean => live.has(appId),
 
-    /** Neither registered nor recently gone, and long enough after Core appeared that other apps had time to register. */
+    /** Neither registered nor recently gone, while Core has been there long enough for the other apps to register. */
     isUnknownApp: (appId: string): boolean => {
-      if (coreAppearedAt === null || now() - coreAppearedAt < APPS_SETTLE_MS) return false;
+      if (coreSince === null || now() - coreSince < APPS_SETTLE_MS) return false;
       prune();
       return !live.has(appId) && !vanished.has(appId);
     },

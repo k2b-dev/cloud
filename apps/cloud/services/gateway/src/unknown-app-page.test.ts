@@ -193,36 +193,64 @@ test("a WebSocket keeps the answer it had", async () => {
   expect(f.core).toEqual([]);
 });
 
+/** The body a browser gets when it opens `/app/files`. */
+const openFiles = async (f: ReturnType<typeof fixture>) => (await f.request("/app/files", { headers: page })).text();
+
 test("while the gateway starts, no app is called unknown", async () => {
   const f = fixture();
-  const open = () => f.request("/app/files", { headers: page });
   // No registry snapshot yet.
-  expect((await open()).status).toBe(502);
-  // The gateway starts before Core: an empty registry for longer than the wait does not use it up.
+  expect(await openFiles(f)).toBe(BARE);
+  // The gateway starts before Core: an empty registry for the whole wait does not use it up.
   f.register();
-  f.tick(APPS_SETTLE_MS * 3);
-  expect(await (await open()).text()).toBe(BARE);
+  f.tick(APPS_SETTLE_MS);
+  expect(await openFiles(f)).toBe(BARE);
   // Core is there first; the other apps still register.
   f.register(f.registered.core);
+  expect(await openFiles(f)).toBe(BARE);
   f.tick(APPS_SETTLE_MS - 1);
-  expect(await (await open()).text()).toBe(BARE);
+  expect(await openFiles(f)).toBe(BARE);
   expect(f.core).toEqual([]);
   f.register(f.registered.core, f.registered.files);
-  expect(await (await open()).text()).toBe("app");
+  expect(await openFiles(f)).toBe("app");
+  // Sixty seconds after Core appeared, a name that no app has is unknown.
+  f.tick(1);
+  expect((await f.request("/app/invented", { headers: page })).status).toBe(404);
 });
 
-test("when Core comes back after a long outage, the apps get their time to register again", async () => {
+test("other apps without Core do not start the wait", async () => {
   const f = fixture();
-  f.running();
-  // Everything leaves, long enough that the gateway forgets it.
-  f.register();
-  f.tick(VANISHED_APP_MS);
-  f.register(f.registered.core);
+  f.register(f.registered.reports);
+  f.tick(APPS_SETTLE_MS);
+  expect(await openFiles(f)).toBe(BARE);
+  f.register(f.registered.core, f.registered.reports);
   f.tick(APPS_SETTLE_MS - 1);
-  expect(await (await f.request("/app/files", { headers: page })).text()).toBe(BARE);
-  expect(f.core).toEqual([]);
+  expect(await openFiles(f)).toBe(BARE);
   f.tick(1);
   expect((await f.request("/app/files", { headers: page })).status).toBe(404);
+});
+
+test("after Core was away for a moment, the wait counts anew", async () => {
+  const f = fixture();
+  f.running();
+  f.register(f.registered.files);
+  f.tick(1_000);
+  f.register(f.registered.core, f.registered.files);
+  expect(await (await f.request("/app/invented", { headers: page })).text()).toBe(BARE);
+  f.tick(APPS_SETTLE_MS);
+  expect((await f.request("/app/invented", { headers: page })).status).toBe(404);
+});
+
+test("after everything was away long enough to be forgotten, Core's return starts the wait", async () => {
+  const f = fixture();
+  f.running();
+  f.register();
+  f.tick(VANISHED_APP_MS + 60_000);
+  f.register(f.registered.core);
+  f.tick(APPS_SETTLE_MS - 1);
+  expect(await openFiles(f)).toBe(BARE);
+  expect(f.core).toEqual([]);
+  f.register(f.registered.core, f.registered.files);
+  expect(await openFiles(f)).toBe("app");
 });
 
 test("an app that just left keeps its own page until it counts as gone", async () => {
@@ -252,20 +280,18 @@ test("an app's own domain still asks only that app", async () => {
   expect(f.core).toEqual([]);
 });
 
-test("without Core the answer is the one of any invented address", async () => {
+test("while Core is missing, no app is called unknown", async () => {
   const f = fixture();
-  f.running();
-  // Core never registered.
-  const neverThere = fixture();
-  neverThere.register(neverThere.registered.files);
-  neverThere.tick(APPS_SETTLE_MS);
-  expect(await (await neverThere.request("/app/invented", { headers: page })).text()).toBe(BARE);
-  // Core left a moment ago.
+  // Core was never there: the bare answer.
   f.register(f.registered.files);
-  const invented = await f.request("/something-invented", { headers: page });
-  const app = await f.request("/app/invented", { headers: page });
-  expect([app.status, invented.status]).toEqual([503, 503]);
-  expect(telemetry.mock.calls.at(-1)![0]).toMatchObject({ appId: "gateway", status: 503, errorKind: "unmatched_route" });
+  f.tick(APPS_SETTLE_MS);
+  expect(await (await f.request("/app/invented", { headers: page })).text()).toBe(BARE);
+  // Core left a moment ago: its own "unavailable" page, which the gateway already gave before.
+  f.register(f.registered.core, f.registered.files);
+  f.tick(APPS_SETTLE_MS);
+  f.register(f.registered.files);
+  expect((await f.request("/app/invented", { headers: page })).status).toBe(503);
+  expect(f.core).toEqual([]);
 });
 
 test("an app cannot take Core's place by claiming the address Core is asked for", async () => {
