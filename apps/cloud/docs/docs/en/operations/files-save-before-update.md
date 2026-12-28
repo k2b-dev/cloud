@@ -297,6 +297,11 @@ It prints nothing if every file in the list is there and unchanged, and names ea
 file that is missing or different. It does not see files that somebody added, folders,
 or a `list.jsonl` that is itself damaged.
 
+It says nothing about entries that were never saved. So the first line of `list.jsonl`
+must still say `"missing":0`. If that line says `"files":0`, the save holds no files to
+compare. The command then ends with the error "no properly formatted checksum lines
+found", although the save can be complete.
+
 ## When an entry is named
 
 The command goes on after a file that it cannot save. At the end it names every

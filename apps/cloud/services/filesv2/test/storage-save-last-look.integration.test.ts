@@ -108,17 +108,17 @@ suiteFor(
     expect((await onDisk(find.replace("/path/to/storage", homes))).split("\n").sort()).toEqual([`${homes}/back\\slash`, `${homes}/link`]);
   }, 60_000);
 
-  test("the command of the page for a later check names a changed and a missing file", async () => {
+  test("the command of the page for a later check names a changed and a missing file, and the page says what it cannot tell", async () => {
     const check = (await pageCommands()).find((command) => command.includes("sha256sum"))!;
     await cloud.newStorage("filegate");
     const person = await cloud.person("later");
     await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
-    const tree = { "Ordner/Überblick 🚀.txt": "Grüße", " a  b.txt": "x", "*c.txt": "c", "$(d) 'e'.txt": "d", leer: null };
+    const tree = { "Ordner/Überblick 🚀.txt": "Grüße", " a  b.txt": "x", "*c.txt": "c", "$(d) 'e'.txt": "d", "neu.txt": "alt", leer: null };
     await fillStore(cloud.stores.filegate, `${cloud.prefix}/users/later`, tree);
     const folder = newFolder();
     expect(await get("cloud/users/later:/", folder)).toMatchObject({ exitCode: 0 });
-    const later = async () => {
-      const child = Bun.spawn(["bash", "-c", check.replace("/path/to/save", folder)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const later = async (save = folder) => {
+      const child = Bun.spawn(["bash", "-c", check.replace("/path/to/save", save)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       const [stdout, stderr, exitCode] = await Promise.all([
         new Response(child.stdout).text(),
         new Response(child.stderr).text(),
@@ -127,6 +127,22 @@ suiteFor(
       return { stdout, stderr, exitCode };
     };
     expect(await later()).toEqual({ stdout: "", stderr: "", exitCode: 0 });
+    // An entry that was never saved: only the first line of the list says so.
+    await cloud.stores.filegate.remove(`${cloud.prefix}/users/later/neu.txt`);
+    await fillStore(cloud.stores.filegate, `${cloud.prefix}/users/later`, { "neu.txt": "anders" });
+    expect(await get("cloud/users/later:/", folder)).toMatchObject({ exitCode: 1 });
+    expect(await header(folder)).toMatchObject({ missing: 1, extra: 0 });
+    expect(await later()).toEqual({ stdout: "", stderr: "", exitCode: 0 });
+    // A complete save without files: the command has nothing to compare and fails.
+    const nobody = await cloud.person("empty");
+    await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: nobody.user.id });
+    const empty = newFolder();
+    expect(await get("cloud/users/empty:/", empty)).toMatchObject({ exitCode: 0 });
+    expect(await header(empty)).toMatchObject({ files: 0, missing: 0, extra: 0 });
+    const nothing = await later(empty);
+    expect(nothing).toMatchObject({ stdout: "", exitCode: 1 });
+    expect(nothing.stderr).toContain("no properly formatted checksum lines found");
+
     await writeFile(join(folder, "files/ a  b.txt"), "y");
     expect(await later()).toMatchObject({ stdout: " a  b.txt: FAILED\n", exitCode: 1 });
     await rm(join(folder, "files/*c.txt"));
