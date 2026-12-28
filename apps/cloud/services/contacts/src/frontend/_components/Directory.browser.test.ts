@@ -4,12 +4,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Route } from "playwright";
 import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
-import { bundleV2Entry } from "../../../../../../../packages/ui/test/v2-bundle";
+import { ownerlessGuard } from "../../../../../../../packages/ui/test/ownerless-guard";
+import { bundleV2Entry, splitV2Entry } from "../../../../../../../packages/ui/test/v2-bundle";
 import { tinyPng } from "../../../../../../../scripts/fixtures/image-metadata";
 import { feedbackContact } from "../../../test/fixtures/feedback-contact";
 import type { Contact } from "../../service";
@@ -1737,6 +1738,132 @@ test("the menu that opened the review of duplicates is gone and takes no focus b
     await page.close();
   }
 }, 30_000);
+
+/** Contacts with its code in the parts a release has: `code` decides what becomes of the part with the review. */
+const openWithLateReview = async (code: (route: Route, body: string) => Promise<void>) => {
+  const { outputs, scripts } = await splitV2Entry(resolve(import.meta.dir, "Directory.browser-harness.tsx"));
+  const review = [...outputs].find(([, output]) => Object.keys(output.inputs).some((path) => path.endsWith("ContactDuplicatesDialog.tsx")));
+  if (!review) throw new Error("The review of duplicates is no module of its own");
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(5000);
+  const errors = pageErrors(page);
+  const seen = { reads: 0 };
+  await page.route("**/contacts/duplicates", (route) => {
+    seen.reads += 1;
+    return route.fulfill({ json: pairs });
+  });
+  await page.route(/\.js$/, async (route) => {
+    const name = new URL(route.request().url()).pathname.slice(1);
+    if (name === "shell.js") return route.continue();
+    const body = name === "entry.js" ? 'import "./Directory.browser-harness.js";' : scripts.get(name);
+    if (body === undefined) return route.fulfill({ status: 404 });
+    if (name === review[0]) return code(route, body);
+    return route.fulfill({ contentType: "text/javascript", body });
+  });
+  await page.addInitScript({ content: ownerlessGuard });
+  await page.goto(`${server.url.origin}/app/contacts?contact=Cont01&contactBook=Book01`);
+  await settled(page);
+  const actions = page.getByRole("button", { name: "Aktionen für Studio Nord" }).first();
+  const openMenu = async () => {
+    await page
+      .getByRole("link", { name: /Studio Nord/ })
+      .first()
+      .hover();
+    await actions.click();
+  };
+  const entry = page.getByRole("menuitem", { name: "Duplikate prüfen" });
+  const dialog = page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
+  return { page, errors, seen, actions, openMenu, entry, dialog };
+};
+const lateCode = () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const code = async (route: Route, body: string) => {
+    await held;
+    await route.fulfill({ contentType: "text/javascript", body });
+  };
+  return { code, release: () => release() };
+};
+
+test("while the code of the review comes, the entry is busy, and the review opens once, after the menu", async () => {
+  const late = lateCode();
+  const { page, errors, seen, actions, openMenu, entry, dialog } = await openWithLateReview(late.code);
+  try {
+    await openMenu();
+    await entry.click();
+    await entry.and(page.locator('[aria-busy="true"]')).waitFor();
+    // a second choice, which the busy entry does not take
+    await entry.dispatchEvent("click");
+    expect(await dialog.count()).toBe(0);
+    late.release();
+    const pair = dialog.getByRole("radio", { name: "Malin Adler" });
+    await pair.and(page.locator(":focus")).waitFor();
+    await page.mouse.move(700, 450);
+    await page.mouse.move(720, 460);
+    expect({ dialogs: await dialog.count(), reads: seen.reads, menus: await page.getByRole("menu").count() }).toEqual({
+      dialogs: 1,
+      reads: 1,
+      menus: 0,
+    });
+    await page.keyboard.press("Tab");
+    await dialog.getByRole("button", { name: "Beide behalten" }).and(page.locator(":focus")).waitFor();
+    await dialog.getByRole("button", { name: "Schließen" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await actions.and(page.locator(":focus")).waitFor();
+    // and once it is closed, it opens again
+    await openMenu();
+    await entry.click();
+    await pair.waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    late.release();
+    await page.close();
+  }
+}, 60_000);
+
+test("a menu that was opened again while the code of the review came is closed before the review opens", async () => {
+  const late = lateCode();
+  const { page, errors, seen, openMenu, entry, dialog } = await openWithLateReview(late.code);
+  try {
+    await openMenu();
+    await entry.click();
+    await entry.and(page.locator('[aria-busy="true"]')).waitFor();
+    await page.keyboard.press("Escape");
+    await entry.waitFor({ state: "detached" });
+    await openMenu();
+    const loaded = page.waitForResponse((response) => response.url().includes("ContactDuplicatesDialog"));
+    late.release();
+    await loaded;
+    await entry.and(page.locator(":not([aria-busy])")).waitFor();
+    await settled(page);
+    expect(await dialog.count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("radio", { name: "Malin Adler" }).and(page.locator(":focus")).waitFor();
+    expect({ dialogs: await dialog.count(), reads: seen.reads }).toEqual({ dialogs: 1, reads: 1 });
+    expect(errors).toEqual([]);
+  } finally {
+    late.release();
+    await page.close();
+  }
+}, 60_000);
+
+test("when the code of the review does not come, the person is told and the entry works again", async () => {
+  const { page, openMenu, entry, dialog } = await openWithLateReview((route) => route.abort());
+  try {
+    await openMenu();
+    await entry.click();
+    await page.getByText("Ein Teil dieser Seite konnte nicht geladen werden.", { exact: false }).first().waitFor();
+    await entry.waitFor({ state: "detached" });
+    await openMenu();
+    await entry.and(page.locator(":not([aria-disabled])")).click();
+    await entry.waitFor({ state: "detached" });
+    expect(await dialog.count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 // What the dialog says after which answer stands in `contact-duplicates.behavior.test.tsx`. One example of each ending is
 // here: a merge that worked, one that did not because somebody else was faster, and one nobody can tell.

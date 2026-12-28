@@ -65,6 +65,19 @@ type Props = {
   timeZone: string;
   availability?: GeoAvailabilityData;
 };
+/** Resolves once no menu is on the screen, in the task after that: by then a menu that closed has given the focus back. */
+const menusGone = () =>
+  new Promise<void>((resolve) => {
+    const observer = new MutationObserver(() => check());
+    const check = () => {
+      if ([...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length > 0)) return;
+      observer.disconnect();
+      setTimeout(resolve);
+    };
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    check();
+  });
+
 export default function Directory(props: Props) {
   const locale = useLocale(),
     toast = useToast();
@@ -265,9 +278,20 @@ export default function Directory(props: Props) {
       await openSettings(book);
     }
   };
-  const duplicates = async (book: string) => {
-    const module = await importOnDemand(() => import("./ContactDuplicatesDialog"));
-    const outcome = await module?.openContactDuplicatesDialog(book);
+  /** The review that is on its way or open: there is one at a time. */
+  let review: Promise<void> | undefined;
+  // The menu waits for this Promise, so it ends with the code and not with the review: a menu that stays open behind the
+  // dialog can take its focus. Until then the entry is busy.
+  const duplicates = (book: string) =>
+    (review ??= importOnDemand(() => import("./ContactDuplicatesDialog")).then((module) => {
+      if (module) void showDuplicates(module, book);
+      else review = undefined;
+    }));
+  const showDuplicates = async (module: typeof import("./ContactDuplicatesDialog"), book: string) => {
+    // the menu closes only after this has begun, or stays where the person opened it again meanwhile
+    await menusGone();
+    const outcome = await module.openContactDuplicatesDialog(book);
+    review = undefined;
     if (!outcome) return;
     if (outcome === "merged") toast(d().contactsMerged, { status: "ok" });
     await refresh();
@@ -429,8 +453,7 @@ export default function Directory(props: Props) {
                     },
                   ]
                 : []),
-              // Not the Promise of the whole review: the menu would stay open behind the dialog and could take its focus.
-              { label: t().duplicate, icon: "users", disabled: locked(), onClick: () => void duplicates(book.id) },
+              { label: t().duplicate, icon: "users", disabled: locked(), onClick: () => duplicates(book.id) },
             ]
           : undefined,
       })),
