@@ -1,5 +1,5 @@
 /** Reads the tables of a text. Only the editor uses this directly; `markdown-table.ts` holds what others may use. */
-import { parser, Table as TableSyntax } from "@lezer/markdown";
+import { GFM, parser } from "@lezer/markdown";
 import type { Align, Cell, Line, Table } from "./markdown-table";
 
 /**
@@ -7,8 +7,9 @@ import type { Align, Cell, Line, Table } from "./markdown-table";
  * time: with thousands of brackets in one paragraph, minutes.
  */
 const blocks = parser.configure([
-  TableSyntax,
-  { remove: ["Escape", "Entity", "InlineCode", "HTMLTag", "Emphasis", "HardBreak", "Link", "Image", "LinkEnd"] },
+  GFM,
+  // In the place of the first rule for what stands inside a line, so that no other rule is asked.
+  { parseInline: [{ name: "Escape", parse: (line) => line.end }] },
 ]);
 
 export const parseLine = (text: string, from: number, lineBreak: string): Line => {
