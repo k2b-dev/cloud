@@ -128,8 +128,8 @@ text and follow links while the editor still loads. If you press a task, a
 button or a comment before the editor is ready, Notebooks does it as soon as you can write,
 also when you have scrolled on by then, and the note stays where you read. If
 someone changed that line in the meantime, a message asks you to press again.
-You can also click into the text and type: your words appear at that place as
-soon as you can write. If someone deleted that place in the meantime, they appear
+You can also click into the text, beside a line or below the last one, and type:
+your words appear at that place as soon as you can write. If someone deleted that place in the meantime, they appear
 in a paragraph of their own. Until you can write, the arrow keys and
 **Backspace** reach only what you have just typed. If you leave the note before
 that, Notebooks or your browser asks first.

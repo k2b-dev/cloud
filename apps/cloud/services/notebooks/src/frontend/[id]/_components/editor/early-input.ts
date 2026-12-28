@@ -346,10 +346,11 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     if (event.button || !(target instanceof Element) || !view?.contains(target) || view.matches("[data-readonly]")) return null;
     const cell = input.cellAt(event);
     if (cell === null) return null;
-    // Below the last line the editor decides, too.
-    const row = rowOf(target) ?? [...view.querySelectorAll("[data-line]")].at(-1);
-    const box = row?.getBoundingClientRect();
-    if (!row || !box || (!row.contains(target) && event.clientY < box.bottom)) return null;
+    // Beside a line and below the last one the editor decides, too.
+    const rows = [...view.querySelectorAll("[data-line]")].filter((row) => target.contains(row));
+    const row = rowOf(target) ?? rows.find((row) => row.getBoundingClientRect().bottom > event.clientY) ?? rows.at(-1);
+    if (!row) return null;
+    const box = row.getBoundingClientRect();
     const { node, offset } = pointAt(event.clientX, event.clientY);
     const path = node?.nodeType === document.TEXT_NODE && row.contains(node) ? pathTo(row, node) : [];
     const click: EarlyClick = { ...placeOf(row), path, offset, x: event.clientX - box.left, y: event.clientY - box.top, cell };
@@ -423,6 +424,16 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       if (action) down = { action, x: event.clientX, y: event.clientY, time: event.timeStamp, mouse: event.pointerType === "mouse" };
       // Commented text opens its comment and takes the caret, as in the editor.
       if (!action || action.element.matches(input.passages)) into = clickOf(event);
+    },
+    true,
+  );
+  // A task or a link takes the focus from the text neither here nor in the editor. What adds something is written in itself.
+  document.addEventListener(
+    "mousedown",
+    (event) => {
+      const { target } = event;
+      if (document.activeElement !== input.typing?.field || !(target instanceof Element) || !rowOf(target)) return;
+      if (target.closest(input.pressable) && !target.closest(".cm-tag-add, .k2b-ste-table-add")) event.preventDefault();
     },
     true,
   );

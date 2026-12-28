@@ -9,8 +9,10 @@ import type { ChangeDesc, EditorSelection, Text, Transaction } from "@codemirror
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
 import { renameTableColumn } from "@k2b/editor/formula-references";
+import { pressMissedEditor } from "@k2b/editor/markdown";
 import { literalMarkdownLines, notebookDirectiveLength } from "@k2b/editor/markdown/lib/markdown-context";
 import { extractNamedBlocks } from "@k2b/editor/markdown/lib/named-blocks";
+import { blockMathPattern } from "@k2b/editor/markdown/math-syntax";
 import { cellDisplayMap, displayCell, escapeCell, gridLine, insertRow, rowCount, type Table } from "@k2b/ui/text-editor/model";
 import {
   dropEarlyTyping,
@@ -104,6 +106,14 @@ const endOfBlock = (view: EditorView, pos: number): number => {
   if (!tree) return doc.length;
   const literal = literalMarkdownLines(text);
   const named = extractNamedBlocks(text);
+  // A formula may hold empty lines, which the parser takes for its end. It is drawn from whole lines outside of code.
+  const code: Range[] = [];
+  tree.iterate({ enter: ({ name, from, to }) => void (/Code/.test(name) && code.push({ from, to })) });
+  const formulas = [...text.matchAll(blockMathPattern())]
+    .map(({ index, 0: { length } }) => ({ from: index, to: index + length }))
+    .filter(
+      ({ from, to }) => doc.lineAt(from).from === from && doc.lineAt(to).to === to && !code.some((at) => at.from < to && at.to > from),
+    );
   let at = Math.max(pos, doc.line(1).to);
   for (;;) {
     // The parser takes a block between `:::` for paragraphs. It begins at the next line above that is not inside a block.
@@ -112,12 +122,11 @@ const endOfBlock = (view: EditorView, pos: number): number => {
     const block = text.slice(first.from);
     const end = first.from + block.slice(0, notebookDirectiveLength(block) ?? 0).trimEnd().length;
     if (first.from < at && at <= end) return end;
-    // A formula with empty lines is one block only as it is drawn, and the line with a name belongs to the block below it.
-    const drawn = view.lineBlockAt(at);
+    // The line with a name belongs to the block below it.
     const name = named.find(({ handleStart, blockStart }) => handleStart < at && at <= blockStart);
     const next = Math.max(
       at,
-      drawn.from < at ? drawn.to : at,
+      formulas.find(({ from, to }) => from < at && at <= to)?.to ?? at,
       tree.topNode.childBefore(at)?.to ?? at,
       name ? doc.lineAt(name.blockStart).to : at,
     );
@@ -373,36 +382,46 @@ export const followEarlyTyping = (options: {
     dropEarlyTyping(options.noteId);
   };
 
+  /** Whether the press began while the editor took no input. Its click counts, also when the editor is ready by then. */
+  let begun = false;
   /** A click or a selection counts here, too, while the editor stands there and takes no input yet. */
   const pressed = (event: MouseEvent) => {
     const { target } = event;
     const input = window.notebookEarlyInput;
-    if (!view || !input || !options.settling() || event.button || !(target instanceof Element) || !view.scrollDOM.contains(target)) return;
+    if (!view || !input || !begun || event.button || !(target instanceof Element)) return;
+    // The room below a short note is not the editor's own. As later, a click there goes to the end.
+    const missed = !view.scrollDOM.contains(target);
+    if (missed && (!pressMissedEditor(event) || target.closest(".nb-look"))) return;
     const cell = input.cellAt(event);
-    return cell === null ? undefined : { view, input, cell, target };
+    const row = [...view.contentDOM.children].find((row) => row.contains(target));
+    return cell === null ? undefined : { view, input, cell, target, row, missed };
   };
-  /** A drawn block would open its source now, under the pointer. */
+  /** A drawn block would open its source now, under the pointer or at the end of the note. */
   const onMouseDown = (event: MouseEvent) => {
+    begun = options.settling();
     const at = pressed(event);
-    const row = at && !at.cell && [...at.view.contentDOM.children].find((row) => row.contains(at.target));
-    if (!row || row.classList.contains("cm-line")) return;
+    if (!at || at.cell || (!at.missed && (!at.row || at.row.classList.contains("cm-line")))) return;
+    if (at.missed) document.getSelection()?.removeAllRanges();
     event.preventDefault();
     event.stopPropagation();
   };
   const onClick = (event: MouseEvent) => {
-    const at = pressed(event);
+    const at = options.settling() || options.writable() ? pressed(event) : undefined;
     if (!at) return;
-    const { view, input, cell, target } = at;
+    const { view, input, cell, target, row, missed } = at;
     input.selectWhole(event);
     if (document.getSelection()?.isCollapsed === false || !view.state.selection.main.empty) return;
-    const row = [...view.contentDOM.children].find((row) => row.contains(target));
     const { dom } = view;
+    const pos = missed ? view.state.doc.length : view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
     const place: EarlyPos = cell
       ? { pos: inCell(view, view.state.doc.lineAt(view.posAtDOM(row ?? target)).from, cell) ?? view.posAtDOM(target), cell: true }
       : row && !row.classList.contains("cm-line")
         ? behindBlock(view, view.posAtDOM(row))
-        : { pos: view.posAtCoords({ x: event.clientX, y: event.clientY }, false), cell: false };
+        : view.lineBlockAt(pos).widget
+          ? behindBlock(view, pos)
+          : { pos, cell: false };
     input.write(options.noteId, place, event, () => dom);
+    told();
   };
   /** The same for text selected there, by the first key that replaces it. */
   const onKeyDown = (event: KeyboardEvent) => {

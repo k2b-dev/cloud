@@ -201,48 +201,6 @@ test("formulas follow the title of a column that is typed before the editor is r
   }
 }, 30_000);
 
-test("a click beside, below and between the words goes where the editor puts it", async () => {
-  // Beside the end of a line, an empty line, below the last line.
-  const places = async (page: Page) => {
-    const text = await pointAt(page, "", "Unter dem Kasten");
-    const last = await pointAt(page, "", "Ende der Notiz.");
-    return [
-      { x: text.x + 500, y: text.y },
-      { x: text.x + 200, y: text.y + 26 },
-      { x: last.x + 300, y: last.y + 120 },
-    ];
-  };
-  const open = async (index: number, early: boolean) => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1800 } });
-    try {
-      const { takeOver, read } = await openHeld(page, "parity");
-      if (!early) {
-        await takeOver();
-        read();
-        await page.locator(WRITABLE).waitFor();
-        await settle(page);
-      }
-      const { x, y } = (await places(page))[index]!;
-      await page.mouse.click(x, y);
-      await page.keyboard.type("so");
-      if (early) {
-        await takeOver();
-        read();
-        await page.locator(WRITABLE).waitFor();
-      }
-      await settle(page);
-      return { caret: await atCaret(page), lines: await editorLines(page) };
-    } finally {
-      await page.close();
-    }
-  };
-  for (const index of [0, 1, 2]) {
-    const finished = await open(index, false);
-    expect(finished.caret?.before.endsWith("so")).toBe(true);
-    expect(await open(index, true)).toEqual(finished);
-  }
-}, 60_000);
-
 /** What a person types at a place, and the same in the finished editor, which says what is right. */
 const typedEarlyAndLate = async (type: (page: Page) => Promise<void>, look: (page: Page) => Promise<unknown>) => {
   const open = async (moment: "early" | "editor" | "late") => {
@@ -354,7 +312,7 @@ Letzte Zeile.`;
 /** The note's Markdown. */
 const markdownOf = async (page: Page) => {
   await page.evaluate((type) => window.dispatchEvent(new CustomEvent(type)), TOGGLE_RICH_MODE_EVENT);
-  await page.locator(".cm-line").filter({ hasText: ":::info" }).waitFor();
+  await page.locator(".cm-lineNumbers").waitFor();
   await settle(page);
   return (await editorLines(page)).join("\n");
 };
@@ -699,6 +657,33 @@ for (const [what, given, act, expected, saved] of IN_BLOCKS)
     expect(await Promise.all(MOMENTS.map((moment) => written(moment, act, saved, given)))).toEqual([expected, expected]);
   }, 30_000);
 
+const BLOCK_KINDS: [what: string, block: string, above?: string][] = [
+  ["a formula with an empty line", "$$\na_1\n\n+ b\n$$"],
+  ["a formula in brackets", "\\[\na_1\n\n+ b\n\\]"],
+  ["a formula below a list", "$$\na_1\n\n+ b\n$$", "- Oben\n- Weg hier"],
+  ["a formula below a quote", "$$\na_1\n\n+ b\n$$", "> Oben\n> Weg hier"],
+  ["code with an empty line", PLAIN],
+  ["a table", "| A | B |\n| --- | --- |\n| 1 | 2 |"],
+  ["a quote", "> eins\n>\n> zwei"],
+  ["a list", "- eins\n\n- zwei\n    - drei"],
+  ["a notice", ":::info\nIm Kasten steht etwas.\n\nUnd mehr.\n:::"],
+  ["a data block", DATA],
+  ["a named table", "@preise\n| A | B |\n| --- | --- |\n| 1 | 2 |"],
+];
+for (const [what, block, above = "Satz oben.\nWeg hier"] of BLOCK_KINDS)
+  test(`letters for a line that is gone never stand inside the block beside it: ${what}`, async () => {
+    const notes = [`${HEAD}\n\n${above}\n${block}\n\nLetzte Zeile.`, `${HEAD}\n\n${block}\nWeg hier\n\nLetzte Zeile.`];
+    const rows = (text: string) => text.split("\n").filter((line) => line);
+    for (const given of notes) {
+      const saved = given.replace(/\n.*Weg hier/, "");
+      for (const now of await Promise.all(MOMENTS.map((moment) => written(moment, inNotice("Weg ", "hier", "Neu Wort."), saved, given)))) {
+        expect(now).toContain(`\n${block}\n`);
+        expect(now).toContain("\n\nNeu Wort.\n\n");
+        expect(rows(now.replace("Neu Wort.", ""))).toEqual(rows(saved));
+      }
+    }
+  }, 60_000);
+
 const COPIED: [what: string, text: string][] = [
   ["a list", "- eins\n- zwei\n- drei"],
   ["a numbered list", "1. eins\n2. zwei"],
@@ -788,6 +773,161 @@ for (const moment of MOMENTS)
       await page.close();
     }
   }, 30_000);
+
+type Spot = (page: Page) => Promise<{ x: number; y: number }>;
+/** So far beside and below a letter. */
+const near =
+  (before: string, after: string, right = 0, down = 0): Spot =>
+  async (page) => {
+    const { x, y } = await pointAt(page, before, after);
+    return { x: x + right, y: y + down };
+  };
+/** Beside the line with a word, close to the edge of the note's surface. */
+const margin =
+  (side: "left" | "right", before: string, after: string): Spot =>
+  async (page) => {
+    const { y } = await pointAt(page, before, after);
+    const box = (await page.locator(".cm-scroller, .notebook-note-preview__scroller").first().boundingBox())!;
+    return { x: side === "left" ? box.x + 5 : box.x + box.width - 14, y };
+  };
+const white: Spot = async (page) => ({ x: page.viewportSize()!.width / 2, y: 850 });
+const FINISHED_EDITOR = "the finished editor";
+const EVERY_STATE: readonly string[] = [...MOMENTS, FINISHED_EDITOR];
+const WEBKIT = process.env.TEST_BROWSER === "webkit";
+/** What a note says after a person did something in it, in each of the three states and in a wide and a narrow window. */
+const inEveryState = async (given: string, act: (page: Page) => Promise<void>, states = EVERY_STATE) => {
+  serverState.given = given;
+  serverState.snapshot = snapshot(given);
+  const said: Record<string, string> = {};
+  for (const width of [1440, 390])
+    await Promise.all(
+      states.map(async (state) => {
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        const errors = collectErrors(page);
+        try {
+          const { takeOver, read } = await openHeld(page, "given&parity");
+          const ready = async () => {
+            read();
+            await page.locator(WRITABLE).waitFor();
+            await settle(page);
+          };
+          if (state !== MOMENTS[0]) await takeOver();
+          if (state === FINISHED_EDITOR) await ready();
+          await settle(page);
+          await act(page);
+          if (state === MOMENTS[0]) await takeOver();
+          await ready();
+          expect(errors).toEqual([]);
+          said[`${state}, ${width} px`] = await markdownOf(page);
+        } finally {
+          await page.close();
+        }
+      }),
+    );
+  return said;
+};
+const clickOn = async (page: Page, spot: Spot) => {
+  const { x, y } = await spot(page);
+  await page.mouse.click(x, y);
+  await settle(page);
+};
+/** Where a person clicks, the line there, and the same line with the letters typed after the click. */
+const SPOTS: [spot: Spot, line: string, typed: string][] = [
+  [margin("right", "Ein", "kauf"), "# Einkauf", "# EinkaufNEU"],
+  [near("Milch ", "und"), "\nMilch und Brot.\n", "\nMilch NEUund Brot.\n"],
+  [near("Zwei Äpfel", ".", 40), "\nZwei Äpfel.\n", "\nZwei Äpfel.NEU\n"],
+  [margin("left", "Links ", "davon"), "\nLinks davon.\n", "\nNEULinks davon.\n"],
+  [margin("right", "Rechts ", "davon"), "\nRechts davon.\n", "\nRechts davon.NEU\n"],
+  [near("Oben ", "eins", 0, 26), "\nOben eins.\n", "\nOben eins.\nNEU"],
+  [margin("right", "Bezahl", "t"), "- [ ] Bezahlt\n", "- [ ] BezahltNEU\n"],
+  [near("Erster ", "Punkt"), "- Erster Punkt\n", "- Erster NEUPunkt\n"],
+  [margin("right", "Zweiter ", "Punkt"), "- Zweiter Punkt\n", "- Zweiter PunktNEU\n"],
+  [near("Dübe", "l", 12), "| Dübel |", "| DübelNEU |"],
+  [near("En", "de."), "\nEnde.", "\nEnNEUde."],
+];
+const EVERY_LINE = [
+  "# Einkauf",
+  "Wer etwas annimmt, zählt die Kisten. ".repeat(6).trim(),
+  ...["Milch und Brot.", "Zwei Äpfel.", "Links davon.", "Rechts davon.", "Oben eins.", "Unten zwei."],
+  "- [ ] Bezahlt\n- Erster Punkt\n- Zweiter Punkt",
+  "| Artikel | Lager |\n| --- | --- |\n| Dübel | 7 |",
+  "Ende.",
+].join("\n\n");
+test("a click goes to the same letter in every state of the page, beside the text as well", async () => {
+  const said = await inEveryState(
+    EVERY_LINE,
+    async (page) => {
+      for (const [spot] of SPOTS) {
+        await clickOn(page, spot);
+        await page.keyboard.type("NEU");
+      }
+    },
+    // In WebKit the finished editor takes no letters after a click in the left margin of a wide window.
+    WEBKIT ? MOMENTS : EVERY_STATE,
+  );
+  const expected = SPOTS.reduce((text, [, line, typed]) => text.replace(line, typed), EVERY_LINE);
+  for (const [state, text] of Object.entries(said)) expect(text, state).toBe(expected);
+}, 60_000);
+
+/** A note of a few lines, with much white area below it. */
+const SHORT = `# Einkauf\n\nMilch und Brot.\n\n${"Wer etwas annimmt, zählt die Kisten. ".repeat(7).trim()}\n\n- [ ] Bezahlt\n\n## Später\n\nEnde.`;
+const behindBread = near("Milch und Brot", ".", 60);
+const FIRST_CLICKS: [where: string, given: string, spot: Spot, expected: string, between?: string, states?: readonly string[]][] = [
+  ["the white area below a short note", SHORT, white, `${SHORT} Hallo du`],
+  ["an empty note", "", white, " Hallo du"],
+  // The finished editor writes in front of the notice, whose source it shows by then.
+  ["the white area below a notice", `${SHORT}\n\n${NOTICE}`, white, `${SHORT}\n\n${NOTICE}\n\n Hallo du`, undefined, MOMENTS],
+  [
+    "a line, and a task is ticked in between",
+    SHORT,
+    behindBread,
+    SHORT.replace("Brot.", "Brot. Hallo du").replace("[ ]", "[x]"),
+    'input[type="checkbox"]',
+  ],
+  ["a line, and a section is folded in between", SHORT, behindBread, SHORT.replace("Brot.", "Brot. Hallo du"), ".note-section-arrow"],
+];
+for (const [where, given, spot, expected, between, states] of FIRST_CLICKS)
+  test(`the letters after a click are there in every state of the page: ${where}`, async () => {
+    const said = await inEveryState(
+      given,
+      async (page) => {
+        await clickOn(page, spot);
+        await page.keyboard.type(" Hallo");
+        if (between) await page.locator(between).last().click();
+        await page.keyboard.type(" du");
+      },
+      states,
+    );
+    for (const [state, text] of Object.entries(said)) expect(text, state).toBe(expected);
+  }, 60_000);
+
+test("a click counts when the editor becomes ready while the button is down", async () => {
+  for (const [spot, expected] of [
+    [behindBread, SHORT.replace("Brot.", "Brot. Hallo du")],
+    [white, `${SHORT} Hallo du`],
+  ] as const) {
+    serverState.given = SHORT;
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      const { takeOver, read } = await openHeld(page, "given&parity");
+      serverState.snapshot = snapshot(SHORT);
+      await takeOver();
+      const { x, y } = await spot(page);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      read();
+      await page.locator(WRITABLE).waitFor();
+      await page.mouse.up();
+      await settle(page);
+      await page.keyboard.type(" Hallo du");
+      await settle(page);
+      expect(await page.locator(FIELD).count()).toBe(0);
+      expect(await markdownOf(page)).toBe(expected);
+    } finally {
+      await page.close();
+    }
+  }
+}, 30_000);
 
 /** The same numbers in every run. */
 const chance = (seed: number) => () => {
