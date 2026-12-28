@@ -242,6 +242,7 @@ describe("The review of duplicates", () => {
       };
       try {
         let tried = false;
+        let asked = 0;
         const { closed, press, shows } = await review(lists["one pair"], {
           entries: merged,
           merge: () => {
@@ -258,20 +259,22 @@ describe("The review of duplicates", () => {
             const hangs = held === "the list" ? path.endsWith("/duplicates") : /\/contacts\/(Keep|Gone)01$/.test(path);
             if (!tried || !hangs) return answered(input, init);
             // as WebKit leaves an aborted `fetch` now and then: neither answered nor failed
+            asked += 1;
             return new Promise<Response>(() => {});
           },
           { preconnect: previousFetch.preconnect },
         );
         await press(says.merge);
         const dialog = () => dom.document.querySelector('[role="dialog"]');
-        const runOut = async () => {
-          await until(() => limits.some((limit) => !limit.signal.aborted));
+        const runOut = async (reads: number) => {
+          // the reads of the list, or of both entries, and only then their limit
+          await until(() => asked >= reads * (held === "the list" ? 1 : 2));
           for (const limit of limits) limit.abort(new DOMException("The time ran out", "TimeoutError"));
           await turns(20);
         };
         // the dialog reads twice after a try without an answer
-        await runOut();
-        await runOut();
+        await runOut(1);
+        await runOut(2);
         if (held === "the list") await shows("1 of 1", `${says.mergeUnclear}${says.retryReload}`);
         else await until(() => dialog()!.textContent!.includes(says.mergeUnclear));
         await until(() => dialog()!.querySelector('[data-slot="foot"] [aria-busy="true"]') === null);

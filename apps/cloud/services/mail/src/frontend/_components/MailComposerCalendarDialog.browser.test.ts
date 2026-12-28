@@ -187,18 +187,33 @@ const holdReadLimits = (page: Page) =>
   });
 /**
  * From now on, a read under `path` that can be ended gets no answer and no failure, however it is ended: WebKit leaves
- * an aborted `fetch` like that now and then.
+ * an aborted `fetch` like that now and then. Calling what it returns waits for the next such read: only then does its
+ * time limit exist, so only then can the limit run out.
  */
 const neverSettles = (page: Page, path: string) =>
-  page.evaluate((path) => {
+  page.evaluateHandle((path) => {
     const real = window.fetch.bind(window);
+    let held = 0;
+    let waiting: (() => void) | undefined;
     window.fetch = Object.assign(
-      (input: RequestInfo | URL, init?: RequestInit) =>
-        init?.signal && (init.method ?? "GET") === "GET" && String(input).includes(path)
-          ? new Promise<Response>(() => {})
-          : real(input, init),
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!init?.signal || (init.method ?? "GET") !== "GET" || !String(input).includes(path)) return real(input, init);
+        held += 1;
+        waiting?.();
+        return new Promise<Response>(() => {});
+      },
       { preconnect: window.fetch.preconnect },
     );
+    return () =>
+      new Promise<void>((resolve) => {
+        waiting = () => {
+          if (held === 0) return;
+          held -= 1;
+          waiting = undefined;
+          resolve();
+        };
+        waiting();
+      });
   }, path);
 const shoot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
@@ -809,7 +824,8 @@ const openComposer = async (view: { width: number; height: number }, answer: Ans
       }),
     storedDraft,
   );
-  await page.locator('input[aria-label="Betreff"]:not(:disabled)').waitFor();
+  // the subject takes input while the draft still opens; an invitation needs the opened draft, as every action does
+  await page.getByRole("button", { name: "Dateien anhängen", disabled: false }).first().waitFor();
   const dialog = page.getByRole("dialog", { name: "Termin einladen" });
   const invite = async () => {
     await page.evaluate(() => window.inviteFromComposer());
@@ -1091,10 +1107,11 @@ test("a read of the draft that never gets an answer ends, and the composer is fr
     await invite();
     await attach.click();
     await dialog.getByRole("status").getByText(uncertain).waitFor();
-    await neverSettles(page, "/drafts/Draft1");
+    const asked = await neverSettles(page, "/drafts/Draft1");
     await cancel();
     // after "Cancel", and once more when the dialog is asked for
     for (const read of [1, 2]) {
+      await asked.evaluate((next) => next());
       await reading.waitFor();
       await runOut.evaluate((run) => run());
       await unread.waitFor();
@@ -1122,9 +1139,10 @@ test("a look into the Space that never gets an answer ends, and the dialog can b
     const unclear = dialog.getByRole("status").getByText("Es ist nicht sicher, ob der Termin angelegt wurde.");
     await attach.click();
     await unclear.waitFor();
-    await neverSettles(page, "/calendar-events");
+    const asked = await neverSettles(page, "/calendar-events");
     await attach.click();
-    await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor();
+    // the event is sent again first; the look into the Space begins with its answer
+    await asked.evaluate((next) => next());
     await runOut.evaluate((run) => run());
     await unclear.waitFor();
     await dialog.getByRole("button", { name: "Abbrechen" }).click();
