@@ -6,9 +6,6 @@ import type { NoteHeadData } from "../../../../service/note-head";
 import { dayAndTime } from "../../../lib/short-when";
 import { notebookWorkspaceMessages } from "../../messages";
 
-/** A first line that is a level-one heading is the note's title: the editor, its preview and Book read it the same way. */
-export const TITLE_LINE = /^#[ \t]/;
-
 /** Who changed the note last and when, as far as it is known. */
 export type LastChange = { by: NotebookActivityActor | null; at: string | null };
 export type Writer = { id: string; name: string; color: string };
@@ -16,6 +13,9 @@ export type Writer = { id: string; name: string; color: string };
 /** A heading of the contents as it is drawn. */
 export type HeadHeading = {
   id: string;
+  /** Stays the heading's own while the note is open, also when its words, and with them its id, change (`keepKeys`). */
+  key: number;
+  digest: string;
   /** Its place in Book's page; the editor finds a heading by its id. */
   anchor?: string;
   text: string;
@@ -51,7 +51,7 @@ export const headHeadings = (
   yesterday: NoteHeadData["yesterday"],
   writers: ReadonlyMap<string, Writer[]> = new Map(),
 ): HeadHeading[] => {
-  const outline = items[0]?.level === 1 ? items.slice(1) : items;
+  const outline = items.filter((item) => !item.title);
   const base = Math.min(...outline.map((item) => item.level));
   const before = Array.isArray(yesterday) ? new Map(yesterday.map(({ id, digest }) => [id, digest])) : null;
   const headings: HeadHeading[] = [];
@@ -66,6 +66,8 @@ export const headHeadings = (
     } else
       headings.push({
         id: item.id,
+        key: headings.length,
+        digest: item.digest,
         anchor: item.anchor,
         text: item.text,
         depth: Math.min(CONTENTS_DEPTH, item.level - base),
@@ -75,6 +77,36 @@ export const headHeadings = (
       });
   }
   return headings;
+};
+
+/**
+ * Gives each heading the key it had before the text changed, so whatever draws it keeps its element, and with it the
+ * focus and a press that has begun. A heading is known by its words and the text under it, then by its words, and one
+ * with new words by its place after the heading above it. Two headings with the same words are two.
+ */
+export const keepKeys = (before: readonly HeadHeading[], next: readonly HeadHeading[]): HeadHeading[] => {
+  if (before.length === 0) return [...next];
+  /** For each heading, its index in `before`. */
+  const known = new Map<HeadHeading, number>();
+  const free = new Set(before.keys());
+  const take = (heading: HeadHeading, index: number | undefined) => {
+    if (index === undefined || !free.delete(index)) return;
+    known.set(heading, index);
+  };
+  for (const name of [(heading: HeadHeading) => JSON.stringify([heading.text, heading.digest]), (heading: HeadHeading) => heading.text]) {
+    const waiting = Map.groupBy(free, (index) => name(before[index]!));
+    for (const heading of next) if (!known.has(heading)) take(heading, waiting.get(name(heading))?.shift());
+  }
+  let above = -1;
+  for (const heading of next) {
+    if (!known.has(heading)) take(heading, above + 1);
+    above = known.get(heading) ?? above;
+  }
+  let fresh = Math.max(...before.map(({ key }) => key));
+  return next.map((heading) => {
+    const index = known.get(heading);
+    return { ...heading, key: index === undefined ? ++fresh : before[index]!.key };
+  });
 };
 
 /** What the server knows: the page's first picture, before the browser follows the note. */
@@ -135,7 +167,7 @@ const headingHtml = (heading: HeadHeading, locale: string) => {
       ? `<span class="nb-count" aria-hidden="true">${heading.tasks.done}/${heading.tasks.total}</span>${sr(t.tasksDone(heading.tasks))}`
       : "",
   ].join("");
-  return `<li data-depth="${heading.depth}">${
+  return `<li data-depth="${heading.depth}" data-nb-key="${heading.key}">${
     heading.anchor === undefined
       ? `<button type="button" data-nb-heading="${highlight.escape(heading.id)}">${inside}</button>`
       : `<a href="#${highlight.escape(encodeURIComponent(heading.anchor))}" data-nb-heading="${highlight.escape(heading.id)}">${inside}</a>`
@@ -188,12 +220,13 @@ const textStart = (html: string): number => {
 };
 
 /**
- * Book's article with what stands under its title: after the first heading when the page starts with it. A page whose
- * first line is no title has it above its text, below the note's symbol and cover.
+ * Book's article with what stands under its title: after the first heading when that is the note's title (`titleLines`).
+ * A page whose first line is no title has it above its text, below the note's symbol and cover.
  */
-export const withNoteHead = (html: string, head: string | null): string => {
+export const withNoteHead = (html: string, head: string | null, titled = false): string => {
   if (!head) return html;
   const start = textStart(html);
-  const at = start + (/^\s*<h1\b[^>]*>[\s\S]*?<\/h1>/.exec(html.slice(start))?.[0].length ?? 0);
+  const title = titled ? /^\s*<h1\b[^>]*>[\s\S]*?<\/h1>/.exec(html.slice(start)) : null;
+  const at = start + (title?.[0].length ?? 0);
   return `${html.slice(0, at)}${head}${html.slice(at)}`;
 };

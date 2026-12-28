@@ -115,6 +115,7 @@ import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
+import { earlyFocus } from "./early-focus";
 import { earlyChangeWaits, followEarlyPresses, holdEarlyPresses, takeEarlySelection } from "./early-input";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
@@ -133,6 +134,7 @@ import { participantCursors, presenceLocations } from "./presence-locations";
 import {
   drawFirstScreen,
   drawnAt,
+  keepCaretRow,
   keepReadingPosition,
   previewReadingPosition,
   type ReadingPosition,
@@ -246,6 +248,7 @@ export default function NoteEditor(props: NoteEditorProps) {
   // Read before anything mounts: the first editor opens where the reader scrolled the server preview.
   const preview = document.getElementById(NOTE_PREVIEW_ID);
   let previewPosition = preview ? previewReadingPosition(preview) : null;
+  let previewFocus: ReturnType<typeof earlyFocus> | null = earlyFocus(preview);
   const [routeSource, setRouteSource] = createSignal(initialHref);
   const [failedSource, setFailedSource] = createSignal<string | null>(null);
   const initialHeading = headingFromHash(window.location.hash);
@@ -496,11 +499,14 @@ export default function NoteEditor(props: NoteEditorProps) {
         {(note) => {
           const startPosition = previewPosition;
           previewPosition = null;
+          const startFocus = previewFocus;
+          previewFocus = null;
           return (
             <EditorInstance
               {...note}
               linkedHeading={linkedHeading}
               startPosition={startPosition}
+              startFocus={startFocus}
               registerLeaveGuard={registerLeaveGuard}
               leavesNote={leavesNote}
               keepEditing={keepEditing}
@@ -535,6 +541,8 @@ function EditorInstance(
   props: EditorInstanceProps & {
     linkedHeading: Accessor<LinkedHeading | null>;
     startPosition: ReadingPosition | null;
+    /** Gives the focus back that the server preview had. */
+    startFocus: ReturnType<typeof earlyFocus> | null;
     registerLeaveGuard: (guard: LeaveGuard) => () => void;
     leavesNote: (url: URL) => boolean;
     keepEditing: () => void;
@@ -898,7 +906,11 @@ function EditorInstance(
   createEffect(() => {
     const head = noteHead();
     const view = editorView();
-    if (view) showNoteHead(view, head);
+    if (!view) return;
+    const show = () => showNoteHead(view, head);
+    // A third heading brings the contents in above the row the person writes in.
+    if (view.hasFocus && scrollPort) untrack(() => keepCaretRow(view, scrollPort!, show));
+    else show();
   });
 
   // Markdown shows formula results beside the raw table cells; the formatted grid renders them in the cells.
@@ -1442,6 +1454,7 @@ function EditorInstance(
       if (disposed || !view) return;
       if (startPosition && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
       else drawFirstScreen(view);
+      props.startFocus?.(view, baseText);
     });
     // What the reader pressed or selected before the note could be written in (early-input.ts).
     const presses = followEarlyPresses({

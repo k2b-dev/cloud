@@ -1,8 +1,9 @@
 import { useLocale } from "@k2b/ui";
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
+import { EachHeading } from "./EachHeading";
 import type { NoteHeadStore } from "./head-store";
-import { CONTENTS_FROM } from "./note-head";
+import { CONTENTS_FROM, type HeadHeading } from "./note-head";
 
 type Props = {
   head: NoteHeadStore;
@@ -23,7 +24,8 @@ export function HeadStrokes(props: Props) {
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const [away, setAway] = createSignal(false);
   const [open, setOpen] = createSignal(false);
-  const [marked, setMarked] = createSignal<string | null>(null);
+  /** The key of the heading whose line and entry mark each other. */
+  const [marked, setMarked] = createSignal<number | null>(null);
   const headings = props.head.headings;
   let box: HTMLElement | undefined;
   let button: HTMLButtonElement | undefined;
@@ -93,22 +95,25 @@ export function HeadStrokes(props: Props) {
     setOpen(false);
     setMarked(null);
   };
-  const mark = (id: string) => {
-    setMarked(id);
+  const mark = ({ key, id }: HeadHeading) => {
+    setMarked(key);
     list?.querySelector(`[data-nb-stroke-to="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
   };
   const nearest = (y: number) => {
-    let found: { id: string; distance: number } | undefined;
-    for (const stroke of button?.querySelectorAll<HTMLElement>("[data-stroke]") ?? []) {
+    let found: { heading: HeadHeading; distance: number } | undefined;
+    const strokes = button?.querySelectorAll<HTMLElement>("[data-stroke]") ?? [];
+    for (const [index, heading] of headings().entries()) {
+      const stroke = strokes[index];
+      if (!stroke) continue;
       const place = stroke.getBoundingClientRect();
       const distance = Math.abs(place.top + place.height / 2 - y);
-      if (!found || distance < found.distance) found = { id: stroke.dataset.stroke!, distance };
+      if (!found || distance < found.distance) found = { heading, distance };
     }
-    return found?.id;
+    return found?.heading;
   };
-  const pick = (id: string) => {
+  const pick = (heading: HeadHeading) => {
     close();
-    props.onOpen(id);
+    props.onOpen(heading.id);
   };
   const step = (event: KeyboardEvent) => {
     if (event.key === "Escape" && open()) {
@@ -154,49 +159,49 @@ export function HeadStrokes(props: Props) {
           onFocus={(event) => event.currentTarget.matches(":focus-visible") && setOpen(true)}
           onPointerDown={(event) => (finger = event.pointerType === "touch")}
           onPointerMove={(event) => {
-            const id = moved && event.pointerType !== "touch" && nearest(event.clientY);
-            if (id) mark(id);
+            const heading = moved && event.pointerType !== "touch" && nearest(event.clientY);
+            if (heading) mark(heading);
           }}
           onClick={(event) => {
-            const id = nearest(event.clientY);
+            const heading = nearest(event.clientY);
             // The keyboard's press has no place; a finger is too wide for one line.
-            if (finger || event.detail === 0 || !id) setOpen(!open());
-            else pick(id);
+            if (finger || event.detail === 0 || !heading) setOpen(!open());
+            else pick(heading);
           }}
         >
-          <For each={headings()}>
+          <EachHeading headings={headings()}>
             {(heading) => (
               <span
-                data-stroke={heading.id}
-                data-current={props.current === heading.id ? "" : undefined}
-                data-marked={marked() === heading.id ? "" : undefined}
+                data-stroke={heading().id}
+                data-current={props.current === heading().id ? "" : undefined}
+                data-marked={marked() === heading().key ? "" : undefined}
               />
             )}
-          </For>
+          </EachHeading>
         </button>
         <Show when={open()}>
           <ul ref={list}>
-            <For each={headings()}>
+            <EachHeading headings={headings()}>
               {(heading) => (
-                <li data-depth={heading.depth}>
+                <li data-depth={heading().depth}>
                   <button
                     type="button"
-                    data-nb-stroke-to={heading.id}
-                    aria-current={props.current === heading.id ? "location" : undefined}
-                    data-marked={marked() === heading.id ? "" : undefined}
-                    onPointerMove={() => moved && setMarked(heading.id)}
-                    onFocus={() => setMarked(heading.id)}
-                    onClick={() => pick(heading.id)}
+                    data-nb-stroke-to={heading().id}
+                    aria-current={props.current === heading().id ? "location" : undefined}
+                    data-marked={marked() === heading().key ? "" : undefined}
+                    onPointerMove={() => moved && setMarked(heading().key)}
+                    onFocus={() => setMarked(heading().key)}
+                    onClick={() => pick(heading())}
                   >
-                    <span class="nb-nm">{heading.text || t().untitled}</span>
-                    <Show when={heading.changed}>
+                    <span class="nb-nm">{heading().text || t().untitled}</span>
+                    <Show when={heading().changed}>
                       <span class="nb-dot" title={t().changedSinceYesterday} />
                       <span class="nb-sr">{` · ${t().changedSinceYesterday}`}</span>
                     </Show>
                   </button>
                 </li>
               )}
-            </For>
+            </EachHeading>
           </ul>
         </Show>
       </nav>

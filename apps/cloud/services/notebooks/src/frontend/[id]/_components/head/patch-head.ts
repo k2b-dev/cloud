@@ -10,12 +10,14 @@ const patchAttributes = (now: Element, next: Element) => {
   for (const { name } of [...now.attributes]) if (!next.hasAttribute(name)) now.removeAttribute(name);
 };
 
-/** A heading keeps its element when another one is inserted before it. */
-const keyOf = (node: Node) =>
-  node instanceof Element ? (node.querySelector(":scope > [data-nb-heading]")?.getAttribute("data-nb-heading") ?? null) : null;
+/** A heading keeps its element when another one comes or goes before it, and when its own words change (`keepKeys`). */
+const keyOf = (node: Node) => (node instanceof Element ? node.getAttribute("data-nb-key") : null);
 
 const patchChildren = (now: Element, next: Element) => {
   const keyed = new Map([...now.childNodes].flatMap((node) => (keyOf(node) === null ? [] : [[keyOf(node), node] as const])));
+  // First of all, so that a heading below one that goes need not move: an element that moves loses the focus.
+  const stays = new Set([...next.childNodes].map(keyOf));
+  for (const [key, node] of keyed) if (!stays.has(key)) node.remove();
   let at = now.firstChild;
   for (const wanted of [...next.childNodes]) {
     const key = keyOf(wanted);

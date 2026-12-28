@@ -12,7 +12,7 @@ const mount = (html: string) => {
   return host.firstElementChild as unknown as Element;
 };
 const part = (name: string, text: string) => `<button data-nb-part="${name}" aria-haspopup="dialog"><span>${text}</span></button>`;
-const heading = (id: string, text = id) => `<li><button data-nb-heading="${id}">${text}</button></li>`;
+const heading = (id: string, text = id, key = id) => `<li data-nb-key="${key}"><button data-nb-heading="${id}">${text}</button></li>`;
 
 test("an open button keeps its element, focus and state while its words change", () => {
   const head = mount(`<div class="nb-head"><div>${part("change", "Ada")}</div></div>`);
@@ -34,4 +34,14 @@ test("a heading keeps its element when others come and go before it", () => {
   expect(head.querySelector('[data-nb-heading="c"]')).toBe(c);
   expect(head.textContent).toBe("newC now");
   expect(head.getAttribute("data-new")).toBe("1");
+});
+
+test("a focused heading keeps the focus when it gets other words and the one above it goes", () => {
+  const head = mount(`<div><ul>${heading("a")}${heading("b")}${heading("c")}</ul></div>`);
+  const b = head.querySelector<HTMLElement>('[data-nb-heading="b"]')!;
+  b.focus();
+  patchHead(head, `<div><ul>${heading("other", "other", "b")}${heading("c")}</ul></div>`);
+  expect(b.dataset.nbHeading).toBe("other");
+  expect(b.ownerDocument.activeElement).toBe(b);
+  expect(head.textContent).toBe("otherc");
 });

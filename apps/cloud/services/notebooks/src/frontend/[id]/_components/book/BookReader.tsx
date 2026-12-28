@@ -65,7 +65,7 @@ export default function BookReader(props: BookReaderProps) {
               aria-label={props.initial.title ?? undefined}
               tabIndex={-1}
               class="notebook-book-content"
-              innerHTML={withNoteHead(props.html, head())}
+              innerHTML={withNoteHead(props.html, head(), props.initial.head?.titled)}
             />
           ) : (
             <article id="notebook-book-content" class="notebook-book-content" tabIndex={-1}>

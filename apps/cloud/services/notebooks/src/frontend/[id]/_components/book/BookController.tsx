@@ -43,6 +43,27 @@ type ScrollPosition = { top: number; left: number; windowX: number; windowY: num
 type PendingNavigation = { href: string; hash: string; kind: "push" | "pop"; scroll?: ScrollPosition; settled?: (error?: Error) => void };
 const SCROLL_KEY = "notebooksBookScroll";
 
+/**
+ * Draws the article anew. In the same note what stands under the title keeps its element, so the focus and a press on it
+ * stay; `BookHead` brings its words up to date.
+ */
+const drawArticle = (article: HTMLElement, html: string, sameNote: boolean) => {
+  const headIn = (parent: ParentNode) => [...parent.children].find((element) => element.matches(".nb-head"));
+  const head = sameNote ? headIn(article) : undefined;
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  const place = headIn(page.content);
+  if (!head || !place) {
+    article.innerHTML = html;
+    return;
+  }
+  for (const node of [...article.childNodes]) if (node !== head) node.remove();
+  const nodes = [...page.content.childNodes];
+  const at = nodes.indexOf(place);
+  head.before(...nodes.slice(0, at));
+  head.after(...nodes.slice(at + 1));
+};
+
 /** Only metadata crosses the island boundary; the article stays server HTML. */
 export default function BookController(props: Props) {
   const locale = useLocale();
@@ -147,10 +168,15 @@ export default function BookController(props: Props) {
         );
     // This string is produced only by the permission-aware server renderer; the line under the title escapes its words.
     if (html !== null)
-      article.innerHTML = withNoteHead(
-        html,
-        metadata.head &&
-          noteHeadHtml(headState(metadata.head), { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() }),
+      drawArticle(
+        article,
+        withNoteHead(
+          html,
+          metadata.head &&
+            noteHeadHtml(headState(metadata.head), { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() }),
+          metadata.head?.titled,
+        ),
+        !navigating,
       );
     else article.textContent = metadata.hasNotes ? t().selectNote : t().empty;
     for (const block of article.querySelectorAll<HTMLElement>(".notebook-book-query[data-query-line]")) {

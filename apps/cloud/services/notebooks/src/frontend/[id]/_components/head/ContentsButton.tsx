@@ -1,7 +1,8 @@
 import { useLocale } from "@k2b/ui";
 import { Canvas, Empty, Popover } from "@k2b/ui/v2";
-import { type Accessor, createSignal, For, Show } from "solid-js";
+import { type Accessor, createSignal, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
+import { EachHeading } from "./EachHeading";
 import type { HeadHeading } from "./note-head";
 
 export type ContentsButtonProps = {
@@ -25,27 +26,27 @@ export function ContentsButton(props: ContentsButtonProps) {
         <Canvas label={t().contents}>
           <Show when={props.headings().length > 0} fallback={<Empty quiet text={t().noHeadings} />}>
             <ul class="nb-panel nb-panel-contents">
-              <For each={props.headings()}>
+              <EachHeading headings={props.headings()}>
                 {(heading) => (
-                  <li data-depth={heading.depth}>
+                  <li data-depth={heading().depth}>
                     <button
                       type="button"
-                      aria-current={props.current?.() === heading.id ? "location" : undefined}
+                      aria-current={props.current?.() === heading().id ? "location" : undefined}
                       onClick={() => {
                         setOpen(false);
                         // The panel gives the focus back to its button first; the heading comes after it.
-                        requestAnimationFrame(() => props.onOpen(heading.id));
+                        requestAnimationFrame(() => props.onOpen(heading().id));
                       }}
                     >
-                      <span class="nb-nm">{heading.text || t().untitled}</span>
-                      <Show when={heading.changed}>
+                      <span class="nb-nm">{heading().text || t().untitled}</span>
+                      <Show when={heading().changed}>
                         <span class="nb-dot" title={t().changedSinceYesterday} />
                         <span class="nb-sr">{` · ${t().changedSinceYesterday}`}</span>
                       </Show>
                     </button>
                   </li>
                 )}
-              </For>
+              </EachHeading>
             </ul>
           </Show>
         </Canvas>

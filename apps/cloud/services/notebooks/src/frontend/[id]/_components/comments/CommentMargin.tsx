@@ -3,6 +3,7 @@ import { personMarkColor } from "@k2b/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import type { AnnotationMark } from "../../../lib/editor/annotations";
+import { repeatsPress } from "../editor/early-input";
 import { CommentCard } from "./CommentCard";
 import { CommentComposer } from "./CommentComposer";
 import { CommentSheet } from "./CommentSheet";
@@ -143,7 +144,7 @@ export function CommentMargin(props: Props) {
   // A click elsewhere closes the open comment, as Escape does.
   onMount(() => {
     const onClick = (event: MouseEvent) => {
-      if (!ui.active()) return;
+      if (!ui.active() || repeatsPress()) return;
       // the path as it was dispatched: a toast's Undo or a menu's entry has left the page by the time the click arrives
       if (event.composedPath().some((target) => target instanceof Element && target.matches(INSIDE))) return;
       ui.setActive(null);

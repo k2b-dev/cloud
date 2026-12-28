@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
+import type { Annotation } from "../../../../lib/annotation-contracts";
 import { NOW, type NotePage, startNotePage } from "./note-page.browser-fixture";
 
 let site: Awaited<ReturnType<typeof startNotePage>>;
@@ -103,7 +104,8 @@ const open = async (width: number, page: NotePage, options: { script?: boolean; 
   }
   const address = site.serve(page);
   await tab.goto(address, { waitUntil: options.held ? "commit" : "load" });
-  const ready = () => tab.locator(`.cm-content${page.as ? "" : '[contenteditable="true"]'} .nb-head`).waitFor();
+  // an empty note has nothing under its title yet
+  const ready = () => tab.locator(`.cm-content${page.as ? "" : '[contenteditable="true"]'}${page.text ? " .nb-head" : ""}`).waitFor();
   if (!options.held && options.script !== false) {
     await ready();
     await settled(tab);
@@ -711,6 +713,350 @@ test("the line, its panel, the contents and the lines at the edge pass the acces
     await tab.locator(".nb-strokes-lines").focus();
     await tab.locator(".nb-strokes ul").waitFor();
     expect(await violations()).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+/** The device is four times slower, where the browser can do that. */
+const slow = async (tab: Page) => {
+  if (browserName !== "chromium") return;
+  const session = await tab.context().newCDPSession(tab);
+  await session.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+};
+const FIRST = "#notebook-note-preview";
+const LIVE = ".cm-content";
+const task = (tab: Page, root: string, name: string) =>
+  tab.locator(`${root} :is(.cm-line, .notebook-note-preview__line)`, { hasText: name }).locator("input[type=checkbox]");
+const HARBOUR = "Ask the harbour office";
+const passage: Annotation = {
+  id: "0b5a3f0e-6f0e-4d0b-9a53-5f1c1f1a0001",
+  noteId: "note01",
+  from: text.indexOf("Everyone"),
+  to: text.indexOf("Everyone") + 8,
+  orphan: false,
+  startRel: "",
+  endRel: "",
+  restoreRevision: "0",
+  quote: "Everyone",
+  prefix: "",
+  suffix: "",
+  body: "Who exactly?",
+  state: "open",
+  stateBy: null,
+  stateAt: null,
+  stateVia: null,
+  author: { kind: "user", id: "0b5a3f0e-6f0e-4d0b-9a53-5f1c1f1a0009", name: "Ben Falk", avatarHash: null },
+  via: null,
+  createdAt: "2026-11-20T09:00:00.000Z",
+  editedAt: null,
+  canEdit: false,
+  canDelete: false,
+  replies: [],
+  repliesNextCursor: null,
+  headingPath: [],
+  acceptedOperationId: null,
+  suggestion: null,
+  suggestionState: null,
+  suggestionStateBy: null,
+  suggestionStateAt: null,
+  suggestionStateVia: null,
+};
+
+/** What a person opens or begins while a task they checked still waits, and how it shows that it is still there. */
+type Beside = {
+  name: string;
+  first?: boolean;
+  open: (tab: Page, root: string) => Promise<unknown>;
+  stands: (tab: Page) => Promise<boolean>;
+};
+const press = (tab: Page, element: ReturnType<Page["locator"]>) => (tab.viewportSize()!.width === 390 ? element.tap() : element.click());
+const lastChange: Beside = {
+  name: "the last change",
+  first: true,
+  open: (tab, root) => press(tab, tab.locator(`${root} [data-nb-part="change"]`)),
+  stands: (tab) => panel(tab).isVisible(),
+};
+const BESIDE: Record<number, Beside[]> = {
+  1440: [
+    lastChange,
+    {
+      name: "a menu",
+      open: (tab) => tab.getByRole("button", { name: "More actions" }).last().click(),
+      stands: (tab) => tab.getByRole("menuitem").first().isVisible(),
+    },
+    {
+      name: "a selection",
+      // in the middle of the words; the row goes on to the right of them
+      open: (tab) => tab.locator(`${LIVE} .cm-line`, { hasText: "is on the list" }).dblclick({ position: { x: 120, y: 12 } }),
+      stands: (tab) => tab.evaluate(() => (getSelection()?.toString().trim().length ?? 0) > 1),
+    },
+    {
+      name: "a comment",
+      open: (tab) => tab.locator(`${LIVE} .cm-annotation`).click(),
+      stands: (tab) => tab.locator(`[data-annotation-card="${passage.id}"][data-active]`).isVisible(),
+    },
+  ],
+  390: [
+    lastChange,
+    {
+      name: "the contents from the bar",
+      open: (tab) => tab.locator(".nb-bar-contents button").first().tap(),
+      stands: (tab) => tab.locator(".nb-panel-contents").isVisible(),
+    },
+  ],
+};
+for (const width of [1440, 390])
+  for (const first of [true, false])
+    test(`${width}: what is opened after a task was checked ${first ? "in the first view" : "before the note can be written"} stays open when the task is done`, async () => {
+      for (const beside of BESIDE[width]!.filter((beside) => !first || beside.first)) {
+        const { tab, errors, release, close } = await open(width, { ...plan, annotations: [passage] }, { held: true });
+        const answer = await holdText(tab);
+        try {
+          const root = first ? FIRST : LIVE;
+          await tab.locator(`${FIRST} .nb-head`).waitFor();
+          await slow(tab);
+          if (!first) {
+            release();
+            await tab.locator(`${LIVE} .nb-head`).waitFor();
+            await settled(tab);
+          }
+          await press(tab, task(tab, root, HARBOUR));
+          await beside.open(tab, root);
+          release();
+          for (let wait = 0; !(await beside.stands(tab)); wait++) {
+            if (wait > 200) throw new Error(`${beside.name} did not open`);
+            await Bun.sleep(50);
+          }
+          answer();
+          await arrives(`- [x] ${HARBOUR}`);
+          await tab.locator(`${LIVE}[contenteditable="true"]`).waitFor();
+          await settled(tab);
+          expect([beside.name, await beside.stands(tab)]).toEqual([beside.name, true]);
+          expect(await task(tab, LIVE, HARBOUR).isChecked()).toBe(true);
+          expect(errors).toEqual([]);
+        } finally {
+          release();
+          answer();
+          await close();
+        }
+      }
+    }, 120_000);
+
+test("a task checked by keyboard in the first view keeps the focus when the editor comes, and every press counts once", async () => {
+  for (const before of [0, 1, 2]) {
+    const { tab, release, close } = await open(1440, plan, { held: true });
+    const answer = await holdText(tab);
+    const focused = (root: string) => task(tab, root, HARBOUR).evaluate((box) => box === document.activeElement);
+    const marks = async (presses: number) => arrives(`- [${presses % 2 ? "x" : " "}] ${HARBOUR}`);
+    try {
+      await task(tab, FIRST, HARBOUR).focus();
+      await slow(tab);
+      if (before > 0) await tab.keyboard.press("Space");
+      release();
+      await tab.locator(`${LIVE} .nb-head`).waitFor();
+      await settled(tab);
+      expect(await focused(LIVE)).toBe(true);
+      // the same task while the note cannot be written yet: it waits already, so this asks for the same thing
+      if (before > 1) await tab.keyboard.press("Space");
+      answer();
+      await tab.locator(`${LIVE}[contenteditable="true"]`).waitFor();
+      await marks(Math.min(before, 1));
+      await settled(tab);
+      expect(await focused(LIVE)).toBe(true);
+      for (const presses of [1, 2, 3]) {
+        await tab.keyboard.press("Space");
+        await marks(Math.min(before, 1) + presses);
+        expect(await focused(LIVE)).toBe(true);
+      }
+    } finally {
+      release();
+      answer();
+      await close();
+    }
+  }
+}, 120_000);
+
+test("a key that goes down on a task in the first view and up later counts once, also right after another press", async () => {
+  for (const after of ["the page's code", "the editor", "the text"]) {
+    const { tab, release, close } = await open(1440, plan, { held: true });
+    const answer = await holdText(tab);
+    try {
+      const other = task(tab, FIRST, "Order lanterns");
+      await other.waitFor();
+      await slow(tab);
+      // the next key goes down in the same moment in which the last one ends
+      await other.focus();
+      await tab.keyboard.down("Space");
+      await tab.evaluate(() =>
+        document.addEventListener(
+          "click",
+          () => [...document.querySelectorAll<HTMLElement>("#notebook-note-preview input[type=checkbox]")][1]!.focus(),
+          {
+            once: true,
+            capture: true,
+          },
+        ),
+      );
+      await tab.keyboard.up("Space");
+      await tab.keyboard.down("Space");
+      release();
+      await tab.waitForFunction(() => window.notebookEarlyInput?.headAnswers);
+      if (after !== "the page's code") await tab.waitForTimeout(700);
+      if (after === "the text") answer();
+      await tab.keyboard.up("Space");
+      answer();
+      await arrives(`- [x] ${HARBOUR}\n- [x] Order lanterns`);
+      await settled(tab);
+      expect(site.text()).toContain(`- [x] ${HARBOUR}\n- [x] Order lanterns`);
+      expect(await tab.getByText("Please press again").count()).toBe(0);
+    } finally {
+      release();
+      answer();
+      await close();
+    }
+  }
+}, 120_000);
+
+/** Someone else puts a section above, gives a heading other words, and takes one away. */
+const others = (content: Parameters<Parameters<typeof site.write>[0]>[0], step: number) => {
+  const at = (words: string) => content.toString().indexOf(words);
+  if (step === 0) content.insert(at("## Tasks"), "## News\n\nText.\n\n");
+  else if (step === 1) content.insert(at("### Rule 6") + "### Rule 6".length, " for all");
+  else content.delete(at("## Site"), "## Site\n\n".length);
+};
+const headingsShown = (tab: Page, list: string, count: number, words: string) =>
+  tab.waitForFunction(
+    ({ list, count, words }) => {
+      const entries = [...document.querySelectorAll(`${list} li`)];
+      return entries.length === count && entries.some((entry) => entry.textContent?.includes(words));
+    },
+    { list, count, words },
+  );
+for (const [width, list] of [
+  [1440, ".nb-strokes ul"],
+  [1440, ".cm-content .nb-contents"],
+  [880, ".nb-panel-contents"],
+] as const)
+  test(`while others write, the focus, the list and a press that has begun stay: ${list}`, async () => {
+    const { tab, close } = await open(width, plan);
+    try {
+      // the first edit of its own connects the editor to the others
+      await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
+      await tab.keyboard.press("End");
+      await tab.keyboard.type("!");
+      await arrives("on the list.!");
+      await stopWriting(tab);
+      if (list.startsWith(".nb-strokes")) {
+        await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 900));
+        await tab.locator(".nb-strokes-lines").focus();
+        await tab.locator(list).waitFor();
+      } else if (width === 880) await tab.locator(".nb-bar-contents button").first().click();
+      const entry = tab.locator(`${list} li button`, { hasText: "Rule 6" });
+      await entry.focus();
+      const element = await entry.elementHandle();
+      for (const [step, count] of [11, 11, 10].entries()) {
+        site.write((content) => others(content, step));
+        await headingsShown(tab, list, count, step === 0 ? "News" : "Rule 6 for all");
+        expect([step, await element!.evaluate((entry) => entry === document.activeElement)]).toEqual([step, true]);
+      }
+      expect(await element!.innerText()).toContain("Rule 6 for all");
+      // the mouse is down on an entry while someone writes; the new line at the end moves nothing
+      await settled(tab);
+      const place = (await entry.boundingBox())!;
+      await tab.mouse.move(place.x + 20, place.y + place.height / 2);
+      await settled(tab);
+      await tab.mouse.down();
+      site.write((content) => content.insert(content.length, "\n\n### Rule 9\n"));
+      await headingsShown(tab, list, 11, "Rule 9");
+      await tab.mouse.up();
+      await tab.waitForFunction(() => {
+        const port = document.querySelector(".notebook-document-surface .k2b-scroll-area")!.getBoundingClientRect();
+        const line = [...document.querySelectorAll(".cm-line")].find((row) => row.textContent?.includes("Rule 6"))?.getBoundingClientRect();
+        return line !== undefined && line.top >= port.top && line.top < port.top + 80;
+      });
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+/** The row with the caret on the screen. */
+const caretTop = (tab: Page) =>
+  tab.evaluate(() => {
+    const at = getSelection()!.anchorNode!;
+    return (at instanceof Element ? at : at.parentElement!).closest(".cm-line")!.getBoundingClientRect().top;
+  });
+for (const mode of ["rich", "source"] as const)
+  test(`an empty note begun without a title gets its line and contents above the text, and the row being written stays: ${mode}`, async () => {
+    const { tab, close } = await open(1440, { ...plan, text: "", mode });
+    try {
+      await tab.locator(LIVE).click();
+      await settled(tab);
+      const start = await caretTop(tab);
+      const order = () =>
+        tab.evaluate(() =>
+          [...document.querySelectorAll(".cm-content > *")]
+            .slice(0, 2)
+            .map((row) => (row.querySelector(".nb-head") ? "head" : row.textContent)),
+        );
+      expect(await tab.locator(`${LIVE} .nb-head`).count()).toBe(0);
+      await tab.keyboard.type("Hello");
+      expect(await order()).toEqual(["Hello", "head"]);
+      await settled(tab);
+      expect(Math.abs((await caretTop(tab)) - start)).toBeLessThanOrEqual(1);
+      await tab.keyboard.press("Enter");
+      await tab.keyboard.press("Enter");
+      await settled(tab);
+      const below = await caretTop(tab);
+      expect(await order()).toEqual(["head", "Hello"]);
+      await tab.keyboard.type("Text ");
+      await settled(tab);
+      expect(Math.abs((await caretTop(tab)) - below)).toBeLessThanOrEqual(1);
+      await tab.keyboard.type("\n\n## One\n\n## Two\n\n## Three");
+      await tab.locator(`${LIVE} .nb-contents`).waitFor();
+      expect(await tab.locator(".nb-contents li .nb-nm").allInnerTexts()).toEqual(["One", "Two", "Three"]);
+      expect(await order()).toEqual(["head", "Hello"]);
+      await settled(tab);
+      expect(await tab.locator(".nb-strokes").count()).toBe(0);
+      // the same as when the note is opened again
+      const drawn = () => tab.locator(LIVE).evaluate((note) => note.querySelector(".nb-head")!.getBoundingClientRect().top);
+      const written = await drawn();
+      await arrives("## Three");
+      await tab.reload();
+      await tab.locator(`${LIVE}[contenteditable="true"] .nb-contents`).waitFor();
+      await settled(tab);
+      expect(Math.abs((await drawn()) - written)).toBeLessThanOrEqual(1);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+test("the contents that a third heading brings leave the row being written where it is, once the page can scroll", async () => {
+  const { tab, close } = await open(1440, {
+    ...plan,
+    text: `# Plan\n\n## One\n\n## Two\n\nWrite here.\n\n${Array(12).fill(paragraph).join("\n\n")}`,
+  });
+  try {
+    await tab.locator(".cm-line", { hasText: "Write here." }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.press("Enter");
+    await tab.keyboard.press("Enter");
+    await settled(tab);
+    const before = await caretTop(tab);
+    await tab.keyboard.type("## Three");
+    await tab.locator(`${LIVE} .nb-contents`).waitFor();
+    await settled(tab);
+    expect(Math.abs((await caretTop(tab)) - before)).toBeLessThanOrEqual(8);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a note that begins with a sentence has every heading in its contents", async () => {
+  const days = ["Monday", "Tuesday", "Wednesday", "Thursday"];
+  const { tab, close } = await open(1440, { ...plan, text: `Welcome to all.\n\n${days.map((day) => `# ${day}\n\nText.`).join("\n\n")}` });
+  try {
+    expect(await tab.locator(".nb-contents li .nb-nm").allInnerTexts()).toEqual(days);
   } finally {
     await close();
   }

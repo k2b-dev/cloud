@@ -196,6 +196,11 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     }
     release();
   };
+  /** Releases after this event, unless the next press has begun by then: the editor waits for that one, too. */
+  const releaseSoon = () => {
+    const own = limit;
+    setTimeout(() => own === limit && release());
+  };
   /** The press ends without doing anything. */
   const giveUp = () => {
     down = null;
@@ -233,14 +238,14 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         // The page answers this click, also when the press began before it could.
         if (event.target instanceof Element && event.target.closest(".nb-head button")) {
           down = null;
-          setTimeout(release);
+          releaseSoon();
         }
         if (selects) giveUp();
         return;
       }
       acted = false;
       down = null;
-      setTimeout(release);
+      releaseSoon();
       event.preventDefault();
       event.stopPropagation();
       if (action) act(action);
@@ -251,9 +256,9 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     "pointerup",
     (event) => {
       const pressed = down;
+      if (!pressed) return releaseSoon();
       // The click of a mouse comes right after this event.
       setTimeout(() => {
-        if (!pressed) return release();
         const near = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
         // A finger that stays longer does not press.
         finish(pressed, near && (pressed.mouse || event.timeStamp - pressed.time < 500), false);
@@ -445,7 +450,7 @@ export const keepEarlyPlace = (view: HTMLElement) => {
 /** Where a drawn row of the editor stands in the note. */
 const lineOf = (view: EditorView, row: Element) => view.state.doc.lineAt(view.posAtDOM(row)).number;
 /** The editor's row for a place in the early view; rows far outside the screen are not drawn. */
-const editorRow = (view: EditorView, { line, block }: Place) =>
+export const editorRow = (view: EditorView, { line, block }: Pick<Row, "line" | "block">) =>
   [...view.contentDOM.children].find((row) => row.classList.contains("cm-line") !== block && lineOf(view, row) === line);
 
 /** Makes the selection of the early view in the editor, once, and only in the same `text`. */
@@ -522,18 +527,10 @@ const inOrder = (one: [Press, Kept], other: [Press, Kept]): number => {
   return other[0].line - one[0].line || Number(here.addsRow) - Number(there.addsRow) || there.order - here.order;
 };
 
-/** What a mouse says when its button goes down or up on an element. */
-const pointer = (element: Element, type: "pointerdown" | "pointerup", at: MouseEventInit = {}) =>
-  element.dispatchEvent(
-    new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      ...at,
-      buttons: Number(type === "pointerdown"),
-      isPrimary: true,
-      pointerType: "mouse",
-    }),
-  );
+/** A press is being done for the person here. */
+let doing = false;
+/** Whether the click that runs now repeats an earlier press of the person, so it closes nothing they opened since. */
+export const repeatsPress = (): boolean => doing;
 
 /**
  * Does in the editor what was pressed in the early view, now or as soon as it is pressed. A task and
@@ -673,24 +670,18 @@ export const followEarlyPresses = (options: {
       wait();
     });
   const openHeading = (view: EditorView, place: Kept) => {
-    // A new row of a table takes the caret a little later, unless the pointer went down somewhere else by then.
-    pointer(view.contentDOM, "pointerdown");
-    pointer(view.contentDOM, "pointerup");
+    // A new row of a table takes the caret a little later, unless the person did something else by then. This says so to
+    // the editor alone: a pointer press would close what is open beside it.
+    view.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
     view.dispatch({ selection: { anchor: place.from }, scrollIntoView: true });
-    view.focus();
+    if (inNote(view)) view.focus();
   };
-  /** A press of the person themselves, and not one that is done for them here. */
-  let doing = false;
+  /** The person is in no field, panel or dialog beside the text. */
+  const inNote = (view: EditorView) => document.activeElement === document.body || view.dom.contains(document.activeElement);
+  /** Only the click: whatever is open closes when a pointer goes down beside it, and the person pressed this before. */
   const pressOn = (element: HTMLElement) => {
-    const box = element.getBoundingClientRect();
-    const at = { bubbles: true, cancelable: true, view: window, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
     doing = true;
-    pointer(element, "pointerdown", at);
-    element.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1, detail: 1 }));
-    pointer(element, "pointerup", at);
-    element.dispatchEvent(new MouseEvent("mouseup", { ...at, detail: 1 }));
-    // Pressing a task redraws its line, so its box is gone by now.
-    if (element.isConnected) element.click();
+    element.click();
     doing = false;
   };
   /** Gives the focus back to where the person has it. */
@@ -740,9 +731,8 @@ export const followEarlyPresses = (options: {
     let done: boolean;
     if (!onScreen(view, look(view, press))) done = pressFar(view, press, place.from, act);
     else {
-      // In the text the caret goes where it was pressed; a field beside it keeps what the person types.
-      const { activeElement } = document;
-      done = activeElement === document.body || view.dom.contains(activeElement) ? act() : keepFocus(view, act);
+      // A field beside the text keeps what the person types.
+      done = inNote(view) ? act() : keepFocus(view, act);
     }
     return done ? "done" : "late";
   };

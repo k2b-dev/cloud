@@ -1,6 +1,14 @@
 import { logger } from "@k2b/cloud/services";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
-import { countWords, extractHeadingLines, extractOutline, hasOwnContents, type OutlineItem, outlineSections } from "../lib/note-insights";
+import {
+  countWords,
+  extractHeadingLines,
+  extractOutline,
+  hasOwnContents,
+  isTitled,
+  type OutlineItem,
+  outlineSections,
+} from "../lib/note-insights";
 import { notebooksService } from "./index";
 import type { Note, NoteVersion } from "./notes";
 
@@ -34,6 +42,8 @@ export type NoteHeadData = {
   initialActivity: NoteActivitySnapshot | null;
   /** The headings below the title; `anchor` is the heading's place in Book's page. */
   tocItems: (OutlineItem & { anchor?: string })[];
+  /** The note begins with its title (`titleLines`), which `tocItems` marks; an empty one is not in them. */
+  titled: boolean;
   /** The text has contents of its own (`:::toc`). */
   ownContents: boolean;
   words: number;
@@ -108,6 +118,7 @@ export const loadNoteHead = async (params: {
       // A heading Book does not draw, such as one inside a block, cannot be opened there.
       return anchor === undefined ? [] : { ...item, anchor };
     }),
+    titled: isTitled(note.contentMd),
     ownContents: hasOwnContents(note.contentMd),
     words: countWords(note.contentMd),
     versions: versions && {

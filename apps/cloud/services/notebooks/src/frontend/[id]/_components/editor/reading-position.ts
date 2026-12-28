@@ -71,6 +71,24 @@ export const keepReadingPosition = (
   };
 };
 
+/**
+ * Runs `act`, which changes the height of something above the text, and keeps the row with the caret where it is on the
+ * screen, as far as the page can scroll.
+ */
+export const keepCaretRow = (view: EditorView, scroller: HTMLElement, act: () => void) => {
+  const caret = () => {
+    // Reading a position runs the measure now, so the row has its real place.
+    view.requestMeasure();
+    return lineBox(view, view.state.selection.main.head);
+  };
+  const before = caret();
+  const port = scroller.getBoundingClientRect();
+  act();
+  if (before.top + before.height <= port.top || before.top >= port.bottom) return;
+  const moved = Math.round(caret().top - before.top);
+  if (moved) scroller.scrollTop += moved;
+};
+
 /** The line at a scroll port's top edge, from 1, and how many pixels below the top of its first row the edge falls. */
 export type ReadingPosition = { line: number; into: number };
 

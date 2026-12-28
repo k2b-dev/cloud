@@ -663,6 +663,7 @@ const TocItemSchema = z.object({
   tasks: TaskProgressSchema.optional(),
   /** A fingerprint of the text directly under the heading: equal text, equal digest. */
   digest: z.string().optional(),
+  title: z.boolean().optional().describe("This heading is the note's title: its first line, a heading of the highest level"),
   /** The heading's place in Book's page. */
   anchor: z.string().optional(),
 });
@@ -688,6 +689,7 @@ const NoteHeadSchema = z.object({
     })
     .nullable(),
   tocItems: z.array(TocItemSchema),
+  titled: z.boolean().describe("The note begins with its title"),
   ownContents: z.boolean().describe("The text draws its own contents"),
   words: z.number().int().nonnegative(),
   versions: z

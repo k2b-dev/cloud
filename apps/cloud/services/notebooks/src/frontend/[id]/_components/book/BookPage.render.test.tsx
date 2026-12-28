@@ -51,7 +51,14 @@ const render = (
               now: "2026-10-16T17:30:00.000Z",
               dateConfig: { locale, timeZone: "Europe/Berlin" },
               userId: "reader",
-              head: html === null ? null : noteHeadOf(text, { noteAuthors: authors, updatedAt: "2026-10-16T17:26:00.000Z" }),
+              head:
+                html === null
+                  ? null
+                  : noteHeadOf(text, {
+                      noteAuthors: authors,
+                      updatedAt: "2026-10-16T17:26:00.000Z",
+                      titled: /^(?:<div class="nb-look".*<\/div>)?<h1\b/.test(html),
+                    }),
               openComments,
               navigationHidden: false,
               tags: [{ tag: "handbook", count: 2 }],

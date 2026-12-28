@@ -165,6 +165,11 @@ place, one for each heading. Point at them, tap them, or reach them with
 **Tab** to see the list. In a window that leaves the note 880 pixels or less,
 the first button of the bar opens the contents instead.
 
+A note's title is its first line, if that is a heading of the highest level. In
+a note that begins with anything else, the line and the contents stand above the
+text. While you write in the first line they keep their place, and move once you
+go on to another line.
+
 Book and notes you can only read show the same line and contents.
 
 ### Write and format text

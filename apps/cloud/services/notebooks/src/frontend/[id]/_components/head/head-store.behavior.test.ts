@@ -50,3 +50,46 @@ test("a heading asked for before the editor is there is shown once it is, the la
     dispose();
   }
 });
+
+test("the headings follow the text of the editor, and each keeps its key", async () => {
+  const { extractOutline } = await import("../../../../lib/note-insights");
+  const text = "# Plan\n## One\n## Two\n## Three";
+  const { head, dispose } = createRoot((dispose) => ({
+    dispose,
+    head: createNoteHead({
+      notebookId: "book01",
+      data: () => noteHeadOf(text),
+      locale: () => "en",
+      timeZone: "UTC",
+      now: "2026-10-01T00:00:00.000Z",
+      me: "user01",
+      live: true,
+    }),
+  }));
+  await Promise.resolve();
+  const write = (markdown: string) =>
+    window.dispatchEvent(
+      new CustomEvent<NoteHeadEventDetail>(NOTE_HEAD_EVENT, {
+        detail: { noteId: "note01", outline: extractOutline(markdown), ownContents: false, words: 1 },
+      }),
+    );
+  const shown = () => head.headings().map(({ key, text }) => [key, text]);
+  try {
+    write(text.replace("## One", "## News\n## One"));
+    expect(shown()).toEqual([
+      [3, "News"],
+      [0, "One"],
+      [1, "Two"],
+      [2, "Three"],
+    ]);
+    write(text.replace("## Two", "## Two and more"));
+    expect(shown()).toEqual([
+      [0, "One"],
+      [1, "Two and more"],
+      [2, "Three"],
+    ]);
+    expect(head.html()).toContain("Two and more");
+  } finally {
+    dispose();
+  }
+});

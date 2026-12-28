@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CONTENTS_FROM, headHeadings, headState, noteHeadHtml, withNoteHead } from "./note-head";
+import { CONTENTS_FROM, headHeadings, headState, keepKeys, noteHeadHtml, withNoteHead } from "./note-head";
 import { noteHeadOf } from "./note-head.fixture";
 
 const options = { now: "2026-11-20T12:00:00.000Z", timeZone: "Europe/Berlin", locale: "en" };
@@ -43,6 +43,34 @@ test("a heading too deep for the contents counts for the one above it", () => {
   expect(headHeadings(tocItems, null).some((heading) => heading.changed)).toBe(false);
 });
 
+test("only the note's title is left out of the contents: its first line, if that is a heading of the highest level", () => {
+  const shown = (text: string) => headHeadings(noteHeadOf(text).tocItems, null).map((heading) => heading.text);
+  const days = ["Monday", "Tuesday", "Wednesday", "Thursday"];
+  const week = days.map((day) => `# ${day}\n`).join("\n");
+  expect(shown(`Welcome to all.\n\n${week}`)).toEqual(days);
+  expect(shown(`\n${week}`)).toEqual(days);
+  expect(shown(week)).toEqual(days.slice(1));
+  expect(shown(`Plan\n===\n\n${week}`)).toEqual(days);
+  expect(shown(`# \n\n${week}`)).toEqual(days);
+  expect(shown(`## Plan\n\n${week}`)).toEqual(["Plan", ...days]);
+});
+
+test("each heading keeps its key while the text changes, also with other words and beside one with the same words", () => {
+  const read = (text: string) => headHeadings(noteHeadOf(text).tocItems, null);
+  const keys = (before: string, after: string) => {
+    const from = read(before);
+    return keepKeys(from, read(after)).map(({ key }) => from.find((heading) => heading.key === key)?.id ?? "new");
+  };
+  const text = "# Plan\n## Mon\na\n## Mon\nb\n## Tue\nc";
+  expect(keys(text, text)).toEqual(["mon", "mon-1", "tue"]);
+  expect(keys(text, "# Plan\n## Mon\nnew\n## Mon\na\n## Mon\nb\n## Tue\nc")).toEqual(["new", "mon", "mon-1", "tue"]);
+  expect(keys(text, "# Plan\n## Mon\na\n## Monday\nb\n## Tue\nc")).toEqual(["mon", "mon-1", "tue"]);
+  expect(keys(text, "# Plan\n## Mon\nb\n## Tue\nc and more")).toEqual(["mon-1", "tue"]);
+  expect(keys(text, `${text}\n## Wed\n## Thu`)).toEqual(["mon", "mon-1", "tue", "new", "new"]);
+  const all = keepKeys(read(text), read(`## Sun\n${text}\n## Wed`));
+  expect(new Set(all.map(({ key }) => key)).size).toBe(all.length);
+});
+
 test("a failed comparison says so in the contents", () => {
   const text = "# Plan\n## A\n## B\n## C";
   expect(html(text)).not.toContain("data-nb-compare");
@@ -61,7 +89,9 @@ test("names and headings are written as text, never as markup", () => {
 
 test("Book gets it below its title, after the symbol and the cover, and above a text without a title", () => {
   const look = '<div class="nb-look"><div class="nb-cover"></div><div>x</div></div>';
-  expect(withNoteHead(`${look}<h1 id="a">Plan</h1><p>Text</p>`, "[head]")).toBe(`${look}<h1 id="a">Plan</h1>[head]<p>Text</p>`);
+  expect(withNoteHead(`${look}<h1 id="a">Plan</h1><p>Text</p>`, "[head]", true)).toBe(`${look}<h1 id="a">Plan</h1>[head]<p>Text</p>`);
+  // the first line decides: a heading that comes after a blank one is no title
+  expect(withNoteHead(`<h1 id="a">Plan</h1><p>Text</p>`, "[head]", false)).toBe(`[head]<h1 id="a">Plan</h1><p>Text</p>`);
   expect(withNoteHead(`${look}<p>Text</p><h1>Later</h1>`, "[head]")).toBe(`${look}[head]<p>Text</p><h1>Later</h1>`);
   expect(withNoteHead("<p>Text</p>", null)).toBe("<p>Text</p>");
 });
