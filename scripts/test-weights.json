@@ -1096,7 +1096,7 @@
     "@k2b/cloud-app-core behavior": 65.7,
     "@k2b/cloud-app-core rest": 474.2,
     "@k2b/cloud-app-dashboard": 37.6,
-    "@k2b/cloud-app-files": 1.5,
+    "@k2b/cloud-app-files": 3.5,
     "@k2b/cloud-app-filesv2 behavior": 51.6,
     "@k2b/cloud-app-filesv2 frontend": 371.3,
     "@k2b/cloud-app-filesv2 rest": 320.4,
