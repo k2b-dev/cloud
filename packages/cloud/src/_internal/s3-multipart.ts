@@ -30,6 +30,7 @@ const CONNECTION_CODES: Record<string, string> = {
   ECONNREFUSED: "ConnectionRefused",
   ENOTFOUND: "DNSResolveFailed",
   ECONNRESET: "ConnectionClosed",
+  EPROTO: "TLSHandshakeFailed",
 };
 
 /** A request that got an answer (`answered`) proves the store refused it; without an answer the effect is unknown. */

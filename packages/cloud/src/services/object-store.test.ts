@@ -477,6 +477,11 @@ describe("object-store call budgets and cancellation", () => {
       expect(await codes()).toEqual(named("SlowDown", "UnknownError"));
       answer = "nothing";
       expect(await codes()).toEqual(both("ConnectionClosed"));
+      // The address says https, and the store speaks plain HTTP.
+      answer = { status: 400, code: "BadRequest" };
+      config["storage.endpoint"] = `https://127.0.0.1:${port}`;
+      expect(await codes()).toEqual(both("TLSHandshakeFailed"));
+      config["storage.endpoint"] = `http://127.0.0.1:${port}`;
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
