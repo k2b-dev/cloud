@@ -301,8 +301,18 @@ for (const width of [320, 390, 1024, 1100, 1254])
     await withPage(width, {}, async (page) => {
       await holdFixed(page);
       await pick(page, 3);
-      for (const share of [0, 0.5, 1]) {
+      // at 0.9 rows of the second column lie where the bar stands: a pane that did not come above them would hide it
+      for (const share of [0, 0.5, 0.9, 1]) {
         await scroll(page, share);
+        if (share === 0.9)
+          expect(
+            await page.locator(".k2-selbar").evaluate((bar) => {
+              const box = bar.getBoundingClientRect();
+              return document
+                .elementsFromPoint(box.right - 24, box.top + box.height / 2)
+                .some((element) => element.closest(".k2-row")?.textContent?.startsWith("Zahlung"));
+            }),
+          ).toBe(true);
         const found = await view(page);
         expect({ share, under: found.under, inside: found.inside, pressable: found.pressable }).toEqual({
           share,
@@ -397,16 +407,129 @@ test("390: in one column, the bar stands above the fixed foot of its own pane", 
   });
 }, 30_000);
 
-for (const settings of [{ own: "foot" }, { single: true }] as const)
-  test(`390: a toast stands above the bar on a fixed foot, ${"single" in settings ? "one column" : "two columns"}`, async () => {
-    await withPage(390, settings, async (page) => {
-      await pick(page, 3);
-      await page.evaluate(() => window.__say());
-      const toast = page.getByText("Lieferant angelegt").first();
-      await toast.waitFor();
-      await settled(page);
-      await settled(page);
-      const box = (await toast.boundingBox())!;
-      expect(box.y + box.height).toBeLessThanOrEqual((await page.locator(".k2-selbar").boundingBox())!.y);
-    });
-  }, 30_000);
+/** The bar of the list, a toast and the tray as they stand now, and whether the bar's controls take a press. */
+const floating = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector<HTMLElement>(".k2-selbar")!;
+    const takes = (control: Element) => {
+      const box = control.getBoundingClientRect();
+      return control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    };
+    const box = (selector: string) => {
+      const found = document.querySelector(selector)?.getBoundingClientRect();
+      return found && found.height > 0 ? { top: found.top, bottom: found.bottom, left: found.left, right: found.right } : undefined;
+    };
+    return {
+      bar: box(".k2-selbar")!,
+      toast: box(".k2-toast"),
+      tray: box(".k2-tray"),
+      // the stack below the bar counts the tallest bar of the page, also one that wraps to two lines out of sight
+      slack: Math.max(
+        0,
+        Number.parseFloat(getComputedStyle(document.querySelector(".k2-ws")!).getPropertyValue("--k2-bars-tall") || "0") -
+          bar.getBoundingClientRect().height,
+      ),
+      clear: takes([...bar.querySelectorAll("button")].filter((button) => button.getClientRects().length > 0).at(-1)!),
+      main: takes(bar.querySelector(".k2-selbar-item[data-primary] > .k2-btn")!),
+    };
+  });
+/**
+ * What is wrong with what floats: on a phone the tray ends 8 px above the bar and a toast 8 px above the tray, or above
+ * the bar; on a wide screen, where they stand beside it or in the list's pane, neither lies on it. A tray that scrolled
+ * away with its pane still holds its room under a toast.
+ */
+const faults = (width: number, found: Awaited<ReturnType<typeof floating>>, shown: { toast: boolean; tray: boolean }) => {
+  const wrong: string[] = [];
+  if (!found.clear) wrong.push("the clear button takes no press");
+  if (!found.main) wrong.push("the main action takes no press");
+  let under = found.bar;
+  for (const name of ["tray", "toast"] as const) {
+    if (!shown[name]) continue;
+    const box = found[name];
+    if (!box) wrong.push(`no ${name}`);
+    else if (width < 1024) {
+      const gap = under.top - box.bottom;
+      if (box.bottom < 0) under = { ...under, top: under.top - 8 - (box.bottom - box.top) };
+      else if (gap < 6.5 || gap > 9.5 + found.slack)
+        wrong.push(`${name} ends at ${Math.round(box.bottom)}, what is under it starts at ${Math.round(under.top)}`);
+      if (box.bottom >= 0) under = box;
+    } else {
+      const { bar } = found;
+      if (box.top < bar.bottom && box.bottom > bar.top && box.left < bar.right && box.right > bar.left)
+        wrong.push(`${name} ${Math.round(box.top)}–${Math.round(box.bottom)} lies on the bar at ${Math.round(bar.top)}`);
+    }
+  }
+  return wrong;
+};
+const say = async (page: Page) => {
+  await page.evaluate(() => window.__say());
+  await page.locator(".k2-toast").waitFor();
+  await rest(page);
+};
+/** Until a toast that comes or moves stands still. */
+const rest = async (page: Page) => {
+  await settled(page);
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
+  await settled(page);
+};
+
+const below = {
+  nothing: {},
+  "a fixed foot": { own: "foot" },
+  "an UnsavedBar": { own: "unsaved" },
+  "an ActionBar": { own: "actions" },
+  "a floating toolbar": { own: "floatbar" },
+  "a fixed foot with an UnsavedBar": { own: "foot-unsaved" },
+  "the fixed foot of its own pane, in one column": { single: true },
+} as const satisfies Record<string, Settings>;
+
+for (const width of [320, 390, 1100])
+  for (const [name, settings] of Object.entries(below))
+    test(`${width}: above ${name}, a toast and the tray stand above the bar`, async () => {
+      const wrong: string[] = [];
+      for (const tray of [false, true])
+        await withPage(width, { ...settings, tray }, async (page) => {
+          await pick(page, 3);
+          if (!tray) await say(page);
+          // the top of the page, and where the second column lies at the bottom
+          for (const share of [0, 0.9]) {
+            await scroll(page, share);
+            await rest(page);
+            const cases = tray ? [false, true] : [true];
+            for (const toast of cases) {
+              if (tray && toast && share === 0) await say(page);
+              const shown = { toast: tray ? share > 0 || toast : toast, tray };
+              wrong.push(...faults(width, await floating(page), shown).map((fault) => `${share}${tray ? " tray" : ""}: ${fault}`));
+            }
+          }
+        });
+      expect(wrong).toEqual([]);
+    }, 60_000);
+
+test("390: the toast follows the bar that comes and goes, an UnsavedBar that comes under it and another width", async () => {
+  await withPage(390, {}, async (page) => {
+    await say(page);
+    const toast = async () => (await page.locator(".k2-toast").boundingBox())!.y;
+    const alone = await toast();
+    const stands = async (width: number, when: string) => {
+      await rest(page);
+      await rest(page);
+      expect({ when, wrong: faults(width, await floating(page), { toast: true, tray: false }) }).toEqual({ when, wrong: [] });
+    };
+    await pick(page, 3);
+    await stands(390, "the bar came");
+    await page.evaluate(() => window.__edit(true));
+    await stands(390, "an UnsavedBar came under it");
+    for (const width of [320, 1100, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await stands(width, `${width} wide`);
+    }
+    await page.evaluate(() => window.__edit(false));
+    await stands(390, "the UnsavedBar went");
+    await pick(page, 0);
+    await page.locator(".k2-selbar[data-on]").waitFor({ state: "detached" });
+    await rest(page);
+    await rest(page);
+    expect(await toast()).toBe(alone);
+  });
+}, 60_000);

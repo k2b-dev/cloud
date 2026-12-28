@@ -9,6 +9,7 @@ import {
   List,
   Nav,
   Pane,
+  ProgressTray,
   Row,
   Section,
   SelectionBar,
@@ -30,7 +31,9 @@ declare global {
       rows?: number;
       sideRows?: number;
       /** A floating bar of the context column itself. */
-      own?: "unsaved" | "actions" | "selection" | "foot";
+      own?: "unsaved" | "actions" | "selection" | "floatbar" | "foot" | "foot-unsaved";
+      /** A `ProgressTray` in the list's pane. */
+      tray?: boolean;
       /** The list alone, its own pane with a fixed foot. */
       single?: boolean;
       /** The words of the main action; `others` are the words of the other actions. */
@@ -46,6 +49,8 @@ declare global {
     };
     __pick: (count: number) => void;
     __say: () => void;
+    /** Shows or takes away the context column's `UnsavedBar`. */
+    __edit: (on: boolean) => void;
     __state: (state: { busy?: boolean; disabled?: boolean; failed?: boolean }) => void;
   }
 }
@@ -60,7 +65,7 @@ function Chosen() {
   const [state, setState] = createSignal<{ busy?: boolean; disabled?: boolean; failed?: boolean }>({});
   window.__pick = setChosen;
   const toast = useToast();
-  window.__say = () => toast("Lieferant angelegt", { keep: true });
+  window.__say = () => toast("Lieferant angelegt", { keep: true, undo: () => {} });
   window.__state = setState;
   return (
     <>
@@ -68,6 +73,18 @@ function Chosen() {
         <For each={ids(settings.rows ?? 60)}>{(id) => <Row lines={[`Beleg ${id + 1}`, "4,40 €"]} />}</For>
       </List>
       {settings.bare ? undefined : <Bars chosen={chosen()} state={state()} clear={() => setChosen(0)} />}
+      {settings.tray ? (
+        <ProgressTray
+          title="Hochladen"
+          icon="upload"
+          summary="1 von 2 Dateien · 50 %"
+          progress={0.5}
+          rows={[]}
+          open={false}
+          onOpenChange={() => {}}
+          announce=""
+        />
+      ) : undefined}
     </>
   );
 }
@@ -99,6 +116,9 @@ function Bars(props: { chosen: number; state: { busy?: boolean; disabled?: boole
 }
 
 function Page() {
+  const [edited, setEdited] = createSignal(settings.own === "unsaved" || settings.own === "foot-unsaved");
+  window.__edit = setEdited;
+  const foot = settings.own === "foot" || settings.own === "foot-unsaved";
   return (
     <Workspace
       touch={settings.touch ? { menu: { label: "Menü", onClick: () => {} }, back: { label: "Zurück", onClick: () => {} } } : undefined}
@@ -124,13 +144,18 @@ function Page() {
             side={{ from: 1100 }}
             label="Auswertungen"
             width={{ min: 300, default: 360 }}
-            foot={settings.own === "foot" ? <Button variant="primary">Speichern</Button> : undefined}
-            footFixed={settings.own === "foot"}
+            foot={foot ? <Button variant="primary">Speichern</Button> : undefined}
+            footFixed={foot}
           >
             <Section title="Zuletzt bezahlt">
               <For each={ids(settings.sideRows ?? 20)}>{(id) => <Row lines={[`Zahlung ${id + 1}`, "Ada Renz · gestern"]} />}</For>
             </Section>
-            {settings.own === "unsaved" ? <UnsavedBar changes={{ count: () => 1, discard: () => {}, save: async () => {} }} /> : undefined}
+            {edited() ? <UnsavedBar changes={{ count: () => 1, discard: () => {}, save: async () => {} }} /> : undefined}
+            {settings.own === "floatbar" ? (
+              <div class="k2-floatbar" role="toolbar" aria-label="Werkzeuge" style={{ display: "inline-flex", width: "max-content" }}>
+                <Button icon="bold" label="Fett" />
+              </div>
+            ) : undefined}
             {settings.own === "actions" ? (
               <ActionBar label="Auswertung" actions={[{ label: "Exportieren", icon: "download", onClick: () => {} }]} />
             ) : undefined}

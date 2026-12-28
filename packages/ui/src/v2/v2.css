@@ -20939,8 +20939,11 @@
      cover the pane above it. */
   .k2-ui .k2-tray {
     --k2-tray-bottom: calc(
-      16px +
-        max(var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px))
+      max(
+        16px +
+          max(var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px)),
+        var(--k2-stack-selbar, 0px)
+      )
     );
     left: 12px;
     right: 12px;
@@ -21860,6 +21863,9 @@
     --k2-stack-bar: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 8px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
   }
+  /* A SelectionBar that is fixed to the window (selection-pin.ts) may stand higher than one bar: above the bars it would
+     cover. It says itself what it takes at the lower edge (`--k2-stack-selbar`, from the window's bottom, the safe area
+     in it); the toasts and the tray stand on that where it is more than the stack below. */
   /* A pane's foot (`Pane foot`) on the phone: the foot the app marks (`Pane footFixed`, `data-foot-fixed`, at most one
      a page shows) stands fixed at the bottom of the window; every other foot stays a bar at the end of its pane. The
      mark is in the server's markup, so the first picture is the live one. A marked foot counts only while its pane
@@ -21877,8 +21883,8 @@
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
     --k2-foot-up: calc(64px + 1px + 8px - 16px);
   }
-  /* a SelectionBar stands on the fixed foot too: what floats stands on both */
-  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(.k2-selbar[data-on]) {
+  /* a SelectionBar that keeps its place in the pane stands on the fixed foot too: what floats stands on both */
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(.k2-selbar[data-on]:not([data-k2-pinned])) {
     --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
@@ -21989,7 +21995,13 @@
       max(
         72px,
         var(--k2-stack-menu, 0px),
-        calc(16px + max(0px, var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) - var(--keyboard-inset, 0px)) + var(--k2-stack-tray, 0px))
+        calc(
+          max(
+              16px + max(0px, var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) - var(--keyboard-inset, 0px)),
+              var(--k2-stack-selbar, 0px) - var(--keyboard-inset, 0px) - env(safe-area-inset-bottom, 0px)
+            ) +
+            var(--k2-stack-tray, 0px)
+        )
       ),
       calc(
         var(--visual-viewport-height, calc(100dvh - var(--keyboard-inset, 0px))) - env(safe-area-inset-bottom, 0px) -

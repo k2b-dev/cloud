@@ -1,3 +1,5 @@
+import { stackOf, writeStack } from "./tray-stack";
+
 /**
  * Keeps a `SelectionBar` in view where its list does not scroll by itself: a column stacked under or over another one
  * (on the phone, a wrapped `Pane side`), or a list inside a column that scrolls. The list's end can then be far outside
@@ -10,6 +12,9 @@
  * (Chrome before 129, Safari before 18). The bar does not ask which it is: a hidden child that fills its frame
  * (`.k2-selbar-origin`) says where the frame stands, and the bar's place is written from there. A scroll that cannot move
  * the bar reads nothing, and one that leaves its place as it is writes nothing.
+ *
+ * It also says how much room the pinned bar takes at the window's lower edge (`--k2-stack-selbar` on the workspace: up
+ * to the bar's top and 8 px more), so the toasts and the `ProgressTray` of a phone stand above it, whatever lifted it.
  * Returns what stops it.
  */
 export const pinInView = (bar: HTMLElement): (() => void) => {
@@ -40,6 +45,16 @@ export const pinInView = (bar: HTMLElement): (() => void) => {
     bar.style.setProperty(`--k2-pin-${name}`, `${value}px`);
     return true;
   };
+  /** The room the bar takes at the window's lower edge; 0 while it takes none. */
+  let taken = 0;
+  const take = (room: number) => {
+    if (Math.abs(taken - room) < 0.01) return;
+    taken = room;
+    const stack = stackOf(workspace, pins);
+    if (room > 0) stack.set(bar, room);
+    else stack.delete(bar);
+    writeStack(workspace, stack, "--k2-stack-selbar", gap);
+  };
   const endAt = (next: HTMLElement | undefined) => {
     if (next === ending) return;
     if (ending) hold(ending, -1);
@@ -56,6 +71,7 @@ export const pinInView = (bar: HTMLElement): (() => void) => {
     moving = false;
     endAt(undefined);
     over(false);
+    take(0);
     if (!bar.hasAttribute("data-k2-pinned")) return;
     bar.removeAttribute("data-k2-pinned");
     if (roomless) list.style.paddingBottom = "";
@@ -99,6 +115,7 @@ export const pinInView = (bar: HTMLElement): (() => void) => {
     // it never leaves the window at the top
     if (bottom < floor) bottom = Math.max(bottom, Math.min(own.height, floor));
     over(held);
+    take(bar.hasAttribute("data-on") && bottom > 0 ? view.innerHeight - bottom + own.height : 0);
     const shifted = [write("left", across.left - frameBox.left), write("width", across.width)];
     write("under", frameBox.bottom - rest - bottom);
     // what it lies over was asked at its old place across
@@ -188,6 +205,8 @@ export const pinInView = (bar: HTMLElement): (() => void) => {
  */
 export const bottomBars = ".k2-selbar[data-on], .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-scroll > [data-foot-fixed]";
 const gap = 8;
+/** The room every pinned bar of a workspace takes, kept on it (tray-stack.ts, `stackOf`). */
+const pins = Symbol.for("k2b.ui.v2.selbarStack");
 
 /** Whether something shows after the pane in the column that scrolls it. */
 const followed = (pane: Element, scroller: Element): boolean => {

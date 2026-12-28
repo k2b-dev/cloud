@@ -226,7 +226,8 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // tray writes what of its pane stands above the part of the window on screen (`--k2-tray-panned`), and core writes that
 // part's height on the toast region with the keyboard's inset (`--visual-viewport-height`)
 // a toast region writes how far its toasts rise above the bars at the bottom of a column on a wide screen on its
-// workspace (`--k2-stack-column`, tray-stack.ts)
+// workspace (`--k2-stack-column`, tray-stack.ts); a pinned SelectionBar writes the room it takes there
+// (`--k2-stack-selbar`, selection-pin.ts)
 // the PDF pages of the Lightbox write CSS pixels per point on each page (`--total-scale-factor`, the name the layer's
 // size reads, pdf-engine.ts); pdf.js writes the least font size on its text layer and each span's height, width and
 // turn on the span (lightbox-pdf.tsx)
@@ -241,6 +242,7 @@ const foreignVariables = new Set([
   "--k2-bars-tall", // the height a floating bar really has, measured into its pane and workspace (bars-count.tsx)
   "--k2-stack-column",
   "--k2-stack-menu", // an open phone menu lifts the toast region above its sheet (tray-stack.ts)
+  "--k2-stack-selbar", // the room a SelectionBar fixed to the window takes at the lower edge (selection-pin.ts)
   "--k2-stack-rail", // the document toast and upload rail, when a workspace shares a page with it
   "--k2-stack-tray",
   "--k2-stack-toasts",
