@@ -11,11 +11,8 @@ export const elementFrom = (document: Document, html: string): HTMLElement => {
   return element;
 };
 
-/**
- * What ends each element. It belongs to the element and not to its widget: an equal widget can take over the element, and
- * the editor can draw a widget again before it drops the first element.
- */
-const ends = new WeakMap<HTMLElement, () => void>();
+/** The widget that drew an element. An equal one takes its place after an edit, and the editor hands that to `destroy`. */
+const drawnBy = new WeakMap<HTMLElement, HtmlWidget>();
 
 /**
  * A widget that draws itself as a string. The browser turns the string into its element and `connect` adds what the
@@ -25,18 +22,20 @@ export abstract class HtmlWidget extends WidgetType {
   /** One element, beginning with its tag. */
   abstract html(state: EditorState): string;
 
-  /** Handlers and state the string cannot carry. Returns what ends them, if something has to. */
-  protected connect(_element: HTMLElement, _view: EditorView): void | (() => void) {}
+  /** Handlers and state the string cannot carry. */
+  protected connect(_element: HTMLElement, _view: EditorView): void {}
+  /** Ends what `connect` began. */
+  protected disconnect(): void {}
 
   override toDOM(view: EditorView): HTMLElement {
     const element = elementFrom(view.dom.ownerDocument, this.html(view.state));
-    const end = this.connect(element, view);
-    if (end) ends.set(element, end);
+    this.connect(element, view);
+    drawnBy.set(element, this);
     return element;
   }
 
   override destroy(element: HTMLElement): void {
-    ends.get(element)?.();
+    drawnBy.get(element)?.disconnect();
   }
 }
 

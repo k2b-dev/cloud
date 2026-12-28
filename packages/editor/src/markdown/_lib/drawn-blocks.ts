@@ -165,6 +165,12 @@ const mayFocus = (element: HTMLElement, view: EditorView): (() => boolean) => {
   return () => may;
 };
 
+/**
+ * What ends the drawing in each element. It belongs to the element and not to its widget: the editor can draw a widget
+ * again before it drops the first element.
+ */
+const ends = new WeakMap<HTMLElement, () => void>();
+
 class BlockWidget extends HtmlWidget {
   constructor(
     readonly block: SourceBlock,
@@ -229,7 +235,12 @@ class BlockWidget extends HtmlWidget {
       view.dispatch({ selection: { anchor: block.from }, effects: openSource.of(block), scrollIntoView: true });
       focusAfterToggle(view, block);
     });
-    return this.block.drawing.connect?.(element, view, from);
+    const end = this.block.drawing.connect?.(element, view, from);
+    if (end) ends.set(element, end);
+  }
+
+  override destroy(element: HTMLElement) {
+    ends.get(element)?.();
   }
   override ignoreEvent() {
     return true;
