@@ -7,6 +7,7 @@ import { browserName, launchBrowser, pageErrors, settled } from "../../test/brow
 import { emptyPageFixture, pdfFixture, scanFixture, whiteScanFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
 import { explained, recordVideos } from "../../test/video-events";
+import type { LightboxItem } from "./lightbox";
 
 // #6121: the v2 Lightbox. A page offers it with its shell; the frame loads when one opens, from the shipped browser
 // build with its chunks, as in an app. It draws pictures, video, audio, content and PDFs itself (#6153), a PDF's pages
@@ -86,6 +87,8 @@ const result = await Bun.build({
       { name: "Chart.png", src: async () => { window.renewed++; return ${JSON.stringify(dot)}; } },
       { name: "Sketch.png", src: async () => picture("#93c5fd", 400, 300) },
       { name: "Voice.wav", src: "/tone.wav", newTab: false });
+    // files whose server answers with an SVG; the test names them
+    if (query.has("drawings")) items.splice(0, items.length, ...JSON.parse(query.get("drawings")).map((item) => ({ ...item, src: "/drawing" })));
     // an address that opens once
     if (query.has("once")) items.splice(0, items.length, { name: "Voice.wav", src: async () => {
       if (window.renewed++) throw new Error("offline");
@@ -266,6 +269,11 @@ const load = async ({
     if (path === "doc.pdf") await hold;
     if (path === "locked.pdf") return route.fulfill({ body: locked, contentType: "application/pdf" });
     if (path === "tone.wav") return route.fulfill({ body: tone, contentType: "audio/wav" });
+    if (path === "drawing")
+      return route.fulfill({
+        body: "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'><circle cx='200' cy='150' r='90'/></svg>",
+        contentType: "image/svg+xml",
+      });
     if (path === "missing.png") return route.fulfill({ status: 403, body: "" });
     if (path === "workbook.xlsx") return route.fulfill({ body: Buffer.from(workbook) });
     if (path === "large.csv") return route.fulfill({ body: Buffer.alloc(2 * 1024 * 1024 + 1, 65) });
@@ -1204,7 +1212,7 @@ test("embedded page keeps its document while expanding, rotating, jumping, searc
     expect(await page.getByRole("dialog").count()).toBe(0);
     await button("Full screen").click();
     expect(await page.getByRole("dialog").count()).toBe(1);
-    await button("Page thumbnails").click();
+    await button("Details").click();
     await page.locator('.k2-lightbox-pages [data-page="2"]').click();
     expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("3");
     await page.keyboard.press("Home");
@@ -1308,7 +1316,7 @@ test("CSV detects quoted fields, windows rows and remembers the chosen delimiter
     const count = await grid.locator("[data-virtual-index]").count();
     expect(count).toBeGreaterThan(0);
     expect(count).toBeLessThan(2000);
-    await page.getByRole("button", { name: /Delimiter/ }).click();
+    await page.getByRole("button", { name: "Delimiter: Automatic · Semicolon" }).click();
     await pick(page, "Tab");
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cloud.csv.v1") ?? "null")?.separator)).toBe("\t");
   } finally {
@@ -1358,7 +1366,7 @@ test("an XLSX opens from original bytes and switching sheets updates the table",
   const page = await load({ search: "?xlsx" });
   try {
     await page.getByRole("table", { name: "Oak" }).getByRole("button", { name: "A1 14" }).waitFor();
-    await page.getByRole("button", { name: "Pine" }).click();
+    await page.getByRole("button", { name: "Pine", exact: true }).click();
     await page.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 28" }).waitFor();
     expect(await page.getByRole("table", { name: "Oak" }).count()).toBe(0);
     // an amount keeps every decimal of the file, because the cell is also what copying takes
@@ -1460,8 +1468,10 @@ test("a touch gallery fits the whole picture and keeps controls within the viewp
     ]) {
       await page.setViewportSize(viewport);
       await settled(page);
+      // the panel stands beside the picture where there is room for both
+      const room = { ...viewport, width: viewport.width - (viewport.width > 1120 ? 316 : 0) };
       const box = await image.boundingBox();
-      expect(Math.max(box!.width / viewport.width, box!.height / viewport.height)).toBeCloseTo(1, 2);
+      expect(Math.max(box!.width / room.width, box!.height / room.height)).toBeCloseTo(1, 2);
       expect(await shown(page, ".k2-lightbox-thumb")).toBe(viewport.width >= 600 ? 3 : 0);
       for (const label of ["Previous file", "Next file", "Close", "Zoom in"]) {
         const bounds = await page.getByRole("button", { name: label, exact: true }).boundingBox();
@@ -1759,7 +1769,7 @@ describe("the look of the viewer", () => {
       expect((await look("3:1")).clipped).toBe(false);
       expect((await look("3:1")).width).toBeGreaterThan(200);
       expect((await look("0:1")).width).toBeLessThanOrEqual(121);
-      expect(await page.locator(".k2-lightbox-table").innerText()).toContain("3 rows");
+      expect(await page.locator(".k2-lightbox-facts").innerText()).toContain("3 rows · 4 columns");
       await cell("2:1").click();
       expect(await page.locator(".k2-lightbox-grid th[data-axis]").allInnerTexts()).toEqual(["C", "2"]);
     } finally {
@@ -1911,7 +1921,7 @@ describe("the functions of the viewer", () => {
       const jump = page.locator(".k2-lightbox-jump");
       const at = (n: number) =>
         page.waitForFunction((value) => document.querySelector<HTMLInputElement>(".k2-lightbox-jump")?.value === value, String(n));
-      // a wide viewer opens the column of small pages by itself; the shown page has a frame
+      // a wide viewer opens the panel with the small pages by itself; the shown page has a frame
       expect(await page.locator(".k2-lightbox-pages button").count()).toBe(4);
       await jump.fill("3");
       await jump.press("Enter");
@@ -2022,7 +2032,7 @@ describe("the functions of the viewer", () => {
     }
   });
 
-  test("the page column takes its width from the pages, which keep the fit they opened with", async () => {
+  test("the panel takes its width from the pages, which keep the fit they opened with", async () => {
     const page = await load({ search: "?index=1", width: 960 });
     try {
       await page.locator(".k2-lightbox-pdf[data-drawn]").waitFor();
@@ -2031,12 +2041,12 @@ describe("the functions of the viewer", () => {
       // the widest page, one on its side, stands in view as a whole
       const opened = await scale();
       expect(opened).toBeLessThan(100);
-      const column = page.getByRole("button", { name: "Page thumbnails" });
-      await column.click();
+      const panel = page.getByRole("button", { name: "Details", exact: true });
+      await panel.click();
       await settled(page);
       expect(await scale()).toBeLessThan(opened);
       expect(await page.locator(".k2-lightbox-pdf").evaluate((area) => area.scrollWidth - area.clientWidth)).toBe(0);
-      await column.click();
+      await panel.click();
       await settled(page);
       expect(await scale()).toBe(opened);
     } finally {
@@ -2102,6 +2112,47 @@ describe("the functions of the viewer", () => {
       await page.locator('.k2-lightbox-thumb[data-k2-tip="Voice.wav"]').click();
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
       expect(await button.count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a file that can be an SVG by its path, name or type gets no tab, whatever follows a # or a ?", async () => {
+    const names = [
+      "drawing.svg",
+      "drawing.SVG#1",
+      "drawing.svg?token=1",
+      "drawing.svg#a.png",
+      "drawing.svg?name=a.png",
+      "drawing.SVG?x=1.webp",
+      "drawing.svg#1.png?2",
+      "folder/drawing.svg?next=/a.png",
+      "Drawings #1/drawing.svg",
+    ];
+    const kept: LightboxItem[] = [
+      ...names.map((name) => ({ name })),
+      ...names.map((path) => ({ name: "Drawing", file: { path } })),
+      ...[...names, "drawing.svg#1.2"].map((path) => ({ name: "Drawing", file: { path, mediaType: "image/png" } })),
+      ...names.map((path) => ({ name: "Drawing", file: { path, mediaType: "application/octet-stream" } })),
+      ...["image/svg+xml", "Image/SVG+XML; charset=utf-8"].map((mediaType) => ({ name: "Drawing", file: { path: "blob/42", mediaType } })),
+    ];
+    // a picture made of an SVG, and names that only have a # or the letters
+    const opened: LightboxItem[] = [
+      { name: "Logo.svg", file: { path: "Logo.svg.png" } },
+      { name: "Meadow #1.png" },
+      { name: "Drawing", file: { path: "svg #1/Offer svg?.png" } },
+    ];
+    const items = [...kept, ...opened];
+    const page = await load({ search: `?drawings=${encodeURIComponent(JSON.stringify(items))}` });
+    try {
+      const button = page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" });
+      const offered: string[] = [];
+      for (const [at, { name, file }] of items.entries()) {
+        await page.evaluate((next) => (Reflect.get(window, "showFile") as (index: number) => void)(next), at);
+        await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
+        if (await button.count()) offered.push(file?.path ?? name);
+      }
+      expect(offered).toEqual(["Logo.svg.png", "Meadow #1.png", "svg #1/Offer svg?.png"]);
     } finally {
       await page.context().close();
     }
@@ -2279,12 +2330,13 @@ describe("a form around the viewer hears nothing of it", () => {
         await enter(page, page.locator(".k2-lightbox-jump"));
         expect(await jumped()).toBe("3");
 
-        // the column of pages: open beside a wide overlay already, closed in a pane
-        await press("Page thumbnails");
-        if (!(await page.locator(".k2-lightbox-pages").count())) await press("Page thumbnails");
+        // the panel: open beside a wide overlay already, closed in a pane
+        await press("Details");
+        if (!(await page.locator(".k2-lightbox-pages").count())) await press("Details");
         await enter(page, page.locator('.k2-lightbox-pages [data-page="1"]'));
         expect(await jumped()).toBe("2");
-        await press("Page thumbnails");
+        await enter(page, page.getByRole("tab", { name: "Details" }));
+        await press("Close details");
         const before = await percent(page);
         await press("Zoom in");
         expect(await percent(page)).not.toBe(before);
@@ -2340,7 +2392,8 @@ describe("a form around the viewer hears nothing of it", () => {
             await page.getByRole("menu").waitFor({ state: "detached" });
           }
         else {
-          await enter(page, page.getByRole("button", { name: "Pine" }));
+          await enter(page, page.locator(".k2-lightbox-sheets button").first());
+          await enter(page, page.getByRole("button", { name: "Pine", exact: true }));
           await page.getByRole("table", { name: "Pine" }).waitFor();
         }
         await sweep(page);

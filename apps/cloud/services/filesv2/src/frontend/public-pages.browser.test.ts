@@ -540,9 +540,46 @@ describe("the approved file on the reception wash", () => {
         expect(loaded.preview.y).toBe(server.preview.y);
         expect(loaded.layers).toEqual([]);
         await shoot(tab, `05-datei-${view.theme}-${view.width}`, false);
+        // Large, the details say only what the file is: a visitor learns neither who changed it nor where it lies.
+        await tab.getByRole("button", { name: "Große Vorschau öffnen" }).click();
+        if (view.width < 1121) await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "Angaben" }).click();
+        const facts = tab.locator("dialog.k2-lightbox .k2-lightbox-facts");
+        await facts.waitFor();
+        expect(await facts.locator("dt").allInnerTexts()).toEqual(["Datei"]);
+        // the size is the one the page names already, and the pixels would be those of the preview
+        expect(await facts.locator("dd").allInnerTexts()).toEqual(["PDF", expect.stringMatching(/^[\d,]+ MB$/)]);
+        expect(await facts.innerText()).not.toContain(share.sharedBy!);
         expect(errors).toEqual([]);
       } finally {
         release();
+        await context.close();
+      }
+    }, 30_000);
+});
+
+describe("a large file whose name has a # or a ?", () => {
+  for (const [name, kind] of [
+    ["Angebot #12.pdf", "PDF"],
+    ["Was nun?.docx", "Dokument"],
+    ["Wiese #3.tiff", "TIFF"],
+  ] as const)
+    test(`${name} shows its picture, small and large, and says what it is`, async () => {
+      const { context, tab, errors } = await open(views[0]!, "file");
+      try {
+        const share: PublicShare = { ...(shares.file as PublicShare), items: [file(name, 30 * 1024 * 1024)] };
+        await tab.addScriptTag({ url: `${origin}/public-share-client.js` });
+        await tab.evaluate((props) => window.mountPublicShare(props), {
+          token: "tok_Example01",
+          share,
+          meta: publicShareMeta(share, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }),
+        });
+        await tab.locator(".fp-preview .k2-lightbox-picture img").waitFor();
+        await tab.getByRole("button", { name: "Große Vorschau öffnen" }).click();
+        const large = tab.locator("dialog.k2-lightbox[open]");
+        await large.locator(".k2-lightbox-picture img").waitFor();
+        expect(await large.locator(".k2-lightbox-facts dd").allInnerTexts()).toEqual([kind, "30 MB"]);
+        expect(errors).toEqual([]);
+      } finally {
         await context.close();
       }
     }, 30_000);

@@ -10,7 +10,7 @@ import {
   onCleanup,
   onMount,
 } from "solid-js";
-import { clampZoom, type FitMode, fitAcross, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
+import { barWidth, clampZoom, type FitMode, fitAcross, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
 
 /**
  * A picture on its sheet. Its zoom counts from the picture's own size: it opens fitted into the view, never larger than
@@ -31,7 +31,8 @@ export const LightboxImage = (props: {
   onOpen?: () => void;
   onScale: (value: number) => void;
   onFit: (fit: (mode: FitMode) => void) => void;
-  onReady: () => void;
+  /** The picture is drawn; `pixels` is its own size, which an SVG does not have. */
+  onReady: (picture: { pixels?: { width: number; height: number } }) => void;
   onError: () => void;
 }): JSX.Element => {
   const [natural, setNatural] = createSignal<{ width: number; height: number }>();
@@ -70,6 +71,8 @@ export const LightboxImage = (props: {
     const value = clampZoom(mode === "width" ? across() : mode === "page" ? whole : Math.min(1, whole));
     props.place.start = mode === "start" ? value : undefined;
     props.onScale(value);
+    // WebKit keeps the ground as wide as before its new scroll bar until the area is laid out again
+    barWidth(area);
   };
 
   /** What stays where it is while the picture grows or turns: a place in the view and the point of the sheet under it. */
@@ -138,7 +141,8 @@ export const LightboxImage = (props: {
           const zoom = newer ? props.zoom() : props.place.zoom;
           if (zoom === undefined || followsStart(props.place, zoom)) fit("start");
           else if (!newer) area.scrollTo(x, y);
-          props.onReady();
+          const { naturalWidth: width, naturalHeight: height } = next;
+          props.onReady({ pixels: width && height ? { width, height } : undefined });
         };
         next.onerror = () => {
           if (!left) props.onError();

@@ -126,20 +126,37 @@ export type OpenChat = {
   hasNewer: boolean;
 };
 
+/** Gateway answers to a request it never passed on: nothing happened in Chat. */
+const NEVER_SENT: unknown[] = ["maintenance", "gateway_resource_exhausted"];
+
 export class ChatRequestError extends Error {
   constructor(
     message: string,
     readonly code: string | undefined,
     readonly status: number,
+    /**
+     * Nobody knows whether Chat did what it was asked for. Chat's own answers carry a `message`; the gateway answers
+     * without one when it got none from Chat (`upstream_timeout`, `upstream_connection_closed`, `app_unavailable`), and
+     * by then Chat may have done it.
+     */
+    readonly unanswered = false,
   ) {
     super(message);
     this.name = "ChatRequestError";
   }
 }
 const requestError = async (response: Pick<Response, "status" | "json">) => {
-  const body = z.object({ code: z.string().optional(), message: z.string() }).safeParse(await response.json().catch(() => null));
+  const json: unknown = await response.json().catch(() => null);
+  const body = z.object({ code: z.string().optional(), message: z.string() }).safeParse(json);
+  const problem = z.object({ code: z.string() }).safeParse(json);
+  const unanswered = response.status >= 500 && !body.success && !NEVER_SENT.includes(problem.data?.code);
   const generic = chatMessages.resolve(typeof document === "undefined" ? [] : [document.documentElement.lang]).t.requestFailed;
-  return new ChatRequestError(body.success ? body.data.message : generic, body.success ? body.data.code : undefined, response.status);
+  return new ChatRequestError(
+    body.success ? body.data.message : generic,
+    body.success ? body.data.code : undefined,
+    response.status,
+    unanswered,
+  );
 };
 const parseResponse = async <T>(response: Pick<Response, "status" | "ok" | "json">, schema: z.ZodType<T>): Promise<T | null> => {
   if (response.status === 404) return null;

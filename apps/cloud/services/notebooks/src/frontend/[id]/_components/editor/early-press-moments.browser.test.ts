@@ -719,10 +719,16 @@ for (const [what, goesOn] of [
         await scrollToTop(page);
         expect(await page.locator(".nb-tag-picker").count()).toBe(0);
       } else {
-        // As a finger that scrolls: it goes down, and no click follows.
+        // As a finger that scrolls: it goes down, and no click follows. In WebKit one turn of the wheel can end before the
+        // top, where the row is still out of sight and the choice rightly waits, so the person goes on to the top.
         await page.mouse.move(700, 500);
-        await page.mouse.wheel(0, -4000);
-        await page.locator(".nb-tag-picker").waitFor();
+        const port = page.locator(".k2b-scroll-area").filter({ has: page.locator(".cm-content") });
+        const picker = page.locator(".nb-tag-picker");
+        do {
+          await page.mouse.wheel(0, -4000);
+          await settle(page);
+        } while ((await picker.count()) === 0 && (await port.evaluate(({ scrollTop }) => scrollTop)) > 0);
+        await picker.waitFor();
         expect(await page.getByText("Not carried out").count()).toBe(0);
       }
     } finally {

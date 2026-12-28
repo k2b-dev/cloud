@@ -54,6 +54,7 @@ const withPage = async (
     sign = false as boolean | "long",
     wide = false,
     stage = false,
+    buttonsOnly = false,
     height = 900,
   } = {},
 ) => {
@@ -69,7 +70,7 @@ const withPage = async (
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${stage ? " data-stage" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${stage ? " data-stage" : ""}${buttonsOnly ? " data-buttons-only" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: slowSheet ? delayedSheetBundle : bundle });
     // another island with its own copy of the library and no Workspace of its own
@@ -490,6 +491,25 @@ test("sheet on a touch screen: a scroll of its host that a touch began closes it
         await frame();
         host.dispatchEvent(new Event("touchend", { bubbles: true }));
       });
+      await page.waitForFunction(() => !document.querySelector(".k2-dialog"));
+    },
+    { width: 390, touch: true },
+  );
+});
+
+// The finger's own scroll has to reach the host: a box in between that keeps its scroll to itself ended the swipe.
+test.if(browserName === "chromium")("sheet on a touch screen: a finger that swipes down closes it", async () => {
+  await withPage(
+    async (page) => {
+      await openDialog(page);
+      await settled(page);
+      const top = (await page.locator(".k2-dialog").boundingBox())!;
+      const cdp = await page.context().newCDPSession(page);
+      const at = (y: number) => [{ x: 120, y: top.y + 12 + y }];
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+      for (let step = 1; step <= 8; step++)
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at((step * top.height * 0.7) / 8) });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await page.waitForFunction(() => !document.querySelector(".k2-dialog"));
     },
     { width: 390, touch: true },
@@ -1104,6 +1124,28 @@ for (const touch of [false, true])
         await page.waitForFunction(() => !document.querySelector(".k2-dialog"));
       },
       touch ? { width: 390, touch } : {},
+    );
+  });
+
+// `dismissible="buttons"` (a form whose typed words must not go with a stray key): neither a press outside nor Escape
+// closes it; the close button of its head and its own buttons do, and the focus returns.
+for (const touch of [false, true])
+  test(`dialog that only its buttons close${touch ? " on a phone" : ""}: an outside press and Escape keep it, the close button closes it`, async () => {
+    await withPage(
+      async (page) => {
+        await page.getByRole("button", { name: "Zugang anlegen" }).click();
+        const dialog = page.locator('.k2-dialog:has-text("Neuer Zugang")');
+        await dialog.waitFor();
+        await settled(page);
+        await pressOutside(page, touch);
+        await page.keyboard.press("Escape");
+        await settled(page);
+        expect(await dialog.count()).toBe(1);
+        await dialog.locator('[data-slot="head"] .k2-btn').click();
+        await page.waitForFunction(() => !document.querySelector(".k2-dialog"));
+        expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Zugang anlegen");
+      },
+      touch ? { width: 390, touch, buttonsOnly: true } : { buttonsOnly: true },
     );
   });
 

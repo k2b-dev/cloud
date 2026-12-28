@@ -64,7 +64,11 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
       hour: Math.round(net / 24),
     };
   };
-  /** Lets the time run until nothing has changed for four frames and a second. */
+  /**
+   * Lets the time run until nothing has changed for four frames and a second, and the new picture has come in. Its
+   * entrance runs in the browser's own time: what it scales can read the same for four frames, and WebKit can give two
+   * rectangles of one reading two different times of it.
+   */
   const rest = async () => {
     let last = "";
     for (let [same, frames] = [0, 0]; same < 4; frames++) {
@@ -77,7 +81,7 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
         scroller().dataset.free,
         all(".k2-tcal-band, .k2-tcal-hours-scroll").length,
       ]);
-      same = now === last ? same + 1 : 0;
+      same = now === last && !document.querySelector(".k2-tcal-area")!.getAnimations().length ? same + 1 : 0;
       last = now;
     }
   };
@@ -199,3 +203,24 @@ for (const [step, dates] of STARTS) {
     expect(await wrongOf(cases)).toEqual([]);
   }, 60_000);
 }
+
+test("the end is read once the new picture has come in, however long that takes", async () => {
+  await pages.open(
+    { views: "real", manual: true, step: "week", date: "2026-06-10", events: shopEvents(), steps: STARTS.map(([step]) => step) },
+    { width: 1126, height: 820 },
+    async (page) => {
+      const one = { step: "2weeks", date: "2027-02-10", change: "notch in", jump: "today", first: "jump", today: TODAY } as const;
+      const right = await page.evaluate(played, one);
+      // Ten times as long, so that the entrance surely still runs when nothing else moves any more.
+      await page.evaluate(() => {
+        const { animate } = Element.prototype;
+        Element.prototype.animate = function (...args) {
+          const animation = animate.apply(this, args);
+          animation.playbackRate = 0.1;
+          return animation;
+        };
+      });
+      expect(await page.evaluate(played, { ...one, at: 0.5 })).toEqual(right);
+    },
+  );
+}, 60_000);

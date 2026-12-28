@@ -1673,3 +1673,146 @@
     transition: none;
   }
 }
+
+/* ---- Creating: where something new will stand, and the window for it ---- */
+/* A new one that the application has not given yet. Only a slow answer shows it, so that a quick one does not flicker. */
+.k2-ui .k2-tcal-entry[data-saving] {
+  cursor: progress;
+}
+.k2-ui .k2-tcal-entry[data-saving]:not(:focus-visible) {
+  outline: 1px dashed transparent;
+  outline-offset: -1px;
+  animation: k2-tcal-saving 1ms 0.4s forwards;
+}
+@keyframes k2-tcal-saving {
+  to {
+    outline-color: var(--tcal-dot);
+  }
+}
+.k2-ui .k2-tcal-mark {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tcal-dot) 11%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tcal-dot) 62%, transparent);
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-hour-day > .k2-tcal-mark {
+  z-index: 4;
+  border-radius: 6px;
+}
+/* A piece that goes on in another row has no edge there: its frame lies outside of what shows. */
+.k2-ui :is(.k2-tcal-week, .k2-tcal-heads) > .k2-tcal-mark[data-before] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  clip-path: inset(0 0 0 2px);
+}
+.k2-ui :is(.k2-tcal-week, .k2-tcal-heads) > .k2-tcal-mark[data-after] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  clip-path: inset(0 2px 0 0);
+}
+.k2-ui :is(.k2-tcal-week, .k2-tcal-heads) > .k2-tcal-mark[data-before][data-after] {
+  clip-path: inset(0 2px);
+}
+.k2-ui .k2-tcal-entry[data-drawn] {
+  z-index: 3;
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-entry[data-look="bar"][data-drawn] {
+  background: var(--tcal-hover);
+  box-shadow: var(--k2-float);
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-drawn] {
+  z-index: 4;
+  background: var(--tcal-hover);
+  box-shadow:
+    0 0 0 1px var(--k2-surface),
+    var(--k2-float);
+}
+.k2-ui .k2-tcal .k2-tcal-plus {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--k2-grip);
+}
+/* Drawn here and not as an icon of the font, so that it is there with the first movement of the pointer. */
+.k2-ui .k2-tcal-plus::before,
+.k2-ui .k2-tcal-plus::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 11px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.k2-ui .k2-tcal-plus::after {
+  transform: rotate(90deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal .k2-tcal-plus:hover {
+    color: var(--k2-blue);
+  }
+}
+
+.k2-ui .k2-tcal-entry[data-menu-open]:not([data-look="line"], [data-look="due"]) {
+  background: var(--tcal-hover);
+}
+.k2-ui .k2-tcal-entry[data-menu-open]:is([data-look="line"], [data-look="due"]) {
+  background: var(--k2-secondary);
+}
+
+.k2-ui .k2-tcal-window[data-kind="new"] {
+  width: 340px;
+  padding: 14px;
+}
+.k2-ui .k2-tcal-new-title {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: 0;
+  background: var(--k2-secondary);
+  font: 400 14px / 20px var(--k2-font);
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-new-title::placeholder {
+  color: var(--k2-subtle);
+  opacity: 1;
+}
+.k2-ui .k2-tcal-new-title:focus {
+  background: var(--k2-surface);
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-new-title {
+    font-size: 16px;
+  }
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > .k2-seg {
+  margin-top: 10px;
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > p {
+  margin: 12px 0 0 2px;
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > p[data-bad] {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot {
+  align-items: center;
+  gap: 12px;
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot > span {
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot > :first-child:not(:last-child) {
+  margin-right: auto;
+}
