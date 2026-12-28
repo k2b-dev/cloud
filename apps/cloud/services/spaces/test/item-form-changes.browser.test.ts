@@ -156,7 +156,7 @@ const placeChanges: Change[] = [
     body: { url: "https://meet.example.com/neu" },
   },
 ];
-/** Start, end, whole days and repetition are one entry, so each of them brings all four. */
+/** Start, end, whole days and repetition are one entry, so each of them brings all four; only turning the repetition off goes alone. */
 const timeChanges = (rule: UpdateItem["recurrence"]): Change[] => [
   {
     name: "end",
@@ -317,7 +317,16 @@ describe("the form saves what the person changed in it", () => {
         state: "edit-event",
         name: "repetition",
         act: (tab: Page) => pick(tab, "Wiederholen", "Nie"),
-        body: { startsAt, endsAt, allDay, recurrence: null },
+        body: { recurrence: null },
+      },
+      {
+        state: "edit-event",
+        name: "repetition and time",
+        act: async (tab: Page) => {
+          await pick(tab, "Wiederholen", "Nie");
+          await write(tab, "Ende", "time", "12:00");
+        },
+        body: { startsAt, endsAt: "2027-01-14T11:00:00.000Z", allDay, recurrence: null },
       },
     ])
       await withItem(state, async (tab, server) => {
