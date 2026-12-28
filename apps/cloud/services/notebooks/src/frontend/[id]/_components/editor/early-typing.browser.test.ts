@@ -1260,12 +1260,13 @@ for (const [width, height] of [
   [1440, 900],
   [390, 844],
 ] as const)
-  test(`nothing moves with a click and typed letters, also far down the note: ${width}px`, async () => {
+  test(`nothing moves with a click, typed letters and pasted text, also far down the note: ${width}px`, async () => {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
     try {
       const { takeOver, read } = await openHeld(page, "long&parity");
       await clickBefore(page, "Zeile 5: Wir ", "sammeln");
       await page.keyboard.type("x");
+      await paste(page, "y");
       await page.locator(FIELD).waitFor({ state: "attached" });
       await page.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port) => {
         port.scrollTop = 1500;
@@ -1283,7 +1284,7 @@ for (const [width, height] of [
         content.closest(".k2b-scroll-area")!.scrollTop = 0;
       });
       await settle(page);
-      expect((await editorLines(page))[4]).toStartWith("Zeile 5: Wir xsammeln");
+      expect((await editorLines(page))[4]).toStartWith("Zeile 5: Wir xysammeln");
     } finally {
       await page.close();
     }
