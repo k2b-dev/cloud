@@ -1,4 +1,5 @@
 import { fileIcons } from "@k2b/stdlib";
+import { getMimeType } from "@k2b/stdlib/browser";
 import { fileViewExtension, getFileViewPreviewKind } from "../content/file-view-preview";
 import type { LightboxItem } from "./lightbox";
 
@@ -39,14 +40,29 @@ export const tabler = (icon: string): string | undefined =>
     .find((token) => token.startsWith("ti-"))
     ?.slice(3);
 
+/** The ending of a name or path is one of a file. A title for people can end in anything, such as "Sales 3.2026". */
+const known = (name: string) => {
+  const extension = fileViewExtension(name);
+  return getMimeType(extension) !== null || fileIcons.getFileCategory({ name: `.${extension}`, type: "file" }) !== "other";
+};
+
 /**
- * What is shown is a picture or text made of the file, such as one of a preview service: its path has another ending than
- * the name, or one more. It says nothing about the file itself.
+ * What is shown is a picture or text made of the file, such as one of a preview service, and says nothing about the file
+ * itself: its path is the name of the file with one more ending. The name alone never tells, because it can be a title.
  */
 export const standIn = ({ name, file }: LightboxItem): boolean => {
   const path = file?.path ?? "";
-  const [named, drawn] = [fileViewExtension(name), fileViewExtension(path)];
-  return Boolean(named && drawn) && (named !== drawn || path.slice(path.lastIndexOf("/") + 1).startsWith(`${name}.`));
+  return path.slice(path.lastIndexOf("/") + 1).startsWith(`${name}.`) && known(name) && known(path);
+};
+
+/** What tells the kind of a file: its media type, then the ending of its path, then the one of its name. */
+export const kindSource = (item: LightboxItem): { name: string; mediaType?: string } => {
+  const { name, file } = item;
+  if (!file || standIn(item)) return { name };
+  const { mediaType } = file;
+  if (/^(?:image|audio|video)\//i.test(mediaType ?? "")) return { name: "", mediaType };
+  const path = known(file.path) || !known(name) ? file.path : name;
+  return { name: path.slice(path.lastIndexOf("/") + 1), mediaType };
 };
 
 /** The sign of a file by its name and media type. A type without a colour here takes the glyph of `fileIcons`. */

@@ -57,6 +57,18 @@ const result = await Bun.build({
       words: { name: "Typed.csv", load: async () => ({ encoding: "utf8", mediaType: "text/csv", content: "a;b\\n1;2" }), file: { path: "Typed.csv", size: 999 } },
       stand: { name: "Plan.pdf", file: { path: "Plan.pdf.png", mediaType: "image/png" }, src: "/meadow.png" },
       own: { name: "Meadow.webp", file: { path: "Meadow.webp.webp", mediaType: "image/webp", size: 73400320 }, src: "/meadow.png" },
+      scan: { name: "Scan.tiff", file: { path: "Scan.tiff.webp", mediaType: "image/webp", size: 73400320 }, src: "/meadow.png" },
+      // the names that the Assistant gives: the time of a voice input, the title of a result
+      ...Object.fromEntries(["de", "en"].map((locale) => ["voice-" + locale, {
+        name: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(new Date(2026, 11, 28, 9, 15, 30)),
+        src: "/signal.wav", file: { path: "/dictations/recording.wav", mediaType: "audio/wav", size: 40960 },
+      }])),
+      ...Object.fromEntries([
+        ["sales", "Umsatz 3.2026", "/charts/umsatz.png"],
+        ["same", "Umsatz 3.2026", "/charts/Umsatz 3.2026.png"],
+        ["compared", "Comparison with data.csv", "/charts/comparison.png"],
+      ].map(([key, name, path]) => [key, { name, src: "/meadow.png", file: { path, mediaType: "image/png", size: 40960 } }])),
+      spelled: { name: "Photo.jpeg", src: "/meadow.png", file: { path: "charts/photo.jpg", mediaType: "image/jpeg", size: 40960 } },
       film: { name: "Film.webm", src: "/visit.webm", file: { path: "Film.webm", size: 73400320 } },
       quote: { name: "Quote.csv", src: "/quote.csv" },
       chart: { name: "Sales by month", meta: "Chart", content: () => {
@@ -926,6 +938,14 @@ describe("the facts", () => {
       stand: ["PDF"],
       // also when both are of one kind, and the size of the file does not keep its picture away
       own: ["Image", "70 MB"],
+      scan: ["TIFF", "70 MB"],
+      // a name for people says nothing about the file
+      "voice-de": ["Length 0:01", "Audio · 40 KB"],
+      "voice-en": ["Length 0:01", "Audio · 40 KB"],
+      sales: ["1200 × 800 px", "Image · 40 KB"],
+      same: ["1200 × 800 px", "Image · 40 KB"],
+      compared: ["1200 × 800 px", "Image · 40 KB"],
+      spelled: ["1200 × 800 px", "Image · 40 KB"],
       // a video streams, so its size keeps nothing away
       film: ["320 × 180 px", expect.stringMatching(/^Video · (Length \d+:\d\d · )?70 MB$/)],
     };
@@ -936,7 +956,7 @@ describe("the facts", () => {
         await ready(page);
         // pages come first
         if (name === "minutes") await panel(page).getByRole("tab", { name: "Details" }).click();
-        if (name === "own") expect(await page.locator(".k2-lightbox-picture img").count()).toBe(1);
+        if (name === "own" || name === "scan") expect(await page.locator(".k2-lightbox-picture img").count()).toBe(1);
         if (name === "clip" || name === "film")
           await page.waitForFunction(() => document.querySelector(".k2-lightbox-facts dd")?.textContent?.includes("px"));
         expect([name, await fact(page)]).toEqual([name, expected]);

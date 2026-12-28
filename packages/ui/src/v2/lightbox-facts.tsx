@@ -5,7 +5,7 @@ import { useLocale } from "../intl/locale";
 import { Icon } from "./icon";
 import type { LightboxFact, LightboxItem } from "./lightbox";
 import { useLightboxMessages } from "./lightbox-frame-messages";
-import { type FileSign, standIn, tabler } from "./lightbox-sign";
+import { type FileSign, kindSource, standIn, tabler } from "./lightbox-sign";
 
 /** What a file says about itself once it is read; what stays unknown is left out. */
 export type LightboxMeasure = {
@@ -46,14 +46,8 @@ export const LightboxFacts = (props: {
   const measure = () => (standIn(props.item) ? {} : props.measure);
   const kind = () => {
     if (props.item.content) return;
-    const path = standIn(props.item) ? props.item.name : (props.item.file?.path ?? props.item.name);
-    return (
-      TABLES[fileViewExtension(path)] ??
-      fileKindLabel(
-        { name: path.slice(path.lastIndexOf("/") + 1), mediaType: standIn(props.item) ? undefined : props.item.file?.mediaType },
-        locale(),
-      )
-    );
+    const source = kindSource(props.item);
+    return TABLES[fileViewExtension(source.name)] ?? fileKindLabel(source, locale());
   };
   const size = () => {
     const bytes = measure().bytes ?? props.item.file?.size;
