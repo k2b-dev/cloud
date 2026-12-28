@@ -7,9 +7,9 @@
  * neither comes from the formulas under test.
  */
 import { expect, test } from "bun:test";
+import { markdown as chat } from "@k2b/cloud/shared";
 import { applyLigatures } from "@k2b/editor/markdown";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
-import { markdown as chat } from "../../../../../../packages/cloud/src/shared/markdown";
 import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { renderNotebookBook } from "./book-renderer";

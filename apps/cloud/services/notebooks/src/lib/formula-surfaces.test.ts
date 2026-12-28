@@ -117,16 +117,16 @@ test("a text that a formula writes reads like its cells on every page, in the la
     ["[Ash](https://example.org/ash)", "1.500", "=B3 * 1", "=PROGRESS(0.5)", '=A3 & " " & D2'],
     ["Elm", "2.250,50", "=B4 / 1000", "", "=JOIN(B2:C4)"],
     ["Fir", "250", '=SUMIFS(B2:B5, B2:B5, ">=" & B3)', "", '=COUNTIFS(B2:B5, ">1.000") & " / " & B3'],
-    ["Yew", "=LOOKUP(A2, A2:A5, B2:B5)", "=RANK(B2, B2:B5)", "", '=JOIN(LOOKUP("Oak", A2:A5, B2:B5), " kg")'],
+    ["Yew", "=LOOKUP(A2, A2:A5, B2:B5)", "=RANK(B2, B2:B5)", "", '=LOOKUP("Elm", A2:A5, B2:B5) & " kg"'],
   ];
   const shownIn = {
     de: [
       ...["98,34", "Oak 98,34 EUR", "1500", "Ash 0,5/2", "2,2505", "89,40, 98,34, 1.500, 1500, 2.250,50, 2,2505"],
-      ...["3750,5", "2 / 1.500", "89,40", "4", "89,40"],
+      ...["3750,5", "2 / 1.500", "89,40", "4", "2.250,50 kg"],
     ],
     en: [
       ...["98.34", "Oak 98.34 EUR", "1500", "Ash 0.5/2", "2.2505", "89,40, 98.34, 1.500, 1500, 2.250,50, 2.2505"],
-      ...["3750.5", "2 / 1.500", "89,40", "4", "89,40"],
+      ...["3750.5", "2 / 1.500", "89,40", "4", "2.250,50 kg"],
     ],
   };
   const source = ["@texts", line(columns), line(columns.map(() => "---")), ...cells.map(line), ""].join("\n");
