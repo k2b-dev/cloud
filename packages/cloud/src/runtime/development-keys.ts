@@ -44,6 +44,13 @@ export const DEVELOPMENT_APP_KEYS = [
     grants: [],
   },
   {
+    appId: "files",
+    keyId: "1f6bd774-683e-41e7-b904-65229a5282e6",
+    publicKey: "MV9JiVJcTLcy8R3YkKIxVHytJKZ9OTk-qYHHmRE36Dc",
+    fingerprint: "f996c89a96be92603913c415a3892f08",
+    grants: [],
+  },
+  {
     appId: "filesv2",
     keyId: "56398209-6837-48e1-a3a3-5c57b13bb988",
     publicKey: "c7mtGr5MygjDAu6MYNT8Rzcqsn0bDik3KGb4PEyo0Qk",

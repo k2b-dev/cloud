@@ -5,7 +5,7 @@ import { CAPABILITY_MAX_REQUEST_BYTES, type CapabilityExecutionContext } from "@
 import * as pdf from "@k2b/cloud/services";
 import { z } from "zod";
 import { codePolicyRow } from "../policy-contracts";
-import { createGeneratedFileQueries } from "./capabilities";
+import { checkPiecesInput, createGeneratedFileQueries } from "./capabilities";
 import { testIdentity } from "./test-identity";
 
 beforeEach(() => setSystemTime(new Date("2026-11-11T10:00:00.000Z")));
@@ -29,6 +29,10 @@ function fixture() {
     put: async (bytes, name, mediaType) => {
       saved = new Uint8Array(bytes);
       return { id: "opaque-file", name, mediaType, size: bytes.byteLength, direction: "read", expiresAt: "2026-11-11T10:10:00Z" };
+    },
+    claim: async (ticket, name, mediaType) => {
+      if (ticket !== "ticket-one") throw Object.assign(new Error("Unknown ticket"), { code: "CODE_FILE_PIECES_CLOSED", status: 409 });
+      return { id: "opaque-pieces", name, mediaType, size: 7, direction: "read", expiresAt: "2026-11-11T10:10:00Z" };
     },
     read: async () => new Response(saved),
   });
@@ -71,6 +75,32 @@ test.each([
   });
   expect(f.bytes()).toEqual(new TextEncoder().encode(text));
   expect(f.reservations()).toBe(1);
+});
+test("a finished file in pieces becomes the same kind of reference, with its name and type checked again", async () => {
+  const f = fixture();
+  const stream = { size: 7, direction: "read", expiresAt: "2026-11-11T10:10:00Z" };
+  expect(
+    await f.queries["file.text.from-pieces.v1"].run({ name: "notes.txt", mediaType: "TEXT/plain", pieces: "ticket-one" }, context),
+  ).toMatchObject({ ok: true, data: { data: { generated: true }, stream: { ...stream, name: "notes.txt", mediaType: "text/plain" } } });
+  expect(await f.queries["file.sheet.rows-to-csv.v1"].run({ name: "rows.csv", rows: "ticket-one" }, context)).toMatchObject({
+    ok: true,
+    data: { data: { generated: true }, stream: { ...stream, name: "rows.csv", mediaType: "text/csv" } },
+  });
+  // The budget was spent piece by piece; the reference itself reserves nothing.
+  expect(f.reservations()).toBe(0);
+  await expect(f.queries["file.sheet.rows-to-csv.v1"].run({ name: "rows.csv", rows: "another" }, context)).rejects.toMatchObject({
+    code: "CODE_FILE_PIECES_CLOSED",
+  });
+});
+test.each([
+  ["core.file.text.from-pieces.v1", { name: "a.txt", mediaType: "text/plain" }, null],
+  ["core.file.text.from-pieces.v1", { name: "a.html", mediaType: "text/html" }, "code_file_media_type"],
+  ["core.file.text.from-pieces.v1", { name: "a/b.txt", mediaType: "text/plain" }, "bad_input"],
+  ["core.file.text.from-pieces.v1", { mediaType: "text/plain" }, "bad_input"],
+  ["core.file.sheet.rows-to-csv.v1", { name: "a.csv", delimiter: ",", bom: false }, null],
+  ["core.file.sheet.rows-to-csv.v1", { name: "a.csv", delimiter: "|" }, "bad_input"],
+] as const)("%s refuses %j before its first piece", (capability, input, code) => {
+  expect(checkPiecesInput(capability, input)?.code ?? null).toBe(code);
 });
 test("empty text creates an empty file without adding bytes", async () => {
   const f = fixture();
