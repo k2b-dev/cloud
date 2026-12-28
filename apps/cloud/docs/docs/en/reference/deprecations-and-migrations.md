@@ -24,7 +24,7 @@ more.
 | `cld admin agents rotate-secret <account>` | `cld admin service-accounts rotate-secret <account>` |
 | `cld admin agents keys list`, `create`, `revoke` | `cld admin service-accounts keys list`, `create`, `revoke`; `create` has no `--models` |
 | `cld admin agents avatar …` | `cld admin service-accounts avatar …` |
-| `cld accounts service-accounts list` | `cld admin service-accounts keys list` without an account, with `--search`, `--status`, and `--owner` |
+| `cld accounts service-accounts list` | `cld admin service-accounts keys list` without an account, with `--search`, `--status`, `--user`, and `--owner` instead of `--kind` |
 | `cld accounts service-accounts revoke <key>` | `cld admin service-accounts keys revoke <account> <key>` |
 
 If you call the routes yourself:
