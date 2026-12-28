@@ -5,7 +5,7 @@ section: Identity and access
 order: 305
 description: Five words and three rules explain accounts, permissions, API keys, and applications.
 tags: [identity, accounts, authorization, api-keys]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Who may do what
@@ -19,7 +19,7 @@ Cloud uses five words and three rules to explain access.
 | **Account** | A person, an agent, or a service account. An agent is an account without a person, created by an administrator. A service account belongs to an object or an app, such as a mailbox. A person can also own an account [with rights of its own](#give-a-program-less-than-you-have). |
 | **Group** | Many accounts together. |
 | **Permission** (German: **Recht**) | An account or group, a level, and an object. The levels are **View**, **Edit**, and **Manage** (German: **Ansehen**, **Bearbeiten**, **Verwalten**). |
-| **API key** | On an account, another sign-in that may do what that account may do. A new agent key acts exactly as its agent; an older key keeps the narrower scopes it was created with, and a models-only key reaches only AI models. For agents, an OAuth client ID and secret are the other form. On an object, a key may do one thing on that object and acts for no person or agent. It can also enter other apps, but gets only what is public or shared with its account there. Cloud stores it on a resource-bound account of that object. |
+| **API key** | On an account, another sign-in that may do what that account may do. A new agent key acts exactly as its agent; an older key keeps the narrower scopes it was created with, and a models-only key reaches only AI models. For agents, an OAuth client ID and secret are the other form. On an object, a key may do one thing on that object and acts for no person or agent. A key without scopes enters only the app that owns the object. A key with scopes can also enter other apps, but gets only what is public or shared with its account there. Cloud stores it on a resource-bound account of that object. |
 | **Manifest** | The app's declaration (`defineApp`): what it offers and needs from the platform. Deploying the app grants its declared platform permissions; a few, such as reading other apps' mail, also need an operator's grant. |
 
 ## Three rules

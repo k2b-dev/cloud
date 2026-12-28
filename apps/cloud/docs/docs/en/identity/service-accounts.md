@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give an integration or a coding agent its own account with an OAuth client or API keys, and grant it access like a person.
 tags: [identity, service-accounts, agents, oauth, client-credentials]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Agents
@@ -42,9 +42,10 @@ tells the cases apart:
   acts with the person's current access. A person has one such account for each
   key. Keys created before this rule can share one account.
 - `resource_bound` carries an API key at one resource, such as a Space or a
-  Pulse source, and reaches that resource. It can also sign in to other
-  applications, where it gets only what is public or shared with this account;
-  see [Which shares count](#which-shares-count).
+  Pulse source, and reaches that resource. A key without scopes enters only the
+  application that owns the resource. A key with scopes can also sign in to other
+  applications, where it gets only what is public or shared with this account; see
+  [Which shares count](#which-shares-count).
 - `code` is a service account for Code.
 - `null` is an account of a person with rights of its own. None of the other
   cases fits it, so ask for `owner` and `access` instead of the kind.

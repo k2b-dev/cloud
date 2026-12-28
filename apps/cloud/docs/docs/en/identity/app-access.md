@@ -5,7 +5,7 @@ section: Identity and access
 order: 315
 description: Declare who may use an application and keep entry and discovery decisions consistent.
 tags: [identity, applications, authorization]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # App access
@@ -48,13 +48,19 @@ For a service account, its access and its owner decide:
 | Uses the rights of a person, such as a personal API key | Like the person | Like the person | Like the person | Like the person |
 | Account of a person with rights of its own | If the person may enter | No | With a right of its own, if the person may enter | With an entry for exactly this account, if the person may enter |
 | Account of the organization, such as an agent | Yes | No | With a right of its own or of its group | With an entry for the account or its group |
-| Account of an object or an app, such as an API key at a Space | Yes, also in other applications | No | With a right of its own | With an entry for exactly this account |
+| Account of an object or an app, such as an API key at a Space | Yes | No | With a right of its own | With an entry for exactly this account |
 | Account of Code | Only through its mandate | No | Only through its mandate | Only through its mandate |
 
-The API key of an object can therefore call an application such as PDF tools,
-not only the application that owns the object. Inside another application the key
-has no rights at the start: it gets what is public or shared with its account. So
-a signed-in caller is not always a person. Protect everything personal, and
+For the API key of an object, its scopes also count, for every rule in the table:
+
+- **A key without scopes** enters only the application that owns the object.
+- **A key with the scope `read`, `write` or `admin`** can also call other
+  applications, such as PDF tools. There it has no rights at the start: it gets
+  what is public or shared with its account.
+- **A key with a scope for one application,** such as `spaces:read`, enters only
+  that application.
+
+So a signed-in caller is not always a person. Protect everything personal, and
 everything that stores data for its caller, with `auth.requireUser()` or a
 resource permission.
 
@@ -67,7 +73,8 @@ Spaces, Grids, Contacts, Mail, Pulse, and Venue use `noGuests()`. Guests and
 credentials delegated by them cannot use these apps through pages, API, CLI,
 capabilities, widgets, or search, even with an object grant. Public-route
 exemptions keep their contracts, and independent resource-bound keys can use these
-apps like other accounts without a person.
+apps like other accounts without a person. A key without scopes can use only the
+app that owns its object.
 Operators should [check affected guests before upgrading](/en/docs/operations/app-access-upgrade#check-guest-access-before-upgrading).
 
 Credentials retain their scopes and resource binding. App access opens the

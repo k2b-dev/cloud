@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Create API keys for one application resource without bypassing resource authorization.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Resource API keys
@@ -40,8 +40,15 @@ for the complete binding, grant, and scope check.
 ## Create a resource API key
 
 A resource API key gives an integration access to one application resource. The
-key can also enter other applications that are open to all signed-in people. There
-it gets only what is public or shared with its account.
+key created here has no scopes and enters only the application that owns the
+resource.
+
+An older key, or one from
+[`createResourceApiToken()`](#share-one-account-between-keys), has scopes. With
+`read`, `write` or `admin` it can also enter other applications that are open to
+all signed-in people. There it gets only what is public or shared with its
+account. With a scope for one application, such as `inventory:read`, it enters only
+that application.
 
 Each create, list, and revoke route requires a user-backed actor with `admin`
 permission on that resource.
