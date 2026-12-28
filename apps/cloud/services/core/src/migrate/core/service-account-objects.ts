@@ -12,6 +12,7 @@ import type { SQL } from "bun";
  * - `auth.ended_resources` keeps that an object has ended. A new account at it is refused, whichever app or Core asks, and
  *   a disabled one stays disabled. The writer and the end of the object take the same lock on type and id, so one of them
  *   sees the other. The check reads with the rights of its owner: whoever may add an account needs no right on the table.
+ * - A rule that looks for what somebody else may have added meanwhile refuses every level except READ COMMITTED.
  * - An account that an app looks after gets no key and no "Manage". Exempt from the first is the account with which an app
  *   itself signs in. The accounts of Code are among them, so the triggers `code_access_permission` and
  *   `code_access_transition` of an older Core say nothing more. This Core writes them no longer; where one stands, it stays.
@@ -30,8 +31,13 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
   ]);
   await db
     .unsafe(`CREATE OR REPLACE FUNCTION auth.refuse_account_of_ended_object() RETURNS trigger AS $$
+    DECLARE added boolean := TG_OP = 'INSERT' OR (NEW.owned_by_type, NEW.owned_by_id) IS DISTINCT FROM (OLD.owned_by_type, OLD.owned_by_id);
     BEGIN
-      IF TG_OP = 'INSERT' OR (NEW.owned_by_type, NEW.owned_by_id) IS DISTINCT FROM (OLD.owned_by_type, OLD.owned_by_id) THEN
+      -- An older view of the data does not show an end that came after it.
+      IF (added OR OLD.status = 'disabled') AND current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Adding, moving or enabling an account of an object needs a READ COMMITTED transaction' USING ERRCODE = '25000';
+      END IF;
+      IF added THEN
         PERFORM pg_advisory_xact_lock_shared(${objectLockKeySql("NEW.owned_by_type", "NEW.owned_by_id")});
       END IF;
       IF EXISTS (SELECT 1 FROM auth.ended_resources ended WHERE ended.type = NEW.owned_by_type AND ended.id = NEW.owned_by_id) THEN
@@ -61,6 +67,12 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     END $$ LANGUAGE plpgsql;
     CREATE OR REPLACE FUNCTION auth.refuse_managed_account_with_rights() RETURNS trigger AS $$
     BEGIN
+      -- An older view of the data does not show a key or a grant that came after it.
+      IF current_setting('transaction_isolation') <> 'read committed' THEN
+        -- A start of Core can end here, when the whole database has a stricter default.
+        RAISE EXCEPTION 'Taking over an account needs a READ COMMITTED transaction. If the database has another default, set it to READ COMMITTED and start Core again.'
+          USING ERRCODE = '25000';
+      END IF;
       IF (NEW.owned_by_type = 'cloud.app' AND NEW.owned_by_id = NEW.managed_by_app AND NEW.managed_for_type IS NULL) IS NOT TRUE
         AND EXISTS (SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = NEW.id) THEN
         RAISE EXCEPTION 'Account credentials do not match its kind or binding' USING ERRCODE = '23514';

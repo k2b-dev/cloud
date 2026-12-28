@@ -238,7 +238,10 @@ The rules for both functions:
   `<app>.<type>` and the ID that `authorize` returns.
 - Lock the object first, for example with the `UPDATE` above.
 - Use an ordinary transaction. Both refuse another isolation level than
-  `READ COMMITTED`.
+  `READ COMMITTED`. The same applies when you add an account to an object, move it
+  to another object, or enable it again, because an older view of the data does not
+  show that the object has ended. This is a mistake in your application, so do not
+  try again.
 - Only the application of the object can call them. They throw for a type of another
   application.
 - Both throw `AccessMutationBusyError` if someone changes the object or one of its
@@ -285,7 +288,9 @@ for. Both must be types of your application. The account has no access at first.
 it what it needs with `createAccess()`, `write` at most. It never gets an API
 key, and it ends with its object.
 
-Pass `{ db: tx }` as the second argument to run in your own transaction. Both functions
+Pass `{ db: tx }` as the second argument to run in your own transaction. To create an
+account, it must have the isolation level
+[`READ COMMITTED`](#end-the-accounts-with-the-object). Both functions
 throw `AccessMutationBusyError` if another transaction gets in the way. Let it end your
 transaction, and run the whole transaction again or answer with `409`. Never put
 the title of an object into the name, because the name

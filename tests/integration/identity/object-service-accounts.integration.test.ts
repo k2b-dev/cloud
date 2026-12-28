@@ -6,6 +6,7 @@ import { ok } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { Hono } from "hono";
 import { z } from "zod";
+import { createCodeServiceAccount } from "../../../apps/cloud/services/core/src/code/service-account";
 import { CHANGEOVER_STEPS, migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
 import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
@@ -29,6 +30,7 @@ import {
 } from "../../../packages/cloud/src/server";
 import { appAccessRevalidator, requireAppAccess } from "../../../packages/cloud/src/server/middleware/app-access";
 import { AccessMutationBusyError } from "../../../packages/cloud/src/server/services/access";
+import { updateServiceAccountAvatarIn } from "../../../packages/cloud/src/services/accounts/avatar";
 import { ensureManagedServiceAccount, removeManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
 import { resourceEnded, resourceRestored } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
@@ -959,6 +961,173 @@ suiteFor(
       go.resolve();
       await ended;
       expect(await created).toBe("service_account_object_ended");
+    });
+  });
+
+  // An application that does not lock its object: it finds the object, then the object ends, then it adds the account.
+  describe("a transaction that began before the object ended", () => {
+    const LEVELS = ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"];
+    const NEEDS = "needs a READ COMMITTED transaction";
+    const inLevel = <T>(level: string, run: (tx: TransactionSQL) => Promise<T>) => sql.begin(`ISOLATION LEVEL ${level}`, run);
+    const ownRef = (id: string) => ({ owner: shelfRef(id), for: { type: "shelves.rule", id: "1" } });
+    const codeAt = (tx: TransactionSQL, id: string) =>
+      createCodeServiceAccount(tx, {
+        codeId: `c_${id}`,
+        owner: { kind: "resource", ref: shelfRef(id) },
+        title: "Late",
+        createdBy: manager,
+      });
+    let token: string | undefined;
+    const ways = {
+      "an account with a key": async (tx: TransactionSQL, id: string) => {
+        const account = await serviceAccounts.createResourceBound(
+          { name: "Late", appId: SHELVES, resourceType: "shelf", resourceId: id },
+          tx,
+        );
+        if (!account.ok) return account.error.status;
+        const key = await serviceAccountCredentials.createApiToken(
+          { serviceAccountId: account.data.id, name: "Late", scopes: null },
+          { db: tx },
+        );
+        if (!key.ok) return key.error.status;
+        token = key.data.token;
+        return "added";
+      },
+      "an account that the application keeps": async (tx: TransactionSQL, id: string) => {
+        const account = await as(SHELVES, () => ensureManagedServiceAccount({ ...ownRef(id), name: "Late" }, { db: tx }));
+        return account.ok ? "added" : account.error.status;
+      },
+      "the account of a Code": async (tx: TransactionSQL, id: string) => {
+        await codeAt(tx, id);
+        return "added";
+      },
+    };
+    const wayNames = Object.keys(ways) as (keyof typeof ways)[];
+    const cases = wayNames.flatMap((way) => LEVELS.map((level) => [way, level] as const));
+
+    test.each(cases)("adds nothing: %s in %s", async (way, level) => {
+      const id = await shelf();
+      token = undefined;
+      const outcome = await inLevel(level, async (tx) => {
+        expect(await tx`SELECT 1 FROM shelves WHERE id = ${id}`).toHaveLength(1);
+        await deleteShelf(id);
+        return ways[way](tx, id);
+      }).catch((error: Error & { constraint?: string }) => error.constraint ?? error.message);
+      const gone = way === "the account of a Code" ? "service_account_object_ended" : 404;
+      if (level === "READ COMMITTED") expect(outcome).toBe(gone);
+      else expect(String(outcome)).toContain(NEEDS);
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+      expect(token).toBeUndefined();
+    });
+
+    test.each(cases)("at an object that stays: %s in %s", async (way, level) => {
+      const id = await shelf();
+      token = undefined;
+      const added = inLevel(level, async (tx) => {
+        expect(await tx`SELECT 1 FROM shelves WHERE id = ${id}`).toHaveLength(1);
+        return ways[way](tx, id);
+      });
+      if (level === "READ COMMITTED") {
+        expect(await added).toBe("added");
+        expect((await writtenAt(shelfRef(id)))?.accounts).toBe(1);
+        if (way === "an account with a key") expect(await signsIn(token!)).toBe(true);
+      } else {
+        await expect(added).rejects.toThrow(NEEDS);
+        expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+      }
+    });
+
+    const stateOf = async (accountId: string) => {
+      const [row] = await sql<{ status: string; owner: string }[]>`SELECT status, owned_by_id AS owner FROM auth.service_accounts
+        WHERE id = ${accountId}::uuid`;
+      return { ...row };
+    };
+    const refusalIn = (level: string) => (level === "READ COMMITTED" ? "The object of this account no longer exists" : NEEDS);
+    /** Changes the account in a transaction that saw the object before it ended. */
+    const changeAfterEnd = (level: string, id: string, change: (tx: TransactionSQL) => Promise<unknown>) =>
+      inLevel(level, async (tx) => {
+        expect(await tx`SELECT 1 FROM shelves WHERE id = ${id}`).toHaveLength(1);
+        await deleteShelf(id);
+        await change(tx);
+      });
+
+    test.each(LEVELS)("moves no account to it in %s", async (level) => {
+      const [id, other] = [await shelf(), await shelf()];
+      const { account } = await createWithKey(`${SHELF_ROUTES}/${other}`);
+      await expect(
+        changeAfterEnd(level, id, (tx) => tx`UPDATE auth.service_accounts SET resource_id = ${id} WHERE id = ${account.id}::uuid`),
+      ).rejects.toThrow(refusalIn(level));
+      expect(await stateOf(account.id)).toEqual({ status: "active", owner: other });
+    });
+
+    test.each(LEVELS)("switches no account on again in %s", async (level) => {
+      const id = await shelf();
+      const { id: code } = await insertCodeAccount(`${shelfRef(id).type}:${id}`);
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${code}::uuid`;
+      await expect(
+        changeAfterEnd(level, id, (tx) => tx`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${code}::uuid`),
+      ).rejects.toThrow(refusalIn(level));
+      expect(await stateOf(code)).toEqual({ status: "disabled", owner: id });
+    });
+
+    test.each(LEVELS)("the name, the picture, the title and switching off stay possible in %s", async (level) => {
+      const id = await shelf();
+      const { account } = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      const code = await insertCodeAccount(`${shelfRef(id).type}:${id}`);
+      const kept = await as(SHELVES, () => ensureManagedServiceAccount({ ...ownRef(id), name: "Rule" }));
+      if (!kept.ok) throw new Error(kept.error.message);
+      const photo = `data:image/png;base64,${Buffer.from(tinyPng()).toString("base64")}`;
+      await inLevel(level, async (tx) => {
+        for (const one of [account.id, kept.data.id]) {
+          await tx`UPDATE auth.service_accounts SET name = 'New name' WHERE id = ${one}::uuid`;
+          expect((await updateServiceAccountAvatarIn(tx, { id: one, change: { dataUrl: photo } })).ok).toBe(true);
+        }
+        await tx`UPDATE auth.service_accounts SET title = 'New title' WHERE id = ${code.id}::uuid`;
+        await tx`UPDATE auth.service_accounts SET status = 'disabled' WHERE id IN (${account.id}::uuid, ${kept.data.id}::uuid, ${code.id}::uuid)`;
+        await tx`UPDATE auth.service_accounts SET name = 'Name when off' WHERE id = ${account.id}::uuid`;
+      });
+      const after = await sql<
+        Record<string, unknown>[]
+      >`SELECT id, name, title, status, avatar_hash IS NOT NULL AS picture FROM auth.service_accounts
+        WHERE owned_by_type = ${shelfRef(id).type} AND owned_by_id = ${id} ORDER BY kind, name`;
+      expect(after.map((row) => ({ ...row }))).toEqual([
+        { id: code.id, name: `code:${shelfRef(id).type}:${id}`, title: "New title", status: "disabled", picture: false },
+        { id: account.id, name: "Name when off", title: null, status: "disabled", picture: true },
+        { id: kept.data.id, name: "New name", title: null, status: "disabled", picture: true },
+      ]);
+    });
+
+    test.each(LEVELS)("takes over no account that got a key or Manage meanwhile, in %s", async (level) => {
+      const rights = [
+        [
+          (account: string) => serviceAccountCredentials.createApiToken({ serviceAccountId: account, name: "Late", scopes: null }),
+          "Account credentials do not match",
+        ],
+        [
+          (account: string, id: string) =>
+            createAccess({ principal: { type: "service_account", serviceAccountId: account }, permission: "admin", object: shelfRef(id) }),
+          "cannot keep admin access",
+        ],
+      ] as const;
+      for (const [give, refusal] of rights) {
+        const id = await shelf();
+        const account = await serviceAccounts.createResourceBound({
+          name: "By hand",
+          appId: SHELVES,
+          resourceType: "shelf",
+          resourceId: id,
+        });
+        if (!account.ok) throw new Error(account.error.message);
+        await expect(
+          inLevel(level, async (tx) => {
+            await tx`SELECT 1 FROM shelves WHERE id = ${id}`;
+            expect((await give(account.data.id, id)).ok).toBe(true);
+            await tx`UPDATE auth.service_accounts SET managed_by_app = ${SHELVES}, managed_for_type = 'shelves.rule', managed_for_id = '1'
+              WHERE id = ${account.data.id}::uuid`;
+          }),
+        ).rejects.toThrow(level === "READ COMMITTED" ? refusal : NEEDS);
+        expect(await serviceAccounts.get({ id: account.data.id })).toMatchObject({ managedBy: null });
+      }
     });
   });
 
