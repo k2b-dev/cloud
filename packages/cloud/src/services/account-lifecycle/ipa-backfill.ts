@@ -2,13 +2,12 @@ import type { JobContext, PumpConfig, Sync } from "@k2b/sync";
 import { sql } from "../../runtime/clients";
 
 import { freeipa } from "../../server/services/freeipa";
-import { getConfiguredExpiryDays } from "../account-model";
+import { accountExpiryAfterDays, getConfiguredExpiryDays } from "../account-model";
 import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAdminTransaction } from "../accounts/admin-guard";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 
 const log = logger("auth:ipa:backfill");
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type IpaBackfillInput = { runId: string; minimumExpiry: string; createdBefore: string } | null;
 type IpaBackfillAccount = { userId: string; uid: string; minimumExpiry: string };
@@ -23,8 +22,7 @@ export const prepareIpaBackfill = async (runId: string): Promise<IpaBackfillInpu
   }
   const days = await getConfiguredExpiryDays("ipa", "user");
   if (days <= 0) return null;
-  const minimumExpiry = new Date(Date.now() + Math.max(days, 7) * DAY_MS);
-  minimumExpiry.setUTCHours(23, 59, 59, 0);
+  const minimumExpiry = accountExpiryAfterDays(Math.max(days, 7));
   // Preserve Postgres timestamp precision when bounding the finite scan.
   const [snapshot] = await sql<{ created_before: string }[]>`SELECT CURRENT_TIMESTAMP::text AS created_before`;
   if (!snapshot) throw new Error("Could not capture the IPA backfill cutoff");

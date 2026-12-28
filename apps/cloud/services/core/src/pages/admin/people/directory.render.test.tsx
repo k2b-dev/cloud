@@ -80,7 +80,7 @@ test("Personen: figures, groups and rows stand in the first HTML; the address as
   expect(status).toBe(200);
   noLoader(html);
   expect(text).toContain("Tom Oswald");
-  expect(text).toContain("wird morgen gelöscht");
+  expect(text).toContain("endet morgen");
   expect(listQuery).toEqual({
     kind: "guest",
     search: "oswald",

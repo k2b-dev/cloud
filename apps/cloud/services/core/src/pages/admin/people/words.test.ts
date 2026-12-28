@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import type { PeopleEntry } from "@k2b/cloud/contracts";
 import { peopleMessages } from "./messages";
-import { dayIn, extendedDay } from "./words";
+import { dayIn, extendedDay, needNotice, stateWords } from "./words";
 
 describe("the day an account is extended to", () => {
   test("counts from the later of today and the current last day", () => {
@@ -22,12 +23,27 @@ describe("the day an account is extended to", () => {
   });
 });
 
-// A last day that the server gives ends at the time of day it was given, one that someone enters ends with the day. So the
-// account ends on that day in both cases, but it need not last until the day is over.
+// Every last day that Cloud stores now lasts until the day is over. An account from before that keeps the end it has until
+// someone extends or changes it, and that end may lie in the middle of its last day. The sentences stand in the dialogs for
+// both, so they say that an account ends on its last day, but not that it lasts until the day is over.
 test("no sentence promises that an account lasts until its last day is over", () => {
   for (const locale of ["en", "de"]) {
     const { t } = peopleMessages.resolve([locale]);
     for (const sentence of [t.personEffect, t.guestEffect, t.lastDayHint])
       expect(sentence).not.toMatch(/\b(after|over|until (the end|its)|nach|vorbei|bis (zum ende|sein))\b/i);
   }
+});
+
+test("the list and the record say when an account ends, and name its deletion only after the last day", () => {
+  const at = "2026-12-27T23:59:59.000Z";
+  const need = { reason: "ends", at } as const;
+  const said = (now: string) => {
+    const clock = { now, locale: "en", timeZone: "UTC" };
+    const { t } = peopleMessages.resolve(["en"]);
+    return [stateWords({ need } as PeopleEntry, t, clock)?.text, needNotice({ need }, t, clock)?.title];
+  };
+  expect(said("2026-12-17T00:30:00Z")).toEqual(["ends 12/27", "This account ends in 10 days"]);
+  expect(said("2026-12-26T23:59:00Z")).toEqual(["ends tomorrow", "This account ends tomorrow"]);
+  expect(said("2026-12-27T04:00:00Z")).toEqual(["ends today", "This account ends today"]);
+  expect(said("2026-12-28T00:00:00Z")).toEqual(["being deleted", "Cloud is deleting this account"]);
 });

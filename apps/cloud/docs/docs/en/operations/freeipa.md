@@ -5,7 +5,7 @@ section: Accounts & sign-in
 order: 1083
 description: Connect a Cloud deployment to FreeIPA identity infrastructure.
 tags: [freeipa, identity, directory]
-updated: 2026-12-06
+updated: 2026-12-28
 ---
 
 # FreeIPA setup
@@ -189,6 +189,9 @@ what happens when an IPA-backed account expires or leaves synchronization scope:
 | Make local (keep profile) | Retain the account and its guest/full profile |
 | Make local user | Retain the account as a local full account |
 | Delete account | Delete the Cloud account through its lifecycle policy |
+
+With **Delete account**, an expired account is signed out at its end, and Cloud
+deletes it only after the last day shown for it is over, counted in UTC.
 
 Review the destination category's allowed-access policy before changing this.
 Retaining an account does not guarantee it can sign in, and a provider transition

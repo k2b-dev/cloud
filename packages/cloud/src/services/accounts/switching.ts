@@ -1,9 +1,8 @@
 import type { UserProfile, UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
-import * as settings from "../settings";
 import { ordinaryAccountIdentity } from "./identity";
-import type { IpaAccountTransitionPolicy } from "./model";
+import { getDefaultAccountExpiry, type IpaAccountTransitionPolicy } from "./model";
 
 type SqlExecutor = typeof sql;
 
@@ -35,21 +34,7 @@ export const clearUserRelationsForProvider = async (params: {
   `;
 };
 
-const getLocalExpiryDays = async (profile: UserProfile): Promise<number> => {
-  if (profile === "guest") {
-    const configured = await settings.get<number | null>("user.account.local_guest_expires_days");
-    return typeof configured === "number" ? configured : 365;
-  }
-
-  const configured = await settings.get<number | null>("user.account.local_user_expires_days");
-  return typeof configured === "number" ? configured : 0;
-};
-
-export const resolveDefaultLocalAccountExpiry = async (profile: UserProfile): Promise<Date | null> => {
-  const days = await getLocalExpiryDays(profile);
-  if (days <= 0) return null;
-  return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-};
+export const resolveDefaultLocalAccountExpiry = (profile: UserProfile): Promise<Date | null> => getDefaultAccountExpiry("local", profile);
 
 export const resolveIpaTransitionTarget = async (params: {
   currentProfile: UserProfile;

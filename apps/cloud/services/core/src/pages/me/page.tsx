@@ -7,26 +7,14 @@ import { getRuntimeContext, hasDedicatedRuntimeRoute, Layout } from "@k2b/cloud/
 import { dates } from "@k2b/stdlib";
 import { keyboardPlatform } from "@k2b/ui";
 import { ssr } from "../../config";
+import { accountExpiryNotice } from "./account-expiry";
 import { accountCategoryWords, accountRoles, accountUserView } from "./account-view";
-import { type AccountMessages, accountMessages } from "./messages";
+import { accountMessages } from "./messages";
 import ProfileScreen from "./ProfileScreen.island";
 import { profileActionsUser } from "./profile-actions-user";
 
 /** The groups the first view of the profile shows; "All groups" shows the rest. */
 const GROUPS_FIRST = 6;
-
-// The page shell starts warning about an expiry 14 days ahead; the notice here only turns
-// urgent from the same point, so an account with a distant expiry reads as a fact.
-const EXPIRY_WARNING_DAYS = 14;
-
-const accountExpiryNotice = (expiresAt: string, t: AccountMessages) => {
-  const days = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86_400_000);
-  if (days < 0) return { title: t.accountExpired, tone: "bad" } as const;
-  return {
-    title: days === 0 ? t.accountExpiresToday : t.accountExpiresIn({ count: days }),
-    tone: days <= EXPIRY_WARNING_DAYS ? "warn" : "note",
-  } as const;
-};
 
 const formatAddress = (address: {
   street: string | null;

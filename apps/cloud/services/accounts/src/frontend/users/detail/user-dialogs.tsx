@@ -185,7 +185,8 @@ export function NotifyDialog(props: { user: User; open: boolean; close: (sent: s
 export function ExpiryDialog(props: { user: User; open: boolean; close: Close }) {
   const t = useAccountsMessages();
   const r = useUserRecordMessages();
-  const [text, setText] = createSignal(props.user.accountExpires ? new Date(props.user.accountExpires).toISOString().slice(0, 10) : "");
+  const before = props.user.accountExpires ? new Date(props.user.accountExpires).toISOString().slice(0, 10) : "";
+  const [text, setText] = createSignal(before);
   const [tried, setTried] = createSignal(false);
   const saving = mutation.create({
     mutation: (value: string | null, { abortSignal }) => setExpiry(props.user, value, t(), abortSignal),
@@ -211,7 +212,9 @@ export function ExpiryDialog(props: { user: User; open: boolean; close: Close })
     setTried(true);
     if (!typed.check()) return;
     const value = day();
-    if (value) void save(value);
+    // the day it has already: the account keeps its end, which may lie in the middle of that day
+    if (value === before) props.close(false);
+    else if (value) void save(value);
   };
   return (
     <Dialog

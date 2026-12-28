@@ -46,6 +46,29 @@ export const resolveAccountExpires = (row: Record<string, unknown>): Date | null
 };
 
 /**
+ * The end of the day that Cloud shows for an account. Every end that Cloud sets itself comes from here, so an account
+ * lasts until its last day is over (UTC), whoever set that day.
+ */
+export const endOfAccountDay = (date: Date): Date => {
+  const end = new Date(date);
+  end.setUTCHours(23, 59, 59, 0);
+  return end;
+};
+
+/** The end of an account that lasts a number of days from now. Each counts 24 hours, so no time zone or clock change moves the day. */
+export const accountExpiryAfterDays = (days: number): Date => endOfAccountDay(new Date(Date.now() + days * 24 * 60 * 60 * 1000));
+
+/**
+ * The start of today. An account whose end lies before it is past its last day, and only then may Cloud delete it: an end
+ * in the middle of a day ends the access at that time, but Cloud still shows that day as the last one.
+ */
+export const startOfAccountDay = (): Date => {
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  return start;
+};
+
+/**
  * Discriminated parse of a user-supplied expiry value. An explicit `null` or
  * absent/empty string means "no expiry"; a malformed non-empty string is an
  * error — callers must surface that as a 400 rather than silently wiping the
@@ -61,8 +84,7 @@ export const parseManualAccountExpiry = (value: string | null | undefined): Pars
   if (Number.isNaN(date.getTime())) {
     return { ok: false, error: "Invalid expiry date" };
   }
-  date.setUTCHours(23, 59, 59, 0);
-  return { ok: true, date };
+  return { ok: true, date: endOfAccountDay(date) };
 };
 
 /**
@@ -92,10 +114,7 @@ export const getConfiguredExpiryDays = async (provider: UserProvider, profile: U
 
 export const getDefaultAccountExpiry = async (provider: UserProvider, profile: UserProfile): Promise<Date | null> => {
   const days = await getConfiguredExpiryDays(provider, profile);
-  if (days <= 0) return null;
-  const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-  if (provider === "ipa") expiresAt.setUTCHours(23, 59, 59, 0);
-  return expiresAt;
+  return days > 0 ? accountExpiryAfterDays(days) : null;
 };
 
 export const resolveTargetAccountExpiry = async (params: {

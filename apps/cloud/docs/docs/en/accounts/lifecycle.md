@@ -5,7 +5,7 @@ section: Accounts & sign-in
 order: 1087
 description: Configure account lifetimes and reminders, then inspect or repair expiry dates.
 tags: [accounts, administration, authentication]
-updated: 2026-10-28
+updated: 2026-12-28
 ---
 
 # Manage account expiry and maintenance
@@ -29,6 +29,19 @@ FreeIPA synchronization also mirrors directory expiry.
 The reserved local `admin` account has no expiry date. Repairing account expiry
 dates skips this account. Emergency sign-in with `ADMIN_LOGIN_TOKEN` clears any
 previously stored date.
+
+An account lasts until the end of the last day that Cloud shows for it, which is
+23:59:59 UTC. This applies when an administrator enters the day, when Cloud
+works it out from the lifetime, when someone extends the account and when an
+account changes into another kind. Two cases can end earlier on that day:
+
+- An account whose end comes from an older Cloud version can have a time during
+  the day. It keeps that time until someone extends the account or changes its
+  last day or kind.
+- An expiry set in FreeIPA keeps the time that FreeIPA gives.
+
+When an account ends, Cloud deletes it only after its last day is over, never
+during that day.
 
 An expired account loses access to Cloud, including through its sessions and
 personal API credentials.

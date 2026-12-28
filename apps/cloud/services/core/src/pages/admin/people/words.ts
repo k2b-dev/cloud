@@ -21,7 +21,7 @@ export const extendedDay = (lastDay: string, today: string, months: number): str
   return date.toISOString().slice(0, 10);
 };
 
-/** The last day of an account, in UTC: a day someone chose ends with it, one the server gave ends at the time of day it was given. */
+/** The last day of an account, in UTC. Its end is the end of that day; an older account may end at a time during it. */
 const lastDay = (iso: string) => dayIn(iso, "UTC");
 
 /** When someone was last here: today, yesterday, within a month in days, else the day. */
@@ -98,8 +98,8 @@ export const needNotice = (
     const day = lastDay(need.at);
     const left = daysBetween(today, day);
     return {
-      title: left < 0 ? t.deletesNow : left === 0 ? t.deletesToday : left === 1 ? t.deletesTomorrow : t.deletesIn({ days: left }),
-      text: t.deletesText({ day: dayText(day, clock.locale) }),
+      title: left < 0 ? t.deletesNow : left === 0 ? t.endsTodayTitle : left === 1 ? t.endsTomorrowTitle : t.endsInTitle({ days: left }),
+      text: t.endsText({ day: dayText(day, clock.locale) }),
       tone: left <= 1 ? "bad" : "warn",
       icon: "alert-triangle",
     };

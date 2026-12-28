@@ -95,6 +95,15 @@ describe("Core notification definitions", () => {
     expect(reminder.recipient).toBe("user");
     expect(reminder.delivery?.required).toEqual(["email"]);
   });
+  test("the account expiry reminder names the last day that the administration shows", async () => {
+    // an end with the day, and one of an older account early on the same day
+    for (const expiresAt of ["2026-12-27T23:59:59.000Z", "2026-12-27T00:30:00.000Z"]) {
+      const data = { firstName: "Ada", displayName: "Ada Lovelace", expiresAt, accountKind: "local-guest" as const };
+      expect((await app.notifications.accountExpiryReminder.render(data, { locale: "en" })).body).toBe(
+        "Your account expires on Dec 27, 2026.",
+      );
+    }
+  });
 });
 
 test("AI cost notifications format reference amounts in the recipient locale", async () => {

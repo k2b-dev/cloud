@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
+import { type AuthContext, TIMEZONE_COOKIE } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
@@ -30,7 +30,7 @@ const person = (roles: User["roles"]): User => ({
   mail: "jana@solberg-kramer.example",
   avatarHash: null,
   ipa: null,
-  accountExpires: "2026-01-31T00:00:00.000Z",
+  accountExpires: "2026-01-31T23:59:59.000Z",
   lastLoginLocal: null,
   memberofGroup: [],
   memberofGroupIds: [],
@@ -102,7 +102,7 @@ const render = async (user: User, address = "/app/accounts", freeIpa = true) => 
   });
   app.get("/app/accounts", ...handler);
   try {
-    const response = await app.request(address, { headers: { "Accept-Language": "en" } });
+    const response = await app.request(address, { headers: { "Accept-Language": "en", Cookie: `${TIMEZONE_COOKIE}=Europe%2FBerlin` } });
     const html = await response.text();
     return {
       status: response.status,
@@ -128,7 +128,7 @@ test("an administrator sees their account, the groups and the administration, li
   expect(html).toContain('data-k2-part="Workspace"');
   expect(html).toContain("Jana Berger");
   expect(html).toContain("Your account");
-  // the account expired: its date stands as a bad state
+  // the account expired: its date stands as a bad state, as the day in UTC and not the next one, which had begun in Berlin
   expect(html).toContain("Expired Jan 31, 2026");
   for (const label of ["Your account", "Your groups", "All groups", "Requests", "Run health", "Activity"]) {
     expect(html).toContain(label);
@@ -148,8 +148,8 @@ test("an administrator sees their account, the groups and the administration, li
   expect(html).toContain('href="/app/accounts/groups/33333333-3333-4333-8333-000000000001"');
   expect(html.match(/data-k2-part="Digest.Entry"/g)).toHaveLength(2);
   expect(html).toContain('datetime="2026-11-25T07:42:00.000Z"');
-  expect(html).toContain("Today, 07:42");
-  expect(html).toContain("Yesterday, 16:20");
+  expect(html).toContain("Today, 08:42");
+  expect(html).toContain("Yesterday, 17:20");
   expect(html).toContain("Failed");
   expect(html).toContain("All activity");
   expect(html).toContain('href="/me"');

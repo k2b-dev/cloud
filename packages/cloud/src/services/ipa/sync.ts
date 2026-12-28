@@ -2,7 +2,7 @@ import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
-import { calculateIpaProfileFromGroupNames, parseIpaAccountTransitionPolicy, parseIpaMatchMode } from "../account-model";
+import { calculateIpaProfileFromGroupNames, parseIpaAccountTransitionPolicy, parseIpaMatchMode, startOfAccountDay } from "../account-model";
 import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAccountAdminTransaction } from "../accounts/admin-guard";
 import { ordinaryAccountIdentity } from "../accounts/identity";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
@@ -454,10 +454,10 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   // A locked account stays a locked FreeIPA account, also when it expired or left sync scope: a transition would
   // turn it into a local account whose passkeys and API keys work again. It transitions once FreeIPA unlocks it.
   const remoteLocked = allUsers.filter((user) => user.locked);
-  const expiredRemoteRowIds = new Set(
+  const expiredRemoteEnds = new Map(
     allUsers.filter(isExpired).flatMap((user) => {
       const row = currentRowForRemoteUser(user);
-      return row ? [row.id] : [];
+      return row ? [[row.id, user.ipaAccountExpires] as const] : [];
     }),
   );
   const lockedRemoteByRowId = new Map(
@@ -678,14 +678,14 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       // A lock seen after this snapshot keeps the account; the next sync decides with the newer state.
       if (await transitionSuperseded(tx, userId, observedAt)) continue;
       if (
-        expiredRemoteRowIds.has(userId) &&
+        expiredRemoteEnds.has(userId) &&
         (
           await tx`SELECT 1 FROM auth.users WHERE id=${userId}::uuid
         AND account_expires_observed_at>${observedAt}::timestamptz`
         ).length
       )
         continue;
-      const [expiredAdmin] = expiredRemoteRowIds.has(userId)
+      const [expiredAdmin] = expiredRemoteEnds.has(userId)
         ? await tx`SELECT 1 FROM auth.users
         WHERE id=${userId}::uuid AND is_admin AND profile='user'`
         : [];
@@ -693,6 +693,9 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       await session.revokeAllForUserInTransaction(tx, userId);
 
       if (transitionPolicy === "delete") {
+        // Signed out, but not deleted before the last day that Cloud shows for the account is over.
+        const expired = expiredRemoteEnds.get(userId);
+        if (expired && expired >= startOfAccountDay()) continue;
         await writeDeletedAccountAudit({
           db: tx,
           userId,
@@ -990,6 +993,7 @@ const reconcileOutOfScopeUser = async (params: {
   previousProfile: "user" | "guest";
   reason: "ipa_expired_demoted" | "ipa_expired_deleted" | "sync_out_of_scope_demoted" | "sync_out_of_scope_deleted";
   meta?: Record<string, unknown>;
+  accountExpires: Date | null;
   observedAt: string;
 }): Promise<void> => {
   const transitionPolicy = parseIpaAccountTransitionPolicy(await settings.get<string | null>("freeipa.account_transition_policy"));
@@ -1010,6 +1014,8 @@ const reconcileOutOfScopeUser = async (params: {
         return;
       await session.revokeAllForUserInTransaction(tx, params.userId);
       if (transitionPolicy === "delete") {
+        // Signed out, but not deleted before the last day that Cloud shows for the account is over.
+        if (params.accountExpires && params.accountExpires >= startOfAccountDay()) return;
         await writeDeletedAccountAudit({
           db: tx,
           userId: params.userId,
@@ -1152,6 +1158,7 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
         displayName: (existingRow?.display_name as string | null) ?? user.displayName,
         previousProfile,
         reason: "ipa_expired_demoted",
+        accountExpires: user.ipaAccountExpires,
         meta: { accountExpiresAt: user.ipaAccountExpires?.toISOString() ?? null },
       });
     }
