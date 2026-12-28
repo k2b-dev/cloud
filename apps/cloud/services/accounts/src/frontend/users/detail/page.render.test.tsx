@@ -83,19 +83,15 @@ const key = (index: number, name: string) => ({
   createdAt: "2026-10-01T09:00:00.000Z",
   revokedAt: null,
   revokedBy: null,
-  serviceAccount: {
-    id: "55555555-5555-4555-8555-555555555555",
-    name: person.uid,
-    status: "active" as const,
-    waitsForApp: false,
-  },
+  scopes: null,
+  waitsForApp: false,
+  serviceAccount: { ...serviceAccount("user_delegated"), id: "55555555-5555-4555-8555-555555555555", name: person.uid },
   owner: {
     kind: "person" as const,
     userId: person.id,
     uid: person.uid,
-    displayName: person.displayName,
+    name: person.displayName,
     mail: person.mail,
-    avatarHash: null,
   },
 });
 const config = { enabled: true, rangeStart: 200000, rangeEnd: 200100, homeTemplate: "/home/{username}", loginShell: "/bin/bash" };

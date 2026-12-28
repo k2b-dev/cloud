@@ -79,7 +79,7 @@ export default ssr<AuthContext>(async (c) => {
     // Not a person: a service account of the organization or of an object. An account of Code stands with its Code, and
     // one of a person among the keys on the record of that person; both and an unknown id are a 404.
     const account = await serviceAccounts.get({ id });
-    if (account && isOrganizationAccount(account)) return renderOrganizationAccountRecord(c, account, pendingRequests);
+    if (account && isOrganizationAccount(account)) return renderOrganizationAccountRecord(c, sessionUser, account, pendingRequests);
     const ofObject = account?.owner?.kind === "resource" && !isCodeAccount(account) ? await serviceAccounts.getForAdmin({ id }) : null;
     if (ofObject) return renderResourceRecord(c, ofObject, pendingRequests);
     return ssr.error(c, 404, { action: { label: t.backToUsers, href: listHref } });

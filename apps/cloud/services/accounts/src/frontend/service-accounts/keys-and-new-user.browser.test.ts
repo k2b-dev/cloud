@@ -37,7 +37,7 @@ type State =
       keys?: "sample" | "worst" | "huge" | "empty" | "failed";
       active?: boolean;
       open?: string;
-      owner?: "agent" | "resource";
+      owner?: "organization" | "object" | "person";
       app?: boolean;
     }
   | { screen: "new-user"; request?: boolean; emailOptional?: boolean };

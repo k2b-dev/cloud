@@ -1,6 +1,6 @@
 // Invented sample data for the browser test of the API key and directory access sections and the new-user page. Dates are
 // formatted text as the server sends them; ids are fixed.
-import { DEFAULT_ACCOUNT_CATEGORY_POLICY } from "@k2b/cloud/contracts";
+import { type AdminApiKey, DEFAULT_ACCOUNT_CATEGORY_POLICY } from "@k2b/cloud/contracts";
 import type { AccountRequestView } from "../users/new/create-user";
 import type { AccountKey } from "./api-key-row";
 import type { DirectoryPage } from "./DirectoryAccessSection";
@@ -80,7 +80,7 @@ export const worstKeys: AccountKey[] = Array.from({ length: 14 }, (_, index) => 
 export const HUGE_TOTAL = 1284;
 
 /** One page of the huge account's keys as the service's overview items, as the record's server and the API read them. */
-export const hugeSources = (page: number, perPage: number) =>
+export const hugeSources = (page: number, perPage: number): AdminApiKey[] =>
   Array.from({ length: Math.max(0, Math.min(perPage, HUGE_TOTAL - (page - 1) * perPage)) }, (_, offset) => {
     const index = (page - 1) * perPage + offset;
     return {
@@ -106,7 +106,7 @@ export const RESOURCE_ID = "5a1b0000-0000-4000-8000-0000000000aa";
 export const RESOURCE_TOTAL = 60;
 
 /** One page of the keys of the account as the service's overview items. */
-export const resourceSources = (page: number, perPage: number) =>
+export const resourceSources = (page: number, perPage: number): AdminApiKey[] =>
   Array.from({ length: Math.max(0, Math.min(perPage, RESOURCE_TOTAL - (page - 1) * perPage)) }, (_, offset) => {
     const index = (page - 1) * perPage + offset;
     return {

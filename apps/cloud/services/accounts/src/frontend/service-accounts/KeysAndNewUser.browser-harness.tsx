@@ -83,7 +83,7 @@ const record = (props: Extract<State, { screen: "record" }>) => {
           ...(props.app ? { managedAt: "/admin/apps?app=mail&view=keys" } : {}),
         }
       : props.owner === "person"
-        ? { kind: "person" as const, userId: PERSON_ID, name: "Jana Berger" }
+        ? { kind: "person" as const, userId: PERSON_ID, name: "Jana Berger", active: true }
         : { ...organizationAccount, active: props.active !== false };
   return (
     <Workspace

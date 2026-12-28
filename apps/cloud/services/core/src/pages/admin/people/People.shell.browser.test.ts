@@ -87,7 +87,6 @@ const keysOf = (open: OpenPerson | null | undefined) => ({
   items: (open?.keys?.items ?? []).map((key) => ({
     ...key,
     tokenPrefix: key.prefix.replace("cld_", "").replace("…", ""),
-    scopes: key.modelsOnly ? ["ai:inference"] : ["read", "write", "admin"],
   })),
   total: open?.keys?.total ?? 0,
 });

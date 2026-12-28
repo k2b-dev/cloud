@@ -632,7 +632,7 @@ suite("mail conversation action undo", () => {
     if (context.actor.kind !== "user") throw new Error("The test context must be a user");
     await sql`UPDATE auth.users SET admin = true WHERE id = ${userId}::uuid`;
     const created = await serviceAccountCredentials.createServiceAccountWithKey({
-      owner: { type: "organization", kind: "agent", actor: { ...context.actor.user, roles: ["user", "admin"] } },
+      owner: { type: "organization", actor: { ...context.actor.user, roles: ["user", "admin"] } },
       name: `Mail agent ${suffix}`,
     });
     await sql`UPDATE auth.users SET admin = false WHERE id = ${userId}::uuid`;

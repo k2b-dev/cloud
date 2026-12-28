@@ -1,7 +1,7 @@
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
-import type { ServiceAccount } from "@k2b/cloud/contracts";
+import type { ServiceAccount, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { getLocale, getTimeZone } from "@k2b/cloud/server";
 import { accountsAppService as accountsService } from "@k2b/cloud/services";
 import { getServiceAccountAvatarState } from "@k2b/cloud/services/accounts/avatar";
 import { Layout } from "@k2b/cloud/ssr";
@@ -21,12 +21,12 @@ import OrganizationAccountScreen from "./OrganizationAccountScreen.island";
  */
 export const renderOrganizationAccountRecord = async <E extends AuthContext>(
   c: Context<E>,
+  actor: User,
   account: ServiceAccount,
   pendingRequests: number,
 ) => {
   const { locale, t } = accountsMessages.resolve([getLocale(c)]);
   const timeZone = getTimeZone(c);
-  const actor = expectUserBackedActor(c);
   const now = new Date();
   // the open requests badge came with the record's first round
   const [picture, creator, keys, directory] = await Promise.all([
