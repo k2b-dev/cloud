@@ -211,6 +211,7 @@ test.each([1440, 390])(
     });
     try {
       await page.setViewportSize({ width, height: 900 });
+      await settled(page);
       const rows = page.locator(".fa-events .k2-event").first();
       const original = await rows.elementHandle();
       const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
@@ -985,6 +986,8 @@ for (const width of [390, 1440]) {
     try {
       await page.setViewportSize({ width, height: 900 });
       const links = page.locator(".fa-lst a.k2-row-open").filter({ visible: true });
+      // The rows of the new size: at 390 px the phone rows are drawn only once the table heard of its new width.
+      await links.nth(1).waitFor();
       const targets = await links.evaluateAll((items) => items.map((item) => item.getAttribute("href")!));
       expect(targets.length).toBe(2);
       expect(targets[0]).not.toBe(targets[1]);

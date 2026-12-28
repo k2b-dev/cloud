@@ -218,7 +218,9 @@ test("nothing in the head moves when the browser takes over, at any height", asy
       const { left, top, width, height } = element.getBoundingClientRect();
       if (!width || !height) return [];
       const name = element.className || element.localName;
-      return [`${name} ${element.innerText.replace(/\s+/g, " ")} ${[left, top, width, height].map(Math.round).join(" ")}`];
+      // The head itself has the words of its parts. Those of the server also hold the shorter titles, which stand out of sight.
+      const words = element.matches(".k2-tcal-head") ? "" : element.innerText.replace(/\s+/g, " ");
+      return [`${name} ${words} ${[left, top, width, height].map(Math.round).join(" ")}`];
     });
   const wrong: unknown[] = [];
   for (const locale of ["de", "en"]) {
@@ -271,6 +273,35 @@ test("what a day shows and what it counts are always all of it, for the server a
     );
   }
 }, 40_000);
+
+test("a place that comes back late or is given again never moves the band, and a place of the application does", async () => {
+  for (const step of ["month", "2weeks"] as const) {
+    await pages.open(scene({ step, date: "2027-03-17" }), WIDE, async (page) => {
+      const next = page.locator(".k2-tcal-arrow").last();
+      for (let click = 0; click < 3; click++) {
+        await next.click();
+        await rested(page);
+      }
+      const there = await top(page);
+      const heading = await title(page);
+      // The oldest answer comes last, and the application adds a height of its own to one of them.
+      const answers = await page.evaluate(() => window.calendarPage.places.map(([place]) => place));
+      expect(answers).toHaveLength(3);
+      for (const answer of [answers[2]!, { ...answers[1]!, hourHeight: 70 }, answers[0]!, answers[0]!]) {
+        await page.evaluate((place) => window.calendarPage.giveBack({ ...place }), answer);
+        await settled(page);
+        expect({ step, answer, there: await top(page), heading: await title(page) }).toEqual({ step, answer, there, heading });
+      }
+      // Back to a place that was told before.
+      await page.evaluate((place) => window.calendarPage.setPlace(place), answers[1]!);
+      await rested(page);
+      expect({ step, week: (await top(page)).week }).toEqual({ step, week: { month: "2027-04-26", "2weeks": "2027-04-12" }[step] });
+      await page.evaluate((step) => window.calendarPage.setPlace({ step, date: "2027-07-14" }), step);
+      await rested(page);
+      expect({ step, week: (await top(page)).week }).toEqual({ step, week: { month: "2027-06-28", "2weeks": "2027-07-12" }[step] });
+    });
+  }
+}, 30_000);
 
 test("the band rolls with the wheel, rests on whole weeks and tells the application once", async () => {
   await pages.open(scene(), WIDE, async (page) => {
