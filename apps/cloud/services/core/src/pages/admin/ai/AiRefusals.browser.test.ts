@@ -434,6 +434,34 @@ for (const [size, lang] of [
     await merge.click();
     await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
     expect(sent.at(-1)).toMatchObject({ revision: 5, baseUrl: mine });
+
+    // another provider with this ID waits as well: with the same address and type, and when both changed the address,
+    // because that choice does not say that it is another one
+    await page.route("**/api/admin/core/ai/providers/cortecs/headers", respond);
+    const createdAt = "2026-10-28T09:00:00.000Z";
+    for (const step of [
+      { secret: "key", address: null, change: { createdAt, dataBoundary: "restricted" } },
+      { secret: "header", address: null, change: { createdAt } },
+      { secret: "key", address: mine, change: { createdAt, baseUrl: third } },
+    ]) {
+      await goto("sec=providers&p=cortecs&pane=conn&state=headers");
+      const secrets = detail().locator('input[type="password"]');
+      await (step.secret === "key" ? secrets.first() : secrets.last()).fill("demo-secret");
+      if (step.address) await own.fill(step.address);
+      sent = [];
+      answer = conflict({ ...provider, requestHeaderNames: ["X-Demo"], revision: 4, ...step.change });
+      await save().click();
+      await merge.click();
+      await seen(page.getByRole("alert").getByText(t.providerReplaced, { exact: true }), save());
+      expect({ step, requests: sent.length }).toEqual({ step, requests: 1 });
+      expect(await detail().getByText(t.boundaryRestricted, { exact: true }).count()).toBe(step.change.dataBoundary ? 1 : 0);
+      // the person has read it, so the next "Save" goes on with the other provider
+      answer = internal;
+      await save().click();
+      await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
+      expect(sent).toHaveLength(2);
+      expect(sent.at(-1)).toMatchObject({ revision: 4 });
+    }
     expect(errors).toEqual([]);
   });
 

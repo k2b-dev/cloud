@@ -66,6 +66,13 @@ const testLine = (t: AiAreaMessages, result: TestResult | null, busy: boolean): 
 
 /** The server's check names the field it refuses first ("baseUrl: Invalid URL"). */
 export const aboutAddress = (message: string) => message.startsWith("baseUrl:");
+/**
+ * Whether a newer revision is still the provider the person saw; asked before a typed key or header follows to it.
+ * "replaced": someone deleted it and created another one under the same ID, because the type and the creation time of
+ * a provider never change. "address": it is the same one with another address.
+ */
+export const providerMoved = (before: AiProvider, now: AiProvider): "replaced" | "address" | null =>
+  now.type !== before.type || now.createdAt !== before.createdAt ? "replaced" : now.baseUrl !== before.baseUrl ? "address" : null;
 
 /** The picture and the effect of each data boundary; what a boundary does today is decided in `packages/cloud/src/ai/settings.ts`. */
 const boundaryCard = (t: AiAreaMessages, boundary: Boundary) => {
@@ -415,7 +422,7 @@ export function AddProviderDialog(props: {
         const before = created();
         const current = asAiConflict(failure, AiProviderDetailSchema)?.current;
         if (before && current) {
-          if (current.baseUrl !== before.baseUrl || current.type !== before.type || current.createdAt !== before.createdAt) {
+          if (providerMoved(before, current)) {
             setMoved(true);
             throw failure;
           }
