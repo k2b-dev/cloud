@@ -133,7 +133,7 @@ deleting it there removes only that date. The question tells you which applies.
 
 ### Stop an event from repeating
 
-Edit the **Entire series**, set **Repeat** to **Does not repeat**, and save. One
+Edit the **Entire series**, set **Repeat** to **Never**, and save. One
 event stays, on the first date the series still has. Every event you changed on
 its own stays too, as a single event with its notes, comments, tags and people.
 If you changed the first date, only the changed version stays, so no two events
