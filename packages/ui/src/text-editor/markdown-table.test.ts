@@ -30,6 +30,15 @@ describe("table review state", () => {
       missingSeparator: false,
     });
   });
+  test("finds a table that needs a look wherever it stands", () => {
+    const sound = "| A | B |\n| --- | --- |\n| 1 | 2 |";
+    const extra = "A | B\n--- | ---\n1 | 2 | 3";
+    for (const before of ["", `${sound}\n\n`, "# Title\n", "Text\n\n", "- item\n\n", `${sound}\n\n\n`, "```\ncode | x\n```\n"]) {
+      expect(T.inspectTableStructure(`${before}${sound}\n\nAfter`)).toEqual({ extraCells: false, missingSeparator: false });
+      expect(T.inspectTableStructure(`${before}${extra}\n\nAfter`)).toEqual({ extraCells: true, missingSeparator: false });
+      expect(T.inspectTableStructure(`${before}${damaged}\n\nAfter`)).toEqual({ extraCells: false, missingSeparator: true });
+    }
+  });
   test("leaves code, quotations, lists, ordinary prose and a single pipe row alone", () => {
     const excluded = [
       `\`\`\`md\n${damaged}\n\`\`\``,

@@ -2,7 +2,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { once } from "node:events";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { kernelConnections } from "./kernel-connections";
-import { openSilentAddress } from "./silent-address.test-fixture";
+import { holdAddress, onOnePort, openSilentAddress } from "./silent-address.test-fixture";
+
+const serveHolder = () => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
 
 describe.skipIf(process.platform !== "linux")("what the kernel says about connections to an address", () => {
   test.each(["127.0.0.1", "::1"])("%s: an open connection, and none after it closed", async (hostname) => {
@@ -24,9 +26,8 @@ describe.skipIf(process.platform !== "linux")("what the kernel says about connec
   });
 
   test("a connection request counts as unanswered after its first repetition", async () => {
-    const holder = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    const [holder, silent] = await onOnePort(serveHolder, (port) => openSilentAddress("127.0.0.2", port));
     const port = holder.port!;
-    const silent = await openSilentAddress("127.0.0.2", port);
     const client = connect(port, "127.0.0.2").on("error", () => {});
     try {
       const started = performance.now();
@@ -43,10 +44,18 @@ describe.skipIf(process.platform !== "linux")("what the kernel says about connec
   });
 
   test("many requests that ask at the same moment cost one pass through the table, and each gets its own address", async () => {
-    const server = createServer((socket) => socket.on("error", () => {}));
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const { port } = server.address() as AddressInfo;
+    // All three numbers are this test's own: any program's connection counts, so nobody else may use them.
+    const [server, sameOnOther] = await onOnePort(
+      async () => {
+        const server = createServer((socket) => socket.on("error", () => {}));
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        return { port: (server.address() as AddressInfo).port, stop: () => server.close() };
+      },
+      (port) => holdAddress("127.0.0.2", port),
+    );
+    const idle = holdAddress("127.0.0.1");
+    const { port } = server;
     const client = connect(port, "127.0.0.1");
     await once(client, "connect");
     const split = spyOn(String.prototype, "split");
@@ -55,7 +64,7 @@ describe.skipIf(process.platform !== "linux")("what the kernel says about connec
       const questions = Array.from({ length: 50 }, () => [
         kernelConnections("127.0.0.1", port),
         kernelConnections("127.0.0.2", port),
-        kernelConnections("127.0.0.1", port - 1),
+        kernelConnections("127.0.0.1", idle.port),
       ]);
       for (const answers of await Promise.all(questions.map((group) => Promise.all(group))))
         expect(answers.map((answer) => answer?.established)).toEqual([true, false, false]);
@@ -66,14 +75,15 @@ describe.skipIf(process.platform !== "linux")("what the kernel says about connec
     } finally {
       split.mockRestore();
       client.destroy();
-      server.close();
+      server.stop();
+      sameOnOther.stop();
+      idle.stop();
     }
   });
 
   test("all connections to one address count together", async () => {
-    const holder = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    const [holder, busy] = await onOnePort(serveHolder, (port) => openSilentAddress("127.0.0.2", port, { room: true }));
     const port = holder.port!;
-    const busy = await openSilentAddress("127.0.0.2", port, { room: true });
     const accepted = connect(port, "127.0.0.2").on("error", () => {});
     await once(accepted, "connect");
     const waiting = connect(port, "127.0.0.2").on("error", () => {});

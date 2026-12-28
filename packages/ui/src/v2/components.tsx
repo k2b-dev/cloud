@@ -21,6 +21,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
@@ -1708,6 +1709,9 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
     setExpanded(next);
     event().onOpenChange?.(next);
   };
+  createEffect(() => {
+    if (props.timeline && open() && node) noteOpened(node);
+  });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape from a control inside the detail returns focus to its disclosure button.
     <div
@@ -1723,8 +1727,11 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
       data-tagged={event().tag ? "" : undefined}
       data-current={event().current ? "" : undefined}
       data-selected={event().selected ? "" : undefined}
+      on:keydown={(e) => {
+        if (e.key === "Escape" && props.timeline && open()) holdEscape(e.currentTarget);
+      }}
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !props.timeline || !open()) return;
+        if (!props.timeline || !open() || !escapeLeft(e, e.currentTarget)) return;
         e.preventDefault();
         e.stopPropagation();
         e.currentTarget.querySelector<HTMLButtonElement>(":scope > .k2-row > .k2-event-toggle")?.focus({ preventScroll: true });

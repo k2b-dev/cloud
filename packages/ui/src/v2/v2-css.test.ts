@@ -33,8 +33,9 @@ test("every hover style asks for a pointer that hovers, so a tap leaves none beh
   const styles = (file: string) => postcss.parse(readFileSync(resolve(import.meta.dir, "../styles", file), "utf8"));
   const sheets = {
     "v2.css": root,
-    // the other sheets a v2 page shows: its charts, and the shared navigation in Cloud's phone menu
+    // the other sheets a v2 page shows: its charts, its time calendar, and the shared navigation in Cloud's phone menu
     "chart.css": styles("chart.css"),
+    "time-calendar.css": styles("../v2/time-calendar/time-calendar.css"),
     "index.css (navigation)": styles("index.css"),
   };
   const open: string[] = [];
@@ -368,9 +369,12 @@ test("every animation and transition in v2.css stops under prefers-reduced-motio
 
 test("every custom property v2.css reads is one it defines", () => {
   const defined = new Set<string>();
-  root.walkDecls((declaration) => {
-    if (declaration.prop.startsWith("--")) defined.add(declaration.prop);
-  });
+  // the look of a segmented control ships with it, from a file v1 reads too (V2_SHEET_SOURCES)
+  const segment = postcss.parse(readFileSync(resolve(import.meta.dir, "../styles/segmented-tokens.css"), "utf8"));
+  for (const sheet of [root, segment])
+    sheet.walkDecls((declaration) => {
+      if (declaration.prop.startsWith("--")) defined.add(declaration.prop);
+    });
   const missing: string[] = [];
   root.walkDecls((declaration) => {
     for (const match of declaration.value.matchAll(/var\(\s*(--[\w-]+)/g))

@@ -19,5 +19,6 @@ if (anew === "held") {
 } else if (document.querySelector('solid-island[data-id="note-preview"]')) {
   // The page draws the early view anew, and the editor's code comes some frames later.
   mount(NotePreview, 'solid-island[data-id="note-preview"]');
-  if (anew !== "alone") setTimeout(editor, 200);
+  if (anew === "wait") window.addEventListener("start-editor", editor, { once: true });
+  else if (anew !== "alone") setTimeout(editor, 200);
 } else editor();

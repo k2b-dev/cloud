@@ -72,8 +72,8 @@ export type TextEditorProps = {
   /** `false` when the host renders its own formatting toolbar and mode control; place `controls.TableMenu` in it. */
   toolbar?: boolean;
   /** Collaboration supplies history and server-owned structure here. */
-  host?: Pick<TableHost, "structure" | "renderCell" | "onCellSelection" | "tabMovesFocus" | "settling"> &
-    Partial<Pick<TableHost, "undo" | "redo" | "boundary">>;
+  host?: Pick<TableHost, "structure" | "renderCell" | "formulas" | "onCellSelection" | "tabMovesFocus" | "settling"> &
+    Partial<Pick<TableHost, "undo" | "redo" | "boundary" | "groupUndo">>;
   maxLength: number;
   maxPasteCells?: number;
   onChange?: (text: string) => void;
@@ -1118,7 +1118,8 @@ export function TextEditor(props: TextEditorProps) {
               size="sm"
               variant="ghost"
               disabled={blocked() || (!missingSeparator() && unavailable())}
-              hidden={props.readOnly}
+              // While the document still opens, the button already has its room.
+              hidden={props.readOnly && !props.host?.settling?.()}
               tooltip={missingSeparator() ? t().checkSeparatorDetail : unavailable() ? t().structureUnavailable : t().checkTableDetail}
               onMouseDown={preserveSelection}
               onClick={() => {

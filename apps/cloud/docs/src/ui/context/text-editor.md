@@ -227,7 +227,8 @@ re-reads `presentation`.
 Applications with an existing CodeMirror surface can compose `tableGrid()`
 and `tableHost.of(host)` with their other extensions. These exports use the
 same cell editing implementation as the component. `tableGridHtml()` returns
-the same grid as an HTML string for a server. While a document opens, set
+the same grid as an HTML string for a server, and `tableCheck()` the text of
+the bar that asks for a look at a damaged table. While a document opens, set
 `settling` on the host: the grid keeps the room of its controls although the
 text cannot be edited yet.
 

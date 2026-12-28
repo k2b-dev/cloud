@@ -1,4 +1,4 @@
-import { forceParsing } from "@codemirror/language";
+import { foldEffect, foldedRanges, forceParsing, unfoldEffect } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 
 const lineBox = (view: EditorView, from: number) => {
@@ -15,14 +15,15 @@ const lineBox = (view: EditorView, from: number) => {
 /**
  * Showing or hiding a side region rewraps every line of the note. Call this before the change and the returned function
  * right after it, before the next paint: the text at the top of the scroll
- * port stays there, and the selection and focus are untouched.
+ * port stays there, and the selection and focus are untouched. If the text
+ * changed in between, `moved` says where a position of before is now.
  */
 export const keepReadingPosition = (
   view: EditorView,
   scroller: HTMLElement,
   /** A view switch keeps a visible selection where it is: the edge line may be a grid that changes height. */
   options: { selection?: boolean } = {},
-): (() => void) => {
+): ((moved?: (from: number) => number) => void) => {
   // The editor learns about scrolling from scroll events, which arrive with
   // the next frame and are ignored until it knows it is visible. Until it
   // measures, the port's top edge may show only a placeholder gap to it, with
@@ -46,7 +47,7 @@ export const keepReadingPosition = (
   const first = Math.min(before.height, view.defaultLineHeight);
   const within = above > first && before.height > first ? (above - first) / (before.height - first) : 0;
   const offset = Math.min(above, first);
-  return () => {
+  return (moved = (from) => from) => {
     // The editor takes in the new width now instead of a frame late. A
     // focused one, also one that just got focus from the navigation, scrolls
     // by itself while it measures, to keep the top of the line at the edge in
@@ -60,11 +61,12 @@ export const keepReadingPosition = (
     for (let pass = 0; pass < 3; pass++) {
       view.requestMeasure();
       if (!moves) return;
-      const after = lineBox(view, from);
+      const after = lineBox(view, moved(from));
       // WebKit drops a fraction of a pixel from the scroll offset.
-      const delta = Math.round(after.top + offset + within * Math.max(0, after.height - first) - scroller.getBoundingClientRect().top);
-      if (delta === 0) return;
-      scroller.scrollTop += delta;
+      const delta = after.top + offset + within * Math.max(0, after.height - first) - scroller.getBoundingClientRect().top;
+      // Half a pixel stays: rounded up, it would move the text by one pixel with every call.
+      if (Math.abs(delta) <= 0.5) return;
+      scroller.scrollTop += Math.round(delta);
     }
   };
 };
@@ -105,8 +107,59 @@ export const drawFirstScreen = (view: EditorView) => {
   view.lineBlockAtHeight(0);
 };
 
+/**
+ * Runs `act` while the row at `pos` is drawn, however far from the screen it stands: the editor draws only what is near
+ * it. A section that the person has folded around it is folded again. All of it happens before the next paint, and the person reads on where they were, also when `act` changes that row.
+ */
+export const drawnAt = <T>(view: EditorView, scroller: HTMLElement, pos: number, act: () => T): T => {
+  const back = keepReadingPosition(view, scroller);
+  const { scrollTop } = scroller;
+  const before = view.state.doc;
+  const { length } = before;
+  const folds: { from: number; to: number }[] = [];
+  foldedRanges(view.state).between(pos, pos, (from, to) => {
+    if (from < pos) folds.push({ from, to });
+  });
+  if (folds.length) view.dispatch({ effects: folds.map((fold) => unfoldEffect.of(fold)) });
+  // The rows on the way have estimated heights, so the first scroll may miss.
+  for (let pass = 0; pass < 3; pass++) {
+    const { top } = view.lineBlockAt(pos);
+    scroller.scrollTop += view.documentTop + top - scroller.getBoundingClientRect().top;
+    drawFirstScreen(view);
+    if (view.viewport.from <= pos && pos <= view.viewport.to) break;
+  }
+  try {
+    return act();
+  } finally {
+    const { doc } = view.state;
+    const longer = doc.length - length;
+    if (folds.length) view.dispatch({ effects: folds.map(({ from, to }) => foldEffect.of({ from, to: to + longer })) });
+    scroller.scrollTop = scrollTop;
+    drawFirstScreen(view);
+    const place = () => back((from) => (from > pos ? from + longer : from));
+    place();
+    drawFirstScreen(view);
+    if (doc !== before) keepWhileSettling(view, place);
+  }
+};
+
 /** How long the rows above may still settle after the editor came, such as a heading that gets its fold arrow. */
 const SETTLING_MS = 3000;
+
+/** A change draws blocks such as the contents anew a little later. `place` runs with each, until the person does something. */
+const keepWhileSettling = (view: EditorView, place: () => void) => {
+  const { doc } = view.state;
+  const over = new AbortController();
+  const settling = new ResizeObserver(() => {
+    if (!view.dom.isConnected || view.state.doc !== doc) over.abort();
+    else place();
+  });
+  over.signal.addEventListener("abort", () => settling.disconnect());
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"])
+    window.addEventListener(type, () => over.abort(), { capture: true, passive: true, signal: over.signal });
+  settling.observe(view.contentDOM);
+  setTimeout(() => over.abort(), SETTLING_MS);
+};
 
 /**
  * Scrolls the editor so the given line sits at the port's top edge as it did in the preview, before the next paint. It

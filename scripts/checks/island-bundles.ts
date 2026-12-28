@@ -32,7 +32,19 @@ const budgets = [
   // 2,457,104 B (2,455,144 B before it, +1,960 B in the shared surfaces); three more KiB, 1,520 B headroom.
   // Measured 2026-12-26 on the test VM after `List` marks the results of a search field (#6905): 2,460,749 B (2,458,620 B
   // before it with 4 B headroom left, +2,129 B in the shared rows); three more KiB, 947 B headroom.
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2404 },
+  // Measured 2026-12-26 on the test VM after the error pages stopped importing `@k2b/ui/v2` in the browser (#6941):
+  // 2,461,092 B (2,460,749 B before it, +343 B: the bundler joins two shared chunks that only that page kept apart; no module came
+  // in); the limit stays, 604 B headroom.
+  // Measured 2026-12-26 on the test VM after Escape closes only the topmost thing (#6802): +972 B, because the shared
+  // fields listen on their own element, what an unfolded row holds decides before it, and one place numbers everything
+  // that opens. That is more than the 604 B left above, so both together need one more KiB.
+  // Measured 2026-12-27 in the checks of #6998: 2,463,106 B, because an open menu keeps its side (#6799); one more KiB,
+  // 638 B headroom.
+  // Measured 2026-12-27 on the test VM after table formulas know cell addresses and 10 more functions (#6946), together
+  // with #6802: 2,474,929 B (2,462,064 B without it, +12,865 B: one parser for names and addresses, and the functions).
+  // Chat Markdown evaluates formulas on its first frame; the code that moves addresses stays out. Together
+  // with #6998 it is 2,475,727 B; thirteen more KiB than there, 1,329 B headroom.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2419 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.
@@ -70,7 +82,10 @@ const budgets = [
   // 3,459,123 B; two more KiB cover the shared contract and frame, with 973 B headroom.
   // Measured 2026-12-23 after app forms in chat (#6524): 3,455,471 B, and the searchable dropdown (#6529): 3,470,921 B;
   // about 0.9 % headroom for what lands with them. Making it smaller again is #6572.
-  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3420 },
+  // Measured 2026-12-27 on the test VM after table formulas know cell addresses and 10 more functions (#6946): 3,509,396 B
+  // together with #6802, the same growth as in the Assistant part above; with #6998 it is
+  // 3,510,194 B; nine more KiB, 1,102 B headroom.
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3429 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },

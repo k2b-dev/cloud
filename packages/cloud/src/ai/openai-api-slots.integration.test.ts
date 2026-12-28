@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { redis } from "../runtime/clients";
 import { acquire } from "./openai-api-slots";
@@ -47,18 +47,30 @@ suiteFor("valkey")("OpenAI API distributed slots", () => {
     const userId = crypto.randomUUID();
     const key = `cloud:ai:openai-api:slots:user:${userId}`;
     const subject = { type: "user", userId } as const;
-    const slot = await acquire({ subject, limit: 1 });
+    // Records the lease's timer so the test can tick it, instead of waiting 30 seconds for it.
+    const timers = spyOn(globalThis, "setInterval");
+    let slot: Awaited<ReturnType<typeof acquire>> = null;
     try {
+      slot = await acquire({ subject, limit: 1 });
       expect(slot).not.toBeNull();
+      const beats = timers.mock.calls.filter(([, ms]) => ms === 30_000);
+      expect(beats).toHaveLength(1);
+      const tick = beats[0]![0];
+      if (typeof tick !== "function") throw new Error("The lease timer has no function");
+      // Age the lease, so that only a refresh by server time can raise it again.
+      const member = String(await redis.send("ZRANGE", [key, "0", "0"]));
+      await redis.send("ZINCRBY", [key, "-60000", member]);
       const initial: unknown = await redis.send("ZRANGE", [key, "0", "-1", "WITHSCORES"]);
-      await new Promise((resolve) => setTimeout(resolve, 31_000));
+      tick();
+      // The refresh runs on the same connection, so it is applied before this read.
       const refreshed: unknown = await redis.send("ZRANGE", [key, "0", "-1", "WITHSCORES"]);
       expect(refreshed).not.toEqual(initial);
       await slot?.release();
       expect(await redis.send("ZCARD", [key])).toBe(0);
     } finally {
+      timers.mockRestore();
       await slot?.release();
       await redis.del(key);
     }
-  }, 35_000);
+  });
 });

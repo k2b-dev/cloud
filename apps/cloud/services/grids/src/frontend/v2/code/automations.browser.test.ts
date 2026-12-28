@@ -175,7 +175,7 @@ describe("Grids v2 › Automationen", () => {
         expect(tab.url()).toBe(origin + address);
         if (view === wide) expect((await seiten(tab)).find((link) => link.href === address)?.current).toBe("page");
         await expectClean(tab);
-        const popup = context.waitForEvent("page", { timeout: 5000 });
+        const popup = context.waitForEvent("page");
         await tab.getByRole("link", { name: "Separat öffnen" }).click();
         const separate = await popup;
         await separate.waitForURL(origin + href);

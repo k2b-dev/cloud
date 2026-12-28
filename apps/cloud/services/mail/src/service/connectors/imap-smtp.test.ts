@@ -1381,12 +1381,15 @@ describe("SMTP message transfer", () => {
   };
 
   test("leaves the message unread when the server cannot be reached", async () => {
-    const closed = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
-    const port = closed.port;
-    closed.stop(true);
-    const { error, unread } = await sendRaw(port);
-    expect(error).toMatchObject({ command: "CONN" });
-    expect(unread).toBe(true);
+    // It drops every connection before the greeting and holds its number, so no other program can take the message.
+    const gone = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: (socket) => void socket.end(), data: () => undefined } });
+    try {
+      const { error, unread } = await sendRaw(gone.port);
+      expect(error).toMatchObject({ command: "CONN" });
+      expect(unread).toBe(true);
+    } finally {
+      gone.stop(true);
+    }
   });
 
   test("reads the message once the server takes it, even when the connection drops afterwards", async () => {

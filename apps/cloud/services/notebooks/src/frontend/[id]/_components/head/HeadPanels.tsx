@@ -171,24 +171,31 @@ export function HeadPanels(props: Props) {
   onMount(() => {
     const surface = props.surface();
     if (!surface) return;
+    const contents: Record<string, (value: string) => void> = {
+      "data-nb-contents": props.head.toggleContents,
+      "data-nb-more": props.head.toggleMore,
+      "data-nb-compare": props.head.compareAgain,
+      "data-nb-heading": props.head.openHeading,
+    };
     const onClick = (event: MouseEvent) => {
-      const target =
-        event.target instanceof Element
-          ? event.target.closest<HTMLElement>("[data-nb-part], [data-nb-contents], [data-nb-more], [data-nb-compare], [data-nb-heading]")
-          : null;
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>(".nb-head button") : null;
       if (!target) return;
-      if (target.hasAttribute("data-nb-part")) {
-        // Known before the press reaches the button, so its own popover answers this very press.
-        setButton(target);
-      } else if (target.hasAttribute("data-nb-contents")) props.head.toggleContents();
-      else if (target.hasAttribute("data-nb-more")) props.head.toggleMore();
-      else if (target.hasAttribute("data-nb-compare")) props.head.compareAgain();
-      else if (target instanceof HTMLButtonElement) props.head.openHeading(target.dataset.nbHeading!);
+      // Known before the press reaches the button, so its own popover answers this very press.
+      if (target.hasAttribute("data-nb-part")) setButton(target);
+      for (const [name, answer] of Object.entries(contents)) if (target.hasAttribute(name)) answer(target.getAttribute(name)!);
     };
     surface.addEventListener("click", onClick, true);
     onCleanup(() => surface.removeEventListener("click", onClick, true));
-    // Pressed once this component stands: until then a new state would not reach the popover before the press does.
-    onCleanup(takeHeadPresses((selector) => queueMicrotask(() => surface.querySelector<HTMLElement>(selector)?.click())));
+    onCleanup(
+      takeHeadPresses(props.head.noteId, ({ name, value }) => {
+        const pressed = surface.querySelector<HTMLElement>(`[${name}="${CSS.escape(value)}"]`);
+        pressed?.removeAttribute("aria-busy");
+        if (!contents[name]) return pressed?.click();
+        // As a press beside the panel does.
+        setOpen(false);
+        contents[name](value);
+      }),
+    );
     // The text is drawn anew around a panel that is open or about to open, such as when the editor takes over: the new
     // button takes it.
     const redrawn = new MutationObserver(() => {

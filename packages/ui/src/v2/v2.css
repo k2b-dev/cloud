@@ -162,6 +162,9 @@
   --k2-terminal-hover: #2a2d33;
   --k2-terminal-ok: #6ee7b7;
   --k2-terminal-bad: #fca5a5;
+  /* the ground of white words on a picture (a `Preview`'s number of photos and the type beside it): fixed, so it reads
+     on any picture, and the same in both themes and in every app */
+  --k2-picture-label: rgb(20 22 27 / 72%);
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-preview: 400 12.5px/20px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
@@ -8862,13 +8865,45 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-.k2-ui .k2-mk.k2-preview > .k2-mk-kind {
+.k2-ui .k2-mk.k2-preview .k2-mk-kind {
   left: 8px;
   bottom: 8px;
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 10px;
   line-height: 14px;
+}
+/* A type and a number of photos share the foot. Side by side while both fit; else the number keeps the corner and the
+   type stands above it, so neither cuts or covers the other. Words wider than the picture end in an ellipsis.
+   Floats, because their sides are those of the picture on every page: a flex row turns around on a right-to-left one,
+   and the build turns `:dir()` into a list of languages. */
+.k2-ui .k2-preview-foot {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  left: 8px;
+  z-index: 1;
+}
+.k2-ui .k2-mk.k2-preview .k2-preview-foot > span {
+  max-width: 100%;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: var(--k2-picture-label);
+  color: var(--k2-white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-mk.k2-preview .k2-preview-foot > .k2-mk-kind {
+  position: static;
+  float: left;
+  /* the least room to a number beside it */
+  margin-right: 8px;
+}
+.k2-ui .k2-preview-count {
+  float: right;
+  padding: 2px 6px;
+  font: 500 12px/14px var(--k2-font);
 }
 /* ── Cover: a picture across its place, from edge to edge, cut to a height that follows the place's width ─────── */
 /* A third of the width, 120 to 180 px (a sixth, 72 to 88 px, when slim): CSS alone, so the server's page holds the
@@ -9208,6 +9243,24 @@
     inset: calc((var(--k2-h-control-small) - 44px) / 2);
   }
 }
+/* A page head's buttons and the button that opens the sidebar keep their size and give a finger 44 px the same way.
+   Where that button floats alone over the content, it takes nothing from what is under it. A `Canvas` hides what stands
+   out of it, so its buttons get no such area. */
+@media (any-pointer: coarse) {
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn:not(.k2-pop-foot > *, .k2-canvas *) {
+    position: relative;
+  }
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn:not(.k2-pop-foot > *, .k2-canvas *)::after,
+  .k2-ui [data-slot="head"]:not([data-toggle-only]) > .k2-btn.k2-ws-toggle::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+  /* a dialog's last button in its head stands 6 px from the edge of a phone's sheet: its area reaches further in */
+  .k2-ui .k2-dialog [data-slot="head"] .k2-bar-end > .k2-btn:last-child::after {
+    inset-inline: -12px -6px;
+  }
+}
 .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line, .k2-tools) .k2-btn:not([data-variant="text"], [data-k2-part="PeriodPanel"] *, .k2-pop-foot > *) {
   height: var(--k2-h-control-small);
   /* a `flush` button sets its own inset (above), which this rule would otherwise outweigh */
@@ -9228,25 +9281,28 @@
   gap: 2px;
   vertical-align: top;
 }
-/* A named choice of views in a head uses the same track as a segmented control. Give each
-   icon its own hit area so an adjacent button cannot intercept a tap near the edge. */
+/* A named choice of views in a head is drawn as a segmented control, from the same tokens (`.k2-seg` below): its
+   buttons are pressed or not, no radios, so it is no SegmentedControl. */
 .k2-ui .k2-bar-end > .k2-tools[aria-label]:has(> .k2-btn[aria-pressed][data-icon-only]) {
-  border-radius: var(--k2-r-control);
-  background: var(--k2-n100);
-  padding: 3px;
+  gap: var(--k2-seg-gap);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
+  padding: var(--k2-seg-gap);
 }
 .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
+  width: 40px;
+  height: calc(var(--k2-h-control) - 2 * var(--k2-seg-gap));
+  border: 0;
+  border-radius: var(--k2-seg-value-radius);
+  color: var(--k2-seg-ink);
 }
 @media (any-pointer: coarse) {
   .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
-    width: 42px;
-    height: 38px;
+    width: 44px;
+    height: calc(44px - 2 * var(--k2-seg-gap));
   }
   .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]::after {
-    inset: -4px -2px;
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
   }
 }
 .k2-ui .k2-check,
@@ -9605,6 +9661,35 @@
   opacity: 0.5;
   cursor: default;
 }
+/* in a column's flow a tile keeps the text edge, as a field does; its width of its own would reach past it */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-tile-button {
+  width: auto;
+  margin-inline: var(--k2-edge);
+}
+/* A dialog, a form in it and a popover have no room at their sides: a control or a mark that stands there itself,
+   without a field or a line around it, takes the text edge too. */
+.k2-ui
+  :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
+  > :is(.k2-btn:not([data-flush]), .k2-split-btn, .k2-chip, .k2-stmt, .k2-presets, .k2-order, .k2-sh-search, .k2-tabs-nav, .k2-path, .k2-kbd, .k2-av, .k2-mk:not(.k2-preview), .k2-dot, .k2-icon, .k2-spark, .k2-ticks, .k2-range, .k2-progress, .k2-slider, .k2-code, .k2-codefield, .k2-dtinput, .k2-image, .k2-image-button, .k2-signature, .k2-qr-scanner) {
+  margin-inline: var(--k2-edge);
+}
+/* a code's boxes share what the column leaves between its edges */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-code {
+  max-width: calc(100% - 2 * var(--k2-edge));
+}
+/* a flush button keeps its words, not its box, on the edge */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-btn[data-flush] {
+  --k2-btn-edge: var(--k2-edge);
+  margin-inline-end: var(--k2-edge);
+}
+/* so does a part with a width of its own for its field, which without one would reach past the edge */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > :is(.k2-codefield, .k2-image-button) {
+  width: auto;
+}
+/* a select and an icon input are as wide as their field; without one, as wide as the column between its edges */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input:is([data-k2-part="Select"], [data-k2-part="IconInput"]) {
+  width: auto;
+}
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
 }
@@ -9729,110 +9814,166 @@
 .k2-ui :is(.k2-choice[data-disabled], :disabled .k2-choice) {
   opacity: 0.5;
 }
-/* A few values side by side, one chosen (SegmentedControl): a grey track of a control's height, the values in it
-   quiet, the chosen one lifted on the surface with a control's edge. Every value keeps its weight, so choosing moves
-   nothing; directly in a column the track stands on the text edge, as a flow part does. */
+/* A few values side by side, one chosen (SegmentedControl): a quiet grey track without an edge, as high as the button
+   and the field beside it, the values in it quiet, the chosen one raised in white. Its colours, corners and gaps are
+   the `--k2-seg-*` tokens (src/styles/segmented-tokens.css), which the SegmentedControl of v1 reads too. Every value
+   keeps its weight, so choosing moves nothing; directly in a column the track stands on the text edge, as a flow part
+   does. */
 .k2-ui .k2-seg {
-  display: inline-flex;
+  display: inline-grid;
+  /* where the place is narrower than the values, the widest give way first, so a short word stays whole */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, auto);
+  justify-content: start;
   /* as wide as its values, in a column and in a field's grid */
   align-self: flex-start;
   justify-self: start;
-  gap: 2px;
+  gap: var(--k2-seg-gap);
   box-sizing: border-box;
   height: var(--k2-h-control);
-  padding: 3px;
+  padding: var(--k2-seg-gap);
   max-width: 100%;
   min-width: 0;
-  border-radius: var(--k2-r-control);
-  background: var(--k2-n100);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
 }
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-seg {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-seg-item {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--k2-seg-value-radius);
   background: transparent;
   font: var(--k2-t-row);
-  font-weight: 500;
-  color: var(--k2-subtle);
+  font-weight: var(--k2-seg-weight);
+  color: var(--k2-seg-ink);
   white-space: nowrap;
   cursor: pointer;
 }
-/* A compact track keeps the label and icon sizes. Touch adds space vertically
-   only, so each value still owns just its own width. */
+.k2-ui .k2-seg-item,
+.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
+  transition:
+    background-color var(--k2-seg-change),
+    box-shadow var(--k2-seg-change),
+    color var(--k2-seg-change);
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-seg-item,
+  .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
+    transition: none;
+  }
+}
+/* a word too long for its place ends with "…"; its tip says it in full */
+.k2-ui .k2-seg-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A compact track is lower and keeps the size of its words and symbols. */
 .k2-ui .k2-seg[data-compact] {
   height: 32px;
-  padding: 2px;
-  gap: 1px;
-  border-radius: 9px;
 }
-.k2-ui .k2-seg[data-compact] > .k2-seg-item {
-  padding-inline: 9px;
-  border-radius: 7px;
+.k2-ui .k2-seg-item[data-icon-only] {
+  width: 40px;
+  padding: 0;
 }
+.k2-ui .k2-seg[data-compact] > .k2-seg-item[data-icon-only] {
+  width: 36px;
+}
+/* A finger gets 44 px on every value: the track itself is that high, compact or not, and a value's area ends at the
+   track's edge, so nothing around the control can cut it. The areas meet in the middle of the gap. */
 @media (any-pointer: coarse) {
-  .k2-ui .k2-seg[data-compact] > .k2-seg-item {
-    position: relative;
+  .k2-ui .k2-seg {
+    min-height: 44px;
   }
-  .k2-ui .k2-seg[data-compact] > .k2-seg-item::after {
+  .k2-ui .k2-seg > .k2-seg-item {
+    min-width: 44px;
+  }
+  .k2-ui .k2-seg-item::after {
     content: "";
     position: absolute;
-    inset: calc((100% - 44px) / 2) 0;
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
+  }
+  /* a plain bar is lower than that and gives the control its room, also the choice of views drawn as one */
+  .k2-ui .k2-bar:has(> :is(.k2-bar-start, .k2-bar-end) > .k2-seg, > .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]) {
+    min-height: 48px;
   }
 }
 .k2-ui .k2-seg-item > .k2-icon {
+  flex: none;
   font-size: 16px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-seg-item:where(:not([aria-disabled="true"])):hover {
-    color: var(--k2-text-2);
+  .k2-ui .k2-seg-item:where(:not([aria-disabled="true"], [aria-checked="true"], [aria-current="true"])):hover,
+  .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="false"][data-icon-only]:hover {
+    background: var(--k2-seg-hover);
+    color: var(--k2-seg-chosen-ink);
   }
 }
+.k2-ui .k2-seg-item:where(:not([aria-disabled="true"], [aria-checked="true"], [aria-current="true"])):active,
+.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="false"][data-icon-only]:active {
+  background: var(--k2-seg-press);
+  color: var(--k2-seg-chosen-ink);
+}
 .k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]),
-.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]:not(:focus-visible) {
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  box-shadow: 0 0 0 1px var(--k2-line-control);
+.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only] {
+  background: var(--k2-seg-chosen);
+  color: var(--k2-seg-chosen-ink);
+  box-shadow: var(--k2-seg-shadow);
 }
 .k2-ui .k2-canvas[data-app-accent] {
   --k2-button-primary: var(--k2-app-text);
-}
-.k2-ui .k2-canvas[data-app-accent] .k2-seg[data-compact] {
-  background: color-mix(in srgb, var(--k2-app-text) 7%, transparent);
-}
-.k2-ui .k2-canvas[data-app-accent] .k2-seg[data-compact] > .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {
-  color: var(--k2-app-text);
 }
 /* a value with an address of its own is a link: no underline, the words as a button's */
 .k2-ui .k2-seg-item[href] {
   text-decoration: none;
 }
-/* `wide`: the values share the whole width in equal parts, each centred */
+/* `wide`: the values fill the whole width, each as wide as its words and the rest shared in equal parts, so a long value
+   keeps its words whole beside short ones */
 .k2-ui .k2-seg[data-wide] {
-  display: flex;
+  display: grid;
   align-self: stretch;
   justify-self: stretch;
+  justify-content: stretch;
 }
-/* the values fill the track: each as wide as its words, and the rest shared in equal parts, so a long value keeps its
-   words whole beside short ones */
-.k2-ui .k2-seg[data-wide] > .k2-seg-item {
-  flex: 1 1 auto;
-  justify-content: center;
+/* the shared rest stands beside the words; five short values still keep them whole on a phone */
+.k2-ui .k2-seg[data-wide] > .k2-seg-item:not([data-icon-only]) {
+  padding-inline: 8px;
 }
-.k2-ui .k2-seg-item:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+/* The ring fills the gap around the value exactly, so no scroll container cuts it. */
+.k2-ui :is(.k2-seg-item, .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]):focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+  outline-offset: 0;
 }
-/* values that cannot be changed now: dimmed like a disabled button, the chosen one still shown */
-.k2-ui .k2-seg-item[aria-disabled="true"] {
+/* values that cannot be changed now: the whole control dimmed, the chosen one still shown */
+.k2-ui :is(.k2-seg[data-disabled], :disabled .k2-seg) {
   opacity: 0.5;
+}
+.k2-ui :is(.k2-seg[data-disabled], :disabled .k2-seg) > .k2-seg-item {
   cursor: default;
+}
+/* Forced colours drop fills and shadows: the track gets a line, the chosen value the system's selection. */
+@media (forced-colors: active) {
+  .k2-ui :is(.k2-seg, .k2-bar-end > .k2-tools[aria-label]:has(> .k2-btn[aria-pressed][data-icon-only])) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .k2-ui :is(.k2-seg-item:is([aria-checked="true"], [aria-current="true"]), .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .k2-ui :is(.k2-seg-item, .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]):focus-visible {
+    outline-color: CanvasText;
+  }
 }
 .k2-ui .k2-input > input,
 .k2-ui .k2-input > textarea {
@@ -11153,18 +11294,24 @@
   font: var(--k2-t-row);
 }
 .k2-ui .k2-seg.k2-icons-groups {
+  grid-auto-columns: max-content;
   width: 100%;
   height: auto;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   padding-inline-end: 20px;
-  scroll-padding-inline: 3px 20px;
+  scroll-padding-inline: var(--k2-seg-gap) 20px;
   mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
   flex: none;
 }
 .k2-ui .k2-icons-groups .k2-seg-item {
-  flex: none;
-  min-height: 30px;
+  min-height: 32px;
+}
+/* the strip scrolls, so it cuts an area that stands out of it: on touch the values themselves are higher */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-icons-groups .k2-seg-item {
+    min-height: 40px;
+  }
 }
 .k2-ui .k2-icons-grid {
   height: min(320px, 44dvh);
@@ -13077,6 +13224,8 @@
 .k2-ui .k2-notice-title {
   font-weight: 600;
   grid-column: words;
+  /* a long name without a space, such as a file's, breaks instead of running out of the notice */
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-notice-title > .k2-notice-meta {
   font: var(--k2-t-meta);
@@ -13088,6 +13237,7 @@
   font: var(--k2-t-row);
   color: var(--k2-text-2);
   grid-column: words;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-notice[data-title] .k2-notice-text {
   grid-column: words-start / -1;
@@ -15510,6 +15660,26 @@
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: var(--k2-h-control);
 }
+/* Buttons that do not fit side by side stand below each other, in the order they are in: the keyboard goes down them,
+   and the main one, the last, is nearest the thumb. Each line is filled, and a label longer than a line wraps in its
+   button, so every label is read whole. */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 12px;
+  max-width: 100%;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:not([data-icon-only]) {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--k2-h-control);
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 /* a dialog without buttons (`foot={null}`) ends one edge under its content, with no empty bar under it */
 .k2-ui
   .k2-dialog:not([data-stage])
@@ -15562,11 +15732,17 @@
   min-width: 0;
 }
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
-  height: 48px;
+  min-height: 48px;
 }
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
-  flex: 1 1 auto;
-  min-width: 0;
+  /* beside the others it takes the room they leave; only a button alone on its line fills that line too */
+  flex-grow: 10000;
+}
+/* Stacked buttons must not push the field in use out of a low sheet (a small phone with the keyboard open): the foot
+   leaves the head and one field their room, is never held below a foot of one row with a status, and scrolls. */
+.k2-ui .k2-dialog[data-presentation="sheet"]:not([data-stage]) > [data-slot="foot"] > .k2-bar {
+  max-height: max(148px, calc(var(--visual-viewport-height, 100dvh) - 200px));
+  overflow-y: auto;
 }
 /* the grip of the sheet: a short bar in the middle of its top edge, shown only on the sheet */
 .k2-ui .k2-dialog-grip {
@@ -21111,7 +21287,7 @@
 
 /* ── ErrorScreen: a page that could not open (approved direction A "Zeichen", 26.11.) ───────────────────────────────── */
 /* The code as a large hairline numeral, alone (no sign on it), then title, sentence and the ways out, in the middle of
-   the pane; the foot (the waiting game's invitation) stands at the bottom. Its place is the game's stage too. */
+   the pane; the foot (such as an invitation) stands at the bottom. */
 .k2-ui .k2-errorscreen {
   position: relative;
   min-height: 100%;
@@ -21162,20 +21338,10 @@
   justify-content: center;
   margin-top: 32px;
 }
-/* the words stand above a layer that plays in the screen; on its stage the code steps aside, the words move to the
-   top, the foot gives way, and the layer has the room below the ways out */
+/* the words stand above a layer that an application puts into the screen */
 .k2-ui :is(.k2-es-stack, .k2-es-foot) {
   position: relative;
   z-index: 1;
-}
-.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-code {
-  display: none;
-}
-.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-stack {
-  margin: 0;
-}
-.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-foot {
-  visibility: hidden;
 }
 /* the invitation: a symbol and quiet words, no frame; the words fit the device (keys or a tap), both in the markup */
 .k2-ui .k2-es-invite {
@@ -22556,13 +22722,13 @@
 }
 /* In a dialog the lookup stands on the dialog's text edge, as its title and its buttons: the search field's box, the
    words of the heads, rows and states, and the hint; a row's hover keeps its 8 px around the words. */
-.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-search {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup > .k2-lookup-search {
   margin-inline: var(--k2-edge);
 }
-.k2-ui .k2-dialog-body > .k2-lookup :is(.k2-lookup-list, .k2-lookup-state) {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup :is(.k2-lookup-list, .k2-lookup-state) {
   padding-inline: calc(var(--k2-edge) - 8px);
 }
-.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-hint {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup > .k2-lookup-hint {
   padding-inline: var(--k2-edge);
 }
 
@@ -23461,40 +23627,40 @@
     display: none;
   }
 }
+/* the sizes are a segmented control (`.k2-seg`) of single letters, so a value is as narrow as a letter allows */
 .k2-ui .k2-board-sizes {
-  display: inline-flex;
-  height: 26px;
   flex: none;
-  border: 1px solid var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  overflow: hidden;
+  align-self: center;
 }
-.k2-ui .k2-board-size {
-  display: grid;
-  place-items: center;
-  min-width: 26px;
+.k2-ui .k2-board-sizes > .k2-seg-item {
+  min-width: 28px;
   padding: 0 8px;
-  border: 0;
-  border-left: 1px solid var(--k2-line-control);
-  background: none;
-  color: var(--k2-muted);
-  font: 500 12px/16px var(--k2-font);
-  cursor: pointer;
 }
-.k2-ui .k2-board-size:first-child {
-  border-left: 0;
+/* at the end of a row it is as high as the button beside it and starts at the same edge, so both share one middle with
+   every font: on a common baseline their boxes stand up to 2 px apart, depending on the font. As that
+   button it reaches into the air around the line of 16 px. For a finger only its press area grows, to 44 px: a track of
+   that height would cover the words below. */
+.k2-ui .k2-row-end > .k2-board-sizes {
+  align-self: flex-start;
+  height: var(--k2-h-control-small);
+  min-height: 0;
+  margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
-.k2-ui .k2-board-size[data-checked] {
-  background: var(--k2-app-tint);
-  color: var(--k2-app-ink, var(--k2-blue-ink));
+.k2-ui .k2-row-end > .k2-board-sizes > .k2-seg-item::after {
+  inset-block: -10px;
 }
-.k2-ui .k2-board-size:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: -2px;
+/* among the tools of a tile it is as high as the buttons there, and no wider than a small tile on a phone has room for;
+   a finger gets the height of the whole foot */
+.k2-ui .k2-board-tools > .k2-board-sizes {
+  height: 26px;
+  min-height: 0;
 }
-.k2-ui .k2-board-sizes[data-disabled] .k2-board-size {
-  cursor: default;
-  opacity: 0.6;
+.k2-ui .k2-board-tools > .k2-board-sizes > .k2-seg-item {
+  min-width: 24px;
+  padding: 0 6px;
+}
+.k2-ui .k2-board-tools > .k2-board-sizes > .k2-seg-item::after {
+  inset-block: -11px;
 }
 /* nothing on the board: the shared state in the middle of its free ground, over the quiet things in the foot */
 .k2-ui .k2-board:has(> .k2-board-empty) {
@@ -23558,12 +23724,6 @@
   }
   .k2-ui .k2-board-tile[data-size="small"] .k2-board-source {
     display: none;
-  }
-}
-@media (forced-colors: active) {
-  .k2-ui .k2-board-size[data-checked] {
-    background: Highlight;
-    color: HighlightText;
   }
 }
 /* A split button that floats on the phone: the floating button stands for its main way, so the head keeps the other
@@ -23747,11 +23907,16 @@
 
 /* Phone fields use the same below-768 query as the slider and the phone layout, including fractional widths.
    Keep the token local: buttons, bars and their folding geometry still use 36/28 px. A coarse pointer alone
-   only enlarges the small buttons' hit areas (above); it does not turn a wide touch screen into a phone form.
+   only enlarges hit areas (above); it does not turn a wide touch screen into a phone form.
    A folded search keeps its 36 px icon width; the field height does not set the head's folding geometry. */
 @media not all and (min-width: 1024px) {
   /* A lazy field's reserved space uses the same height as the field it replaces. */
   .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
+    --k2-h-control: 44px;
+  }
+  /* A segmented control stands as high as the field beside it. In a bar it keeps the bar's height, as the buttons there
+     do, unless a finger uses it (above). A rule of its own: in the list above, its `:not()` would outweigh the 48 px of an amount field. */
+  .k2-ui .k2-seg:not(.k2-bar *) {
     --k2-h-control: 44px;
   }
   /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
@@ -23850,7 +24015,7 @@
   min-width: 0;
 }
 /* in a column's flow it keeps the text edge, as a field does */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-rowbox {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-rowbox {
   padding-inline: var(--k2-edge);
 }
 .k2-ui .k2-rowbox-in {
@@ -24522,12 +24687,22 @@
   min-height: 48px;
   min-width: 48px;
 }
-.k2-ui .k2-ws[data-k2-touch] .k2-seg:not([data-compact]) {
-  height: 54px;
-}
 .k2-ui .k2-ws[data-k2-touch] .k2-seg:not([data-compact]) > .k2-seg-item {
   min-width: 48px;
-  justify-content: center;
+}
+/* the track is as high as the buttons, compact or not, and each value takes its finger up to the track's edge, with any
+   pointer */
+.k2-ui .k2-ws[data-k2-touch] .k2-seg {
+  min-height: 48px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-seg-item::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
+}
+/* the strip of symbol groups scrolls and would cut that area: its values are higher themselves */
+.k2-ui .k2-ws[data-k2-touch] .k2-icons-groups .k2-seg-item {
+  min-height: 44px;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-tile-media > .k2-mk > .k2-mk-kind {
   border-radius: var(--k2-r-round);
@@ -24795,7 +24970,8 @@
   min-width: 0;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] .k2-bar-end > .k2-btn:last-child {
-  flex: 1 1 auto;
+  /* beside the others it takes the room they leave, as on the phone's sheet */
+  flex: 10000 1 auto;
   min-width: 0;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) .k2-dialog-title {

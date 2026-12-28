@@ -2,6 +2,7 @@ import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { hasRole } from "@k2b/cloud/contracts";
 import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get, logger } from "@k2b/cloud/services";
+import { loadCodeLanguages } from "@k2b/editor/markdown";
 import type { Context } from "hono";
 import { toPublicNotebook } from "@/api/public-resources";
 import { isPresentationMode, type PresentationMode, resolvePresentationMode } from "@/lib/presentation-mode";
@@ -22,7 +23,7 @@ import { buildAttachmentContentUrl, extractAttachmentIds } from "../lib/editor/a
 import { buildNoteUrl } from "../params";
 import { drawEarlyView, earlyText, earlyViewNeedsBlocks } from "./_components/editor/early-view";
 import type { EarlyBlocks } from "./_components/editor/NoteEditor";
-import type { EarlyView } from "./_components/editor/note-preview";
+import { type EarlyView, editorText } from "./_components/editor/note-preview";
 import { parseGraphViewState } from "./_components/graph/view-state";
 import { headState, noteHeadHtml } from "./_components/head/note-head";
 import { parseDetailPanelOpen, parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";
@@ -141,6 +142,8 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     locked: !!selected.note?.lockedAt,
   });
   const readonlyMode = presentationMode !== "write";
+  /** The note as the editor will show it, for the first view and its blocks. */
+  const text = editorText(selected.note?.contentMd ?? "", readonlyMode);
   const selectedCommentNote = selectedRow && selected.note && !isVersionsMode && !isGraphMode && !isBookMode ? selectedRow : null;
   const selectedInternalId = selectedRow?.id ?? null;
   const sidebarFilter = parseSidebarFilter(new URL(c.req.url).searchParams);
@@ -172,7 +175,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           noteShortId: selected.note.id,
           userId: user.id,
           locale,
-          source: selected.note.contentMd ?? "",
+          text,
           linkMode: readonlyMode ? "readonly" : "write",
           bypassAccess: hasRole(user, "admin"),
           geoCaller: { cookie: cookieHeader, authorization: c.req.header("Authorization"), locale, signal: c.req.raw.signal },
@@ -239,9 +242,10 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const requestUrl = new URL(c.req.url);
   /** One base for relative dates, so the server render and the browser show the same text. */
   const now = new Date().toISOString();
+  if (showsEditor) await loadCodeLanguages(earlyText(text));
   const view: EarlyView = showsEditor
     ? drawEarlyView({
-        text: selected.note?.contentMd ?? "",
+        text,
         mode: settings.richMode,
         notebookId: notebook.shortId,
         locale,
@@ -303,24 +307,24 @@ async function readEarlyBlocks({
   proof,
   rule,
   notebookId,
-  source,
+  text,
   ...note
 }: Omit<Parameters<typeof loadEarlyBlocks>[2], "early" | "markdown" | "pages"> & {
   proof: Authorized<NotebookPermissions["rule"], "read">;
   rule: NotebookPermissions["rule"];
   notebookId: string;
-  source: string;
+  text: string;
 }): Promise<EarlyBlocks> {
-  const early = earlyText(source);
+  const early = earlyText(text);
   const images = extractAttachmentIds(early).slice(0, EARLY_IMAGES);
   const failed = (error: unknown) => {
     log.warn("Early view without its blocks or image sizes", { noteId: note.noteId, error });
     return null;
   };
   const [drawn, sizes] = await Promise.all([
-    earlyViewNeedsBlocks(source)
+    earlyViewNeedsBlocks(text)
       ? Promise.race([
-          loadEarlyBlocks(proof, rule, { ...note, early, markdown: source.replace(/\r\n?/g, "\n"), pages: new Map() }).catch(failed),
+          loadEarlyBlocks(proof, rule, { ...note, early, markdown: text, pages: new Map() }).catch(failed),
           Bun.sleep(EARLY_BLOCKS_WAIT_MS).then(() => null),
         ])
       : null,

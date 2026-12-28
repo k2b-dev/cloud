@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
-import { renderStaticRows } from "@k2b/editor/markdown";
+import { loadCodeLanguages, renderStaticRows, SPECIAL_CHAR_REGEX } from "@k2b/editor/markdown";
 import { PERSON_COLORS, PERSON_COLORS_DARK } from "@k2b/ui";
+import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { staticAnnotations } from "../../../lib/editor/annotations";
 import { NOTE_BLOCKS, type NoteBlockKind } from "../../../lib/editor/note-blocks";
 import { EARLY_VIEW_BUDGET, earlyText } from "./early-view";
@@ -117,6 +118,75 @@ for (const kind of Object.keys(NOTE_BLOCKS) as NoteBlockKind[])
       }
   });
 
+test("a slow machine draws the same first view as a fast one", async () => {
+  const text = `${everyKind}\n\n${"> A quote with **bold** words and `code`.\n\n".repeat(30)}`;
+  await loadCodeLanguages(text);
+  const draw = (mode: "rich" | "source") => html(text, { mode, blocks: blocksOf(text), imageSize: (url) => IMAGE_SIZES[url] });
+  const fast = [draw("rich"), draw("source")];
+  let now = Date.now();
+  // Every look at the clock finds that so many milliseconds have gone by.
+  for (const step of [1, 5, 1000]) {
+    const clock = spyOn(Date, "now").mockImplementation(() => (now += step));
+    try {
+      expect([draw("rich"), draw("source")]).toEqual(fast);
+    } finally {
+      clock.mockRestore();
+    }
+  }
+});
+
+test("the code of a fenced block has its colours in the first drawing", async () => {
+  const text = "```python\ndef early():\n    return 1\n```\n\n> ~~~go\n> func early() {}\n> ~~~";
+  await loadCodeLanguages(text);
+  const words = await texts(html(text), "[class*=nb-l]");
+  expect(words).toContain("def");
+  expect(words).toContain("func");
+});
+
+test("a character that a person cannot see is a sign, and the text behind it stays", async () => {
+  const hidden = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
+    (character) => character !== "\n" && character !== "\r" && character.search(SPECIAL_CHAR_REGEX) === 0,
+  );
+  expect(hidden).toContain("\u00ad");
+  expect(hidden).toContain("\u200b");
+  for (const mode of ["rich", "source"] as const) {
+    const drawn = html([...hidden.map((character) => `Before${character}after`), "The end."].join("\n"), { mode });
+    expect(await texts(drawn, ".cm-specialChar")).toHaveLength(hidden.length);
+    expect(drawn).toContain("The end.");
+    for (const character of hidden) expect(drawn).not.toContain(character);
+  }
+  // Every kind of line end is one, and a tab, an emoji and text from right to left are plain text.
+  expect(html("one\r\ntwo\rthree\tfour 👩‍👩‍👧 שלום")).not.toContain("cm-specialChar");
+});
+
+test("a line end of two signs is drawn as the editor shows it: two line breaks while writing, one while reading", async () => {
+  expect(await texts(html("one\r\ntwo\rthree"), "[data-line]")).toEqual(["one", "", "two", "three"]);
+  expect(await texts(html("one\r\ntwo\rthree", { editable: false }), "[data-line]")).toEqual(["one", "two", "three"]);
+});
+
+test("a comment behind Windows line ends marks its own words, for writing and for reading", async () => {
+  const text = "one\r\ntwo\r\nthree four";
+  const from = text.indexOf("three");
+  const item = {
+    id: "comment01",
+    state: "open",
+    from,
+    to: from + "three".length,
+    orphan: false,
+    author: { kind: "user", id: "someone", name: "Ada" },
+  } as AnnotationProjection["items"][number];
+  const annotations = { text, items: [item] } as unknown as AnnotationProjection;
+  for (const editable of [true, false]) expect(await texts(html(text, { editable, annotations }), ".cm-annotation")).toEqual(["three"]);
+});
+
+test("the early view says that a table needs a look, and not before a paragraph that takes too long to read", () => {
+  const extra = "| A |\n| --- |\n| 1 | 2 |";
+  expect(earlyViewOf(extra).check?.text).toBe("Check table");
+  expect(earlyViewOf("| A |\n| 1 |").check?.action).toBe("Check Markdown");
+  expect(earlyViewOf("| A |\n| --- |\n| 1 |").check).toBeNull();
+  expect(earlyViewOf(`${"[".repeat(50_000)}\n\n${extra}`).check).toBeNull();
+});
+
 test("Markdown mode shows every line as it is written", async () => {
   const text = "# Title\n\n**bold** <b>x</b>\n- [ ] task";
   expect(await texts(html(text, { mode: "source" }), "[data-line]")).toEqual([
@@ -129,7 +199,6 @@ test("Markdown mode shows every line as it is written", async () => {
 
 test("a note without text has the editor's one empty line, and line separators normalize", () => {
   expect(html("")).toBe('<div data-line="1" class="notebook-note-preview__line"><br></div>');
-  expect(earlyText("one\r\ntwo\rthree")).toBe("one\ntwo\nthree");
 });
 
 test("a long note ends between two blocks, in both modes", () => {
@@ -158,6 +227,16 @@ test("a block that is open at the end of the first part stays out of the early v
   // A table without a blank line in it is drawn whole or not at all.
   const table = `| A | B |\n| --- | --- |\n${"| one | two |\n".repeat(6000)}`;
   expect(earlyText(`${prose}${table}\nEnd.`)).not.toContain("| A | B |");
+});
+
+test("a paragraph of nothing but open brackets stays out of the early view, which costs too much to read", () => {
+  for (const part of ["![", "[a]("]) {
+    const brackets = part.repeat((12 * 1024) / part.length);
+    expect(earlyText(brackets)).toBe("");
+    expect(earlyText(`# Title\n\nText.\n\n${brackets}\n\nEnd.`)).toBe("# Title\n\nText.");
+  }
+  const links = Array.from({ length: 300 }, (_, index) => `[Note ${index}](note://note02)`).join(" ");
+  expect(earlyText(`${links}\n\nEnd.`)).toBe(`${links}\n\nEnd.`);
 });
 
 test("the first view of a very long note costs no more than that of a note as long as it draws", () => {

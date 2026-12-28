@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { beforeAll, expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
@@ -12,6 +12,13 @@ const domTest = isServer ? test.skip : test;
 const noteId = "N00000";
 /** What reads a note's text loads with the page: its modules need the document. */
 const loadHead = async () => ({ ...(await import("./head/note-head")), ...(await import("./head/note-head.fixture")) });
+// The first import of the workspace takes seconds on a busy machine; that time belongs to no case.
+if (!isServer)
+  beforeAll(async () => {
+    const dom = createDomTestHarness();
+    await import("./NoteWorkspace");
+    await dom.cleanup();
+  }, 60_000);
 /** The open note as the page hands it over. */
 const noteView = (
   { headState, noteHeadHtml, noteHeadOf }: Awaited<ReturnType<typeof loadHead>>,

@@ -208,6 +208,9 @@
    set per element, as in the editor theme, because Cloud's global stylesheet
    gives every element the Sans family. */
 .notebook-note-preview__scroller {
+  /* The free room left of the text, as far as a table's row handles and a fold arrow need it. The editor measures it; here
+     it is the note's inset. */
+  --text-room: min(40px, var(--notebook-inset));
   padding: 1rem;
   font-size: 16px;
   line-height: 1.6;
@@ -223,9 +226,11 @@
   overflow-wrap: anywhere;
   tab-size: 2;
 }
-/* The rows as the server drew them; they stand directly in the column (and in Markdown's grid). */
+/* The rows as the server drew them; they stand directly in the column (and in Markdown's grid, there from a `pre`). */
 .notebook-note-preview__rows {
   display: contents;
+  font: inherit;
+  white-space: inherit;
 }
 /* Rows below a common screen (`early-view.ts`): while the page starts, its parts read positions many times, and each time
    the browser would lay out every row of the note. A group far from the screen waits instead. Its height is a guess until
@@ -233,11 +238,10 @@
    needs the free room inside the group, because a group cuts off what hangs out of it. So does a table or a chart that
    reaches past the text (`--notebook-room`). */
 .notebook-note-preview__later {
-  --later-room: min(40px, var(--notebook-inset));
   content-visibility: auto;
   contain-intrinsic-block-size: auto 64rem;
-  margin-inline: calc(-1 * var(--later-room)) calc(-1 * (var(--later-room) + var(--notebook-room)));
-  padding-inline: var(--later-room) calc(var(--later-room) + var(--notebook-room));
+  margin-inline: calc(-1 * var(--text-room)) calc(-1 * (var(--text-room) + var(--notebook-room)));
+  padding-inline: var(--text-room) calc(var(--text-room) + var(--notebook-room));
 }
 /* CodeMirror's base theme for the empty images it sets beside a widget, which give the line its height. */
 .notebook-note-preview__content .cm-widgetBuffer {
@@ -246,9 +250,15 @@
   height: 1em;
   vertical-align: text-top;
 }
-/* The room a table takes beside the text for its row handles: the editor measures it, here the note's inset gives it. */
+/* The sign for a character that a person cannot see, also from the base theme. */
+.notebook-note-preview__content .cm-specialChar {
+  color: red;
+}
+.dark .notebook-note-preview__content .cm-specialChar {
+  color: #f78;
+}
 .notebook-note-preview__content .k2b-ste-table {
-  --k2b-ste-bleed: min(40px, var(--notebook-inset));
+  --k2b-ste-bleed: var(--text-room);
 }
 /* Source mode: Mono, CodeMirror's line height and the line numbers, which
    start at the note's inset. The grid keeps a number beside its wrapped line. */
@@ -1508,6 +1518,20 @@
   .cm-annotation-orphan {
     forced-color-adjust: none;
     background-color: CanvasText;
+  }
+}
+
+/* The details stand behind the note in the page's HTML, so the browser often lays the note out before they arrive. Until
+   then their room (360 px with the line, at least 301 px, as NoteDetails.tsx sets it) stays free beside the note's
+   column: the text keeps its lines. The column itself must keep its width: when it gets narrower, WebKit also keeps the
+   room of a scroll bar that a wide table or a data block shows for a moment. Ask for the missing details, not for the
+   last column: a browser knows the last one only when the page has arrived. Below 1024 px the details are a sheet. */
+@media (min-width: 1024px) {
+  div:not(:has(> section[data-detail])):has(> section > * > * > .notebook-document-surface[data-detail-open])::after {
+    content: "";
+    flex: 0 1 auto;
+    width: 360px;
+    min-width: 301px;
   }
 }
 
