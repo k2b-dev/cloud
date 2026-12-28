@@ -30,9 +30,15 @@ export type EarlyCell = { row: number; column: number; text: string; offset: num
 export type EarlyClick = Place & { offset: number; x: number; y: number; cell?: EarlyCell };
 /**
  * A place in the editor's text, or a selection from there and what it said. `apart`: the letters may join no line there,
- * for example because another person deleted the clicked one.
+ * for example because another person deleted the clicked one. Then it is `gone`, too, and the click alone does not count.
  */
-export type EarlyPos = { pos: number; cell: boolean; apart?: boolean; selected?: { from: number; to: number; text: string } };
+export type EarlyPos = {
+  pos: number;
+  cell: boolean;
+  apart?: boolean;
+  gone?: boolean;
+  selected?: { from: number; to: number; text: string };
+};
 export type EarlyPlace = { click: EarlyClick } | { selection: EarlySelection } | EarlyPos;
 export type EarlyTyping = {
   note: string;

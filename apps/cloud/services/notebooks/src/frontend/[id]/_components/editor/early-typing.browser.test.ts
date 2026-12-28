@@ -13,6 +13,7 @@ import {
   note,
   noteText,
   openHeld,
+  paste,
   pointAt,
   WRITABLE,
 } from "./early-typing.fixture";
@@ -499,18 +500,6 @@ for (const [what, act, expected, saved] of CASES)
     expect(editor).toBe(expected());
   }, 30_000);
 
-/** Copies a text on another page and pastes it here, with the browser's own keys. */
-const paste = async (page: Page, text: string) => {
-  const other = await browser.newPage();
-  try {
-    await other.setContent("<textarea></textarea>");
-    await other.locator("textarea").fill(text);
-    await press(other, "ControlOrMeta+a", "ControlOrMeta+c");
-  } finally {
-    await other.close();
-  }
-  await page.keyboard.press("ControlOrMeta+v");
-};
 const DATA = ":::data\nbudget: 5000\n\nlimit: 3\n:::";
 const CODE = "```js\nconst a = 1;\n\nconst b = 2;\n```";
 const PLAIN = "```\neins\n\ndrei\n```";
