@@ -13,7 +13,7 @@ import { DEVELOPMENT_APP_KEYS } from "../packages/cloud/src/runtime/development-
 import type { SmtpSinkMessage } from "./fixtures/smtp-sink";
 import { dotenvLeak } from "./fixtures/test-infra-env";
 import { runUnderHeavyLock } from "./heavy-lock";
-import { appIds, devServiceName, imageName, releaseImages, workspaceRoot } from "./workspace";
+import { devServiceName, imageName, releasedAppIds, releaseImages, workspaceRoot } from "./workspace";
 
 export const SCALED_APPS = ["core", "mail", "chat", "notebooks"] as const;
 type App = (typeof SCALED_APPS)[number];
@@ -291,7 +291,7 @@ type SinkConnection = { remoteAddress: string; held: boolean; closed: boolean; m
 type MailRow = { id: string; status: string; attempt_count: number; lane: string; app_id: string };
 
 export const run = async (options: ReturnType<typeof parseOptions>) => {
-  for (const app of APPS) check(appIds().includes(app), `Unknown workspace app: ${app}`);
+  for (const app of APPS) check(releasedAppIds().includes(app), `No released workspace app: ${app}`);
   const runId = randomBytes(4).toString("hex");
   const project = `cloud-scale-${runId}`;
   const directory = await mkdtemp(join(tmpdir(), `${project}-`));

@@ -38,6 +38,12 @@
       "grants": []
     },
     {
+      "appId": "files",
+      "keyId": "1f6bd774-683e-41e7-b904-65229a5282e6",
+      "seed": "As641mqhN5dvEdSGf9W2YIvkOjZU0cZF6nIec2HIX4o",
+      "grants": []
+    },
+    {
       "appId": "filesv2",
       "keyId": "56398209-6837-48e1-a3a3-5c57b13bb988",
       "seed": "VjmCCWg3SOEzo1xXsTu5iPjAH8OtmYAjXhjIRREhHbA",
