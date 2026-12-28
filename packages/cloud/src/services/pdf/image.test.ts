@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
+import { z } from "zod";
 import * as canvasWorker from "../../_internal/canvas-worker";
 import { PDF_IMAGE_MAX_INPUT_BYTES, type PdfImageVariant, type PreparePdfImageResult, preparePdfImage } from "./image";
 import { readImageFrame, readImageRecords } from "./image-protocol";
@@ -47,33 +47,6 @@ function variant(result: PreparePdfImageResult): PdfImageVariant {
   return image;
 }
 const bytes = async (image: PdfImageVariant) => Buffer.from(await image.data.arrayBuffer());
-
-function countThreadNames(names: string[]) {
-  const counts = new Map<string, number>();
-  const bunWorkers = new Set<string>();
-  for (const rawName of names) {
-    // Linux children inherit their creator's name until they set their own.
-    // Bun assigns a unique numeric name to each actual pool worker.
-    if (/^Bun Pool \d+$/.test(rawName)) {
-      if (bunWorkers.has(rawName)) continue;
-      bunWorkers.add(rawName);
-    }
-    const name = rawName.replace(/ \d+$/, "");
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  return counts;
-}
-
-describe("decoder thread sampling", () => {
-  test("does not count a libvips child inheriting its Bun worker's name as another Bun worker", () => {
-    const counts = countThreadNames(["Bun Pool 0", "Bun Pool 1", "Bun Pool 1", "libvips worker", "libvips worker", "HeapHelper"]);
-    expect(Object.fromEntries(counts)).toEqual({ "Bun Pool": 2, "libvips worker": 2, HeapHelper: 1 });
-  });
-
-  test("still counts a third distinct Bun worker", () => {
-    expect(countThreadNames(["Bun Pool 0", "Bun Pool 1", "Bun Pool 2"]).get("Bun Pool")).toBe(3);
-  });
-});
 
 function oversizedPng() {
   const chunk = (name: string, data: Buffer) => {
@@ -382,35 +355,25 @@ runtime("preparePdfImage", () => {
     }
   }, 60_000);
   test("keeps fixed decoder thread pools independent of host core count", async () => {
-    const peak = new Map<string, number>();
-    let finished = false;
-    const pending = preparePdfImage({ data: webp, boxes: [box], maxBytes: cap }).finally(() => {
-      finished = true;
+    spawn.mockImplementationOnce((worker, name, input) => {
+      expect(worker.pathname).toEndWith("/image-worker.ts");
+      return originalSpawn(new URL("./fixtures/pdf-image-thread-probe.test-fixture.ts", import.meta.url), name, input);
     });
-    try {
-      while (!finished) {
-        const child = spawn.mock.results[0];
-        const names: string[] = [];
-        if (child?.type === "return") {
-          try {
-            for (const tid of readdirSync(`/proc/${child.value.pid}/task`)) {
-              names.push(readFileSync(`/proc/${child.value.pid}/task/${tid}/comm`, "utf8").trim());
-            }
-          } catch {} // A thread can exit during sampling.
-          for (const [name, count] of countThreadNames(names)) peak.set(name, Math.max(peak.get(name) ?? 0, count));
-        }
-        await Bun.sleep(1);
-      }
-      variant(await pending);
-      // libvips names its own worker and can also name the two calling libuv threads.
-      expect(peak.get("libvips worker")).toBeGreaterThan(0);
-      expect(peak.get("libvips worker")).toBeLessThanOrEqual(3);
-      expect(peak.get("Bun Pool")).toBeGreaterThan(0);
-      expect(peak.get("Bun Pool")).toBeLessThanOrEqual(2);
-      expect(peak.get("HeapHelper")).toBe(1);
-    } finally {
-      await pending;
-    }
+    variant(await preparePdfImage({ data: webp, boxes: [box], maxBytes: cap }));
+    const spawned = spawn.mock.results[0];
+    if (spawned?.type !== "return") throw new Error("The image worker did not start.");
+    const report = (await spawned.value.diagnostics).split("\n").findLast((line) => line.startsWith("thread-report "));
+    if (!report) throw new Error("The probe reported no threads.");
+    const { vipsConcurrency, threads } = z
+      .object({ vipsConcurrency: z.number(), threads: z.record(z.string(), z.number()) })
+      .parse(JSON.parse(report.slice("thread-report ".length)));
+    // Not a count of "libvips worker" threads: libvips creates one whenever it starts a task and none is waiting yet.
+    // A thread still ending its last task is not waiting, so the same pipeline leaves 3 or 4 behind.
+    expect(vipsConcurrency).toBe(1);
+    // Each pool must be seen, so a renamed thread fails here instead of passing unchecked.
+    expect(threads["Bun Pool"]).toBeGreaterThan(0);
+    expect(threads["Bun Pool"]).toBeLessThanOrEqual(2);
+    expect(threads.HeapHelper).toBe(1);
   }, 30_000);
 });
 
