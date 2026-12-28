@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
+import { changes, drag, inside, leftovers } from "../../../test/time-calendar-hand";
 import { axeFaultsInBothThemes, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, monthOfDay } from "./days";
@@ -612,5 +613,39 @@ test("a list at its end that gets higher leaves its card open, and the next scro
     expect(await page.locator(".k2-tcal-window").count()).toBe(1);
     await list.evaluate((one) => one.scrollBy(0, -120));
     expect(await closes(page)).toBe(true);
+  });
+}, 20_000);
+
+test("an event from the list of a phone goes to the day where it is put down, also from the middle of several days", async () => {
+  const trip = { id: "trip", title: "Messe", start: "2027-03-09", end: "2027-03-12", allDay: true };
+  const one = { id: "one", title: "Termin", start: `${DAY}T09:00`, end: `${DAY}T10:00` };
+  for (const [id, start] of [
+    ["one", "2027-03-17"],
+    // the list is the one of its second day, so its second day goes there
+    ["trip", "2027-03-16"],
+  ] as const) {
+    await pages.open(scene({ events: [trip, one], edits: "wait" }), PHONE, async (page) => {
+      const { x, y, width, height } = (await day(page, "2027-03-17").boundingBox())!;
+      await drag(page, await inside(page, id, 60), { x: x + width / 2, y: y + height / 2 });
+      const moved = await changes(page);
+      expect([moved.length, moved[0]]).toEqual([1, expect.stringContaining(`move ${id} ${start}`)]);
+    });
+  }
+}, 20_000);
+
+test("nothing in the list and in the year looks as if it could be picked up, and nothing can", async () => {
+  await pages.open(scene({ step: "list", edits: "wait" }), { width: 1126, height: 820 }, async (page) => {
+    const signs = () => page.locator(".k2-tcal-area :is([data-movable], [data-grip])").count();
+    expect(await signs()).toBe(0);
+    const from = await inside(page, "costs", 60);
+    await drag(page, from, { x: from.x, y: from.y + 120 });
+    expect([await changes(page), await leftovers(page)]).toEqual([[], []]);
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2027-03-10" }));
+    await page.locator(".k2-tcal-year").waitFor();
+    expect(await signs()).toBe(0);
+    // the same events in a month can
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-10" }));
+    await page.locator(".k2-tcal-weeks").waitFor();
+    expect(await signs()).toBeGreaterThan(0);
   });
 }, 20_000);

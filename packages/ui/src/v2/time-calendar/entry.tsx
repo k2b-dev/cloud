@@ -148,7 +148,8 @@ export const EntryLink = (props: EntryLinkProps) => {
   });
   const name = createMemo(() => entryName(calendar, props.entry));
   const href = () => (props.entry.event.busy ? undefined : props.entry.event.href);
-  const movable = createMemo(() => canMove(calendar, props.entry));
+  // Nothing can be put down in the list and in the year, so nothing there says that it can be picked up.
+  const movable = createMemo(() => !["list", "year"].includes(calendar.view()) && canMove(calendar, props.entry));
   // The list of a day has rows of one length, so nothing is pulled there.
   const grips = createMemo(
     () => props.style !== undefined && (props.look === "bar" || props.look === "block") && canResize(calendar, props.entry),
