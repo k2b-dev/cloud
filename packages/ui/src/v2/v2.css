@@ -16766,6 +16766,8 @@
   container: k2-lightbox / inline-size;
   overflow: hidden;
   outline: none;
+  /* two fingers zoom the file (lightbox-gestures.ts), never the page of the browser */
+  touch-action: pan-x pan-y;
 }
 @media screen {
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-lightbox,
@@ -17112,7 +17114,6 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  touch-action: pan-x pan-y;
 }
 .k2-ui .k2-lightbox-picture-stack {
   --k2-lightbox-inset: 24px;
@@ -17130,6 +17131,10 @@
 /* a picture smaller than its view stands a little above the middle; the lift goes where the picture needs the room */
 .k2-ui .k2-lightbox-picture-stack > .k2-lightbox-sheet {
   margin-bottom: clamp(0px, 100cqh - 2 * var(--k2-lightbox-inset) - var(--k2-lightbox-height), var(--k2-lightbox-lift));
+}
+/* two fingers put it where they want it; its ground is then inline (lightbox-zoom.ts) */
+.k2-ui .k2-lightbox-picture-stack[data-ground] > .k2-lightbox-sheet {
+  margin-bottom: 0;
 }
 .k2-ui .k2-lightbox-sheet[data-larger] {
   cursor: grab;
@@ -17201,19 +17206,19 @@
   overflow: auto;
   overflow-anchor: none;
   outline: none;
-  touch-action: pan-x pan-y;
 }
 .k2-ui .k2-lightbox-pdf:not([data-drawn]) {
   opacity: 0;
 }
 .k2-ui .k2-lightbox-pdf-stack {
+  --k2-lightbox-inset: 24px;
   display: flex;
   box-sizing: border-box;
   width: max-content;
   min-width: 100%;
   flex-direction: column;
   gap: 16px;
-  padding: 24px;
+  padding: var(--k2-lightbox-inset);
 }
 .k2-ui .k2-lightbox-pdf-page {
   margin-inline: auto;
@@ -18180,8 +18185,8 @@
     bottom: calc(58px + max(7px, env(safe-area-inset-bottom)));
   }
   .k2-ui .k2-lightbox-pdf-stack {
+    --k2-lightbox-inset: 10px;
     gap: 10px;
-    padding: 10px;
   }
   .k2-ui .k2-lightbox-picture-stack {
     --k2-lightbox-inset: 10px;

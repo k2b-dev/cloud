@@ -27,6 +27,7 @@ import { Icon } from "./icon";
 import type { LightboxItem, LightboxProps, LightboxRenderers } from "./lightbox";
 import { crowdedPlaces, LightboxFacts, LightboxFoot, type LightboxMeasure } from "./lightbox-facts";
 import { useLightboxMessages } from "./lightbox-frame-messages";
+import { watchGestures } from "./lightbox-gestures";
 import { LightboxImage } from "./lightbox-image";
 import { LightboxPanel, LightboxSheet, type PanelTab } from "./lightbox-panel";
 import { printSurface } from "./lightbox-paper";
@@ -36,9 +37,11 @@ import type { TableMeasure, TableSettings } from "./lightbox-table";
 import {
   clampZoom,
   type FitMode,
-  type LightboxPoint,
+  type Grab,
+  type LightboxGesture,
   MAX_ZOOM,
   MIN_ZOOM,
+  outgrows,
   type ReadingPlace,
   ZOOM_CHOICES,
   ZOOM_STEP,
@@ -237,7 +240,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     return saved;
   };
   const [angle, setAngle] = createSignal(0);
-  const turn = () => setAngle((value) => (value + 90) % 360);
+  const turn = () => {
+    endGesture();
+    setAngle((value) => (value + 90) % 360);
+  };
   const [zoom, setZoom] = createSignal(1);
   const [pages, setPages] = createSignal(0);
   const [page, setPage] = createSignal(0);
@@ -258,6 +264,16 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   let strip: HTMLDivElement | undefined;
   let tools: HTMLDivElement | undefined;
   let fitImage: ((mode: FitMode) => void) | undefined;
+  let grab: Grab | undefined;
+  const [gesturing, setGesturing] = createSignal(false);
+  /** What waits for the end of the gesture. */
+  const held: (() => void)[] = [];
+  const gesture: LightboxGesture = {
+    running: gesturing,
+    still: () => new Promise((settled) => (gesturing() ? held.push(settled) : settled())),
+  };
+  /** Takes the file out of the fingers. */
+  let endGesture = () => {};
   let opener: HTMLElement | null = null;
   let openerRing = true;
 
@@ -306,11 +322,13 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     on(file, (active, previous) => {
       if (previous && state() === "ready") Object.assign(previous.place, { zoom: zoom(), angle: angle() });
       const saved = active?.place;
+      endGesture();
       setWaiting(false);
       setPdf(undefined);
       setSettings(undefined);
       setMeasure({});
       fitImage = undefined;
+      grab = undefined;
       setSource(undefined);
       setProblem("");
       // a text scrolls in the stage; the next one starts at its first line
@@ -376,7 +394,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const scaled = () => zoomable(kind()) && state() !== "failed";
   /** The scale can change: the file is drawn. */
   const zooms = () => scaled() && state() === "ready";
-  const fit = (mode: FitMode) => (kind() === "image" ? fitImage?.(mode) : mode !== "start" && pdf()?.fit(mode));
+  const fit = (mode: "width" | "page") => {
+    endGesture();
+    return kind() === "image" ? fitImage?.(mode) : pdf()?.fit(mode);
+  };
   const [roving, setRoving] = createSignal<number>();
   const pointer = () => roving() ?? index();
   createEffect(on(index, () => setRoving(undefined)));
@@ -396,13 +417,13 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     strip?.querySelector<HTMLButtonElement>('.k2-lightbox-thumb[tabindex="0"]')?.focus({ preventScroll: true });
   };
   const step = (direction: 1 | -1) => choose(index() + direction);
-  let point: LightboxPoint | undefined;
-  /** Sets the scale the person chose; `at` is the place on the screen that stays, such as the pointer. */
-  const zoomTo = (value: number, at?: LightboxPoint) => {
-    if (!zooms() && !(kind() === "text" && state() === "ready")) return;
-    point = at;
+  /** The keys and two fingers scale a text too. */
+  const scalable = () => zooms() || (kind() === "text" && state() === "ready");
+  /** Sets the scale the person chose with a button or a key. */
+  const zoomTo = (value: number) => {
+    if (!scalable()) return;
+    endGesture();
     setZoom(clampZoom(value));
-    point = undefined;
   };
   const zoomBy = (direction: 1 | -1) => zoomTo(direction > 0 ? zoom() * ZOOM_STEP : zoom() / ZOOM_STEP);
   let leave = () => {};
@@ -535,25 +556,29 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     if (handled) event.preventDefault();
   };
 
-  // Touch: a sideways swipe steps, a pull down closes, two fingers zoom. What scrolls sideways keeps its own drag.
+  // Touch: a sideways swipe steps, a pull down closes. What scrolls sideways keeps its own drag.
   let touch: { x: number; y: number; top: boolean } | null = null;
   const inside = (target: EventTarget | null, found: (element: Element) => boolean) => {
     for (let node = target instanceof Element ? target : null; node && node !== dialog; node = node.parentElement)
       if (found(node)) return true;
     return false;
   };
-  /** A box under the finger that is wider than its view, such as an enlarged picture, a wide table or a line of code. */
-  const sideways = (element: Element) =>
-    element.scrollWidth > element.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(element).overflowX);
+  /** A box under the finger that is larger than its view, such as an enlarged picture, a wide table or a line of code. */
+  const larger = (side: "Width" | "Height") => (element: Element) =>
+    outgrows(element, side) && /auto|scroll/.test(getComputedStyle(element)[side === "Width" ? "overflowX" : "overflowY"]);
   const touchStart = (event: TouchEvent) => {
     const first = event.touches.length === 1 ? event.touches[0] : undefined;
     // the film strip, the controls and the panel keep their own touches
     const own =
       sheet() || (event.target instanceof Element && event.target.closest(".k2-lightbox-strip, .k2-lightbox-head, .k2-lightbox-panel"));
     touch =
-      first && expanded() && kind() !== "table" && !own && !inside(event.target, sideways)
+      first && expanded() && kind() !== "table" && !own && !inside(event.target, larger("Width"))
         ? // a pull down first scrolls back up what is scrolled down, such as a PDF's pages
-          { x: first.clientX, y: first.clientY, top: !inside(event.target, (element) => element.scrollTop > 0) }
+          {
+            x: first.clientX,
+            y: first.clientY,
+            top: !inside(event.target, (element) => element.scrollTop > 0 && larger("Height")(element)),
+          }
         : null;
     if (!first) setPull(0);
   };
@@ -597,50 +622,36 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   onMount(() => {
     const scope = new AbortController();
     setTouchWorkspace(!!dialog.closest(".k2-ws[data-k2-touch]"));
-    // Two fingers scale a picture or a page, from the point between them; the browser would scale the whole app.
-    let pinch: { distance: number; zoom: number } | undefined;
-    const fingers = (touches: TouchList) => {
-      const [first, second] = [touches[0], touches[1]];
-      if (touches.length !== 2 || !first || !second) return;
-      return {
-        distance: Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY),
-        x: (first.clientX + second.clientX) / 2,
-        y: (first.clientY + second.clientY) / 2,
-      };
-    };
-    const native = { passive: false, signal: scope.signal } as const;
-    stage.addEventListener(
-      "touchstart",
-      (event) => {
-        const now = fingers(event.touches);
-        pinch = now && zooms() ? { distance: now.distance, zoom: zoom() } : undefined;
-      },
-      native,
-    );
+    createEffect(() => {
+      // over the whole window everything belongs to the viewer, also what stands at the end of the page, such as a tip
+      endGesture = watchGestures(expanded() ? document : dialog, {
+        over: (target): target is GlobalEventHandlers & Element =>
+          target instanceof Element && stage.contains(target) && !target.closest(".k2-lightbox-search"),
+        scales: scalable,
+        zoom,
+        grab: (at) => {
+          const put = grab?.(at);
+          return (value, to) => {
+            setZoom(clampZoom(value));
+            put?.(to);
+          };
+        },
+        onRunning: (running) => {
+          setGesturing(running);
+          if (!running) for (const settled of held.splice(0)) settled();
+        },
+      });
+    });
     stage.addEventListener(
       "touchmove",
       (event) => {
         // Let the viewer finish its own swipe. Otherwise the next tap can be
         // consumed by Chromium to stop inertial scrolling. An enlarged picture
         // keeps the finger: the browser moves it.
-        if (gallery() && event.cancelable && event.touches.length === 1 && !stage.querySelector("[data-larger]")) event.preventDefault();
-        const now = fingers(event.touches);
-        if (!pinch || !now) return;
-        if (event.cancelable) event.preventDefault();
-        zoomTo((pinch.zoom * now.distance) / Math.max(1, pinch.distance), now);
+        if (!gallery() || !event.cancelable || event.touches.length !== 1) return;
+        if (!inside(event.target, larger("Width")) && !inside(event.target, larger("Height"))) event.preventDefault();
       },
-      native,
-    );
-    // the wheel with Ctrl or Command, which is also what a pinch on a trackpad sends
-    stage.addEventListener(
-      "wheel",
-      (event) => {
-        if ((!event.ctrlKey && !event.metaKey) || !zooms()) return;
-        event.preventDefault();
-        const turned = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
-        zoomTo(zoom() * ZOOM_STEP ** (-Math.max(-18, Math.min(18, turned)) / 18), { x: event.clientX, y: event.clientY });
-      },
-      native,
+      { passive: false, signal: scope.signal },
     );
     dialog.addEventListener("keydown", keepChoiceFromOuterForm, { capture: true, signal: scope.signal });
     printSurface(dialog, scope.signal, (paper) => {
@@ -1045,7 +1056,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                       angle={angle()}
                       place={staged.place}
                       initialFit={props.initialFit}
-                      point={() => point}
+                      gesture={gesture}
+                      onGrab={(next) => {
+                        grab = next;
+                      }}
                       onOpen={props.onOpen && !expanded() ? () => props.onOpen?.() : undefined}
                       onScale={setZoom}
                       onFit={(fit) => {
@@ -1203,7 +1217,8 @@ const LightboxStage = (props: {
   angle: number;
   place: ReadingPlace;
   initialFit?: "width" | "page";
-  point: () => LightboxPoint | undefined;
+  gesture: LightboxGesture;
+  onGrab: (grab: Grab) => void;
   onOpen?: () => void;
   onScale: (value: number) => void;
   onFit: (fit: (mode: FitMode) => void) => void;
@@ -1269,6 +1284,8 @@ const LightboxStage = (props: {
   const failed = () => {
     const load = next ?? shown;
     if (!load) return;
+    // two fingers hold the shown state
+    if (shown && props.gesture.running()) return void props.gesture.still().then(() => load === (next ?? shown) && failed());
     const before = shown;
     next = load;
     shown = undefined;
@@ -1472,7 +1489,8 @@ const LightboxStage = (props: {
                 zoom={props.zoom}
                 angle={props.angle}
                 place={props.place}
-                point={props.point}
+                gesture={props.gesture}
+                onGrab={props.onGrab}
                 onOpen={props.onOpen}
                 onScale={props.onScale}
                 onFit={props.onFit}
@@ -1490,6 +1508,8 @@ const LightboxStage = (props: {
                     data={data()}
                     title={props.shown.name}
                     scale={props.zoom()}
+                    gesture={props.gesture}
+                    onGrab={props.onGrab}
                     angle={props.angle}
                     place={props.place}
                     initialFit={props.initialFit}
@@ -1560,6 +1580,8 @@ const LightboxStage = (props: {
                 load={given()!}
                 scale={props.zoom()}
                 reading={reading}
+                gesture={props.gesture}
+                onGrab={props.onGrab}
                 onReady={() => drawn()}
                 onError={failed}
               />

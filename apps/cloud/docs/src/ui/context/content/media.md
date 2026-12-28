@@ -86,6 +86,8 @@ export function ReportPreview() {
 
 **For an overlay**, mount the viewer when someone opens a file. Pass a zero-based `index`, update it in `onIndexChange`, and remove the viewer in `onClose`. The [attachment example](#example) keeps the last selection when the viewer closes.
 
+Two fingers on a touch screen or a trackpad, and Ctrl or ⌘ with the mouse wheel, zoom a picture, a PDF or a text around the point under them; over any other part of the viewer they do nothing, and they never zoom the browser page.
+
 Keep each `LightboxItem` object stable while switching files so the viewer can restore the reading position, zoom, and rotation. Give each item a `name`. If the name alone does not identify the format, supply `file` with its path, media type, and size.
 
 | Source | What to provide |
