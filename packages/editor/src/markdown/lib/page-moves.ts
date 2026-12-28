@@ -5,7 +5,7 @@ const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "Ar
 type PageMoves = {
   /** The person scrolls, drags or touches the page right now, or did a moment ago: nobody else may move it. */
   moving: () => boolean;
-  /** Call this right after the page scrolled by itself, so that it does not count as the person's own move. */
+  /** Call this right after the page scrolled by itself or jumped, so that it does not count as the person's own move. */
   placed: () => void;
   /** Nobody has moved the page since it scrolled by itself. */
   still: () => boolean;
@@ -62,6 +62,8 @@ export const pageMoves = (scroller: HTMLElement): PageMoves => {
     moving,
     placed: () => {
       own = scroller.scrollTop;
+      // The tap or the key that asked for a jump is over with it.
+      last = Number.NEGATIVE_INFINITY;
     },
     still,
   };

@@ -70,6 +70,14 @@ export const drawnByPage = Annotation.define<true>();
 /** The person goes to a place, such as the one an undo has changed. */
 const goesThere = ({ selection, scrollIntoView }: Transaction) => selection !== undefined || scrollIntoView;
 
+/** What `EditorView.scrollIntoView` says, which CodeMirror has no name for. */
+const SCROLL_TARGET = Object.getPrototypeOf(EditorView.scrollIntoView(0).value);
+
+/** The page has to scroll to another place, such as a heading. Typing and moving the caret only follow the caret. */
+const jumps = (transaction: Transaction) =>
+  transaction.effects.some(({ value }) => value instanceof Object && Object.getPrototypeOf(value) === SCROLL_TARGET) ||
+  (transaction.scrollIntoView && !["input", "delete", "select", "move"].some((event) => transaction.isUserEvent(event)));
+
 /** The page's own changes and what other people write; what this person does names its event. */
 const comesByItself = (transaction: Transaction) =>
   transaction.annotation(drawnByPage) === true ||
@@ -113,7 +121,12 @@ const holdReadingPosition = ViewPlugin.fromClass(
       if (this.anchor?.from != null && docChanged) this.anchor.from = changes.mapPos(this.anchor.from);
       // Lines written right above the row push it down.
       for (const row of [this.anchor?.row, this.held]) if (row && docChanged) row.from = changes.mapPos(row.from, 1);
-      if (transactions.some(goesThere)) this.held = null;
+      if (transactions.some(jumps)) {
+        // The place from before is over at once, also for what is drawn before the page has scrolled.
+        this.held = null;
+        if (this.anchor) this.anchor.row = null;
+        queueMicrotask(() => this.arrive());
+      } else if (transactions.some(goesThere)) this.held = null;
       else if (!this.held && transactions.some(comesByItself)) this.holdRow();
       // An edit or a block that changed its height moves the text without a scroll: read the place again.
       if (this.scroller && (docChanged || heightChanged || selectionSet || focusChanged)) view.requestMeasure(this.capture);
@@ -159,6 +172,23 @@ const holdReadingPosition = ViewPlugin.fromClass(
       return { width, port, from: block.from, within: (edge - block.top) / Math.max(1, block.height), row };
     }
 
+    /** Finishes a jump before the paint, so that whatever is drawn next finds the row that it led to. */
+    private arrive() {
+      const { view, scroller } = this;
+      if (!scroller || !view.dom.isConnected) return;
+      view.requestMeasure();
+      // Any layout read runs the requested measure first, and with it the scroll.
+      view.lineBlockAtHeight(0);
+      pageMoves(scroller).placed();
+      this.readHere();
+    }
+
+    /** The place where the page stands now is the one to keep, whatever was read or held before. */
+    readHere() {
+      this.held = null;
+      if (this.scroller) this.anchor = this.measureAnchor(this.view.contentDOM.getBoundingClientRect().width);
+    }
+
     /** Runs before the update draws: the row stands where it was read, unless the page has moved since. */
     private holdRow() {
       const { scroller } = this;
@@ -183,7 +213,7 @@ const holdReadingPosition = ViewPlugin.fromClass(
         scroller.scrollTop += delta;
       }
       pageMoves(scroller).placed();
-      this.anchor = this.measureAnchor(view.contentDOM.getBoundingClientRect().width);
+      this.readHere();
     }
 
     private hold() {
@@ -210,6 +240,12 @@ const holdReadingPosition = ViewPlugin.fromClass(
     }
   },
 );
+
+/**
+ * Call this after code that scrolled the page for a moment and brought it back itself: a place on the way is none where the
+ * person reads.
+ */
+export const keepPlaceFromHere = (view: EditorView): void => view.plugin(holdReadingPosition)?.readHere();
 
 /** The page scrolls the note; CodeMirror only renders it. */
 export const noteScroller = [noteScrollerTheme, lockHeightWhileRendering, holdReadingPosition];

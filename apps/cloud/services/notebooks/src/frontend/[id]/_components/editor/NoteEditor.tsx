@@ -11,6 +11,7 @@ import { isolateYjsHistory, remoteCursors } from "@k2b/editor/collab";
 import {
   createNotebookTablePresentation,
   fadeScrollMarginsExtension,
+  keepPlaceFromHere,
   listCommandsExtension,
   notebookSourceFormulasExtension,
   pressMissedEditor,
@@ -1466,7 +1467,13 @@ function EditorInstance(
         return line ? view.state.doc.lineAt(line.from).number : null;
       },
       openComment: comments.open,
-      drawnAt: (view, pos, act) => (scrollPort ? drawnAt(view, scrollPort, pos, act) : act()),
+      drawnAt: (view, pos, act) => {
+        if (!scrollPort) return act();
+        const done = drawnAt(view, scrollPort, pos, act);
+        // The page was at `pos` for a moment: that is not the place to keep.
+        keepPlaceFromHere(view);
+        return done;
+      },
       notDone: (why) => toast(why === "changed" ? t().pressAgain : t().pressAgainLate, { title: t().pressAgainTitle }),
     });
     earlyPresses = presses;

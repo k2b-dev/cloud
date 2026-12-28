@@ -133,3 +133,18 @@ for (const focused of [false, true])
       await page.close();
     }
   });
+
+test("a jump wins over what somebody else writes in the same moment, and the row it led to stays", async () => {
+  const page = await open("?prose");
+  try {
+    for (const when of ["before", "after", "before the paint"] as const) {
+      const below = await page.evaluate(
+        (when) => (window as unknown as { harness: NoteScrollerHarness }).harness.goWhileOthersWrite("Paragraph 60 ", when),
+        when,
+      );
+      expect(below, when).toBeWithin(18, 23);
+    }
+  } finally {
+    await page.close();
+  }
+});

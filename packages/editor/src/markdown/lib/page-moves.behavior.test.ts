@@ -49,6 +49,10 @@ describe("who moves the page", () => {
     scroll(scroller, 400);
     expect(moves.still()).toBe(false);
     expect(pageMoves(scroller)).toBe(moves);
+    // a tap that asked for a jump is over once the page is there
+    scroller.dispatchEvent(new Event("wheel"));
+    moves.placed();
+    expect(moves.moving()).toBe(false);
   });
 
   test("a scroll key moves the page, and in a text that is written it does not", () => {

@@ -167,6 +167,22 @@ const harness = {
     for (let index = 0; index < 4; index++) await frame();
     return { row: Math.round((top() ?? 0) - before.row), page: port.scrollTop - before.page, at: port.scrollTop };
   },
+  /**
+   * The person goes to a row, and somebody else writes above it in the same moment: before the jump, right after it, or
+   * before the page has painted it. Returns how far below the page's top edge the row stands then.
+   */
+  goWhileOthersWrite: async (text: string, when: "before" | "after" | "before the paint") => {
+    const write = () => view.dispatch({ changes: { from: 0, insert: `${"Above. ".repeat(60)}\n\n` } });
+    port.scrollTop = 300;
+    for (let index = 0; index < 4; index++) await frame();
+    if (when === "before") write();
+    view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.toString().indexOf(text), { y: "start", yMargin: 20 }) });
+    if (when === "before the paint") await Promise.resolve();
+    if (when !== "before") write();
+    for (let index = 0; index < 4; index++) await frame();
+    const row = [...view.contentDOM.children].find((line) => line.textContent?.startsWith(text));
+    return row ? Math.round(row.getBoundingClientRect().top - port.getBoundingClientRect().top) : null;
+  },
   /** Deletes the start of the note while the focused editor sits at the bottom, as a collaborator's edit arrives. */
   deleteAboveAtBottom: async (length: number) => {
     view.focus();
