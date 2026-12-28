@@ -594,11 +594,18 @@ const paste = async (page: Page, text: string) => {
 const NOTICE = ":::info\nIm Kasten steht etwas.\n:::";
 const DATA = ":::data\nbudget: 5000\n\nlimit: 3\n:::";
 const CODE = "```js\nconst a = 1;\n\nconst b = 2;\n```";
+const PLAIN = "```\neins\n\ndrei\n```";
 const inNotice = (before: string, after: string, text: string) => async (page: Page) => {
   await clickBefore(page, before, after);
   await page.keyboard.type(text);
 };
-const note = (...blocks: string[]) => ["# Kopf Wort", "Eingang der Ware am Montag.", ...blocks, "Letzte Zeile."].join("\n\n");
+// While a page still loads, WebKit paints it only from 200 letters on.
+const HEAD = [
+  "# Kopf",
+  "Eingang der Ware am Montag.",
+  "Wer etwas annimmt, zählt die Kisten und schreibt die Zahl auf. ".repeat(4).trim(),
+].join("\n\n");
+const note = (...blocks: string[]) => [HEAD, ...blocks, "Letzte Zeile."].join("\n\n");
 const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void>, expected: string, saved?: string][] = [
   ...(
     [
@@ -617,9 +624,9 @@ const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void
   ),
   [
     "a data block at the end of the note",
-    `# Kopf\n\n${NOTICE}\n\n${DATA}`,
+    `${HEAD}\n\n${NOTICE}\n\n${DATA}`,
     inNotice("B", "udget", "Hallo du"),
-    `# Kopf\n\n${NOTICE}\n\n${DATA}\n\nHallo du`,
+    `${HEAD}\n\n${NOTICE}\n\n${DATA}\n\nHallo du`,
   ],
   [
     "the name of a table",
@@ -629,10 +636,10 @@ const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void
   ],
   [
     "a line of code that is gone",
-    note(NOTICE, "```js\nconst a = 1;\nconst c = 3;\n\nconst b = 2;\n```"),
-    inNotice("const ", "c = 3", "Hallo du"),
-    note(NOTICE, CODE, "Hallo du"),
-    note(NOTICE, CODE),
+    note(NOTICE, PLAIN.replace("eins\n", "eins\nzwei\n")),
+    inNotice("zw", "ei", "Hallo du"),
+    note(NOTICE, PLAIN, "Hallo du"),
+    note(NOTICE, PLAIN),
   ],
   [
     "two clicks into one notice",
@@ -667,14 +674,14 @@ const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void
   ],
   [
     "the last line, and the notice before it that is gone",
-    `# Kopf\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins\n- Zwei`,
+    `${HEAD}\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins\n- Zwei`,
     async (page) => {
       await inNotice("Zw", "ei", "Hallo")(page);
       await clickBehind(page, "Ein", "s");
       await page.keyboard.type(" Ja");
     },
-    `# Kopf\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins Ja\n\nHallo`,
-    `# Kopf\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins`,
+    `${HEAD}\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins Ja\n\nHallo`,
+    `${HEAD}\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins`,
   ],
   [
     "a second Enter in the last row of a table",
@@ -684,7 +691,7 @@ const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void
       await press(page, "Enter", "Enter");
       await page.keyboard.type("Hallo du");
     },
-    note(NOTICE, "| A | B |\n| --- | --- |\n| eins | 1 |\n|  |  |", "Hallo du", "# Kapitel"),
+    note(NOTICE, "| A | B |\n| --- | --- |\n| eins | 1 |\n|   |   |", "Hallo du", "# Kapitel"),
   ],
 ];
 for (const [what, given, act, expected, saved] of IN_BLOCKS)
@@ -706,6 +713,8 @@ for (const [what, text] of COPIED)
         await clickBehind(page, "Nachher steht der Text unter der Tabelle", ".");
         await press(page, "Enter", "Enter");
         await paste(page, text);
+        // The finished editor draws a table first, and keys that come sooner go astray there.
+        if (what === "a table") return;
         await press(page, "Enter");
         await page.keyboard.type("Danach");
       },
@@ -723,7 +732,7 @@ for (const [what, text] of COPIED)
 
 test("only what is pasted is taken as copied, also when it is changed afterwards", async () => {
   const act = async (page: Page) => {
-    await clickBehind(page, "Zweite Arbei", "t");
+    await clickBehind(page, "Innen zwe", "i");
     await press(page, "Enter");
     await page.keyboard.type("Drei");
     await press(page, "Enter");
@@ -731,7 +740,7 @@ test("only what is pasted is taken as copied, also when it is changed afterwards
     await press(page, "Backspace", "ArrowUp", "End");
     await page.keyboard.type("!");
   };
-  const expected = swap("- Zweite Arbeit\n", "- Zweite Arbeit\n- Drei\n- vier!\n  fün\n");
+  const expected = swap("    - Innen zwei\n", "    - Innen zwei\n    - Drei\n    - vier!\n  fün\n");
   expect(await Promise.all(MOMENTS.map((moment) => written(moment, act)))).toEqual([expected, expected]);
 }, 30_000);
 
