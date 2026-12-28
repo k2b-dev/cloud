@@ -368,7 +368,6 @@ describe("two fingers over the file", () => {
     try {
       await drawn(page, "photo");
       const at = { x: 600, y: 400 };
-      const part = await partUnder(page, at);
       // the last of them begins at the limit
       for (const how of HOWS)
         for (const [by, limit] of [

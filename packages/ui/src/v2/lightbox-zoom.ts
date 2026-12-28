@@ -60,16 +60,24 @@ export type Grab = (at: LightboxPoint) => (to: LightboxPoint) => void;
  * under the fingers. The ground then has the size this takes, and `reset` gives it back.
  */
 export const createGround = (area: HTMLElement, stack: HTMLElement) => {
-  /** How far the file stands from where the stylesheet would have it at the same scroll position. */
-  let moved: { left: number; top: number; width: number; height: number } | undefined;
+  /** The size of the file and the ground before it, since a gesture put it somewhere. */
+  let moved: { width: number; height: number; left: number; top: number } | undefined;
   const inset = () => Number.parseFloat(getComputedStyle(stack).getPropertyValue("--k2-lightbox-inset")) || 0;
-  /** The scroll position without the wider ground, and the size of all that scrolls. */
-  const plain = () => ({
-    left: area.scrollLeft - (moved?.left ?? 0),
-    top: area.scrollTop - (moved?.top ?? 0),
-    width: moved?.width ?? area.scrollWidth,
-    height: moved?.height ?? area.scrollHeight,
-  });
+  /**
+   * The scroll position that shows the file at the same place on the ground of the stylesheet, and the size of all that
+   * scrolls there. The file then stands in the middle of the view that scroll bars leave.
+   */
+  const plain = () => {
+    const { scrollLeft: left, scrollTop: top, clientWidth: across, clientHeight: down } = area;
+    if (!moved) return { left, top, width: area.scrollWidth, height: area.scrollHeight };
+    const room = inset();
+    return {
+      left: left - moved.left + Math.max(room, (across - moved.width) / 2),
+      top: top - moved.top + room,
+      width: Math.max(across, moved.width + 2 * room),
+      height: Math.max(down, moved.height + 2 * room),
+    };
+  };
   return {
     inset,
     plain,
@@ -89,12 +97,7 @@ export const createGround = (area: HTMLElement, stack: HTMLElement) => {
         const y = along(corner.y - edge.top, height, down);
         stack.style.cssText = `min-width:0;min-height:0;padding:${y.before}px ${x.after}px ${y.after}px ${x.before}px`;
         area.scrollTo(x.scroll, y.scroll);
-        moved = {
-          left: x.before - Math.max(room, (across - width) / 2),
-          top: y.before - room,
-          width: Math.max(across, width + 2 * room),
-          height: Math.max(down, height + 2 * room),
-        };
+        moved = { width, height, left: x.before, top: y.before };
       };
     },
     reset: () => {
