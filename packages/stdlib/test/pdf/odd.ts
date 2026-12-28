@@ -897,58 +897,67 @@ ODD["what Acrobat says about the file that a part came from, and a font in the a
   );
 
 /** Something that belongs to page 2, and a tag of page 1 that leads to it. What it looks like fits, but it is not the tag's own. */
-const FOREIGN: Record<string, (parts: Parts) => { object: string; on: "annotations" | "entries" | "layers"; tag?: string; root?: string }> =
-  {
-    "a comment as attributes": ({ add }) => {
-      const object = add(comment(`/O /Table /Summary (${SECRET})`));
-      return { object, on: "annotations", tag: `/A ${object}` };
-    },
-    "a comment as shared attributes": ({ add }) => {
-      const object = add(comment(`/O /Table /Summary (${SECRET})`));
-      return { object, on: "annotations", tag: "/C /Mine", root: `/ClassMap << /Mine ${object} >>` };
-    },
-    "a layer as attributes": (parts) => {
-      const object = layer(parts, SECRET);
-      return { object, on: "layers", tag: `/A [${object}]` };
-    },
-    "a layer as shared attributes": (parts) => {
-      const object = layer(parts, SECRET);
-      return { object, on: "layers", tag: "/C [/Mine 0]", root: `/ClassMap << /Mine [${object}] >>` };
-    },
-    "data that only a program knows as attributes": ({ add }) => {
-      const object = add(`<< /O /Table /Summary (${SECRET}) >>`);
-      return { object, on: "entries", tag: `/A ${object}` };
-    },
-    "a text of a program": ({ add }) => {
-      const object = add(`(${SECRET})`);
-      return { object, on: "entries", tag: `/Alt ${object}` };
-    },
-    "a list of a program in the attributes": ({ add }) => {
-      const object = add(`[(${SECRET})]`);
-      return { object, on: "entries", tag: `/A << /O /Layout /Mine ${object} >>` };
-    },
-    "names of a program for the kinds of tags": ({ add }) => {
-      const object = add(`<< /${SECRET.replaceAll(" ", "")} /P >>`);
-      return { object, on: "entries", root: `/RoleMap ${object}` };
-    },
-    "a comment as an attached file": ({ add }) => {
-      const object = add(comment(`/F 4 /Contents (${SECRET})`));
-      return { object, on: "annotations", tag: `/AF [${object}]` };
-    },
-    "a comment with the name of a file as an attached file": ({ add }) => {
-      const object = add(comment(`/F (name) /Contents (${SECRET})`));
-      return { object, on: "annotations", tag: `/AF ${object}` };
-    },
-    "data with the name of a file as an attached file": ({ add }) => {
-      const object = add(`<< /F (name) /Mine (${SECRET}) >>`);
-      return { object, on: "entries", tag: `/AF ${object}` };
-    },
-  };
+const FOREIGN: Record<
+  string,
+  (parts: Parts) => { object: string; on: "annotations" | "entries" | "layers"; tag?: string; root?: string; file?: string }
+> = {
+  "a comment as attributes": ({ add }) => {
+    const object = add(comment(`/O /Table /Summary (${SECRET})`));
+    return { object, on: "annotations", tag: `/A ${object}` };
+  },
+  "a comment as shared attributes": ({ add }) => {
+    const object = add(comment(`/O /Table /Summary (${SECRET})`));
+    return { object, on: "annotations", tag: "/C /Mine", root: `/ClassMap << /Mine ${object} >>` };
+  },
+  "a layer as attributes": (parts) => {
+    const object = layer(parts, SECRET);
+    return { object, on: "layers", tag: `/A [${object}]` };
+  },
+  "a layer as shared attributes": (parts) => {
+    const object = layer(parts, SECRET);
+    return { object, on: "layers", tag: "/C [/Mine 0]", root: `/ClassMap << /Mine [${object}] >>` };
+  },
+  "data that only a program knows as attributes": ({ add }) => {
+    const object = add(`<< /O /Table /Summary (${SECRET}) >>`);
+    return { object, on: "entries", tag: `/A ${object}` };
+  },
+  "a text of a program": ({ add }) => {
+    const object = add(`(${SECRET})`);
+    return { object, on: "entries", tag: `/Alt ${object}` };
+  },
+  "a list of a program in the attributes": ({ add }) => {
+    const object = add(`[(${SECRET})]`);
+    return { object, on: "entries", tag: `/A << /O /Layout /Mine ${object} >>` };
+  },
+  "names of a program for the kinds of tags": ({ add }) => {
+    const object = add(`<< /${SECRET.replaceAll(" ", "")} /P >>`);
+    return { object, on: "entries", root: `/RoleMap ${object}` };
+  },
+  "a comment as an attached file": ({ add }) => {
+    const object = add(comment(`/F 4 /Contents (${SECRET})`));
+    return { object, on: "annotations", tag: `/AF [${object}]` };
+  },
+  "a comment with the name of a file as an attached file": ({ add }) => {
+    const object = add(comment(`/F (name) /Contents (${SECRET})`));
+    return { object, on: "annotations", tag: `/AF ${object}` };
+  },
+  "a comment that has a file as an attached file": ({ draft, add }) => {
+    const file = `${draft.pdf.stream("/Type /EmbeddedFile", SECRET)} 0 R`;
+    const object = add(comment(`/F (name) /EF << /F ${file} >> /Contents (${SECRET})`));
+    return { object, on: "annotations", tag: `/AF ${object}`, file: "name" };
+  },
+  "data with the name of a file as an attached file": ({ add }) => {
+    const object = add(`<< /F (name) /Mine (${SECRET}) >>`);
+    return { object, on: "entries", tag: `/AF ${object}` };
+  },
+};
 for (const [kind, make] of Object.entries(FOREIGN))
   ODD[`tags with ${kind}`] = () => {
     let isLayer = false;
+    let lost: string | undefined;
     const bytes = write((parts) => {
-      const { object, on, tag = "", root = "" } = make(parts);
+      const { object, on, tag = "", root = "", file } = make(parts);
+      lost = file;
       isLayer = on === "layers";
       const first = parts.add(`<< /Type /StructElem /S /P /Pg ${parts.pages[0]} /K 0 ${tag} >>`);
       return {
@@ -959,7 +968,8 @@ for (const [kind, make] of Object.entries(FOREIGN))
       };
     });
     const layers = isLayer ? [{ code: "layers_removed", count: 1, layers: [SECRET] }] : [];
-    return one([1], [removed("StructTreeRoot"), ...layers], bytes, { lacks: [SECRET, SECRET.replaceAll(" ", "")] });
+    const files = lost === undefined ? [] : [{ code: "attachments_removed", count: 1, files: [lost] }];
+    return one([1], [...files, removed("StructTreeRoot"), ...layers], bytes, { lacks: [SECRET, SECRET.replaceAll(" ", "")] });
   };
 /** What a part of a tag names must be in the result without the tag. If it is not, this part goes. */
 const UNSEEN: Record<
@@ -1015,6 +1025,32 @@ for (const [kind, make] of Object.entries(UNSEEN))
       }),
       secret,
     );
+/** The document names a comment of page 2 where something else belongs. */
+const GAPS: Record<string, { entry: string; make: (comment: string, pages: readonly string[]) => Written }> = {
+  "in the list of attached files": { entry: "AF", make: (comment) => ({ catalog: `/AF [${comment}]` }) },
+  "in the names of attached files": {
+    entry: "Names.EmbeddedFiles",
+    make: (comment) => ({ catalog: `/Names << /EmbeddedFiles << /Names [(name) ${comment}] >> >>` }),
+  },
+};
+for (const [place, { entry, make }] of Object.entries(GAPS))
+  ODD[`a comment of the other page ${place}`] = () =>
+    one(
+      [1],
+      [removed(entry)],
+      write(({ add, pages }) => {
+        const own = add(comment(`/Contents (${SECRET})`));
+        return { ...make(own, pages), annotations: [[], [own]] };
+      }),
+      { lacks: [SECRET] },
+    );
+ODD["another page in the list of comments"] = () =>
+  one(
+    [1],
+    [removed("Page.Annots"), removed("Private")],
+    write(({ pages }) => ({ page: ["", `/Subtype /Text /Rect [9 9 20 20] /Mine (${SECRET})`], annotations: [[pages[1]], []] })),
+    { lacks: [SECRET] },
+  );
 /** The tags are wrong here, and the comment is not. */
 const NO_TAG: Record<string, (tag: string, comment: string) => string> = {
   "in the tree": (tag, comment) => `/K [${tag} ${comment}]`,
@@ -1034,6 +1070,23 @@ for (const [place, make] of Object.entries(NO_TAG))
       }),
       secret,
     );
+ODD["a layer in the place of a tag, which a bookmark switches"] = () =>
+  one(
+    [1],
+    [removed("StructTreeRoot")],
+    write((parts) => {
+      const { draft, add, pages } = parts;
+      const own = layer(parts, KEPT);
+      const root = draft.pdf.reserve();
+      const mark = add(`<< /Title (switch) /Parent ${root} 0 R /A << /S /SetOCGState /State [/ON ${own}] >> >>`);
+      draft.pdf.set(root, `<< /Type /Outlines /First ${mark} /Last ${mark} /Count 1 >>`);
+      const tag = add(`<< /Type /StructElem /S /P /Pg ${pages[0]} /K ${own} /Alt (${SECRET}) >>`);
+      return {
+        catalog: `/Outlines ${root} 0 R /OCProperties << /OCGs [${own}] /D << >> >> /StructTreeRoot << /Type /StructTreeRoot /K [${tag}] >>`,
+      };
+    }),
+    secret,
+  );
 /** Every entry that ISO 32000-2 has for tags. If the table lacks one of them, the tags of this file are gone. */
 ODD["tags with every entry of the standard"] = () =>
   one(
