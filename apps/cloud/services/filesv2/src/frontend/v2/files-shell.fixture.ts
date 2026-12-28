@@ -170,7 +170,10 @@ export async function createFilesShell(options: {
     const serve = async (address: string) => {
       const response = await server.request(address, { headers: { "accept-language": "de", ...(cookie ? { cookie } : {}) } });
       if (response.status !== 200) throw new Error(`The page "${address}" answered ${response.status}.`);
-      const plain = new HTMLRewriter().on("script", { element: (element) => void element.remove() }).transform(response);
+      // no script runs; the data the shell reads from the page stays
+      const plain = new HTMLRewriter()
+        .on('script:not([type="application/json"])', { element: (element) => void element.remove() })
+        .transform(response);
       // a later document load has no test to add the styles again, so they come with the page
       if (!options.live) return plain.text();
       return new HTMLRewriter()

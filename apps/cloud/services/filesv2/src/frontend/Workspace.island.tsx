@@ -18,7 +18,7 @@ import { apiClient } from "../api/client";
 import { ErrorSchema, type FileEntry, type MarkedEntry, type QuickPlace } from "../contracts";
 import ActivityView from "./ActivityView";
 import { createActivityVersionLoader } from "./activity-versions";
-import Browser from "./Browser";
+import Browser, { type ListPlace } from "./Browser";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import { browseOptions, browseQuery, parsePreferences, type ViewPreference, viewFor } from "./browser-preferences";
@@ -456,8 +456,7 @@ export default function Workspace(props: {
       layout.handleUp((href) => {
         const url = new URL(href, window.location.origin);
         if (url.pathname !== "/app/filesv2") return false;
-        // the way up of a document opened by its address can name the document itself, as this tab last saw that folder
-        if (currentView() === "edit" && (isDocumentFolder(url) || url.searchParams.get("file") === documentPlace().path)) closeDocument();
+        if (currentView() === "edit" && isDocumentFolder(url)) closeDocument();
         else void go(`${url.pathname}${url.search}`);
         return true;
       }),
@@ -584,6 +583,7 @@ export default function Workspace(props: {
     });
   };
   let closing = false;
+  const listPlace: ListPlace = { key: "", top: 0 };
   /**
    * The one way back from a document, the same as Back in the browser. A document opened by its address has no list
    * before it in history: its folder takes the place of the document, so Back never opens it again.
@@ -813,6 +813,7 @@ export default function Workspace(props: {
   const listing = (directory: () => NonNullable<WorkspaceSnapshot["directory"]>) => (
     <Browser
       directory={directory()}
+      listPlace={listPlace}
       bases={snapshot().bases.items}
       after={after()}
       source={snapshot().source}

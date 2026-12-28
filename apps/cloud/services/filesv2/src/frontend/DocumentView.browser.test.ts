@@ -246,15 +246,7 @@ const expectSameList = async (page: Page, name: string, list: { search: string; 
     await leaveDetails(page);
   } else expect(await row(page, name).getAttribute("aria-selected")).toBe("true");
   await row(page, name).waitFor();
-  // a phone's list stood behind the details while the document was opened: it comes back with the file in view
-  if (phone)
-    await page.waitForFunction((file) => {
-      const view = document.querySelector(".filesv2-browser__scroll")!;
-      const found = [...view.querySelectorAll('[role="row"]')].find((element) => element.textContent?.includes(file))!;
-      const [outer, inner] = [view.getBoundingClientRect(), found.getBoundingClientRect()];
-      return view.scrollTop > 200 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
-    }, name);
-  else await page.waitForFunction((top) => Math.abs(document.querySelector(".filesv2-browser__scroll")!.scrollTop - top) <= 1, list.top);
+  await page.waitForFunction((top) => Math.abs(document.querySelector(".filesv2-browser__scroll")!.scrollTop - top) <= 1, list.top);
 };
 /** A phone's way from a file's details to the list behind them: the link that names the folder. */
 const leaveDetails = (page: Page) => page.getByRole("link", { name: folderPath, exact: true }).first().click();
@@ -290,8 +282,8 @@ for (const [width, height] of WIDTHS) {
           await escapeKeepsIt(page);
           expect(loads).toHaveLength(1);
           await shoot(page, `open-${name}`, width);
-          // the editor's own button, and on a phone, where it has none, Back of the browser
-          if (phone) await page.goBack();
+          // the editor's own button, and on a phone, where it has none, the folder in the shell's bar
+          if (phone) await page.locator(".layout-header-up").click();
           else await close.click();
           await expectSameList(page, name, list, phone);
           expect(await page.title()).toBe(folderPath);
@@ -462,3 +454,44 @@ test("a sidebar narrowed to its signs is as narrow after the document as before"
     await context.close();
   }
 }, 60_000);
+
+for (const [width, height] of WIDTHS) {
+  const phone = width < 600;
+  test(`at ${width} px a running upload covers no way back, and theme and list poll keep the editor's frame`, async () => {
+    const { page, context, errors, loads } = await open(width, height);
+    try {
+      // the storage takes the file and never answers: the upload stays running
+      await page.route("https://files.test/api/filesv2/bases/*/uploads", () => {});
+      await page.clock.install({ time: fixtureNow });
+      await visit(page, addressOf({ sort: "name", direction: "asc" }));
+      await page.getByRole("button", { name: /Mehr laden/ }).click();
+      await row(page, "Bericht.odt").waitFor();
+      await page
+        .locator('input[type="file"]')
+        .first()
+        .setInputFiles({ name: "Skizze.txt", mimeType: "text/plain", buffer: Buffer.from("Skizze") });
+      await page.locator(".filesv2-upload").waitFor();
+      await openFromList(page, "Bericht.odt", phone);
+      await page.frameLocator(frame).locator("#bar").waitFor();
+      await back(page).click({ trial: true });
+      const element = (await page.locator(frame).elementHandle())!;
+      await page
+        .frameLocator(frame)
+        .locator("body")
+        .evaluate(() => (window as unknown as { release(): void }).release());
+      await back(page).waitFor({ state: "detached" });
+      await page.evaluate(() => document.documentElement.classList.toggle("dark"));
+      // past the list's next poll
+      await page.clock.fastForward(21_000);
+      await settled(page);
+      expect(await element.evaluate((kept, selector) => kept === document.querySelector(selector), frame)).toBe(true);
+      expect(loads).toHaveLength(1);
+      await page.locator(".filesv2-upload").waitFor();
+      if (phone) await page.locator(".layout-header-up").click({ trial: true });
+      else await page.frameLocator(frame).getByRole("button", { name: "Dokument schließen" }).click({ trial: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+}

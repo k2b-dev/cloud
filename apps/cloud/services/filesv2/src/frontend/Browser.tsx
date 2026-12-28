@@ -115,6 +115,9 @@ const nameValid = (value: string | undefined) =>
 const parentPath = (path: string) => path.split("/").slice(0, -1).join("/");
 const relativeName = uploadRelativePath;
 
+/** The list's scroll position, by the folder and view it belongs to. */
+export type ListPlace = { key: string; top: number };
+
 export default function Browser(props: {
   directory: Directory;
   bases: readonly BaseSummary[];
@@ -153,6 +156,8 @@ export default function Browser(props: {
   /** Collabora is configured: office files open in the editor and the plus menu offers new documents. */
   editor?: EditorInfo | null;
   onEdit?: (entry: FileEntry) => void;
+  /** Where the list was last scrolled to; it outlives this view, which an open document replaces. */
+  listPlace?: ListPlace;
   onNavigate: (event: LinkNavigateEvent) => Promise<void>;
   /** The workspace's upload queue; it outlives this view, so leaving the folder does not stop an upload. */
   uploads: FilesUploads;
@@ -166,6 +171,26 @@ export default function Browser(props: {
   const locale = useLocale();
   const assets = useAssetMessages();
   const baseId = () => props.directory.base.id;
+  const listKey = () => `filesv2:${folderKey(baseIdentity(), folder())}:${props.after ?? ""}:${view().view}`;
+  /**
+   * A phone comes back from a document to the file's details, which hide the list, and a hidden list takes no scroll
+   * position. It gets its own when it is first shown.
+   */
+  const keepListPlace = (list: HTMLElement, key: string) => {
+    const top = props.listPlace?.key === key ? props.listPlace.top : 0;
+    if (!top) return;
+    let hidden = false;
+    const observer = new ResizeObserver(() => {
+      if (!list.clientHeight) {
+        hidden = true;
+        return;
+      }
+      observer.disconnect();
+      if (hidden) list.scrollTop = top;
+    });
+    observer.observe(list);
+    onCleanup(() => observer.disconnect());
+  };
   const baseIdentity = () => JSON.stringify([baseId(), props.directory.base.locationKey]);
   const folder = () => props.directory.path;
   const searching = () => props.directory.query !== undefined;
@@ -2079,7 +2104,13 @@ export default function Browser(props: {
                 >
                   <ScrollArea
                     class="filesv2-browser__scroll h-full"
-                    scrollPreserveKey={`filesv2:${folderKey(baseIdentity(), folder())}:${props.after ?? ""}:${view().view}`}
+                    scrollPreserveKey={listKey()}
+                    ref={(element) => keepListPlace(element, listKey())}
+                    onScroll={(event) => {
+                      // a hidden list reads as scrolled to the top: its place is the one it had while shown
+                      const list = event.currentTarget;
+                      if (list.clientHeight && props.listPlace) Object.assign(props.listPlace, { key: listKey(), top: list.scrollTop });
+                    }}
                   >
                     <Show
                       when={view().view === "grid"}

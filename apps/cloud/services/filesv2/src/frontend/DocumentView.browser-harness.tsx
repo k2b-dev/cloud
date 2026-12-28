@@ -1,6 +1,7 @@
+import CloudShell from "@k2b/cloud/ssr/CloudShell.island.tsx";
 import { installPageTrailRuntime } from "@k2b/cloud/ssr/page-trail-runtime";
 import { installPageSwap } from "@k2b/ssr/nav";
-import { LocaleProvider } from "@k2b/ui";
+import { LocaleProvider, readPageTrail } from "@k2b/ui";
 import { render } from "solid-js/web";
 import Workspace from "./Workspace.island";
 import type { WorkspaceSnapshot } from "./workspace-state";
@@ -17,8 +18,21 @@ window.mountDocumentFiles = (initial) => {
   // what takes the way up of the phone's bar, as the shell installs it
   installPageTrailRuntime((page) => ({ title: page, description: page }));
   history.replaceState(history.state, "", initial.source);
+  // the shell's top bar runs too: on a phone it names the folder above an open document
+  const bar = document.querySelector<HTMLElement>("header.layout-header solid-island")!;
+  const controls = document.createElement("div");
+  controls.style.display = "contents";
+  bar.replaceWith(controls);
+  render(
+    () => (
+      <LocaleProvider locale="de">
+        <CloudShell slot="header" authenticated pageSearch launchpad up={readPageTrail()?.ancestors.at(-1) ?? null} />
+      </LocaleProvider>
+    ),
+    controls,
+  );
   const main = document.querySelector<HTMLElement>("main.layout-content-main")!;
-  main.replaceChildren(...main.querySelectorAll(":scope > [data-k2-workspace-layout]"));
+  main.replaceChildren(...main.querySelectorAll(':scope > [data-k2-workspace-layout], script[type="application/json"]'));
   render(
     () => (
       <LocaleProvider locale="de">
