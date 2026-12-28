@@ -20320,6 +20320,8 @@
   left: var(--k2-pin-left);
   right: var(--k2-pin-right);
   bottom: calc(var(--k2-pin-under) + 22px);
+  /* above the list's own floating layers: where the list's end comes by, its ProgressTray passes under the bar */
+  z-index: 4;
   align-self: auto;
   margin: 0 auto;
 }

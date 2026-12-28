@@ -469,7 +469,12 @@ const say = async (page: Page) => {
 /** Until a toast that comes or moves stands still. */
 const rest = async (page: Page) => {
   await settled(page);
-  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .filter((animation) => animation.timeline === document.timeline)
+      .every((animation) => animation.playState !== "running"),
+  );
   await settled(page);
 };
 
@@ -502,6 +507,19 @@ for (const width of [320, 390, 1100])
               wrong.push(...faults(width, await floating(page), shown).map((fault) => `${share}${tray ? " tray" : ""}: ${fault}`));
             }
           }
+          if (!tray || width < 1024 || "single" in settings) return;
+          // the tray stands at the end of the list's pane, which now comes by where the bar stands: it passes under it
+          await page
+            .locator(".k2-pane")
+            .first()
+            .evaluate((pane) => {
+              let column = pane.parentElement!;
+              while (!/auto|scroll/.test(getComputedStyle(column).overflowY)) column = column.parentElement!;
+              column.scrollTop += pane.getBoundingClientRect().bottom - innerHeight - 60;
+            });
+          await rest(page);
+          const { clear, main } = await floating(page);
+          if (!clear || !main) wrong.push(`the list's end at the bar: clear ${clear}, main ${main}`);
         });
       expect(wrong).toEqual([]);
     }, 60_000);
@@ -531,5 +549,54 @@ test("390: the toast follows the bar that comes and goes, an UnsavedBar that com
     await rest(page);
     await rest(page);
     expect(await toast()).toBe(alone);
+  });
+}, 60_000);
+
+test("1100: while the list's end comes by, every button of the bar takes a press, and its menu and tips lie above it", async () => {
+  const others = Array.from({ length: 16 }, (_, index) => `Schritt ${index + 1}`);
+  await withPage(1100, { tray: true, others }, async (page) => {
+    await pick(page, 3);
+    const wrong: string[] = [];
+    // from well above the window's bottom to well below it
+    for (let past = -200; past <= 200; past += 20) {
+      await page
+        .locator(".k2-pane")
+        .first()
+        .evaluate((pane, past) => {
+          let column = pane.parentElement!;
+          while (!/auto|scroll/.test(getComputedStyle(column).overflowY)) column = column.parentElement!;
+          column.scrollTop += pane.getBoundingClientRect().bottom - innerHeight - past;
+        }, past);
+      await rest(page);
+      const covered = await page.locator(".k2-selbar").evaluate((bar) =>
+        [...bar.querySelectorAll("button")]
+          .filter((button) => button.getClientRects().length > 0)
+          .filter((button) => {
+            const box = button.getBoundingClientRect();
+            return !button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          })
+          .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+      );
+      wrong.push(...covered.map((name) => `${past}: ${name}`));
+    }
+    expect(wrong).toEqual([]);
+    /** Whether what floats takes a press at its middle. */
+    const onTop = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        });
+    await page.getByRole("button", { name: "Auswahl aufheben" }).hover();
+    await page.locator(".k2-tip").waitFor();
+    await rest(page);
+    // the tip takes no pointer of its own: it lies in the top layer, above everything the page stacks
+    expect(await page.locator(".k2-tip").evaluate((tip) => tip.closest(":popover-open") !== null)).toBe(true);
+    await page.locator(".k2-selbar-more").click();
+    await page.getByRole("menuitem").last().waitFor();
+    await rest(page);
+    expect(await onTop('[role="menuitem"] >> nth=-1')).toBe(true);
   });
 }, 60_000);
