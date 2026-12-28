@@ -75,10 +75,7 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
     const signIn = originalSignIn(authority);
     const mobile = signedInWith === "session" && actor.kind === "user" && actor.sessionKind === "app";
     const keyId = actor.kind === "service_account" ? actor.credentialId : null;
-    // A key from before that acts with the full rights of its person says "no limit" with an empty list.
-    const scopes = signedInScopes(authority);
-    const unlimited =
-      signedInWith === "session" || scopes === null || (signedInWith === "api_key" && access === "owner" && scopes.length === 0);
+    const unlimited = signedInWith === "session" || signedInScopes(authority) === null;
     credential = {
       kind: mobile ? "mobile" : signedInWith,
       id: (signedInWith === "oauth" ? signIn.oauthClientId : keyId) ?? null,

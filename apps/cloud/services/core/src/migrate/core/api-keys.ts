@@ -3,8 +3,9 @@ import { withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 /**
- * A key without scopes of its own has `NULL`: only the access of its account limits it. The empty list of a key from
- * before keeps its meaning. And because every key of a person gets its own account, a person may now have several.
+ * A key without scopes of its own has `NULL`: only the access of its account limits it. An empty list opens nothing;
+ * `service-account-changeover.ts` converts the keys from before, for which it could mean everything. And because every
+ * key of a person gets an account of its own, a person may now have several.
  */
 export const migrate = async (db: SQL = sql): Promise<void> => {
   const [scopes] = await db`SELECT 1 FROM pg_attribute WHERE attrelid = 'auth.service_account_credentials'::regclass

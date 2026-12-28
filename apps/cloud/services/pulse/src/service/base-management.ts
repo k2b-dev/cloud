@@ -248,10 +248,7 @@ export const checkBaseCreation = async (params: { user: AccessScope; isCloudAdmi
   const policy = await readBasePolicy();
   if (
     !canRequestPermission(params.user, "write") ||
-    ("subject" in params.user &&
-      (params.user.serviceAccount.kind === "resource_bound" ||
-        params.user.serviceAccount.kind === "code" ||
-        !params.user.scopes.some((s) => s === "write" || s === "admin"))) ||
+    ("subject" in params.user && (params.user.serviceAccount.kind === "resource_bound" || params.user.serviceAccount.kind === "code")) ||
     (policy.baseCreation === "people" && params.agent) ||
     (policy.baseCreation === "admins" && (params.agent || !params.isCloudAdmin))
   )

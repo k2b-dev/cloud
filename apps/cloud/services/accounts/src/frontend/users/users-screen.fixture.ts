@@ -117,7 +117,7 @@ const service = (
   index: number,
   kind: "agent" | "api-key",
   name: string,
-  status: "active" | "disabled",
+  status: "active" | "disabled" | "waiting",
   lastUsed: number | null,
   // an API key account belongs to one resource of an app
   resource: { appId: string; type: string; id: string } | null = kind === "api-key"
@@ -295,7 +295,7 @@ const timeOf = (entry: AccountDirectoryEntry) => {
   return at ? Date.parse(at) : null;
 };
 const mailOf = (entry: AccountDirectoryEntry) => (entry.kind === "person" ? entry.mail?.trim().toLowerCase() || null : null);
-const SERVICE_STATUSES = ["active", "disabled"];
+const SERVICE_STATUSES = ["active", "disabled", "waiting"];
 const PERSON_STATUSES = ["active", "invited", "expired"];
 
 /**

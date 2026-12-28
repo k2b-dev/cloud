@@ -10,6 +10,7 @@ import {
 } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
 import {
+  actorCredentialScopeCeiling,
   codeAccountPresenter,
   createPermissionContext,
   getEffectivePermissions,
@@ -53,17 +54,9 @@ export class CodeOwnerUnavailableError extends Error {}
 /** Code editor operations use Write; editor-only source reads retain Read credentials. */
 export const codeCredentialCeiling = ({ authority }: CodeContext): PermissionLevel => {
   const credential = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
-  if (
-    credential === "session" ||
-    credential === "mandate" ||
-    (credential === "api_key" &&
-      authority.actor.kind === "service_account" &&
-      authority.actor.serviceAccount.kind === "user_delegated" &&
-      authority.scopes.length === 0) ||
-    authority.scopes.some((scope) => ["write", "admin", "core:write", "core:admin", "core:*"].includes(scope))
-  )
-    return "write";
-  return authority.scopes.some((scope) => ["read", "core:read"].includes(scope)) ? "read" : "none";
+  if (credential === "session" || credential === "mandate") return "write";
+  const ceiling = actorCredentialScopeCeiling(authority, "core");
+  return ceiling === "admin" ? "write" : ceiling;
 };
 
 /** One canonical management projection per app/batch. Undefined retains older providers' individual readers. */

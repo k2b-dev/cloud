@@ -3,6 +3,7 @@ import { AccessMemberSchema, PaginationQuerySchema, parsePagination, toAccessMem
 import {
   type AccessSubject,
   type AuthContext,
+  actorCredentialScopeCeiling,
   auth,
   expectUserBackedActor,
   getDateConfig,
@@ -120,7 +121,7 @@ import { OverviewSidebarSchema, OverviewViewSchema, OverviewWorkSchema } from ".
 import { openSpace, type SpaceMinimum, spaceMember, spaceRequest } from "../permissions";
 import { myTasksMessages } from "../pwa/messages";
 import { spacesService } from "../service";
-import { isSpaceResourceId, permissionFromScopes, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "../service/access";
+import { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "../service/access";
 import { InvalidActivityCursorError } from "../service/activity";
 import { authorizedSpace } from "../service/authorized-space";
 import { resolveByteRange } from "../service/byte-range";
@@ -362,7 +363,7 @@ const getSpaceAccessSubject = (c: Context<AuthContext>) => {
     user,
     subject: accessSubject,
     serviceAccount,
-    serviceAccountScopes: actor.kind === "service_account" ? actor.scopes : [],
+    credentialCeiling: actorCredentialScopeCeiling(actor, null),
   };
 };
 
@@ -383,7 +384,7 @@ const getScopedSpaceAccess = (c: Context<AuthContext>): Result<ScopedSpaceAccess
       return fail(err.forbidden("Access denied"));
     }
 
-    if (!hasPermission(permissionFromScopes(subject.serviceAccountScopes), "read")) {
+    if (!hasPermission(subject.credentialCeiling, "read")) {
       return fail(err.forbidden("Access denied"));
     }
 
@@ -398,7 +399,7 @@ const getScopedSpaceAccess = (c: Context<AuthContext>): Result<ScopedSpaceAccess
     if (
       subject.subject.type !== "service_account" ||
       subject.subject.serviceAccountId !== subject.serviceAccount.id ||
-      !hasPermission(permissionFromScopes(subject.serviceAccountScopes), "read")
+      !hasPermission(subject.credentialCeiling, "read")
     ) {
       return fail(err.forbidden("Access denied"));
     }

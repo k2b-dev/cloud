@@ -40,7 +40,7 @@ const DEEP_KEY_ID = "4e3f0000-0000-4000-8000-300000000099";
 type Account = NonNullable<Awaited<ReturnType<typeof services.serviceAccounts.get>>>;
 type Overview = Awaited<ReturnType<typeof services.serviceAccountCredentials.listOverview>>["items"][number];
 
-const account = (resourceType: string, status: "active" | "disabled" = "active"): Account => ({
+const account = (resourceType: string, status: Account["status"] = "active"): Account => ({
   id: ACCOUNT_ID,
   name: resourceType === "cloud.app" ? "mail" : "Postfach Einkauf",
   kind: "resource_bound",
@@ -127,6 +127,13 @@ test("any other API key account keeps revoke on its keys", async () => {
 test("a disabled API key account says its keys do not work", async () => {
   expect((await render(account("mailbox", "disabled"))).html).toContain("Das Konto ist deaktiviert");
   expect((await render(account("mailbox"))).html).not.toContain("Das Konto ist deaktiviert");
+});
+
+test("an account that waits for its app says so in words, and offers no way to enable it", async () => {
+  const { html } = await render(account("mailbox", "waiting"));
+  expect(html).toContain("Wartet auf die App");
+  expect(html).toContain("Seine Schlüssel wirken erst wieder, wenn die App das Konto übernommen hat.");
+  expect(html).not.toContain("Das Konto ist deaktiviert");
 });
 
 test("`?key=` on an API key account looks the key up by its id, wherever it stands", async () => {

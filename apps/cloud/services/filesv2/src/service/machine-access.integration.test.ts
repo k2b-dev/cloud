@@ -980,7 +980,7 @@ suite("Files machine storage through actual API tokens", () => {
       const personalKey = await serviceAccountCredentials.createApiToken({
         serviceAccountId: personalAccountId,
         name: `Personal ${kind} fixture`,
-        scopes: [],
+        scopes: null,
       });
       if (!personalKey.ok) throw new Error("Delegated fixture key failed");
       const personalLease = await data<{ url: string }>(
@@ -1108,7 +1108,7 @@ suite("Files machine storage through actual API tokens", () => {
         const credential = await serviceAccountCredentials.createApiToken({
           serviceAccountId: await personalAccount(),
           name: "Personal share cleanup",
-          scopes: [],
+          scopes: null,
         });
         if (!credential.ok) throw new Error(credential.error.code);
         personal = credential.data.token;

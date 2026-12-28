@@ -60,7 +60,11 @@ suite("notebooks current resource readers", () => {
         VALUES (${boundId}::uuid, ${boundId}, 'resource_bound', 'notebooks', 'notebook', ${containerId})`;
       await sql`INSERT INTO auth.service_accounts (id, name, kind, delegated_user_id)
         VALUES (${delegatedId}::uuid, ${delegatedId}, 'user_delegated', ${userId}::uuid)`;
-      const credential = await serviceAccountCredentials.createApiToken({ serviceAccountId: accountId, name: "No read scope", scopes: [] });
+      const credential = await serviceAccountCredentials.createApiToken({
+        serviceAccountId: accountId,
+        name: "No read scope",
+        scopes: [],
+      });
       expect(credential.ok).toBeTrue();
       if (!credential.ok) throw new Error("Expected a credential with no read scope");
       expect(credential.data.credential.scopes).toEqual([]);

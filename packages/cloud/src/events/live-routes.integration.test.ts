@@ -521,6 +521,32 @@ suite("live routes", () => {
     }
   });
 
+  test("an account that waits for its app loses its sockets on both replicas, and gets no new one", async () => {
+    const id = crypto.randomUUID();
+    await sql`INSERT INTO auth.service_accounts (id, name, kind, app_id, resource_type, resource_id)
+      VALUES (${id}::uuid, 'Fixture', 'resource_bound', ${APP}, 'item', ${id})`;
+    const created = await serviceAccountCredentials.createApiToken({ serviceAccountId: id, name: "Fixture", scopes: ["read"] });
+    if (!created.ok) throw new Error(created.error.message);
+    readers.set("waiting", new Set([`service_account:${id}`]));
+    const headers = () => ({ authorization: `Bearer ${created.data.token}`, "x-forwarded-for": uniqueCallerAddress() });
+    const sockets = [await open(0, headers()), await open(1, headers())];
+    try {
+      for (const socket of sockets) socket.sub("s", "item", { key: "waiting" });
+      await until(() => sockets.every((socket) => socket.of("s")[0]?.t === "ready"));
+      // As the changeover leaves an account at an object.
+      await sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id = ${id}::uuid`;
+      wakeAppAccessChanged();
+      await until(() => sockets.every((socket) => socket.state.closed !== null));
+      for (const socket of sockets) expect(socket.state.closed).toEqual({ code: 1008, reason: "session_expired" });
+      const again = await open(0, headers());
+      await until(() => again.state.closed !== null);
+      expect(again.state.closed).toEqual({ code: 1008, reason: "login_required" });
+    } finally {
+      for (const socket of sockets) socket.socket.close();
+      await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+    }
+  });
+
   test("an access update reaches collections at once; progress keeps a quiet subscription inside the ring", async () => {
     const erin = await person("Erin Example");
     allow("seen", erin);

@@ -5,16 +5,42 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Deprecations and migrations
 
+## Core converts the accounts and API keys from before
+
+The new Core gives every valid personal key an account of its own and takes the
+limit from the keys of people and agents that had every right. Other keys of people
+and agents end. [Change over to one account for each API
+key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+says what an administrator does.
+
+- **An empty list of scopes allows nothing now, also for the key of a person.** A key
+  without a limit has `null`. If your application stored callers of personal keys with
+  an empty list, it refuses that work. Show the failure and let the person start again.
+- **Your application asks for a scope by its name.** A key of an agent that had `admin`
+  without `read` has no limit now, so it can do more in your application if you
+  compared names. Ask the platform instead: `hasCredentialScope(authority, appId,
+  "read")` or `actorCredentialScopeCeiling(actor, appId)` from `@k2b/cloud/server`. See
+  [Ask the platform what a credential allows](/en/docs/identity/service-accounts#ask-the-platform-what-a-credential-allows).
+- **You call `credentialScopeCeiling()`.** The parameter `accountKind` is gone, because
+  the kind of the account makes no difference any more.
+- **You call `serviceAccountCredentials.createApiToken()`.** `scopes` is required. Pass
+  `null` for a key without a limit.
+- **You read the status of a service account.** It can be `waiting`: the account belongs
+  to an object, and its application has not taken it over yet. Treat everything except
+  `active` as refused. `serviceAccounts.setStatus()` returns the new status.
+- **You look up the account of an application or an object.**
+  `serviceAccounts.getByResource()` returns only the managed account of an application,
+  and leaves out accounts of objects that wait or that the changeover disabled.
+
 ## New API keys have no scopes
 
 A key that a person creates for themselves, and a new **Full access** key of an
-agent, has no scopes of its own. Only the access of its account limits it. Keys
-from before keep their scopes and their rights, and there is no manual step.
+agent, has no scopes of its own. Only the access of its account limits it.
 
 - **Your application compares scopes by name.** It refuses such a key, because
   `actor.scopes` is an empty list. Use a
@@ -22,7 +48,7 @@ from before keep their scopes and their rights, and there is no manual step.
   `actor.unscoped`.
 - **Your application reads `serviceAccountCredentials` from
   `@k2b/cloud/services`.** `scopes` can now be `null`. This means "no limit", while
-  an empty list allows nothing outside the key of a person.
+  an empty list allows nothing.
 - **Your application looks up the account of a person's API keys.** A person now
   has one account for each new key. `serviceAccounts.getUserDelegated()` and
   `serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount()` are gone.
@@ -44,16 +70,9 @@ from before keep their scopes and their rights, and there is no manual step.
   application with an older `@k2b/cloud` refuses new keys. After a person has a
   second key, an older Core does not start on this database, because it wants to
   allow one account per person again.
-- **You replace the key of an agent.** In Spaces, Notebooks and Grids, a new key
-  opens a single object with the access of the agent, but lists, search and AI
-  tools refuse it until these applications are changed. The same is true for live
-  updates in Spaces and Grids, and for imports and exports in Grids. In Grids and
-  Pulse it cannot create a base. Use an OAuth client or an existing key there.
 - **You replace a personal key.** The new key reaches what the old one made, with
   two exceptions in Grids: only the key that confirmed a permanent removal can
-  retry it, and only the key that began a file upload can finish it. An older key
-  with fewer rights does not get the stored result of a request that a stronger
-  key made.
+  retry it, and only the key that began a file upload can finish it.
 
 See [Agents](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
 

@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 # Coordinate deployment upgrades
@@ -44,6 +44,64 @@ Without the grant, Accounts cannot show or search entries of a service account i
 audit log, and an application cannot show a history that names one. Deleting an
 account or a person needs no grant: the database keeps and removes the names itself,
 also for applications of the release before. Do not grant write access.
+
+## Change over to one account for each API key
+
+At its first start, the new Core converts the service accounts and API keys that are
+there. [What happens to each of them](/en/docs/identity/service-accounts#accounts-and-keys-from-before-the-changeover)
+is described for the people who use them. Two sorts of keys end: keys that only open
+AI models, and keys of people and agents with limited scopes. Keys of a Space, a
+notebook or another object stop working until the application of the object has taken
+their accounts over.
+
+### Find the keys that end
+
+Run the command that counts before you update. It only reads, and it works with the
+release that runs now. Take `apps/cloud/services/core/scripts/count-service-accounts.ts`
+from the new release:
+
+```bash
+docker compose exec -T app-core bun run - < count-service-accounts.ts
+```
+
+Part 3 lists every key that ends, with its owner and its last use. Tell the owners
+to create a new key after the update. Part 6 says how many accounts Core disables.
+The output contains names of people, so only administrators may see it.
+
+### Update
+
+1. Stop all applications of Cloud, also Core.
+2. Back up the database. This backup is the only way back.
+3. Start the new Core and wait until it is ready.
+4. Start the other applications of the same release.
+
+Core converts everything in one transaction and records that it did. If something
+fails, the database is as before and Core does not start; the next start tries again.
+A later start changes nothing, and of two Cores that start together only one converts.
+Every key that ended, every new account and every disabled account has an entry in the
+audit log with the reason "Changeover to one account for each API key".
+
+Work that was stored before the update keeps the limit of the key that ordered it. A
+mail that waits to be sent with such a key, a permanent removal in Grids or a link to a
+file can be refused afterwards. It then shows as failed, and you start it again with a
+key that works.
+
+### Check the result
+
+Run the command again. It now says when the changeover ran, how many accounts wait for
+each application, and which accounts it disabled. An application that you removed long
+ago can stand there too. To enable a disabled account:
+
+```bash
+cld admin service-accounts enable <account-id> --yes
+```
+
+### Go back
+
+Stop all applications, restore the backup and start the previous release. Everything
+that happened since the backup is lost: new content, messages, accounts and keys. The
+previous release does not work with a converted database, because it reads the missing
+scopes of a key as none.
 
 ## Move to the new deployment folder
 

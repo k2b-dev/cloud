@@ -199,10 +199,11 @@ test("chat post checks a delegated credential before review or dispatch and carr
   expect(send).not.toHaveBeenCalled();
   allowed.mockResolvedValue({ ok: true, data: conversation });
   for (const actor of [
-    { ...delegated.actor, scopes: [], credentialId: "personal-key" },
+    { ...delegated.actor, scopes: [], unscoped: true, credentialId: "personal-key" },
     {
       ...delegated.actor,
       scopes: [],
+      unscoped: true,
       delegation: { kind: "invocation", callingAppId: "core", invocationId: "post", credentialKind: "api_key" },
     },
   ] satisfies CapabilityExecutionContext["actor"][]) {

@@ -132,10 +132,7 @@ const serviceAccountActorAllowed = async (
     // A command stores a key without scopes as an empty list. Only the key itself says that it sets no limit.
     if (credential.unscoped) scopes = null;
   }
-  const ceiling = credentialScopeCeiling(
-    { credentialKind: command.credential_id ? "api_key" : "oauth", accountKind: serviceAccount.kind, scopes },
-    "mail",
-  );
+  const ceiling = credentialScopeCeiling({ credentialKind: command.credential_id ? "api_key" : "oauth", scopes }, "mail");
   if (!hasPermission(ceiling, permission)) return false;
   if (serviceAccount.kind !== "resource_bound") return true;
   return (

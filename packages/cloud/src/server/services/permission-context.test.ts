@@ -626,9 +626,13 @@ test("the context applies the credential ceiling for each actor and forwarded in
       actor: { ...delegated, delegation: { kind: "invocation", callingAppId: "inventory", invocationId: "call", credentialKind } },
     } satisfies RequestAuthority;
     expect((await createPermissionContext(forwarded).require(book, "A", "write")).ok).toBe(false);
-    expect(await level({ ...forwarded, actor: { ...forwarded.actor, scopes: [] } })).toBe(credentialKind === "api_key" ? "admin" : "none");
+    expect(await level({ ...forwarded, actor: { ...forwarded.actor, scopes: [] } })).toBe("none");
+    const unscoped = { ...forwarded.actor, scopes: [], unscoped: true as const };
+    expect(await level({ ...forwarded, actor: unscoped })).toBe(credentialKind === "api_key" ? "admin" : "none");
   }
-  expect(await level({ ...inherited, scopes: [], actor: { ...delegated, scopes: [], credentialId: "personal-key" } })).toBe("admin");
+  const personalKey = { ...delegated, scopes: [], credentialId: "personal-key" };
+  expect(await level({ ...inherited, scopes: [], actor: { ...personalKey, unscoped: true } })).toBe("admin");
+  expect(await level({ ...inherited, scopes: [], actor: personalKey })).toBe("none");
   for (const kind of ["agent", "standalone", "resource_bound", "code"] as const) {
     const actor = { ...account.actor, serviceAccount: { ...account.actor.serviceAccount, kind } };
     expect(await level({ ...account, actor })).toBe("read");

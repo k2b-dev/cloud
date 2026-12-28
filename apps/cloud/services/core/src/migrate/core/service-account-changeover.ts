@@ -1,0 +1,267 @@
+import { sql } from "@k2b/cloud";
+import { withTableLock } from "@k2b/cloud/services/migration-ddl";
+import type { SQL } from "bun";
+
+/**
+ * The name of an account at an object that has no key or several. It replaces a name with the title of the object, and it
+ * needs no translation: German texts say "API Key" as well.
+ */
+const NEUTRAL_NAME = "API key";
+/** Stands at every entry in the audit log that the changeover writes. */
+const REASON = "Changeover to one account for each API key";
+
+/**
+ * What the changeover needs beside the older columns.
+ *
+ * - `status = 'waiting'`: the account belongs to an object, and its app has not taken it over yet. Every place that asks
+ *   for `active` refuses it.
+ * - `awaits_app` stays apart from the status, so that an account that an administrator disabled does not become active
+ *   when it is enabled again: it waits then. The database refuses `active` as long as the app has not taken it over.
+ * - `auth.service_account_changeover` says that the conversion ran, and when.
+ * - `auth.changeover_disabled_accounts` names the accounts that it disabled, so that an administrator finds them.
+ */
+export const migrateSchema = async (db: SQL = sql): Promise<void> => {
+  const [column] = await db`SELECT 1 FROM pg_attribute
+    WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'awaits_app' AND NOT attisdropped`;
+  if (!column)
+    await withTableLock(db, "auth.service_accounts", async (tx) => {
+      // Two starts at the same time: the second one waits here and then finds the column.
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.changeover', 0))`;
+      const [added] = await tx`SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'awaits_app' AND NOT attisdropped`;
+      if (added) return;
+      await tx`ALTER TABLE auth.service_accounts
+        ADD COLUMN awaits_app BOOLEAN NOT NULL DEFAULT false,
+        DROP CONSTRAINT service_accounts_status_check,
+        ADD CONSTRAINT service_accounts_status_check CHECK (
+          CASE WHEN awaits_app THEN status IN ('waiting', 'disabled') ELSE status IN ('active', 'disabled') END
+        )`.simple();
+      await tx`COMMENT ON COLUMN auth.service_accounts.awaits_app IS
+        'The account belongs to an object since before the changeover, and its app has not taken it over yet. It cannot be active.'`.simple();
+    });
+  await db`
+    CREATE TABLE IF NOT EXISTS auth.service_account_changeover (
+      singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+      converted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `.simple();
+  await db`
+    CREATE TABLE IF NOT EXISTS auth.changeover_disabled_accounts (
+      service_account_id UUID PRIMARY KEY REFERENCES auth.service_accounts(id) ON DELETE CASCADE,
+      enabled_at TIMESTAMPTZ
+    )
+  `.simple();
+};
+
+type Step = { name: string; run: (tx: SQL) => Promise<unknown> };
+
+/** The key can sign in as soon as its account is active. */
+const LIVE = "(c.status = 'active' AND (c.expires_at IS NULL OR c.expires_at > now()))";
+const HAS_LIVE_KEY = `EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = a.id AND ${LIVE})`;
+const HAS_CLIENT = "EXISTS (SELECT 1 FROM changeover_clients client WHERE client.id = a.id)";
+/** An account at an object, whatever app the object belongs to. Accounts of Code and of apps are something else. */
+const AT_OBJECT = "a.kind = 'resource_bound' AND a.owned_by_type <> 'cloud.app'";
+/** The account with which an app signs in. */
+const APP_SIGN_IN = "a.kind = 'resource_bound' AND a.resource_type = 'cloud.app' AND a.resource_id = a.app_id";
+
+const auditFrom = (action: string, target: { type: string; id: string; label: string }, metadata: string, from: string) =>
+  `INSERT INTO audit.events(action, outcome, target_type, target_id, target_label, reason, metadata)
+    SELECT '${action}', 'allowed', '${target.type}', ${target.id}::text, ${target.label}, '${REASON}',
+      jsonb_build_object('provenance', 'system', 'service', 'core', 'changeover', true, ${metadata}) FROM ${from}`;
+
+/** Everything in one transaction, in this order. No statement names an app that owns objects. */
+export const CHANGEOVER_STEPS: Step[] = [
+  {
+    name: "read",
+    run: async (tx) => {
+      // The checks of a single row compare what does not change here, and each row would wake every live connection. The
+      // constraints of the tables stay on, and one message at the end wakes everybody.
+      await tx`ALTER TABLE auth.service_accounts DISABLE TRIGGER USER`.simple();
+      await tx`ALTER TABLE auth.service_account_credentials DISABLE TRIGGER USER`.simple();
+      // The table belongs to another application, which may never have run here.
+      const [oauth] = await tx<{ exists: boolean }[]>`SELECT to_regclass('oauth.clients') IS NOT NULL AS exists`;
+      await tx`CREATE TEMP TABLE changeover_clients(id UUID PRIMARY KEY) ON COMMIT DROP`.simple();
+      if (oauth?.exists)
+        await tx`INSERT INTO changeover_clients SELECT DISTINCT service_account_id FROM oauth.clients WHERE service_account_id IS NOT NULL`;
+      await tx`CREATE TEMP TABLE changeover_disabled(id UUID PRIMARY KEY) ON COMMIT DROP`.simple();
+      // The keys of people and of the organization. `stays`: with these scopes the key had every right of its account.
+      await tx
+        .unsafe(`CREATE TEMP TABLE changeover_keys ON COMMIT DROP AS
+          SELECT c.id, c.service_account_id, c.name, c.created_by, c.created_at, c.last_used_at, a.account_access = 'owner' AS personal,
+            ${LIVE} AS live, c.scopes IS NULL AS converted,
+            c.scopes IS NULL OR CASE WHEN a.account_access = 'owner' THEN cardinality(c.scopes) = 0
+              ELSE 'admin' = ANY(c.scopes) AND NOT 'ai:inference' = ANY(c.scopes) END AS stays
+          FROM auth.service_account_credentials c JOIN auth.service_accounts a ON a.id = c.service_account_id
+          WHERE c.kind = 'api_token' AND (a.account_access = 'owner' OR a.kind IN ('standalone', 'agent'))`)
+        .simple();
+      await tx`CREATE INDEX ON changeover_keys(service_account_id)`.simple();
+      await tx`ANALYZE changeover_keys`.simple();
+    },
+  },
+  {
+    name: "end keys with a limit",
+    run: async (tx) => {
+      await tx`UPDATE auth.service_account_credentials c SET status = 'revoked', revoked_at = now()
+        FROM changeover_keys k WHERE k.id = c.id AND k.live AND NOT k.stays`;
+      await tx
+        .unsafe(
+          auditFrom(
+            "service_account_credential.revoke",
+            { type: "service_account_credential", id: "k.id", label: "k.name" },
+            "'serviceAccountId', k.service_account_id",
+            "changeover_keys k WHERE k.live AND NOT k.stays",
+          ),
+        )
+        .simple();
+    },
+  },
+  {
+    name: "take the limit from the other keys",
+    // Also from keys that have ended: from now on an empty list means that a key opens nothing.
+    run: (tx) => tx`UPDATE auth.service_account_credentials c SET scopes = NULL
+      FROM changeover_keys k WHERE k.id = c.id AND k.stays AND NOT k.converted`,
+  },
+  {
+    name: "one account for each key of a person",
+    run: async (tx) => {
+      // The key used last keeps the account, together with everything that points to it. A key from after #6932 has an
+      // account of its own already and never leaves it.
+      await tx`CREATE TEMP TABLE changeover_places ON COMMIT DROP AS
+        SELECT k.id, k.service_account_id, k.name, k.created_by, k.converted, gen_random_uuid() AS new_account_id,
+          row_number() OVER (PARTITION BY k.service_account_id
+            ORDER BY k.converted DESC, k.last_used_at DESC NULLS LAST, k.created_at DESC, k.id) = 1
+            AND NOT EXISTS (SELECT 1 FROM changeover_clients client WHERE client.id = k.service_account_id) AS keeps_account
+        FROM changeover_keys k WHERE k.personal AND k.live AND k.stays`.simple();
+      const split = "changeover_places k WHERE NOT k.keeps_account AND NOT k.converted";
+      await tx
+        .unsafe(`INSERT INTO auth.service_accounts(id, name, kind, status, delegated_user_id, owned_by_user_id, account_access, created_by)
+          SELECT k.new_account_id, btrim(k.name), 'user_delegated', a.status, a.owned_by_user_id, a.owned_by_user_id, 'owner', k.created_by
+          FROM auth.service_accounts a, ${split} AND a.id = k.service_account_id`)
+        .simple();
+      await tx
+        .unsafe(`UPDATE auth.service_account_credentials c SET service_account_id = k.new_account_id FROM ${split} AND k.id = c.id`)
+        .simple();
+      await tx`UPDATE auth.service_accounts a SET name = btrim(k.name)
+        FROM changeover_places k WHERE k.keeps_account AND NOT k.converted AND k.service_account_id = a.id AND a.name <> btrim(k.name)`;
+      await tx
+        .unsafe(
+          auditFrom(
+            "service_account.create",
+            { type: "service_account", id: "k.new_account_id", label: "btrim(k.name)" },
+            "'serviceAccountId', k.new_account_id, 'previousServiceAccountId', k.service_account_id, 'credentialId', k.id",
+            split,
+          ),
+        )
+        .simple();
+    },
+  },
+  {
+    name: "one managed account for each app",
+    // Not always the oldest account that works: a block of an administrator would then end by itself.
+    run: (tx) =>
+      tx
+        .unsafe(`UPDATE auth.service_accounts app SET managed_by_app = app.app_id WHERE app.id IN (
+          SELECT DISTINCT ON (a.app_id) a.id FROM auth.service_accounts a
+          WHERE ${APP_SIGN_IN} AND NOT EXISTS (
+            SELECT 1 FROM auth.service_accounts managed WHERE managed.kind = 'resource_bound' AND managed.managed_by_app = a.app_id
+          ) ORDER BY a.app_id, a.created_at, a.id)`)
+        .simple(),
+  },
+  {
+    name: "owners for the accounts of Code",
+    run: async (tx) => {
+      // The name of such an account cannot be read. It gets the one that a new account of this Code would have.
+      await tx`UPDATE auth.service_accounts a SET name = owner.name, owned_by_type = owner.type, owned_by_id = owner.id,
+          managed_by_app = 'core', managed_for_type = 'core.code', managed_for_id = owner.code_id
+        FROM (
+          SELECT c.id AS code_id, c.service_account_id,
+            CASE c.owner_kind WHEN 'app' THEN 'cloud.app' ELSE c.owner_type END AS type,
+            CASE c.owner_kind WHEN 'app' THEN c.owner_app_id ELSE c.owner_id END AS id,
+            CASE c.owner_kind WHEN 'app' THEN 'code:app:' || c.owner_app_id ELSE 'code:' || c.owner_type || ':' || c.owner_id END AS name
+          FROM code.codes c
+        ) owner
+        WHERE owner.service_account_id = a.id AND a.kind = 'code' AND a.owned_by_type IS NULL
+          AND (owner.name ~ '^code:[^:]*[.][^:]*:.+$' OR owner.name LIKE 'code:app:_%')`;
+      await tx`INSERT INTO changeover_disabled SELECT id FROM auth.service_accounts
+        WHERE kind = 'code' AND owned_by_type IS NULL AND status = 'active'`;
+    },
+  },
+  {
+    name: "names without a title",
+    run: async (tx) => {
+      // The title of an object is never cut out of a name: the whole name goes.
+      await tx
+        .unsafe(`CREATE TEMP TABLE changeover_names ON COMMIT DROP AS
+          SELECT a.id, a.name AS before, CASE WHEN count(c.id) = 1 THEN COALESCE(NULLIF(btrim(min(c.name)), ''), '${NEUTRAL_NAME}')
+            ELSE '${NEUTRAL_NAME}' END AS name
+          FROM auth.service_accounts a LEFT JOIN auth.service_account_credentials c ON c.service_account_id = a.id
+          WHERE ${AT_OBJECT} GROUP BY a.id
+          UNION ALL
+          SELECT id, name, '${NEUTRAL_NAME}' FROM auth.deleted_service_accounts WHERE kind = 'resource_bound'`)
+        .simple();
+      await tx`CREATE INDEX ON changeover_names(id)`.simple();
+      await tx`ANALYZE changeover_names`.simple();
+      await tx`UPDATE auth.service_accounts a SET name = n.name FROM changeover_names n WHERE n.id = a.id AND a.name <> n.name`;
+      await tx`UPDATE auth.deleted_service_accounts d SET name = n.name FROM changeover_names n WHERE n.id = d.id AND d.name <> n.name`;
+      // The audit log keeps the name of a target. Before it stored who acted, some writers put the name of the account there.
+      await tx`UPDATE audit.events e SET target_label = n.name FROM changeover_names n
+        WHERE e.target_type = 'service_account' AND e.target_id = n.id::text AND e.target_label <> n.name`;
+      await tx`UPDATE audit.events e SET actor_uid = ${NEUTRAL_NAME}
+        WHERE e.actor_user_id IS NULL AND e.actor_uid IN (SELECT before FROM changeover_names WHERE before <> name)`;
+    },
+  },
+  {
+    name: "accounts at objects wait, accounts without a way to sign in are disabled",
+    run: async (tx) => {
+      await tx
+        .unsafe(`INSERT INTO changeover_disabled SELECT a.id FROM auth.service_accounts a
+          WHERE a.status = 'active' AND (a.account_access = 'owner' OR a.kind = 'resource_bound') AND a.managed_by_app IS NULL
+            AND NOT ${HAS_LIVE_KEY} AND NOT ${HAS_CLIENT}`)
+        .simple();
+      await tx`UPDATE auth.service_accounts a SET status = 'disabled' FROM changeover_disabled d WHERE d.id = a.id`;
+      await tx
+        .unsafe(`UPDATE auth.service_accounts a SET awaits_app = true, status = CASE a.status WHEN 'active' THEN 'waiting' ELSE a.status END
+          WHERE ${AT_OBJECT}`)
+        .simple();
+      await tx`INSERT INTO auth.changeover_disabled_accounts(service_account_id) SELECT id FROM changeover_disabled`;
+      await tx
+        .unsafe(
+          auditFrom(
+            "service_account.disable",
+            { type: "service_account", id: "a.id", label: "a.name" },
+            "'serviceAccountId', a.id, 'status', a.status",
+            "auth.service_accounts a JOIN changeover_disabled d ON d.id = a.id",
+          ),
+        )
+        .simple();
+    },
+  },
+  {
+    name: "record",
+    run: async (tx) => {
+      await tx`ALTER TABLE auth.service_account_credentials ENABLE TRIGGER USER`.simple();
+      await tx`ALTER TABLE auth.service_accounts ENABLE TRIGGER USER`.simple();
+      await tx`INSERT INTO auth.service_account_changeover DEFAULT VALUES`;
+      // Live connections ask again who they are.
+      await tx`SELECT auth.publish_room_identity('{}'::jsonb) FROM (SELECT 1 FROM auth.service_accounts LIMIT 1) any_account`;
+    },
+  },
+];
+
+const converted = async (db: SQL) => (await db`SELECT 1 FROM auth.service_account_changeover`).length > 0;
+
+/**
+ * Converts the accounts and keys from before, once: one account for each key, and scopes no longer limit a key of a
+ * person or of the organization. One transaction holds everything, so a stop halfway leaves the database as it was. The
+ * record decides whether it runs, never the rows: apps that have not moved yet still create keys the old way afterwards.
+ */
+export const migrate = async (db: SQL = sql, steps: readonly Step[] = CHANGEOVER_STEPS): Promise<void> => {
+  if (await converted(db)) return;
+  await withTableLock(db, ["auth.service_accounts", "auth.service_account_credentials"], async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.changeover', 0))`;
+    // Another Core was faster.
+    if (await converted(tx)) return;
+    await tx`LOCK TABLE auth.service_accounts, auth.service_account_credentials IN SHARE ROW EXCLUSIVE MODE`.simple();
+    for (const step of steps) await step.run(tx);
+  });
+};

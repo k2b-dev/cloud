@@ -97,6 +97,9 @@ async function currentCaller(authority: Authority): Promise<BaseCaller | null> {
       return null;
     return { destruction: true, actor: { kind: "user", user }, accessSubject: authority.subject };
   }
+  // An empty list opens nothing. A job from before the changeover to one account for each key may still have one, which
+  // meant everything for the key of a person. It fails visibly, and a retry stores the new limit.
+  if (authority.actor.scopes?.length === 0) return null;
   const account = await serviceAccounts.get({ id: authority.actor.id });
   if (!account || account.status !== "active") return null;
   const user = account.delegatedUserId ? await accounts.users.get({ id: account.delegatedUserId }) : null;
@@ -156,21 +159,23 @@ const recordAudit = (tx: SQL, base: string, id: string, caller: BaseCaller, acti
     tx,
   );
 
+const authorityOf = (caller: BaseCaller): Authority => ({
+  actor:
+    caller.actor.kind === "user"
+      ? { type: "user", id: caller.actor.user.id }
+      : {
+          type: "service_account",
+          id: caller.actor.serviceAccount.id,
+          // `null` for a key without scopes. An empty list allows nothing and must stay one.
+          scopes: caller.actor.unscoped && caller.actor.scopes.length === 0 ? null : [...caller.actor.scopes],
+          credentialId: caller.actor.credentialId ?? null,
+        },
+  subject: caller.accessSubject,
+});
+
 /** The PG selection and audit commit before NATS receives an ID-only wakeup. Idempotency outlives queue retention. */
 export async function createDestruction(baseId: string, input: DestructionInput, caller: BaseCaller): Promise<Result<Destruction>> {
-  const authority: Authority = {
-    actor:
-      caller.actor.kind === "user"
-        ? { type: "user", id: caller.actor.user.id }
-        : {
-            type: "service_account",
-            id: caller.actor.serviceAccount.id,
-            // `null` for a key without scopes. An empty list allows nothing and must stay one.
-            scopes: caller.actor.unscoped && caller.actor.scopes.length === 0 ? null : [...caller.actor.scopes],
-            credentialId: caller.actor.credentialId ?? null,
-          },
-    subject: caller.accessSubject,
-  };
+  const authority = authorityOf(caller);
   const result = await managed(baseId, caller, async (tx, baseId, base): Promise<Result<Destruction>> => {
     const parsed = DestructionInputSchema.safeParse(input);
     if (!parsed.success) return fail(err.badInput("Select 1–20 distinct reviewed targets and a job UUID."));
@@ -314,8 +319,9 @@ export async function retryDestruction(baseId: string, id: string, caller: BaseC
     const results = interruptedResults(row.results).map((item) =>
       item.state === "done" || item.state === "unknown" ? item : { ...item, state: "pending", error: null },
     );
+    // The limit of the credential that retries counts from here on, not the one that was stored with the first attempt.
     await tx`UPDATE grids.destruction_jobs SET status='queued',attempt=attempt+1,fence=fence+1,recoveries=0,error=NULL,
-      results=${JSON.stringify(results)}::text::jsonb,dispatched_at=NULL,heartbeat_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=${id}::uuid`;
+      authority=${JSON.stringify(authorityOf(caller))}::text::jsonb,results=${JSON.stringify(results)}::text::jsonb,dispatched_at=NULL,heartbeat_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=${id}::uuid`;
     await recordAudit(tx, baseId, id, caller, "retry");
     return ok();
   });

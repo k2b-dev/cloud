@@ -87,6 +87,7 @@ import { migrate as removeHelpSchema } from "./migrate/core/remove-help-schema";
 import { migrate as migrateRoomAccessEvents } from "./migrate/core/room-access-events";
 import { migrate as migrateScreenPreferences } from "./migrate/core/screen-preferences";
 import { migrate as migrateSearchRecent } from "./migrate/core/search-recent";
+import { migrate as migrateServiceAccountChangeover } from "./migrate/core/service-account-changeover";
 import { migrate as migrateSettings } from "./migrate/core/settings";
 import { migrate as migrateStorageBuckets } from "./migrate/core/storage-buckets";
 import { migrate as migrateWorkflows } from "./migrate/core/workflows";
@@ -208,6 +209,8 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "remove-capabilities-app", run: removeCapabilitiesApp },
     { name: "remove-faq-app", run: removeFaqApp },
     { name: "remove-help-schema", run: removeHelpSchema },
+    // Last, because it reads and writes what the steps above prepare: Code, the audit log and the messages about access.
+    { name: "service-account-changeover", run: migrateServiceAccountChangeover },
   ];
   for (const step of steps) {
     console.log(`[setup] core:${step.name}`);

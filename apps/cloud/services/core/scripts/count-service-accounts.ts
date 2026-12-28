@@ -1,14 +1,17 @@
 /**
- * Counts the service accounts and API keys of an installation and lists the keys that end when Cloud changes to one
- * account model (#6929). It only reads.
+ * Counts the service accounts and API keys of an installation. Before the changeover to one account for each API key
+ * (#6929) it lists the keys that end; afterwards it lists the accounts that wait for their app and those that the
+ * changeover disabled. It only reads.
  *
  * It has to run in a container of an installation whose image does not contain it. So this is one file that imports
  * nothing from the workspace.
  */
 import { SQL } from "bun";
 
-const help = `Counts the service accounts and API keys of a Cloud and lists the keys that end when
-Cloud changes to one account model. It only reads: the database refuses every write.
+const help = `Counts the service accounts and API keys of a Cloud. Before the changeover to one account
+for each API key it lists the keys that end. Afterward it says when the changeover ran, how
+many accounts wait for their app, and which accounts it disabled. It only reads: the database
+refuses every write.
 
 The output contains names of people. Only administrators may see it.
 
@@ -47,6 +50,8 @@ type AccountRow = {
   app_id: string | null;
   resource_type: string | null;
   resource_id: string | null;
+  /** Null in a version of Cloud that does not know it yet, too. */
+  managed_by_app: string | null;
   created: string | null;
 };
 
@@ -77,9 +82,14 @@ type Data = {
   runtimeKeys: Set<string> | null;
   /** Accounts that can search entries of the shared directory. Null when the table does not exist. */
   directoryAccounts: Set<string> | null;
+  /** Accounts that Code uses. */
+  codeAccounts: Set<string>;
+  /** Null until the changeover to one account for each key ran. */
+  changeover: { at: string; disabled: Set<string> } | null;
 };
 
-type Key = KeyRow & { account: Account | undefined; valid: boolean; group: string };
+/** `unlimited`: the key has no scopes that limit it, so it may do whatever its account may do. */
+type Key = KeyRow & { account: Account | undefined; valid: boolean; unlimited: boolean; group: string };
 type Account = AccountRow & { sort: Sort; keys: Key[]; validKeys: Key[]; clients: number };
 
 /** A failure whose text is written for the person who runs the command. */
@@ -95,12 +105,16 @@ export function readOnly<T>(db: SQL, read: (tx: SQL) => Promise<T>): Promise<T> 
 
 /** Never selects secret_hash, token_prefix, public_key or fingerprint, so no output and no error can show them. */
 async function load(tx: SQL): Promise<Data> {
-  const [tables] = await tx<{ core: boolean; clients: boolean; runtime: boolean; directory: boolean }[]>`
+  const [tables] = await tx<
+    { core: boolean; clients: boolean; runtime: boolean; directory: boolean; code: boolean; changeover: boolean }[]
+  >`
     SELECT to_regclass('auth.users') IS NOT NULL AND to_regclass('auth.service_accounts') IS NOT NULL
         AND to_regclass('auth.service_account_credentials') IS NOT NULL AS core,
       to_regclass('oauth.clients') IS NOT NULL AS clients,
       to_regclass('auth.app_workload_instances') IS NOT NULL AS runtime,
-      to_regclass('auth.directory_shares') IS NOT NULL AS directory`;
+      to_regclass('auth.directory_shares') IS NOT NULL AS directory,
+      to_regclass('code.codes') IS NOT NULL AS code,
+      to_regclass('auth.service_account_changeover') IS NOT NULL AS changeover`;
   if (!tables?.core)
     throw new CommandError("This database has no Cloud service accounts: let DATABASE_URL point to the database that Core uses.");
   const [people] = await tx<Data["people"][]>`
@@ -112,7 +126,8 @@ async function load(tx: SQL): Promise<Data> {
       (SELECT count(*)::int FROM auth.service_account_credentials) AS keys`;
   const accounts = await tx<AccountRow[]>`
     SELECT sa.id::text AS id, sa.name, sa.kind, sa.status, sa.delegated_user_id::text AS user_id, u.uid, u.display_name,
-      sa.app_id, sa.resource_type, sa.resource_id, to_char(sa.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created
+      sa.app_id, sa.resource_type, sa.resource_id, to_jsonb(sa)->>'managed_by_app' AS managed_by_app,
+      to_char(sa.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created
     FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id = sa.delegated_user_id
     ORDER BY sa.created_at, sa.id`;
   const keys = await tx<StoredKeyRow[]>`
@@ -136,6 +151,17 @@ async function load(tx: SQL): Promise<Data> {
   const directoryAccounts = tables.directory
     ? await tx<{ id: string }[]>`SELECT DISTINCT recipient_id::text AS id FROM auth.directory_shares`
     : null;
+  const codeAccounts = tables.code
+    ? await tx<{ id: string }[]>`SELECT service_account_id::text AS id FROM code.codes WHERE service_account_id IS NOT NULL`
+    : [];
+  const [changeover] = tables.changeover
+    ? await tx<{ at: string }[]>`
+        SELECT to_char(converted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS at FROM auth.service_account_changeover`
+    : [];
+  const disabled = changeover
+    ? await tx<{ id: string }[]>`
+        SELECT service_account_id::text AS id FROM auth.changeover_disabled_accounts WHERE enabled_at IS NULL`
+    : [];
   return {
     people: people ?? { total: 0, active: 0 },
     totals: totals ?? { accounts: 0, keys: 0 },
@@ -144,6 +170,8 @@ async function load(tx: SQL): Promise<Data> {
     clients: clients && new Map(clients.map((row) => [row.id, row.count])),
     runtimeKeys: runtimeKeys && new Set(runtimeKeys.map((row) => row.id)),
     directoryAccounts: directoryAccounts && new Set(directoryAccounts.map((row) => row.id)),
+    codeAccounts: new Set(codeAccounts.map((row) => row.id)),
+    changeover: changeover ? { at: changeover.at, disabled: new Set(disabled.map((row) => row.id)) } : null,
   };
 }
 
@@ -151,7 +179,7 @@ async function load(tx: SQL): Promise<Data> {
 function sortOf(account: AccountRow): Sort {
   const object = [account.app_id, account.resource_type, account.resource_id];
   const noObject = object.every((value) => value === null);
-  if (account.status !== "active" && account.status !== "disabled") return "unknown";
+  if (!["active", "disabled", "waiting"].includes(account.status)) return "unknown";
   if (account.kind === "user_delegated") return account.user_id !== null && noObject ? "person" : "unknown";
   if (account.user_id !== null) return "unknown";
   if (account.kind === "resource_bound") {
@@ -186,7 +214,7 @@ const appGroups = {
 };
 
 /** The first group that fits, so that no key is counted twice. */
-function groupOf(key: KeyRow, account: Account | undefined, runtimeKeys: Data["runtimeKeys"]): string {
+function groupOf(key: Omit<Key, "account" | "valid" | "group">, account: Account | undefined, runtimeKeys: Data["runtimeKeys"]): string {
   if (!account || (key.status !== "active" && key.status !== "revoked")) return "unknown";
   const has = (scope: string) => key.scopes.includes(scope);
   if (account.sort === "app" && (key.kind === "app_key" || key.kind === "api_token")) {
@@ -198,15 +226,16 @@ function groupOf(key: KeyRow, account: Account | undefined, runtimeKeys: Data["r
   if (key.kind !== "api_token") return "unknown";
   // Cloud accepts a key for AI models only when this is its one scope.
   const onlyModels = key.scopes.length === 1 && has(MODELS);
-  if (account.sort === "person") return key.scopes.length === 0 ? "person.full" : onlyModels ? "person.models" : "person.other";
+  if (account.sort === "person") return key.unlimited ? "person.full" : onlyModels ? "person.models" : "person.other";
   if (account.sort === "standalone" || account.sort === "agent") {
+    if (key.unlimited) return "organization.full";
     if (onlyModels) return "organization.models";
     if (has(MODELS) || !has("admin")) return "organization.other";
     if (has("read") && has("write")) return "organization.full";
     return has("read") || has("write") ? "organization.admin-partly" : "organization.admin";
   }
   if (account.sort === "object")
-    return `object: ${show(account.app_id)} / ${show(account.resource_type)}, ${levelOf(key.scopes, account.app_id)}`;
+    return `object: ${show(account.app_id)} / ${show(account.resource_type)}, ${key.unlimited ? "admin" : levelOf(key.scopes, account.app_id)}`;
   return "unknown";
 }
 
@@ -262,8 +291,9 @@ function report(data: Data): string {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const keys = data.keys.map((stored): Key => {
     const account = byId.get(stored.service_account_id);
-    // A key without scopes sets no limit, so it counts like the full key from before.
-    const row = { ...stored, scopes: stored.scopes ?? (account?.sort === "person" ? [] : ["read", "write", "admin"]) };
+    // Until the changeover the empty list of a person's key set no limit, too.
+    const unlimited = stored.scopes === null || (account?.sort === "person" && stored.scopes.length === 0 && !data.changeover);
+    const row = { ...stored, scopes: stored.scopes ?? [], unlimited };
     const valid = row.live && account?.status === "active";
     const key = { ...row, account, valid, group: groupOf(row, account, data.runtimeKeys) };
     account?.keys.push(key);
@@ -283,8 +313,10 @@ function report(data: Data): string {
   ).size;
   const accountRow = (label: string, items: Account[]): TableRow => {
     const active = items.filter((account) => account.status === "active").length;
+    const waiting = items.filter((account) => account.status === "waiting").length;
     const withKey = items.filter((account) => account.validKeys.length > 0).length;
-    return [label, items.length, active, items.length - active, withKey, items.length - withKey];
+    const states = data.changeover ? [active, waiting, items.length - active - waiting] : [active, items.length - active];
+    return [label, items.length, ...states, withKey, items.length - withKey];
   };
   const accountRows = [
     accountRow("Personal (user_delegated)", ofSort("person")),
@@ -304,6 +336,7 @@ function report(data: Data): string {
     "People",
     data.people.total,
     data.people.active,
+    ...(data.changeover ? [0] : []),
     data.people.total - data.people.active,
     peopleWithKey,
     data.people.total - peopleWithKey,
@@ -311,13 +344,14 @@ function report(data: Data): string {
   section("1. PEOPLE AND SERVICE ACCOUNTS");
   lines.push(
     ...table(
-      ["all", "active", "disabled", "with a valid key", "without one"],
+      ["all", "active", ...(data.changeover ? ["waiting"] : []), "disabled", "with a valid key", "without one"],
       [people, ...accountRows, accountRow("All service accounts", accounts)],
     ),
     ...details(countBy(ofSort("unknown"), (account) => `unknown with the kind ${show(account.kind)}`)),
     "",
     "  A person counts as disabled when locked, removed, or expired.",
     "  A key is valid when it is active, has not expired, and its account is active.",
+    ...(data.changeover ? ["  A waiting account opens nothing until its app takes it over."] : []),
   );
 
   // 2. Keys
@@ -342,23 +376,24 @@ function report(data: Data): string {
   const adminWithoutRead = [...inGroup("organization.admin"), ...inGroup("organization.admin-partly")].filter(
     (key) => !key.scopes.includes("read"),
   );
-  lines.push(
-    "  Counted above: keys of the organization with admin but without read",
-    ...table(head, [
-      keyRow("All of them", adminWithoutRead),
-      keyRow(
-        "At an account with entries in the shared directory",
-        adminWithoutRead.filter((key) => data.directoryAccounts?.has(key.service_account_id)),
-      ),
-    ]),
-    "",
-    "  Keys of the organization with admin go on after the changeover and count as full access.",
-    "  Today they can already do what a full key can do, because Cloud counts only the highest",
-    "  level of a key. There is one exception: the search in the shared directory refuses a key",
-    "  without read. It opens with the changeover, so only the keys in the last line above can do",
-    "  more than today. Apps that are not part of Cloud were not checked.",
-    "",
-  );
+  if (!data.changeover)
+    lines.push(
+      "  Counted above: keys of the organization with admin but without read",
+      ...table(head, [
+        keyRow("All of them", adminWithoutRead),
+        keyRow(
+          "At an account with entries in the shared directory",
+          adminWithoutRead.filter((key) => data.directoryAccounts?.has(key.service_account_id)),
+        ),
+      ]),
+      "",
+      "  Keys of the organization with admin go on after the changeover and count as full access.",
+      "  Today they can already do what a full key can do, because Cloud counts only the highest",
+      "  level of a key. There is one exception: the search in the shared directory refuses a key",
+      "  without read. It opens with the changeover, so only the keys in the last line above can do",
+      "  more than today. Apps that are not part of Cloud were not checked.",
+      "",
+    );
   lines.push("  Keys at objects, by app, type, and highest level", ...(objectRows.length ? table(head, objectRows) : ["  None"]), "");
   lines.push(
     `  Accounts at objects that two or more valid keys share: ${shared.length}`,
@@ -387,7 +422,7 @@ function report(data: Data): string {
     ),
   );
 
-  // 3. Keys that end
+  // 3. The changeover: which keys end, or what it left behind
   const validIn = (...groups: string[]) => keys.filter((key) => key.valid && groups.includes(key.group));
   const ending = validIn("person.models", "person.other", "organization.models", "organization.other");
   const goingOn = validIn("organization.admin", "organization.admin-partly");
@@ -404,24 +439,49 @@ function report(data: Data): string {
       `    ${reason}`,
     ];
   };
-  section(`3. KEYS THAT END WITH THE CHANGEOVER: ${ending.length}`);
-  lines.push("  Valid keys of people and of the organization, the last used first.");
-  for (const key of ending)
+  if (data.changeover) {
+    const waiting = countBy(
+      accounts.filter((account) => account.status === "waiting"),
+      (account) => show(account.app_id),
+    );
+    const disabledByIt = accounts.filter((account) => account.status === "disabled" && data.changeover?.disabled.has(account.id));
+    section("3. THE CHANGEOVER TO ONE ACCOUNT FOR EACH API KEY");
+    lines.push(`  It ran at ${data.changeover.at}.`, "", "  Accounts that wait for their app, by app");
+    lines.push(...(waiting.length ? table(["accounts"], waiting) : ["  None"]));
+    lines.push("", `  Accounts that it disabled and that nobody has enabled since: ${disabledByIt.length}`);
+    if (disabledByIt.length > 0) lines.push("  To enable one: cld admin service-accounts enable <id> --yes");
+    for (const account of disabledByIt)
+      lines.push(
+        "",
+        `  ${account.id}`,
+        account.sort === "person"
+          ? `    of ${quote(account.display_name ?? "")}, user name ${quote(account.uid ?? "")}`
+          : account.sort === "code"
+            ? "    of Code that no longer exists"
+            : account.sort === "app"
+              ? `    of the app ${show(account.app_id)}`
+              : `    at ${objectOf(account)} ${show(account.resource_id)}`,
+      );
+  } else {
+    section(`3. KEYS THAT END WITH THE CHANGEOVER: ${ending.length}`);
+    lines.push("  Valid keys of people and of the organization, the last used first.");
+    for (const key of ending)
+      lines.push(
+        "",
+        ...entry(
+          key,
+          key.group.endsWith(".models")
+            ? "ends because it is only for AI models"
+            : `ends because it has only these scopes: ${showScopes(key.scopes)}`,
+        ),
+      );
     lines.push(
       "",
-      ...entry(
-        key,
-        key.group.endsWith(".models")
-          ? "ends because it is only for AI models"
-          : `ends because it has only these scopes: ${showScopes(key.scopes)}`,
-      ),
+      `  Not in this number: valid keys of the organization with admin but without read or write: ${goingOn.length}`,
+      "  They go on and count as full access.",
     );
-  lines.push(
-    "",
-    `  Not in this number: valid keys of the organization with admin but without read or write: ${goingOn.length}`,
-    "  They go on and count as full access.",
-  );
-  for (const key of goingOn) lines.push("", ...entry(key, `its scopes: ${showScopes(key.scopes)}`));
+    for (const key of goingOn) lines.push("", ...entry(key, `its scopes: ${showScopes(key.scopes)}`));
+  }
 
   // 4. Apps with several accounts
   const activeApps = ofSort("app").filter((account) => account.status === "active");
@@ -472,20 +532,36 @@ function report(data: Data): string {
   );
 
   // 6. Accounts that the changeover disables
-  const unused = ofSort("person", "object").filter(
-    (account) => account.status === "active" && account.validKeys.length === 0 && account.clients === 0,
-  );
-  section(`6. ACTIVE ACCOUNTS WITHOUT A VALID KEY AND WITHOUT AN OAUTH CLIENT: ${unused.length}`);
-  lines.push(
-    "  The changeover disables them.",
-    ...table(
-      ["accounts"],
-      [
-        ["Personal (user_delegated)", unused.filter((account) => account.sort === "person").length],
-        ["At an object (resource_bound)", unused.filter((account) => account.sort === "object").length],
-      ],
-    ),
-  );
+  if (!data.changeover) {
+    /** The one account that an app keeps for itself: the managed one, or else the oldest. */
+    const keptByApp = new Set(
+      ofSort("app")
+        .filter((account) => account.resource_id === account.app_id)
+        .filter(
+          (account, _, all) =>
+            account ===
+            (all.find((other) => other.managed_by_app === account.app_id) ?? all.find((other) => other.app_id === account.app_id)),
+        ),
+    );
+    const hasOwner = (account: Account) => /^code:(?:[^:]*[.][^:]*:[^]+|app:[^]+)$/.test(account.name) || data.codeAccounts.has(account.id);
+    const disables = (account: Account) =>
+      account.sort === "code"
+        ? !hasOwner(account)
+        : account.clients === 0 && !keptByApp.has(account) && account.validKeys.every((key) => ending.includes(key));
+    const disabled = (sort: Sort) => ofSort(sort).filter((account) => account.status === "active" && disables(account)).length;
+    const rows: TableRow[] = [
+      ["Personal (user_delegated)", disabled("person")],
+      ["At an object (resource_bound)", disabled("object")],
+      ["Of an app (resource_bound at cloud.app)", disabled("app")],
+      ["Of Code (code)", disabled("code")],
+    ];
+    section(`6. ACCOUNTS THAT THE CHANGEOVER DISABLES: ${rows.reduce((sum, [, count = 0]) => sum + count, 0)}`);
+    lines.push(
+      "  Active accounts that no valid key and no OAuth client uses afterward, and accounts of Code that",
+      "  no longer exists. The one account that an app keeps for itself is not among them.",
+      ...table(["accounts"], rows),
+    );
+  }
 
   // The printed rows, not the lists behind them, must add up to what the database counts.
   const sum = (rows: TableRow[]) => rows.reduce((total, [, all = 0]) => total + all, 0);

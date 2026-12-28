@@ -27,6 +27,7 @@ const personalActor: RequestActor = {
   },
   delegatedUser: user,
   scopes: [],
+  unscoped: true,
 };
 const authority = (actor: RequestActor, credentialKind: RequestAuthority["credentialKind"], scopes: string[] = []): RequestAuthority => ({
   actor,
@@ -39,6 +40,8 @@ test("role credentials preserve phone, machine and scope ceilings", () => {
   expect(approvalAdminActor(user.id, authority(sessionActor, "session"))).toEqual(sessionActor);
   expect(approvalAdminActor(user.id, authority({ ...sessionActor, sessionKind: "app" }, "session"))).toBeNull();
   expect(approvalAdminActor(user.id, authority(personalActor, "api_key"))).toMatchObject({ kind: "user", user });
+  // Only the missing limit opens everything; an empty list opens nothing.
+  expect(approvalAdminActor(user.id, authority({ ...personalActor, unscoped: undefined }, "api_key"))).toBeNull();
   expect(approvalAdminActor(user.id, authority(personalActor, "api_key", ["write"]))).toBeNull();
   expect(approvalAdminActor(user.id, authority(personalActor, "api_key", ["admin"]))).toMatchObject({ kind: "user", user });
   expect(approvalAdminActor(user.id, authority(sessionActor, "oauth", ["write"]))).toBeNull();

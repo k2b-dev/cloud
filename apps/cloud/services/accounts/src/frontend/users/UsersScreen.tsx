@@ -94,6 +94,8 @@ const statusChip = (t: ListMessages, entry: AccountDirectoryEntry) =>
     <Chip status="ok">{t.active}</Chip>
   ) : entry.status === "invited" ? (
     <Chip status="warn">{t.invited}</Chip>
+  ) : entry.status === "waiting" ? (
+    <Chip status="warn">{t.waiting}</Chip>
   ) : (
     <Chip status="bad">{entry.status === "expired" ? t.expired : t.disabled}</Chip>
   );

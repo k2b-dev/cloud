@@ -8,7 +8,7 @@ const accountId = "33333333-3333-4333-8333-333333333333";
 const keyId = "44444444-4444-4444-8444-444444444444";
 
 /** `owned` hands the account to the person, also for kinds that have no owner today. */
-const key = (kind: ServiceAccountKind, options: { owned?: boolean; scopes?: string[] } = {}): RequestAuthority => {
+const key = (kind: ServiceAccountKind, options: { owned?: boolean; scopes?: string[] | null } = {}): RequestAuthority => {
   const scopes = options.scopes ?? [];
   const account = {
     id: accountId,
@@ -29,6 +29,7 @@ const key = (kind: ServiceAccountKind, options: { owned?: boolean; scopes?: stri
     serviceAccount: account,
     delegatedUser: options.owned ? person : null,
     scopes,
+    ...(options.scopes === null ? { unscoped: true as const } : {}),
     credentialId: keyId,
     credentialExpiresAt: null,
   };
@@ -68,9 +69,11 @@ test("the type makes an application handle a missing person and offers no id of 
   expect(caller.account.ownerId).toBeUndefined();
 });
 
-test("no scopes mean no limit only for the key of a person", () => {
+test("no scopes mean no limit, and an empty list opens nothing for any owner", () => {
   const scopes = (authority: RequestAuthority) => requestCaller(authority).credential?.scopes;
-  expect(scopes(key("user_delegated", { owned: true }))).toBeNull();
+  expect(scopes(key("user_delegated", { owned: true, scopes: null }))).toBeNull();
+  expect(scopes(key("standalone", { scopes: null }))).toBeNull();
+  expect(scopes(key("user_delegated", { owned: true }))).toEqual([]);
   expect(scopes(key("user_delegated", { owned: true, scopes: ["read"] }))).toEqual(["read"]);
   expect(scopes(key("standalone"))).toEqual([]);
   expect(scopes(key("standalone", { owned: true }))).toEqual([]);
