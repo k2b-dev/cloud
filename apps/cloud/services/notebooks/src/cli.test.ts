@@ -92,8 +92,10 @@ test.each([
   ["table", "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |"],
   ["plan", "## Plan\nfirst\nlast"],
   ["data", "count: 4"],
+  // A handle above anything else covers one line, not the whole callout.
+  ["note", ":::warning"],
 ])("cat --block %s prints the whole block", async (name, printed) => {
-  const contentMd = `@list\n- one\n- two\n- three\n\n@table\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\n@data\n:::data\ncount: 4\n:::\n\n@plan\n## Plan\nfirst\nlast\n`;
+  const contentMd = `@list\n- one\n- two\n- three\n\n@table\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\n@data\n:::data\ncount: 4\n:::\n\n@plan\n## Plan\nfirst\nlast\n\n@note\n:::warning\nCareful\n:::\n`;
   const server = Bun.serve({
     port: 0,
     fetch: (request) =>
