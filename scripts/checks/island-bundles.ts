@@ -96,7 +96,11 @@ const budgets = [
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),
   // and the shared "+" menu of Spaces with its catalog; the quick add field loads when it opens.
   // Measured 2026-11-05: 1,079,170 B.
-  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1152 },
+  // Measured 2026-12-28 in the merge queue: 1,179,096 B, 552 B below the limit. Two finished pull requests that follow
+  // add 2,128 B: deleting and moving "this and the following ones" of a series (#6996) 977 B, and the dialogs with
+  // picture cards (#7104) 1,151 B, for an input that keeps its height, a card with room for its other sentence and the
+  // texts of the date cards. Three more KiB, 1,496 B headroom.
+  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1155 },
 ];
 const manifestSchema = z.object({ entries: z.record(z.string(), z.array(z.string())) });
 
