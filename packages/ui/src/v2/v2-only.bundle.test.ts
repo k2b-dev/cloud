@@ -576,8 +576,10 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
 // the page column in the head and the scale menu: 23,252 B. Measured 27.12.2026 with a newer state of the shown document,
 // which loads behind the pages and takes their place (#7018): 26,856 B. Measured 28.12.2026 with the small pages in the
 // two columns of the panel, which draw only what is near the view (#7013): 29,483 B.
+// Measured 28.12.2026 with two fingers that hold the pages while they zoom (#6893): 31,439 B, 974 B of it for the
+// ground around the pages, 239 B for the part under the fingers, and 710 B for drawing only after they let go.
 // The host serves pdf.js as a separate file.
-const lightboxPdfBudget = Math.ceil(29_483 * 1.05);
+const lightboxPdfBudget = Math.ceil(31_439 * 1.05);
 test("a PDF in the Lightbox brings its pages without a v1 viewer, within their measure", async () => {
   const pages = await islandModules(lightbox, "v2/lightbox-pdf.tsx");
   const sum = Object.values(pages).reduce((total, bytes) => total + bytes, 0);

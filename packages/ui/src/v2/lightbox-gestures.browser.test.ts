@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { pdfFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
 
@@ -460,13 +460,20 @@ describe("two fingers over the file", () => {
           await page.evaluate(() =>
             document.addEventListener("touchstart", ({ target }) => Object.assign(window, { finger: target }), { once: true }),
           );
-          const at = { x: 200, y: 330 };
+          // on the first page also after the finger scrolled as far as it moves, never between two pages
+          const at = { x: 200, y: 230 };
           const [left, right] = pair(at, 80);
           if (scrolled) {
             await send("touchStart", [{ x: left!.x, y: left!.y + 120 }]);
             for (let step = 1; step <= 6; step++) await send("touchMove", [{ x: left!.x, y: left!.y + 120 - step * 20 }]);
+            // the finger rests, and the browser has scrolled as far as it moved
+            await page.waitForFunction(async () => {
+              const area = document.querySelector(".k2-lightbox-pdf")!;
+              const top = area.scrollTop;
+              for (let frame = 0; frame < 6; frame++) await new Promise(requestAnimationFrame);
+              return top > 40 && area.scrollTop === top;
+            });
             await settled(page);
-            expect(await page.locator(".k2-lightbox-pdf").evaluate((area) => area.scrollTop)).toBeGreaterThan(40);
           }
           const part = await partUnder(page, at);
           const before = await percent(page);
@@ -546,9 +553,9 @@ describe("what happens while two fingers hold the file", () => {
       const count = () => page.locator("[data-pdf-page]").count();
       const part = await partUnder(page, at);
       await zoomWith(page, "touch", at, 1.4);
-      await page.evaluate(() => window.newerState("/newer.pdf"));
       const answered = page.waitForResponse((response) => response.url().endsWith("newer.pdf"));
-      await answered.catch(() => {});
+      await page.evaluate(() => window.newerState("/newer.pdf"));
+      await answered;
       await settled(page);
       for (const apart of [120, 130, 140]) {
         await page.evaluate((fingers) => window.hands.touch("touchmove", fingers), pair(at, apart));
@@ -665,7 +672,7 @@ describe("the browser zooms its page nowhere in the viewer", () => {
       await settled(page);
       await still(page, [".k2-menu", ".k2-menu [role=menuitemradio]"]);
       await page.keyboard.press("Escape");
-      await page.locator(".k2-lightbox-edge").first().hover();
+      await hoverInPlace(page.locator(".k2-lightbox-edge").first());
       await page.locator(".k2-tip").filter({ visible: true }).first().waitFor();
       await still(page, [".k2-tip"]);
     } finally {
