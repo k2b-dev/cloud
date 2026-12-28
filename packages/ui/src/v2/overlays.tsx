@@ -253,7 +253,7 @@ const DialogRoot = (incoming: DialogProps) => {
     // The foot grows or shrinks alone: the dialog keeps its top and grows down as far as its air allows, a sheet keeps
     // its box, and the content gives the rest and scrolls. The dialog moves up only where the field in use would not
     // stay whole in sight, a sheet only where the field alone does not fit.
-    // Lines typed since then take the room that is left free, and the content scrolls for the rest.
+    // Lines typed since then take the room that is left free, and for the rest a sheet grows with them, as at rest.
     const hold = (dialog: HTMLElement, content: HTMLElement, field: HTMLElement | undefined, grown: number, typedBy: number) => {
       const sheet = isSheet(dialog);
       const height = dialog.offsetHeight;
@@ -261,7 +261,7 @@ const DialogRoot = (incoming: DialogProps) => {
       const frame = height - shown + grown;
       const top = topOf(dialog);
       const needed = content.scrollHeight;
-      let room = (sheet ? height : window.innerHeight - 32 - top) - frame;
+      let room = (sheet ? Math.min(height + Math.max(0, typedBy), window.innerHeight - 48) : window.innerHeight - 32 - top) - frame;
       // never so tall that content scrolled to its end has to scroll back
       if (content.scrollTop > 0) {
         const kept = content.style.maxHeight ? px(content.style.maxHeight) + typedBy : 0;

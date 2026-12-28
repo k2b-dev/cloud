@@ -188,18 +188,20 @@ for (const width of [1440, 390])
     }, 60_000);
 
 for (const width of [1440, 390])
-  test(`${width} px: typed lines that wrap while a status stands move no sheet, and the next change of the status moves none either`, async () => {
+  test(`${width} px: typed lines that wrap after a status came, and after it went, stay whole in sight, and no change of the status moves the sheet`, async () => {
     await withPage(width, async (page) => {
       for (const fields of [2, 5]) {
         await open(page, { fields, several: fields - 1 });
         await page.locator(".k2-dialog-body textarea").click();
         await type(page, "!");
         await say(page, long, `${fields} fields, first words`);
-        const { top } = await read(page);
-        await type(page, " Ein Satz, der über mehrere Zeilen läuft, ohne dass jemand Enter drückt, und dann noch einer dazu.");
-        if (width < 1024) expect((await read(page)).top).toBe(top);
+        const lines = " Ein Satz, der über mehrere Zeilen läuft, ohne dass jemand Enter drückt, und dann noch einer dazu.";
+        await type(page, lines);
+        expect((await read(page)).covered).toBe(0);
         await say(page, short, `${fields} fields, other words`);
         await say(page, undefined, `${fields} fields, no words`);
+        await type(page, lines);
+        expect((await read(page)).covered).toBe(0);
       }
     });
   }, 40_000);
