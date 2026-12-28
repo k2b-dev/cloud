@@ -3,7 +3,9 @@ import { resolve } from "node:path";
 import type { WidgetResponse, WidgetStreamLine } from "@k2b/cloud/contracts";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, missedByFinger, offLook, settled } from "../../../../../../packages/ui/test/browser";
-import type { DashboardBoardEntry, DashboardCatalogWidget, DashboardSettings } from "../shared";
+import { dialogPlaces } from "../../../../../../packages/ui/test/dialog-places";
+import { inSmallWindow } from "../../../../../../packages/ui/test/dialog-small-window";
+import type { DashboardAppSummary, DashboardBoardEntry, DashboardCatalogWidget, DashboardSettings } from "../shared";
 
 import type { DashboardHomeProps } from "./dashboard-home";
 
@@ -282,6 +284,10 @@ afterAll(async () => {
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
 const phone: View = { width: 390, height: 844, touch: true };
+const shots = process.env.CLOUD_DASHBOARD_SHOTS;
+const shoot = async (page: Page, name: string) => {
+  if (shots) await page.screenshot({ path: resolve(shots, `${name}.png`) });
+};
 
 const open = async (view: View, options: { lang?: string; props?: DashboardHomeProps; engine?: Browser } = {}) => {
   props = options.props ?? baseProps;
@@ -881,12 +887,12 @@ describe("the dashboard on v2 in a browser", () => {
       const dialog = page.getByRole("dialog", { name: "Add shortcut" });
       await dialog.waitFor();
       await dialog.getByRole("textbox", { name: "Title" }).fill("Wiki");
-      await dialog.getByRole("textbox", { name: "URL" }).fill("example.org/wiki");
+      await dialog.getByRole("textbox", { name: "Address" }).fill("example.org/wiki");
       await dialog.getByRole("button", { name: /^Icon/ }).click();
       await page.getByRole("searchbox", { name: "Search" }).fill("book");
       await page.getByRole("gridcell", { name: "Book", exact: true }).click();
       await dialog.getByRole("button", { name: "Icon Book" }).waitFor();
-      await dialog.getByRole("button", { name: "Add shortcut" }).click();
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
       await dialog.waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Done" }).first().click();
       await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
@@ -900,6 +906,81 @@ describe("the dashboard on v2 in a browser", () => {
       await close();
     }
   }, 30_000);
+
+  const shortcutApps: DashboardAppSummary[] = [
+    { id: "spaces", name: "Spaces", icon: "ti ti-layout-kanban", href: "/app/spaces", description: "Plan work" },
+    { id: "files", name: "Files", icon: "ti ti-folders", href: "/app/files", description: "Keep files" },
+  ];
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px a shortcut leads to an app or a website, and nothing moves while a person chooses and types`, async () => {
+      const { page, close } = await open(view, { props: { ...baseProps, apps: shortcutApps } });
+      try {
+        await allLoaded(page);
+        const start = page.getByRole("button", { name: "Shortcut" });
+        await start.click();
+        const dialog = page.getByRole("dialog", { name: "Add shortcut" });
+        await dialog.waitFor();
+        const app = dialog.getByRole("radio", { name: "To an app" });
+        const website = dialog.getByRole("radio", { name: "To a website" });
+        const title = dialog.getByRole("textbox", { name: "Title" });
+        const address = dialog.getByRole("textbox", { name: "Address" });
+        const add = dialog.getByRole("button", { name: "Add", exact: true });
+        expect(await app.isChecked()).toBe(true);
+        // the first focus is the question's
+        expect(await app.evaluate((input) => input === document.activeElement)).toBe(true);
+        expect(await title.count()).toBe(0);
+        const before = await dialogPlaces(dialog);
+        await shoot(page, `shortcut-app-${view.width}`);
+        await page.keyboard.press("ArrowRight");
+        expect(await website.isChecked()).toBe(true);
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await add.isDisabled()).toBe(true);
+        await title.fill("Wiki");
+        await address.fill("ftp://example.org");
+        // the hint's words turn into the error's, at the field and in the hint's place
+        await dialog.getByRole("alert").getByText("Use a web address").waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await add.isDisabled()).toBe(true);
+        await shoot(page, `shortcut-error-${view.width}`);
+        // the other kind and back: nothing typed is lost
+        await app.check();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await website.check();
+        expect([await title.inputValue(), await address.inputValue()]).toEqual(["Wiki", "ftp://example.org"]);
+        await address.fill("example.org/wiki");
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await shoot(page, `shortcut-website-${view.width}`);
+        expect(await inSmallWindow(dialog)).toEqual({ buttons: true, end: true });
+        // Cancel and Escape close it, and what was typed is there again
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await dialog.waitFor({ state: "detached" });
+        await start.click();
+        await dialog.waitFor();
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        await start.click();
+        await dialog.waitFor();
+        expect([await title.inputValue(), await address.inputValue()]).toEqual(["Wiki", "example.org/wiki"]);
+        await add.click();
+        await dialog.waitFor({ state: "detached" });
+        await start.click();
+        await app.check();
+        await dialog.getByRole("combobox", { name: "App" }).click();
+        await page.getByRole("option", { name: "Files", exact: true }).click();
+        await add.click();
+        await dialog.waitFor({ state: "detached" });
+        await page.getByRole("button", { name: "Done" }).first().click();
+        await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
+        // what is saved is what the dialog saved before it had cards
+        const id = expect.any(String);
+        expect(saved.at(-1)!.shortcuts.slice(-2)).toEqual([
+          { id, kind: "link", title: "Wiki", href: "https://example.org/wiki", icon: "ti ti-link" },
+          { id, kind: "app", appId: "files" },
+        ]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
 
   test("what the server render answered is not asked again", async () => {
     const { page, close } = await open(desktop, {

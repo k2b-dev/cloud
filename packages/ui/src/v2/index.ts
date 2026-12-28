@@ -223,7 +223,14 @@ export {
   type WorkspaceProps,
 } from "./layout";
 // the large view of files: a shell whose frame loads when one opens (#6121)
-export { Lightbox, type LightboxAction, type LightboxItem, type LightboxProps, type LightboxRenderers } from "./lightbox";
+export {
+  Lightbox,
+  type LightboxAction,
+  type LightboxFact,
+  type LightboxItem,
+  type LightboxProps,
+  type LightboxRenderers,
+} from "./lightbox";
 // groups inside one list ("Heute · 20"): a module of its own, so a list without groups loads none of it
 export { ListGroup, type ListGroupProps } from "./list-group";
 // rows on their way, and the parts of an own drawing on its way: a module of its own, so an island without them loads none

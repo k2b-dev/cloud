@@ -163,9 +163,15 @@ describe("Notebook attachment preview", () => {
       expect(lightbox()).toBeNull();
 
       // A table keeps its original bytes, so its encoding setting can read a Windows-1252 export. The menu offers no
-      // Copy text, which could not follow that setting.
-      tile(6).click();
-      await settle();
+      // Copy text, which could not follow that setting. The setting stands in the panel, which a wide viewer opens.
+      const measured = Object.getOwnPropertyDescriptor(dom.window.HTMLElement.prototype, "clientWidth")!;
+      Object.defineProperty(dom.window.HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1440 });
+      try {
+        tile(6).click();
+        await settle();
+      } finally {
+        Object.defineProperty(dom.window.HTMLElement.prototype, "clientWidth", measured);
+      }
       expect(await actions()).toEqual(["Save to…"]);
       const encodingSelect = [...dom.document.querySelectorAll<HTMLElement>(".k2-lightbox-field")]
         .find((field) => field.textContent?.includes("Encoding"))

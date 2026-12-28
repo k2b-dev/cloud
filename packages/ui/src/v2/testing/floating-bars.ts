@@ -10,7 +10,7 @@ export type FloatingBarParts = {
   words?: string;
   /** Symbols in a bar (not text) that must reach 3:1 on its surface. */
   marks?: string;
-  /** The filled action, whose words stand on the bar's ink. */
+  /** The main action, whose words are blue, on its own ground where it has one. */
   filled?: string;
 };
 
@@ -19,7 +19,7 @@ export type FloatingBarReading = {
   bar: string;
   /** Surface, ink and shadow: the same for every floating bar on a page. */
   look: [string, string, string];
-  /** The bar's radius, and the radius of the control in its right corner. */
+  /** The bar's radius, and the radius of the control in its right corner, as drawn: never more than half the height. */
   radius: number;
   cornerRadius: number;
   /** The room between that control and the bar's right, top and bottom edge (inside its border). */
@@ -31,7 +31,7 @@ export type FloatingBarReading = {
    * leads with words of its own (a count, a statement), whose edge is a text edge, not a control's.
    */
   left: number | null;
-  /** The lowest contrast of its words and of its symbols, and of the filled action's words (null without one). */
+  /** The lowest contrast of its words and of its symbols, and of the main action's words (null without one). */
   words: number;
   marks: number;
   filled: number | null;
@@ -109,17 +109,14 @@ export const readFloatingBars = (page: Page, parts: FloatingBarParts = {}): Prom
             .filter((part) => seen(part) && !part.closest(selectors.filled))
             .map((part) => contrast(rgb(getComputedStyle(part).color, style.backgroundColor), ground));
         const primary = bar.querySelector<HTMLElement>(selectors.filled);
-        const filled = primary
-          ? contrast(
-              rgb(getComputedStyle(primary).color, getComputedStyle(primary).backgroundColor),
-              rgb(getComputedStyle(primary).backgroundColor),
-            )
-          : null;
+        // over the bar: a ground of its own may be clear
+        const under = primary && rgb(getComputedStyle(primary).backgroundColor, style.backgroundColor);
+        const filled = under ? contrast(rgb(getComputedStyle(primary!).color, `rgb(${under.join(" ")})`), under) : null;
         return {
           bar: bar.className,
           look: [style.backgroundColor, style.color, style.boxShadow] as [string, string, string],
-          radius: Number.parseFloat(style.borderTopRightRadius),
-          cornerRadius: Number.parseFloat(getComputedStyle(corner).borderTopRightRadius),
+          radius: Math.min(Number.parseFloat(style.borderTopRightRadius), box.height / 2),
+          cornerRadius: Math.min(Number.parseFloat(getComputedStyle(corner).borderTopRightRadius), place.height / 2),
           right: box.right - place.right - bar.clientLeft,
           top: place.top - box.top - bar.clientTop,
           bottom: box.bottom - place.bottom - bar.clientTop,
