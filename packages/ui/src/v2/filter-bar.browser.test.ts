@@ -809,7 +809,7 @@ test("a view that fails to update says so and offers to try again", async () => 
     });
     await page.getByRole("button", { name: "Ansicht" }).click();
     await page.getByRole("menuitem", { name: /„Teure Möbel“ aktualisieren/ }).click();
-    await page.getByText("Ansicht nicht gespeichert").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Ansicht nicht gespeichert").waitFor();
     await page.evaluate(() => {
       window.__failStore = false;
     });
