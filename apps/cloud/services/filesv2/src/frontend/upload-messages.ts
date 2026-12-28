@@ -54,10 +54,11 @@ const messages = i18n.define({
           cancelled: "Cancelled",
         })[status],
       failed: "Could not be uploaded",
+      // A row shows one line, so the first sentence is the cause and fits a phone; the hint of "Try again" has the rest.
       // "Try again" sends the file under the name it was chosen with, so only a new name in Files makes it work.
       folderThere: "A folder here has this name. Rename it and try again, or choose the file again under another name.",
       fileThere: (folder: string) =>
-        `“${folder}” is a file here, not a folder. Rename it and try again, or choose the folder again under another name.`,
+        `A file here has the folder's name. Rename the file “${folder}” and try again, or choose the folder again under another name.`,
       notFoldersTitle: (n: number) => `${n === 1 ? "Folder" : "Folders"} not created`,
       notFolders: (names: readonly string[]) =>
         names.length === 1
@@ -151,7 +152,7 @@ const messages = i18n.define({
       folderThere:
         "Hier heißt schon ein Ordner so. Benenne ihn um und versuch es erneut, oder wähl die Datei unter einem anderen Namen neu aus.",
       fileThere: (folder: string) =>
-        `„${folder}“ ist hier eine Datei, kein Ordner. Benenne sie um und versuch es erneut, oder wähl den Ordner unter einem anderen Namen neu aus.`,
+        `Hier heißt eine Datei wie der Ordner. Benenne die Datei „${folder}“ um und versuch es erneut, oder wähl den Ordner unter einem anderen Namen neu aus.`,
       notFoldersTitle: () => "Ordner nicht erstellt",
       notFolders: (names: readonly string[]) =>
         names.length === 1

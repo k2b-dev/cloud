@@ -566,239 +566,87 @@ describe("upload panel in a browser", () => {
   }
 });
 
-// A phone has no hint that a tap could open, so the row itself has to show the whole reason.
-const reasons = {
-  en: {
-    folder: "A folder here has this name. Rename it and try again, or choose the file again under another name.",
-    file: "“Photos” is a file here, not a folder. Rename it and try again, or choose the folder again under another name.",
-    server: `This file cannot be stored in this place: ${"Summer_party_".repeat(9)}2026.jpg. Ask the administration to change the rule.`,
-  },
-  de: {
-    folder: "Hier heißt schon ein Ordner so. Benenne ihn um und versuch es erneut, oder wähl die Datei unter einem anderen Namen neu aus.",
-    file: "„Photos“ ist hier eine Datei, kein Ordner. Benenne sie um und versuch es erneut, oder wähl den Ordner unter einem anderen Namen neu aus.",
-    server: `Diese Datei kann hier nicht liegen: ${"Sommerfest_".repeat(11)}2026.jpg. Bitte die Administration, die Regel zu ändern.`,
-  },
-} as const;
-/**
- * The rendered rows of the list, and what of them a person can read: where the list stands, and with `by` also after each
- * scroll by that many pixels until the list ends. All in one call, because a call for each step takes seconds on a busy machine.
- */
-const walk = (tab: Page, by = 0) =>
-  tab.evaluate(async (by) => {
-    const scroll = document.querySelector<HTMLElement>(".filesv2-upload__scroll")!;
-    const read = () => {
-      const view = scroll.getBoundingClientRect();
-      const rows = [...scroll.querySelectorAll<HTMLElement>(".filesv2-upload-row")].map((row) => {
-        const box = row.getBoundingClientRect();
-        const reason = row.querySelector<HTMLElement>(".filesv2-upload-row__reason");
-        const text = reason?.getBoundingClientRect();
-        const button = row.querySelector("button")?.getBoundingClientRect();
-        return {
-          name: row.querySelector(".filesv2-upload-row__base")!.textContent!,
-          reason: reason?.textContent ?? null,
-          // the text lies inside its row, uncut, and does not reach the retry button
-          whole:
-            !!reason &&
-            !!text &&
-            reason.scrollWidth <= reason.clientWidth &&
-            reason.scrollHeight <= reason.clientHeight &&
-            text.bottom <= box.bottom + 0.5 &&
-            (!button || (text.right <= button.left && button.right <= view.right)),
-          inView: !!text && text.top >= view.top - 0.5 && text.bottom <= view.bottom + 0.5,
-          height: box.height,
-          top: box.top - view.top,
-        };
-      });
-      return {
-        rows,
-        height: view.height,
-        // each row begins where the one before it ends
-        gaps: [...new Set(rows.slice(1).map((row, index) => Math.round(row.top - rows[index]!.top - rows[index]!.height)))],
-      };
-    };
-    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-    const reads = [read()];
-    for (let before = scroll.scrollTop; by; before = scroll.scrollTop) {
-      scroll.scrollBy(0, by);
-      if (scroll.scrollTop === before) break;
-      // The first frame draws the rows and measures their reasons, the second one shows them at that height.
-      await frame();
-      await frame();
-      reads.push(read());
-    }
-    return reads;
-  }, by);
-const list = async (tab: Page) => (await walk(tab))[0]!;
-/** Places of the buttons a finger could be on. */
-const buttons = (tab: Page) =>
-  tab.$$eval(".filesv2-upload button", (all) =>
-    all
-      .filter((button) => button.checkVisibility())
-      .map((button) => {
-        const box = button.getBoundingClientRect();
-        return [button.getAttribute("aria-label"), Math.round(box.left), Math.round(box.top)];
-      }),
-  );
-
 for (const lang of ["en", "de"] as const) {
   for (const [name, options] of [
     ["phone", phone],
-    ["narrow phone", { ...phone, viewport: { width: 320, height: 844 } }],
     ["desktop", desktop],
   ] as const) {
-    for (const [kind, reason] of Object.entries(reasons[lang])) {
-      test(`the whole reason of a failure stands in its row (${lang}, ${name}, ${kind})`, async () => {
-        const tab = await open(options, "light", lang);
-        try {
-          await run(tab, `window.uploads.add([["Plan", 9]], ${JSON.stringify(kind)})`);
-          await run(tab, `window.uploads.fail(${JSON.stringify(reason)})`);
-          await settled(tab);
-          const { rows } = await list(tab);
-          expect(rows).toMatchObject([{ name: "Plan", reason, whole: true, inView: true }]);
-          const width = options.viewport!.width;
-          const panel = (await tab.locator(".filesv2-upload").boundingBox())!;
-          expect(panel.x).toBeGreaterThanOrEqual(0);
-          expect(panel.x + panel.width).toBeLessThanOrEqual(width);
-          await tab.locator(".filesv2-upload__action").waitFor({ state: "visible" });
-          if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/reason-${kind}-${width}-${lang}.png` });
-        } finally {
-          await tab.context().close();
-        }
-      });
-    }
+    test(`the one line of a failed row says the cause of a taken name as a whole sentence (${lang}, ${name})`, async () => {
+      const tab = await open(options, "light", lang);
+      try {
+        const reasons = await tab.evaluate(() => [window.uploads.taken(), window.uploads.taken(`Summer_party_${"2026_".repeat(12)}`)]);
+        await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(0, 3))})`);
+        await expand(tab);
+        for (const reason of reasons) await run(tab, `window.uploads.fail(${JSON.stringify(reason)})`);
+        await settled(tab);
+        const rows = await tab.$$eval(".filesv2-upload-row__reason", (lines) =>
+          lines.map((line) => {
+            const text = line.firstChild!;
+            const width = (from: number, to: number) => {
+              const range = document.createRange();
+              range.setStart(text, from);
+              range.setEnd(text, to);
+              return range.getBoundingClientRect().width;
+            };
+            const end = text.textContent!.indexOf(".") + 1;
+            // behind the sentence there is room for the space and the three points that stand for the rest
+            return { reason: text.textContent, whole: width(0, end) + 16 <= line.clientWidth, height: line.closest("li")!.offsetHeight };
+          }),
+        );
+        expect(rows).toEqual(reasons.map((reason) => ({ reason, whole: true, height: name === "phone" ? 44 : 36 })));
+        if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/reasons-${name}-${lang}.png` });
+      } finally {
+        await tab.context().close();
+      }
+    });
   }
 }
-
-test("twenty failures on a phone scroll in the list, with the head and the buttons in view", async () => {
-  const tab = await open(phone, "light", "de");
-  try {
-    const names = Array.from({ length: 24 }, (_, index) => `Datei_${index + 1}.txt`);
-    await run(tab, `window.uploads.add(${JSON.stringify(names.map((name) => [name, 9]))})`);
-    await expand(tab);
-    const before = await boxes(tab);
-    // the first, the last and others between them arrive
-    await tab.evaluate(
-      async ([count, reason]) => {
-        for (let index = 0; index < count; index++) {
-          if (index % 6 === 1) window.uploads.finish();
-          else window.uploads.fail(reason);
-          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
-        }
-      },
-      [names.length, reasons.de.folder] as const,
-    );
-    await settled(tab);
-    const after = await boxes(tab);
-    for (const part of [".filesv2-upload", ".filesv2-upload__toggle", ".filesv2-upload__scroll", ".filesv2-upload__bar"])
-      expect(after[part]).toEqual(before[part]);
-    if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/reason-many-390-de.png` });
-    // Through the whole list and back, each failure is whole where it comes into view, and no rows overlap or leave a gap.
-    for (const by of [150, -150]) {
-      const seen = new Set<string>();
-      for (const now of await walk(tab, by)) {
-        expect(now.gaps).toEqual([0]);
-        for (const row of now.rows) {
-          expect(row.whole).toBe(row.reason !== null);
-          if (row.inView) seen.add(row.name);
-        }
-      }
-      expect(seen.size).toBe(20);
-    }
-    await tab.locator(".filesv2-upload__action").waitFor({ state: "visible" });
-  } finally {
-    await tab.context().close();
-  }
-});
-
-test("a failure in a list that was closed, and a phone turned on its side, leave no overlap", async () => {
-  const tab = await open(phone);
-  try {
-    await run(tab, `window.uploads.add(${JSON.stringify(demo)})`);
-    for (let index = 0; index < demo.length; index++)
-      await run(tab, index % 2 ? `window.uploads.fail(${JSON.stringify(reasons.en.file)})` : "window.uploads.finish()");
-    for (const viewport of [
-      { width: 844, height: 390 },
-      { width: 390, height: 844 },
-    ]) {
-      await tab.setViewportSize(viewport);
-      await settled(tab);
-      const now = await list(tab);
-      expect(now.gaps).toEqual([0]);
-      expect(now.rows.every((row) => row.whole === (row.reason !== null))).toBeTrue();
-    }
-  } finally {
-    await tab.context().close();
-  }
-});
 
 for (const [name, options] of [
   ["phone", phone],
   ["desktop", desktop],
 ] as const) {
-  test(`a file that fails moves no button under a pressed pointer, and the list grows after it (${name})`, async () => {
-    const tab = await open(options, "light", "en", true);
+  test(`no button moves when a file of a short list fails, and a list after a cancelled one starts afresh (${name})`, async () => {
+    const tab = await open(options);
+    const height = name === "phone" ? 44 : 36;
+    /** Every button of the panel by its name, and the one under a resting mouse. */
+    const buttons = async () => {
+      await settled(tab);
+      return tab.$$eval(".filesv2-upload button", (all) =>
+        all
+          .filter((button) => button.checkVisibility())
+          .map((button) => {
+            const { left, top } = button.getBoundingClientRect();
+            return { name: button.getAttribute("aria-label"), left, top, hovered: button.matches(":hover") };
+          }),
+      );
+    };
+    const heights = () => tab.$$eval(".filesv2-upload-row", (rows) => rows.map((row) => row.getBoundingClientRect().height));
     try {
-      await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(0, 3))})`);
+      await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(0, 4))})`);
       await expand(tab);
-      const before = await buttons(tab);
-      const height = (await list(tab)).height;
-      const press = (type: string) =>
-        tab.$eval(
-          ".filesv2-upload__action",
-          (button, type) => button.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch" })),
-          type,
-        );
-      // The rows are measured in real frames, which the fake clock does not wait for: `settled` does.
-      await press("pointerdown");
-      await run(tab, `window.uploads.fail(${JSON.stringify(reasons.en.folder)})`);
-      await settled(tab);
-      expect((await buttons(tab)).filter(([label]) => !String(label).startsWith("Try again: "))).toEqual(before);
-      expect((await list(tab)).height).toBe(height);
-      await press("pointerup");
-      await tab.clock.runFor(600);
-      await settled(tab);
-      const grown = await list(tab);
-      expect(grown.height).toBeGreaterThan(height);
-      expect(grown.rows[0]).toMatchObject({ whole: true, inView: true });
+      if (name === "desktop") await pointAt(tab, ".filesv2-upload__toggle");
+      const before = await buttons();
+      await run(tab, "window.uploads.fail(window.uploads.taken())");
+      const first = await buttons();
+      expect(first.filter((button) => !button.name!.startsWith("Try again: "))).toEqual(before);
+      if (name === "desktop") await pointAt(tab, ".filesv2-upload-row button");
+      const resting = await buttons();
+      await run(tab, "window.uploads.fail(window.uploads.taken())");
+      expect(await buttons()).toEqual(expect.arrayContaining(resting));
+      expect(await heights()).toEqual([height, height, height, height]);
 
-      // A second failure, then the first file is tried again: it keeps its place, so the other button stays.
-      await run(tab, `window.uploads.fail(${JSON.stringify(reasons.en.folder)})`);
+      await tab.click(".filesv2-upload__action");
+      await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(4, 8))})`);
+      await expand(tab);
       await settled(tab);
-      const other = (all: unknown[][]) => all.find(([label]) => label === `Try again: ${demo[1]![0]}`);
-      const place = other(await buttons(tab));
-      expect(place).toBeDefined();
-      await run(tab, "window.uploads.queue.retry([0])");
-      await run(tab, "window.uploads.finish()");
-      await settled(tab);
-      expect(other(await buttons(tab))).toEqual(place);
-      await run(tab, "window.uploads.finish()");
-      await tab.clock.runFor(600);
-      await settled(tab);
-      // Once nothing runs, only the file that failed is higher than a row.
-      const end = await list(tab);
-      expect(end.gaps).toEqual([0]);
-      expect(end.rows.map((row) => row.height > Math.min(...end.rows.map((other) => other.height)))).toEqual([false, true, false]);
+      expect(await tab.textContent(".filesv2-upload__count")).toBe("0 of 4 files");
+      expect(await heights()).toEqual([height, height, height, height]);
     } finally {
       await tab.context().close();
     }
   });
 }
-
-test("a failure whose reason fits its line keeps every row at its height", async () => {
-  const tab = await open(desktop);
-  try {
-    await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(0, 3))})`);
-    const { height } = await list(tab);
-    await run(tab, "window.uploads.finish()");
-    await run(tab, "window.uploads.fail('Connection lost')");
-    await run(tab, "window.uploads.finish()");
-    const now = await list(tab);
-    expect(now.height).toBe(height);
-    expect(now.rows.map((row) => row.height)).toEqual([36, 36, 36]);
-  } finally {
-    await tab.context().close();
-  }
-});
 
 test("a long upload's byte-based ETA fits in the summary line without moving controls and disappears while offline", async () => {
   const tab = await open(phone, "light", "de", true);

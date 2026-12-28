@@ -200,7 +200,7 @@ test("the same name in another case is another file and asks nothing", async () 
 
 const FOLDER_THERE = "A folder here has this name. Rename it and try again, or choose the file again under another name.";
 const fileThere = (name: string) =>
-  `“${name}” is a file here, not a folder. Rename it and try again, or choose the folder again under another name.`;
+  `A file here has the folder's name. Rename the file “${name}” and try again, or choose the folder again under another name.`;
 const reasons = () => queue.batch.rows.map((row) => row.reason);
 
 test.each([
