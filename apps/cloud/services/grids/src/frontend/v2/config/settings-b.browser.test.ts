@@ -115,7 +115,7 @@ describe("the tab Darstellung", () => {
       expect(await name.inputValue()).toBe("Teil");
       // the save nobody pressed failed: the bar says so at once, with its red sign and the reason
       expect(words(await bar(tab).innerText())).toContain("Nicht gespeichert: Die Darstellung ließ sich nicht speichern");
-      expect(await bar(tab).locator(".k2-bars-bad").isVisible()).toBe(true);
+      await bar(tab).locator(".k2-bars-bad").waitFor({ state: "visible" });
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).waitFor();
       expect(await top()).toBe(before);
       // the bar alone says it: no toast repeats it
