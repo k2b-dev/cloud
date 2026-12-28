@@ -1230,20 +1230,36 @@ for (const width of [1440, 390])
     });
   }, 30_000);
 
-// The browser tells the row that came under a resting mouse of a move, although nobody moved it.
+// The browser tells the row that came under a resting mouse of a move, although nobody moved it. It does so only now and
+// then, so the test sends that move itself.
 for (const width of [1440, 390])
   test(`${width} px: a row that comes under the resting mouse is not marked, so a second Enter takes nobody`, async () => {
     await withPage({ scene: "entered", width }, async (page) => {
       const { input, holds, find, again } = await enter(page, staying["several people"]);
-      await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+      const at = await middle(page.getByRole("option", { name: "Ada Conrad", exact: true }));
+      await page.evaluate(() => {
+        document.addEventListener(
+          "pointerdown",
+          ({ clientX, clientY }) => Object.assign(document.body.dataset, { x: clientX, y: clientY }),
+          true,
+        );
+      });
+      await page.mouse.click(at.x, at.y);
       const expected = [...(await holds())];
       for (const name of ["Clara Haas", "Ben Haas", "Dario Haas"]) {
         await find(name);
         await input.press("Enter");
         await again(name);
         expected.push(name);
-        // longer than the browser takes to send that move
-        await page.waitForTimeout(600);
+        await settled(page);
+        const told = await page.evaluate(() => {
+          const [clientX, clientY] = [Number(document.body.dataset.x), Number(document.body.dataset.y)];
+          const row = document.elementFromPoint(clientX, clientY)?.closest('[role="option"]');
+          row?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX, clientY }));
+          return !!row;
+        });
+        expect(told).toBe(true);
+        await settled(page);
         expect(await page.locator('[role="option"][data-highlighted]').count()).toBe(0);
         await input.press("Enter");
         expect(await holds()).toEqual(expected);
