@@ -99,9 +99,9 @@ const ROOMY = 1120;
 const SCROLLS = /^(?:ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/;
 /**
  * The floating bars, in pixels; v2.css draws them. The strip starts right of the room for the widest `tools`, so it stays
- * where it is whether a file has tools or not.
+ * where it is whether a file has tools or not. Beside an open search the name keeps its sign and some letters.
  */
-const BARS = { between: 8, tools: 352, thumb: 38, count: 100, close: 52 };
+const BARS = { between: 8, tools: 352, thumb: 38, count: 100, close: 52, name: 140 };
 
 /** The text renderer needs the full stylesheet of @k2b/ui, whose tokens stand on its `.k2b-ui` scope. */
 const fullSheet = (inside: Element) => getComputedStyle(inside).getPropertyValue("--k2b-surface").trim() !== "";
@@ -385,7 +385,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   /** The room of the bars beside the panel: from the first in the head to its last. */
   const [room, setRoom] = createSignal(0);
   /** The search stands before the commands, or below them where the name would lose its place. */
-  const searchBelow = () => room() - commandsWidth() - 2 * BARS.between - BARS.close - 60 < 220;
+  const searchBelow = () => room() - commandsWidth() - 2 * BARS.between - BARS.close - BARS.name < 220;
   /** A picture or pages, drawn or still loading; never a file that failed. */
   const scaled = () => zoomable(kind()) && state() !== "failed";
   /** The scale can change: the file is drawn. */

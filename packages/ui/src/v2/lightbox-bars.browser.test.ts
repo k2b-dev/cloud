@@ -650,7 +650,8 @@ describe("the floating bars of the viewer (#6893)", () => {
         expect(open.search?.height).toBe(44);
         expect(open.search!.width).toBeGreaterThanOrEqual(220);
         // the name keeps room for some letters, and gets all of it back
-        expect(open.name!.width).toBeGreaterThanOrEqual(60);
+        const letters = await page.locator(".k2-lightbox-name b").evaluate((element) => element.getBoundingClientRect().width);
+        expect(letters).toBeGreaterThanOrEqual(50);
         const input = await page.locator(".k2-lightbox-search input").evaluate((field) => field.getBoundingClientRect().width);
         expect(input).toBeGreaterThanOrEqual(50);
         await page.keyboard.press("Escape");

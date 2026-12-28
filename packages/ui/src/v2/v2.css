@@ -18397,14 +18397,17 @@
 }
 /* an open search takes its room from the name, or stands below the commands where the name has none to give */
 .k2-ui .k2-lightbox[data-floating] .k2-lightbox-search {
-  --k2-lightbox-find: min(320px, 100% - 152px - var(--k2-lightbox-commands));
+  --k2-lightbox-find: min(320px, 100% - 232px - var(--k2-lightbox-commands));
   top: 12px;
   right: calc(20px + var(--k2-lightbox-commands));
   width: var(--k2-lightbox-find);
   gap: 0;
 }
 .k2-ui .k2-lightbox[data-floating][data-search="beside"]:has(.k2-lightbox-search) .k2-lightbox-start {
-  margin-right: calc(8px + min(320px, 100% - 128px - var(--k2-lightbox-commands)));
+  margin-right: calc(8px + min(320px, 100% - 208px - var(--k2-lightbox-commands)));
+}
+.k2-ui .k2-lightbox[data-floating][data-search="beside"]:has(.k2-lightbox-search) .k2-lightbox-name small {
+  display: none;
 }
 .k2-ui .k2-lightbox[data-floating][data-search="below"] .k2-lightbox-search {
   top: 64px;

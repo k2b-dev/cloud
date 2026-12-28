@@ -77,14 +77,7 @@ const notes: LightboxItem = {
   }),
 };
 const drawingFile: LightboxItem = { name: "Stairs.dwg", meta: "1.8 MB", downloadUrl: "/files/stairs.dwg", facts };
-const folders = {
-  photos,
-  invoice: [invoice],
-  stock: [stock],
-  notes: [notes],
-  other: [drawingFile],
-  all: [...photos, invoice, stock, notes, drawingFile],
-};
+const folder: LightboxItem[] = [...photos, invoice, stock, notes, drawingFile];
 
 export default showcase(Lightbox, {
   lead: "Shows files large: over the whole page, or in a place of its own.",
@@ -109,7 +102,12 @@ export default showcase(Lightbox, {
   height: 560,
   example: (p) => {
     const [shown, setShown] = createSignal<number>();
-    const files = folders[p.file];
+    const files =
+      p.file === "photos"
+        ? photos
+        : p.file === "all"
+          ? folder
+          : [p.file === "invoice" ? invoice : p.file === "stock" ? stock : p.file === "notes" ? notes : drawingFile];
     return p.embedded ? (
       <Disclosure title="Attachments">
         <Canvas label="Attachments" height={420}>
