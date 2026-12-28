@@ -38,7 +38,7 @@ const samples: { url: string; sha256: string; files: Record<string, Record<strin
   },
 ];
 
-export const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
 /** Every pinned archive: DATEV's schemas first, then the samples. */
 export const datevXmlArchives = [

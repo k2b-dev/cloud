@@ -22,6 +22,7 @@ import { type Change, changes, expected, remainingFiles } from "../test/pdf/comp
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { type ReadPdf, readPdfjs, withoutIds } from "../test/pdf/readers";
 import { compareObjects } from "../test/pdf/walk";
+import { download } from "./download";
 import sourceList from "./pdf-collection-sources.json";
 
 type PublicSample = { name: string; url: string; sha256: string; license: string; refused?: string };
@@ -53,17 +54,14 @@ const shard = args
 const own = args.filter((arg) => !arg.startsWith("--"));
 
 const cache = join(tmpdir(), "stdlib-pdf-collection");
-const download = async (source: PublicSample): Promise<Sample> => {
+const publicSample = async (source: PublicSample): Promise<Sample> => {
   const file = join(cache, `${source.sha256}.pdf`);
   const hash = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
   if (await Bun.file(file).exists()) {
     const bytes = await Bun.file(file).bytes();
     if (hash(bytes) === source.sha256) return { name: source.name, bytes };
   }
-  const response = await fetch(source.url, { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`Download failed: ${source.url}: ${response.status}`);
-  const bytes = await response.bytes();
-  if (hash(bytes) !== source.sha256) throw new Error(`Download integrity failure: ${source.name}`);
+  const bytes = await download(source);
   await Bun.write(file, bytes);
   return { name: source.name, bytes };
 };
@@ -209,7 +207,7 @@ if (shard) {
     ? own.map((path) => async () => check({ name: basename(path), bytes: await Bun.file(path).bytes() }))
     : [
         () => check(large()),
-        ...sources.map((source) => async () => check(await download(source), source.refused)),
+        ...sources.map((source) => async () => check(await publicSample(source), source.refused)),
         () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
         ...readable().map((sample) => () => check(sample)),
       ];
