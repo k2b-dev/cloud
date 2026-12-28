@@ -757,7 +757,8 @@ export const rowsOnScreen = (page: Page): Promise<Seen[]> =>
 export const numbersOnScreen = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".cm-lineNumbers .cm-gutterElement, .notebook-note-preview__number:not(.notebook-note-preview__spacer)")]
-      .filter((number) => getComputedStyle(number).visibility === "visible")
+      // the line under the title has no number; its cell in the early view's grid is empty
+      .filter((number) => number.textContent && getComputedStyle(number).visibility === "visible")
       .map((number) => {
         const range = document.createRange();
         range.selectNodeContents(number);
