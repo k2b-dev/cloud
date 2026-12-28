@@ -124,7 +124,8 @@ const pick = async (page: Page, field: Locator, names: readonly string[]) => {
     await field.pressSequentially(name);
     // the answer to the whole name: the ones before it change the length of the list, and so where the option stands
     await page.waitForFunction((words) => {
-      const rows = [...document.querySelectorAll('[role="option"]')];
+      // the closed list of another field keeps its rows
+      const rows = [...document.querySelectorAll('[role="option"]')].filter((row) => row.checkVisibility({ visibilityProperty: true }));
       return rows.length > 0 && rows.every((row) => row.textContent?.includes(words));
     }, name);
     await option(page, name).click();

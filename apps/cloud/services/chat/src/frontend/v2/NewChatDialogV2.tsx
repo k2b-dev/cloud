@@ -493,6 +493,12 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
                 {(found) => (
                   <>
                     <Text>{found().length === 1 ? t().existingChat : t().existingChats}</Text>
+                    {/* here, not in the foot: three buttons would take a second line of a phone and move the dialog; above the list, which may scroll */}
+                    <Inline>
+                      <Button icon="plus" busy={busy()} onClick={() => void send(() => chat.create(true))}>
+                        {chat.intent.pending() ? t().retry : t().createAnyway}
+                      </Button>
+                    </Inline>
                     <List label={t().existingChatsLabel}>
                       <For each={found()}>
                         {(match) => (
@@ -507,12 +513,6 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
                         )}
                       </For>
                     </List>
-                    {/* here, not in the foot: three buttons would take a second line of a phone and move the dialog */}
-                    <Inline>
-                      <Button icon="plus" busy={busy()} onClick={() => void send(() => chat.create(true))}>
-                        {chat.intent.pending() ? t().retry : t().createAnyway}
-                      </Button>
-                    </Inline>
                   </>
                 )}
               </Show>

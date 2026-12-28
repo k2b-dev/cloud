@@ -138,6 +138,7 @@
     "@k2b/cloud-app-chat src/frontend/v2/ChatV2.browser.test.ts": 212,
     "@k2b/cloud-app-chat src/frontend/v2/ChatV2.dialogs.browser.test.ts": 91.8,
     "@k2b/cloud-app-chat src/frontend/v2/ChatV2.worst.browser.test.ts": 86,
+    "@k2b/cloud-app-chat src/frontend/v2/NewChatDialog.browser.test.ts": 250,
     "@k2b/cloud-app-chat src/styles/app-host.browser.test.ts": 7.8,
     "@k2b/cloud-app-contacts src/frontend/_components/ContactAddressGeo.browser.test.ts": 97.1,
     "@k2b/cloud-app-contacts src/frontend/_components/ContactsList.browser.test.ts": 6.4,
