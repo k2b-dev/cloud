@@ -5,7 +5,7 @@ section: Platform
 order: 330
 description: Use Cloud groups to control who can open an external service through Traefik.
 tags: [proxy-auth, forward-auth, traefik]
-updated: 2026-12-13
+updated: 2026-12-28
 ---
 
 # Proxy Auth
@@ -16,9 +16,11 @@ Administrators can [connect a service to Traefik](/en/apps/proxy-auth/automation
 
 ## Understand the Proxy Auth model
 
-A client represents a service or route with its own access rule. Members of
+A client represents a service or route with its own access rule. People in
 any allowed local or FreeIPA group can enter, including people who inherit
-membership through a nested group.
+membership through a nested group. A program enters only when it acts with all
+rights of such a person, such as with their API key. An agent or another
+account with rights of its own does not get through.
 
 ## How Proxy Auth fits Cloud
 

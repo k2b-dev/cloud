@@ -117,6 +117,7 @@ suite("Proxy Auth service", () => {
 
       const updated = await proxyAuthService.client.update({
         id: clientId,
+        actorId: userId,
         data: {
           allowedGroupIds: [crypto.randomUUID()],
         },

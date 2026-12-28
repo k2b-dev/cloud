@@ -1,6 +1,6 @@
 import { type AuthContext, auth, jsonResponse, rateLimit, requiresAdmin, respond, respondMessage, v } from "@k2b/cloud/server";
 import { err, fail, ok } from "@k2b/stdlib";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import {
@@ -17,10 +17,8 @@ import { proxyAuthService } from "../service";
 
 const ProxyAuthClientListSchema = z.array(ProxyAuthClientSchema);
 
-const getUserBackedActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
+/** A client change is recorded with the person behind it, so an account with rights of its own cannot make one. */
+const withoutPerson = () => fail(err.forbidden("Proxy auth client management requires a user-backed actor"));
 
 const app = new Hono<AuthContext>()
   .use(rateLimit())
@@ -84,9 +82,9 @@ const app = new Hono<AuthContext>()
     v("json", CreateProxyAuthClientSchema),
     async (c) => {
       const data = c.req.valid("json");
-      const user = getUserBackedActor(c);
-      if (!user) return respond(c, fail(err.forbidden("Proxy auth client management requires a user-backed actor")));
-      return respond(c, proxyAuthService.client.create({ data, createdBy: user.id }));
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, withoutPerson());
+      return respond(c, proxyAuthService.client.create({ data, createdBy: person.id }));
     },
   )
 
@@ -106,15 +104,9 @@ const app = new Hono<AuthContext>()
     v("json", UpdateProxyAuthClientSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      return respondMessage(
-        c,
-        proxyAuthService.client.update({
-          id,
-          data: c.req.valid("json"),
-          actorId: getUserBackedActor(c)?.id,
-        }),
-        "Client updated",
-      );
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, withoutPerson());
+      return respondMessage(c, proxyAuthService.client.update({ id, data: c.req.valid("json"), actorId: person.id }), "Client updated");
     },
   )
 
@@ -133,7 +125,9 @@ const app = new Hono<AuthContext>()
     v("param", ProxyAuthClientParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      return respondMessage(c, proxyAuthService.client.remove({ id, actorId: getUserBackedActor(c)?.id }), "Client deleted");
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, withoutPerson());
+      return respondMessage(c, proxyAuthService.client.remove({ id, actorId: person.id }), "Client deleted");
     },
   );
 
