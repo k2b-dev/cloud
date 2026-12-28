@@ -1,13 +1,8 @@
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { isCodeAccount } from "../access/service-account-facts";
-import type {
-  AdminServiceAccount,
-  AdminServiceAccountOwner,
-  ServiceAccountAccess,
-  ServiceAccountManager,
-  ServiceAccountOwner,
-} from "../contracts/shared";
+import type { AdminServiceAccount, AdminServiceAccountOwner } from "../contracts/admin-service-accounts";
+import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { decodeAccountCategoryEnabled } from "./account-category-policy";

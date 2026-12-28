@@ -4,7 +4,6 @@
  * `cld` profile through the host; the secret is never printed.
  */
 import { z } from "zod";
-import { type RobotAvatar, randomRobotAvatar } from "../../contracts/avatar";
 import {
   type AdminApiKey,
   AdminApiKeySchema,
@@ -12,8 +11,9 @@ import {
   type AdminServiceAccountOwner,
   AdminServiceAccountOwnerKindSchema,
   AdminServiceAccountSchema,
-  PaginationResponseSchema,
-} from "../../contracts/shared";
+} from "../../contracts/admin-service-accounts";
+import { type RobotAvatar, randomRobotAvatar } from "../../contracts/avatar";
+import { PaginationResponseSchema } from "../../contracts/shared";
 import { resolveAccessPrincipal } from "../access";
 import { applyAvatarParts, avatarRows, type CliAvatarState, readAvatarPhoto } from "../avatar";
 import { arg, type CloudCliContext, cliText, command, confirmFlag, flag, printStructured } from "../index";
@@ -238,7 +238,7 @@ export const serviceAccountCommands = [
       if (!printStructured(ctx, summary)) {
         ctx.print(`Created the service account "${created.name}" (${created.id}) with OAuth client ${oauthClient.clientId}.`);
         ctx.print(`Profile "${profileName}" holds its client credentials. The account has no access yet; grant it like a person.`);
-        ctx.print(`Try: cld --profile ${profileName} account whoami`);
+        ctx.print(`Install its commands: cld --profile ${profileName} plugins install --all`);
       }
     },
   }),

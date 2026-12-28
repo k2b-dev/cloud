@@ -543,7 +543,8 @@ export default function UsersScreen(props: UsersScreenProps) {
                   ]),
               {
                 title: withPeople() ? t().role : t().kind,
-                width: { min: 90, default: 100 },
+                // wide enough for "Service account"
+                width: { min: 120, default: 130 },
                 cell: (row: UserRow) => roleCell(row.entry),
                 drop: true,
               },

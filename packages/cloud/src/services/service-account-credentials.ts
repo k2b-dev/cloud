@@ -2,14 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
-import {
-  type AdminApiKey,
-  type AdminServiceAccountOwner,
-  type AdminServiceAccountOwnerKind,
-  AI_INFERENCE_SCOPE,
-  type ServiceAccountAccess,
-  type User,
-} from "../contracts/shared";
+import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKind } from "../contracts/admin-service-accounts";
+import { AI_INFERENCE_SCOPE, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { type AccessSubject, lockAccessMutationAuthority } from "../server/services/access";

@@ -197,6 +197,9 @@ describe("a service account of the organization in the account record on v2", ()
           if (name === "detail") {
             expect(outline).toContain(t.reachTitle);
             expect(outline).toContain("Jana Berger");
+            // the title of the facts stays on one line beside its two actions
+            const title = await tab.getByRole("heading", { name: t.details, exact: true }).boundingBox();
+            expect(title?.height ?? Number.POSITIVE_INFINITY).toBeLessThan(30);
           }
           await shoot(tab, `${name}-${view.name}`);
           expect(errors).toEqual([]);

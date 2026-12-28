@@ -598,20 +598,19 @@ of the organization.
 
 ## See every key and its owner
 
-Administrators find every API key under **Accounts → API keys** and with
-`cld admin service-accounts keys list`. Each key names its account and the owner of the
-account:
+The record of an account under **Accounts → Users** shows its API keys, and the record of
+a person shows the personal keys. `cld admin service-accounts keys list` shows the keys of
+all accounts at once. Each key names its account and the owner of the account:
 
-- a person, with a link to the record of that person,
+- a person,
 - an object, with its type and ID, because only its application knows the title,
 - or the organization.
 
-The record of an account under **Accounts → Users** shows only its own keys. The API has
-the same two lists: `GET /api/admin/identity/service-accounts/<id>/api-keys` for one
+The API has the same two lists: `GET /api/admin/identity/service-accounts/<id>/api-keys` for one
 account and `GET /api/accounts/service-accounts` for all, with the filters
 `serviceAccountId`, `owner` (`person`, `object`, or `organization`), `status`, and `search`.
-Ended keys stay in the lists. Keys with which an application signs in are hidden in Accounts
-until you choose **Show**; the CLI and the API always list them.
+Ended keys stay in the lists. The keys with which an application signs in are listed too, but
+you manage them under **Administration → Apps**.
 
 `DELETE /api/admin/identity/service-accounts/<id>/api-keys/<key-id>` revokes one key. A key
 of another account answers `404`. Every route here requires an administrator.

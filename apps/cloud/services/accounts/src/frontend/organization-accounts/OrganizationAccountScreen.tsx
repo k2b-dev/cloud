@@ -78,9 +78,10 @@ export default function OrganizationAccountScreen(props: Props) {
             />
             <DirectoryAccessSection account={{ id: props.account.id, name: props.account.name }} initial={props.directory} />
           </Pane>
-          <Pane side label={t().details} width={{ min: 300, default: 380 }}>
+          {/* wide enough for the title beside both actions */}
+          <Pane side label={t().details} width={{ min: 300, default: 400 }}>
             <Section
-              title={t().kind}
+              title={t().details}
               actions={[
                 { label: accounts().accountChangePicture, icon: "photo", onClick: () => void changePicture() },
                 switchDeed({ id: props.account.id, name: props.account.name, status: props.account.active ? "active" : "disabled" }),
