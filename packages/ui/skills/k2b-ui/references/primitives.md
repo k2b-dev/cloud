@@ -2823,8 +2823,8 @@ spacing and level-three section headings.
   `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
   onClick?, disabled?, busy? }`. The actions on one thing as a floating
   pill at the bottom of a scrolling column, in the middle, on the surface
-  of `UnsavedBar`, with one tinted `primary` and the others without a frame,
-  `keys` ("⌘↵") beside the words. Put it last in a column that scrolls in
+  of `UnsavedBar`, with the words of one `primary` in blue and no filled
+  button, `keys` ("⌘↵") beside the words. Put it last in a column that scrolls in
   its own flex column (a preview): it sticks 16 px above the bottom and
   keeps the room of its own height at the end, so it never covers the last
   line. On the phone it spans the column above the safe area without keys;
@@ -2838,19 +2838,21 @@ spacing and level-three section headings.
   `Button` does; in "…" the reason stands under its words.
   Never put a `SelectionBar` inside a `Dialog`. Put the count in `status` and the actions in `foot`.
   What is chosen in a list or table: the count, its deeds, "…" and
-  "Clear selection" (Escape) on a floating card at the bottom of the pane, in the
-  middle, in the shape of `UnsavedBar` (across the pane on the phone, where
-  the floating main action gives way). Put it last in the `Pane` of the list, also while
+  "Clear selection" (Escape) on a floating pill at the bottom of the pane, in the
+  middle, in the shape of `UnsavedBar` (on the phone the floating main action
+  gives way). The count stands in a blue circle and is read as "5 selected";
+  the `primary` action has blue words, every other one is its symbol with a
+  tooltip. Put it last in the `Pane` of the list, also while
   nothing is chosen: its room stays at the end of the list, so nothing
   moves when it comes. A column of a split fades its end while more lies
   below. While entries are chosen, the column at whose bottom the bar stands
   does not fade, so the bar keeps its colour: the list's own column, or the
   column around the pane or split that holds the list. Deeper nesting, such
   as a split in a split inside a column, still fades the bar.
-  Below 600 px of the pane the actions keep their
-  symbols; what has no room goes into "…" from the end, before `more`. A
-  deed that destroys stands best in `more`, `danger`, and asks first; on the solid
-  bar an action with `danger` keeps the bar's ink and is red in the "…". While
+  Below 600 px of the pane the `primary`
+  action keeps only its symbol too; what has no room goes into "…" from the
+  end, before `more`. A deed that destroys stands best in `more`, `danger`, and
+  asks first; on the bar its symbol is red. While
   an action is busy the views and filters rest in place. Keep the same
   `createCollectionSelection` across views. Its optional `scope` returns the
   confirmed result key and eligible total. Change the key on a filter or
@@ -2861,38 +2863,28 @@ spacing and level-three section headings.
   number and runs the deed on the whole list. Use it in place of
   `StatusRow selection` in a list.
 - The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
-  look in every app, light and dark: the page's primary (`--k2-primary`,
-  blue) with an edge a step darker. Their words, count, dot, symbols and text
-  buttons are white (5.17:1 on the blue); a hover and a line on the bar are
-  reckoned from the blue. The filled action is inverted: white with the blue
-  as its words. The app's colour never reaches a bar. The room from the
-  bar's edge to its controls' surface is the same above, below and at both
-  ends (at the start only where a control leads; a count or statement keeps
-  its text edge), and no group at an end adds room of its own toward the
-  outside. Each is concentric: its radius is that of the button in its
-  corner plus that room. `readFloatingBars` of `@k2b/ui/v2/testing` reads
-  both for an app's own bar.
+  look in every app: a white pill (in dark mode the surface's colour) with a
+  fine edge, a soft shadow and fully round ends, 48 px high (52 on the phone)
+  with controls of 36 px (44 on a touch screen). The number stands on the left
+  in a blue circle, a pill from three digits; it is the only blue area. The
+  main action has blue words and no filled button, hover and pressed are
+  light tints, a failure puts a red sign in the number's place. The app's
+  colour never reaches a bar. The controls are concentric with the bar's
+  ends. `readFloatingBars` of `@k2b/ui/v2/testing` reads both for an app's own
+  bar.
   An app's own floating toolbar (an editor's formatting pill) takes the
-  same look with the class `k2-floatbar`: surface, edge, shadow and the
-  variables `--k2-bar-bg`, `--k2-bar-ink`, `--k2-bar-quiet` and
-  `--k2-bar-bad` for its own controls, light and dark. Its radius stays the
-  app's: `--k2-r-control` for its controls and that plus their inset for
-  the bar; v2 buttons in it are 32 px. Its words take `--k2-bar-ink` in
-  full, a hovered control or a track `--k2-bar-hover` (a ground that keeps
-  the words' contrast), and a pressed control is filled with the ink, as the
-  filled action. An app whose toolbar is always part of its page (an
-  editor's formatting pill) may add `k2-floatbar-plain`: the page's surface
-  with its line as the edge, the float shadow and the page's words, light and
-  dark; the variables follow and its v2 buttons are the page's own. With
-  `k2-floatbar-dock` the bar docks where the app area is
-  narrower than 75rem: the page's surface, words and a line above it, light
-  and dark, and the variables follow. Put it last in a `Pane` (a child of
-  its column, no position of its own): it sticks 22 px above the column's
+  same look with the class `k2-floatbar`; its controls use the page's own
+  colours (`--k2-text`, `--k2-surface`, `--k2-bad`) and have round grounds.
+  An app whose toolbar is always part of its page (an editor's formatting
+  pill) may add `k2-floatbar-plain`: its v2 buttons stay 32 px. With
+  `k2-floatbar-dock` the bar docks where the app area is narrower than
+  75rem: a line above it and square corners. Put it last in a `Pane` (a child
+  of its column, no position of its own): it sticks 22 px above the column's
   bottom in the middle (16 px and the safe area on the phone), and scrolled
   to the end the last row stands whole above it, as with the other bars.
   The floating controls of the v1 PDF viewer carry the class too (zoom,
-  pages and paging arrows), so on a v2 page they wear this look and their
-  v1 buttons its colours; on a v1 page they keep their glass. `Lightbox`
+  pages and paging arrows), so on a v2 page they wear this look; on a v1 page
+  they keep their glass. `Lightbox`
   has no floating controls.
 - `ProgressTray`: `title`, `icon`, `summary`, `progress` (0 to 1), `rows:
   { key, label, mark?, state: "waiting" | "running" | "done" | "failed",
