@@ -496,6 +496,25 @@ test("sheet on a touch screen: a scroll of its host that a touch began closes it
   );
 });
 
+// The finger's own scroll has to reach the host: a box in between that keeps its scroll to itself ended the swipe.
+test.if(browserName === "chromium")("sheet on a touch screen: a finger that swipes down closes it", async () => {
+  await withPage(
+    async (page) => {
+      await openDialog(page);
+      await settled(page);
+      const top = (await page.locator(".k2-dialog").boundingBox())!;
+      const cdp = await page.context().newCDPSession(page);
+      const at = (y: number) => [{ x: 120, y: top.y + 12 + y }];
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+      for (let step = 1; step <= 8; step++)
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at((step * top.height * 0.7) / 8) });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForFunction(() => !document.querySelector(".k2-dialog"));
+    },
+    { width: 390, touch: true },
+  );
+});
+
 // The open list of a selection (Bausteine 09): exactly as wide as its field, an option per row of 32 px (44 px on the
 // phone, for a finger), a check at the chosen option; the keyboard and the form work.
 for (const width of [1440, 390]) {

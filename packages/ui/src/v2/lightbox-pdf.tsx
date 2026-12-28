@@ -1,10 +1,11 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { batch, createEffect, createRenderEffect, createSignal, Index, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { openPdfDocument } from "../content/pdf-document";
 import { PDF_POINT, PDF_TOO_LARGE, type PdfDocumentHandle, type PdfPageSize, pageImageWidth } from "../content/pdf-limits";
 import { usePdfMessages } from "../content/pdf-messages";
 import { Button } from "./button";
 import { useLightboxMessages } from "./lightbox-frame-messages";
+import { type Drawn, type Opened, openPages, release, sheetOf } from "./lightbox-pdf-document";
+import { PdfPages, SMALL_WIDTH } from "./lightbox-pdf-pages";
 import { heightOf, type PagesView, placeAt, viewAt } from "./lightbox-pdf-place";
 import { printDocument } from "./lightbox-print";
 import { clampZoom, type FitMode, fitAcross, followsStart, type ReadingPlace } from "./lightbox-zoom";
@@ -12,8 +13,8 @@ import { clampZoom, type FitMode, fitAcross, followsStart, type ReadingPlace } f
 /** Why a PDF is not drawn: too large for the page, protected with a password, or broken. */
 export type PdfFailure = "too-large" | "protected" | "failed";
 export type PdfControls = {
-  sidebar: () => boolean;
-  toggle: () => void;
+  /** The small pages, for the panel of the Lightbox; `onChosen` runs once a person has chosen one. */
+  Pages: (props: { onChosen?: () => void }) => JSX.Element;
   fit: (mode: "width" | "page") => void;
   jump: (page: number) => void;
   find: () => void;
@@ -22,12 +23,14 @@ export type PdfControls = {
   open: () => void;
 };
 
+/** What the document says about itself: how many pages, and their size in millimetres where all have the same. */
+export type PdfFacts = { pages: number; paper?: { width: number; height: number } };
+
 export type LightboxPdfProps = {
   onPdf: (tools: PdfControls | undefined) => void;
   onScale: (value: number) => void;
   angle: number;
   place: ReadingPlace;
-  initialPages: "closed" | "open" | "auto";
   initialFit?: "width" | "page";
   /** The page it opens on, from 1; a place this viewer already remembers comes first. */
   initialPage?: number;
@@ -40,107 +43,36 @@ export type LightboxPdfProps = {
   title: string;
   /** The Lightbox's zoom, relative to 96 CSS pixels per inch. */
   scale: number;
-  /** The first page is drawn, or a newer state took the place of the shown one; `pages` counts the document's pages. */
-  onReady: (document: { pages: number }) => void;
+  /** The first page is drawn, or a newer state took the place of the shown one. */
+  onReady: (document: PdfFacts) => void;
   /** The page in the middle of the view changed (zero-based). */
   onPage: (index: number) => void;
   /** The document could not be opened, or a page could not be drawn. */
   onError: (reason: PdfFailure) => void;
 };
 
-/** Up to this width of the viewer the page column lies over the pages; `auto` opens it beside them from `ROOMY` on. */
-const NARROW = 880;
-const ROOMY = 1120;
 /** The names under which the browser marks the search's matches (`::highlight()` in v2.css). */
 const MATCHES = "k2-lightbox-match";
 const CURRENT_MATCH = "k2-lightbox-current-match";
-/** The size of a small page in the column (`.k2-lightbox-pages`). */
-const THUMB = { width: 112, height: 150 };
 /** Pages within this distance of the view draw; farther ones keep only their box. */
 const NEAR_MARGIN = "150% 0px";
 /** At most this many drawn pages stay in memory; the ones out of view are released first. */
 const KEPT_IMAGES = 24;
 /** The longest a page waits for an idle moment before its text layer is built anyway. */
 const IDLE_TEXT_MS = 200;
-/** A tab that was just opened may still read the document's address after the document has left the viewer. */
-const TAB_GRACE_MS = 60_000;
-
-/** One page as a loaded picture, so it shows in the same frame as everything that changes with it. */
-type Drawn = { width: number; picture: HTMLImageElement };
-/** One document with all that is made from it; `stop` ends it as a whole. */
-type Opened = {
-  data: Blob;
-  handle: PdfDocumentHandle;
-  stop: AbortController;
-  /** The original in the browser's own viewer. */
-  address: string;
-  /** A person opened `address` in a tab. */
-  tab: boolean;
-  /** Text layers and small pages made before the document showed. */
-  texts: Map<number, HTMLDivElement>;
-  small: Map<number, HTMLImageElement>;
-  /** Draws after the first visible page, one print page or small page at a time; `start` opens this queue. */
-  later: PdfDocumentHandle["draw"];
-  start: () => void;
-  print?: () => Promise<void>;
-};
-
-const release = (picture: HTMLImageElement) => URL.revokeObjectURL(picture.src);
-/** Draws a page; its address stays until `release`, or at the latest until the document ends (`until`). */
-const sheetOf = async (
-  draw: PdfDocumentHandle["draw"],
-  index: number,
-  width: number,
-  signal: AbortSignal,
-  until = signal,
-): Promise<Drawn | null> => {
-  const image = await draw(index, width, signal);
-  if (!image) return null;
-  const picture = new Image(image.width, image.height);
-  picture.draggable = false;
-  picture.decoding = "sync";
-  await new Promise((resolve) => {
-    picture.onload = picture.onerror = resolve;
-    picture.src = image.url;
-  });
-  if (signal.aborted || until.aborted) {
-    release(picture);
-    return null;
-  }
-  // only the address: the picture itself can go long before its document
-  const { url } = image;
-  until.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
-  return { width: image.width, picture };
-};
 /** The width a page is drawn at; one drawn at `width` is too small (blurred) or far too large (memory) for it. */
 const target = (page: PdfPageSize, scale: number) => pageImageWidth(page.width * scale, window.devicePixelRatio, page.height / page.width);
 const fits = (drawn: Drawn | undefined, wanted: number) =>
   drawn !== undefined && wanted <= drawn.width * 1.15 && wanted >= drawn.width * 0.5;
 
-const openPages = async (data: Blob, stop: AbortController): Promise<Opened | null> => {
-  const { signal } = stop;
-  const handle = await openPdfDocument(data, signal);
-  if (!handle || signal.aborted) return null;
-  let start!: () => void;
-  // A small page can decode the same 600 dpi scan as a full page, so both wait for the first visible page.
-  let queue: Promise<unknown> = new Promise<void>((resolve) => {
-    start = resolve;
-  });
-  const later: PdfDocumentHandle["draw"] = (index, width, abort, intent) => {
-    const image = queue.then(() => (signal.aborted || abort.aborted ? null : handle.draw(index, width, abort, intent)));
-    // The caller handles this page's failure. Other pages can still run.
-    queue = image.catch(() => null);
-    return image;
-  };
-  const address = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
-  const opened: Opened = { data, handle, stop, address, tab: false, texts: new Map(), small: new Map(), later, start };
-  const end = () => {
-    start();
-    if (opened.tab) setTimeout(() => URL.revokeObjectURL(address), TAB_GRACE_MS);
-    else URL.revokeObjectURL(address);
-  };
-  signal.addEventListener("abort", end, { once: true });
-  return opened;
+/** Points in an inch, and millimetres in one. */
+const [POINTS, MILLIMETRES] = [72, 25.4];
+const factsOf = (pages: readonly PdfPageSize[]): PdfFacts => {
+  const first = pages[0];
+  // a page can be off by the rounding of its writer
+  const same = first && pages.every((page) => Math.abs(page.width - first.width) < 1.5 && Math.abs(page.height - first.height) < 1.5);
+  const length = (points: number) => Math.round((points / POINTS) * MILLIMETRES);
+  return { pages: pages.length, paper: same ? { width: length(first.width), height: length(first.height) } : undefined };
 };
 
 export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
@@ -154,8 +86,6 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   const [images, setImages] = createSignal<ReadonlyMap<number, Drawn>>(new Map());
   const [near, setNear] = createSignal<ReadonlySet<number>>(new Set());
   const t = useLightboxMessages();
-  const [sidebar, setSidebar] = createSignal(false);
-  const [narrow, setNarrow] = createSignal(false);
   const [searching, setSearching] = createSignal(false);
   const [query, setQuery] = createSignal("");
   /** The words the shown matches belong to; while a new search runs, the count waits instead of saying "none". */
@@ -164,7 +94,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   const [hit, setHit] = createSignal(0);
   const [notice, setNotice] = createSignal("");
   let field: HTMLInputElement | undefined;
-  let rail: HTMLElement | undefined;
+  /** The small pages, while the panel shows them. */
+  let list: HTMLElement | undefined;
   /** The document of the last print. The browser may still read it, so it stays until the next print or the end. */
   let printed: Opened | undefined;
   let printing = false;
@@ -203,18 +134,19 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   let drawRun: AbortController | undefined;
   let drawTimer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
-  /** The small pages in view. */
+  /** The small pages in view and close to it; none while the panel shows something else. */
   const smallShown = new Set<number>();
 
   const rotated = () => props.angle % 180 !== 0;
   const scale = () => props.scale * PDF_POINT;
-  const toggle = () => setSidebar((value) => !value);
+  /** The page somebody went to and where the view stood then: a short page can lie above the middle of the view. */
+  let went: { page: number; top: number } | undefined;
   const jump = (n: number) => {
     if (!area || !Number.isInteger(n) || n < 0 || n >= pages().length) return;
     const row = area.querySelector<HTMLElement>(`[data-pdf-page="${n}"]`);
     if (!row) return;
-    if (narrow()) setSidebar(false);
     area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top - inset();
+    went = { page: n, top: area.scrollTop };
     setCurrent(n);
   };
   /** The scale at which these pages fit the view; `n` is the page that counts where they differ. */
@@ -344,7 +276,6 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     if (command && e.key.toLowerCase() === "p") printNow();
     else if (command && e.key.toLowerCase() === "f") openSearch();
     else if (e.key === "Escape" && searching()) closeSearch();
-    else if (e.key === "Escape" && sidebar() && narrow()) setSidebar(false);
     else if (command || e.target instanceof HTMLInputElement) return false;
     else if (e.key === "Home") jump(0);
     else if (e.key === "End") jump(pages().length - 1);
@@ -354,18 +285,6 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     e.preventDefault();
     return true;
   };
-  createEffect(() => {
-    const n = current();
-    if (sidebar() && rail) {
-      const thumb = rail.querySelector<HTMLElement>(`[data-page="${n}"]`);
-      if (thumb) {
-        const edge = rail.getBoundingClientRect(),
-          box = thumb.getBoundingClientRect();
-        if (box.top < edge.top) rail.scrollTop += box.top - edge.top;
-        else if (box.bottom > edge.bottom) rail.scrollTop += box.bottom - edge.bottom;
-      }
-    }
-  });
   // Pages with a text layer: near pages at once, the others one after another while the browser is idle.
   const [texted, setTexted] = createSignal<ReadonlySet<number>>(new Set());
   createEffect(on(near, (pagesNear) => setTexted((previous) => new Set([...previous, ...pagesNear])), { defer: true }));
@@ -446,7 +365,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       if (!ready()) {
         setReady(true);
         shown.start();
-        props.onReady({ pages: pages().length });
+        props.onReady(factsOf(pages()));
       }
     }
   };
@@ -502,10 +421,12 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     if (Math.abs(scroller.scrollLeft - to.left) >= 1) scroller.scrollLeft = to.left;
     remember();
   };
-  /** The page in the middle of the view is the current one. */
+  /** The page in the middle of the view is the current one, or the one somebody went to until the view moves on. */
   const locate = () => {
     if (!area?.clientHeight) return;
     mark();
+    if (went && went.page < pages().length && Math.abs(area.scrollTop - went.top) < 1) return void setCurrent(went.page);
+    went = undefined;
     const middle = area.getBoundingClientRect().top + area.clientHeight / 2;
     for (const page of area.querySelectorAll<HTMLElement>("[data-pdf-page]"))
       if (page.getBoundingClientRect().bottom >= middle) return void setCurrent(Number(page.dataset.pdfPage));
@@ -513,8 +434,6 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
 
   /** The first document: its pages show as soon as the first one is drawn, where the person left the file. */
   const begin = (scroller: HTMLDivElement, opened: Opened) => {
-    const roomy = (scroller.parentElement?.clientWidth ?? 0) > ROOMY;
-    setSidebar(props.place.sidebar ?? (props.initialPages === "open" || (props.initialPages === "auto" && roomy)));
     setDoc(opened);
     preparePrint(scroller, opened);
     const tab = () => {
@@ -523,11 +442,12 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       shown.tab = true;
       window.open(shown.address, "_blank", "noopener");
     };
-    props.onPdf({ sidebar, toggle, fit, jump, find, key, print: printNow, open: tab });
+    props.onPdf({ Pages, fit, jump, find, key, print: printNow, open: tab });
     if (props.place.zoom === undefined || followsStart(props.place, props.place.zoom)) fit("start");
     if (props.place.at) show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), props.place.at));
     else if (props.initialPage) jump(props.initialPage - 1);
     remember();
+    mark();
   };
   const preparePrint = (scroller: HTMLDivElement, opened: Opened) => {
     const { handle, later, stop, address } = opened;
@@ -569,15 +489,13 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         texts.set(text, layer);
         continue;
       }
-      // the column scrolls up by itself when its last pages are gone
+      // the small pages scroll up by themselves when the last ones are gone
       const beyond = [...smallShown].some((index) => index >= count);
-      const thumb = !sidebar()
-        ? undefined
-        : [...smallShown, ...(beyond ? handle.pages.keys() : [])].find(
-            (index) => index < count && !small.has(index) && (smallShown.has(index) || index >= count - smallShown.size),
-          );
+      const thumb = [...smallShown, ...(beyond ? handle.pages.keys() : [])].find(
+        (index) => index < count && !small.has(index) && (smallShown.has(index) || index >= count - smallShown.size),
+      );
       if (thumb !== undefined) {
-        const image = await sheetOf(handle.draw, thumb, 2 * THUMB.width, signal);
+        const image = await sheetOf(handle.draw, thumb, SMALL_WIDTH, signal);
         if (image) small.set(thumb, image.picture);
         continue;
       }
@@ -587,7 +505,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   /** Everything of the newer state takes the place of the shown one, before the browser paints again. */
   const replace = (scroller: HTMLDivElement, opened: Opened, before: Opened, made: NonNullable<Awaited<ReturnType<typeof prepare>>>) => {
     const count = opened.handle.pages.length;
-    const held = scroller.parentElement?.contains(document.activeElement);
+    const held = scroller.parentElement?.contains(document.activeElement) || list?.contains(document.activeElement);
     drawRun?.abort();
     idleText?.();
     idleText = undefined;
@@ -603,7 +521,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         props.place.start = made.zoom;
         props.onScale(made.zoom);
       }
-      props.onReady({ pages: count });
+      props.onReady(factsOf(opened.handle.pages));
     });
     // the newer pages stand with their own scroll bars now
     show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), made.at));
@@ -661,19 +579,17 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   onMount(() => {
     if (!area) return;
     const scroller = area;
+    // Expanded, restored, turned, or beside the panel: the pages keep the fit they opened with until the person chooses
+    // a scale, and the page and the point of it at the upper edge stay there.
     const measure = () => {
-      const width = scroller.parentElement?.clientWidth ?? 0;
-      setNarrow(width > 0 && width <= NARROW);
-      // expanded, restored or turned: the pages keep the fit they opened with until the person chooses a scale
-      if (doc() && followsStart(props.place, props.scale)) fit("start");
+      const { at } = props.place;
+      if (!doc() || !scroller.clientHeight) return;
+      if (followsStart(props.place, props.scale)) fit("start");
+      if (at) show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), at));
+      if (went) went.top = scroller.scrollTop;
     };
-    onCleanup(() => {
-      props.place.sidebar = sidebar();
-    });
-    measure();
     const resize = new ResizeObserver(measure);
-    resize.observe(scroller.parentElement ?? scroller);
-    // the page column takes its width from the pages; with their border, a scroll bar that comes or goes changes nothing
+    // with their border, a scroll bar that comes or goes changes nothing
     resize.observe(scroller, { box: "border-box" });
     // Pages near the view draw and get their text first. Without an IntersectionObserver every page counts as near.
     if (typeof IntersectionObserver === "undefined") createEffect(() => setNear(new Set(pages().map((_, index) => index))));
@@ -711,27 +627,26 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     });
   });
 
+  const Pages: PdfControls["Pages"] = (own) => (
+    <Show when={doc()}>
+      {(opened) => (
+        <PdfPages
+          document={opened()}
+          current={current()}
+          angle={props.angle}
+          shown={smallShown}
+          onList={(element) => {
+            list = element;
+          }}
+          onJump={jump}
+          onChosen={own.onChosen}
+        />
+      )}
+    </Show>
+  );
+
   return (
     <div class="k2-lightbox-document">
-      <Show when={sidebar() && doc()}>
-        <aside class="k2-lightbox-pages" ref={rail} aria-label={t().pages}>
-          {/* by number, so a small page keeps its button and the focus on it when a newer state shows */}
-          <Index each={pages()}>
-            {(page, index) => (
-              <button
-                type="button"
-                aria-label={t().page({ number: index + 1, total: pages().length })}
-                data-page={index}
-                aria-current={current() === index ? "page" : undefined}
-                onClick={() => jump(index)}
-              >
-                <Thumbnail document={doc()!} index={index} ratio={page().width / page().height} angle={props.angle} shown={smallShown} />
-                {index + 1}
-              </button>
-            )}
-          </Index>
-        </aside>
-      </Show>
       <Show when={searching()}>
         <div class="k2-lightbox-search">
           <input
@@ -770,12 +685,6 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         tabIndex={0}
         role="document"
         aria-label={props.title}
-        onMouseDown={(event) => {
-          // over the pages the column goes with the first press beside it, which then closes nothing else
-          if (!narrow() || !sidebar()) return;
-          event.stopPropagation();
-          setSidebar(false);
-        }}
       >
         <div ref={stack} class="k2-lightbox-pdf-stack">
           <Index each={pages()}>
@@ -861,58 +770,4 @@ function TextLayer(props: { document: Opened; index: number; onSettled: () => vo
     void fillText(handle, props.index, layer, abort.signal).then(settled, settled);
   });
   return layer;
-}
-
-function Thumbnail(props: { document: Opened; index: number; ratio: number; angle: number; shown: Set<number> }) {
-  const [near, setNear] = createSignal(false);
-  const [picture, setPicture] = createSignal<HTMLImageElement>();
-  let image!: HTMLSpanElement;
-  createEffect(
-    on(
-      () => [near(), props.document] as const,
-      ([visible, opened]) => {
-        const made = visible ? opened.small.get(props.index) : undefined;
-        setPicture(made);
-        if (!visible || made) return;
-        const run = new AbortController();
-        onCleanup(() => {
-          run.abort();
-          const drawn = untrack(picture);
-          if (drawn) release(drawn);
-        });
-        void sheetOf(opened.later, props.index, 2 * THUMB.width, run.signal, opened.stop.signal).then(
-          (drawn) => drawn && setPicture(drawn.picture),
-          () => {
-            /* The page number still opens the full page. */
-          },
-        );
-      },
-    ),
-  );
-  createRenderEffect(() => {
-    const shown = picture();
-    const turned = props.angle % 180 ? Math.min(props.ratio, 1 / props.ratio) : 1;
-    if (shown) shown.style.transform = `rotate(${props.angle}deg) scale(${turned})`;
-  });
-  onMount(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        const visible = entry?.isIntersecting ?? false;
-        if (visible) props.shown.add(props.index);
-        else props.shown.delete(props.index);
-        setNear(visible);
-      },
-      { rootMargin: "180px" },
-    );
-    observer.observe(image);
-    onCleanup(() => {
-      observer.disconnect();
-      props.shown.delete(props.index);
-    });
-  });
-  return (
-    <span ref={image} style={{ "aspect-ratio": String(props.ratio), width: `${Math.min(THUMB.width, THUMB.height * props.ratio)}px` }}>
-      {picture()}
-    </span>
-  );
 }
