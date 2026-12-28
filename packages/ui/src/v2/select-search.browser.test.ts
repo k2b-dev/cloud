@@ -1230,6 +1230,32 @@ for (const width of [1440, 390])
     });
   }, 30_000);
 
+// The browser tells the row that came under a resting mouse of a move, although nobody moved it.
+for (const width of [1440, 390])
+  test(`${width} px: a row that comes under the resting mouse is not marked, so a second Enter takes nobody`, async () => {
+    await withPage({ scene: "entered", width }, async (page) => {
+      const { input, holds, find, again } = await enter(page, staying["several people"]);
+      await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+      const expected = [...(await holds())];
+      for (const name of ["Clara Haas", "Ben Haas", "Dario Haas"]) {
+        await find(name);
+        await input.press("Enter");
+        await again(name);
+        expected.push(name);
+        // longer than the browser takes to send that move
+        await page.waitForTimeout(600);
+        expect(await page.locator('[role="option"][data-highlighted]').count()).toBe(0);
+        await input.press("Enter");
+        expect(await holds()).toEqual(expected);
+      }
+      // whoever moves the mouse still marks the row under it
+      await page.getByRole("option", { name: "Ada Dörr", exact: true }).hover();
+      await page.locator('[role="option"][data-highlighted][aria-label="Ada Dörr"]').waitFor();
+      await input.press("Enter");
+      expect(await holds()).toEqual([...expected, "Ada Dörr"]);
+    });
+  }, 30_000);
+
 test("the row a person pressed down on counts, also when other rows come before they let go", async () => {
   await withPage({ scene: "line" }, async (page) => {
     const { input, holds, find } = await enter(page, staying.line);

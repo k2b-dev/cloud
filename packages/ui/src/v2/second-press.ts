@@ -13,20 +13,33 @@ const inside = (box: DOMRect | undefined, { clientX, clientY }: MouseEvent) =>
 
 /**
  * The presses on a list that a choice changes. The pointer rests while other rows come, so the second press of a double
- * click would take one of them, which nobody chose. What a person saw when they pressed down counts.
+ * click, or the next Enter, would take one of them, which nobody chose. What a person saw when they pressed down counts.
  */
 export const watchPresses = () => {
   let down: Press | undefined;
   let taken: Press | undefined;
   /** The place of the row that changed the list, and since when the rows of now stand there. */
   let last: { box?: DOMRect; since: number } | undefined;
+  /** Where the pointer rests on the list. */
+  let rest: { x: number; y: number } | undefined;
   const press = (event: PointerEvent) => {
+    rest = { x: event.clientX, y: event.clientY };
     const row = rowOf(event);
     const late = !!last && inside(last.box, event) && performance.now() - last.since < AGAIN_MS;
     down = { row, box: row?.getBoundingClientRect(), late };
   };
   const cancel = () => {
     down = undefined;
+  };
+  // When other rows come, the browser sends a move to the row that is now under the resting pointer. That would mark it,
+  // and the next Enter would take it, unasked. Rows that the person scrolls there may be marked.
+  const move = (event: PointerEvent) => {
+    const rests = rest?.x === event.clientX && rest.y === event.clientY;
+    rest = { x: event.clientX, y: event.clientY };
+    if (rests) event.stopPropagation();
+  };
+  const wheel = () => {
+    rest = undefined;
   };
   const take = (pressed: Press) => {
     last = undefined;
@@ -54,6 +67,8 @@ export const watchPresses = () => {
       list.addEventListener("pointerdown", press, true);
       list.addEventListener("pointerup", release, true);
       list.addEventListener("pointercancel", cancel, true);
+      list.addEventListener("pointermove", move, true);
+      list.addEventListener("wheel", wheel, { capture: true, passive: true });
       list.addEventListener("click", click, true);
     },
     /** The choice of this press changes the list. */
