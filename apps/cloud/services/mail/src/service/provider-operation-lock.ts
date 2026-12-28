@@ -10,7 +10,8 @@ const log = logger("mail:provider-lease");
 export const MAIL_PROVIDER_OPERATION_LEASE_MS = 5 * 60_000;
 
 /**
- * Jobs of one kind, such as folder syncs or sends, that one Mail process runs at once. Only the
+ * Jobs of one kind, such as folder syncs or sends, that one Mail process runs at once; for checks of
+ * whole mailboxes see `FOLDER_CHECK_CONCURRENCY`. Only the
  * job holding a remote mailbox's provider lease works on it; the others resubmit or, for folder
  * syncs, park until a release wakes them, so each place serves another mailbox: an unreachable mailbox holds one place while it waits for its
  * provider, not the queue. The provider breaker below keeps mailboxes whose provider timed out
@@ -345,6 +346,9 @@ export const wakeParkedProviderWaiter = async (resource: string): Promise<void> 
   }
 };
 
+/** The waiter of a mailbox's folder check (sync-runtime.ts): this prefix and the remote mailbox. */
+export const FOLDER_CHECK_WAITER_PREFIX = "check-folders:";
+
 let waker: ((waiter: string, left: string) => Promise<void>) | null = null;
 
 /**
@@ -359,13 +363,20 @@ export const onParkedProviderWaiterWake = (
   return replaced;
 };
 
+// KEYS: presence. ARGV: waiter. The waiter counts as absent from now on.
+const stepOutOfLeaseLineScript = `
+  local time = redis.call("TIME")
+  local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
+  redis.call("ZADD", KEYS[1], "XX", now - 1, ARGV[1])
+`;
+
 // KEYS: places, presence, priorities, last turn, entry times, parked, woken. ARGV: waiter, acquired
 // priority or empty, place TTL, keep place. Record an acquired turn and leave the line together,
 // unless the caller needs to keep its place while taking another lock. Leaving later does not
-// change the turn. A waiter that leaves is no longer parked.
+// change the turn. A waiter that leaves is no longer parked. ARGV[5] names the turn's holder.
 const leaveLeaseLineScript = `
   if ARGV[2] ~= "" then
-    redis.call("HSET", KEYS[4], "waiter", ARGV[1], "priority", ARGV[2])
+    redis.call("HSET", KEYS[4], "waiter", ARGV[5], "priority", ARGV[2])
     redis.call("PEXPIRE", KEYS[4], ARGV[3])
   end
   redis.call("HDEL", KEYS[6], ARGV[1])
@@ -398,18 +409,70 @@ const leaveLeaseLine = async (
     acquired?.priority ?? "",
     String(LEASE_PLACE_TTL_MS),
     acquired?.keepPlace ? "1" : "0",
+    // The last holder's continuation keeps its natural place. A folder check goes on with another
+    // folder, though, so its next turn ranks as another folder job's: a command goes before it.
+    waiter.startsWith(FOLDER_CHECK_WAITER_PREFIX) ? `${waiter}:last` : waiter,
   ]);
+};
+
+/**
+ * Takes a waiter that will not ask again out of the line, and wakes the next one if that parked: a
+ * release while the waiter was still first woke nobody.
+ */
+export const leaveProviderLeaseLine = async (
+  resource: string,
+  waiter: string,
+  options: { wake: boolean } = { wake: true },
+): Promise<void> => {
+  await leaveLeaseLine(resource, waiter).catch(() => undefined);
+  if (options.wake) await wakeParkedProviderWaiter(resource);
+};
+
+/**
+ * A waiter that waits for something else first no longer keeps a free lease from the others. It keeps
+ * its place for when it asks again.
+ */
+export const stepOutOfProviderLeaseLine = async (resource: string, waiter: string): Promise<void> => {
+  await redis.send("EVAL", [stepOutOfLeaseLineScript, "1", leaseLineKeys(resource)[1], waiter]).catch(() => undefined);
+};
+
+// KEYS: places, presence, priorities, last turn. ARGV: the holder, which kept its place in line.
+const goesToOtherScript = `
+  ${lineOrderLua}
+  local present = lineOrder(KEYS[1], KEYS[2], KEYS[3], KEYS[4], now(), ARGV[1])
+  local holder
+  for _, entry in ipairs(present) do
+    if entry.waiter == ARGV[1] then holder = entry end
+  end
+  for _, entry in ipairs(present) do
+    if holder and before(entry, holder) then return 1 end
+  end
+  return 0
+`;
+
+/**
+ * Whether the lease would go to another waiter if its holder `waiter`, which kept its place, let go
+ * and asked again now: the order that jobs taking one turn each would have. Valkey errors let the
+ * holder go on: losing the line only loses the order.
+ */
+export const providerLeaseGoesToOther = async (resource: string, waiter: string): Promise<boolean> => {
+  const [places, present, , priorities, turn] = leaseLineKeys(resource);
+  return redis
+    .send("EVAL", [goesToOtherScript, "4", places, present, priorities, turn, waiter])
+    .then((reply) => Number(reply) === 1)
+    .catch(() => false);
 };
 
 /**
  * A turn, or when to ask again. `unreachableForMs` is set while the mailbox's provider breaker is
  * open, that is while its provider did not answer a connection attempt and is not asked again
  * yet. `left` is what the waiter left when it last parked, so a new job of the same waiter can
- * take it over. A parked waiter has `parked` and asks again only when woken.
+ * take it over. A parked waiter has `parked` and asks again only when woken. `probing` tells that
+ * the mailbox's provider timed out before and nobody has reached it since, so waiters do not park.
  */
 export type ProviderLeaseTurn =
   | { lock: Lock; place: number; retryAfterMs: null; left: string | null }
-  | { lock: null; retryAfterMs: number; unreachableForMs: number | null; left: string | null; parked: boolean };
+  | { lock: null; retryAfterMs: number; unreachableForMs: number | null; left: string | null; parked: boolean; probing: boolean };
 
 // The lease with which this process probes a provider that timed out, or "taking" while it asks
 // for one, and until when it counts: a holder that never released it does not block probes past
@@ -463,6 +526,7 @@ export const acquireProviderLease = async (params: {
     unreachableForMs: breaker === BREAKER_OPEN ? Number(reply[5]) : null,
     left,
     parked: false,
+    probing: breaker === BREAKER_PROBE,
   } as const;
   if (breaker === BREAKER_OPEN) return busy;
   const probe = breaker === BREAKER_PROBE;
@@ -551,12 +615,12 @@ export const providerLeaseWaitedFor = async (
     .catch(() => false);
 };
 
-// KEYS: places, presence. Reports whether present work other than a folder sync is in line.
+// KEYS: places, presence. Reports whether present work other than folder syncs and checks is in line.
 const otherWorkWaitsScript = `
   local time = redis.call("TIME")
   local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
   for _, waiter in ipairs(redis.call("ZRANGE", KEYS[1], 0, -1)) do
-    if string.sub(waiter, 1, 12) ~= "sync-folder:" then
+    if string.sub(waiter, 1, 12) ~= "sync-folder:" and string.sub(waiter, 1, ${FOLDER_CHECK_WAITER_PREFIX.length}) ~= "${FOLDER_CHECK_WAITER_PREFIX}" then
       local presentUntil = redis.call("ZSCORE", KEYS[2], waiter)
       if presentUntil and tonumber(presentUntil) >= now then return 1 end
     end
@@ -610,10 +674,11 @@ export const providerLeaseWaiterCount = async (resource: string, prefix: string)
 export const releaseProviderLease = async (lock: Lock, next?: { waiter: string; priority: ProviderLeasePriority }): Promise<void> => {
   if (next) await enterLeaseLine(lock.resource, next.waiter, next.priority, false).catch(() => undefined);
   if (probeLease === lock) probeLease = null;
-  await mailProviderOperationMutex()
+  const released = await mailProviderOperationMutex()
     .release(lock)
     .catch(() => false);
-  await wakeParkedProviderWaiter(lock.resource);
+  // A lease that ran out may belong to someone else by now, whose release wakes the line.
+  if (released) await wakeParkedProviderWaiter(lock.resource);
 };
 
 /**
@@ -645,15 +710,22 @@ export const recordProviderFailure = async (resource: string, error: unknown): P
   return Number(openForMs);
 };
 
+/** Whether `lock` probes a provider that timed out before. */
+export const probesProvider = (lock: Lock): boolean => probeLease === lock;
+
 /**
  * Records that the provider of `resource` answered: a sync, body download, or rediscovery under
  * its lease completed, IMAP push connected, or the verification of a replaced connection
  * succeeded. Closes the breaker and forgets its window, so waiting jobs run at their next try
- * and the parked waiter next in line is woken.
+ * and the parked waiter next in line is woken. It also ends this process's probe of the mailbox,
+ * so the next mailbox can probe before the lease is released.
  * Valkey errors are ignored: a breaker that stays open closes at the end of its window.
  */
 export const recordProviderReachable = async (resource: string): Promise<void> => {
   const closed = Number(await redis.send("DEL", [leaseLineKeys(resource)[2]]).catch(() => 0));
+  // The probe has its answer. Work that goes on under the same lease, such as the check of a
+  // mailbox's other folders, no longer keeps other mailboxes from probing theirs.
+  if (probeLease !== null && probeLease !== "taking" && probeLease.resource === resource) probeLease = null;
   // Waiters that parked before the breaker opened wait for a release that a closed breaker does
   // not bring; the waiter next in line goes on now.
   if (closed > 0) await wakeParkedProviderWaiter(resource);

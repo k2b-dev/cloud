@@ -5,7 +5,7 @@ section: Operations
 order: 1162
 description: Check Mail sync history growth, background cleanup and disk reuse.
 tags: [mail, operations, database]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Mail background database work
@@ -40,6 +40,30 @@ The Drafts folder, servers without CONDSTORE, recovery and waiting commands
 take a full batch; only error recovery keeps a successful history row when empty.
 Binding last use follows full commits. Folder checkpoints advance on those
 commits; UID metadata and mailbox/connection health change only as needed.
+
+Each minute the scheduler starts one job for each mailbox, `mail:check-folders`.
+The job takes the mailbox's provider lease once and works through every folder
+that is due, the Inbox first. It asks for the state of a folder and imports what
+is new in the same turn. A quiet mailbox therefore writes a few entries a minute
+to NATS, however many folders it has. After each folder, a waiting send, move or
+other work that is next in line goes first. After 20 seconds the job lets other
+mailboxes go first and continues behind them.
+
+A folder gets a `mail:sync-folder` job of its own in these cases:
+
+- A person or the mail server asks for the folder.
+- The folder has older mail or further changes left to import after its turn.
+- Its check failed and has to run again.
+- Other work has kept the mailbox for two seconds. The check then leaves all
+  folders that are still due to jobs of their own. They wait in the mailbox's
+  line without writing to NATS.
+
+A Mail process checks up to 16 mailboxes at once, but it works on at most four
+folders at the same time. The checks and the folder jobs share these four places
+in the order in which they ask. A check that finds no free place gives the
+mailbox back before it waits, so a send or a move can use the mailbox meanwhile.
+A folder job or check that has a place and finds its mailbox in use leaves the
+place at once.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can
