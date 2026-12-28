@@ -1,6 +1,6 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { bindPlatformClients, createSql, redis } from "../../../../../../packages/cloud/src/runtime/clients";
+import { withSingleConnectionSql } from "../../../../../../scripts/fixtures/single-connection-sql";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { bytesOf, changeEntry, copyEntry, createFile, createFolder, replaceFile, useObjectStorage } from "./entries.test-fixture";
@@ -109,9 +109,6 @@ suite("What files and folders cost the database", () => {
     const folder = await createFolder(owner, storage, "Small");
     const file = await createFile(owner, folder.id, "a.txt");
     await sql`ANALYZE files.entries, files.versions, files.storages`;
-    // PostgreSQL counts the scans of a connection itself, those of references and triggers too. One connection has them all.
-    const pool = createSql({ max: 1 });
-    const restore = bindPlatformClients({ sql: pool, redis });
     const scans = async () => {
       await sql`SELECT pg_stat_force_next_flush()`;
       return Object.fromEntries(
@@ -122,7 +119,8 @@ suite("What files and folders cost the database", () => {
         ).map(({ relname, whole, indexed }) => [relname, { whole, indexed }]),
       );
     };
-    try {
+    // PostgreSQL counts the scans of a connection itself, those of references and triggers too. One connection has them all.
+    await withSingleConnectionSql(async () => {
       const before = await scans();
       const actions: Record<string, () => Promise<unknown>> = {
         list: () => send(owner, "GET", `/entries/${folder.id}/children`),
@@ -144,9 +142,6 @@ suite("What files and folders cost the database", () => {
         expect(now.entries!.indexed).toBeGreaterThan(last.entries!.indexed);
         last = now;
       }
-    } finally {
-      restore();
-      await pool.close();
-    }
+    });
   });
 });

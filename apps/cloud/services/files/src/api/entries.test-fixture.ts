@@ -3,7 +3,10 @@ import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixt
 import type { Entry } from "../contracts";
 import { type Caller, send } from "./storages.test-fixture";
 
-/** Connects the object storage of the tests. Call it first in a suite that stores files. */
+/**
+ * Connects the object storage of the tests, and lifts the limit for requests per second, which one person of a test
+ * reaches on a fast machine. Call it first in a suite that stores files.
+ */
 export const useObjectStorage = (settings: Record<string, unknown> = {}) =>
   useTestSettings({
     "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
@@ -13,6 +16,7 @@ export const useObjectStorage = (settings: Record<string, unknown> = {}) =>
     "storage.secret_access_key": process.env.CLOUD_TEST_S3_SECRET_ACCESS_KEY,
     "storage.max_object_bytes": 32 * 1024 ** 2,
     "storage.deleted_object_retention_days": 30,
+    "security.rate_limit_per_second": 100_000,
     ...settings,
   });
 
