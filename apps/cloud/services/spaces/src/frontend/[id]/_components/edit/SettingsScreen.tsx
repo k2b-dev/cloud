@@ -27,7 +27,7 @@ export type SettingsScreenProps = {
   sidebar: SpacesSidebarData;
   settings: SpaceSettingsContext;
   tab: SettingsTab;
-  /** The address calendar apps use, such as "https://cloud.example.org". */
+  /** Where calendar apps reach this Cloud, such as "https://cloud.example.org"; empty takes the address of the browser page. */
   baseUrl: string;
   dateConfig?: DateContext;
 };
@@ -213,9 +213,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       />
     ),
     defaults: () => <DefaultsSection spaceId={space().id} initialSettings={current().settings} />,
-    calendar: () => (
-      <CalendarSection spaceId={space().id} icalToken={space().icalToken} baseUrl={props.baseUrl} isAdmin={permission() === "admin"} />
-    ),
+    calendar: () => <CalendarSection spaceId={space().id} icalToken={space().icalToken} baseUrl={props.baseUrl} />,
     wormholes: () => (
       <WormholesSection
         spaceId={space().id}

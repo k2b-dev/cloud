@@ -5,7 +5,7 @@ section: Identity and access
 order: 360
 description: Expose selected routes without creating another identity or permission model.
 tags: [identity, public, anonymous, sharing]
-updated: 2026-12-16
+updated: 2026-12-28
 ---
 
 # Public and anonymous access
@@ -132,6 +132,36 @@ appear there.
 Validate the token in the service before loading protected data.
 
 Do not convert a share token into a Cloud user or session.
+
+## Open a route as one person
+
+A calendar program cannot sign in. Give each person an address with a secret of
+their own, and store which person and which resource it belongs to. Create it
+only when the person asks for it, and show it to nobody else.
+
+The address only names the person. Check on every request what that person may
+do now. `readAuthorityOfPerson(userId, app.meta)` from
+`@k2b/cloud/services/identity` checks the account and its access to your
+application. It returns `null` when the account does not exist, is locked, has
+expired, or cannot use the application. Otherwise it returns an authority with
+the scope `read`. Your application then checks the resource:
+
+```ts
+import { authorizedId, createPermissionContext } from "@k2b/cloud/server";
+import { readAuthorityOfPerson } from "@k2b/cloud/services/identity";
+
+const authority = await readAuthorityOfPerson(address.userId, app.meta);
+if (!authority) return null;
+const access = await createPermissionContext(authority).require(shelfRule, address.shelfId, "read");
+if (!access.ok) return null;
+return inventory.calendar(authorizedId(access.data, shelfRule, "read"));
+```
+
+- Declare exactly this path in
+  [`publicRoutes`](/en/docs/identity/app-access#preserve-public-routes).
+- Mount `rateLimit({ keyBy: "ip" })` before the lookup.
+- Answer every refusal with the same status, body and headers.
+- Do not read a cookie or a token on this route.
 
 ## Choose a page prefix
 

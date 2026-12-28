@@ -814,10 +814,12 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await menu.waitFor();
       const labels = await menu.locator("[role='menuitem'] .k2-mi-label").allTextContents();
       const from = labels.indexOf("Leerer Termin");
-      expect(labels.slice(from, from + 6)).toEqual([
+      expect(labels.slice(from, from + 7)).toEqual([
         "Leerer Termin",
         "Leere Aufgabe mit Frist",
         "Vorlage erstellen …",
+        // set apart, because it creates no entry of the Space
+        "iCal-Adresse erstellen",
         "Kundentermin",
         "Lieferantenbesuch",
         "Wochenbericht",

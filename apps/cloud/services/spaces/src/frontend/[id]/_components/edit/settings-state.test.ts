@@ -43,9 +43,11 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
           await duringLookup?.();
           return spaceExists ? space : null;
         },
-        getDetail: async () => {
+        getDetail: async (params: { addressOf?: string | null }) => {
           calls.push("space.getDetail");
-          return spaceExists ? { ...space, columns: [], tags: [], templates: [] } : null;
+          return spaceExists
+            ? { ...space, icalToken: params.addressOf === USER_ID ? "own-address" : null, columns: [], tags: [], templates: [] }
+            : null;
         },
 
         githubToken: {
@@ -85,6 +87,7 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
     },
   }));
 
+  mock.module("@/service/calendar-address", () => ({ addressOwner: () => USER_ID }));
   mock.module("@/service/public-resources", () => ({
     spacesPublicResources: {
       projectSpaces: async (items: Array<{ id: string }>) => items.map((item) => ({ ...item, id: "Space1" })),
@@ -123,6 +126,7 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       if (!result.ok) return;
       expect(result.data.permission).toBe("read");
       expect(result.data.space.id).toBe("Space1");
+      expect(result.data.space.icalToken).toBe("own-address");
       expect(result.data.settings).toEqual(settings);
       expect(result.data.accessEntries).toEqual([]);
       expect(result.data.apiKeys).toEqual([]);

@@ -4,6 +4,7 @@ import { spaceRequest } from "@/permissions";
 import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
 import { loadSpacesSidebar } from "../../service/overview";
+import { publicOrigin } from "../../service/public-origin";
 import { spacesPublicResources } from "../../service/public-resources";
 import SettingsScreen from "./_components/edit/SettingsScreen.island";
 import { loadSpaceSettingsContext } from "./_components/edit/settings-state";
@@ -27,7 +28,7 @@ export default ssr<AuthContext>(async (c) => {
   const user = expectUserBackedActor(c);
   const cookie = c.req.header("Cookie");
   const dateConfig = getDateConfig(c);
-  const [context, sidebar] = await Promise.all([
+  const [context, sidebar, baseUrl] = await Promise.all([
     loadSpaceSettingsContext({
       request: spaceRequest(c),
       locale,
@@ -37,13 +38,13 @@ export default ssr<AuthContext>(async (c) => {
       includeWormholeDestinations: settingsTabOf(c.req.query("tab")) === "integrations",
     }),
     loadSpacesSidebar({ userId: user.id, cookieHeader: cookie, dateConfig, openSpaceId: spaceShortId }),
+    publicOrigin(),
   ]);
   if (!context.ok) return ssr.error(c, context.error.status === 403 ? 403 : 404, back);
   const tabs = visibleTabs(context.data.permission);
   const asked = settingsTabOf(c.req.query("tab"));
   // A tab the person may not open (or none) opens the first one they may.
   const tab = asked && tabs.includes(asked) ? asked : (tabs[0] ?? "workflow");
-  const url = new URL(c.req.url);
 
   return () => (
     <Layout
@@ -58,13 +59,7 @@ export default ssr<AuthContext>(async (c) => {
         { title: t.spaceSettings },
       ]}
     >
-      <SettingsScreen
-        sidebar={sidebar}
-        settings={context.data}
-        tab={tab}
-        baseUrl={`${url.protocol}//${url.host}`}
-        dateConfig={dateConfig}
-      />
+      <SettingsScreen sidebar={sidebar} settings={context.data} tab={tab} baseUrl={baseUrl} dateConfig={dateConfig} />
     </Layout>
   );
 });

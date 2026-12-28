@@ -18,7 +18,6 @@ type DbSpace = {
   name: string;
   description: string | null;
   color: string;
-  ical_token: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -69,19 +68,6 @@ type ICalFeedItem = {
   createdAt: Date;
 };
 
-/**
- * Converts one space row into the shared `Space` type for iCal token lookup and feed metadata.
- */
-const mapToSpace = (row: DbSpace) => ({
-  id: row.id,
-  name: row.name,
-  description: row.description,
-  color: row.color,
-  icalToken: row.ical_token,
-  createdAt: row.created_at.toISOString(),
-  updatedAt: row.updated_at.toISOString(),
-});
-
 const mapItem = (row: DbItem): ICalFeedItem => ({
   id: row.id,
   shortId: row.short_id,
@@ -104,18 +90,6 @@ const mapItem = (row: DbItem): ICalFeedItem => ({
   recurrenceId: row.recurrence_id,
   createdAt: row.created_at,
 });
-
-/**
- * Get a space by its iCal token
- */
-export const getByToken = async (params: { token: string }): Promise<ReturnType<typeof mapToSpace> | null> => {
-  const [row] = await sql<DbSpace[]>`
-    SELECT id, short_id, name, description, color, ical_token, created_at, updated_at
-    FROM spaces.spaces
-    WHERE ical_token = ${params.token}
-  `;
-  return row ? mapToSpace(row) : null;
-};
 
 const eventUrl = (baseUrl: string, spaceId: string, item: ICalFeedItem): string =>
   item.url ?? `${baseUrl}/app/spaces/${spaceId}?view=calendar&item=${item.shortId}`;
@@ -200,7 +174,7 @@ export const createICalContent = async (params: {
 export const generate = async (params: { spaceId: string; baseUrl: string }): Promise<string> => {
   // Get space
   const [space] = await sql<DbSpace[]>`
-    SELECT id, short_id, name, description, color, ical_token, created_at, updated_at
+    SELECT id, short_id, name, description, color, created_at, updated_at
     FROM spaces.spaces
     WHERE id = ${params.spaceId}
   `;

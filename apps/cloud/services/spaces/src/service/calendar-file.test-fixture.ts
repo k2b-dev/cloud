@@ -23,7 +23,6 @@ export const fixtureSpace = {
   name: "Team Space",
   description: "Shared schedule",
   color: "#3b82f6",
-  ical_token: "token",
   created_at: new Date("2026-06-01T08:00:00.000Z"),
   updated_at: new Date("2026-06-01T08:00:00.000Z"),
 };

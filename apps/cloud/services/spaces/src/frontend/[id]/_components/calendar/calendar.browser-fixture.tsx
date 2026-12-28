@@ -86,7 +86,6 @@ export default function CalendarFixture(props: Props) {
           isAdmin: false,
           canWrite: props.canWrite,
           query: url.searchParams.toString(),
-          icalBaseUrl: "https://cloud.example.test",
           eventCursor: null,
           snapshotDay: props.initialState.date.slice(0, 10),
           itemsResult: { items: [], total: 0, page: 1, pageSize: 50, totalPages: 0, groupCounts: {} },

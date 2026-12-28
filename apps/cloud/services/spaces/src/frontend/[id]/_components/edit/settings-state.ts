@@ -21,7 +21,7 @@ export const loadSpaceSettingsContext = async (params: {
   if (!access) return fail(err.forbidden("Access denied"));
 
   const { permission } = access;
-  const detail = await authorizedSpace.detail(access.proof);
+  const detail = await authorizedSpace.detail(access.proof, params.request.authority);
   if (!detail) return fail(err.notFound("Space"));
   const publicDetail = await spacesPublicResources.projectSpaceDetail(detail);
 

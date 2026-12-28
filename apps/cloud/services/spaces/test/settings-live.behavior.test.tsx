@@ -187,12 +187,30 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     server.icalToken = "tokenbefore";
     const socket = await mount("integrations");
     expect(dom.root.textContent).toContain("/api/spaces/calendar/ical/tokenbefore.ics");
-    // Another admin makes a new address: the old one is dead, so the page must not keep showing it.
+    // The person renews the address on another device: the old one is dead, so the page must not keep showing it.
     server.icalToken = "tokenafter";
     socket.message({ t: "event", id: "1", cursor: "s6t.spaces.2", data: { type: "space.updated" } });
     await settle();
     expect(dom.root.textContent).toContain("/api/spaces/calendar/ical/tokenafter.ics");
     expect(dom.root.textContent).not.toContain("tokenbefore");
+  });
+
+  test("an address made and renewed elsewhere keeps the focus in the calendar area", async () => {
+    const socket = await mount("integrations");
+    const focused = () => dom.document.activeElement;
+    const arrives = async (icalToken: string, cursor: number) => {
+      server.icalToken = icalToken;
+      socket.message({ t: "event", id: "1", cursor: `s6t.spaces.${cursor}`, data: { type: "space.updated" } });
+      await settle();
+      expect(dom.root.textContent).toContain(`/api/spaces/calendar/ical/${icalToken}.ics`);
+    };
+    buttonNamed(dom, "Create address")!.focus();
+    await arrives("tokenfirst", 2);
+    const copy = focused();
+    expect(copy?.getAttribute("aria-label")).toBe("Copy: iCal address");
+    // The same button stays, so a person who is about to copy keeps their place and copies the new address.
+    await arrives("tokensecond", 3);
+    expect(focused() === copy && copy?.isConnected).toBe(true);
   });
 
   // A bar brings an edge and a line of its own into the port's column, so no section holds one. The deeds of a section's

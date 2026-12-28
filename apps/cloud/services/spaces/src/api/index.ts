@@ -17,14 +17,14 @@ import {
   userFromActor,
   v,
 } from "@k2b/cloud/server";
-import { coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { ImageMetadataError } from "@k2b/cloud/services/image-metadata";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import type { MutationResult, PermissionLevel, User } from "@/contracts";
+import type { MutationResult, PermissionLevel, Space, User } from "@/contracts";
 import {
   AccessEntrySchema,
   CalendarItemSchema,
@@ -103,6 +103,7 @@ import {
   CalendarViewQuerySchema,
   parseCalendarSelections,
 } from "../calendar-contracts";
+import { app as spacesApp } from "../config";
 import { parseCalendarView } from "../frontend/[id]/_components/calendar/filter";
 import { CALENDAR_MAX_DAYS, isBlockLoadingCalendarView } from "../frontend/[id]/_components/calendar/range";
 import { loadSpaceSettingsContext } from "../frontend/[id]/_components/edit/settings-state";
@@ -125,6 +126,7 @@ import { isSpaceResourceId, permissionFromScopes, SPACE_RESOURCE_TYPE, SPACES_AP
 import { InvalidActivityCursorError } from "../service/activity";
 import { authorizedSpace } from "../service/authorized-space";
 import { resolveByteRange } from "../service/byte-range";
+import { addressOwner, withOwnAddresses } from "../service/calendar-address";
 import { loadCalendarEvents, loadCalendarSources } from "../service/calendar-view";
 import type { BoardOrderEntry } from "../service/columns";
 import type { CommentAuthor } from "../service/comments";
@@ -133,6 +135,7 @@ import { spacesLiveChannels } from "../service/live-channels";
 import { isMailInvitationIntegrationAvailable } from "../service/mail-integration";
 import { type SpacesMessages, spacesApiErrorMessage, spacesMessages } from "../service/messages";
 import { loadOverviewCounts, loadOverviewWork, loadSpacesSidebar } from "../service/overview";
+import { publicOrigin } from "../service/public-origin";
 import {
   projectCalendarItems,
   projectColumns,
@@ -531,6 +534,10 @@ const resolveTemplateTags = async <T extends { tagIds?: string[] }>(spaceId: str
   return tagIds ? ok({ ...data, tagIds }) : fail(err.notFound("Tag"));
 };
 
+/** Spaces for an answer to the person who asks, with that person's own calendar addresses. */
+const projectOwnSpaces = async <T extends Pick<Space, "id" | "icalToken">>(c: Context<AuthContext>, spaces: T[]): Promise<T[]> =>
+  projectSpaces(await withOwnAddresses(spaceRequest(c).authority, spaces));
+
 const projectMutation = async <T extends object>(
   resultPromise: Promise<MutationResult<T>>,
   projector: (items: T[]) => Promise<T[]>,
@@ -686,7 +693,7 @@ const app = new Hono<AuthContext>()
 
       const { space, internalId, error } = await checkSpaceAccess(c, spaceShortId, "read");
       if (error) return error;
-      const [projectedSpace] = await projectSpaces([space!]);
+      const [projectedSpace] = await projectOwnSpaces(c, [space!]);
       if (query.title === undefined) return respond(c, ok({ space: projectedSpace!, item: null }));
 
       const matches = await spacesService.item.findByTitle({ spaceId: internalId!, title: query.title, limit: MAX_RESOLVE_CANDIDATES });
@@ -1628,7 +1635,7 @@ const app = new Hono<AuthContext>()
         subject: access.data.subject,
         boundSpaceId: access.data.boundSpaceId,
       });
-      return respond(c, ok(await projectSpaces(result.items)));
+      return respond(c, ok(await projectOwnSpaces(c, result.items)));
     },
   )
 
@@ -1685,7 +1692,7 @@ const app = new Hono<AuthContext>()
       const { proof, error } = await checkSpaceAccess(c, id, "read");
       if (error) return error;
 
-      const space = await authorizedSpace.detail(proof!);
+      const space = await authorizedSpace.detail(proof!, spaceRequest(c).authority);
       if (!space) return respond(c, fail(err.notFound("Space")));
       return respond(c, ok(await projectSpaceDetail(space)));
     },
@@ -1714,7 +1721,10 @@ const app = new Hono<AuthContext>()
 
       const { proof, error } = await checkSpaceAccess(c, id, "write");
       if (error) return error;
-      return respond(c, projectMutation(authorizedSpace.update(proof!, { data, actor: getSpaceActivityActor(c) }), projectSpaces));
+      return respond(
+        c,
+        projectMutation(authorizedSpace.update(proof!, { data, actor: getSpaceActivityActor(c) }), (spaces) => projectOwnSpaces(c, spaces)),
+      );
     },
   )
 
@@ -1743,30 +1753,8 @@ const app = new Hono<AuthContext>()
     },
   )
 
-  // ==========================
-  // Regenerate iCal Token
-  // ==========================
-  .post(
-    "/:id/regenerate-ical-token",
-    describeRoute({
-      tags: ["Spaces"],
-      summary: "Regenerate iCal token",
-      description: "Generate a new iCal subscription token.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(z.object({ icalToken: z.string() }), "New iCal token"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Space not found"),
-      },
-    }),
-    async (c) => {
-      const id = c.req.param("id") ?? "";
-
-      const { proof, error } = await checkSpaceAccess(c, id, "admin");
-      if (error) return error;
-      return respond(c, authorizedSpace.regenerateICalToken(proof!));
-    },
-  )
+  // The person's own calendar address of the Space
+  .route("/", calendarAddressRoutes())
 
   // ==========================
   // GitHub token (link previews)
@@ -3788,13 +3776,18 @@ const calendarApp = new Hono<AuthContext>()
     },
   );
 
-// Public iCal feed (no auth required)
-const icalApp = new Hono().get(
-  "/ical/:filename",
+/**
+ * The subscribed calendar of a Space: the only route here that opens without a sign-in. The address names a person, and
+ * `calendarAddress.open` checks on every request what that person may read now. The limit counts by network address and
+ * comes first, so that guessing costs no query; a cookie or a token sent along is never read.
+ */
+const calendarFeed = new Hono().use(rateLimit({ keyBy: "ip" })).get(
+  "/:filename",
   describeRoute({
     tags: ["Calendar"],
-    summary: "iCal feed",
-    description: "Public iCal feed for a space (requires valid token).",
+    summary: "Subscribed calendar",
+    description:
+      "The calendar of one Space for a calendar program, at the personal address of someone who can read the Space. Needs no sign-in; an address that opens nothing answers 404 whatever the reason.",
     responses: {
       200: {
         description: "iCal content",
@@ -3804,30 +3797,22 @@ const icalApp = new Hono().get(
           },
         },
       },
-      404: jsonResponse(z.object({ message: z.string() }), "Invalid token"),
+      404: jsonResponse(ErrorResponseSchema, "The address opens no calendar"),
+      429: jsonResponse(z.object({ message: z.string() }), "Too many requests from this network"),
     },
   }),
-  async (c: Context) => {
-    const filename = c.req.param("filename");
-    const token = filename?.endsWith(".ics") ? filename.slice(0, -4) : filename;
-
-    if (!token) {
-      return respond(c, fail(err.notFound("Invalid token")));
-    }
-
-    const space = await spacesService.ical.getByToken({ token });
-    if (!space) {
-      return respond(c, fail(err.notFound("Invalid token")));
-    }
-
-    const content = await spacesService.ical.generate({
-      spaceId: space.id,
-      baseUrl: await coreSettings.get<string>("app.url"),
+  async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    const calendar = await spacesService.calendarAddress.open({
+      app: spacesApp.meta,
+      filename: c.req.param("filename"),
+      baseUrl: publicOrigin,
+      signal: c.req.raw.signal,
     });
-
-    return c.text(content, 200, {
+    if (!calendar) return respond(c, fail(err.notFound("Calendar")));
+    return c.text(calendar.content, 200, {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${space.name}.ics"`,
+      "Content-Disposition": calendar.disposition,
     });
   },
 );
@@ -3837,16 +3822,65 @@ const icalApp = new Hono().get(
 // would otherwise match the literal path "calendar" as a Space resource route.
 // Hono's router
 // honours registration order for overlapping static-vs-dynamic paths.
+// The subscribed calendar comes before everything that reads a sign-in or answers in the reader's language.
 const combined = new Hono()
+  .route("/calendar/ical", calendarFeed)
   .use(rateLimit())
   .use(localizeApiResponse)
   .route("/admin", adminApp)
   .route("/calendar", calendarApp)
-  .route("/calendar", icalApp)
   .route("/", app);
 
 export default combined;
 export type ApiType = typeof combined;
+
+/** Each person makes and renews their own address, so reading the Space is enough. A sub-app for the same reason as below. */
+function calendarAddressRoutes() {
+  const answer = async (c: Context<AuthContext>, change: typeof authorizedSpace.createCalendarAddress) => {
+    const user = requireUserBackedActor(c);
+    if (!user.ok) return respond(c, user);
+    const owner = addressOwner(spaceRequest(c).authority);
+    if (!owner) return respond(c, fail(err.forbidden("Access denied")));
+    const { proof, error } = await checkSpaceAccess(c, c.req.param("id") ?? "", "read");
+    if (error) return error;
+    return respond(c, ok({ icalToken: await change(proof!, owner) }));
+  };
+  const responses = {
+    200: jsonResponse(z.object({ icalToken: z.string() }), "The person's own calendar address"),
+    403: jsonResponse(ErrorResponseSchema, "Access denied"),
+    404: jsonResponse(ErrorResponseSchema, "Space not found"),
+  };
+  return (
+    new Hono<AuthContext>()
+      // An address keeps working after the phone is removed, so the mobile app cannot make one.
+      .post(
+        "/:id/ical-token",
+        auth.rejectAppSession,
+        describeRoute({
+          tags: ["Spaces"],
+          summary: "Create your calendar address",
+          description:
+            "Create the personal address under which the person behind the request subscribes to the Space's calendar, or return the one there is. Requires read permission.",
+          ...requiresAuth,
+          responses,
+        }),
+        (c) => answer(c, authorizedSpace.createCalendarAddress),
+      )
+      .post(
+        "/:id/regenerate-ical-token",
+        auth.rejectAppSession,
+        describeRoute({
+          tags: ["Spaces"],
+          summary: "Renew your calendar address",
+          description:
+            "Replace the personal calendar address of the person behind the request. Their address before stops; those of other people stay. Requires read permission.",
+          ...requiresAuth,
+          responses,
+        }),
+        (c) => answer(c, authorizedSpace.renewCalendarAddress),
+      )
+  );
+}
 
 /**
  * Reactions and comments on one item. A sub-app keeps the main chain below TypeScript's instantiation depth; the

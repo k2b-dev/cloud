@@ -10,6 +10,7 @@ import {
   DangerZone,
   Disclosure,
   Empty,
+  type Fact,
   Facts,
   Illustration,
   Input,
@@ -25,6 +26,8 @@ import { SPACE_SWATCHES, spaceColorOptions } from "../../../_components/space-co
 import { SPACE_MARK_ICON } from "../../../_components/space-mark";
 import { useSpaceMessages } from "../../messages";
 import { type SpaceUserSettings, type ViewType, writeSpaceSettings } from "../settings/SpaceSettingsStore";
+import { calendarAddress } from "../sidebar/CopyICalButton";
+import { useCalendarFeedMessages } from "./calendar-messages";
 import { PortRow, PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
@@ -159,19 +162,36 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
   );
 }
 
-/** The Space's calendar as an iCal address to copy, a new address for admins, and how calendar apps add it. */
-export function CalendarSection(props: { spaceId: string; icalToken: string | null; baseUrl: string; isAdmin: boolean }) {
-  const m = useSpaceMessages();
+/** The person's own iCal address of the Space: made on request, copied, renewed, and how calendar apps add it. */
+export function CalendarSection(props: { spaceId: string; icalToken: string | null; baseUrl: string }) {
+  const m = useCalendarFeedMessages();
   const toast = useToast();
   const [token, setToken] = createSignal(props.icalToken);
-  // A new address made elsewhere (another admin, another tab) replaces the old one, which no longer works.
-  createEffect(
-    on(
-      () => props.icalToken,
-      (next) => setToken(next),
-      { defer: true },
-    ),
-  );
+  /** With the first address "Create address" leaves; the copy button beside the address takes over the focus it had. */
+  const show = (icalToken: string | null) => {
+    const focused = document.activeElement;
+    const ring = focused?.matches(":focus-visible") ?? false;
+    setToken(icalToken);
+    queueMicrotask(() => {
+      if (!focused || focused.isConnected || document.activeElement !== document.body) return;
+      const options: FocusOptions & { focusVisible?: boolean } = { preventScroll: true, focusVisible: ring };
+      document.querySelector<HTMLElement>('#calendar [data-k2-part="Facts"] button')?.focus(options);
+    });
+  };
+  // A new address the person made elsewhere (another tab, another device) replaces the old one, which no longer works.
+  createEffect(on(() => props.icalToken, show, { defer: true }));
+  const create = mutations.create<{ icalToken: string }, void>({
+    mutation: async () => {
+      const res = await apiClient[":id"]["ical-token"].$post({ param: { id: props.spaceId } });
+      if (!res.ok) throw new Error(await readErrorMessage(res, m.createCalendarUrlFailed));
+      return res.json();
+    },
+    onSuccess: (data) => {
+      show(data.icalToken);
+      toast(m.calendarUrlCreated, { status: "ok" });
+    },
+    onError: (error) => toast(error.message, { status: "bad" }),
+  });
   const regenerate = mutations.create<{ icalToken: string }, void>({
     mutation: async () => {
       const res = await apiClient[":id"]["regenerate-ical-token"].$post({ param: { id: props.spaceId } });
@@ -179,7 +199,7 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
       return res.json();
     },
     onSuccess: (data) => {
-      setToken(data.icalToken);
+      show(data.icalToken);
       toast(m.calendarTokenRegenerated, { status: "ok" });
     },
     onError: (error) => toast(error.message, { status: "bad" }),
@@ -189,20 +209,41 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
     if (await confirm({ title: m.regenerateToken, description: m.regenerateTokenConfirm, confirm: m.regenerateUrl, danger: true }))
       void regenerate.mutate();
   };
-  const icalUrl = () => (token() ? `${props.baseUrl}/api/spaces/calendar/ical/${token()}.ics` : null);
+  const icalUrl = () => {
+    const icalToken = token();
+    return icalToken ? calendarAddress(icalToken, props.baseUrl) : null;
+  };
+  // One fact whose address changes: a new object for each address would build the copy button anew and drop its focus.
+  const address: Fact[] = [
+    {
+      label: m.icalAddress,
+      mono: true,
+      get value() {
+        return icalUrl();
+      },
+      get copy() {
+        return icalUrl() ?? "";
+      },
+    },
+  ];
   return (
     <PortSection
       id="calendar"
       title={m.calendarFeed}
       description={m.calendarFeedDescription}
-      action={
-        props.isAdmin && icalUrl()
-          ? { label: m.regenerateUrl, icon: "refresh", disabled: regenerate.loading(), onClick: () => void ask() }
-          : undefined
-      }
+      action={icalUrl() ? { label: m.regenerateUrl, icon: "refresh", busy: regenerate.loading(), onClick: () => void ask() } : undefined}
     >
-      <Show when={icalUrl()} fallback={<Empty illustration={<Illustration name="missing" />} text={m.noCalendarUrl} />}>
-        {(url) => <Facts items={[{ label: m.icalAddress, value: url(), mono: true, copy: url() }]} />}
+      <Show
+        when={icalUrl()}
+        fallback={
+          <Empty
+            illustration={<Illustration name="missing" />}
+            text={m.noCalendarUrl}
+            action={{ label: m.createCalendarUrl, icon: "plus", busy: create.loading(), onClick: () => void create.mutate() }}
+          />
+        }
+      >
+        <Facts items={address} />
       </Show>
       <Disclosure title={m.calendarApps}>
         <Facts

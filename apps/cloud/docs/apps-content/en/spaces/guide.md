@@ -5,7 +5,7 @@ section: Work
 order: 131
 description: Create your first board, share work, plan dates, and recover from common Spaces problems.
 tags: [spaces, tasks, calendar, guide]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Plan work in Spaces
@@ -37,7 +37,7 @@ person, group, or service account and save the access changes.
 
 | Access | What it permits |
 | --- | --- |
-| **View** (`read`) | Read items and discussions, set personal defaults, and view the calendar feed address if available |
+| **View** (`read`) | Read items and discussions, set personal defaults, and subscribe to the calendar |
 | **Edit** (`write`) | Also create and change items, comment, react, and edit the Space's name, statuses, tags, and templates |
 | **Manage** (`admin`) | Also manage access, API keys, GitHub previews, wormholes, and deletion |
 
@@ -170,8 +170,18 @@ its all-day or timed state. Use the date arrows to continue beyond the loaded
 range.
 
 To subscribe from another calendar app, open **Space settings → Integrations
-→ Calendar feed** and copy the iCal address. It is a read-only feed. A manager
-can choose **Regenerate URL** to invalidate the old address.
+→ Calendar feed**, choose **Create address** and copy the iCal address into the
+app. The calendar app can read the calendar but not change it.
+
+The address is yours alone. Anyone who has it can read this calendar without
+signing in, so do not pass it on. If it leaks, choose **Renew address** and
+subscribe again on every device. The old address stops working immediately, and
+other people's addresses stay as they are.
+
+The address works while you can read the Space. If you lose access to the Space
+or your account is locked or expires, your calendar app stops getting updates.
+It may keep showing the events it already loaded. The same address works again
+when your access returns.
 
 The feed and the invitations you send use the time zone that an administrator
 set for your Cloud. A repeating event keeps its time in that zone when the
@@ -339,6 +349,7 @@ offer **Retry**. Comment drafts remain on the device.
 | A title changed while you edited | Compare your draft with the current title and choose which to save. |
 | A load or save failed | Use the offered Retry/Try again. Loaded rows and unfinished form values stay available. |
 | A save succeeded but refresh failed | Reload before repeating the change. The saved change may already be present. |
+| A subscribed calendar stopped updating | Open the Space. If you can still read it, compare the address under Space settings → Integrations with the one in your calendar app. Addresses that everyone in a Space shared no longer work. Create your own. |
 | Settings changed elsewhere | Reload to see them. Copy unfinished edits before you reload. |
 
 ## Commands in global search

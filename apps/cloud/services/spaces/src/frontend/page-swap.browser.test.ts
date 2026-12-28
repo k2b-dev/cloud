@@ -24,6 +24,7 @@ const { default: settings } = await import("./[id]/settings.page");
 const settingsState = await import("./[id]/_components/edit/settings-state");
 const { default: space } = await import("./[id]/page");
 const { spacesService } = await import("../service");
+const publicAddress = await import("../service/public-origin");
 const { spacesPublicResources } = await import("../service/public-resources");
 const grants = await import("../service/space-grants");
 const mail = await import("../service/mail-integration");
@@ -52,6 +53,7 @@ const spies = [
   spyOn(overview, "loadOverviewWork").mockResolvedValue(overviewWork),
   spyOn(spacesService.activity, "list").mockResolvedValue({ items: [], nextCursor: null }),
   spyOn(mail, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
+  spyOn(publicAddress, "publicOrigin").mockResolvedValue("https://cloud.example.test"),
   spyOn(spacesPublicResources, "resolvePublicId").mockResolvedValue("22222222-2222-4222-8222-222222222222"),
   spyOn(grants, "loadSpaceGrants").mockImplementation(async () => ["read", "read"]),
   spyOn(workspace, "loadSpacesWorkspaceState").mockImplementation(async ({ href }) => ({

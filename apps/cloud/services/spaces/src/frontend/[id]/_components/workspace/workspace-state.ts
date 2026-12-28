@@ -788,7 +788,7 @@ const loadWorkspaceContext = async (
   const access = authorized ? { ok: true as const, value: authorized } : await authorizeWorkspace(params);
   if (!access.ok) return access;
 
-  const space = await authorizedSpace.detail(access.value.permissions.proof);
+  const space = await authorizedSpace.detail(access.value.permissions.proof, params.request.authority);
   if (!space) return { ok: false, error: { kind: "notFound", title: t.notFound, message: t.spaceNotFound } };
   const publicSpace = await spacesPublicResources.projectSpaceDetail(space);
   const tagIds = new Map(publicSpace.tags.map((tag, index) => [tag.id, space.tags[index]!.id]));
@@ -1050,7 +1050,6 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     isAdmin: permissions.isAdmin,
     canWrite: permissions.canWrite,
     query: route.url.searchParams.toString(),
-    icalBaseUrl: `${route.url.protocol}//${route.url.host}`,
     eventCursor,
     snapshotDay,
     snapshotAt: snapshotTime.toISOString(),

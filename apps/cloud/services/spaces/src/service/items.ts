@@ -1110,7 +1110,6 @@ export type DashboardItem = {
   spaceShortId: string;
   spaceName: string;
   spaceColor: string | null;
-  spaceIcalToken: string | null;
   title: string;
   priority: "low" | "medium" | "high" | "urgent" | null;
   startsAt: string | null;
@@ -1209,7 +1208,6 @@ export const dashboardSnapshot = async (params: {
     space_short_id: string;
     space_name: string;
     space_color: string | null;
-    space_ical: string | null;
     title: string;
     priority: "low" | "medium" | "high" | "urgent" | null;
     starts_at: string | null;
@@ -1230,7 +1228,7 @@ export const dashboardSnapshot = async (params: {
     params.view && params.view !== "today"
       ? []
       : await sql<DbWidget[]>`
-    SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
+    SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color,
            i.title, i.priority,
            i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.all_day, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
            ${rowFacts(params.userId)}
@@ -1253,7 +1251,7 @@ export const dashboardSnapshot = async (params: {
     params.view && params.view !== "upcoming"
       ? []
       : await sql<DbWidget[]>`
-    SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
+    SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color,
            i.title, i.priority,
            i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.all_day, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
            ${rowFacts(params.userId)}
@@ -1276,7 +1274,6 @@ export const dashboardSnapshot = async (params: {
     spaceShortId: r.space_short_id,
     spaceName: r.space_name,
     spaceColor: r.space_color,
-    spaceIcalToken: r.space_ical,
     title: r.title,
     priority: r.priority,
     startsAt: r.starts_at,

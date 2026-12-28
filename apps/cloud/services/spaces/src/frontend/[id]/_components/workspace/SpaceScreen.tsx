@@ -253,6 +253,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
             {
               label: ical.copied() ? t.copiedIcalUrl : t.copyIcalUrl,
               icon: ical.copied() ? "check" : "calendar-share",
+              description: t.copyIcalUrlPersonal,
               onClick: async () => {
                 try {
                   await ical.handleCopy();
@@ -263,7 +264,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               },
             },
           ]
-        : []),
+        : [{ label: t.createIcalUrl, icon: "calendar-share", href: `${spaceHref}/settings?tab=integrations#calendar` }]),
       ...(cloudId.available()
         ? [
             {
@@ -281,6 +282,8 @@ export default function SpaceScreen(props: SpaceScreenProps) {
     return [
       ...main,
       ...(long ? [{ title: t.createMenuNew, items: commands }] : commands),
+      // Beside the ways to create an entry, the address would read as one more of them.
+      ...(!long && commands.length && links.length ? ["separator" as const] : []),
       ...(long ? [{ title: t.links, items: links }] : links),
       ...templates,
       ...(props.people.length

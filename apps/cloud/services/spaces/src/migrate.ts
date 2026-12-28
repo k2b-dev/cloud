@@ -225,6 +225,20 @@ export const migrate = async (): Promise<void> => {
   ]);
   console.log("  ✓ spaces.spaces table");
 
+  // One calendar address per person and Space, made when the person asks for it. `spaces.spaces.ical_token` above is the
+  // common secret from before: this version never reads it, and it stays because the version before still does.
+  await sql`
+    CREATE TABLE IF NOT EXISTS spaces.user_ical_tokens (
+      user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+      space_id UUID NOT NULL REFERENCES spaces.spaces(id) ON DELETE CASCADE,
+      token TEXT NOT NULL UNIQUE DEFAULT encode(gen_random_bytes(24), 'hex'),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, space_id)
+    )
+  `.simple();
+  await createIndexes(sql, "spaces.user_ical_tokens", [{ name: "idx_spaces_user_ical_tokens_space", definition: "(space_id)" }]);
+  console.log("  ✓ spaces.user_ical_tokens table");
+
   await sql`
     CREATE TABLE IF NOT EXISTS spaces.space_access (
       space_id UUID NOT NULL REFERENCES spaces.spaces(id) ON DELETE CASCADE,

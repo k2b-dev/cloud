@@ -243,6 +243,7 @@ const publicPaths: Record<string, string[]> = {
   pulse: ["/api/pulse/ingest", "/app/pulse/public/Token1", "/api/pulse/public/Token1", "/api/pulse/public/Token1/panels/visits"],
   pwa: ["/pwa", "/pwa/", "/pwa/manifest.webmanifest", "/pwa/sw.js"],
   quotes: ["/api/quotes", "/api/quotes/widget/quote"],
+  spaces: ["/api/spaces/calendar/ical/address.ics"],
   tools: [
     "/tools",
     ...[
@@ -357,6 +358,18 @@ const protectedPaths: Record<string, string[]> = {
   ],
   pwa: ["/pwa/settings"],
   quotes: ["/api/quotes/other"],
+  spaces: [
+    "/api/spaces/calendar",
+    "/api/spaces/calendar/events",
+    "/api/spaces/calendar/sources",
+    "/api/spaces/calendar/overlap",
+    "/api/spaces/calendar/ical",
+    "/api/spaces/calendar/ical/address.ics/extra",
+    "/api/spaces/calendar/icalendar/address.ics",
+    "/api/spaces/calendar/ical-token",
+    "/api/spaces/calendar/address.ics",
+    "/admin/spaces",
+  ],
   tools: ["/tools/document-markdown", "/tools/markdown-pdf", "/tools/api/webhooks/endpoints", "/tools/api/webhooks/send"],
   venue: ["/api/venue/venues", "/app/venue/private", "/api/venue/templates"],
 };

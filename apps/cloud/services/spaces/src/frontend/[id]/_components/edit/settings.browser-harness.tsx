@@ -6,7 +6,7 @@ import type { SpaceSettingsContext } from "@/settings-context";
 import SettingsScreen from "./SettingsScreen.island";
 import { settingsTabOf } from "./settings-tabs";
 
-/** A Space's settings for a browser test, as the page renders them for the address; invented data, an admin reading. */
+/** A Space's settings for a browser test, as the page renders them for the address; invented data, an admin reading, or someone who only reads. */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 // Cloud's shell answers links, Back and Forward before the islands of the page.
@@ -44,7 +44,7 @@ const settings: SpaceSettingsContext = {
     name,
     description: worst ? "Everything the regional teams plan, track and hand over, including partner escalations." : "Team work",
     color: "#22c55e",
-    icalToken: "calendar0token",
+    icalToken: ["reader", "no-public-address"].includes(document.documentElement.dataset.state ?? "") ? null : "calendar0token",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     columns: [],
@@ -53,7 +53,7 @@ const settings: SpaceSettingsContext = {
     templates: document.documentElement.dataset.state === "templates" ? [meeting] : [],
   },
   settings: { view: "list", hideSettings: false },
-  permission: "admin",
+  permission: document.documentElement.dataset.state === "reader" ? "read" : "admin",
   accessEntries:
     document.documentElement.dataset.state === "sharing"
       ? [
@@ -120,7 +120,7 @@ render(
         }}
         settings={settings}
         tab={settingsTabOf(new URL(location.href).searchParams.get("tab")) ?? "general"}
-        baseUrl="https://cloud.example.test"
+        baseUrl={document.documentElement.dataset.state === "no-public-address" ? "" : "https://cloud.example.test"}
         dateConfig={{ locale, timeZone: "Europe/Berlin" }}
       />
     </LocaleProvider>
