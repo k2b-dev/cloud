@@ -1,7 +1,7 @@
 import type { Calendar } from "./calendar";
 import { DAY_MINUTES, type Day, startOfWeek } from "./days";
 import { type Entry, partOnDay, spanDays } from "./entries";
-import { contentOf, spotStyle } from "./hours-plan";
+import { contentOf, isAbove, spotStyle } from "./hours-plan";
 import type { Times } from "./target";
 import { eventTone, toneOf, toneStyle } from "./tones";
 
@@ -154,7 +154,8 @@ export const createMarks = (calendar: Calendar) => {
               }
               if (before) mark.dataset.before = "";
               if (after) mark.dataset.after = "";
-              for (const [name, value] of Object.entries(spotStyle({ from, to, column: 0, span: 1, columns: 1 }, task))) {
+              const spot = { from, to, column: 0, span: 1, columns: 1, above: task && isAbove(from, hour) };
+              for (const [name, value] of Object.entries(spotStyle(spot, task))) {
                 mark.style.setProperty(name, value);
               }
               return [mark];
