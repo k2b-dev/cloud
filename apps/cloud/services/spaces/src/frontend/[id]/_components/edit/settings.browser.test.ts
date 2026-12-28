@@ -249,7 +249,7 @@ describe("a Space's settings on v2", () => {
         await list.getByRole("option").first().focus();
         await tab.keyboard.press("ArrowRight");
         await tab.keyboard.press("Enter");
-        await bar.getByText("1 change", { exact: true }).waitFor();
+        await bar.filter({ hasText: "1 change open" }).waitFor();
         expect(await bar.getByRole("button", { name: "Save" }).isEnabled()).toBe(true);
         expect(await chosen.getAttribute("aria-label")).toBe("Colour #6366f1");
         expect(await layoutProblems(tab)).toEqual([]);
@@ -258,7 +258,7 @@ describe("a Space's settings on v2", () => {
       }
     }, 60_000);
 
-  // Unsaved changes of General float in the settings' one UnsavedBar (#4654, the frame's "1 change not saved"): it
+  // Unsaved changes of General float in the settings' one UnsavedBar (#4654, the frame's "1 change open"): it
   // comes with the first change, Discard brings the stored values back, Save stores them and the bar goes. Leaving the
   // page asks once. A tab change preserves the draft.
   for (const view of [wide, phone])
@@ -275,7 +275,7 @@ describe("a Space's settings on v2", () => {
         const name = tab.getByRole("textbox", { name: "Name" });
         expect(await bar.count()).toBe(0);
         await name.fill("Planning 2027");
-        await bar.getByText("1 change", { exact: true }).waitFor();
+        await bar.filter({ hasText: "1 change open" }).waitFor();
         expect(await layoutProblems(tab)).toEqual([]);
         // leaving the page with the change asks the browser's question
         const leaving = () =>

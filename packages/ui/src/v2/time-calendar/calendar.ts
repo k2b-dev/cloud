@@ -15,7 +15,7 @@ import {
 import { useLocale } from "../../intl/locale";
 import { type Clock, createPassed } from "./clock";
 import { clamp, DAY_MINUTES, type Day, dayOfMinute, keyOfDay, startOfWeek, type WallMinute, type WeekStart } from "./days";
-import { createIndex, type EntryIndex } from "./entries";
+import { createIndex, type Entry, type EntryIndex } from "./entries";
 import { type DayRange, isSettled, keptAround, loadedStates, missingIn, overlaps, rangeKeys, stateOfRange, stockAround } from "./load";
 import {
   type BandSize,
@@ -193,6 +193,10 @@ export type Calendar = CalendarWindows & {
   readonly appeared: Accessor<number>;
   /** The frame says with it that the calendar shows again: what it would have told and asked for meanwhile follows now. */
   appear: () => void;
+  /** Grows whenever the page hides the calendar. */
+  readonly vanished: Accessor<number>;
+  /** The frame says with it that the page hides the calendar. */
+  vanish: () => void;
 
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
@@ -202,6 +206,20 @@ export type Calendar = CalendarWindows & {
   readonly changedRest: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
   /** Whether this is the entry that the page has open (`open`). */
   readonly isOpen: (id: string) => boolean;
+  /** An id for an entry that the application has not given yet, such as a new one that is still being saved. */
+  makeId: (name: string) => string;
+  /**
+   * The calendar made this id up. The application does not know it, so such an entry only shows: nobody can move, check
+   * or open it until the application's own one is there.
+   */
+  isMade: (id: string) => boolean;
+  /**
+   * The entry with this id. Where the application's own event took the place of one that the calendar made up, that is the
+   * one: a card, a press or the focus that began on the made-up one goes on with it.
+   */
+  entry: (id: string) => Entry | undefined;
+  /** Says which of the application's events stand for made-up ones now. */
+  setOwnEvents: (own: ReadonlyMap<string, string>) => void;
 
   /** Whether there is a picture of this kind. */
   readonly draws: (view: ViewName) => boolean;
@@ -290,6 +308,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const [appeared, setAppeared] = createSignal(0);
+  const [vanished, setVanished] = createSignal(0);
   const [changedRest, setChangedRest] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const index = createMemo((last: EntryIndex | undefined) => {
     // Nobody sees them, so they are read once when the calendar shows again and not with every change.
@@ -487,6 +506,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     touch();
   };
 
+  const made = new Set<string>();
+  const ownOf = new Map<string, string>();
   const calendar: Calendar = {
     props,
     clock,
@@ -655,6 +676,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     // The frame holds the element and sets this.
     isHidden: () => false,
     appeared,
+    vanished,
+    vanish: () => setVanished((count) => count + 1),
     appear: () => {
       setTicked(passed());
       setAppeared((count) => count + 1);
@@ -665,6 +688,17 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     changedRest,
     setChangedRest,
     isOpen: createSelector(() => props.open),
+    makeId: (name) => {
+      // Nothing an application would give: one that counts "new 1" itself would never get its own event back otherwise.
+      const id = `k2-tcal:${name} ${made.size + 1}`;
+      made.add(id);
+      return id;
+    },
+    isMade: (id) => made.has(id),
+    entry: (id) => index().get(id) ?? index().get(ownOf.get(id) ?? id),
+    setOwnEvents: (own) => {
+      for (const [id, event] of own) ownOf.set(id, event);
+    },
     ...createWindows(() => calendar.endZoom()),
     draws,
     handle,

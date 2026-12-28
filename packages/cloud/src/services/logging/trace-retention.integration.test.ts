@@ -38,6 +38,11 @@ suite("trace retention after upgrading a large success history", () => {
   beforeAll(async () => {
     database = await useFreshDatabase("trace_retention");
     await migrate();
+    // The database must not work on these tables by itself: what it reads in them then, such as large values, counts
+    // as read by whatever a test is just doing.
+    for (const table of Object.keys(TRACE_STORAGE_COLUMNS)) {
+      await sql.unsafe(`ALTER TABLE logging.${table} SET (autovacuum_enabled = false, toast.autovacuum_enabled = false)`);
+    }
   });
   afterAll(async () => {
     await database?.drop();
@@ -104,6 +109,27 @@ suite("trace retention after upgrading a large success history", () => {
       (await storedBytes("trace_spans", "source = 'count-pages'")) + (await storedBytes("trace_events", "trace_id = md5('count-1')"));
     expect(await trace.cleanup({ source: "count-pages", days: 365_000, maxBytes: payload - 1 })).toBe(1);
     expect(await trace.getSpan(diagnostic)).toBeNull();
+  });
+
+  test("the events of a span are read through their index, also when nearly all events belong to one span", async () => {
+    const source = "skewed";
+    await trace.complete({ source: "skew-owner", name: "noisy", startedAt: at, endedAt: at });
+    await sql`INSERT INTO logging.trace_events (trace_id, span_id, name)
+      SELECT trace_id, span_id, 'detail' FROM logging.trace_spans, generate_series(1, 2000) WHERE source = 'skew-owner'`;
+    await sql`INSERT INTO logging.trace_spans (trace_id, span_id, name, source, status, started_at, ended_at, duration_ms)
+      SELECT md5('skewed-' || i), 'span', 'routine', ${source}, 'ok', now(), now(), 1 FROM generate_series(1, 500) i`;
+    await sql`ANALYZE logging.trace_spans, logging.trace_events`;
+    const scans = async () => {
+      // Every pooled connection reports what it has read, not only the one that answers below.
+      await Promise.all(Array.from({ length: 40 }, () => sql`SELECT pg_stat_force_next_flush(), pg_sleep(0.05)`));
+      const [row] = await sql<Array<{ count: number }>>`
+        SELECT seq_scan::int AS count FROM pg_stat_all_tables WHERE relid = 'logging.trace_events'::regclass`;
+      return row!.count;
+    };
+    const before = await scans();
+    expect(await trace.cleanup({ source, days: 365_000, maxBytes: 1 })).toBe(500);
+    // Counting the size may read the table a few times, but never once for each span.
+    expect((await scans()) - before).toBeLessThan(50);
   });
 
   test("invalid byte budgets warn and still remove expired rows", async () => {
@@ -217,11 +243,57 @@ suite("trace retention after upgrading a large success history", () => {
     const [bySize, byAge] = await Promise.all([trace.cleanup({ source, days: 30, maxBytes }), trace.cleanup({ source, days: 30 })]);
     // Each run skips what the other one holds; the next cleanup by age takes the rest.
     const rest = await trace.cleanup({ source, days: 30 });
+    // However the two meet, one check never removes too much.
+    expect(await keptBytes(source)).toBeGreaterThan(maxBytes - 2_000);
+    // What the other run takes while the check adds up can leave the rows over the limit. The next check ends at it.
+    const next = await trace.cleanup({ source, days: 30, maxBytes });
     const rows = await left(source);
-    expect(bySize + byAge + rest).toBe(48_000 - rows.spans - rows.minutes);
+    expect(bySize + byAge + rest + next).toBe(48_000 - rows.spans - rows.minutes);
     const bytes = await keptBytes(source);
     expect(bytes).toBeLessThanOrEqual(maxBytes);
     expect(bytes).toBeGreaterThan(maxBytes - 2_000);
+  });
+
+  /** A cleanup by age in a second process, which runs to its end while the caller stands still. */
+  const cleanupByAgeNow = (source: string, days: number) =>
+    Bun.spawnSync(
+      [
+        process.execPath,
+        "--eval",
+        `const { bindPlatformClients } = await import(${JSON.stringify(`${import.meta.dir}/../../runtime/clients`)});
+        const { trace } = await import(${JSON.stringify(`${import.meta.dir}/trace`)});
+        bindPlatformClients({ sql: new Bun.SQL(process.env.DATABASE_URL), redis: null });
+        await trace.cleanup(${JSON.stringify({ source, days })});
+        process.exit(0);`,
+      ],
+      { env: process.env, stderr: "inherit" },
+    ).exitCode;
+
+  test("a check never removes too much, at whatever moment the cleanup by age runs", async () => {
+    const source = "moment";
+    // A size check looks at its signal between its statements. Each round lets the other run in at one of these
+    // moments, until the check ends before the moment comes. Emptied tables keep the number of moments small.
+    for (let moment = 1; ; moment++) {
+      await sql`TRUNCATE logging.trace_spans, logging.trace_events, logging.run_minutes`;
+      await addAged(source, "expiring", 100, "29 days 23 hours 30 minutes");
+      await addAged(source, "kept", 100, "1 day");
+      const maxBytes = Math.floor((await keptBytes(source)) / 2);
+      const { signal } = new AbortController();
+      let looks = 0;
+      let exitCode: number | undefined;
+      spyOn(signal, "throwIfAborted").mockImplementation(() => {
+        // With one day less to keep, the other run already takes what expires within the hour.
+        if (++looks === moment) exitCode = cleanupByAgeNow(source, 29);
+      });
+      await trace.cleanup({ source, days: 30, maxBytes, signal });
+      if (looks < moment) break;
+      expect(exitCode).toBe(0);
+      expect(await keptBytes(source)).toBeGreaterThan(maxBytes - 2_000);
+      await trace.cleanup({ source, days: 30, maxBytes });
+      const bytes = await keptBytes(source);
+      expect(bytes).toBeLessThanOrEqual(maxBytes);
+      expect(bytes).toBeGreaterThan(maxBytes - 2_000);
+    }
   });
 
   test("a check that is stopped between batches keeps what is within the limit, and the next one goes on", async () => {

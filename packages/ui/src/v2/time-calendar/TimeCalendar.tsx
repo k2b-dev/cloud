@@ -4,6 +4,7 @@ import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
+import { createEditing, EditingLayer } from "./editing";
 import { watchFingers } from "./fingers";
 import { keepFocus } from "./focus";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
@@ -40,6 +41,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
   const clock = props.clock ?? browserClock;
   const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
   const save = createChanges(calendar);
+  const editing = createEditing(calendar, save);
   let root!: HTMLElement;
   let head!: HTMLElement;
   let area!: HTMLDivElement;
@@ -55,6 +57,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
       if (!width || !height) {
         missed = true;
+        calendar.vanish();
         return;
       }
       measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
@@ -148,9 +151,19 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
     const unwatchZoom = calendar.moves(calendar.endZoom);
     const unwatchWheel = calendar.moves(wheel.drop);
     calendar.cover = (window) => listen(window, ({ target }) => ({ scrolls: scrollsWithin(window, target) }));
-    const clicks = watchClicks(root, calendar, save);
-    const unwatchKeys = watchKeys(root, calendar, clicks);
+    const clicks = watchClicks(root, calendar, save, editing);
+    const unwatchKeys = watchKeys(root, calendar, clicks, editing);
     focus = keepFocus(root, calendar, clicks);
+    const controller = editing.attach(root, area, clicks);
+    props.controller?.({
+      ...controller,
+      // It comes with everything else that the pointer holds and pulls.
+      dragIn: () => {
+        throw new Error("Nothing can be dragged into TimeCalendar yet");
+      },
+      // The help comes with the calendar's commands (`onCommandsChange`).
+      openShortcuts: () => Promise.reject(new Error("TimeCalendar has no help with its shortcuts yet")),
+    });
     onCleanup(() => {
       unwatchKeys();
       unwatchZoom();
@@ -234,6 +247,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
           </For>
         </div>
         <SmallWindows />
+        <EditingLayer editing={editing} />
       </section>
     </CalendarProvider>
   );
