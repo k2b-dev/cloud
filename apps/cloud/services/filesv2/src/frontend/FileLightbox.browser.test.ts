@@ -345,6 +345,8 @@ describe("Files in the Lightbox", () => {
         await settled(tab);
         const [whole, first] = [await foot.boundingBox(), await foot.locator("bdi").first().boundingBox()];
         expect(Math.abs(first!.x - whole!.x)).toBeLessThan(1);
+        const list = tab.locator('[data-k2-part="Lightbox.Panel"] [data-foot]');
+        expect(await list.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await tab.context().close();

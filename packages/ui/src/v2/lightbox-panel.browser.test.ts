@@ -94,6 +94,7 @@ const result = await Bun.build({
       framed: archive("Framed.zip", placed),
       crowded: archive("Many.zip", [...placed, ...Array.from({ length: 30 }, (_, n) => ({ label: "Fact " + (n + 1), value: "Value " + (n + 1) }))]),
       bare: archive("Bare.zip", undefined),
+      footed: archive("Footed.zip", [by, foot]),
       twice: archive("Twice.zip", [heading, foot, { ...heading, label: "Second heading" }, { ...foot, label: "Second folder" }]),
       awaiting: archive("Awaiting.zip", [
         { ...heading, get value() { return changed(); } }, by, { ...foot, get value() { return place(); } },
@@ -266,9 +267,22 @@ type Options = {
   pane?: number;
   /** What this browser remembers of the CSV files. */
   remembered?: string;
+  /** Another browser than the one of the file, such as one that draws its scrollbars. */
+  from?: Browser;
 };
-const load = async ({ files, search = "", width = 1440, phone, dark, hold, held, pane, remembered }: Options): Promise<Page> => {
-  const context = await browser.newContext({
+const load = async ({
+  files,
+  search = "",
+  width = 1440,
+  phone,
+  dark,
+  hold,
+  held,
+  pane,
+  remembered,
+  from = browser,
+}: Options): Promise<Page> => {
+  const context = await from.newContext({
     viewport: { width, height: phone ? 844 : 900 },
     reducedMotion: "reduce",
     colorScheme: dark ? "dark" : "light",
@@ -1014,7 +1028,12 @@ describe("a heading and a foot among the facts", () => {
 
   for (const width of [1440, 390])
     test(`${width} px: the heading stands first and large, the foot at the lower edge, also with 30 facts and with none`, async () => {
-      const page = await details(width, "framed,crowded,bare");
+      const page = await details(width, "framed,crowded,bare,mystery");
+      // a label for screen readers alone takes no room, so a short list and a foot of one line have nothing to scroll
+      const overflow = () =>
+        panel(page)
+          .locator(".k2-lightbox-facts")
+          .evaluateAll((all) => all.map((element) => element.scrollHeight - element.clientHeight));
       const show = async (at: number) => {
         await page.evaluate((next) => (window as unknown as { showFile: (index: number) => void }).showFile(next), at);
         await ready(page);
@@ -1039,6 +1058,7 @@ describe("a heading and a foot among the facts", () => {
           return at;
         };
         const few = await lower();
+        expect(await overflow()).toEqual([0, 0]);
         expect(await foot(page).evaluate((element) => !!element.closest(".k2-lightbox-details"))).toBe(false);
         expect(await foot(page).evaluate((element) => getComputedStyle(element).borderTopStyle)).toBe("solid");
         await shot(page, `places-${width}`);
@@ -1055,6 +1075,9 @@ describe("a heading and a foot among the facts", () => {
         expect(await foot(page).count()).toBe(0);
         expect(await list(page).locator("[data-heading]").count()).toBe(0);
         expect(await list(page).locator("dt").allTextContents()).toEqual(["File"]);
+        // the line of the file without a second one is the shortest there is
+        await show(3);
+        expect(await overflow()).toEqual([0]);
       } finally {
         await page.context().close();
       }
@@ -1134,6 +1157,49 @@ describe("a heading and a foot among the facts", () => {
       await page.context().close();
     }
   });
+});
+
+// headless Chromium hides scrollbars, which would take away what a person sees of a box that scrolls
+describe("what fits has nothing to scroll, with scrollbars drawn", () => {
+  let barred: Browser;
+  beforeAll(async () => {
+    barred = await launchBrowser({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  }, 30_000);
+  afterAll(async () => {
+    await barred?.close();
+  });
+
+  for (const width of [1440, 390])
+    test(`${width} px: a foot of one line, with a heading and without one, and the details above it`, async () => {
+      // the last two have no foot: the shortest line of a file, and the settings of a table below the facts
+      const page = await load({ files: "framed,footed,mystery,prices", width, phone: width === 390, from: barred });
+      const boxes = () =>
+        panel(page)
+          .locator(".k2-lightbox-details, [data-foot]")
+          .evaluateAll((all) =>
+            all.map((element) => [element.scrollHeight - element.clientHeight, (element as HTMLElement).offsetWidth - element.clientWidth]),
+          );
+      try {
+        await ready(page);
+        if (width === 390) await infoButton(page).click();
+        await panel(page).waitFor();
+        for (const [at, count] of [2, 2, 1, 1].entries()) {
+          await page.evaluate((next) => (window as unknown as { showFile: (index: number) => void }).showFile(next), at);
+          await ready(page);
+          await settled(page);
+          expect([at, await boxes()]).toEqual([at, Array.from({ length: count }, () => [0, 0])]);
+          // only Chromium makes a box that scrolls a stop of its own
+          if (browserName !== "chromium" || count === 1) continue;
+          await panel(page).getByRole("button", { name: "Close details" }).focus();
+          for (let press = 0; press < 3; press++) {
+            await page.keyboard.press("Tab");
+            expect(await page.evaluate(() => !!document.activeElement?.closest("[data-foot]"))).toBe(false);
+          }
+        }
+      } finally {
+        await page.context().close();
+      }
+    });
 });
 
 test("a converted workbook counts sheets by its path, not by a name for people", async () => {

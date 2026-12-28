@@ -17394,6 +17394,13 @@
 .k2-ui .k2-lightbox-facts > [data-file] > dt,
 .k2-ui .k2-lightbox-facts[data-foot] > div > dt {
   position: absolute;
+  /* one point inside the fact: as a line below the value it would give the panel something to scroll */
+  grid-area: auto;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
   clip-path: inset(50%);
 }
 /* the fact an application puts first: its value large, its label below, no icon */
