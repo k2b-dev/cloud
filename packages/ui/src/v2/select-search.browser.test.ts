@@ -669,13 +669,20 @@ test("Picker opens on the value, keeps its list in place and returns focus", asy
     expect(Math.abs(chip!.y + chip!.height / 2 - face!.y - face!.height / 2)).toBeLessThanOrEqual(1);
     const first = await rows.first().boundingBox();
     // What each frame shows, read once it is painted: the chips take new lines, the list under the pointer never moves.
+    // A click can come between a frame and its reading. The panel takes its new place in the next frame, so until then
+    // the page holds what nobody sees, and such a reading does not count.
     await page.evaluate(() => {
       const tops: number[] = [];
       const painted = new MessageChannel();
+      let clicked = false;
+      document.addEventListener("click", () => (clicked = true), true);
       painted.port1.onmessage = () => {
         const row = document.querySelector(".k2-picker [role=option]");
-        if (row) tops.push(row.getBoundingClientRect().top);
-        requestAnimationFrame(() => painted.port2.postMessage(0));
+        if (row && !clicked) tops.push(row.getBoundingClientRect().top);
+        requestAnimationFrame(() => {
+          clicked = false;
+          painted.port2.postMessage(0);
+        });
       };
       painted.port2.postMessage(0);
       Object.assign(window, { __k2Tops: tops });

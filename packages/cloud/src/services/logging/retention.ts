@@ -9,7 +9,6 @@ const PASS_BUDGET_MS = 30_000;
 export type RetentionProgress = { entries: number; complete: boolean };
 export type RetentionOptions = {
   signal?: AbortSignal;
-  heartbeat?: () => Promise<void>;
   onProgress?: (progress: RetentionProgress) => Promise<void>;
 };
 
@@ -29,7 +28,6 @@ export const drainRetention = async (
     });
     progress.entries += result.entries;
     progress.complete = result.complete;
-    await options.heartbeat?.();
     await options.onProgress?.({ ...progress });
     if (progress.complete) break;
   } while (performance.now() < deadline);

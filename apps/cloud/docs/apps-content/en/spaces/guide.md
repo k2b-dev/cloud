@@ -147,6 +147,10 @@ To subscribe from another calendar app, open **Space settings → Integrations
 → Calendar feed** and copy the iCal address. It is a read-only feed. A manager
 can choose **Regenerate URL** to invalidate the old address.
 
+The feed and the invitations you send use the time zone that an administrator
+set for your Cloud. A repeating event keeps its time in that zone when the
+clocks change. A deleted event of a series is left out.
+
 Managers can configure **Wormholes** under **Space settings → Integrations**.
 Dropping an item into one transfers it to another Space, changing who can read
 it. You need Edit access to both Spaces. Recurring items cannot be transferred.
@@ -221,6 +225,11 @@ For an event with Mail available, choose **Invite** to prepare a draft. Review
 and send it in Mail. The invitation appears alongside links and resources
 with its status. Open the row to see everyone invited. Use **…** to invite
 again or prepare a cancellation when available.
+
+A sent invitation does not follow later changes to the event. Choose
+**… → Invite again** and send the new draft. It replaces the event in the
+guests' calendars. For a repeating event the invitation leaves out deleted
+dates, but does not include events you changed on their own.
 
 Press **Enter** for a new line in a comment. Send with the arrow inside the
 field, **Ctrl+Enter** or **Cmd+Enter**. If sending fails, you can edit the draft and try again. Spaces keeps

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { files } from "@k2b/stdlib/browser";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { emptyPageFixture, pdfFixture, scanFixture, whiteScanFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
@@ -36,6 +36,8 @@ const result = await Bun.build({
     window.lightboxClosed = 0;
     window.renewed = 0;
     window.pagesShown = [];
+    window.submitted = 0;
+    window.ownSubmitted = 0;
     // renderers that cannot load the first time (\`?failRenderers\`), as when the network drops
     let rendererFailures = query.has("failRenderers") ? 1 : 0;
     const renderers = () => rendererFailures-- > 0 ? Promise.reject(new Error("offline")) : lightboxRenderers();
@@ -98,6 +100,13 @@ const result = await Bun.build({
     if (query.has("gallery")) items.splice(0, items.length, ...["Front","Side","Back"].map(name=>({
       name: name+".jpg", src: picture("#a8a29e",1200,800), thumbnail: picture("#a8a29e",64,64)
     })));
+    // content of the application with a form of its own, and fields that belong to a form around the viewer
+    if (query.has("ownForm")) items.splice(0, items.length, { name: "Reply", content: () => {
+      const box = document.createElement("div");
+      box.innerHTML = "<form id='own'><input aria-label='Own field'><button>Send own</button></form><input aria-label='Loose field'><input aria-label='Named field' form='around'>";
+      box.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); window.ownSubmitted++; });
+      return box;
+    } });
     if (query.has("page")) for (const item of items) item.page = Number(query.get("page"));
     const [index, setIndex] = createSignal(Number(query.get("index") ?? 0));
     const [entries, setEntries] = createSignal(items);
@@ -121,9 +130,16 @@ const result = await Bun.build({
         });
       } }),
     ];
+    // \`?form\`: the application's form around the viewer, which hears every submit that reaches it
+    const around = document.createElement("form");
+    around.id = "around";
+    around.style.display = "contents";
+    around.addEventListener("submit", (event) => { event.preventDefault(); window.submitted++; });
     render(() => query.has("gallery") ? createComponent(Workspace, {touch:true,
       get children(){return createComponent(Pane,{get children(){return preview()}})}
-    }) : preview(), document.getElementById("app"));
+    }) : preview(), query.has("form") ? document.getElementById("app").appendChild(around) : document.getElementById("app"));
+    // the form's own button: with it, Enter in any of its fields submits
+    if (query.has("form")) around.appendChild(Object.assign(document.createElement("button"), { textContent: "Review" }));
   `,
   },
   target: "browser",
@@ -210,6 +226,8 @@ type Options = {
   fault?: NonNullable<Parameters<typeof recordVideos>[1]>["kind"];
   /** The PDF answers only once this settles. */
   hold?: Promise<void>;
+  /** Opens the viewer with Enter on its button in place of a press. */
+  byKey?: boolean;
 };
 const load = async ({
   search = "",
@@ -223,6 +241,7 @@ const load = async ({
   clock,
   fault,
   hold,
+  byKey,
 }: Options = {}): Promise<Page> => {
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
@@ -289,12 +308,10 @@ const load = async ({
   });
   const errors = pageErrors(page);
   await page.goto(`${origin}${search}`);
-  await page
-    .getByRole("button", { name: "View files" })
-    .click()
-    .catch((error: unknown) => {
-      throw new AggregateError([error, ...errors], "The fixture did not start");
-    });
+  const opener = page.getByRole("button", { name: "View files" });
+  await (byKey ? opener.press("Enter") : opener.click()).catch((error: unknown) => {
+    throw new AggregateError([error, ...errors], "The fixture did not start");
+  });
   if (!failFrame) await page.locator("dialog.k2-lightbox:is([open], [data-inline])").waitFor();
   return page;
 };
@@ -2196,6 +2213,164 @@ describe("the functions of the viewer", () => {
       await page.locator("dialog.k2-lightbox").waitFor({ state: "detached" });
       expect(await page.evaluate(() => Reflect.get(window, "lightboxClosed"))).toBe(1);
       expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("View files");
+    } finally {
+      await page.context().close();
+    }
+  });
+});
+
+// #7032: the viewer draws its dialog in place, so inside an application's form its fields belong to that form.
+describe("a form around the viewer hears nothing of it", () => {
+  /** Enter on the control, with the real keyboard. */
+  const enter = async (page: Page, control: Locator, key = "Enter") => {
+    await control.focus();
+    await page.keyboard.press(key);
+  };
+  const submits = (page: Page) => page.evaluate(() => Reflect.get(window, "submitted") as number);
+  /** Every field that is there now, also one added later, and no button that would submit. */
+  const sweep = async (page: Page) => {
+    for (const field of await page.locator(".k2-lightbox input:visible").all()) await enter(page, field);
+    expect(await page.locator(".k2-lightbox button:not([type=button])").count()).toBe(0);
+  };
+  const stub = (page: Page) =>
+    page.evaluate(() => {
+      window.print = () => {};
+      window.open = () => null;
+    });
+
+  for (const search of ["?form&index=1", "?form&embedded"]) {
+    test(`the fields and buttons of a PDF with ${search}`, async () => {
+      const page = await load({ search });
+      try {
+        await stub(page);
+        await page.locator('[data-pdf-page="0"] img').waitFor();
+        const button = (name: string) => page.locator(".k2-lightbox").getByRole("button", { name, exact: true }).first();
+        const press = async (name: string) => enter(page, button(name));
+        const from = async (menu: string, entry: string) => {
+          await enter(page, page.locator(".k2-lightbox").getByRole("button", { name: menu }).first());
+          await enter(
+            page,
+            page
+              .getByRole("menuitem", { name: entry })
+              .or(page.getByRole("menuitemradio", { name: entry }))
+              .first(),
+          );
+          await page.getByRole("menu").waitFor({ state: "detached" });
+        };
+        const jumped = () => page.locator(".k2-lightbox-jump").inputValue();
+
+        await press("Find in document");
+        const query = page.getByRole("searchbox");
+        await query.fill("Line");
+        const found = page.locator(".k2-lightbox-search [role=status]");
+        await found.filter({ hasText: /^1 \/ / }).waitFor();
+        await enter(page, query);
+        await found.filter({ hasText: /^2 \/ / }).waitFor();
+        await enter(page, query, "Shift+Enter");
+        await found.filter({ hasText: /^1 \/ / }).waitFor();
+        await sweep(page);
+        // the search of the issue, before anything else is pressed
+        expect(await submits(page)).toBe(0);
+        await press("Next match");
+        await press("Previous match");
+        await press("Close search");
+
+        await page.locator(".k2-lightbox-jump").fill("3");
+        await enter(page, page.locator(".k2-lightbox-jump"));
+        expect(await jumped()).toBe("3");
+
+        // the column of pages: open beside a wide overlay already, closed in a pane
+        await press("Page thumbnails");
+        if (!(await page.locator(".k2-lightbox-pages").count())) await press("Page thumbnails");
+        await enter(page, page.locator('.k2-lightbox-pages [data-page="1"]'));
+        expect(await jumped()).toBe("2");
+        await press("Page thumbnails");
+        const before = await percent(page);
+        await press("Zoom in");
+        expect(await percent(page)).not.toBe(before);
+        await press("Zoom out");
+        await enter(page, page.locator(".k2-lightbox-scale button"));
+        await enter(page, page.getByRole("menuitem", { name: "Fit width" }));
+        await page.getByRole("menu").waitFor({ state: "detached" });
+        await press("Fit width");
+        await press("Rotate clockwise");
+        await press("Print");
+        await from("More actions", "Last page");
+        expect(await jumped()).toBe("4");
+        await press("Open in new tab");
+        await enter(page, page.locator(".k2-lightbox-download a"));
+        if (search.includes("embedded")) {
+          await press("Full screen");
+          await sweep(page);
+          await press("Restore size");
+        } else {
+          await press("Open");
+          expect(await page.evaluate(() => Reflect.get(window, "done"))).toContain("open");
+          // the other files: the arrows, the film strip and both menus of the files
+          await press("Next file");
+          await press("Previous file");
+          await enter(page, page.locator(".k2-lightbox-thumb").first());
+          await from("Switch file", "Facade.png");
+          await enter(page, page.locator(".k2-lightbox-count button"));
+          await enter(page, page.getByRole("menuitemradio").first());
+          await press("Close");
+          await page.locator(".k2-lightbox").waitFor({ state: "detached" });
+        }
+        expect(await submits(page)).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    });
+  }
+
+  test("the separator, encoding, cells and sheets of a table", async () => {
+    for (const search of ["?form&offer", "?form&xlsx"]) {
+      const page = await load({ search });
+      try {
+        const cell = page.locator(".k2-lightbox-grid td button").first();
+        await cell.waitFor();
+        await enter(page, cell);
+        if (search.includes("offer"))
+          for (const [menu, entry] of [
+            [/Delimiter/, "Semicolon"],
+            [/Encoding/, "UTF-8"],
+          ] as const) {
+            await enter(page, page.getByRole("button", { name: menu }));
+            await enter(page, page.getByRole("menuitemradio", { name: entry }));
+            await page.getByRole("menu").waitFor({ state: "detached" });
+          }
+        else {
+          await enter(page, page.getByRole("button", { name: "Pine" }));
+          await page.getByRole("table", { name: "Pine" }).waitFor();
+        }
+        await sweep(page);
+        expect(await submits(page)).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    }
+  });
+
+  test("a form of the content submits with Enter, and only that one hears it", async () => {
+    const page = await load({ search: "?form&ownForm" });
+    try {
+      const own = () => page.evaluate(() => Reflect.get(window, "ownSubmitted") as number);
+      await enter(page, page.getByRole("textbox", { name: "Own field" }));
+      await enter(page, page.getByRole("button", { name: "Send own" }));
+      expect(await own()).toBe(2);
+      await enter(page, page.getByRole("textbox", { name: "Loose field" }));
+      await enter(page, page.getByRole("textbox", { name: "Named field" }));
+      expect(await submits(page)).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("the Enter that opens the viewer does not reach the form", async () => {
+    const page = await load({ search: "?form&index=1", byKey: true });
+    try {
+      await page.locator('[data-pdf-page="0"] img').waitFor();
+      expect(await submits(page)).toBe(0);
     } finally {
       await page.context().close();
     }
