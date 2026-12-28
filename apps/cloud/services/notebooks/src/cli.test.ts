@@ -87,6 +87,32 @@ const permalinkServer = () => {
   return `http://127.0.0.1:${server.port}`;
 };
 
+test.each([
+  ["list", "- one\n- two\n- three"],
+  ["table", "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |"],
+  ["plan", "## Plan\nfirst\nlast"],
+  ["data", "count: 4"],
+])("cat --block %s prints the whole block", async (name, printed) => {
+  const contentMd = `@list\n- one\n- two\n- three\n\n@table\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\n@data\n:::data\ncount: 4\n:::\n\n@plan\n## Plan\nfirst\nlast\n`;
+  const server = Bun.serve({
+    port: 0,
+    fetch: (request) =>
+      new URL(request.url).pathname === "/api/notebooks/notes/note01"
+        ? Response.json(noteFixture)
+        : Response.json({ ...noteFixture, contentMd }),
+  });
+  servers.push(server);
+  const url = `http://127.0.0.1:${server.port}`;
+  const plain = await runCli(url, ["notebooks", "cat", "note01", "--block", name]);
+  expect(plain.exitCode, plain.stderr).toBe(0);
+  expect(plain.stdout).toBe(`${printed}\n`);
+  // `--block` and `--blocks` name the same hash, so either one guards an edit.
+  const single = await runCli(url, ["--json", "notebooks", "cat", "note01", "--block", name]);
+  const listed = await runCli(url, ["notebooks", "cat", "note01", "--blocks"]);
+  expect(listed.stdout).toContain(`@${name} `);
+  expect(listed.stdout).toContain(JSON.parse(single.stdout).block.hash);
+});
+
 test.each(["ls", "tree"])("%s includes notebook and note permalinks", async (command) => {
   const server = permalinkServer();
   const result = await runCli(server, ["--json", "notebooks", command, "wiki01"]);

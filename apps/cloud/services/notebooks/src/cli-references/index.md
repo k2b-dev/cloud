@@ -311,7 +311,7 @@ Operations:
 - `--insert-before-line N` / `--insert-after-line N`.
 - `--replace-block <name>` / `--append-block <name>` / `--prepend-block <name>`, with `--type <type>`, `--index <n>`, and `--include-handle`.
 
-Content comes from `--from <file|->` or `--content <text>`. Preconditions: `--if-updated-at <ISO>`, `--if-content-hash <hash>`, `--if-block-hash <hash>`. Use the narrowest one: a block hash permits unrelated edits elsewhere in the note. To replace the whole note, use `write`.
+Content comes from `--from <file|->` or `--content <text>`. Preconditions: `--if-updated-at <ISO>`, `--if-content-hash <hash>`, `--if-block-hash <hash>`. Use the narrowest one: a block hash permits unrelated edits elsewhere in the note. It covers every line of a table, list or section, and the content between the two `:::` lines of a data block. `cat --block` prints the same text. To replace the whole note, use `write`.
 
 ### Organize
 

@@ -225,7 +225,20 @@ export const findNamedBlocks = (md: string, name: string, type?: NamedBlockType)
 
 const escapeHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export const namedBlockBody = (md: string, block: Pick<NamedBlock, "startLine" | "endLine" | "blockStart" | "blockEnd">): string => {
+/**
+ * The content of a block. A data block is the text between its `:::` lines. Every other block is all of its
+ * lines, without the line break and the blank lines that may follow them.
+ */
+export const namedBlockBody = (
+  md: string,
+  block: Pick<NamedBlock, "type" | "startLine" | "endLine" | "blockStart" | "blockEnd">,
+): string => {
+  if (block.type !== "data") {
+    return md
+      .slice(block.blockStart, block.blockEnd)
+      .replace(/(\r?\n[^\S\n]*)+$/, "")
+      .replace(/\r$/, "");
+  }
   const lines = linesWithOffsets(md);
   const firstContent = lines[block.startLine]?.nextFrom ?? block.blockStart;
   const closingLineStart = block.endLine > block.startLine ? (lines[block.endLine]?.from ?? block.blockEnd) : block.blockEnd;
