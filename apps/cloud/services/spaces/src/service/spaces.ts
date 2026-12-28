@@ -512,13 +512,15 @@ export const getDeletionScope = async (params: { id: string }): Promise<SpaceDel
 };
 
 /**
- * Get a space with its columns and tags
+ * Get a space with its columns and tags. `addressOf` is the person the answer goes to: it then carries the calendar
+ * address of this person, read in the same statement.
  */
-export const getDetail = async (params: { id: string }): Promise<SpaceDetail | null> => {
-  const [spaceRow] = await sql<DbSpace[]>`
-    SELECT id, name, description, color, created_at, updated_at
-    FROM spaces.spaces
-    WHERE id = ${params.id}
+export const getDetail = async (params: { id: string; addressOf?: string | null }): Promise<SpaceDetail | null> => {
+  const [spaceRow] = await sql<(DbSpace & { own_address: string | null })[]>`
+    SELECT s.id, s.name, s.description, s.color, s.created_at, s.updated_at, own.token AS own_address
+    FROM spaces.spaces s
+    LEFT JOIN spaces.user_ical_tokens own ON own.space_id = s.id AND own.user_id = ${params.addressOf ?? null}::uuid
+    WHERE s.id = ${params.id}
   `;
 
   if (!spaceRow) return null;
@@ -543,6 +545,7 @@ export const getDetail = async (params: { id: string }): Promise<SpaceDetail | n
 
   return {
     ...mapToSpace(spaceRow),
+    icalToken: spaceRow.own_address,
     virtualColumns,
     columns: columns.map((c) => ({
       id: c.id,

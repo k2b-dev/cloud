@@ -15,7 +15,6 @@ import {
 import { openSpace, type SpaceRequest } from "@/permissions";
 import { spacesService } from "@/service";
 import { authorizedSpace } from "@/service/authorized-space";
-import { withOwnAddresses } from "@/service/calendar-address";
 import { spacesLive } from "@/service/live";
 import type { MailIntegrationRequest } from "@/service/mail-integration";
 import { spacesPublicResources } from "@/service/public-resources";
@@ -789,7 +788,7 @@ const loadWorkspaceContext = async (
   const access = authorized ? { ok: true as const, value: authorized } : await authorizeWorkspace(params);
   if (!access.ok) return access;
 
-  const space = await authorizedSpace.detail(access.value.permissions.proof);
+  const space = await authorizedSpace.detail(access.value.permissions.proof, params.request.authority);
   if (!space) return { ok: false, error: { kind: "notFound", title: t.notFound, message: t.spaceNotFound } };
   const publicSpace = await spacesPublicResources.projectSpaceDetail(space);
   const tagIds = new Map(publicSpace.tags.map((tag, index) => [tag.id, space.tags[index]!.id]));
@@ -1032,20 +1031,19 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     authorizationHeader: params.authorizationHeader,
     authority: params.authority,
   });
-  const [publicItemsResult, publicKanbanBuckets, publicCalendarItems, publicCalendarTray, publicWormholes, [own]] = await Promise.all([
+  const [publicItemsResult, publicKanbanBuckets, publicCalendarItems, publicCalendarTray, publicWormholes] = await Promise.all([
     spacesPublicResources.projectItemListResult(itemsResult, route.filter.groupBy),
     projectKanbanBuckets(kanbanBuckets, columnIds),
     spacesPublicResources.projectCalendarItems(calendarState.calendarItems),
     projectCalendarTray(calendarState.calendarTray),
     spacesPublicResources.projectWormholes(wormholes),
-    withOwnAddresses(params.request.authority, [space]),
   ]);
 
   return {
     kind: "ok",
     title: buildWorkspaceTitle(publicSpace, params.dateConfig?.locale),
     currentUserId: params.user.id,
-    space: { ...publicSpace, icalToken: own?.icalToken ?? null },
+    space: publicSpace,
     settings: route.settings,
     currentView: route.currentView,
     hasOverride: route.hasOverride,

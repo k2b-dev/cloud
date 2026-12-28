@@ -1,5 +1,6 @@
-import { type Authorized, authorizedId } from "@k2b/cloud/server";
+import { type Authorized, authorizedId, type RequestAuthority } from "@k2b/cloud/server";
 import { spaceMember, spaceRule } from "../permissions";
+import { addressOwner } from "./calendar-address";
 import { spacesService } from "./index";
 
 type Read = Authorized<typeof spaceRule, "read">;
@@ -7,7 +8,9 @@ type Write = Authorized<typeof spaceRule, "write">;
 type Admin = Authorized<typeof spaceRule, "admin">;
 
 export const authorizedSpace = {
-  detail: (proof: Read) => spacesService.space.getDetail({ id: authorizedId(proof, spaceRule, "read") }),
+  /** With `asker`, for an answer that goes to this one person, it carries that person's own calendar address. */
+  detail: (proof: Read, asker?: RequestAuthority) =>
+    spacesService.space.getDetail({ id: authorizedId(proof, spaceRule, "read"), addressOf: asker ? addressOwner(asker) : null }),
   update: (proof: Write, input: Omit<Parameters<typeof spacesService.space.update>[0], "id">) =>
     spacesService.space.update({ ...input, id: authorizedId(proof, spaceRule, "write") }),
   remove: (proof: Admin) => spacesService.space.remove({ id: authorizedId(proof, spaceRule, "admin") }),

@@ -1690,10 +1690,9 @@ const app = new Hono<AuthContext>()
       const { proof, error } = await checkSpaceAccess(c, id, "read");
       if (error) return error;
 
-      const space = await authorizedSpace.detail(proof!);
+      const space = await authorizedSpace.detail(proof!, spaceRequest(c).authority);
       if (!space) return respond(c, fail(err.notFound("Space")));
-      const [ownSpace] = await withOwnAddresses(spaceRequest(c).authority, [space]);
-      return respond(c, ok(await projectSpaceDetail(ownSpace!)));
+      return respond(c, ok(await projectSpaceDetail(space)));
     },
   )
 

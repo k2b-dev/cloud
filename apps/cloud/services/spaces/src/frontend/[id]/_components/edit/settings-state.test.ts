@@ -43,9 +43,11 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
           await duringLookup?.();
           return spaceExists ? space : null;
         },
-        getDetail: async () => {
+        getDetail: async (params: { addressOf?: string | null }) => {
           calls.push("space.getDetail");
-          return spaceExists ? { ...space, columns: [], tags: [], templates: [] } : null;
+          return spaceExists
+            ? { ...space, icalToken: params.addressOf === USER_ID ? "own-address" : null, columns: [], tags: [], templates: [] }
+            : null;
         },
 
         githubToken: {
@@ -85,9 +87,7 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
     },
   }));
 
-  mock.module("@/service/calendar-address", () => ({
-    withOwnAddresses: async (_authority: unknown, spaces: object[]) => spaces.map((space) => ({ ...space, icalToken: "own-address" })),
-  }));
+  mock.module("@/service/calendar-address", () => ({ addressOwner: () => USER_ID }));
   mock.module("@/service/public-resources", () => ({
     spacesPublicResources: {
       projectSpaces: async (items: Array<{ id: string }>) => items.map((item) => ({ ...item, id: "Space1" })),

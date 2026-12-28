@@ -155,10 +155,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     },
   }));
 
-  mock.module("@/service/calendar-address", () => ({
-    withOwnAddresses: async (_authority: RequestAuthority, spaces: object[]) =>
-      spaces.map((space) => ({ ...space, icalToken: "own-address" })),
-  }));
+  mock.module("@/service/calendar-address", () => ({ addressOwner: () => USER_ID }));
   mock.module("@/service/public-resources", () => ({
     spacesPublicResources: {
       resolvePublicId: async (table: string, shortId: string) => (table === "items" && shortId === ITEM_SHORT_ID ? ITEM_ID : null),
@@ -222,9 +219,16 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
           calls.push("space.get");
           return space;
         },
-        getDetail: async () => {
+        getDetail: async (params: { addressOf?: string | null }) => {
           calls.push("space.getDetail");
-          return { ...space, columns: [column], virtualColumns: [], tags: [tag], templates: [] };
+          return {
+            ...space,
+            icalToken: params.addressOf === USER_ID ? "own-address" : null,
+            columns: [column],
+            virtualColumns: [],
+            tags: [tag],
+            templates: [],
+          };
         },
       },
       item: {
