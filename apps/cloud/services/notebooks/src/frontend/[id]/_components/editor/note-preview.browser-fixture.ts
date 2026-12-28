@@ -572,7 +572,7 @@ export const startNoteServer = async () => {
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fonts}<style>${css}${v2}</style>
         <style>#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="navigation"></nav><main id="main" style="container:k2b-app-area / inline-size">
-        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withNoteHead(html, headHtml)}</article></div></div></div>
+        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withNoteHead(html, headHtml, noteHeadOf(note).titled)}</article></div></div></div>
         </main></div></body></html>`,
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );

@@ -174,7 +174,7 @@ export default function BookController(props: Props) {
           html,
           metadata.head &&
             noteHeadHtml(headState(metadata.head), { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() }),
-          metadata.head?.titled,
+          metadata.head?.titled ?? false,
         ),
         !navigating,
       );

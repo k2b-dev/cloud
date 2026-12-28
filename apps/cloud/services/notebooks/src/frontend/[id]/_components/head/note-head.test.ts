@@ -92,6 +92,9 @@ test("Book gets it below its title, after the symbol and the cover, and above a 
   expect(withNoteHead(`${look}<h1 id="a">Plan</h1><p>Text</p>`, "[head]", true)).toBe(`${look}<h1 id="a">Plan</h1>[head]<p>Text</p>`);
   // the first line decides: a heading that comes after a blank one is no title
   expect(withNoteHead(`<h1 id="a">Plan</h1><p>Text</p>`, "[head]", false)).toBe(`[head]<h1 id="a">Plan</h1><p>Text</p>`);
-  expect(withNoteHead(`${look}<p>Text</p><h1>Later</h1>`, "[head]")).toBe(`${look}[head]<p>Text</p><h1>Later</h1>`);
-  expect(withNoteHead("<p>Text</p>", null)).toBe("<p>Text</p>");
+  expect(withNoteHead(`${look}<p>Text</p><h1>Later</h1>`, "[head]", false)).toBe(`${look}[head]<p>Text</p><h1>Later</h1>`);
+  expect(withNoteHead("<p>Text</p>", null, false)).toBe("<p>Text</p>");
+  // an empty page has none
+  expect(withNoteHead(look, "[head]", false)).toBe(look);
+  expect(withNoteHead("", "[head]", false)).toBe("");
 });

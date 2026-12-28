@@ -448,6 +448,85 @@ for (const [width, theme] of [
     }
   }, 30_000);
 
+/** The ways a note can begin, each with the words to look for. */
+const beginnings = {
+  "a sentence": ["Erst ein Satz.\n\n# Danach\n\nMehr davon.\n", ["Erst ein Satz.", "Danach", "Mehr davon."]],
+  "a sentence, then headings": [
+    "Erst ein Satz.\n\n# Danach\n\nMehr davon.\n\n## Weiter\n\nNoch mehr.\n\n## Schluss\n\nDas Ende.\n",
+    ["Erst ein Satz.", "Danach", "Mehr davon.", "Weiter", "Noch mehr."],
+  ],
+  "a smaller heading": ["## Klein\n\nMehr davon.\n", ["Klein", "Mehr davon."]],
+  "only a title": ["# Allein", ["Allein"]],
+  "a title and text right below": ["# Titel\nMehr davon.\n", ["Titel", "Mehr davon."]],
+  "an indented title": ["  # Titel\n\nMehr davon.\n", ["Titel", "Mehr davon."]],
+  "a title with === below": ["Titel\n===\n\nMehr davon.\n", ["Titel", "Mehr davon."]],
+  nothing: ["", []],
+} satisfies Record<string, [note: string, words: string[]]>;
+
+/**
+ * What stands under the title and each of the words, from the first of them down. The row of "===" is Markdown that only
+ * Edit shows, so what stands below it moves up by its height.
+ */
+const beginning = (page: Page, words: string[]) =>
+  page.evaluate((words) => {
+    const root = document.querySelector(".cm-content, #notebook-book-content")!;
+    const found: Record<string, { left: number; top: number; look: string }> = {};
+    const head = root.querySelector(".nb-head");
+    if (head) {
+      const box = head.getBoundingClientRect();
+      found["the line below the title"] = { left: box.x, top: box.y, look: `${Math.round(box.width)}` };
+    }
+    for (const text of words) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) =>
+        node.textContent!.includes(text) && !node.parentElement!.closest(".nb-head") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+      );
+      const node = walker.nextNode();
+      if (!node) continue;
+      const range = new Range();
+      const at = node.textContent!.indexOf(text);
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      const box = range.getClientRects()[0]!;
+      const style = getComputedStyle(node.parentElement!);
+      const look = [Math.round(Number.parseFloat(style.fontSize) * 10) / 10, style.fontWeight, style.color, Math.round(box.width)];
+      found[text] = { left: box.x, top: box.y, look: look.join(" ") };
+    }
+    const first = Math.min(...Object.values(found).map(({ top }) => top));
+    const underline = [...root.querySelectorAll(".cm-line")].find((line) => line.textContent === "===")?.getBoundingClientRect();
+    const above = (top: number) => first + (underline && top > underline.top ? underline.height : 0);
+    return Object.fromEntries(Object.entries(found).map(([name, place]) => [name, { ...place, top: place.top - above(place.top) }]));
+  }, words);
+
+for (const width of [1440, 390])
+  for (const [name, [note, words]] of Object.entries(beginnings))
+    test(`${width}: a note that begins with ${name} looks in Book as in Edit`, async () => {
+      serverState.given = note;
+      const open = async (view: string) => {
+        const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390 });
+        await page.goto(`${server.url}?given&parity&head${view}`);
+        return page;
+      };
+      const write = await open("");
+      const book = await open("&book");
+      try {
+        await write.locator('.cm-content[contenteditable="true"]').waitFor();
+        await settle(write);
+        await settle(book);
+        const [edit, read] = [await beginning(write, words), await beginning(book, words)];
+        // an empty note has nothing under a title yet
+        expect(Object.keys(edit)).toEqual(note ? ["the line below the title", ...words] : []);
+        expect(Object.keys(read)).toEqual(Object.keys(edit));
+        for (const [part, there] of Object.entries(edit)) {
+          closeTo(read[part]!.left, there.left, `${part}: left`);
+          closeTo(read[part]!.top, there.top, `${part}: top`);
+          expect([part, read[part]!.look]).toEqual([part, there.look]);
+        }
+      } finally {
+        await write.close();
+        await book.close();
+      }
+    }, 30_000);
+
 test("a note longer than the preview keeps the editor's gutter and lines: source, 1280px", async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = collectErrors(page);

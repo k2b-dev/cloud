@@ -221,11 +221,12 @@ const textStart = (html: string): number => {
 
 /**
  * Book's article with what stands under its title: after the first heading when that is the note's title (`titleLines`).
- * A page whose first line is no title has it above its text, below the note's symbol and cover.
+ * A page whose first line is no title has it above its text, below the note's symbol and cover. An empty one has none, as
+ * in the editor.
  */
-export const withNoteHead = (html: string, head: string | null, titled = false): string => {
-  if (!head) return html;
+export const withNoteHead = (html: string, head: string | null, titled: boolean): string => {
   const start = textStart(html);
+  if (!head || html.slice(start).trim() === "") return html;
   const title = titled ? /^\s*<h1\b[^>]*>[\s\S]*?<\/h1>/.exec(html.slice(start)) : null;
   const at = start + (title?.[0].length ?? 0);
   return `${html.slice(0, at)}${head}${html.slice(at)}`;

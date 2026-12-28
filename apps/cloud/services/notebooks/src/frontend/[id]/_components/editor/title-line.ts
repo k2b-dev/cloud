@@ -66,8 +66,8 @@ const decorate = (state: EditorState, html: string | null, place: Place, rich: b
   const blankAfter = rich && title > 0 && next?.text.trim() === "";
   if (html && place === "above")
     builder.add(0, 0, Decoration.widget({ widget: new NoteHeadWidget(html, false, true), block: true, side: -1 }));
-  // A title with "===" under it keeps the type of its heading.
-  if (rich && title === 1) builder.add(first.from, first.from, Decoration.line({ class: "nb-title-line" }));
+  // With "===" under it, too: that line stays the note's own Markdown.
+  if (rich && title > 0) builder.add(first.from, first.from, Decoration.line({ class: "nb-title-line" }));
   if (!html || place !== "title") return builder.finish();
   builder.add(last.to, last.to, Decoration.widget({ widget: new NoteHeadWidget(html, blankAfter, false), block: true, side: 1 }));
   if (next && blankAfter) builder.add(next.from, next.from, Decoration.line({ class: "nb-title-gap" }));
