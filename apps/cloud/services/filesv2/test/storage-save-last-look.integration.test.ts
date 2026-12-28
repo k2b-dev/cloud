@@ -61,6 +61,9 @@ suiteFor(
     await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
     const homes = `/data/freeipa/${cloud.prefix}/users`;
     await cloud.person("unused");
+    const colon = await cloud.group("Projekt: Alpha", [person]);
+    await service.provision(cloud.call(), { area: "cloud", kind: "groups", identityId: colon.id });
+    await fillStore(cloud.stores.unindexed, `${cloud.prefix}/groups/Projekt: Alpha`, { "plan.txt": "plan" });
     await onDisk(`cd ${homes}; mkdir max 'max ' ' max' unused 'back\\slash' $'one\\344' $'two\\344' $'two\\357\\277\\275'; ln -s max link
       printf kurz > max/x.txt; printf hinten > 'max /x.txt'; printf vorn > ' max/x.txt'; printf frei > unused/x.txt`);
     for (const [name, content] of Object.entries({ max: "kurz", "max ": "hinten", " max": "vorn", unused: "frei" })) {
@@ -76,7 +79,7 @@ suiteFor(
       .trimEnd()
       .split("\n");
     expect(lists).toHaveLength(7);
-    const rows: { name: string; status?: string; identityId?: string | null; baseId?: string | null }[] = [];
+    const rows: { name: string; path?: string; status?: string; identityId?: string | null; baseId?: string | null }[] = [];
     const switchedOff: string[] = [];
     for (const line of lists) {
       const args = line.replace("cld --profile work filesv2 ", "").split(" ");
@@ -103,6 +106,10 @@ suiteFor(
     // Names that are not UTF-8: one that Cloud cannot open, and two folders that arrive under the name of one.
     expect(row("one\uFFFD")).toMatchObject([{ status: "missing", identityId: null, baseId: null }]);
     expect(row("two\uFFFD")).toHaveLength(2);
+    // No address holds a colon, and the `path` in the list leads to the folder that the operator copies.
+    expect(await get("cloud/groups/Projekt: Alpha:/", newFolder())).toMatchObject({ exitCode: 1 });
+    expect(row("Projekt: Alpha")).toMatchObject([{ status: "existing" }]);
+    expect(await onDisk(`cat '/data/freeipa/${row("Projekt: Alpha")[0]!.path}/plan.txt'`)).toBe("plan");
     for (const name of ["back\\slash", "link"]) expect(names).not.toContain(name);
     const find = commands.find((command) => command.includes("-type l"))!;
     expect((await onDisk(find.replace("/path/to/storage", homes))).split("\n").sort()).toEqual([`${homes}/back\\slash`, `${homes}/link`]);

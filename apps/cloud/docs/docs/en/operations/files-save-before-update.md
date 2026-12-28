@@ -66,6 +66,9 @@ For the last kind, rebuild the index before the save. The new index has these fi
 cld --profile work filesv2 admin root rebuild --storage cloud --yes
 ```
 
+This rebuilds the index for storage from Cloud. For storage from FreeIPA, write
+`--storage freeipa` instead.
+
 If the rebuild fails, look for the files in
 [Folders that the file server cannot list](#folders-that-the-file-server-cannot-list).
 One of them anywhere on the file server stops it.
@@ -189,8 +192,8 @@ cld --profile work filesv2 admin files get cloud/users/alex:/ ./save/alex --recu
 | A machine account | `cloud/machines/<account-id>` |
 | An archive | `cloud/archive/<archive-id>` |
 
-Write `freeipa` instead of `cloud` for accounts and groups from FreeIPA. For a
-part of a storage, add its path after `:/`, for example
+Write `freeipa` instead of `cloud` for accounts and groups from FreeIPA, also for their
+archives. For a part of a storage, add its path after `:/`, for example
 `cloud/groups/team:/Projects`.
 
 The folder then holds:
@@ -273,8 +276,8 @@ Watch for this in the lists:
   [not UTF-8](#names-that-are-not-utf-8).
 - **The same address twice.** Several folders share it, and it opens at most one of
   them. On the file server this happens with
-  [names that are not UTF-8](#names-that-are-not-utf-8). Rename them and list the
-  storages again.
+  [names that are not UTF-8](#names-that-are-not-utf-8). Rename the folders with such a
+  name and list the storages again.
 - **`orphaned`, `unassigned` or `legacy`.** The folder is there, but Files gives it to
   nobody now, for example because the account is gone. It can hold files, so save it
   too.
@@ -285,8 +288,16 @@ Watch for this in the lists:
   administration, and list the archives again.
 - **`conflict` or `unknown`.** Cloud found a contradiction or could not check the
   storage. The `reason` says more. Look at it in the Files administration.
-- **A name with a colon or a [control character](#names-with-control-characters).** No
-  address can hold it. Rename the folder on the file server.
+- **A name with a colon.** A group can have such a name, but no address can hold it, so
+  the command cannot save the storage. Copy its folder on the file server yourself, into
+  a folder of its own beside the save. The list shows its place as `path`. Do not rename
+  the folder: Cloud would no longer find the storage, and the group would lose its
+  files. In object storage there is no such folder. There, a member of the group can
+  download the files in Files.
+- **A name with a control character.** Cloud cannot open such a folder, so nobody uses it
+  through Files. Rename it as in
+  [Names with control characters](#names-with-control-characters), and list the storages
+  again.
 - **Storages that no list has.** The file server never lists some whole storages. See
   [What the command cannot see](#what-the-command-cannot-see) for how to find them.
 
