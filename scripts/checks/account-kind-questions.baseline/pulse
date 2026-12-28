@@ -9,7 +9,7 @@ apps/cloud/services/pulse/src/migrate.ts | 1
 apps/cloud/services/pulse/src/service/access-control.ts | 12
 apps/cloud/services/pulse/src/service/alert-rules.ts | 2
 apps/cloud/services/pulse/src/service/base-activity.ts | 1
-apps/cloud/services/pulse/src/service/base-management.ts | 5
+apps/cloud/services/pulse/src/service/base-management.ts | 3
 apps/cloud/services/pulse/src/service/source-management.ts | 3
 apps/cloud/services/pulse/src/service/source-rejection-recorder.ts | 2
 apps/cloud/services/pulse/src/service/sql-service.ts | 1

@@ -64,6 +64,27 @@ describe("the facts and the kind of an account give the same answer", () => {
     expect(canBecomeFirstManager({ kind: "service_account", serviceAccount: { ...serviceAccount, ...facts } })).toBe(expected.creates);
   });
 
+  test("an account of a person with rights of its own creates nothing at the top and never manages", () => {
+    const facts = { owner: { kind: "person", userId: "mia" }, access: "own", managedBy: null } as const;
+    const serviceAccount: ServiceAccount = {
+      id: "program",
+      name: "Program",
+      kind: null,
+      status: "active",
+      delegatedUserId: null,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: "mia",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    expect(canBecomeFirstManager({ kind: "service_account", serviceAccount: { ...serviceAccount, ...facts } })).toBe(false);
+    expect(isManagerEntry({ ...entry({ type: "service_account", serviceAccountId: "program" }), serviceAccountFacts: facts })).toBe(false);
+    // Without the facts nothing says who owns it, so it counts even less.
+    expect(canBecomeFirstManager({ kind: "service_account", serviceAccount })).toBe(false);
+    expect(isManagerEntry(entry({ type: "service_account", serviceAccountId: "program" }))).toBe(false);
+  });
+
   test("a person can always become the first manager", () => {
     expect(canBecomeFirstManager({ kind: "user" })).toBe(true);
   });

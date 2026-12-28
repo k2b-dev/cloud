@@ -5,7 +5,7 @@ section: Identity and access
 order: 305
 description: Five words and three rules explain accounts, permissions, API keys, and applications.
 tags: [identity, accounts, authorization, api-keys]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Who may do what
@@ -16,10 +16,10 @@ Cloud uses five words and three rules to explain access.
 
 | Word | Meaning |
 | --- | --- |
-| **Account** | A person, an agent, or a service account. An agent is an account without a person, created by an administrator. A service account belongs to an object or an app, such as a mailbox. |
+| **Account** | A person, an agent, or a service account. An agent is an account without a person, created by an administrator. A service account belongs to an object or an app, such as a mailbox. A person can also own an account [with rights of its own](#give-a-program-less-than-you-have). |
 | **Group** | Many accounts together. |
 | **Permission** (German: **Recht**) | An account or group, a level, and an object. The levels are **View**, **Edit**, and **Manage** (German: **Ansehen**, **Bearbeiten**, **Verwalten**). |
-| **API key** | On an account, another sign-in that may do what that account may do. A new agent key acts exactly as its agent; an older key keeps the narrower scopes it was created with, and a models-only key reaches only AI models. For agents, an OAuth client ID and secret are the other form. On an object, a key may do one thing on that object and acts for no person or agent. It can also enter other apps, but gets only what is public or shared with its account there. Cloud stores it on a resource-bound account of that object. |
+| **API key** | On an account, another sign-in that may do what that account may do. A new agent key acts exactly as its agent; an older key keeps the narrower scopes it was created with, and a models-only key reaches only AI models. For agents, an OAuth client ID and secret are the other form. On an object, a key may do one thing on that object and acts for no person or agent. A key without scopes enters only the app that owns the object. A key with scopes can also enter other apps, but gets only what is public or shared with its account there. Cloud stores it on a resource-bound account of that object. |
 | **Manifest** | The app's declaration (`defineApp`): what it offers and needs from the platform. Deploying the app grants its declared platform permissions; a few, such as reading other apps' mail, also need an operator's grant. |
 
 ## Three rules
@@ -36,6 +36,42 @@ Cloud uses five words and three rules to explain access.
 The administrator is root: able to repair access, but with no automatic access
 to content. The exception is outgoing app mail in the administrator's
 notification view.
+
+## Give a program less than you have
+
+A personal API key may do everything its person may do. An account of a person
+with rights of its own may do less: it reaches only the objects to which this
+person added it, and what is public. It never reaches more than the person does.
+
+Every permission of such an account names the permission that allowed it, its
+**basis**. The basis is the entry of the same object through which the person
+manages it: their own, one of a group they are in, also through other groups, or
+one for all signed-in people.
+
+- **Adding the account** needs **Manage** on the object. If you manage an object
+  only because you administer the installation, there is no such entry, and Cloud
+  refuses.
+- **The level** is **View** or **Edit**, never **Manage**.
+- **At rest:** if the person gets a lower level or leaves the group, the
+  permission of the account stays in the list but does not count. The same holds if
+  the object moves to a folder that the person does not manage. It counts again as
+  soon as the person manages the object through the same entry.
+- **Gone:** if the entry of the person is deleted, the permission of the account
+  is deleted with it. The person adds the account again when they manage the
+  object again.
+- **The person counts too.** If the person is locked, expired, disabled, or
+  deleted, the account cannot sign in and gets no live updates, and work that it
+  left behind, such as a scheduled mail, does not run. On the day the person
+  expires, open connections of the account end at the same moment as theirs. It
+  enters an app only if the person may enter it.
+
+The account is not the person. It cannot open their drafts, chats, or settings,
+it is in no group, it gets nothing from "all signed-in people", and it cannot
+create an object at the top level, such as a Space.
+
+There is no dialog yet to create such an account or to add it to an object. For
+the functions behind it, see
+[An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 
 ## Groups inside groups
 

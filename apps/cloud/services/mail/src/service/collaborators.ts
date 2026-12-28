@@ -1,5 +1,10 @@
 import { sql } from "@k2b/cloud";
-import { type AccessUser, listUsersWithAccess, recursiveServiceAccountGroupIdsSubquery } from "@k2b/cloud/server";
+import {
+  type AccessUser,
+  buildAccessServiceAccountCondition,
+  listUsersWithAccess,
+  recursiveServiceAccountGroupIdsSubquery,
+} from "@k2b/cloud/server";
 
 type SqlClient = typeof sql;
 
@@ -155,7 +160,10 @@ export const listEligibleAssignees = async (params: {
         a.service_account_id IS NOT NULL AS direct, g.id AS group_id,
         COALESCE(NULLIF(g.name, ''), g.cn) AS group_name
       FROM auth.service_accounts account
-      JOIN auth.access a ON a.service_account_id = account.id
+      JOIN auth.access a ON ${buildAccessServiceAccountCondition({
+        serviceAccountId: sql`account.id`,
+        columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id`, basisInherited: sql`a.basis_inherited` },
+      })}
         OR a.group_id IN (${recursiveServiceAccountGroupIdsSubquery(sql`account.id`)})
       JOIN jsonb_to_recordset(${grants}::jsonb) AS grants(access_id uuid, scope text) ON grants.access_id = a.id
       LEFT JOIN auth.groups g ON g.id = a.group_id

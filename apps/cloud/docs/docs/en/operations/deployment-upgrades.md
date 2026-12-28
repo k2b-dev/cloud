@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Coordinate deployment upgrades
@@ -44,6 +44,26 @@ Without the grant, Accounts cannot show or search entries of a service account i
 audit log, and an application cannot show a history that names one. Deleting an
 account or a person needs no grant: the database keeps and removes the names itself,
 also for applications of the release before. Do not grant write access.
+
+### Let applications that change people read the service accounts
+
+When something changes for a person, Core now also tells the open connections of the
+service accounts that this person owns. The change therefore reads
+`auth.service_accounts`. If all applications share one database role, there is nothing
+to do. A separate role needs `SELECT` on this table as soon as the new Core runs if it
+does one of the following:
+
+- gives a permission to a person, changes it, or removes it
+- adds a person to a group or removes them
+- locks or deletes a person, or changes when their account expires
+
+Without the grant, the database refuses the change. The table exists already, so grant
+it before you start the new Core:
+
+```sql
+GRANT USAGE ON SCHEMA auth TO application_role;
+GRANT SELECT ON auth.service_accounts TO application_role;
+```
 
 ## Move to the new deployment folder
 

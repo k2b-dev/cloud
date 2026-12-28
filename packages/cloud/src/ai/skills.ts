@@ -241,6 +241,8 @@ const accessMatch = (input: AiResourceContext | null, audience: SkillAudience): 
           groupId: sql`access.group_id`,
           serviceAccountId: sql`access.service_account_id`,
           authenticatedOnly: sql`access.authenticated_only`,
+          basisId: sql`access.basis_id`,
+          basisInherited: sql`access.basis_inherited`,
         },
       });
 };
@@ -282,7 +284,7 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
     authority &&
     resourceActor?.kind === "service_account" &&
     !resourceActor.delegatedUser &&
-    ["standalone", "agent", "resource_bound"].includes(resourceActor.serviceAccount.kind) &&
+    ["standalone", "agent", "resource_bound"].includes(resourceActor.serviceAccount.kind ?? "") &&
     subject?.accessSubject.type === "service_account" &&
     subject.accessSubject.serviceAccountId === resourceActor.serviceAccount.id
       ? { ...authority, actor: resourceActor, accessSubject: subject.accessSubject, scopes: resourceActor.scopes }

@@ -63,7 +63,7 @@ function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disab
                 member.kind === "service_account" ? (
                   <Row
                     {...principalFace({ type: "service_account", serviceAccountId: member.serviceAccount.id }, member.serviceAccount.name, {
-                      serviceAccountKind: member.serviceAccount.kind,
+                      serviceAccountKind: member.serviceAccount.kind ?? undefined,
                     })}
                     lines={[member.serviceAccount.name]}
                     meta={serviceAccountKindDisplay(member.serviceAccount.kind, access()).label}

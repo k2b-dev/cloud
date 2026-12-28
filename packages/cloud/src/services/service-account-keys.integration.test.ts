@@ -522,6 +522,7 @@ suiteFor(
     // The shared function leaves them out for every caller that does not ask, and only the role of an administrator can ask.
     const direct = await entities.list({
       visibility: { type: "directory" },
+      ownAccountsOf: null,
       serviceAccountKinds: ["user_delegated"],
       serviceAccountIds: ids,
     });

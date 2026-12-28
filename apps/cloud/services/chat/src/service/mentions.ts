@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { err, fail, getEffectivePermissions, ok } from "@k2b/cloud/server";
+import { buildAccessServiceAccountCondition, err, fail, getEffectivePermissions, ok } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { principalLabel } from "@k2b/cloud/shared";
 import type { ChatContext, ConversationContext, ConversationRow } from "./access";
@@ -74,7 +74,10 @@ const candidates = async (context: ConversationContext & { query?: unknown }) =>
           AND m.author_type = p.type AND m.author_id = p.id)
           OR (${allowed.data.kind === "chat"} AND EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
             WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member' AND a.permission IN ('read', 'write', 'admin')
-              AND ((p.type = 'user' AND a.user_id = p.id) OR (p.type = 'service_account' AND a.service_account_id = p.id)))))
+              AND ((p.type = 'user' AND a.user_id = p.id) OR (p.type = 'service_account' AND ${buildAccessServiceAccountCondition({
+                serviceAccountId: db`p.id`,
+                columns: { serviceAccountId: db`a.service_account_id`, basisId: db`a.basis_id`, basisInherited: db`a.basis_inherited` },
+              })})))))
       ORDER BY lower(p.name), p.type, p.id LIMIT ${PEOPLE_PAGE_SIZE}`;
     // An author who left an ordinary chat cannot read it any more and is no candidate; system chats decide reading
     // when the mentioned person opens the message.

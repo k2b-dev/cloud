@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/identity";
 import { addColumns, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { migrate as migrateAccessBasis } from "./access-basis";
 import { migrateAccountAdminSchema } from "./account-admins";
 import { migrateAccountSources } from "./account-sources";
 import { migrate as migrateApiKeys } from "./api-keys";
@@ -963,6 +964,39 @@ export const migrate = async (): Promise<void> => {
       ON auth.service_accounts
       FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_transition();
   `.simple();
+  // An account of a person with rights of its own has no kind, so the two checks above cannot say that it is not the account
+  // of an app. An older Core writes its text of them again at every start, so this stands in functions of its own.
+  await sql`
+    CREATE OR REPLACE FUNCTION auth.refuse_app_key_without_kind() RETURNS trigger AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id AND kind IS NULL) THEN
+        RAISE EXCEPTION 'App keys require a cloud.app account' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE FUNCTION auth.refuse_no_kind_with_app_key() RETURNS trigger AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = NEW.id AND kind = 'app_key') THEN
+        RAISE EXCEPTION 'Account credentials do not match its kind or binding' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `.simple();
+  // Runs after service_account_credential_owner, which locks the account, so its kind cannot change in between.
+  await replaceTrigger(
+    sql,
+    "auth.service_account_credentials",
+    "service_account_credential_without_kind",
+    "CREATE TRIGGER service_account_credential_without_kind BEFORE INSERT OR UPDATE OF service_account_id, kind ON auth.service_account_credentials FOR EACH ROW WHEN ((new.kind = 'app_key'::text)) EXECUTE FUNCTION auth.refuse_app_key_without_kind()",
+  );
+  await replaceTrigger(
+    sql,
+    "auth.service_accounts",
+    "service_account_without_kind_transition",
+    "CREATE TRIGGER service_account_without_kind_transition BEFORE UPDATE OF kind ON auth.service_accounts FOR EACH ROW WHEN ((new.kind IS NULL)) EXECUTE FUNCTION auth.refuse_no_kind_with_app_key()",
+  );
   await migrateAppMigration();
   await migrateAppBootstrap();
   await enrollDevelopmentAppKeys(sql);
@@ -1103,6 +1137,7 @@ export const migrate = async (): Promise<void> => {
     "code_access_transition",
     "CREATE TRIGGER code_access_transition AFTER UPDATE ON auth.service_accounts FOR EACH ROW WHEN (((new.managed_by_app IS NOT NULL) AND (new.managed_by_app IS DISTINCT FROM old.managed_by_app))) EXECUTE FUNCTION auth.check_code_access_transition()",
   );
+  await migrateAccessBasis();
   console.log("  ✓ auth.access table");
 
   await sql`

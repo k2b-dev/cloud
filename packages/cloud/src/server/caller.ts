@@ -96,7 +96,7 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
             id: actor.serviceAccount.id,
             name: actor.serviceAccount.title ?? actor.serviceAccount.name,
             avatarHash: actor.serviceAccount.avatarHash ?? null,
-            ownerName: userName,
+            ownerName: userName ?? actor.serviceAccount.ownerPerson?.name ?? null,
           },
     person: access === "owner" ? user : null,
     credential,

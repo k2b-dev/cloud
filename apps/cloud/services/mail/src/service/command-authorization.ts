@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, credentialScopeCeiling, hasPermission } from "@k2b/cloud/server";
-import { type ServiceAccountKind, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { type ServiceAccountKind, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { draftVisibleTo, type MailboxAccess, mailboxAccessPrincipalCondition, messageVisibleTo } from "./access";
 
 type SqlClient = typeof sql;
@@ -153,10 +153,7 @@ const accessSubjectIsActive = async (command: StoredCommandAuthorization, db: Sq
     `;
     return user?.active === true;
   }
-  const [serviceAccount] = await db<{ status: string }[]>`
-    SELECT status FROM auth.service_accounts WHERE id = ${command.access_subject_id}::uuid
-  `;
-  return serviceAccount?.status === "active";
+  return serviceAccounts.isActive({ id: command.access_subject_id }, db);
 };
 
 const loadMailboxGrant = async (command: StoredCommandAuthorization, db: SqlClient): Promise<string | null> => {

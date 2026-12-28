@@ -4,6 +4,7 @@ import {
   type AccessSubject,
   type AccessUser,
   authorizedId,
+  buildAccessServiceAccountCondition,
   createPermissionContext,
   listUsersWithAccess,
   type RequestAuthority,
@@ -408,7 +409,14 @@ export const listServiceAccountsWithAccess = async (params: {
       CASE WHEN bool_or(access.service_account_id = account.id) THEN 'direct access'
         ELSE 'via ' || min(COALESCE(NULLIF(g.name, ''), g.cn)) END AS source
     FROM auth.service_accounts account
-    JOIN auth.access access ON access.service_account_id = account.id
+    JOIN auth.access access ON ${buildAccessServiceAccountCondition({
+      serviceAccountId: sql`account.id`,
+      columns: {
+        serviceAccountId: sql`access.service_account_id`,
+        basisId: sql`access.basis_id`,
+        basisInherited: sql`access.basis_inherited`,
+      },
+    })}
       OR access.group_id IN (${recursiveServiceAccountGroupIdsSubquery(sql`account.id`)})
     JOIN spaces.space_access space_access ON space_access.access_id = access.id
     LEFT JOIN auth.groups g ON g.id = access.group_id

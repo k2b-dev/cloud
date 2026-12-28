@@ -4,7 +4,7 @@ import { err, fail, ok } from "@k2b/stdlib";
 
 import { accountsSearchMessages } from "./search-messages";
 
-type FoundServiceAccount = { id: string; name: string; kind: string };
+type FoundServiceAccount = { id: string; name: string; kind: string | null };
 
 /**
  * Where a found service account opens: an agent or an API key account in its record, any other kind (such as a Code

@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import { type AccessMember, toAccessMember } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
+  canBecomeFirstManager,
   createAccess,
   deleteAccess,
   ensureManagerRemains,
@@ -249,8 +250,7 @@ export const checkBaseCreation = async (params: { user: AccessScope; isCloudAdmi
   if (
     !canRequestPermission(params.user, "write") ||
     ("subject" in params.user &&
-      (params.user.serviceAccount.kind === "resource_bound" ||
-        params.user.serviceAccount.kind === "code" ||
+      (!canBecomeFirstManager({ kind: "service_account", serviceAccount: params.user.serviceAccount }) ||
         !params.user.scopes.some((s) => s === "write" || s === "admin"))) ||
     (policy.baseCreation === "people" && params.agent) ||
     (policy.baseCreation === "admins" && (params.agent || !params.isCloudAdmin))

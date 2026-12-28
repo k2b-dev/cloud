@@ -134,6 +134,8 @@ async function listCodeAttentionWaiting(
       groupId: sql`a.group_id`,
       serviceAccountId: sql`a.service_account_id`,
       authenticatedOnly: sql`a.authenticated_only`,
+      basisId: sql`a.basis_id`,
+      basisInherited: sql`a.basis_inherited`,
     },
   });
   for (;;) {

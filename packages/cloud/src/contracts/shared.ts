@@ -288,7 +288,8 @@ export const RequestIdentitySchema = z.discriminatedUnion("kind", [
     kind: z.literal("service_account"),
     id: z.uuid(),
     name: z.string(),
-    serviceAccountKind: ServiceAccountKindSchema,
+    /** Null for an account of a person with rights of its own. */
+    serviceAccountKind: ServiceAccountKindSchema.nullable(),
   }),
 ]);
 export type RequestIdentity = z.infer<typeof RequestIdentitySchema>;
@@ -325,7 +326,8 @@ export const EntityListItemSchema = z.discriminatedUnion("kind", [
       description: z.string().optional(),
       id: z.uuid(),
       name: z.string(),
-      kind: ServiceAccountKindSchema,
+      /** Null for an account of the person who asks, with rights of its own. Nobody else finds it. */
+      kind: ServiceAccountKindSchema.nullable(),
       status: z.enum(["active", "disabled"]),
       delegatedUserId: z.uuid().nullable(),
       appId: z.string().nullable(),
@@ -437,7 +439,11 @@ export type ServiceAccountManager = z.infer<typeof ServiceAccountManagerSchema>;
 export const ServiceAccountSchema = z.object({
   id: z.uuid(),
   name: z.string(),
-  kind: ServiceAccountKindSchema,
+  /**
+   * The older description. Null for an account of a person with rights of its own, which fits none of the kinds; ask
+   * `owner` and `access` instead.
+   */
+  kind: ServiceAccountKindSchema.nullable(),
   status: ServiceAccountStatusSchema,
   delegatedUserId: z.uuid().nullable(),
   appId: z.string().nullable(),
@@ -450,6 +456,8 @@ export const ServiceAccountSchema = z.object({
   access: ServiceAccountAccessSchema.optional(),
   /** `null` for an account created by hand. */
   managedBy: ServiceAccountManagerSchema.nullable().optional(),
+  /** Only a sign-in with an account of a person that has rights of its own fills it. It grants nothing. */
+  ownerPerson: z.object({ name: z.string(), guest: z.boolean(), expiresAt: z.string().nullable(), epoch: z.string() }).optional(),
 });
 export type ServiceAccount = z.infer<typeof ServiceAccountSchema>;
 
@@ -579,6 +587,8 @@ export const AccessEntrySchema = z.object({
   principal: PrincipalSchema,
   permission: PermissionLevelSchema,
   createdAt: z.string(),
+  /** The grant does not count now: its account belongs to a person who does not manage the resource any more. */
+  atRest: z.literal(true).optional(),
   displayName: z.string().optional(),
   /** Explicit group label, kept verbatim in every locale. */
   groupLabel: z.string().optional(),

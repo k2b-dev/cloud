@@ -15,6 +15,7 @@ import { createSync } from "@k2b/sync";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "./migrate/core/audit";
 import { migrate as migrateAuth } from "./migrate/core/auth";
+import { migrate as migrateSettings } from "./migrate/core/settings";
 
 const suite = suiteFor("database", "nats");
 const appId = "third-party-inventory";
@@ -52,6 +53,7 @@ suite("Core automatic app workload credentials", () => {
     database = await useFreshDatabase("app_workload");
     await migrateAuth();
     await migrateAudit();
+    await migrateSettings();
     await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name) VALUES (${admin.id}::uuid, ${admin.uid}, 'local', 'user', 'Test Admin')`;
     connection = await connectTestNats({ timeout: 3_000, maxReconnectAttempts: 0 });
     sync = createSync({ connection, namespace, application: "workload-test", defaults: { replicas: 1 } });

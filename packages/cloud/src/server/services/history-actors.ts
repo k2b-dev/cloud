@@ -1,5 +1,4 @@
 import type { CloudResourceRef } from "../../contracts/capabilities";
-import type { ServiceAccountAccess } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
@@ -11,7 +10,7 @@ import { codeAccountOwner, codeAccountPresenter } from "./code-account-display";
 export type HistoryActorIds = {
   /** The account that acted, as `requestCaller` names it. An entry from before accounts were stored has none. */
   account?: { kind: "person" | "service_account"; id: string } | null;
-  /** The person whose rights applied, if there is one. */
+  /** The person whose rights applied, if there is one. An account with rights of its own is enough to find its owner. */
   personId?: string | null;
   /**
    * `actor.uid` of an entry of the audit log. It names the person once their account is gone, as in an entry that the
@@ -39,13 +38,13 @@ const known = <T>(values: Iterable<T | null | undefined>) => [
 type NamedAccount = {
   id: string;
   name: string;
-  kind: ServiceAccountKind;
+  /** Null for an account of a person with rights of its own. */
+  kind: ServiceAccountKind | null;
   title: string | null;
   handle: string | null;
   status: string;
   avatar_hash: string | null;
   person_id: string | null;
-  access: ServiceAccountAccess;
   deleted: boolean;
 };
 
@@ -57,11 +56,11 @@ const namedAccounts = async (ids: readonly string[]): Promise<Map<string, NamedA
   if (!ids.length) return new Map();
   const wanted = toPgUuidArray([...ids]);
   const accounts = await sql<NamedAccount[]>`
-    SELECT id, name, kind, title, handle, status, avatar_hash, owned_by_user_id AS person_id, account_access AS access, false AS deleted
+    SELECT id, name, kind, title, handle, status, avatar_hash, owned_by_user_id AS person_id, false AS deleted
     FROM auth.service_accounts
     WHERE id = ANY(${wanted}::uuid[])
     UNION ALL
-    SELECT id, name, kind, NULL, NULL, 'disabled', NULL, person_id, access, true
+    SELECT id, name, kind, NULL, NULL, 'disabled', NULL, person_id, true
     FROM auth.deleted_service_accounts kept
     WHERE id = ANY(${wanted}::uuid[]) AND NOT EXISTS (SELECT 1 FROM auth.service_accounts live WHERE live.id = kept.id)`;
   return new Map(accounts.map((account) => [account.id, account]));
@@ -81,10 +80,10 @@ export const resolveHistoryActors = async (
 ): Promise<(HistoryActorNames | null)[]> => {
   const accountId = (entry: HistoryActorIds) => (entry.account?.kind === "service_account" ? entry.account.id : null);
   const accounts = await namedAccounts(known(entries.map(accountId)));
-  /** Only an account that uses the rights of a person appears together with that person, whoever created it. */
+  /** Only an account that belongs to a person appears together with that person. Who created it does not matter. */
   const personId = (entry: HistoryActorIds) => {
     const account = accounts.get(accountId(entry) ?? "");
-    if (account && account.access !== "owner") return null;
+    if (account && !account.person_id) return null;
     return entry.personId ?? account?.person_id ?? (entry.account?.kind === "person" ? entry.account.id : null);
   };
   const people = await namedUsers(known(entries.map(personId)));

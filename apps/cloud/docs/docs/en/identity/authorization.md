@@ -83,7 +83,7 @@ type Principal =
 | --- | --- |
 | User | One user |
 | Group | Direct and nested members |
-| Service account | One machine identity: resource-bound, standalone, agent, or Code |
+| Service account | One machine identity: resource-bound, standalone, agent, Code, or owned by a person with rights of its own |
 | Authenticated | Any signed-in person, including guests |
 | Public | Every caller, including anonymous requests; for Code accounts only up to `read` |
 
@@ -112,6 +112,9 @@ or relation filters:
 - standalone and agent accounts with a `read` scope find only exact entries
   an administrator has shared through [Directory access](/en/docs/identity/directory-shares);
 - anonymous and resource-bound callers cannot search identities.
+
+An account of a person with rights of its own appears only in the results of the
+person who owns it. Nobody else finds it, not even with its exact name or ID.
 
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
@@ -273,7 +276,9 @@ For a standalone or agent service account it includes:
 A resource-bound account matches direct and public grants,
 but has no independent group membership.
 
-A Code account matches direct grants, and public grants up to `read`. The table in
+A Code account matches direct grants, and public grants up to `read`. An account of
+a person with rights of its own does the same, but a direct grant counts only while
+its basis does. The table in
 [Which shares count](/en/docs/identity/service-accounts#which-shares-count)
 lists every account.
 
@@ -439,6 +444,8 @@ const columns = {
   groupId: sql`a.group_id`,
   serviceAccountId: sql`a.service_account_id`,
   authenticatedOnly: sql`a.authenticated_only`,
+  basisId: sql`a.basis_id`,
+  basisInherited: sql`a.basis_inherited`,
   permission: sql`a.permission`,
 };
 const rows = await sql<{ id: string; permission: PermissionLevel }[]>`
@@ -450,8 +457,14 @@ const rows = await sql<{ id: string; permission: PermissionLevel }[]>`
 `;
 ```
 
-Without the `permission` column, a public row matches no Code account at all. An
-existing query therefore cannot give Code more than reading by mistake.
+Without the `permission` column, a public row matches no Code account and no
+[account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
+An existing query therefore cannot give them more than reading by mistake.
+
+`basisId` and `basisInherited` are required. An entry for an account of a person
+counts only while the entry it rests on does, and the condition checks both. If your
+objects inherit entries, such as those of a folder, also pass
+[`resourceAccessIds`](/en/docs/identity/service-accounts#if-objects-inherit-entries).
 
 ## Create and change grants
 
@@ -470,7 +483,8 @@ if (created.ok) {
 
 | Helper | Result |
 | --- | --- |
-| `createAccess()` | Validate and create a platform access entry |
+| `createAccess()` | Validate and create a platform access entry; pass `resourceAccess` so that an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can receive it |
+| `renewAccess()` | Give an entry at rest a new basis |
 | `updateAccess()` | Change its permission |
 | `deleteAccess()` | Delete the entry |
 

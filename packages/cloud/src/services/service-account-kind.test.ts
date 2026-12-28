@@ -18,3 +18,7 @@ for (const [kind, ownGrants, credentials] of [
 test("unknown account kinds cannot acquire credentials", () => {
   expect(serviceAccountMayHoldCredentials("unknown")).toBe(false);
 });
+test("an account without a kind answers every question about kinds with less", () => {
+  expect(serviceAccountMayHoldCredentials(null)).toBe(false);
+  expect(serviceAccountUsesOwnGrants(null)).toBe(false);
+});
