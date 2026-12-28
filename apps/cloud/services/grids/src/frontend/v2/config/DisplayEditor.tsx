@@ -46,7 +46,7 @@ const changesOf = (settings: DisplaySettings, stored: DisplaySettings) => {
  * The tab "Darstellung" of a real table: `DisplayScreen` with its changes saved. The display applies at once and is
  * no schema change; what a record is called is the table's own name for it and goes with a rename of the table.
  *
- * A save that fails keeps what the tab shows, typed words included: Cloud's `UnsavedBar` marks it as not saved, and
+ * A save that fails keeps what the tab shows, typed words included: Cloud's `UnsavedBar` counts it as open, and
  * "Erneut versuchen" sends the newest settings. The next save that succeeds, the bar's or a later change's, takes the
  * mark away; "Verwerfen" goes back to what is stored. Leaving the tab right after a change saves it first, and stays
  * here with the bar when that fails.
@@ -62,7 +62,7 @@ export default function DisplayEditor(props: DisplayEditorProps) {
   // the newest settings the person gave, and what the tab shows (Verwerfen sets it back)
   const [latest, setLatest] = createSignal(props.settings);
   const [shown, setShown] = createSignal(props.settings);
-  // a save failed: until one succeeds, what differs from what is stored is marked as not saved
+  // a save failed: until one succeeds, the bar counts what differs from what is stored
   const [failed, setFailed] = createSignal(false);
 
   const save = async (settings: DisplaySettings) => {
