@@ -272,6 +272,11 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
             onMerge={(merged) => {
               const theirs = current().current;
               const known = base().requestHeaderNames;
+              // no typed key or header goes to an address or a type someone else entered before the person has seen it; an
+              // address that both changed is a choice above
+              const unseen =
+                theirs.type !== base().type || (theirs.baseUrl !== base().baseUrl && draft().baseUrl === draftOf(base()).baseUrl);
+              const secret = Boolean(key().trim()) || headers().some((row) => row.value);
               setConflict(null);
               // the headers the other person added or removed are theirs, those typed or removed here stay
               setHeaders((rows) => [
@@ -285,7 +290,8 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
               ]);
               setBase(theirs);
               setDraft(merged);
-              void save(merged, theirs.revision);
+              if (unseen && secret) refuse({ baseUrl: t().addressMoved });
+              else void save(merged, theirs.revision);
             }}
             onDiscard={() => {
               const theirs = current().current;

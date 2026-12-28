@@ -343,6 +343,100 @@ for (const [size, lang] of [
     expect(errors).toEqual([]);
   });
 
+  test(`at ${size.width} px, ${lang}: no typed key or header goes to a provider that someone else changed`, async () => {
+    const [mine, theirs, third] = ["https://ki.example.org/v1", "https://elsewhere.example.net/v1", "https://third.example.com/v1"];
+    const stored = { ...catalog.providers[0]!, id: "house-server", label: "House server", models: [], revision: 1, baseUrl: mine };
+    await page.route("**/api/admin/core/ai/providers", (route) => route.fulfill({ json: stored }));
+    await page.route("**/api/admin/core/ai/providers/house-server/**", respond);
+    const dialog = page.getByRole("dialog");
+    const press = button(dialog, t.saveAndPick);
+    const open = async () => {
+      await goto("sec=providers");
+      await button(main(), t.addProvider).click();
+      await dialog.getByRole("radio").first().click();
+      await dialog.getByRole("textbox").nth(0).fill("House server");
+      await dialog.getByRole("textbox").nth(1).fill(mine);
+      await dialog.locator('input[type="password"]').first().fill("demo-key");
+      sent = [];
+    };
+    const leadsToPage = async () => {
+      const lead = button(dialog, t.openProvider);
+      await seen(dialog.getByRole("status").getByText(t.providerMoved, { exact: true }), lead);
+      expect(await press.count()).toBe(0);
+      return lead;
+    };
+    // the address, the type, or another provider with the same ID
+    for (const change of [{ baseUrl: theirs }, { type: "vllm" }, { createdAt: "2026-10-28T09:00:00.000Z" }]) {
+      await open();
+      const places = await dialogPlaces(dialog);
+      answer = conflict({ ...stored, revision: 2, ...change });
+      await press.click();
+      const lead = await leadsToPage();
+      expect({ change, sent, ...(await dialogPlaces(dialog)) }).toEqual({ change, sent: [{ revision: 1, apiKey: "demo-key" }], ...places });
+      if (!change.baseUrl) continue;
+      await lead.click();
+      await page.waitForURL((url) => url.searchParams.get("p") === "house-server" && url.searchParams.get("pane") === "conn");
+      await dialog.waitFor({ state: "hidden" });
+      expect(sent).toHaveLength(1);
+    }
+    // a change of anything else goes on; the headers wait as well once the address is another one
+    await open();
+    await button(dialog, t.advanced).click();
+    const add = dialog.getByRole("button", { name: t.addHeader });
+    if (await add.count()) await add.click();
+    else {
+      await dialog.getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ }).click();
+      await page.getByRole("menuitem", { name: t.addHeader }).click();
+    }
+    await dialog.locator('input[placeholder="Name"]').fill("X-Demo");
+    await dialog.locator('input[type="password"]').nth(1).fill("demo");
+    answer = conflict({ ...stored, revision: 2, label: "Renamed" });
+    await press.click();
+    await seen(dialog.getByRole("status").getByText(t.providerCreatedRetry, { exact: true }), press);
+    await page.route("**/api/admin/core/ai/providers/house-server/credential", (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ...stored, revision: 3, credentialSet: true } });
+    });
+    answer = conflict({ ...stored, revision: 4, baseUrl: theirs });
+    await press.click();
+    await leadsToPage();
+    expect(sent).toEqual([
+      { revision: 1, apiKey: "demo-key" },
+      { revision: 2, apiKey: "demo-key" },
+      { revision: 3, headers: { "X-Demo": "demo" } },
+    ]);
+
+    // the page of a stored provider: merging takes the new address over and waits as well
+    await page.route("**/api/admin/core/ai/providers/cortecs/credential", respond);
+    await goto("sec=providers&p=cortecs&pane=conn");
+    const provider = { ...catalog.providers[0]!, models: [] };
+    sent = [];
+    answer = conflict({ ...provider, revision: 4, baseUrl: theirs });
+    await detail().locator('input[type="password"]').first().fill("demo-key");
+    await save().click();
+    await page.getByRole("button", { name: t.conflictMerge, exact: true }).click();
+    await seen(field(detail(), t.baseUrl).getByRole("alert").getByText(t.addressMoved, { exact: true }), save());
+    expect(await detail().getByRole("textbox", { name: t.baseUrl }).inputValue()).toBe(theirs);
+    expect(sent).toHaveLength(1);
+    answer = internal;
+    await save().click();
+    await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
+    expect(sent.at(-1)).toEqual({ revision: 4, apiKey: "demo-key" });
+    // an address both changed is shown by the choice, so merging goes on
+    const own = detail().getByRole("textbox", { name: t.baseUrl });
+    await page.route("**/api/admin/core/ai/providers/cortecs", respond);
+    await own.fill(mine);
+    answer = conflict({ ...provider, revision: 5, baseUrl: third });
+    await save().click();
+    const merge = page.getByRole("button", { name: t.conflictMerge, exact: true });
+    await merge.waitFor();
+    answer = internal;
+    await merge.click();
+    await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
+    expect(sent.at(-1)).toMatchObject({ revision: 5, baseUrl: mine });
+    expect(errors).toEqual([]);
+  });
+
   test(`at ${size.width} px, ${lang}: adding models says every refusal in sight and the dialog keeps its place`, async () => {
     await page.route("**/api/admin/core/ai/providers/cortecs/models", respond);
     await goto("sec=providers&p=cortecs&state=listempty");

@@ -40,8 +40,10 @@ const image = z
   .trim()
   .regex(/^data:image\//)
   .max(28_000);
-// one check for both: a refinement that reads the address would also run, and throw, on text that is none
-const httpUrl = z.string().url({ protocol: /^https?$/ });
+// One check for both: a refinement that reads the address would also run, and throw, on text that is none. Stored
+// providers are read with it too, so it takes every address that could be stored, also "https:/ki.example.org". Zod
+// refuses those for exactly `/^https?$/`, so the protocol is written in another way.
+const httpUrl = z.string().url({ protocol: /^(?:http|https)$/ });
 export const AiProviderTypeSchema = z.enum([
   "openai",
   "openrouter",

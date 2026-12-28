@@ -12,7 +12,7 @@ import { personalAiModelPolicy } from "./personal-agent";
 import { aiProjects } from "./projects";
 import { userResourceContext } from "./projects.test-fixture";
 import { getAiRequestHeaders, setAiRequestHeaders } from "./request-headers";
-import { selectAiModelProfile } from "./settings";
+import { readAiSettingsState, selectAiModelProfile } from "./settings";
 import type { AiModelPolicy } from "./types";
 
 const suite = databaseSuite();
@@ -182,6 +182,33 @@ suite("AI model catalog migration and revisions", () => {
       await aiProjects.delete(project.id, subject);
       await sql`DELETE FROM ai.providers WHERE id IN (${sourceId},${targetId})`;
       await sql`DELETE FROM ai.model_access_resources WHERE model_id IN (${sourceId},${targetId},${audioId})`;
+      await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;
+    }
+  });
+  test("an address that could be stored before is still read, and can be corrected", async () => {
+    const id = `address-${crypto.randomUUID()}`;
+    const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+      VALUES(${id},'local','user','Address test') RETURNING id`;
+    if (!user) throw new Error("Missing address owner");
+    try {
+      const input = {
+        id,
+        type: "openai-compatible",
+        label: "Address",
+        baseUrl: "https://ki.example.org/v1",
+        dataBoundary: "hosted",
+      } as const;
+      await aiModelCatalog.createProvider(input, user.id);
+      for (const baseUrl of ["https:/ki.example.org/v1", "http:ki.example.org/v1", "HTTPS://ki.example.org/v1"]) {
+        await sql`UPDATE ai.providers SET base_url=${baseUrl} WHERE id=${id}`;
+        expect((await aiModelCatalog.providers()).find((provider) => provider.id === id)?.baseUrl).toBe(baseUrl);
+        expect((await readAiSettingsState()).ok).toBe(true);
+        const { revision } = await aiModelCatalog.provider(id);
+        const corrected = await aiModelCatalog.updateProvider(id, { baseUrl: input.baseUrl }, revision, user.id);
+        expect(corrected.baseUrl).toBe(input.baseUrl);
+      }
+    } finally {
+      await sql`DELETE FROM ai.providers WHERE id=${id}`;
       await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;
     }
   });

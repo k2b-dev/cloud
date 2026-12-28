@@ -245,6 +245,8 @@ export function AddProviderDialog(props: {
   const t = useT();
   let nameField: HTMLInputElement | HTMLTextAreaElement | undefined;
   const [created, setCreated] = createSignal<AiProvider | null>(null);
+  /** The created provider is another one now than the person entered: the key and the headers wait for its own page. */
+  const [moved, setMoved] = createSignal(false);
   const [type, setType] = createSignal<AiProviderType | null>(null);
   const [name, setName] = createSignal("");
   const [url, setUrl] = createSignal("");
@@ -407,9 +409,17 @@ export function AddProviderDialog(props: {
         if (abortSignal.aborted) throw failure;
         const said = failure instanceof AiAdminError ? failure.message : "";
         const reason = failureReason(t(), failure);
-        // someone changed the new provider meanwhile: the next try writes the key and the headers to what it is now
+        // someone changed the new provider meanwhile: the next try goes on with it, but no key and no header ever follows
+        // to an address, a type or a provider the person did not enter
+        const before = created();
         const current = asAiConflict(failure, AiProviderDetailSchema)?.current;
-        if (created() && current) setCreated(current);
+        if (before && current) {
+          if (current.baseUrl !== before.baseUrl || current.type !== before.type || current.createdAt !== before.createdAt) {
+            setMoved(true);
+            throw failure;
+          }
+          setCreated(current);
+        }
         // and one that is gone is created anew
         if (failure instanceof AiAdminError && failure.code === "model_not_found") setCreated(null);
         if (created())
@@ -426,6 +436,7 @@ export function AddProviderDialog(props: {
   const save = async () => saveMutation.mutate();
 
   const line = () => {
+    if (moved()) return { tone: "bad" as const, text: t().providerMoved };
     const failed = failure();
     return failed ? { tone: "bad" as const, text: failed.words } : testLine(t(), test(), testing());
   };
@@ -463,12 +474,13 @@ export function AddProviderDialog(props: {
           <Button
             variant="primary"
             icon="arrow-right"
-            disabled={!canSave()}
+            disabled={!moved() && !canSave()}
             mutation={saveMutation}
             failed={false}
-            action={() => void save()}
+            reserve={t().saveAndPick}
+            action={() => void (moved() ? reloadAiArea(aiAreaHref({ sec: "providers", p: created()?.id, pane: "conn" })) : save())}
           >
-            {t().saveAndPick}
+            {moved() ? t().openProvider : t().saveAndPick}
           </Button>
         </>
       }
