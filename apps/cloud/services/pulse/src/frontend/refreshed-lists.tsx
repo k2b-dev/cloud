@@ -1,4 +1,17 @@
-import { type Accessor, createMemo, createRoot, For, getOwner, type JSX, onCleanup, untrack } from "solid-js";
+import {
+  type Accessor,
+  children,
+  createMemo,
+  createRenderEffect,
+  createRoot,
+  createSignal,
+  For,
+  getOwner,
+  type JSX,
+  onCleanup,
+  type Setter,
+  untrack,
+} from "solid-js";
 import { isServer } from "solid-js/web";
 
 /**
@@ -58,25 +71,27 @@ export function createKeptEntries<TData, TEntry>(data: Accessor<readonly TData[]
 
 /**
  * For content that a list draws again for every new row object, such as a `Table` cell: a press on it arrives only
- * while its element stays. `keep` hands back the same element for a `slot` while `says` is the same; `says` is plain
- * data and names everything the element shows, read before `make`.
+ * while its element stays. Each `slot` is drawn once and the same element is handed back from then on; what changes in
+ * it is `says`, plain data that `draw` reads where it shows it. So `draw` keeps its elements for every value.
  */
-export function createKeptContent() {
+export function createKeptContent<T>(draw: (says: Accessor<T>) => JSX.Element) {
   const owner = getOwner();
-  const kept = new Map<string, { said: string; content: JSX.Element; dispose: () => void }>();
+  const kept = new Map<string, { say: Setter<T>; content: JSX.Element; dispose: () => void }>();
   onCleanup(() => {
     for (const entry of kept.values()) entry.dispose();
   });
-  return (slot: string, says: unknown, make: () => JSX.Element): JSX.Element => {
+  return (slot: string, says: T): JSX.Element => {
     // the server draws once
-    if (isServer) return make();
-    const said = JSON.stringify(says);
+    if (isServer) return draw(() => says);
     const before = kept.get(slot);
-    if (before?.said === said) return before.content;
-    before?.dispose();
+    if (before) {
+      before.say(() => says);
+      return before.content;
+    }
     return createRoot((dispose) => {
-      const content = make();
-      kept.set(slot, { said, content, dispose });
+      const [said, say] = createSignal(says, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+      const content = draw(said);
+      kept.set(slot, { say, content, dispose });
       return content;
     }, owner);
   };

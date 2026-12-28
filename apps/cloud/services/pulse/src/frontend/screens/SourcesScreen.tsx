@@ -58,18 +58,24 @@ export type SourcesScreenProps = PulseWorkspaceProps & {
   sourceCount?: number;
 };
 
-const stateWord = (status: ReturnType<typeof sourceStatus>, quiet = false) => {
-  // while the store is gone every state is from before: quiet, without its colour (concept v3, image 10)
-  if (quiet) return <Text muted>{status.label}</Text>;
+type StateWord = Pick<ReturnType<typeof sourceStatus>, "label" | "tone"> & { quiet?: boolean };
+const stateWord = (state: () => StateWord) => {
   const tone = { ok: "ok", warning: "warn", error: "bad", neutral: undefined } as const;
-  const kind = tone[status.tone];
+  // while the store is gone every state is from before: quiet, without its colour (concept v3, image 10)
+  const kind = () => (state().quiet ? undefined : tone[state().tone]);
   return (
     <Inline>
-      <Text tone={kind} muted={kind === undefined}>
-        ●
-      </Text>
-      <Text tone={kind === "ok" ? undefined : kind} muted={kind === undefined} weight={kind === "ok" ? undefined : "medium"}>
-        {status.label}
+      <Show when={!state().quiet}>
+        <Text tone={kind()} muted={kind() === undefined}>
+          ●
+        </Text>
+      </Show>
+      <Text
+        tone={kind() === "ok" ? undefined : kind()}
+        muted={kind() === undefined}
+        weight={state().quiet || kind() === "ok" ? undefined : "medium"}
+      >
+        {state().label}
       </Text>
     </Inline>
   );
@@ -137,8 +143,46 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
   const words = useScreenMessages();
   const locale = useLocale();
   const toast = useToast();
-  // every refresh brings new rows: what stands in a cell stays while it says the same, so a press on it arrives
-  const keep = createKeptContent();
+  // Every refresh brings new rows: each cell keeps one element and only what it says changes, so a press on it arrives.
+  const nameContent = createKeptContent<{ name: string; quiet: boolean }>((says) => (
+    <Text weight="strong" muted={says().quiet}>
+      {says().name}
+    </Text>
+  ));
+  const stateContent = createKeptContent<StateWord>(stateWord);
+  // "Letzter Eingang": plain words; muted while the store is gone, red and strong once the source is overdue
+  const lastContent = createKeptContent<{ words: string; look?: "quiet" | "overdue" }>((says) => (
+    <Text
+      muted={says().look === "quiet"}
+      tone={says().look === "overdue" ? "bad" : undefined}
+      weight={says().look === "overdue" ? "strong" : undefined}
+    >
+      {says().words}
+    </Text>
+  ));
+  const todayContent = createKeptContent<{ count: string; quiet: boolean }>((says) => <Text muted={says().quiet}>{says().count}</Text>);
+  const hourlyContent = createKeptContent<{ name: string; label: string; hours: readonly number[] }>((says) => (
+    <Canvas label={says().name}>
+      <HourlyDrawing hours={says().hours} label={says().label} />
+    </Canvas>
+  ));
+  const phoneContent = createKeptContent<{
+    state?: { said: string; tone: "bad" | "warn" | undefined };
+    kind: string;
+    last: string;
+    overdue: boolean;
+  }>((says) => (
+    <>
+      <Show when={says().state}>
+        <Text tone={says().state?.tone} muted={says().state?.tone === undefined}>
+          {says().state?.said}
+        </Text>
+        {" · "}
+      </Show>
+      {`${says().kind} · `}
+      <Text tone={says().overdue ? "bad" : undefined}>{says().last}</Text>
+    </>
+  ));
   const baseId = props.initialBaseId;
   const selectedSourceId = () => props.initialRouteState.sourceId;
   // someone who only reads the base sees no deed they cannot take, and one line that says why (concept v3, image 09)
@@ -157,30 +201,14 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
         : words().lastInputAt({ time: compactMoment(delivery.at, { ...dateContext(), now }) })
       : words().noInputYet;
     const kind = source.kind === "metrics" ? t().metricsEndpoint : t().httpIngest;
-    const rest = `${kind} · ${last}`;
     const status = sourceStatus(source, t());
-    if (status.tone === "ok")
-      return delivery.overdue
-        ? keep(`phone ${source.id}`, [kind, last], () => (
-            <>
-              {`${kind} · `}
-              <Text tone="bad">{last}</Text>
-            </>
-          ))
-        : rest;
-    const tone = status.tone === "error" ? "bad" : status.tone === "warning" ? "warn" : undefined;
     const since =
       status.tone === "error" && source.lastErrorAt
         ? ` ${words().sinceTime({ time: compactDate(source.lastErrorAt, dateContext()) })}`
         : "";
-    return keep(`phone ${source.id}`, [status.label, tone, since, rest], () => (
-      <>
-        <Text tone={tone} muted={tone === undefined}>
-          {`● ${status.label}${since}`}
-        </Text>
-        {` · ${rest}`}
-      </>
-    ));
+    const tone = status.tone === "error" ? ("bad" as const) : status.tone === "warning" ? ("warn" as const) : undefined;
+    const problem = status.tone === "ok" ? undefined : { said: `● ${status.label}${since}`, tone };
+    return phoneContent(source.id, { state: problem, kind, last, overdue: !problem && delivery.overdue });
   };
   const [loading, setLoading] = createSignal(false);
   const [search, setSearch] = createSignal(props.initialSearch ?? "");
@@ -234,20 +262,12 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
   const lastValues = (source: PulseSource) => {
     const now = readAt();
     const { at, overdue } = lastDelivery(source, now);
-    if (!at) return words().neverDelivered;
+    if (!at) return lastContent(source.id, { words: words().neverDelivered });
     const moment = compactMoment(at, { ...dateContext(), now });
-    const down = store.down();
-    if (!down && !overdue) return moment;
-    const said = down ? moment : `${moment} · ${dates.formatTimeSpan(at, { ...dateContext(), base: now })}`;
-    return keep(`last ${source.id}`, [down, said], () =>
-      down ? (
-        <Text muted>{said}</Text>
-      ) : (
-        <Text tone="bad" weight="strong">
-          {said}
-        </Text>
-      ),
-    );
+    if (store.down()) return lastContent(source.id, { words: moment, look: "quiet" });
+    if (!overdue) return lastContent(source.id, { words: moment });
+    const ago = dates.formatTimeSpan(at, { ...dateContext(), base: now });
+    return lastContent(source.id, { words: `${moment} · ${ago}`, look: "overdue" });
   };
   const when = (value: string) => compactDateWithDelta(value, dateContext());
   // what a source is under its name: its kind, and how often it fetches or when it is expected
@@ -566,14 +586,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                   mark: sourceMark,
                   // its name and what it is: the kind and how often it fetches or is expected (concept v3, image 01)
                   cell: (source) => ({
-                    lines: [
-                      keep(`name ${source.id}`, [source.name, store.down()], () => (
-                        <Text weight="strong" muted={store.down()}>
-                          {source.name}
-                        </Text>
-                      )),
-                      kindLine(source),
-                    ],
+                    lines: [nameContent(source.id, { name: source.name, quiet: store.down() }), kindLine(source)],
                   }),
                 },
                 {
@@ -582,7 +595,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                   width: { min: 160, default: 168 },
                   cell: (source) => {
                     const status = sourceStatus(source, t());
-                    return keep(`state ${source.id}`, [status.label, status.tone, store.down()], () => stateWord(status, store.down()));
+                    return stateContent(source.id, { label: status.label, tone: status.tone, quiet: store.down() });
                   },
                 },
                 // "Zuletzt" steps aside while a source is open: its detail says when it last delivered, and the list beside
@@ -605,7 +618,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                   // one figure for every kind of source, so the column compares like with like; none today is a dash
                   cell: (source) => {
                     const count = source.todayCount ? number(source.todayCount) : "–";
-                    return keep(`today ${source.id}`, [count, store.down()], () => <Text muted={store.down()}>{count}</Text>);
+                    return todayContent(source.id, { count, quiet: store.down() });
                   },
                 },
                 // "Eingang je Stunde" (concept v3): is data arriving, hour by hour over the last day; it steps aside while a
@@ -624,11 +637,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                           if (!hours) return "";
                           const name = words().hourlyOf({ name: source.name });
                           const label = words().hourlyLabel({ count: number(hours.reduce((sum, value) => sum + value, 0)) });
-                          return keep(`hourly ${source.id}`, [name, label, hours], () => (
-                            <Canvas label={name}>
-                              <HourlyDrawing hours={hours} label={label} />
-                            </Canvas>
-                          ));
+                          return hourlyContent(source.id, { name, label, hours });
                         },
                       },
                     ]),
@@ -747,10 +756,6 @@ function SourceDetail(props: {
   const cloudId = useCloudIdCopy();
   const source = () => props.source;
   const status = () => source().status;
-  // its state word is drawn anew only when the word or its colour changes
-  const state = createMemo(() => sourceStatus(source(), t()), undefined, {
-    equals: (before, next) => before.label === next.label && before.tone === next.tone,
-  });
   const command = () => curlExample(props.origin);
   const [connecting, setConnecting] = createSignal(false);
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
@@ -998,7 +1003,7 @@ function SourceDetail(props: {
       {/* the state line under the head (concept v3, image 02): its state, what it is, who set it up */}
       <Band label={source().name}>
         <Inline>
-          {stateWord(state())}
+          {stateWord(() => sourceStatus(source(), t()))}
           <Text muted>{metaLine()}</Text>
         </Inline>
       </Band>

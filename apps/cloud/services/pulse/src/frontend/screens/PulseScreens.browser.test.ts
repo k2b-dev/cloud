@@ -6,7 +6,8 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, pressAcrossRebuild, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-shell-sheets";
-import { NAV_BASES, NAV_DELETING_BASES, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
+import { NAV_BASES, NAV_DELETING_BASES, type PulseSource, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
+import type { AdminBaseRow } from "../../store/admin-contracts";
 import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
 import { SOURCES_PAGE } from "../workspace/source-page";
 import { sqlTestLimits, sqlTestResult } from "../workspace/sql-test-fixtures";
@@ -702,6 +703,177 @@ describe("Pulse on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  /** Moves the page's clock on, refresh by refresh, until what `holder` shows has changed. */
+  const untilItChanges = async (tab: Page, holder: ReturnType<Page["locator"]>) => {
+    // watching before the clock moves, so a change cannot come unseen
+    await holder.evaluate((element) => {
+      Reflect.set(element, "changedForTest", false);
+      new MutationObserver((_, observer) => {
+        observer.disconnect();
+        Reflect.set(element, "changedForTest", true);
+      }).observe(element, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
+    // the next refresh is timed only once the one before has ended, so one step of the clock may not reach it
+    while (!(await holder.evaluate((element) => Reflect.get(element, "changedForTest") === true))) {
+      await tab.clock.runFor(5_000);
+      await settled(tab);
+    }
+  };
+  /** Holds the button down on `target` until the refresh has changed what its `holder` shows, and lets go. */
+  const pressWhileItChanges = (tab: Page, holder: ReturnType<Page["locator"]>, target: ReturnType<Page["locator"]>) =>
+    pressAcrossRebuild(tab, target, () => untilItChanges(tab, holder));
+
+  // Each cell of the source list, pressed where its value is another after the refresh: the columns after the name.
+  const changing: {
+    what: string;
+    id: string;
+    column: number;
+    inner: string;
+    change: (source: PulseSource, tick: number) => PulseSource;
+  }[] = [
+    {
+      what: "name",
+      id: "s1Aa2Bb3",
+      column: 0,
+      inner: ".k2-text >> nth=0",
+      change: (source, tick) => ({ ...source, name: `Server ${tick}` }),
+    },
+    {
+      what: "state",
+      id: "s1Aa2Bb3",
+      column: 1,
+      inner: ".k2-text >> nth=-1",
+      change: (source, tick) => ({ ...source, enabled: tick % 2 === 0 }),
+    },
+    {
+      what: "last values",
+      id: "s1Aa2Bb3",
+      column: 2,
+      inner: ".k2-text",
+      change: (source, tick) => ({
+        ...source,
+        status: { ...source.status, newestDataAt: new Date(Date.parse(FIXTURE_NOW) + tick * 60_000 - 30_000).toISOString() },
+      }),
+    },
+    {
+      what: "how long an overdue source is silent",
+      id: "s6Ll7Mm8",
+      column: 2,
+      inner: ".k2-text",
+      change: (source) => {
+        // silent since half an hour before the first read, so each read says another "vor N Minuten"
+        const since = new Date(Date.parse(FIXTURE_NOW) - 30 * 60_000).toISOString();
+        return { ...source, staleSince: since, status: { ...source.status, newestDataAt: since } };
+      },
+    },
+    {
+      what: "today's entries",
+      id: "s1Aa2Bb3",
+      column: 3,
+      inner: ".k2-text",
+      change: (source, tick) => ({ ...source, todayCount: 712_480 + tick * 7 }),
+    },
+    {
+      what: "the hours",
+      id: "s1Aa2Bb3",
+      column: 4,
+      inner: "svg path",
+      change: (source, tick) => ({ ...source, hourly: source.hourly!.map((value, hour) => (hour === tick ? value * 3 + 500 : value)) }),
+    },
+  ];
+  for (const cell of changing) {
+    test(`a press counts on ${cell.what} in the source list when the refresh changes it`, async () => {
+      let tick = 0;
+      const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`, {
+        clock: true,
+        override: (call) => {
+          if (call.method !== "GET" || !call.path.endsWith("/sources")) return undefined;
+          tick += 1;
+          // each read is a minute later than the one before, as the figures say it
+          serverNow = new Date(Date.parse(FIXTURE_NOW) + tick * 60_000).toISOString();
+          return { status: 200, json: fixtureSources.map((source) => (source.id === cell.id ? cell.change(source, tick) : source)) };
+        },
+      });
+      try {
+        const row = tab.locator('[data-k2-part="Table"] tbody tr').filter({ has: tab.locator(`a[href*="${cell.id}"]`) });
+        const holder = row.locator("td").nth(cell.column);
+        // a first refresh, so the press is across a change from one read to the next
+        await untilItChanges(tab, holder);
+        await pressWhileItChanges(tab, holder, holder.locator(cell.inner));
+        await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/${cell.id}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("a press counts on the sources tab when the refresh changes its count", async () => {
+    let tick = 0;
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s1Aa2Bb3`, {
+      clock: true,
+      override: (call) => {
+        if (call.method !== "GET" || !call.path.endsWith("/sources")) return undefined;
+        tick += 1;
+        // each read finds one source more than the one before
+        const added = Array.from({ length: tick }, (_, index) => ({ ...fixtureSources[0]!, id: `n${index}`, name: `Neu ${index}` }));
+        return { status: 200, json: [...fixtureSources, ...added] };
+      },
+    });
+    try {
+      const sources = tab.locator('[data-k2-part="Tabs"] a').filter({ hasText: "Quellen" }).first();
+      await untilItChanges(tab, sources);
+      await pressWhileItChanges(tab, sources, sources);
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  // A running base is read again and again: its state and, with its usage, the whole row are new each time.
+  const running = fixtureAdminBases.items[1]!;
+  for (const cell of [
+    { what: "the state chip", column: 1, inner: ".k2-chip" },
+    { what: "the admins", column: 3, inner: ".k2-avs" },
+  ]) {
+    test(`a press counts on ${cell.what} of a running base when the refresh changes the row`, async () => {
+      // the test moves the operation on, so a second refresh never skips a state
+      let stage = 0;
+      const row = (): AdminBaseRow => ({
+        ...running,
+        id: "p0000001",
+        name: "Neue Halle",
+        store: {
+          ...running.store,
+          state: stage === 0 ? "provisioning" : "clearing",
+          usage: { ...running.store.usage!, bytes: (stage + 1) * 1024 ** 2 },
+        },
+      });
+      const { context, tab, errors } = await open(desktop, "/admin/pulse?view=bases", {
+        variant: "paged",
+        clock: true,
+        override: (call) => {
+          if (call.path !== "/api/pulse/admin/bases") return undefined;
+          return { status: 200, json: { ...fixtureAdminBases, items: [row()], total: 5, nextOffset: null } };
+        },
+      });
+      try {
+        const line = tab.locator("tbody tr").filter({ hasText: "Neue Halle" });
+        await tab.getByText("Archiv 2025", { exact: true }).first().scrollIntoViewIfNeeded();
+        await tab.evaluate(() => [...document.querySelectorAll("tbody tr")].at(-1)?.scrollIntoView({ block: "center" }));
+        await line.waitFor();
+        await line.scrollIntoViewIfNeeded();
+        stage = 1;
+        await pressWhileItChanges(tab, line, line.locator("td").nth(cell.column).locator(cell.inner));
+        await tab.getByRole("dialog").getByText("Neue Halle", { exact: false }).first().waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("a source that somebody else removed closes, and the page says why", async () => {
     let removed: string | undefined;

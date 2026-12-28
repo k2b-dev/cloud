@@ -1,6 +1,6 @@
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { type Action, Bar, Button, Menu, type MenuEntry, Nav, Tabs, Workspace } from "@k2b/ui/v2";
-import type { JSX } from "solid-js";
+import { createMemo, type JSX } from "solid-js";
 import type { PulseNav } from "../../contracts";
 import { usePulseMessages } from "../use-messages";
 import { baseHref, createBaseNav } from "./base-nav";
@@ -36,6 +36,19 @@ export default function BaseFrame(props: Props) {
   const t = usePulseMessages();
   const words = useScreenMessages();
   const nav = createBaseNav(props.nav, () => props.baseId);
+  // The count is read where the tab shows it: a new count changes the number and leaves the tab under the pointer.
+  const views = createMemo(() => [
+    {
+      label: words().sources,
+      icon: "database",
+      get count() {
+        return props.sourceCount;
+      },
+      href: baseHref(props.baseId),
+      current: props.view === "sources",
+    },
+    { label: words().sql, icon: "code", href: baseHref(props.baseId, "sql"), current: props.view === "sql" },
+  ]);
   return (
     <>
       <V2WorkspaceNavigation label={t().appName} groups={nav.groups()} />
@@ -47,21 +60,7 @@ export default function BaseFrame(props: Props) {
         primary={props.primary}
         head={
           <Bar
-            start={
-              <Tabs
-                label={words().views}
-                items={[
-                  {
-                    label: words().sources,
-                    icon: "database",
-                    count: props.sourceCount,
-                    href: baseHref(props.baseId),
-                    current: props.view === "sources",
-                  },
-                  { label: words().sql, icon: "code", href: baseHref(props.baseId, "sql"), current: props.view === "sql" },
-                ]}
-              />
-            }
+            start={<Tabs label={words().views} items={views()} />}
             end={
               <>
                 {props.end}
