@@ -9,8 +9,6 @@ import {
   type EnhancedNavigateOptions,
   type LinkNavigateEvent,
   listenPopState,
-  restoreScroll,
-  type ScrollSnapshot,
   swapPage,
 } from "@k2b/ssr/nav";
 import { AppWorkspace, Button, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
@@ -20,7 +18,7 @@ import { apiClient } from "../api/client";
 import { ErrorSchema, type FileEntry, type MarkedEntry, type QuickPlace } from "../contracts";
 import ActivityView from "./ActivityView";
 import { createActivityVersionLoader } from "./activity-versions";
-import Browser, { type ListPlace } from "./Browser";
+import Browser, { LIST_PLACE, type ListPlace, OPENED_HERE } from "./Browser";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import { browseOptions, browseQuery, parsePreferences, type ViewPreference, viewFor } from "./browser-preferences";
@@ -68,8 +66,7 @@ const viewUrl = (baseId: string | null | undefined, view: "trash" | "shares" | "
 const LIVE_REFRESH_MS = 20_000;
 const fingerprint = (items: readonly FileEntry[]) => JSON.stringify(items);
 /** The history state of a document opened from a list: that list's address and scroll positions. */
-const OPENED_HERE = "filesv2Document";
-type Opened = { list: string; scroll: ScrollSnapshot };
+type Opened = { list: string; place: number };
 /** A read that failed, with the code the folder view names it by. */
 class LoadError extends Error {
   constructor(
@@ -79,6 +76,19 @@ class LoadError extends Error {
     super(message);
   }
 }
+/** What a refused answer means. An ended sign-in answers without a code. */
+const failureCode = (status: number, code: string | undefined) =>
+  status === 401 ? "signed_out" : status === 404 ? "not_found" : (code ?? "unavailable");
+/** Failures that another try cannot change: the person needs another way on. */
+const LASTING = new Set([
+  "signed_out",
+  "not_found",
+  "forbidden",
+  "area_disabled",
+  "not_configured",
+  "local_linux_disabled",
+  "freeipa_disabled",
+]);
 
 export default function Workspace(props: {
   initial: WorkspaceSnapshot;
@@ -100,8 +110,8 @@ export default function Workspace(props: {
   const locale = useLocale();
   const apiError = async (response: { status: number; json: () => Promise<unknown> }) => {
     const parsed = ErrorSchema.safeParse(await response.json().catch(() => null));
-    const code = response.status === 404 ? "not_found" : parsed.success ? parsed.data.code : undefined;
-    return new LoadError(parsed.success ? parsed.data.message : t().unavailable, code ?? "unavailable");
+    const code = failureCode(response.status, parsed.success ? parsed.data.code : undefined);
+    return new LoadError(parsed.success ? parsed.data.message : t().unavailable, code);
   };
   const invalidCursors = new Set<string>();
   const [cursorNotice, setCursorNotice] = createSignal(
@@ -150,7 +160,7 @@ export default function Workspace(props: {
         : requested
           ? bases.items.find((base) => base.id === requested)
           : (bases.items.find((base) => base.status === "existing") ?? bases.items[0]);
-    if (requested && !selected) throw new Error(t().missingDescription);
+    if (requested && !selected) throw new LoadError(t().missingDescription, "not_found");
     const view = url.searchParams.get("view");
     const file = url.searchParams.get("file");
     let directory: WorkspaceSnapshot["directory"] = null;
@@ -225,10 +235,7 @@ export default function Workspace(props: {
                     if (Number(response.status) === 404 && !search && page.path && !page.after)
                       moved = await movedLookup(selected.id, page.path, signal).catch(() => null);
                     if (!moved)
-                      throw new LoadError(
-                        error.success ? error.data.message : t().unavailable,
-                        Number(response.status) === 404 ? "not_found" : code,
-                      );
+                      throw new LoadError(error.success ? error.data.message : t().unavailable, failureCode(Number(response.status), code));
                   }
                 } else return await response.json();
                 if (!directory && moved) return { base: selected, path: page.path, items: [], next: null };
@@ -612,7 +619,12 @@ export default function Workspace(props: {
       commitHistory(source, { replace: true, scroll: "manual", viewTransition: false });
     }
     const target = editorUrl(snapshot().directory!.base.id, entry.path);
-    const opened: Opened = { list: `${list.pathname}${list.search}`, scroll: scrollSnapshot };
+    // a hidden list, behind a phone's file details, reads as scrolled to the top: its place is the one it had while shown
+    const shown = scrollSnapshot.regions.find((region) => region.key === listPlace.key);
+    // The list's own entry keeps the place, so it is there after a reload and after Back.
+    const place = shown?.y || listPlace.top;
+    window.history.replaceState({ ...window.history.state, [LIST_PLACE]: place }, "");
+    const opened: Opened = { list: `${list.pathname}${list.search}`, place };
     void go(target, false, undefined, { state: { [OPENED_HERE]: opened }, scrollSnapshot }).then(() => {
       // the list's notice stands behind a phone's file details: the failure has to be seen there too
       const failed = workspace.failure();
@@ -645,8 +657,8 @@ export default function Workspace(props: {
       step.finished?.catch(() => {});
       return;
     }
-    // without the Navigation API the list takes the document's place
-    void go(opened.list, true).then(() => restoreScroll(opened.scroll, { window: false }));
+    // without the Navigation API the list takes the document's place, and takes its own place in the list with it
+    void go(opened.list, true, undefined, { state: { [LIST_PLACE]: opened.place } });
   };
   /** The folder is on its way while the document still stands. */
   const leaving = () => {
@@ -807,6 +819,17 @@ export default function Workspace(props: {
         illustration={<Illustration name={snapshot().bases.issues.length ? "offline" : "folder"} />}
       />
     ));
+  /** A way on from a place that could not be read: another try only where one can help. */
+  const wayOn = () => {
+    const code = workspace.failure() ? null : snapshot().errorCode;
+    if (code === "signed_out") return { href: `/auth/login?redirectTo=${encodeURIComponent(retryHref())}`, label: b().signIn };
+    if (!code || !LASTING.has(code)) return { href: retryHref(), replace: true, label: b().retry, onNavigate };
+    // the storage itself may be gone, or the folder only
+    const storage = selected();
+    const inFolder = new URL(retryHref(), "https://files.invalid").searchParams.get("path");
+    const inside = storage && inFolder ? filesUrl(storage.id) : "/app/filesv2";
+    return { href: inside, replace: true, label: b().backToFiles, onNavigate };
+  };
   /** A place without a listing: it loads, could not be read, moved away, or its storage is not there. */
   const stateView = () => (
     <AppWorkspace.Main class="flex min-h-0 flex-col gap-3 p-[var(--ui-space-shell)]" aria-busy={workspace.pending()}>
@@ -821,7 +844,7 @@ export default function Workspace(props: {
               state="error"
               variant="panel"
               description={workspace.failure() ? t().loadFailed : issueMessage(snapshot().errorCode, t)}
-              inlineAction={{ href: retryHref(), replace: true, label: b().retry, onNavigate }}
+              inlineAction={wayOn()}
               illustration={<Illustration name="error" />}
             />
           ))}

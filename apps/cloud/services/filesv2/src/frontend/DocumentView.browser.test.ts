@@ -13,7 +13,9 @@ import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
 // An open document takes the whole workspace of Files (#7036): no sidebar, head or menu of Files, one way back at every
 // moment, and the list as it was afterwards. A stand-in answers the messages of the office editor; like the real one it
-// shows its own close button only once it has loaded, none on a phone, and it adds entries of its own to the history.
+// shows its own close button on a large screen only once it has loaded. On a phone it has at its top left an arrow that
+// reports the same while a person reads, and a check mark that only ends editing while they edit. It also adds entries of
+// its own to the history.
 // With CLOUD_FILES_PAGES_SHOTS set to a folder, the pictures stay there.
 const shots = process.env.CLOUD_FILES_PAGES_SHOTS;
 const { default: Workspace } = await import("./Workspace.island");
@@ -116,13 +118,25 @@ const officeEditor = `<!doctype html><meta charset="utf-8"><body style="margin:0
   const post = (MessageId, Values) => parent.postMessage(JSON.stringify({ MessageId, Values }), "*");
   const phone = Math.min(screen.width, screen.height) < 768;
   const load = () => {
-    if (new URLSearchParams(location.search).get("closebutton") === "1" && !phone) {
+    if (phone || new URLSearchParams(location.search).get("closebutton") === "1") {
       const close = document.createElement("button");
       close.id = "closebutton";
-      close.setAttribute("aria-label", "Dokument schließen");
-      close.textContent = "✕";
+      close.setAttribute("aria-label", phone ? "Pfeil des Editors" : "Dokument schließen");
+      close.textContent = phone ? "‹" : "✕";
       close.onclick = () => post("UI_Close", { EverModified: false });
-      document.getElementById("bar").append(close);
+      document.getElementById("bar")[phone ? "prepend" : "append"](close);
+      if (phone) {
+        const edit = document.createElement("button");
+        edit.textContent = "Stift des Editors";
+        const mode = (editing) => {
+          close.textContent = editing ? "✓" : "‹";
+          close.setAttribute("aria-label", editing ? "Haken des Editors" : "Pfeil des Editors");
+          close.onclick = editing ? () => mode(false) : () => post("UI_Close", { EverModified: true });
+          edit.hidden = editing;
+        };
+        edit.onclick = () => mode(true);
+        document.getElementById("bar").append(edit);
+      }
     }
     post("App_LoadingStatus", { Status: "Document_Loaded" });
   };
@@ -259,20 +273,27 @@ const expectSameList = async (page: Page, name: string, list: List, phone: boole
   expect(await rowNames(page)).toEqual(list.rows);
   await page.waitForFunction((top) => Math.abs(document.querySelector(".filesv2-browser__scroll")!.scrollTop - top) <= 1, list.top);
 };
-/** The editor's own close button, and on a phone, where it has none, the folder in the shell's bar. */
+/** The editor's own way back: its close button, on a phone its arrow. */
+const editorWayBack = (page: Page, phone: boolean) =>
+  page.frameLocator(frame).getByRole("button", { name: phone ? "Pfeil des Editors" : "Dokument schließen" });
+/** The editor's own close button, and on a phone the folder in the shell's bar. */
 const pressWayBack = (page: Page, phone: boolean) =>
-  phone ? page.locator(".layout-header-up").click() : page.frameLocator(frame).getByRole("button", { name: "Dokument schließen" }).click();
-/** Opens a document from the sorted list and waits until its editor has loaded. */
-const openLoaded = async (page: Page, name: string, phone: boolean) => {
-  await visit(page, addressOf(SORTED));
-  const list = await scrolledList(page, name);
-  await openFromList(page, name, phone);
+  phone ? page.locator(".layout-header-up").click() : editorWayBack(page, false).click();
+/** Lets the loaded page's editor finish loading. */
+const finishLoading = async (page: Page) => {
   await page.frameLocator(frame).locator("#bar").waitFor();
   await page
     .frameLocator(frame)
     .locator("body")
     .evaluate(() => (window as unknown as { release(): void }).release());
   await back(page).waitFor({ state: "detached" });
+};
+/** Opens a document from the sorted list and waits until its editor has loaded. */
+const openLoaded = async (page: Page, name: string, phone: boolean) => {
+  await visit(page, addressOf(SORTED));
+  const list = await scrolledList(page, name);
+  await openFromList(page, name, phone);
+  await finishLoading(page);
   return list;
 };
 /**
@@ -287,6 +308,49 @@ const backUntilLeft = async (page: Page) => {
   }
   await page.waitForFunction(() => !location.search.includes("view=edit"));
 };
+/** Why a folder cannot be read after closing: what the server answers, what the person reads and where they can go. */
+const FAILURES = [
+  {
+    name: "the folder is gone",
+    pattern: "https://files.test/api/filesv2/bases/*/entries**",
+    status: 404,
+    body: { message: "x", code: "not_found" },
+    message: "Dieses Verzeichnis fehlt.",
+    way: "Zurück zu den Dateien",
+  },
+  {
+    name: "the folder may not be read",
+    pattern: "https://files.test/api/filesv2/bases/*/entries**",
+    status: 403,
+    body: { message: "x", code: "forbidden" },
+    message: "Du hast keine Leseberechtigung für diesen Pfad.",
+    way: "Zurück zu den Dateien",
+  },
+  {
+    name: "the whole storage is gone",
+    pattern: "https://files.test/api/filesv2/bases",
+    status: 200,
+    body: { items: bases.filter((item) => item.id !== base.id), issues: [], editor: null },
+    message: "Dieses Verzeichnis fehlt.",
+    way: "Zurück zu den Dateien",
+  },
+  {
+    name: "the storage does not answer",
+    pattern: "https://files.test/api/filesv2/**",
+    status: 503,
+    body: { message: "x", code: "unavailable" },
+    message: "Die Ablage ist derzeit nicht erreichbar.",
+    way: "Erneut versuchen",
+  },
+  {
+    name: "the sign-in has ended",
+    pattern: "https://files.test/api/filesv2/**",
+    status: 401,
+    body: { message: "Authentication required" },
+    message: "Deine Anmeldung ist abgelaufen.",
+    way: "Anmelden",
+  },
+];
 /** A phone's way from a file's details to the list behind them: the link that names the folder. */
 const leaveDetails = (page: Page) => page.getByRole("link", { name: folderPath, exact: true }).first().click();
 
@@ -315,8 +379,7 @@ for (const [width, height] of WIDTHS) {
             .locator("body")
             .evaluate(() => (window as unknown as { release(): void }).release());
           await back(page).waitFor({ state: "detached" });
-          const close = page.frameLocator(frame).getByRole("button", { name: "Dokument schließen" });
-          expect(await close.count()).toBe(phone ? 0 : 1);
+          expect(await editorWayBack(page, phone).count()).toBe(1);
           await expectWholeWorkspace(page);
           await escapeKeepsIt(page);
           expect(loads).toHaveLength(1);
@@ -326,6 +389,8 @@ for (const [width, height] of WIDTHS) {
           expect(await page.title()).toBe(folderPath);
           // closing added no entry: the page stands at the list's own one, and Back leaves the folder's view
           expect(await historyIndex(page)).toBe(at);
+          // the list's pictures arrive first: WebKit reports one that is cut off by leaving as a page error
+          await settled(page);
           await page.goBack();
           expect(search(page)).not.toContain("view=edit");
           expect(errors).toEqual([]);
@@ -524,7 +589,7 @@ for (const [width, height] of WIDTHS) {
       expect(loads).toHaveLength(1);
       await page.locator(".filesv2-upload").waitFor();
       if (phone) await page.locator(".layout-header-up").click({ trial: true });
-      else await page.frameLocator(frame).getByRole("button", { name: "Dokument schließen" }).click({ trial: true });
+      else await editorWayBack(page, false).click({ trial: true });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -566,25 +631,28 @@ for (const [width, height] of WIDTHS) {
           await context.close();
         }
       }, 60_000);
+    }
 
-      for (const [status, message] of [
-        [404, "Dieses Verzeichnis fehlt."],
-        [503, "Die Ablage ist derzeit nicht erreichbar."],
-      ] as const) {
-        test(`a folder that answers ${status} still closes the document by ${way}, and "Erneut versuchen" brings the list`, async () => {
-          const { page, context, errors } = await open(width, height);
-          try {
-            const list = await openLoaded(page, "Bericht.odt", phone);
-            // a folder that is gone, or a storage that answers nothing at all
-            const pattern = status === 404 ? "https://files.test/api/filesv2/bases/*/entries**" : "https://files.test/api/filesv2/**";
-            await page.route(pattern, (route) =>
-              route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ message: "x", code: "unavailable" }) }),
-            );
-            await leave(page);
-            await page.getByText(message).waitFor();
-            expect(search(page)).not.toContain("view=edit");
-            await page.unroute(pattern);
-            await page.getByRole("link", { name: "Erneut versuchen" }).click();
+    for (const failure of FAILURES) {
+      test(`closing while ${failure.name} names that cause and offers "${failure.way}"`, async () => {
+        const { page, context, errors } = await open(width, height);
+        try {
+          const list = await openLoaded(page, "Bericht.odt", phone);
+          await page.route(failure.pattern, (route) =>
+            route.fulfill({ status: failure.status, contentType: "application/json", body: JSON.stringify(failure.body) }),
+          );
+          await pressWayBack(page, phone);
+          await page.getByText(failure.message).waitFor();
+          expect(search(page)).not.toContain("view=edit");
+          await shoot(page, `failure-${failure.status}`, width);
+          const way = page.getByRole("link", { name: failure.way, exact: true });
+          await way.waitFor();
+          if (failure.way !== "Erneut versuchen") {
+            expect(await page.getByRole("link", { name: "Erneut versuchen" }).count()).toBe(0);
+            if (failure.way === "Anmelden") expect(await way.getAttribute("href")).toStartWith("/auth/login?redirectTo=%2Fapp%2Ffilesv2");
+          } else {
+            await page.unroute(failure.pattern);
+            await way.click();
             // a phone comes back to the selected file's details, with the list behind them
             if (phone) {
               await page.getByRole("button", { name: "Bearbeiten", exact: true }).waitFor();
@@ -593,7 +661,69 @@ for (const [width, height] of WIDTHS) {
             await row(page, "Bericht.odt").waitFor();
             expect(await rowNames(page)).toEqual(list.rows);
             expect(new URLSearchParams(search(page)).get("order")).toBe("desc");
-            expect(errors.filter((error) => !error.includes(String(status)))).toEqual([]);
+          }
+          expect(errors.filter((error) => !error.includes(String(failure.status)))).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+    }
+
+    // a mouse does not wait for the page: the further clicks land on what stands there by then
+    for (const [presses, gap] of [
+      [2, 60],
+      [2, 200],
+      [3, 90],
+    ] as const) {
+      test(`${presses} mouse clicks ${gap} ms apart on the way back keep the place in the list`, async () => {
+        const { page, context, errors } = await open(width, height);
+        try {
+          for (const target of phone ? [editorWayBack(page, true), page.locator(".layout-header-up")] : [editorWayBack(page, false)]) {
+            const list = await openLoaded(page, "Bericht.odt", phone);
+            await page.route("https://files.test/api/filesv2/bases/*/entries**", async (route) => {
+              await Bun.sleep(600);
+              await route.fallback();
+            });
+            const box = (await target.boundingBox())!;
+            for (let press = 0; press < presses; press++) {
+              if (press) await page.waitForTimeout(gap);
+              await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+            }
+            await expectSameList(page, "Bericht.odt", list, phone);
+            await page.unroute("https://files.test/api/filesv2/bases/*/entries**");
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 90_000);
+    }
+
+    // what a phone does by itself with a page that stood in the background, and what a person does
+    for (const interruption of ["a reload", "leaving for another application and coming back"]) {
+      for (const way of ["the way back", "Back in the browser"]) {
+        test(`after ${interruption}, ${way} returns to the place and the selected file`, async () => {
+          const { page, context, errors } = await open(width, height);
+          try {
+            const list = await openLoaded(page, "Bericht.odt", phone);
+            if (interruption === "a reload") await page.reload();
+            else {
+              await page.goto("https://files.test/elsewhere");
+              await page.goBack();
+            }
+            await mount(page);
+            await finishLoading(page);
+            if (way === "the way back") await pressWayBack(page, phone);
+            else {
+              for (let press = 0; press < 12 && search(page).includes("view=edit"); press++) {
+                await page.evaluate(() => history.back());
+                await settled(page);
+              }
+              // WebKit loads the list's entry as a page of its own after a reload; the harness starts its island by hand
+              if (!(await page.evaluate(() => "mountDocumentFiles" in window))) await mount(page);
+            }
+            await expectSameList(page, "Bericht.odt", list, phone);
+            expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
           } finally {
             await context.close();
           }
@@ -602,6 +732,35 @@ for (const [width, height] of WIDTHS) {
     }
   });
 }
+
+test("on a phone the editor's arrow closes while reading, its check mark ends editing, and Cloud's way back always closes", async () => {
+  const { page, context, errors } = await open(390, 844);
+  try {
+    const editor = page.frameLocator(frame);
+    const pencil = () => editor.getByRole("button", { name: "Stift des Editors" }).click();
+    let list = await openLoaded(page, "Bericht.odt", true);
+    await editorWayBack(page, true).click();
+    await expectSameList(page, "Bericht.odt", list, true);
+
+    list = await openLoaded(page, "Bericht.odt", true);
+    await pencil();
+    const address = page.url();
+    await editor.getByRole("button", { name: "Haken des Editors" }).click();
+    await settled(page);
+    expect(page.url()).toBe(address);
+    await editorWayBack(page, true).click();
+    await expectSameList(page, "Bericht.odt", list, true);
+
+    list = await openLoaded(page, "Bericht.odt", true);
+    await pencil();
+    await editor.getByRole("button", { name: "Haken des Editors" }).waitFor();
+    await page.locator(".layout-header-up").click();
+    await expectSameList(page, "Bericht.odt", list, true);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 90_000);
 
 test("without the Navigation API one press still brings the list", async () => {
   const { page, context, errors } = await open(1440, 900);

@@ -117,6 +117,10 @@ const relativeName = uploadRelativePath;
 
 /** The list's scroll position, by the folder and view it belongs to. */
 export type ListPlace = { key: string; top: number };
+/** In the history entry of a list: where it stood when a document was opened from it. */
+export const LIST_PLACE = "filesv2ListPlace";
+/** In the history entry of a document opened from a list: the list, and where it stood. */
+export const OPENED_HERE = "filesv2Document";
 
 export default function Browser(props: {
   directory: Directory;
@@ -173,20 +177,25 @@ export default function Browser(props: {
   const baseId = () => props.directory.base.id;
   const listKey = () => `filesv2:${folderKey(baseIdentity(), folder())}:${props.after ?? ""}:${view().view}`;
   /**
-   * A phone comes back from a document to the file's details, which hide the list, and a hidden list takes no scroll
-   * position. It gets its own when it is first shown.
+   * A list that returns from a document takes the place its history entry holds, which a reload keeps. It is set once
+   * the list is there, so a click on the way back cannot drop it; on a phone, where the file's details hide the list
+   * and a hidden list takes no scroll position, once it is shown.
    */
   const keepListPlace = (list: HTMLElement, key: string) => {
-    const top = props.listPlace?.key === key ? props.listPlace.top : 0;
-    if (!top) return;
-    let hidden = false;
+    let top: number | undefined;
     const observer = new ResizeObserver(() => {
-      if (!list.clientHeight) {
-        hidden = true;
-        return;
+      if (top === undefined) {
+        // WebKit, after a reload: Back shows the list's address while the page still reports the document's entry
+        const kept: unknown = window.history.state?.[LIST_PLACE] ?? window.history.state?.[OPENED_HERE]?.place;
+        top = typeof kept === "number" ? kept : 0;
+        if (props.listPlace) Object.assign(props.listPlace, { key, top });
+        if (!top) return observer.disconnect();
       }
+      if (!list.clientHeight) return;
       observer.disconnect();
-      if (hidden) list.scrollTop = top;
+      list.scrollTop = top;
+      const { [LIST_PLACE]: _used, ...rest } = window.history.state ?? {};
+      if (LIST_PLACE in (window.history.state ?? {})) window.history.replaceState(rest, "");
     });
     observer.observe(list);
     onCleanup(() => observer.disconnect());
