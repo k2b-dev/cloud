@@ -1,0 +1,152 @@
+import { afterEach, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
+import { redis } from "@k2b/cloud";
+import { valkeySuite } from "../../../../../../scripts/fixtures/test-infra";
+import { signEditorToken, verifyEditorToken } from "../service/collabora";
+import { FilesError } from "../service/errors";
+
+/** Documents by id, with the refusal of the real service: the token decides which document it opens. */
+const documents = new Map<string, string>();
+let serviceCalls = 0;
+const open = (token: string, id: string) => {
+  serviceCalls++;
+  const payload = verifyEditorToken(token);
+  if (!payload || payload.path !== `Docs/${id}.odt`) throw new FilesError("forbidden", 403);
+};
+mock.module("../service", () => ({
+  FilesError,
+  EDITOR_DOCUMENT_LIMIT: 256 * 1024 * 1024,
+  filesService: {
+    editorFileInfo: async (token: string, id: string) => {
+      open(token, id);
+      return { BaseFileName: `${id}.odt` };
+    },
+    editorContent: async (token: string, id: string) => {
+      open(token, id);
+      return new Response(documents.get(id) ?? "");
+    },
+    editorSave: async (token: string, id: string, input: { read: () => Promise<Blob> }) => {
+      open(token, id);
+      documents.set(id, await (await input.read()).text());
+      return { modified: "2026-12-28T12:00:00.000000Z" };
+    },
+  },
+}));
+
+const { wopiApi } = await import("./wopi");
+
+const LIMIT = 20;
+const now = Date.parse("2026-12-28T12:00:00Z");
+const people = ["6f0f2a4e-6d0d-4b3e-9d0e-3f1a8c1f0a11", "7f0f2a4e-6d0d-4b3e-9d0e-3f1a8c1f0a12"] as const;
+const editorToken = (id: string, person: string = people[0], expiresAt = now + 60 * 60_000) =>
+  signEditorToken({ userId: person, baseId: "cloud:users:u1", path: `Docs/${id}.odt`, expiresAt, canWrite: true });
+
+const suite = valkeySuite();
+suite("requests of the office editor", () => {
+  const editorServer = "192.0.2.20";
+  const otherServer = "192.0.2.21";
+  const keys = async () => (await redis.send("KEYS", ["cloud:rate-limit:*"])) as string[];
+  const clean = async () => {
+    for (const key of await keys()) if (key.includes(`:ip:${editorServer}:`) || key.includes(`:ip:${otherServer}:`)) await redis.del(key);
+  };
+  const query = (token: string | null) => (token === null ? "" : `?access_token=${encodeURIComponent(token)}`);
+  const info = (id: string, token: string | null, ip = editorServer) =>
+    wopiApi.request(`/files/${id}${query(token)}`, { headers: { "x-forwarded-for": ip } });
+  const read = (id: string, token: string | null, ip = editorServer) =>
+    wopiApi.request(`/files/${id}/contents${query(token)}`, { headers: { "x-forwarded-for": ip } });
+  const store = (id: string, token: string | null, text: string, ip = editorServer) =>
+    wopiApi.request(`/files/${id}/contents${query(token)}`, {
+      method: "POST",
+      body: text,
+      headers: { "x-forwarded-for": ip, "content-length": String(text.length) },
+    });
+
+  // The clock stands still, so every request of a test falls into the same minute on a machine of any speed.
+  beforeEach(async () => {
+    setSystemTime(new Date(now));
+    documents.clear();
+    serviceCalls = 0;
+    await clean();
+  });
+  afterEach(async () => {
+    try {
+      await clean();
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("opens and stores more documents within a minute than one address may ask for without a token", async () => {
+    const ids = Array.from({ length: LIMIT + 10 }, (_, index) => `report-${index}`);
+    for (const id of ids)
+      for (const person of people) {
+        const token = editorToken(id, person);
+        expect((await info(id, token)).status).toBe(200);
+        expect((await read(id, token)).status).toBe(200);
+        expect((await store(id, token, `${id} typed by ${person}`)).status).toBe(200);
+      }
+    for (const id of ids) expect(documents.get(id)).toBe(`${id} typed by ${people[1]}`);
+  });
+
+  test("stores with a valid token after requests with a token that has run out used up the limit", async () => {
+    const expired = editorToken("report", people[0], now - 1);
+    for (let index = 0; index < LIMIT; index++) expect((await store("report", expired, "late")).status).toBe(403);
+    expect((await store("report", expired, "late")).status).toBe(429);
+    const saved = await store("report", editorToken("report"), "typed");
+    expect(saved.status).toBe(200);
+    expect(documents.get("report")).toBe("typed");
+  });
+
+  test("limits everything that is no valid token for each address, however many valid requests come between", async () => {
+    const valid = editorToken("report");
+    const [body = "", signature = ""] = valid.split(".");
+    const strangers = [
+      null,
+      "",
+      "wrong",
+      `${body}.`,
+      `${body}.${"A".repeat(signature.length)}`,
+      `${editorToken("other").split(".")[0]}.${signature}`,
+      `${valid}.x`,
+      ` ${valid}`,
+      "a".repeat(5000),
+      editorToken("report", people[0], now),
+    ];
+    for (let index = 0; index < LIMIT; index++) {
+      const refused = await info("report", strangers[index % strangers.length]!);
+      expect(refused.status).toBe(403);
+      expect(refused.headers.get("X-RateLimit-Remaining")).toBe(String(LIMIT - 1 - index));
+      for (let request = 0; request < 3; request++) expect((await info("report", valid)).status).toBe(200);
+    }
+    const reached = serviceCalls;
+    for (const token of strangers) {
+      const limited = await store("report", token, "x");
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get("Retry-After")).toBe("60");
+    }
+    // The first token counts, as it does for the service: a valid one behind it opens nothing.
+    const second = await wopiApi.request(`/files/report?access_token=wrong&access_token=${valid}`, {
+      headers: { "x-forwarded-for": editorServer },
+    });
+    expect(second.status).toBe(429);
+    // The limit answers before the service, and so before the database.
+    expect(serviceCalls).toBe(reached);
+
+    expect((await info("report", "wrong", otherServer)).status).toBe(403);
+    expect((await info("report", valid)).status).toBe(200);
+    expect((await info("report", valid, otherServer)).status).toBe(200);
+    // A valid token still opens only its own document.
+    expect((await info("other", valid)).status).toBe(403);
+  });
+
+  test("a token counts as none from the moment it runs out, and no token is kept in Valkey", async () => {
+    const token = editorToken("report", people[0], now + 1000);
+    expect((await info("report", token)).headers.get("X-RateLimit-Limit")).toBeNull();
+    setSystemTime(new Date(now + 1000));
+    const late = await info("report", token);
+    expect(late.status).toBe(403);
+    expect(late.headers.get("X-RateLimit-Limit")).toBe(String(LIMIT));
+    const stored = await keys();
+    expect(stored.some((key) => key.includes(`:ip:${editorServer}:`))).toBe(true);
+    expect(stored.every((key) => !key.includes(token))).toBe(true);
+  });
+});

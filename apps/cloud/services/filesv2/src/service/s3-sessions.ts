@@ -204,6 +204,9 @@ const openLease = (token: string): LeaseClaims | undefined => {
   }
 };
 
+/** Whether Cloud sealed this lease and it has not run out. Says nothing about the session itself. */
+export const isValidS3Lease = (token: string): boolean => (openLease(token)?.until ?? 0) > Date.now();
+
 let bufferedBytes = 0;
 const errorResponse = (error: FilegateError, headers?: HeadersInit) =>
   Response.json({ error: error.code, message: error.message }, { status: error.status, headers });

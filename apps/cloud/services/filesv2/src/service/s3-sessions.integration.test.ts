@@ -9,7 +9,9 @@ import { bindProcessApplicationId } from "../../../../../../scripts/fixtures/pla
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { assertPrivateDatabase } from "../../test/private-database";
+import { s3SessionApi } from "../api/s3-sessions";
 import { migrateS3Store } from "../data/s3-store-migration";
+import { transferUpload } from "../upload-transfer";
 import { type S3Objects, sweepObjectDeletions } from "./s3-objects";
 import { S3RootClient } from "./s3-root";
 import { handleS3SessionRequest, S3_SEGMENT_BYTES, sweepS3Sessions } from "./s3-sessions";
@@ -176,6 +178,54 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
     ).toBe(204);
     expect(await root.session(abortable.session.id)).toMatchObject({ state: "aborted" });
     expect(await failure(root.commitSession(abortable.session.id))).toEqual({ status: 409, code: "session_closed" });
+  });
+
+  test("people behind one address upload many files within a minute, and only requests without a valid lease are limited", async () => {
+    const ip = "192.0.2.30";
+    const route = (url: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      headers.set("x-forwarded-for", ip);
+      if (init.body instanceof Blob) headers.set("content-length", String(init.body.size));
+      return s3SessionApi.request(`/${tokenOf(url)}${new URL(url).search}`, { ...init, headers });
+    };
+    let requests = 0;
+    const request: typeof fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests++;
+        return route(String(input), init);
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const upload = async (path: string) => {
+      const file = new Blob([path]);
+      const { session, lease } = await root.createSession(path, file.size, { expiresIn: 300 });
+      await transferUpload(
+        file,
+        { id: session.id, path, size: file.size, chunkSize: session.chunkSize, state: "open", ...lease! },
+        { signal: new AbortController().signal, renew: async () => root.sessionLease(session.id), request, failure: "Upload failed" },
+      );
+      await root.commitSession(session.id);
+      expect(await (await root.contentRaw(path)).text()).toBe(path);
+    };
+    // The clock stands still, so all requests fall into the same minute on a machine of any speed.
+    setSystemTime(new Date());
+    try {
+      for (let index = 0; index < 10; index++) await upload(`in/photo-${index}.jpg`);
+      expect(requests).toBeGreaterThan(20);
+
+      const url = "https://cloud.example.org/api/filesv2/s3-sessions/";
+      const { session, lease } = await root.createSession("in/last.jpg", 20, { expiresIn: 300 });
+      const expired = await root.sessionLease(session.id, { expiresIn: 1 });
+      setSystemTime(new Date(Date.now() + 1000));
+      const strangers = [`${url}wrong`, `${lease!.url.slice(0, -2)}AA`, expired.url];
+      for (let index = 0; index < 20; index++) expect((await route(strangers[index % 3]!)).status).toBe(401);
+      for (const stranger of strangers) expect((await route(stranger)).status).toBe(429);
+      expect((await route(lease!.url)).status).toBe(200);
+      await upload("in/after.jpg");
+      expect((await route(expired.url)).status).toBe(429);
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("a refused publish ends the session and queues its object; an empty file commits without parts", async () => {
