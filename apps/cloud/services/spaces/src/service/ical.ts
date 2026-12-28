@@ -1,9 +1,12 @@
 import { sql } from "@k2b/cloud";
-import { coreSettings } from "@k2b/cloud/services";
+import { coreSettings, logger } from "@k2b/cloud/services";
 import { type DateContext, dates } from "@k2b/stdlib";
-import icalGenerator, { ICalEventRepeatingFreq, type ICalRepeatingOptions, ICalWeekday } from "ical-generator";
 import type { Priority } from "@/contracts";
 import { buildSpaceCalendarUid } from "../routes";
+import { addText, calendarFile } from "./calendar-file";
+import { parseRecurrenceRule } from "./recurrence";
+
+const log = logger("spaces:ical");
 
 // ==========================
 // iCal Service
@@ -38,9 +41,9 @@ type DbItem = {
   recurrence_exdate: Date[] | null;
   recurring_event_id: string | null;
   recurring_event_short_id: string | null;
+  recurring_event_all_day: boolean | null;
   recurrence_id: Date | null;
   created_at: Date;
-  updated_at: Date;
 };
 
 type ICalFeedItem = {
@@ -61,9 +64,9 @@ type ICalFeedItem = {
   recurrenceExdate: Date[];
   recurringEventId: string | null;
   recurringEventShortId: string | null;
+  recurringEventAllDay: boolean | null;
   recurrenceId: Date | null;
   createdAt: Date;
-  updatedAt: Date;
 };
 
 /**
@@ -97,9 +100,9 @@ const mapItem = (row: DbItem): ICalFeedItem => ({
   recurrenceExdate: row.recurrence_exdate ?? [],
   recurringEventId: row.recurring_event_id,
   recurringEventShortId: row.recurring_event_short_id,
+  recurringEventAllDay: row.recurring_event_all_day,
   recurrenceId: row.recurrence_id,
   createdAt: row.created_at,
-  updatedAt: row.updated_at,
 });
 
 /**
@@ -114,54 +117,30 @@ export const getByToken = async (params: { token: string }): Promise<ReturnType<
   return row ? mapToSpace(row) : null;
 };
 
-const parseRrule = (rrule: string): Record<string, string> =>
-  Object.fromEntries(
-    rrule
-      .split(";")
-      .map((part) => part.split("="))
-      .filter((part): part is [string, string] => Boolean(part[0] && part[1]))
-      .map(([key, value]) => [key.toUpperCase(), value]),
-  );
-
-const parseUntil = (value: string): Date | undefined => {
-  if (/^\d{8}T\d{6}Z$/.test(value)) {
-    return new Date(
-      `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}T${value.slice(9, 11)}:${value.slice(11, 13)}:${value.slice(13, 15)}Z`,
-    );
-  }
-  if (/^\d{8}$/.test(value)) {
-    return new Date(`${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}T23:59:59.999Z`);
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
-};
-
-const toRepeatingOptions = (item: ICalFeedItem): ICalRepeatingOptions | undefined => {
-  if (!item.recurrenceRrule) return undefined;
-  const parts = parseRrule(item.recurrenceRrule);
-  const freq = parts.FREQ as keyof typeof ICalEventRepeatingFreq | undefined;
-  if (!freq || !ICalEventRepeatingFreq[freq]) return undefined;
-
-  const interval = parts.INTERVAL ? Number(parts.INTERVAL) : undefined;
-  const count = parts.COUNT ? Number(parts.COUNT) : undefined;
-  const until = parts.UNTIL ? parseUntil(parts.UNTIL) : undefined;
-  const byDay = parts.BYDAY?.split(",")
-    .map((day) => ICalWeekday[day as keyof typeof ICalWeekday])
-    .filter((day): day is ICalWeekday => Boolean(day));
-
-  return {
-    freq: ICalEventRepeatingFreq[freq],
-    interval: interval && Number.isFinite(interval) ? interval : undefined,
-    count: count && Number.isFinite(count) ? count : undefined,
-    until,
-    byDay: byDay && byDay.length > 0 ? byDay : undefined,
-    exclude: item.recurrenceExdate.length > 0 ? item.recurrenceExdate : undefined,
-    startOfWeek: ICalWeekday.MO,
-  };
-};
-
 const eventUrl = (baseUrl: string, spaceId: string, item: ICalFeedItem): string =>
   item.url ?? `${baseUrl}/app/spaces/${spaceId}?view=calendar&item=${item.shortId}`;
+
+/** The zone whose clock calendar files show. A calendar program sends no zone of its own when it reads the feed. */
+export const installationTimeZone = async (): Promise<string> =>
+  dates.normalizeTimeZone(await coreSettings.get<string>("app.timezone"), "UTC");
+
+/** When an item is in the calendar. A deadline stands there as a whole day. */
+const eventTimes = (item: ICalFeedItem, timeZone: string) => {
+  if (item.startsAt && item.endsAt)
+    return {
+      startsAt: item.startsAt,
+      endsAt: item.endsAt,
+      allDay: item.allDay,
+      recurrence: item.recurrenceRrule
+        ? { rrule: item.recurrenceRrule, dtstart: item.recurrenceDtstart, exdate: item.recurrenceExdate }
+        : null,
+      replaces: item.recurrenceId ? { recurrenceId: item.recurrenceId, allDay: item.recurringEventAllDay ?? false } : undefined,
+    };
+  const deadline = item.deadlineDate
+    ? dates.zonedDateTimeToInstant(`${item.deadlineDate}T00:00`, timeZone, { disambiguation: "compatible" })
+    : item.deadline;
+  return deadline ? { startsAt: deadline, endsAt: deadline, allDay: true } : null;
+};
 
 export const createICalContent = async (params: {
   space: DbSpace;
@@ -170,68 +149,46 @@ export const createICalContent = async (params: {
   appName?: string | null;
   dateConfig?: DateContext;
 }): Promise<string> => {
-  const timezone = dates.normalizeTimeZone(params.dateConfig?.timeZone ?? (await coreSettings.get<string>("app.timezone")), "UTC");
-  const calendar = icalGenerator({
-    name: params.space.name,
-    description: params.space.description ?? undefined,
-    prodId: {
-      company: params.appName || (await coreSettings.get<string>("app.name")) || "App",
-      product: "Spaces",
-      language: "DE",
-    },
-    timezone,
-  });
+  const timeZone = params.dateConfig?.timeZone ?? (await installationTimeZone());
+  const appName = params.appName || (await coreSettings.get<string>("app.name")) || "App";
+  const calendar = calendarFile(timeZone, [
+    ["version", "2.0"],
+    ["prodid", `-//${appName}//Spaces//DE`],
+    ["name", params.space.name],
+    ["x-wr-calname", params.space.name],
+    ["x-wr-caldesc", params.space.description ?? ""],
+    ["timezone-id", timeZone],
+    ["x-wr-timezone", timeZone],
+  ]);
 
   for (const item of params.items) {
-    if (item.startsAt && item.endsAt) {
-      calendar.createEvent({
-        id: buildSpaceCalendarUid(item.recurringEventShortId ?? item.shortId),
-        start: item.recurrenceDtstart ?? item.startsAt,
-        end: item.endsAt,
-        allDay: item.allDay,
-        timezone,
-        repeating: toRepeatingOptions(item),
-        recurrenceId: item.recurrenceId ?? undefined,
-        summary: item.title,
-        description: item.description ?? undefined,
-        location: item.location ?? undefined,
-        url: eventUrl(params.baseUrl, params.space.short_id, item),
-        created: item.createdAt,
-        lastModified: item.updatedAt,
-        priority: priorityToIcal(item.priority),
-      });
-    } else if (item.deadlineDate) {
-      const [year = 1970, month = 1, day = 1] = item.deadlineDate.split("-").map(Number);
-      // With a calendar timezone, ical-generator writes a VALUE=DATE from the process's local date getters, so the
-      // date is built at local noon: its local date is the stored date in every process timezone.
-      calendar.createEvent({
-        id: buildSpaceCalendarUid(item.shortId),
-        start: new Date(year, month - 1, day, 12),
-        end: new Date(year, month - 1, day + 1, 12),
-        allDay: true,
-        summary: `[Deadline] ${item.title}`,
-        description: item.description ?? undefined,
-        location: item.location ?? undefined,
-        url: eventUrl(params.baseUrl, params.space.short_id, item),
-        created: item.createdAt,
-        lastModified: item.updatedAt,
-        priority: priorityToIcal(item.priority),
-      });
-    } else if (item.deadline) {
-      calendar.createEvent({
-        id: buildSpaceCalendarUid(item.shortId),
-        start: item.deadline,
-        allDay: true,
-        timezone,
-        summary: `[Deadline] ${item.title}`,
-        description: item.description ?? undefined,
-        location: item.location ?? undefined,
-        url: eventUrl(params.baseUrl, params.space.short_id, item),
-        created: item.createdAt,
-        lastModified: item.updatedAt,
-        priority: priorityToIcal(item.priority),
-      });
+    const times = eventTimes(item, timeZone);
+    if (!times) continue;
+    const isEvent = item.startsAt !== null && item.endsAt !== null;
+    if (item.recurrenceRrule) {
+      try {
+        parseRecurrenceRule(item.recurrenceRrule);
+      } catch (error) {
+        // The calendar in Spaces leaves such a series out as well.
+        log.warn("Skipping invalid recurring calendar series", { itemId: item.id, error });
+        continue;
+      }
     }
+    const event = calendar.addEvent({ uid: buildSpaceCalendarUid(item.recurringEventShortId ?? item.shortId), sequence: 0, ...times });
+    if (!event) continue;
+    if (times.allDay) {
+      event.addPropertyWithValue("x-microsoft-cdo-alldayevent", "TRUE");
+      event.addPropertyWithValue("x-microsoft-msncalendar-alldayevent", "TRUE");
+    }
+    addText(event, "summary", isEvent ? item.title : `[Deadline] ${item.title}`);
+    addText(event, "location", item.location);
+    addText(event, "description", item.description);
+    event.addPropertyWithValue("url", eventUrl(params.baseUrl, params.space.short_id, item));
+    const priority = priorityToIcal(item.priority);
+    if (priority) event.addPropertyWithValue("priority", priority);
+    // No LAST-MODIFIED: some calendar programs keep the event they have unless it is newer, and the times in this file
+    // also depend on the rules here and on the zone of the installation.
+    event.addPropertyWithValue("created", item.createdAt.toISOString().replace(/\.\d{3}Z$/u, "Z"));
   }
 
   return calendar.toString();
@@ -240,7 +197,7 @@ export const createICalContent = async (params: {
 /**
  * Generate iCal content for a space
  */
-export const generate = async (params: { spaceId: string; baseUrl: string; dateConfig?: DateContext }): Promise<string> => {
+export const generate = async (params: { spaceId: string; baseUrl: string }): Promise<string> => {
   // Get space
   const [space] = await sql<DbSpace[]>`
     SELECT id, short_id, name, description, color, ical_token, created_at, updated_at
@@ -252,17 +209,27 @@ export const generate = async (params: { spaceId: string; baseUrl: string; dateC
     throw new Error("Space not found");
   }
 
-  // Get all non-completed items with time data
+  // Get all non-completed items with time data. As in the calendar, a changed event belongs to an open series that has
+  // not left it out, and one that was completed keeps its original date empty.
   const rows = await sql<DbItem[]>`
     SELECT item.id, item.short_id, item.title, item.description, item.location, item.url, item.starts_at, item.ends_at,
-           item.all_day, item.deadline, item.deadline_date::text AS deadline_date, item.priority, item.recurrence_rrule, item.recurrence_dtstart, item.recurrence_exdate,
-           item.recurring_event_id, recurring.short_id AS recurring_event_short_id, item.recurrence_id,
-           item.created_at, item.updated_at
+           item.all_day, item.deadline, item.deadline_date::text AS deadline_date, item.priority, item.recurrence_rrule, item.recurrence_dtstart,
+           COALESCE(item.recurrence_exdate, '{}') || ARRAY(
+             SELECT changed.recurrence_id FROM spaces.items changed
+             WHERE changed.recurring_event_id = item.id AND changed.recurrence_id IS NOT NULL AND changed.completed_at IS NOT NULL
+           ) AS recurrence_exdate,
+           item.recurring_event_id, recurring.short_id AS recurring_event_short_id, recurring.all_day AS recurring_event_all_day,
+           item.recurrence_id, item.created_at
     FROM spaces.items item
     LEFT JOIN spaces.items recurring ON recurring.id = item.recurring_event_id
     WHERE item.space_id = ${params.spaceId}
       AND item.completed_at IS NULL
       AND (item.starts_at IS NOT NULL OR item.deadline IS NOT NULL OR item.deadline_date IS NOT NULL)
+      AND (
+        item.recurring_event_id IS NULL OR item.recurrence_id IS NULL
+        OR (recurring.recurrence_rrule IS NOT NULL AND recurring.completed_at IS NULL
+          AND item.recurrence_id <> ALL(COALESCE(recurring.recurrence_exdate, '{}')))
+      )
     ORDER BY COALESCE(item.starts_at, item.deadline), item.deadline_date
   `;
 
@@ -270,7 +237,6 @@ export const generate = async (params: { spaceId: string; baseUrl: string; dateC
     space,
     items: rows.map(mapItem),
     baseUrl: params.baseUrl,
-    dateConfig: params.dateConfig,
   });
 };
 
