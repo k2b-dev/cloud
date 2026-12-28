@@ -3,6 +3,7 @@ import { render } from "solid-js/web";
 import { UploadTransferError, type UploadTransferKind } from "../upload-transfer";
 import { leavesForDownload, startArchiveDownload, startFileDownload } from "./downloads";
 import { UploadSurface } from "./UploadPanel";
+import { useUploadMessages } from "./upload-messages";
 import { createUploadQueue, type UploadOutcome, type UploadQueue } from "./upload-queue";
 
 /** Drives the real upload panel from a browser test: every transfer waits until the test settles it. */
@@ -22,6 +23,8 @@ declare global {
       progress: (bytes: number) => void;
       finish: () => void;
       fail: (reason: string) => void;
+      /** The reason of Files for a file whose name a folder has, or whose `folder` has the name of a file. */
+      taken: (folder?: string) => string;
       /** Fails the current try the way a transfer does, so the queue waits and tries the same file again. */
       interrupt: (kind: UploadTransferKind, retryAfter?: number) => void;
       /** The current try heard from Cloud. */
@@ -46,6 +49,7 @@ render(
   () => (
     <LocaleProvider locale={document.documentElement.lang || "en"}>
       {(() => {
+        const t = useUploadMessages();
         const queue = createUploadQueue<null>({
           reason: (error) => (error instanceof Error ? error.message : "failed"),
           confirmLeave: () => window.confirm("Leaving stops the upload."),
@@ -66,6 +70,7 @@ render(
           progress: (bytes) => current().progress(bytes),
           finish: () => current().resolve({ status: "uploaded", path: current().path }),
           fail: (reason) => current().reject(new Error(reason)),
+          taken: (folder) => (folder ? t().fileThere(folder) : t().folderThere),
           interrupt: (kind, retryAfter) => current().reject(new UploadTransferError("failed", kind, null, retryAfter)),
           alive: () => current().alive(),
           finishing: () => current().finishing(),

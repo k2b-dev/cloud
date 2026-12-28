@@ -1,5 +1,9 @@
 import { generateCodeSdk } from "@k2b/cloud/code";
 import { compileRunnerScript } from "../../assistant/src/chat-code/runtime/runner-compile";
+import { CHAT_CSV_SOURCE, CHAT_PIECES_SOURCE, piecesSdk } from "./pieces.fixtures";
+
+const save = async (path: string, compiled: Awaited<ReturnType<typeof compileRunnerScript>>) =>
+  Bun.write(path, JSON.stringify({ kind: "chat", ...compiled, context: { locale: "en-US", timeZone: "UTC", user: null }, files: [] }));
 
 const compiled = await compileRunnerScript(
   {
@@ -26,7 +30,9 @@ export default async () => {
   },
   generateCodeSdk([], { mode: "code_run" }),
 );
-await Bun.write(
-  Bun.argv[2]!,
-  JSON.stringify({ kind: "chat", ...compiled, context: { locale: "en-US", timeZone: "UTC", user: null }, files: [] }),
-);
+await save(Bun.argv[2]!, compiled);
+for (const [path, content] of [
+  [Bun.argv[3]!, CHAT_PIECES_SOURCE],
+  [Bun.argv[4]!, CHAT_CSV_SOURCE],
+] as const)
+  await save(path, await compileRunnerScript({ entry: "main.ts", files: [{ path: "main.ts", content }] }, piecesSdk("code_run")));

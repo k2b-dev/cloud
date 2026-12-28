@@ -2,17 +2,21 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
-import { type Calendar, useCalendar } from "./calendar";
+import { useCalendar } from "./calendar";
 import { isSameEntry } from "./changes";
 import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
 import { entryMessages } from "./entry-messages";
-import { isInFront } from "./layers";
+import { isInFront, isShown } from "./layers";
 import { eventTone, toneStyle } from "./tones";
+import { type DayAnswer, NO_ANSWER } from "./windows";
 
 /** The one small window that lies on the picture. */
-export type SmallWindow =
+export type SmallWindow = {
+  /** Where it was pressed. The window opens there when what it belongs to has left the picture before the button was let go. */
+  readonly pressed?: DOMRect;
+} & (
   | {
       readonly kind: "card";
       readonly entry: Entry;
@@ -23,7 +27,8 @@ export type SmallWindow =
       /** Stands beside its entry instead of below it. */
       readonly beside?: boolean;
     }
-  | { readonly kind: "day"; readonly day: Day; readonly anchor: () => DOMRect | undefined };
+  | { readonly kind: "day"; readonly day: Day; readonly anchor: () => DOMRect | undefined }
+);
 
 /** Room to the edge of the page, and between a window and what it belongs to. */
 const EDGE = 8;
@@ -71,8 +76,8 @@ export const placeOf = (shown: { kind?: SmallWindow["kind"]; beside?: boolean; x
  * Whether an Escape is for a small window of the calendar. What opened in front of it, such as a question of the page,
  * takes the key first, an input method needs it for itself, and while the page hides the calendar it means what shows instead.
  */
-export const isEscapeFor = (event: KeyboardEvent, root: Element, calendar: Calendar): boolean =>
-  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && !calendar.isHidden() && isInFront(root);
+export const isEscapeFor = (event: KeyboardEvent, root: Element): boolean =>
+  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && isShown(root) && isInFront(root);
 
 /** The surface: above everything on the page, beside what it belongs to, and closed by what people expect to close it. */
 const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLElement | undefined; children: JSX.Element }) => {
@@ -80,10 +85,10 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
   let root!: HTMLDivElement;
   onMount(() => {
     root.showPopover();
-    onCleanup(standAbove(root, () => root.matches(":popover-open")));
+    onCleanup(standAbove(root, () => root.matches(":popover-open") && isShown(root)));
     let placed = false;
     const place = () => {
-      const anchor = props.shown.anchor();
+      const anchor = props.shown.anchor() ?? (placed ? undefined : props.shown.pressed);
       // What it belongs to rolled so far away that it is not drawn any more: the window stays where it was.
       if (!anchor) return placed ? undefined : calendar.closeWindow();
       placed = true;
@@ -91,26 +96,28 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
       root.style.left = `${at.left}px`;
       root.style.top = `${at.top}px`;
     };
-    place();
+    // First, so that a window that finds no place gives it back like any other.
     (props.focus?.() ?? root).focus({ preventScroll: true });
-    onCleanup(calendar.followWindow(place));
+    // Before it is placed, so that one that finds no place counts as open when it closes.
+    onCleanup(calendar.followWindow(root, place));
+    place();
     const grown = new ResizeObserver(place);
     grown.observe(root);
     const stop = new AbortController();
     // The click that closes it counts for what lies below as well, so nothing is held back here.
     const outside = (event: Event) => {
       if (event.target instanceof Element && !root.contains(event.target) && !event.target.closest("[data-k2-toaster]"))
-        calendar.closeWindow();
+        calendar.closeWindow({ back: false });
     };
     document.addEventListener("pointerdown", outside, { capture: true, signal: stop.signal });
     const escape = (event: KeyboardEvent) => {
-      if (!isEscapeFor(event, root, calendar)) return;
+      if (!isEscapeFor(event, root)) return;
       event.preventDefault();
-      calendar.closeWindow(true);
+      calendar.closeWindow();
     };
     document.addEventListener("keydown", escape, { signal: stop.signal });
     window.addEventListener("resize", place, { signal: stop.signal });
-    window.addEventListener("blur", () => calendar.closeWindow(true), { signal: stop.signal });
+    window.addEventListener("blur", () => calendar.closeWindow(), { signal: stop.signal });
     // Something around the calendar scrolls. Its own views say themselves what scrolling means.
     document.addEventListener(
       "scroll",
@@ -162,25 +169,8 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
         <p role="status">{entryMessages(calendar.words().locale).saving}</p>
       </Show>
       <Show when={opens()}>
-        <div ref={button} class="k2-tcal-window-foot">
-          <Button
-            href={event().href}
-            onNavigate={
-              calendar.props.onOpen
-                ? () => {
-                    calendar.closeWindow(true);
-                    calendar.props.onOpen?.(event());
-                  }
-                : undefined
-            }
-            onClick={() => {
-              if (event().href !== undefined) return;
-              calendar.closeWindow(true);
-              calendar.props.onOpen?.(event());
-            }}
-          >
-            {calendar.words().messages.open}
-          </Button>
+        <div ref={button} class="k2-tcal-window-foot" data-opens={entry().id}>
+          <Button href={event().href}>{calendar.words().messages.open}</Button>
         </div>
       </Show>
     </Surface>
@@ -193,7 +183,31 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const t = () => calendar.words().messages;
   const day = props.shown.day;
   const key = keyOfDay(day);
-  const [answer, setAnswer] = createSignal<readonly Entry[]>();
+  const omitted = createMemo(() => calendar.props.omitted?.[key] ?? 0);
+  const isHere = (entry: Entry | undefined) => !!entry && entry.first <= day && entry.until >= day;
+  /**
+   * What the application says about this day, as one text: how many events it left out, which events it has, and those of
+   * this day. An event that comes or goes anywhere counts as well, because it can be one of the rest before or after that.
+   * Only what the application says counts, and not a change that someone makes here.
+   */
+  const told = createMemo(() => {
+    const { events, timeZone } = calendar.props;
+    if (!omitted()) return "";
+    const [{ get }, changed] = [calendar.index(), calendar.changed()];
+    const here = events.filter((event) => isHere(changed.has(event.id) ? readEntry(event, calendar.zone()) : get(event.id)));
+    return JSON.stringify([omitted(), timeZone, events.map(({ id }) => id).sort(), here]);
+  });
+  /** The newest answer. Whoever asks for it gives up the request before, so it is never older than what it takes the place of. */
+  const [said, setSaid] = createSignal<DayAnswer>(NO_ANSWER);
+  const given = createMemo<ReadonlySet<string>>(() => new Set(calendar.props.events.map((event) => event.id)));
+  /** The events that the application took away since the last answer came. The next one says whether they are still there. */
+  const taken = createMemo(
+    on([given, said], ([given, answer], before, last: ReadonlySet<string> = new Set()) => {
+      if (!before || answer !== before[1]) return new Set<string>();
+      const gone = [...before[0]].filter((id) => !given.has(id));
+      return gone.length > 0 ? new Set([...last, ...gone]) : last;
+    }),
+  );
   const [state, setState] = createSignal<"ready" | "loading" | "failed">("ready");
   let list!: HTMLDivElement;
   const surface = () => list.closest<HTMLElement>(".k2-tcal-window")!;
@@ -201,30 +215,35 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   let request: AbortController | undefined;
   const load = () => {
     const from = calendar.props.loadDay;
-    if (!from || !(calendar.props.omitted?.[key] ?? 0)) return;
     request?.abort();
+    if (!from || !omitted()) {
+      setSaid(NO_ANSWER);
+      return setState("ready");
+    }
     const mine = new AbortController();
     request = mine;
     setState("loading");
     // `then` on a promise of its own, so that an error thrown at once ends the same way as a refused answer
+    let call = 0;
     Promise.resolve()
-      .then(() => from(key, mine.signal))
+      .then(() => {
+        if (mine.signal.aborted) return [];
+        call = calendar.ask();
+        return from(key, mine.signal);
+      })
       .then(
         (events) => {
           if (mine.signal.aborted) return;
-          setAnswer(events.flatMap((event) => readEntry(event, calendar.zone()) ?? []));
+          setSaid({ call, events: new Map(events.map((event) => [event.id, event])) });
           setState("ready");
         },
         () => !mine.signal.aborted && setState("failed"),
       );
   };
-  onMount(() => {
-    load();
-    surface().addEventListener("keydown", keys);
-    list.addEventListener("focusin", ({ target }) => {
-      focused = (target as HTMLElement).dataset.entry;
-    });
-  });
+  onMount(() => surface().addEventListener("keydown", keys));
+  // The one rule: an answer counts when it was asked for after the application last said something about this day. What
+  // stands there stays until the new one is here, and the list says that it loads.
+  createEffect(on(told, load));
   onCleanup(() => request?.abort());
   const retry = () => {
     // The button goes away while it loads, and the focus would go with it.
@@ -232,37 +251,28 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
     if (state() === "failed") load();
     else calendar.retry();
   };
+  /** What only the answer knows, with the changes that are on their way. */
+  const rest = createMemo(() => {
+    const more = new Map<string, Entry>();
+    for (const [id, event] of said().events) {
+      if (given().has(id) || taken().has(id)) continue;
+      const entry = readEntry(calendar.changedRest().get(id) ?? event, calendar.zone());
+      if (entry && isHere(entry)) more.set(id, entry);
+    }
+    return more;
+  });
+  // The calendar decides about everything it has, also about a ring that is only being saved.
   const entries = createMemo(() => {
     const known = calendar.index().day(day);
-    const more = answer()?.filter((entry) => entry.first <= day && entry.until >= day);
-    if (!more) return known;
-    // The answer is the whole day. What changed since, such as a ring, is in the calendar already.
-    const changed = calendar.changed();
-    const ids = new Set(more.map((entry) => entry.id));
-    const now = more.map((entry) => {
-      const newer = changed.get(entry.id);
-      return calendar.index().get(entry.id) ?? (newer && readEntry(newer, calendar.zone())) ?? entry;
-    });
+    const more = [...rest().values()];
+    if (more.length === 0) return known;
     // A new entry gives way to the application's own event for it, which the answer can hold before `events` does.
-    const isThere = (entry: Entry) => ids.has(entry.id) || (calendar.isMade(entry.id) && more.some((one) => isSameEntry(entry, one)));
-    return [...now, ...known.filter((entry) => !isThere(entry))].sort(entryOrder(calendar.words().locale));
+    const isThere = (entry: Entry) => calendar.isMade(entry.id) && more.some((one) => isSameEntry(entry, one));
+    return [...known.filter((entry) => !isThere(entry)), ...more].sort(entryOrder(calendar.words().locale));
   });
-  calendar.lendEntries((id) => entries().find((entry) => entry.id === id));
-  onCleanup(() => calendar.lendEntries(undefined));
+  onMount(() => calendar.lend({ said, rest }));
+  onCleanup(() => calendar.lend(undefined));
   const ids = createMemo(() => entries().map((entry) => entry.id));
-  // New entries can take the focused one out for a moment and put it back at its place, and the browser forgets the focus.
-  let focused: string | undefined;
-  createEffect(
-    on(
-      ids,
-      () => {
-        if (document.activeElement !== document.body) return;
-        const same = [...list.querySelectorAll<HTMLElement>("[data-entry]")].find((one) => one.dataset.entry === focused);
-        (same ?? surface()).focus({ preventScroll: true });
-      },
-      { defer: true },
-    ),
-  );
   const title = () => calendar.words().date(day, { weekday: "long", year: false });
   const missing = () => !calendar.isLoaded(day);
   const keys = (event: KeyboardEvent) => {
@@ -318,23 +328,21 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
 /** Draws the small window of the calendar, whichever view is in the picture. */
 export const SmallWindows = () => {
   const calendar = useCalendar();
+  const close = () => calendar.closeWindow();
   // Another picture or another step: what it belonged to is gone.
-  createEffect(on([calendar.picture, calendar.step], () => calendar.closeWindow(), { defer: true }));
+  createEffect(on([calendar.picture, calendar.step], close, { defer: true }));
   // One that opened while the picture still rolls goes along; a new movement closes it.
   createEffect(() => {
-    if (calendar.window()) onCleanup(calendar.closeOnRoll(() => calendar.closeWindow()));
+    if (calendar.window()) onCleanup(calendar.closeOnRoll(close));
   });
   // An entry that new data took away takes its card along. One from the list of a day was never in the calendar.
+  // Not deferred: `on` would then not know at the first change what stood there before.
   createEffect(
-    on(
-      calendar.index,
-      (index, before) => {
-        const shown = untrack(calendar.window);
-        if (shown?.kind === "card" && before?.get(shown.entry.id) && !calendar.entry(shown.entry.id)) calendar.closeWindow(true);
-        else calendar.placeWindow();
-      },
-      { defer: true },
-    ),
+    on(calendar.index, (_index, before) => {
+      const shown = untrack(calendar.window);
+      if (shown?.kind === "card" && before?.get(shown.entry.id) && !calendar.entry(shown.entry.id)) close();
+      else calendar.placeWindow();
+    }),
   );
   return (
     <Show when={calendar.window()} keyed>

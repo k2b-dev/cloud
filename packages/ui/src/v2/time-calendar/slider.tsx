@@ -1,8 +1,19 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, untrack } from "solid-js";
 import { useCalendar } from "./calendar";
 import { isStill } from "./glide";
 import { weeksAt } from "./measures";
-import { type ScaleStep, type SliderForm, type SliderWords, sliderFace, sliderPlace, sliderSlots, stepBeside, WEEKS_OF } from "./steps";
+import { byLooks, inRooms } from "./phone-first";
+import {
+  LOW_HEIGHT,
+  type ScaleStep,
+  type SliderForm,
+  type SliderWords,
+  sliderFace,
+  sliderPlace,
+  sliderSlots,
+  stepBeside,
+  WEEKS_OF,
+} from "./steps";
 import type { Words } from "./words";
 
 const DRAG = 4;
@@ -24,11 +35,17 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const calendar = useCalendar();
   let root!: HTMLDivElement;
   let face!: HTMLElement;
+  let leftShadow!: HTMLElement;
+  let rightShadow!: HTMLElement;
+  /** The room between the edge of the track and the steps, in px. */
+  let rim = 0;
   const [widths, setWidths] = createSignal<{ words: SliderWords; form: SliderForm }>();
   /** The step the face is closest to while it is dragged or leans. */
   const [near, setNear] = createSignal<ScaleStep>();
   const listed = () => calendar.step() === "list";
   const checked = createMemo(() => near() ?? (listed() ? undefined : (calendar.step() as ScaleStep)));
+  /** The rooms that show another step than the chosen one, as long as nobody knows the size. */
+  const instead = createMemo(() => byLooks(calendar, (room) => room.step()).slice(1));
   // Before the size is known these are all steps, and CSS hides the ones without room.
   const steps = calendar.offered;
   const stop = () => {
@@ -45,8 +62,17 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const draw = (place: number) => {
     if (!widths()) return;
     const { left, width } = sliderFace(place, slotsFor, steps());
-    // Cut out of a face over the whole slider, because changing a width would lay out the head in every frame.
-    face.style.clipPath = `inset(0 calc(100% - ${left + width}px) 0 ${left}px round 6px)`;
+    const from = rim + left;
+    const to = from + width;
+    const middle = from + Math.round(width / 2);
+    // Cut out of a face over the whole slider, which glides without rounding to whole px and lays out nothing.
+    face.style.clipPath = `inset(0 calc(100% - ${to}px) 0 ${from}px round var(--k2-seg-value-radius))`;
+    // A cut shape casts no `box-shadow`. Two boxes as wide as the slider do, one for each end of the face, and each shows
+    // only up to the middle of it. So both ends move without a change of any size.
+    leftShadow.style.clipPath = `inset(-20px calc(100% - ${middle}px) -20px -20px)`;
+    (leftShadow.firstElementChild as HTMLElement).style.transform = `translateX(${from}px)`;
+    rightShadow.style.clipPath = `inset(-20px -20px -20px ${middle}px)`;
+    (rightShadow.firstElementChild as HTMLElement).style.transform = `translateX(calc(${to}px - 100%))`;
   };
   const rest = () => {
     setNear(undefined);
@@ -61,10 +87,11 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   };
 
   const measure = () => {
+    rim = Number.parseFloat(getComputedStyle(root).paddingLeft);
     const box = (selector: string) => root.querySelector(selector)?.getBoundingClientRect().width ?? 0;
     const word = (step: ScaleStep) => box(`[data-step="${step}"]`) - 24;
     // On a phone, or for fingers, the steps are plain words and their room is not there.
-    const form: SliderForm = calendar.phone() ? { equal: root.clientWidth } : calendar.size().touch ? "words" : "points";
+    const form: SliderForm = calendar.phone() ? { equal: root.clientWidth - 2 * rim } : calendar.size().touch ? "words" : "points";
     const point =
       form === "words"
         ? Math.max(0, ...steps().map((step) => (WEEKS_OF[step] ? word(step) + 4 : 0)))
@@ -82,6 +109,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
 
   onMount(() => {
     props.ref({ lean });
+    // A step that the pull itself opens does not end it.
+    onCleanup(calendar.moves(() => opening || end()));
     const watch = new ResizeObserver(() => root.clientWidth > 0 && measure());
     watch.observe(root);
     onCleanup(() => watch.disconnect());
@@ -93,26 +122,26 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     );
     createEffect(on(calendar.step, () => near() === undefined && rest(), { defer: true }));
     // The points beside a chosen one move over. Their buttons stand there at once and only look as if they glide.
-    createEffect(
-      on(
-        checked,
-        (chosen, before) => {
-          if (!widths() || widths()!.form !== "points" || root.hasAttribute("data-still") || isStill()) return;
-          const [old, now] = [slotsFor(before), slotsFor(chosen)];
-          const middle = ({ left, width }: { left: number; width: number }) => left + width / 2;
-          for (const [at, slot] of now.entries()) {
-            const way = middle(old[at]!) - middle(slot);
-            if (!WEEKS_OF[slot.step] || Math.abs(way) < 0.5) continue;
-            root.querySelector(`[data-step="${slot.step}"]`)?.animate([{ transform: `translateX(${way}px)` }, { transform: "none" }], {
-              duration: 140,
-              easing: "ease-out",
-              composite: "add",
-            });
-          }
-        },
-        { defer: true },
-      ),
-    );
+    const glide = (chosen: ScaleStep | undefined, before: ScaleStep | undefined) => {
+      if (!widths() || widths()!.form !== "points" || root.hasAttribute("data-still") || isStill()) return;
+      const [old, now] = [slotsFor(before), slotsFor(chosen)];
+      const middle = ({ left, width }: { left: number; width: number }) => left + width / 2;
+      for (const [at, slot] of now.entries()) {
+        const way = middle(old[at]!) - middle(slot);
+        if (!WEEKS_OF[slot.step] || Math.abs(way) < 0.5) continue;
+        root.querySelector(`[data-step="${slot.step}"]`)?.animate([{ transform: `translateX(${way}px)` }, { transform: "none" }], {
+          duration: 140,
+          easing: "ease-out",
+          composite: "add",
+        });
+      }
+    };
+    // It begins with the step that stands there: a deferred `on` would not know it at the first change.
+    createEffect((before: ScaleStep | undefined) => {
+      const chosen = checked();
+      if (chosen !== before) untrack(() => glide(chosen, before));
+      return chosen;
+    }, untrack(checked));
   });
 
   /* ---- Dragging ---- */
@@ -120,6 +149,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     | { id: number; x: number; left: number; moving: boolean; release?: () => void; stretching?: boolean; step?: ScaleStep }
     | undefined;
   let swallow = false;
+  let opening = false;
   const down = (event: PointerEvent) => {
     swallow = false;
     if (event.button || !event.isPrimary || calendar.phone() || calendar.kept() || !widths()) return;
@@ -129,13 +159,13 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     if (!drag || event.pointerId !== drag.id) return;
     if (!drag.moving) {
       if (Math.abs(event.clientX - drag.x) < DRAG) return;
+      calendar.begin();
       drag.moving = true;
       drag.release = calendar.hold();
       swallow = true;
       root.setPointerCapture(drag.id);
-      calendar.begin();
     }
-    const place = sliderPlace(event.clientX - drag.left, slotsFor(undefined));
+    const place = sliderPlace(event.clientX - drag.left - rim, slotsFor(undefined));
     const step = steps()[Math.round(place)]!;
     drag.step = step;
     const band = calendar.bandSteps();
@@ -153,18 +183,24 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       stretch.to(calendar.bandRoom() / weeks);
     } else if (step !== calendar.step() || drag.stretching) {
       drag.stretching = false;
+      opening = true;
       calendar.open(step);
+      opening = false;
     }
     lean(place);
   };
-  const up = (event: PointerEvent) => {
-    if (!drag || event.pointerId !== drag.id) return;
+  const end = () => {
+    if (!drag?.moving) return;
     const ended = drag;
     drag = undefined;
-    if (!ended.moving) return;
     if (ended.stretching && ended.step) calendar.restBand(ended.step);
     lean(undefined);
     ended.release?.();
+  };
+  const up = (event: PointerEvent) => {
+    if (event.pointerId !== drag?.id) return;
+    end();
+    drag = undefined;
   };
 
   const keydown = (event: KeyboardEvent) => {
@@ -183,6 +219,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
 
   const Step = (item: { step: ScaleStep; at?: number }) => {
     const name = () => stepName(item.step, calendar.words().messages);
+    const standsIn = () => instead().flatMap(({ calendar: room, rooms }) => (room.step() === item.step ? rooms : []));
     return (
       <button
         type="button"
@@ -191,16 +228,17 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
         data-step={item.step}
         data-point={item.at === undefined ? undefined : ""}
         aria-checked={checked() === item.step}
+        data-instead={standsIn().length > 0 ? "" : undefined}
         aria-label={name()}
         title={item.at === undefined ? undefined : name()}
         tabindex={stop() === item.step ? 0 : -1}
-        style={item.at === undefined ? undefined : pointStyle(item.at)}
+        style={item.at === undefined ? (standsIn().length > 0 ? inRooms(standsIn()) : undefined) : pointStyle(item.at)}
         onClick={(event) => {
           if (swallow && event.detail > 0) return;
           calendar.open(item.step);
         }}
       >
-        <span data-word={name()}>{name()}</span>
+        <span>{name()}</span>
       </button>
     );
   };
@@ -220,6 +258,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     calendar.measured()
       ? undefined
       : widths.filter((width) => calendar.offeredAt({ width: width - 1, height: calendar.size().height, touch }).length <= 1).at(-1);
+  /** The same for a low calendar, at any width: there the steps between week and month go. */
+  const aloneWhenLow = () => !calendar.measured() && calendar.offeredAt({ ...calendar.size(), height: LOW_HEIGHT - 1 }).length <= 1;
   const before = () => steps().filter((step) => step === "day" || step === "week");
   const after = () => steps().filter((step) => step === "month" || step === "year");
   return (
@@ -232,6 +272,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       data-placed={widths() ? "" : undefined}
       data-alone={aloneBelow([560, 640, 720], false)}
       data-alone-touch={aloneBelow([960], true)}
+      data-alone-low={aloneWhenLow() ? "" : undefined}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -240,6 +281,12 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     >
       <i class="k2-tcal-face" aria-hidden="true">
         <i ref={face} />
+        <i ref={leftShadow}>
+          <i />
+        </i>
+        <i ref={rightShadow}>
+          <i />
+        </i>
       </i>
       <For each={before()}>{(step) => <Step step={step} />}</For>
       <div class="k2-tcal-points" hidden={points().length === 0}>

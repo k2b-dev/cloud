@@ -109,26 +109,22 @@ describe("how often an event repeats in the form", () => {
     expect(chosenDays(["TH"], "")).toEqual(["TH"]);
   });
 
-  test("editing a series keeps the days taken out of it, moved along with its start", () => {
-    const series = {
-      recurrence: { rrule: "FREQ=WEEKLY;BYDAY=TU,TH", dtstart: start, exdate: ["2027-01-21T09:00:00.000Z"] },
-      startsAt: start,
-    };
-    const draft = repeatDraft(series.recurrence, berlin);
-    expect(savedRepeat(draft, start, berlin, series)).toEqual(series.recurrence);
-    expect(savedRepeat({ ...draft, ends: "after", count: "8" }, "2027-01-14T11:00:00.000Z", berlin, series)).toEqual({
+  test("editing a series leaves the days taken out of it to the server", () => {
+    const rrule = "FREQ=WEEKLY;BYDAY=TU,TH";
+    const draft = repeatDraft({ rrule, dtstart: start, exdate: ["2027-01-21T09:00:00.000Z"] }, berlin);
+    expect(savedRepeat(draft, start, berlin)).toEqual({ rrule, dtstart: start });
+    expect(savedRepeat({ ...draft, ends: "after", count: "8" }, "2027-01-14T11:00:00.000Z", berlin)).toEqual({
       rrule: "FREQ=WEEKLY;BYDAY=TU,TH;COUNT=8",
       dtstart: "2027-01-14T11:00:00.000Z",
-      exdate: ["2027-01-21T11:00:00.000Z"],
     });
-    expect(savedRepeat({ ...draft, choice: "never" }, start, berlin, series)).toBeNull();
+    expect(savedRepeat({ ...draft, choice: "never" }, start, berlin)).toBeNull();
   });
 
   test("the last event stays the same one when the start moves within its day", () => {
     const last = (until: string, startsAt: string, dateConfig = berlin) => {
       const recurrence = { rrule: `FREQ=WEEKLY;UNTIL=${until}`, dtstart: start, exdate: [] };
       const draft = repeatDraft(recurrence, dateConfig);
-      return [draft.until, savedRepeat(draft, startsAt, dateConfig, { recurrence, startsAt: start })?.rrule];
+      return [draft.until, savedRepeat(draft, startsAt, dateConfig)?.rrule];
     };
     // an invitation ends its series with the start of the last event
     expect(last("20270325T090000Z", "2027-01-14T10:00:00.000Z")).toEqual(["2027-03-25", "FREQ=WEEKLY;UNTIL=20270325T225959Z"]);

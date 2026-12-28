@@ -1,4 +1,4 @@
-import { createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { ButtonPart, type ButtonProps } from "./button";
 import { Icon } from "./marks";
 import { safeProps } from "./safe-props";
@@ -9,13 +9,28 @@ type TileContent = {
   label: string;
   /** A short sentence below the title. */
   description?: string;
+  /**
+   * The other sentence `description` can show, such as when an option below changes what the choice does: the tile keeps
+   * the height of the longer one, so nothing below it moves. Only the sentence shown is heard.
+   */
+  reserve?: string;
   disabled?: boolean;
 } & (
-  | { icon?: string; visual?: never }
+  | { icon?: string; visual?: never; picture?: never }
   | {
       icon?: never;
       /** A decorative preview in place of the symbol. */
       visual: JSX.Element;
+      picture?: never;
+    }
+  | {
+      icon?: never;
+      visual?: never;
+      /**
+       * A picture above the words, drawn from `Picture`, for a difference that people have to understand before they
+       * choose. Screen readers do not hear it. In a group every tile has one, or none has.
+       */
+      picture: JSX.Element;
     }
 );
 
@@ -37,7 +52,7 @@ type TileSelection<T extends string> = {
 } & (
   | { labelHidden?: false }
   /** Choose a picture itself. Keep the label as the name of the native input. */
-  | { labelHidden: true; visual: JSX.Element; description?: never }
+  | { labelHidden: true; visual: JSX.Element; picture?: never; description?: never }
 ) &
   (
     | { type: "radio"; name: string; value: T; onChange: (value: T) => void }
@@ -49,6 +64,13 @@ export type TileButtonProps<T extends string = string> = TileContent & (TileActi
 
 const TileWords = (props: { content: TileContent; descriptionId?: string }) => (
   <>
+    <Show when={props.content.picture}>
+      {(picture) => (
+        <span class="k2-tile-button-picture" aria-hidden="true">
+          <span class="k2-tile-button-scene">{picture()}</span>
+        </span>
+      )}
+    </Show>
     <Show
       when={props.content.icon}
       fallback={
@@ -67,8 +89,10 @@ const TileWords = (props: { content: TileContent; descriptionId?: string }) => (
       <span class="k2-tile-button-title">{props.content.label}</span>
       <Show when={props.content.description}>
         {(text) => (
-          <span class="k2-tile-button-description" id={props.descriptionId}>
-            {text()}
+          <span class="k2-tile-button-description" id={props.descriptionId} data-other={props.content.reserve}>
+            <Show when={props.content.reserve} fallback={text()}>
+              <span>{text()}</span>
+            </Show>
           </span>
         )}
       </Show>
@@ -99,10 +123,15 @@ export const TileOption = (props: {
   input: (descriptionId: string) => JSX.Element;
 }) => {
   const descriptionId = createUniqueId();
+  // WebKit does not match :focus-visible on a radio that an arrow key moved to, so the tile notes the key itself
+  const [keyed, setKeyed] = createSignal(false);
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: ChoiceMark contains the native input.
     <label
       class="k2-tile-button"
+      data-keyed={keyed() ? "" : undefined}
+      onKeyUp={() => setKeyed(true)}
+      onFocusOut={() => setKeyed(false)}
       data-k2-part="TileButton"
       data-label-hidden={props.labelHidden ? "" : undefined}
       data-k2-tip={props.labelHidden ? tipText(props.content.label) : undefined}

@@ -14,7 +14,14 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T
 /** A calendar day as words; the day is a name already, so no time zone moves it. */
 const dayText = (day: string, locale: string) => dates.formatDate(`${day}T00:00:00Z`, { locale, timeZone: "UTC", style: "numeric" });
 
-/** The last day of an account: stored as the end of that day in UTC. */
+/** The day some months after the later of today and the current last day, as the calendar of the browser counts them. */
+export const extendedDay = (lastDay: string, today: string, months: number): string => {
+  const date = new Date(`${[lastDay, today].sort().at(-1)}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 10);
+};
+
+/** The last day of an account, in UTC: a day someone chose ends with it, one the server gave ends at the time of day it was given. */
 const lastDay = (iso: string) => dayIn(iso, "UTC");
 
 /** When someone was last here: today, yesterday, within a month in days, else the day. */

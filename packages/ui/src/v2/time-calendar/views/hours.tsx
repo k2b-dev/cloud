@@ -9,6 +9,8 @@ import { createHourPages, type DrawHow, HOUR_PAGES, type HourPages } from "../ho
 import { hoursMessages } from "../hours-messages";
 import {
   besideIn,
+  firstTaskStyle,
+  fitsStyle,
   type HourItem,
   type HourMore,
   isLow,
@@ -85,7 +87,9 @@ const Hours = (props: ViewProps) => {
   const nearNow = (hourHeight: number) =>
     untrack(showsToday)
       ? HALF_HOURS.find(
-          (minute) => (minute % 60 === 0 || hourHeight >= HALVES) && (Math.abs(minute - untrack(nowOfDay)) / 60) * hourHeight < NEAR_NOW,
+          (minute) =>
+            minute % (hourHeight >= HALVES ? 30 : isLow(hourHeight) ? 120 : 60) === 0 &&
+            (Math.abs(minute - untrack(nowOfDay)) / 60) * hourHeight < NEAR_NOW,
         )
       : undefined;
   const [yielding, setYielding] = createSignal(nearNow(calendar.hourHeight()));
@@ -105,6 +109,7 @@ const Hours = (props: ViewProps) => {
     }
     snaps.replaceChildren(snapping);
 
+    const toCursor = () => root.querySelector<HTMLElement>("[data-hour]")?.focus({ preventScroll: true });
     const standing = new Map<Day, Page>(pages().map((page) => [page.start, page]));
     let cancelFill: (() => void) | undefined;
     let engine: HourPages;
@@ -151,6 +156,8 @@ const Hours = (props: ViewProps) => {
         if (changed) show();
       });
       cancelFill ??= calendar.clock.frame(fill);
+      // The page that had the focus stands beside the picture now, hidden from everyone.
+      if (how !== "moving" && document.activeElement?.closest("[aria-hidden]") && root.contains(document.activeElement)) toCursor();
     };
     engine = createHourPages({
       calendar,
@@ -258,7 +265,7 @@ const Hours = (props: ViewProps) => {
       if (!(event.target instanceof Element) || event.target.closest("a, button")) return;
       if (!event.target.closest(".k2-tcal-hour-day")) return;
       setCursor(clamp(Math.floor(engine.at(0, event.clientY - engine.box().top).minute / 60), 0, 23));
-      root.querySelector<HTMLElement>("[data-hour]")?.focus({ preventScroll: true });
+      toCursor();
     };
     net.addEventListener("click", onClick);
     // While someone drags, Safari scrolls sideways by itself, and another week would stand there. It does not once the press
@@ -268,16 +275,21 @@ const Hours = (props: ViewProps) => {
       event.preventDefault();
       window.focus();
       const pressed = event.target.closest<HTMLElement>("button, [tabindex]");
-      if (pressed) pressed.focus({ preventScroll: true });
-      else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      if (pressed) return pressed.focus({ preventScroll: true });
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      // Nothing holds the focus while it is pressed. Afterwards the keys go on in the hours.
+      const letGo = () => document.activeElement === document.body && root.isConnected && toCursor();
+      document.addEventListener("mouseup", letGo, { once: true });
     };
     root.addEventListener("mousedown", onPress);
+
+    const unwatch = [calendar.moves(endPull), calendar.moves(engine.brake)];
 
     const edge = createEdgeSteps(PAGE_PACE);
     const startOfPage = (day: Day): Day => calendar.from() + Math.floor((day - calendar.from()) / days) * days;
     props.ready({
       // Before it was ever seen it has no place yet, and finds the one of the calendar then.
-      show: (how, minute) => opened && engine.show(how, minute === "now" ? untrack(opening) : minute),
+      show: (how, minute) => opened && engine.show(how, minute === "now" ? () => untrack(opening) : minute),
       spotAt({ x, y }, exact) {
         const { left, column } = calendar.columns();
         const box = engine.box();
@@ -325,7 +337,7 @@ const Hours = (props: ViewProps) => {
         engine.revealHour(Math.floor(minute / 60) * 60);
       },
       finish: (there) => engine.finish(there),
-      wheel: { pages: { axis: "x", swipe: engine.swipe } },
+      wheel: { pages: { axis: "x", swipe: engine.swipe }, rolls: engine.rolls },
       stretch: {
         hold: (at) => engine.hold("day" in at ? undefined : at),
         size: engine.hour,
@@ -338,6 +350,7 @@ const Hours = (props: ViewProps) => {
       },
     });
     onCleanup(() => {
+      for (const stop of unwatch) stop();
       endPull();
       cancelFill?.();
       engine.dispose();
@@ -641,10 +654,11 @@ const HourDay = (props: { day: Day; hourHeight: number; front: boolean }) => {
             after={item().after}
             fits={item().fits}
             tiny={item().tiny}
-            above={item().above}
+            above={item().above && calendar.measured()}
             tab={tab()}
             style={{
-              ...spotStyle(item(), item().entry.task),
+              ...fitsStyle(item().fits),
+              ...(item().entry.task && !calendar.measured() ? firstTaskStyle(item()) : spotStyle(item(), item().entry.task)),
               "--tcal-lines": item().lines,
               "--tcal-narrow-lines": item().narrowLines,
             }}
@@ -661,7 +675,7 @@ const HourDay = (props: { day: Day; hourHeight: number; front: boolean }) => {
             data-flat={item().flat ? "" : undefined}
             aria-label={moreName(calendar, item().count, day)}
             tabindex={tab() ? 0 : -1}
-            style={spotStyle(item(), false)}
+            style={{ ...spotStyle(item(), false), ...fitsStyle(item().fits) }}
           >
             +{item().count}
           </button>

@@ -995,6 +995,52 @@ export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Pro
   }, theme);
 
 /**
+ * Scrolls a table that draws only the rows in and near its view from the top to its end and calls `read` at each place.
+ * A busy engine can draw the rows of a new place later than two frames after the scroll (#6799), so each place waits
+ * until no spacer shows below the head, and the last one also until the last row stands: the one the table's
+ * `aria-rowcount` names. The table stands where it stood afterwards.
+ */
+export const readThroughRows = async (scroller: Locator, read: () => Promise<void>): Promise<void> => {
+  const page = scroller.page();
+  const element = await scroller.elementHandle();
+  const start = await scroller.evaluate((view) => view.scrollTop);
+  const scrollTo = async (top: number) => {
+    await scroller.evaluate((view, top) => {
+      view.scrollTop = top;
+    }, top);
+    await page.waitForFunction((view) => {
+      if (!(view instanceof HTMLElement)) return false;
+      const box = view.getBoundingClientRect();
+      const from = Math.max(box.top, view.querySelector("thead")?.getBoundingClientRect().bottom ?? box.top);
+      const to = box.top + view.clientTop + view.clientHeight;
+      return Array.from(view.querySelectorAll(".k2-virtual-gap")).every((gap) => {
+        const rect = gap.getBoundingClientRect();
+        return Math.min(rect.bottom, to) - Math.max(rect.top, from) <= 1;
+      });
+    }, element);
+  };
+  // Half a view at a time, so the head never hides a row that no other place shows.
+  for (let top = 0; ; ) {
+    await scrollTo(top);
+    const { height, end } = await scroller.evaluate((view) => ({
+      height: view.clientHeight,
+      end: view.scrollHeight - view.clientHeight,
+    }));
+    if (!height) throw new Error("readThroughRows: the table has no view to scroll");
+    if (top >= end) break;
+    await read();
+    top += Math.ceil(height / 2);
+  }
+  await page.waitForFunction((view) => {
+    const table = view?.querySelector("table[aria-rowcount]");
+    const count = Number(table?.getAttribute("aria-rowcount") ?? 0);
+    return count <= 0 || Boolean(table?.querySelector(`tr[aria-rowindex="${count}"]`));
+  }, element);
+  await read();
+  await scrollTo(start);
+};
+
+/**
  * Moves the pointer onto `position` inside `target` without scrolling, after checking that the target is the
  * element there, as `hover()` does. Use it where a test compares boxes in viewport coordinates around a hover:
  * `Locator.hover()` retries a failed actionability check with its own `scrollIntoView` (`block: "end"`, then
@@ -1045,6 +1091,21 @@ export const hoverInPlace = async (target: Locator, position?: { x: number; y: n
 // `settled` ships with @k2b/ui/v2/testing, so apps measure their screens after the same wait; tests import it from here.
 export { settled };
 
+/** The error of a wait that missed: what it waited for, why it ended, and what the page reported by then. */
+const missedWait = (page: Page, what: string, cause: unknown, reported: () => readonly string[]) => {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  const evidence = bootEvidence.get(page);
+  const loading = [...(evidence?.loading.values() ?? [])];
+  const lines = [
+    ...(evidence?.failed.length ? [`scripts and documents that failed to load: ${evidence.failed.join(" | ")}`] : []),
+    ...(evidence?.refused.length ? [`scripts and documents answered with 400 and above: ${evidence.refused.join(" | ")}`] : []),
+    ...(loading.length ? [`scripts and documents still loading: ${loading.join(" | ")}`] : []),
+  ];
+  const said = reported();
+  if (said.length > 0) lines.push(`the page reported: ${said.join(" | ")}`);
+  return new Error([`${what}: ${reason}`, ...lines].join("\n"), { cause });
+};
+
 /**
  * Waits until `condition` holds in the page. A miss fails with `what`, Playwright's own reason (a timeout, a closed
  * page, a destroyed context; also kept as `cause`) and what the page reported by then, so a red run names its cause
@@ -1052,6 +1113,7 @@ export { settled };
  * launchBrowser() also names its scripts and documents that failed to load, were answered with 400 and above, or are
  * still loading since it opened: a client module that never loaded is the usual reason a page never boots (#4402,
  * #4393, #1016). `timeout` bounds the wait below the test's own timeout, so the evidence still reaches the report.
+ * `condition` must answer at once; use `waitInPageAsync` for one that returns a promise.
  */
 export const waitInPage = async (
   page: Page,
@@ -1063,18 +1125,105 @@ export const waitInPage = async (
   try {
     await page.waitForFunction(condition, undefined, { timeout });
   } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
-    const evidence = bootEvidence.get(page);
-    const loading = [...(evidence?.loading.values() ?? [])];
-    const lines = [
-      ...(evidence?.failed.length ? [`scripts and documents that failed to load: ${evidence.failed.join(" | ")}`] : []),
-      ...(evidence?.refused.length ? [`scripts and documents answered with 400 and above: ${evidence.refused.join(" | ")}`] : []),
-      ...(loading.length ? [`scripts and documents still loading: ${loading.join(" | ")}`] : []),
-    ];
-    const said = reported();
-    if (said.length > 0) lines.push(`the page reported: ${said.join(" | ")}`);
-    throw new Error([`${what}: ${reason}`, ...lines].join("\n"), { cause });
+    throw missedWait(page, what, cause, reported);
   }
+};
+
+/**
+ * `waitInPage` for a condition that returns a promise, such as one that reads a service worker, IndexedDB or the
+ * server. `waitForFunction` calls its condition once and takes the promise for a yes, also when it resolves to
+ * `false`. This asks again until the answer is truthy. `arg` goes to the condition, `polling` is the pause between two
+ * answers. The wait ends after Playwright's own 30 s at the latest, earlier when the test's time limit closes the
+ * browser. It does not survive a navigation.
+ */
+export const waitInPageAsync = async <Arg = void>(
+  page: Page,
+  what: string,
+  condition: (arg: Arg) => Promise<unknown>,
+  { arg, timeout = 30_000, polling = 50 }: { arg?: Arg; timeout?: number; polling?: number } = {},
+) => {
+  const expired = Promise.withResolvers<never>();
+  let over = false;
+  const timer = setTimeout(() => {
+    over = true;
+    expired.reject(new Error(`Timeout ${timeout}ms exceeded`));
+  }, timeout);
+  const ask = async () => {
+    while (!over && !(await page.evaluate(condition as (arg: unknown) => Promise<unknown>, arg)))
+      await new Promise((next) => setTimeout(next, polling));
+  };
+  try {
+    await Promise.race([ask(), expired.promise]);
+  } catch (cause) {
+    throw missedWait(page, what, cause, () => []);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/** One stretch in which something was marked. `ms` is how long it lasted, and is missing while it is still there. */
+export type Mark = { of: string; ms?: number };
+
+declare global {
+  interface Window {
+    marks: Mark[];
+  }
+}
+
+/**
+ * Records every element that matches `selector` in `window.marks`: from when it first does until it no longer does,
+ * named by its closest `name` attribute. For a state that ends by itself, such as a highlight: it can be over before a
+ * slow machine looks for it, so install this before the state starts, with `page.evaluate` or `addInitScript`, and
+ * read the marks with `marksOnceOver`.
+ */
+export const recordMarks = ({ selector, name }: { selector: string; name: string }) => {
+  const marks: Mark[] = [];
+  const open = new Map<Element, { mark: Mark; since: number }>();
+  window.marks = marks;
+  new MutationObserver(() => {
+    const matching = new Set(document.querySelectorAll(selector));
+    for (const [element, { mark, since }] of open) {
+      if (matching.has(element)) continue;
+      mark.ms = performance.now() - since;
+      open.delete(element);
+    }
+    for (const element of matching) {
+      if (open.has(element)) continue;
+      const mark: Mark = { of: element.closest(`[${name}]`)?.getAttribute(name) ?? "" };
+      marks.push(mark);
+      open.set(element, { mark, since: performance.now() });
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true });
+};
+
+/**
+ * Waits until `recordMarks` has seen `count` marks and every one of them is over, and returns what they were on. Fails
+ * when one lasted less than `lasting` milliseconds: a state nobody can see is none. A busy machine only makes a mark
+ * longer, so give a bound well below the product's own duration.
+ */
+export const marksOnceOver = async (page: Page, { lasting, count = 1 }: { lasting: number; count?: number }): Promise<string[]> => {
+  try {
+    await page.waitForFunction(
+      (count) => window.marks.length >= count && window.marks.every((mark) => mark.ms !== undefined),
+      count,
+      // Below the test's own limit, so that the message still reaches the report.
+      { timeout: 10_000 },
+    );
+  } catch (cause) {
+    const marks = await page.evaluate(() => window.marks);
+    const there = marks.filter((mark) => mark.ms === undefined).map((mark) => mark.of);
+    const seen = marks.map((mark) => mark.of).join(", ");
+    const what = there.length
+      ? `the mark on ${there.join(", ")} is still there`
+      : marks.length
+        ? `only ${marks.length} of ${count} marks came, on ${seen}`
+        : "no mark came";
+    throw missedWait(page, `marksOnceOver: ${what}`, cause, () => []);
+  }
+  const marks = await page.evaluate(() => window.marks);
+  for (const { of, ms = 0 } of marks)
+    if (ms < lasting) throw new Error(`marksOnceOver: the mark on ${of} lasted ${Math.round(ms)} ms, expected at least ${lasting}`);
+  return marks.map((mark) => mark.of);
 };
 
 /**

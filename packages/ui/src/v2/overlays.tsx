@@ -53,8 +53,10 @@ export type DialogProps = {
    */
   stage?: boolean;
   /**
-   * One quiet line at the start of the foot, beside its buttons: what the choice holds or why the main action waits,
-   * such as "3 Dateien · 1,5 von 25 MB". Screen readers hear it when it changes.
+   * Quiet words at the start of the foot, beside its buttons: what the choice holds or why the main action waits,
+   * such as "3 Dateien · 1,5 von 25 MB". Screen readers hear it when it changes. Two lines have their place from the
+   * start, beside the buttons of a `wide` dialog and above those of the phone's sheet, so words that come, grow or go
+   * move nothing. Pass `undefined` while there is nothing to say.
    */
   status?: JSX.Element;
   /**
@@ -63,6 +65,11 @@ export type DialogProps = {
    * sheet leaves it out, its foot holds only the buttons: the screen offers that task another way there.
    */
   footStart?: JSX.Element;
+  /**
+   * The field that takes the focus first where that is not the first one, such as the name below the cards of a
+   * question that is answered already. On the phone a text field never does: the keyboard would cover the sheet.
+   */
+  firstFocus?: () => HTMLElement | undefined;
   /**
    * The dialog's main action runs, such as a base being made: until it answers, nothing closes the dialog (Escape,
    * the close button, a press outside, a swipe), so its result, a new page or an error, has a place to show. The
@@ -114,7 +121,8 @@ const DialogRoot = (incoming: DialogProps) => {
   const first = (part: HTMLElement | undefined) =>
     [...(part?.querySelectorAll<HTMLElement>(focusable) ?? [])].find((element) => !phone() || !typed(element));
   const firstFocus = () => {
-    const target = first(body) ?? first(foot) ?? null;
+    const wanted = props.firstFocus?.();
+    const target = (wanted && !(phone() && typed(wanted)) ? wanted : first(body)) ?? first(foot) ?? null;
     // the first focus shows no ring unless a key opened the dialog; a text field keeps its own (the caret's place)
     if (target && !typed(target)) quietFocus(target);
     return target;
@@ -254,7 +262,9 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     const fieldIn = (content: HTMLElement) => {
       const focused = document.activeElement;
-      return focused instanceof HTMLElement && focused !== content && content.contains(focused) ? focused : undefined;
+      if (!(focused instanceof HTMLElement) || focused === content || !content.contains(focused)) return undefined;
+      // an error under the field in use is read with it, also when it comes together with words in the foot
+      return focused.closest<HTMLElement>(".k2-field:has(> .k2-field-message[data-error])") ?? focused;
     };
     // the dialog at rest, as its content and its styles size it: read again whenever they change its size, while no
     // status change is kept (this only reads)
@@ -372,7 +382,7 @@ const DialogRoot = (incoming: DialogProps) => {
       <div class="k2-slot" data-slot="foot" ref={keepBox}>
         <div class="k2-bar">
           <DialogAside>{props.footStart}</DialogAside>
-          <DialogStatus>{props.status}</DialogStatus>
+          <DialogStatus empty={"status" in props ? "placed" : ""}>{props.status}</DialogStatus>
           <DialogButtons>{props.foot}</DialogButtons>
         </div>
       </div>
@@ -405,12 +415,16 @@ const DialogAside = (props: { children: JSX.Element }) => {
  * make it again, and one made beside the popup would be made on the server while the dialog is closed (without its
  * nodes, which a hydrating browser then looks for) and would outlive the dialog's closing.
  */
-const DialogStatus = (props: { children: JSX.Element }) => {
+const DialogStatus = (props: {
+  /** `placed` when the dialog has a `status`, though it may be empty: the sheet keeps the place of its words from the start. */
+  empty: "placed" | "";
+  children: JSX.Element;
+}) => {
   const status = resolveChildren(() => props.children);
   return (
     // the live region stands from the dialog's opening on, empty and unseen without words, so a screen reader already
     // follows it when its first words come (a failed save) and announces them; only its words change
-    <div class="k2-bar-start k2-dialog-status" role="status" data-empty={status() === undefined ? "" : undefined}>
+    <div class="k2-bar-start k2-dialog-status" role="status" data-empty={status() === undefined ? props.empty : undefined}>
       {status()}
     </div>
   );

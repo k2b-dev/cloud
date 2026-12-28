@@ -245,6 +245,54 @@ Collect its pages and sort by `startsAt`. Changing the range, Space, or assignme
 requires a fresh cursor. If a series exceeds the recurrence budget,
 inspect the series with `spaces.event.list` and `spaces.item.read`.
 
+### Delete events of a series
+
+`spaces.item.delete` with the `itemId` of a repeating series deletes every event
+of it. To delete less, pass `occurrence` with the `recurrenceId` that
+`spaces.event.agenda` returns and a `scope`:
+
+- `this` deletes only that event. An event that was changed on its own does not
+  return at its old time.
+- `following` deletes that event and all later ones. An event counts by its place
+  in the series, not by the time it was moved to.
+
+A series stores no time zone of its own. Which events it has for a deletion
+follows the time zone of the installation, never that of the caller.
+`recurrenceId` is therefore the time of the event in that zone, or the stored
+`recurrenceId` of a changed event. A time calculated in another zone can differ
+after a clock change. The request is then refused and nothing changes.
+
+Deleting the same event again changes nothing. A series with no event left is
+deleted. Deleting the `itemId` of a changed event deletes only that event.
+
+In the terminal, `cld spaces rm <item> --occurrence <time>` deletes one event and
+`--following` adds the later ones. Over HTTP, send
+`POST /api/spaces/{id}/items/{itemId}/recurrence/remove` with `recurrenceId` and
+`scope`, where `itemId` is the series. A series can leave out at most 1,000
+events one by one.
+
+However an event leaves its series, its date leaves with it. An item update that
+clears or changes `recurringEventId` does the same as a deletion for the old
+series. An update cannot give a changed event another `recurrenceId`; move it
+with `startsAt` and `endsAt`.
+
+### Move a series
+
+Send a new `startsAt` and `endsAt` for the series, and `recurrence` only when the
+rule changes. The server moves deleted dates, changed events, and comments: the
+n-th event of the series becomes the n-th event of the moved one. When the
+frequency, the interval, or the weekdays change too, a date moves by as many days
+as the start and gets the new time of day.
+
+When you send `recurrence`, its `exdate` is the list of deleted dates. Send the
+stored dates as you read them, and they move along with the start; do not move
+them yourself. Any other list replaces the stored one as it is. An empty list
+brings all deleted events back.
+
+Without `exdate`, an HTTP `PATCH` keeps the deleted dates and moves them along.
+`spaces.event.update` treats a missing `exdate` as an empty list, so always send
+the stored one there.
+
 ### Calendar invitations
 
 Use `spaces.calendar-invitation.preview` before importing a Mail invitation.

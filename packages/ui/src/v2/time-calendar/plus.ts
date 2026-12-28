@@ -127,6 +127,15 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
       later,
     ),
   );
+  // A window that opens while it is pressed has overtaken it. The click of a pen can come when it has left the page already.
+  createEffect(
+    on(creating.draft, (draft) => {
+      if (!draft) return;
+      held = false;
+      taken = undefined;
+      hide();
+    }),
+  );
   const dispose = () => {
     cancelFrame?.();
     hide();

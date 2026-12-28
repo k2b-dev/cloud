@@ -165,19 +165,20 @@ afterAll(async () => {
 });
 
 describe("OAuth in the Cloud shell", () => {
-  test("the first picture keeps the v2 rules at 1440 and 390 px: list, open client, endpoints, a fresh installation and worst case", async () => {
-    const cases: [string, string, Data][] = [
-      ["clients", "", "normal"],
-      ["client-offen", `?client=${NORMAL[2]!.id}`, "normal"],
-      ["client-dynamisch", `?client=${NORMAL[4]!.id}`, "normal"],
-      ["endpunkte", "?tab=endpoints", "normal"],
-      ["frisch", "", "fresh"],
-      ["worst-case", "", "worst"],
-      ["worst-case-offen", `?client=${WORST[0]!.id}`, "worst"],
-      // another script and an address with no place to break
-      ["worst-case-schrift", `?client=${WORST[3]!.id}`, "worst"],
-    ];
-    for (const [name, search, data] of cases) {
+  const cases: [string, string, Data][] = [
+    ["clients", "", "normal"],
+    ["client-offen", `?client=${NORMAL[2]!.id}`, "normal"],
+    ["client-dynamisch", `?client=${NORMAL[4]!.id}`, "normal"],
+    ["endpunkte", "?tab=endpoints", "normal"],
+    ["frisch", "", "fresh"],
+    ["worst-case", "", "worst"],
+    ["worst-case-offen", `?client=${WORST[0]!.id}`, "worst"],
+    // another script and an address with no place to break
+    ["worst-case-schrift", `?client=${WORST[3]!.id}`, "worst"],
+  ];
+  // One test for each case: each stays far from its limit, and a slow one names itself (#6799).
+  for (const [name, search, data] of cases)
+    test(`${name}: the first picture keeps the v2 rules at every width`, async () => {
       const html = await firstHtml(search, data);
       // 1920 too: large screens grow the detail, not the rows
       for (const width of [1920, 1440, 1024, 390]) {
@@ -197,8 +198,7 @@ describe("OAuth in the Cloud shell", () => {
           await context.close();
         }
       }
-    }
-  }, 300_000);
+    }, 120_000);
 
   test("a new client, its access and its secret open in the shell's frame; the secret is a fake", async () => {
     const nav = (await firstHtml("?nav", "normal")).replaceAll("<", "\\u003c");

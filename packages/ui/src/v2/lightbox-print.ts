@@ -4,16 +4,28 @@ import { printSurface } from "./lightbox-paper";
 // The browser's print menu cannot wait for promises. Prepare ordinary documents while reading.
 // Cap the decoded print surface at 80 MP, as in the preview study. Large originals print in
 // the browser's native PDF viewer without building a second copy of every page in the app.
-export function printDocument(doc: PdfDocumentHandle, container: HTMLElement, signal: AbortSignal, original: string, printHint: string) {
+export function printDocument(
+  doc: PdfDocumentHandle,
+  container: HTMLElement,
+  signal: AbortSignal,
+  original: string,
+  printHint: string,
+  turn: () => boolean,
+) {
   const pixels = doc.pages.reduce((total, page) => total + Math.min(4e6, page.width * page.height * 6.25), 0);
   // Browser menu printing is synchronous. Never expose the surrounding app when pages
   // are still rendering or only the native viewer can handle this document.
-  const { output, layout, css } = printSurface(container, signal, (sheet) => {
-    if (sheet.childElementCount) return;
-    const hint = document.createElement("pre");
-    hint.textContent = printHint;
-    sheet.append(hint);
-  });
+  const { output, layout, css } = printSurface(
+    container,
+    signal,
+    (sheet) => {
+      if (sheet.childElementCount) return;
+      const hint = document.createElement("pre");
+      hint.textContent = printHint;
+      sheet.append(hint);
+    },
+    turn,
+  );
   if (pixels > 80e6) {
     const frame = document.createElement("iframe");
     frame.hidden = true;

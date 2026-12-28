@@ -328,6 +328,44 @@ test("the actual editor writes only the selected duplicate block to Yjs and supp
   }
 });
 
+test("a menu, a held button and typed words of a map survive another person's text above it", async () => {
+  const { context, page } = await open("?editor=1");
+  try {
+    const maps = page.locator(".cm-query-block-widget figure[data-map-enhanced]");
+    await maps.nth(1).waitFor();
+    const second = page.locator("figure.notebook-map").nth(1);
+    const actions = second.getByRole("button", { name: "Kartenaktionen", exact: true });
+    // Longer than the wait before the editor asks for new drawings, and their answer.
+    const someoneWritesAbove = async () => {
+      await page.evaluate(() => window.notebookEditorFixture.remoteChange());
+      await page.waitForTimeout(600);
+    };
+    const search = second.getByRole("combobox", { name: "Ort für einen Pin suchen" });
+    await search.pressSequentially("Spa");
+    await someoneWritesAbove();
+    expect(await search.inputValue()).toBe("Spa");
+    expect(await search.evaluate((field) => document.activeElement === field)).toBe(true);
+    await search.fill("");
+
+    await actions.hover();
+    await page.mouse.down();
+    await someoneWritesAbove();
+    // The text above has moved the button, and the hand follows it.
+    await actions.hover();
+    await page.mouse.up();
+    const remove = page.getByRole("menuitem", { name: "Pin entfernen", exact: true });
+    await remove.waitFor();
+    await someoneWritesAbove();
+    await remove.click();
+    await page.waitForFunction(() => window.notebookEditorFixture.markdown().includes("savedAt"));
+    const [, other, pressed] = (await page.evaluate(() => window.notebookEditorFixture.markdown())).split(":::map");
+    expect(other).toContain('"id":"n1"');
+    expect(pressed).not.toContain('"id":"n1"');
+  } finally {
+    await context.close();
+  }
+});
+
 test("place pins can link to an authorized note heading through the existing Notebook picker", async () => {
   const { context, page } = await open();
   try {

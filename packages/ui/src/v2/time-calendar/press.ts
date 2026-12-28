@@ -1,6 +1,6 @@
 import { noteOpened } from "../../internal/open-layers";
 import type { Clock } from "./clock";
-import { isInFront } from "./layers";
+import { isInFront, isShown } from "./layers";
 import type { Point } from "./zoom";
 
 /** Something the pointer lifted and now carries. */
@@ -164,9 +164,10 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;
-    const { carried, pressed, start, finger, target } = finish()!;
+    const { carried, layer, pressed, start, finger, target } = finish()!;
     const at = { x: event.clientX, y: event.clientY };
-    if (carried) return carried.drop(at, { alt: event.altKey });
+    // What opened in front of it meanwhile is what the person goes on with.
+    if (carried && layer) return isInFront(layer) ? carried.drop(at, { alt: event.altKey }) : carried.cancel();
     if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
     const { click } = pressed.on;
     const own = () => {
@@ -193,7 +194,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const escape = (event: KeyboardEvent) => {
     // Something that opened meanwhile, such as a question of the page or a card, takes the key first.
-    if (event.key !== "Escape" || !state?.layer || !isInFront(state.layer)) return;
+    if (event.key !== "Escape" || !state?.layer || !isShown(root) || !isInFront(state.layer)) return;
     event.preventDefault();
     event.stopPropagation();
     cancel();

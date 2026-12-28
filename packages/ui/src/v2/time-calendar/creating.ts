@@ -27,7 +27,13 @@ const kindsOf = (calendar: Calendar): readonly NewKind[] => calendar.props.creat
  */
 export const createCreating = (
   calendar: Calendar,
-  options: { marks: Marks; saving: () => Saving; focusDay: () => HTMLElement | undefined },
+  options: {
+    marks: Marks;
+    saving: () => Saving;
+    focusDay: () => HTMLElement | undefined;
+    /** Ends a press that is still down. The window that opens beside it would otherwise get its day when it lets go. */
+    endPress: () => void;
+  },
 ) => {
   const toast = useToast();
   const allowed = createMemo(() => calendar.props.onCreate !== undefined);
@@ -120,10 +126,11 @@ export const createCreating = (
         next = () => this.open(times, how);
         return;
       }
+      options.endPress();
+      calendar.closeWindow();
       const { kind: wanted, near } = how;
       const before = document.activeElement;
       const back = () => (before instanceof HTMLElement && before.isConnected && before !== document.body ? before : undefined);
-      calendar.closeWindow();
       batch(() => {
         // What was typed into another one stays, and only its time changes.
         if (!untrack(typed)) {

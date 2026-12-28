@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import type { CloudCliContext } from "@k2b/cloud/cli";
 import { hc } from "hono/client";
 import filesCli from "./cli";
 import { withEntryPermalink, withEntryPermalinks, withEntryResultPermalink } from "./cli-address";
 import type { AdminResult, InventoryEntry } from "./contracts";
+import { configuration } from "./frontend/admin-v2/files-admin.fixture";
 import { entryRefId } from "./resource-ref";
 
 const entry = (name: string, displayName: string | null): InventoryEntry => ({
@@ -198,6 +202,32 @@ test("deleting for good sends the storage and the entry that were shown, and wor
     { ...shown, path: "plan.txt" },
     { ...target, locationKey: "shown-storage", path: "plan.txt", id: "v1" },
   ]);
+});
+
+test("a configuration read with get says on set which version numbers it was made from", async () => {
+  const { ctx, lines } = inventory("json");
+  const versions = { last: 10, days: 30, weeks: 0, months: 12 };
+  const bodies: unknown[] = [];
+  ctx.createApiClient = ((basePath: string) =>
+    hc(`http://cloud.test${basePath}`, {
+      fetch: async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        if (init?.method !== "PUT") return Response.json({ configuration: { ...configuration, versions } });
+        bodies.push(JSON.parse(String(init.body)));
+        return Response.json({ saved: true });
+      },
+    })) as CloudCliContext["createApiClient"];
+  ctx.args = ["admin", "configuration", "get"];
+  await filesCli.run(ctx);
+  const file = join(await mkdtemp(join(tmpdir(), "filesv2-cli-")), "filesv2.json");
+  try {
+    await Bun.write(file, JSON.stringify({ ...JSON.parse(lines[0]!), versions: { ...versions, last: 20 } }));
+    ctx.args = ["admin", "configuration", "set"];
+    ctx.flags = { yes: true, "input-file": file };
+    await filesCli.run(ctx);
+  } finally {
+    await rm(dirname(file), { recursive: true });
+  }
+  expect(bodies).toEqual([expect.objectContaining({ versions: { ...versions, last: 20 }, versionsBefore: versions })]);
 });
 
 test("configuration writes require confirmation and refuse credentials in arguments", async () => {

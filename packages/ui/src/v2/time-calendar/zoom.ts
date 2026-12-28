@@ -66,6 +66,8 @@ export type Zoom = {
   by: (factor: number, at: Point, whole?: boolean) => void;
   /** The fingers let go, or something else begins. */
   end: () => void;
+  /** A jump: the picture comes to rest at once, and what still comes of this gesture does nothing. A notch is a new one. */
+  drop: () => void;
   active: () => boolean;
 };
 
@@ -94,6 +96,8 @@ type Gesture = {
   size: number;
   factor: number;
   done: boolean;
+  /** A jump ended it, and it has come to rest already. */
+  dropped: boolean;
   release: () => void;
   cancelEnd: () => void;
   cancelFrame?: () => void;
@@ -107,6 +111,13 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
   let gesture: Gesture | undefined;
   /** A step that the gesture itself opens does not end it. */
   let opening = false;
+  // On a busy page the time can run out while more steps wait. They come before the next frame, so it ends only then.
+  const waitForEnd = (g: Gesture, pause: number) => {
+    g.cancelEnd();
+    g.cancelEnd = clock.after(pause, () => {
+      g.cancelEnd = clock.frame(end);
+    });
+  };
   const open = (step: ScaleStep, at: Point) => {
     opening = true;
     options.open(step, at);
@@ -166,15 +177,28 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
     const g = gesture;
     if (!g || opening) return;
     g.cancelEnd();
-    if (g.cancelFrame) draw(g);
     gesture = undefined;
+    if (g.dropped) return;
+    if (g.cancelFrame) draw(g);
     comeToRest(g);
     g.release();
+  };
+  const drop = () => {
+    const g = gesture;
+    if (!g || opening || g.dropped) return;
+    end();
+    // It stays until its steps pause, so that they do not begin a new one.
+    gesture = { ...g, dropped: true, cancelEnd: () => {} };
+    waitForEnd(gesture, 170);
   };
 
   return {
     by(factor, at, whole = false) {
       const picture = options.picture();
+      if (gesture?.dropped) {
+        if (!whole) return waitForEnd(gesture, 170);
+        end();
+      }
       if (!gesture) {
         if (!picture?.stretch || !RULES[picture.view]) return;
         picture.stretch.hold(at);
@@ -185,16 +209,13 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
           size: picture.stretch.size(),
           factor: 1,
           done: false,
+          dropped: false,
           release: options.hold(),
           cancelEnd: () => {},
         };
       }
       const g = gesture;
-      g.cancelEnd();
-      // On a busy page the time can run out while more steps wait. They come before the next frame, so it ends only then.
-      g.cancelEnd = clock.after(whole ? 320 : 170, () => {
-        g.cancelEnd = clock.frame(end);
-      });
+      waitForEnd(g, whole ? 320 : 170);
       if (g.done || !picture?.stretch) return;
       if (whole) {
         const { least, most } = picture.stretch.limits();
@@ -214,6 +235,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
       });
     },
     end,
+    drop,
     active: () => gesture !== undefined,
   };
 };

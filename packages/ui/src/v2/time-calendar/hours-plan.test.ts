@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { DAY_MINUTES, dayOfKey, keyOfDay } from "./days";
 import { type Entry, readEntry } from "./entries";
-import { besideIn, FIRST_ROOMS, type HourDay, isLow, planFirstHours, planHours, planWholeDays, spotStyle } from "./hours-plan";
+import { besideIn, fitsIn, type HourDay, isLow, planFirstHours, planHours, planWholeDays, spotStyle } from "./hours-plan";
 import type { TimeCalendarEvent } from "./types";
 import { createZone } from "./zone";
 
@@ -174,7 +174,7 @@ test("on days on which the clocks change every entry stands at the times the clo
     { zone: "Africa/Cairo", day: "2027-04-30", start: "2027-04-29T21:30:00Z", end: "2027-04-29T23:00:00Z", from: 0, to: 120 },
     // Back from 03:00 to 02:00: across it, and one that ends on the clock before it begins
     { zone: "Europe/Berlin", day: "2027-10-31", start: "2027-10-30T23:30:00Z", end: "2027-10-31T02:30:00Z", from: 90, to: 210 },
-    { zone: "Europe/Berlin", day: "2027-10-31", start: "2027-10-31T00:45:00Z", end: "2027-10-31T01:15:00Z", from: 165, to: 195 },
+    { zone: "Europe/Berlin", day: "2027-10-31", start: "2027-10-31T00:45:00Z", end: "2027-10-31T01:15:00Z", from: 165, to: 180 },
   ];
   for (const { zone, day, start, end, from, to } of cases) {
     const entry = readEntry({ id: "x", title: "x", start, end }, createZone(zone))!;
@@ -212,9 +212,9 @@ test("the first picture is, for every room, the one that the browser draws for i
   for (let seed = 1; seed <= 20; seed++) {
     const entries = crowded(seed, 4 + seed);
     const first = planFirstHours(entries, DAY, 52);
-    for (const room of FIRST_ROOMS) {
+    for (let room = 1; room <= 30; room++) {
       const strip = ({ fits: _fits, ...item }: HourDay["items"][number] | HourDay["more"][number]) => JSON.stringify(item);
-      const seen = [...first.items, ...first.more].filter(({ fits }) => !fits || fits.split(" ").includes(String(room)));
+      const seen = [...first.items, ...first.more].filter(({ fits }) => fitsIn(fits, room));
       const later = planHours(entries, DAY, { hourHeight: 52, room });
       expect(seen.map(strip).sort()).toEqual([...later.items, ...later.more].map(strip).sort());
     }

@@ -183,6 +183,18 @@ describe("editor checklist boxes", () => {
     }
   });
 
+  test("a click whose press went elsewhere never lets the box say something else than the note", () => {
+    const { view, cleanup } = mount("- [ ] task", 0);
+    try {
+      const box = view.dom.querySelector<HTMLInputElement>(".custom-list-task-marker")!;
+      box.click();
+      expect(box.checked).toBe(false);
+      expect(view.state.doc.toString()).toBe("- [ ] task");
+    } finally {
+      cleanup();
+    }
+  });
+
   test("uppercase tasks in ordered lists toggle only their task marker", () => {
     const { view, transactions, press, cleanup } = mount("3) [X] Done\n7) [ ] Next", 0);
     try {

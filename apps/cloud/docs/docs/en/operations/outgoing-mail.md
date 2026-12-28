@@ -5,7 +5,7 @@ section: Operations
 order: 945
 description: Configure senders, inspect the send log, and control outgoing mail retention.
 tags: [mail, smtp, administration, upgrades]
-updated: 2026-12-08
+updated: 2026-12-26
 ---
 
 # Outgoing mail operations
@@ -494,7 +494,9 @@ The **Send log** section in **Administration → Outgoing mail** lists app mail
 newest first. Filter it by app, status, or recipient; the filters stay in the
 page URL. Select an entry to see its recipients, status, attempts, SMTP answer,
 rejected recipients, and attachment metadata. **Show content** loads the text
-and HTML and writes an audit entry. **Cancel mail** stops a queued entry. An
+and HTML and writes an audit entry. It is missing for
+[mail that gives access to an account](#mail-that-gives-access-to-an-account).
+**Cancel mail** stops a queued entry. An
 entry sent with `mail.enqueue` also shows its batch ID and **Cancel batch**.
 The action stops the batch's still-queued mail whatever the state of the opened
 entry. The CLI and admin API offer the same reads:
@@ -516,7 +518,8 @@ attempt count, delivery errors, and the SMTP response line. Metadata reads
 never return text, HTML, or custom headers. Treat send-log access as sensitive.
 
 `show --content` calls a separate audited endpoint and returns text, HTML, and
-headers, or a marker that content was purged. Every such read writes
+headers, or a marker that content was purged. For mail that gives access to an
+account, the answer has `carriesAccess: true` and no content. Every such read writes
 `outgoing_mail.message.read`. `cancel --yes` changes only `queued` mail to
 `cancelled`, with `cancelled_by_admin`, deletes attachment objects, and writes
 `outgoing_mail.message.cancel`. Other states return HTTP 409,
@@ -538,6 +541,33 @@ The administrator-only routes use `Cache-Control: no-store`:
 | `GET /messages/:id/content` | Audited content read or purge marker |
 | `POST /messages/:id/cancel` | Cancel queued mail and audit the cancellation |
 | `POST /batches/:batchId/cancel` | Cancel queued batch members and audit once |
+
+### Mail that gives access to an account
+
+Some of Cloud's own mail lets its reader into an account:
+
+- email sign-in links and codes, also those an administrator sends;
+- password resets;
+- the welcome mail with the temporary password of a new FreeIPA account.
+
+Cloud keeps the content of this mail only to send it. No page, API route, or
+command shows it, whatever the role or scope, also while the mail is queued or
+after an attempt failed. Cloud removes text, HTML, and custom headers as soon as
+the mail is sent, fails for good, or is cancelled. A later bounce report changes
+only the status. The send log then says that the content was removed because the
+mail gave access to an account.
+
+The entry stays until record retention: recipient, subject, times, status, and
+attempts. Of the mail server's answers and of bounce reasons, the entry keeps
+only the status codes, such as `554 5.7.1`, because a server can repeat a link
+from the mail. To see a server's full answer, use **Send test email** on the
+sender profile. To find a mail on the mail server, search for the record ID: it
+is the part of the `Message-ID` before the `@`.
+
+If somebody did not receive such a mail, let them request a new one. An
+administrator cannot look up the code or the link.
+
+Mail from applications is not part of this. Its text follows content retention.
 
 ## Set retention
 
@@ -576,7 +606,8 @@ updates cannot commit a pair where records expire before content.
 
 Core runs daily retention in batches of at most 1000 rows,
 stopping after five minutes. Content retention removes text, HTML, and custom
-headers and records the purge time. Record retention deletes the entire row;
+headers and records the purge time. Mail that gives access to an account loses
+its content earlier, when it is sent or given up. Record retention deletes the entire row;
 subject, recipients, actor, and attachment metadata remain until then. An
 idempotency key is reusable after its row is deleted. If values set through
 generic settings make record retention shorter than content retention, the row
@@ -661,6 +692,23 @@ mark the record `bounced` when a standard delivery report identifies failed
 recipients.
 
 ## Upgrade and rollback
+
+The version that removes the content of
+[mail that gives access to an account](#mail-that-gives-access-to-an-account)
+also removes the text, HTML, and headers of such mail that is already in the
+send log. Core does this once, during setup, for exactly the kinds of mail
+listed there. It first logs from `core:outgoing-mail` how many entries it found,
+then removes the text, HTML, and headers of finished mail. Queued mail is still
+sent and loses its content afterwards. The entries stay. The removal cannot be
+undone by a rollback. Backups made before the upgrade still hold the content
+until they expire.
+
+Upgrade Core before the other applications. Mail that an application of an
+earlier version sends during and after the upgrade is covered too. Until the
+last Core process of the earlier version has stopped, that process can still
+show the content of a queued mail. After a rollback, the content is still
+removed when the mail is sent or given up, but an earlier version of Core shows
+the content of queued mail again.
 
 For application content grants, upgrade Core first: its repeatable migration
 adds `app_log_access.level`, defaulting every existing grant and old INSERT to

@@ -146,19 +146,20 @@ afterAll(async () => {
 });
 
 describe("Proxy Auth in the Cloud shell", () => {
-  test("the first picture keeps the v2 rules at 1440 and 390 px: list, open client, setup, empty and worst case", async () => {
-    const cases: [string, string, ProxyAuthFixtureData][] = [
-      ["liste", "", "normal"],
-      ["client-offen", "?client=00000000-0000-4000-8000-000000000004", "normal"],
-      ["einrichtung", "?tab=setup", "normal"],
-      ["leer", "", "empty"],
-      ["worst-case", "", "worst"],
-      ["suche", "?search=Standort%2001", "worst"],
-      ["worst-case-offen", "?client=00000000-0000-4000-8000-000000000100", "worst"],
-      // another script, opened
-      ["worst-case-schrift", "?client=00000000-0000-4000-8000-000000000151", "worst"],
-    ];
-    for (const [name, search, data] of cases) {
+  const cases: [string, string, ProxyAuthFixtureData][] = [
+    ["liste", "", "normal"],
+    ["client-offen", "?client=00000000-0000-4000-8000-000000000004", "normal"],
+    ["einrichtung", "?tab=setup", "normal"],
+    ["leer", "", "empty"],
+    ["worst-case", "", "worst"],
+    ["suche", "?search=Standort%2001", "worst"],
+    ["worst-case-offen", "?client=00000000-0000-4000-8000-000000000100", "worst"],
+    // another script, opened
+    ["worst-case-schrift", "?client=00000000-0000-4000-8000-000000000151", "worst"],
+  ];
+  // One test for each case: each stays far from its limit, and a slow one names itself (#6799).
+  for (const [name, search, data] of cases)
+    test(`${name}: the first picture keeps the v2 rules at every width`, async () => {
       const html = await pages(data).html(search);
       for (const width of [1920, 1440, 1024, 390]) {
         const { context, tab, errors } = await openShellPage(browser, assets, { path: `/admin/proxy-auth${search}`, html, width });
@@ -173,8 +174,7 @@ describe("Proxy Auth in the Cloud shell", () => {
           await context.close();
         }
       }
-    }
-  }, 300_000);
+    }, 120_000);
 
   test("creating a client opens its dialog in the shell's frame and shows the verify address once", async () => {
     const page = pages("normal");

@@ -162,6 +162,9 @@
   --k2-terminal-hover: #2a2d33;
   --k2-terminal-ok: #6ee7b7;
   --k2-terminal-bad: #fca5a5;
+  /* the ground of white words on a picture (a `Preview`'s number of photos and the type beside it): fixed, so it reads
+     on any picture, and the same in both themes and in every app */
+  --k2-picture-label: rgb(20 22 27 / 72%);
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-preview: 400 12.5px/20px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
@@ -5664,103 +5667,203 @@
 .k2-ui .k2-group .k2-table td:first-child {
   padding-left: var(--k2-edge);
 }
-/* Pending belongs to the scrolling content. A hint without a number leaves no empty count column. */
-.k2-ui .k2-sec:has(> .k2-pending) {
+/* ── Pending: work above a list as calm tiles, each one target; a tile may set a filter and take it away ───────
+   The room of the section decides the columns, never the window or the words, so the server and the browser draw the
+   same. Every tile is one column wide. It scrolls with the content. */
+.k2-ui .k2-pending {
   container: k2-pending / inline-size;
   flex: none;
+  min-width: 0;
+  padding-block: 16px 8px;
 }
-.k2-ui .k2-pending-item {
-  display: contents;
+.k2-ui .k2-pending-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-inline: var(--k2-edge);
 }
-.k2-ui .k2-pending-item .k2-row-l1 {
+/* as high as two lines need, also with one, so a placeholder is as high as any tile that takes its place */
+.k2-ui .k2-pending-tile {
   display: flex;
+  align-items: center;
   min-width: 0;
+  box-sizing: border-box;
+  font: var(--k2-t-row);
+  min-height: max(56px, calc(1lh + 35px));
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n50);
 }
-.k2-ui .k2-pending-item .k2-row-title {
-  flex: 0 1 auto;
-}
-.k2-ui .k2-pending-item .k2-row-meta {
-  flex: 1 0 0%;
-  min-width: min(8em, 40%);
-}
-.k2-ui .k2-pending-title,
-.k2-ui .k2-pending-info {
-  display: inline-flex;
+.k2-ui .k2-pending-target {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
   gap: 10px;
-  max-width: 100%;
-  vertical-align: top;
-  align-items: baseline;
-  font-variant-numeric: tabular-nums;
-}
-.k2-ui .k2-pending-info {
-  gap: 12px;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 9px 12px;
+  appearance: none;
+  border: 0;
+  border-radius: inherit;
+  background: none;
   color: var(--k2-text);
-  white-space: nowrap;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
 }
-.k2-ui .k2-pending-info [data-due] {
-  color: var(--k2-muted);
+.k2-ui .k2-pending-tile[data-opens] > .k2-pending-target {
+  cursor: pointer;
 }
-.k2-ui .k2-pending-info [data-due="warn"] {
-  color: var(--k2-warn-ink);
-}
-.k2-ui .k2-pending-info [data-due="bad"] {
-  color: var(--k2-bad);
-}
-.k2-ui .k2-pending-count {
+/* the symbol stands on the first line, and in the middle of a single one */
+.k2-ui .k2-pending-symbol {
   flex: none;
-  min-width: var(--k2-pending-count);
-  text-align: end;
-  font-weight: 600;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 1lh;
+  color: var(--k2-subtle);
 }
-.k2-ui .k2-pending-label {
+.k2-ui .k2-pending-target[data-single] > .k2-pending-symbol {
+  align-self: center;
+}
+.k2-ui .k2-pending-symbol > .k2-icon {
+  font-size: 20px;
+}
+.k2-ui .k2-pending-symbol > .k2-mk {
+  width: 20px;
+  height: 20px;
+}
+.k2-ui .k2-pending-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.k2-ui .k2-pending-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
   min-width: 0;
   white-space: nowrap;
+}
+.k2-ui .k2-pending-line[data-quiet] {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui :is(.k2-pending-label, .k2-pending-detail) {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.k2-ui .k2-pending-item > .k2-row:is(:focus-within, :has([aria-expanded="true"])) {
-  background: var(--k2-n50);
+.k2-ui .k2-pending-label {
+  font-weight: 500;
+}
+.k2-ui .k2-pending-label > b {
+  font-weight: 650;
+}
+.k2-ui .k2-pending-amount {
+  flex: none;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* the due text ends below the amount; without a detail before it, it starts at the left */
+.k2-ui .k2-pending-due {
+  flex: none;
+}
+.k2-ui .k2-pending-detail + .k2-pending-due {
+  margin-inline-start: auto;
+}
+.k2-ui .k2-pending-due[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.k2-ui :is(.k2-pending-due, .k2-pending-symbol)[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-pending-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+.k2-ui .k2-pending-end {
+  flex: none;
+  margin-inline-end: 8px;
+}
+.k2-ui .k2-pending-target:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-pending-tile[data-opens]:has(> .k2-pending-target:is(:focus-visible, :active)) {
+  background: var(--k2-n100);
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-pending-item > .k2-row:hover {
-    background: var(--k2-n50);
+  .k2-ui .k2-pending-tile[data-opens]:hover {
+    background: var(--k2-n100);
   }
 }
-.k2-ui .k2-pending-item > .k2-row {
-  border-bottom: 0;
+/* the filter of this tile is set: a darker surface and a cross. The second line keeps 4.5:1 on it. */
+.k2-ui .k2-pending-tile[data-set] {
+  background: var(--k2-n200);
 }
-@container k2-pending (width < 480px) {
-  .k2-ui .k2-pending-item .k2-row-l1 {
-    flex-direction: column;
-    align-items: stretch;
+.k2-ui .k2-pending-tile[data-set]:has(> .k2-pending-target:is(:focus-visible, :active)) {
+  background: var(--k2-n300);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-pending-tile[data-set]:hover {
+    background: var(--k2-n300);
   }
-  .k2-ui .k2-pending-item .k2-row-meta {
-    flex: none;
-  }
-  .k2-ui .k2-pending-title {
+}
+.k2-ui .k2-pending-tile[data-set] .k2-pending-line[data-quiet] {
+  color: var(--k2-n600);
+}
+.k2-ui .k2-pending-tile[data-set] .k2-pending-symbol:not([data-tone]) {
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-pending-tile[data-set] .k2-pending-due[data-tone="warn"] {
+  color: color-mix(in srgb, var(--k2-warn-ink) 75%, var(--k2-text));
+}
+/* placeholders after the first show with their column; "Show more" only in a narrow section */
+.k2-ui .k2-pending-tile:is([data-place="2"], [data-place="3"], [data-more]) {
+  display: none;
+}
+@container k2-pending (width < 520px) {
+  .k2-ui .k2-pending-grid {
     gap: 6px;
   }
-  .k2-ui .k2-pending-count {
-    min-width: 0;
+  .k2-ui .k2-pending-grid:not([data-open]) > .k2-pending-tile[data-folded] {
+    display: none;
+  }
+  .k2-ui .k2-pending-tile[data-more] {
+    display: flex;
   }
 }
-@container k2-pending (min-width: 760px) {
-  .k2-ui .k2-pending[data-columns="2"] {
-    display: grid;
+@container k2-pending (width >= 880px) {
+  .k2-ui .k2-pending-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(var(--k2-pending-rows), auto);
-    grid-auto-flow: column;
   }
-  /* A detail that would get less than five letters clears the line entirely. The title still has its tooltip. */
-  .k2-ui .k2-pending[data-columns="2"] .k2-row-l1 {
-    flex-wrap: wrap;
-    row-gap: 8px;
-    height: 1lh;
-    overflow: clip;
-    overflow-clip-margin: 4px;
+  .k2-ui .k2-pending-tile[data-place="2"] {
+    display: flex;
   }
-  .k2-ui .k2-pending[data-columns="2"] .k2-row-meta {
-    min-width: 5em;
+}
+/* four tiles never stand as three and one */
+@container k2-pending (width >= 1560px) {
+  .k2-ui .k2-pending-grid:not([data-four]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .k2-ui .k2-pending-tile[data-place="3"] {
+    display: flex;
+  }
+}
+@container k2-pending (width >= 2340px) {
+  .k2-ui .k2-pending-grid,
+  .k2-ui .k2-pending-grid:not([data-four]) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -6152,7 +6255,6 @@
 .k2-ui .k2-group-row-count {
   color: var(--k2-subtle);
   font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
 }
 /* The count belongs to the title. Keep a group total on the far edge, even with more columns off screen. */
 .k2-ui .k2-group-row[data-summary] {
@@ -6163,7 +6265,6 @@
 }
 .k2-ui .k2-group-row-meta {
   margin-inline-start: auto;
-  font-variant-numeric: tabular-nums;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -8862,13 +8963,45 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-.k2-ui .k2-mk.k2-preview > .k2-mk-kind {
+.k2-ui .k2-mk.k2-preview .k2-mk-kind {
   left: 8px;
   bottom: 8px;
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 10px;
   line-height: 14px;
+}
+/* A type and a number of photos share the foot. Side by side while both fit; else the number keeps the corner and the
+   type stands above it, so neither cuts or covers the other. Words wider than the picture end in an ellipsis.
+   Floats, because their sides are those of the picture on every page: a flex row turns around on a right-to-left one,
+   and the build turns `:dir()` into a list of languages. */
+.k2-ui .k2-preview-foot {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  left: 8px;
+  z-index: 1;
+}
+.k2-ui .k2-mk.k2-preview .k2-preview-foot > span {
+  max-width: 100%;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: var(--k2-picture-label);
+  color: var(--k2-white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-mk.k2-preview .k2-preview-foot > .k2-mk-kind {
+  position: static;
+  float: left;
+  /* the least room to a number beside it */
+  margin-right: 8px;
+}
+.k2-ui .k2-preview-count {
+  float: right;
+  padding: 2px 6px;
+  font: 500 12px/14px var(--k2-font);
 }
 /* ── Cover: a picture across its place, from edge to edge, cut to a height that follows the place's width ─────── */
 /* A third of the width, 120 to 180 px (a sixth, 72 to 88 px, when slim): CSS alone, so the server's page holds the
@@ -8968,6 +9101,9 @@
   white-space: nowrap;
   flex: none;
   color: var(--k2-text);
+}
+.k2-ui .k2-btn-label.k2-even {
+  font-variant-numeric: tabular-nums;
 }
 /* A neutral fill with a matching edge keeps the same box as the other variants and their focus rings. */
 .k2-ui .k2-btn:where(:not([data-variant]), [data-variant="secondary"]):where(:not([data-danger], :disabled, [aria-disabled="true"])):active {
@@ -9206,6 +9342,24 @@
     content: "";
     position: absolute;
     inset: calc((var(--k2-h-control-small) - 44px) / 2);
+  }
+}
+/* A page head's buttons and the button that opens the sidebar keep their size and give a finger 44 px the same way.
+   Where that button floats alone over the content, it takes nothing from what is under it. A `Canvas` hides what stands
+   out of it, so its buttons get no such area. */
+@media (any-pointer: coarse) {
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn:not(.k2-pop-foot > *, .k2-canvas *) {
+    position: relative;
+  }
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn:not(.k2-pop-foot > *, .k2-canvas *)::after,
+  .k2-ui [data-slot="head"]:not([data-toggle-only]) > .k2-btn.k2-ws-toggle::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+  /* a dialog's last button in its head stands 6 px from the edge of a phone's sheet: its area reaches further in */
+  .k2-ui .k2-dialog [data-slot="head"] .k2-bar-end > .k2-btn:last-child::after {
+    inset-inline: -12px -6px;
   }
 }
 .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line, .k2-tools) .k2-btn:not([data-variant="text"], [data-k2-part="PeriodPanel"] *, .k2-pop-foot > *) {
@@ -9487,8 +9641,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+/* three stand in one line where each has 200 px, such as in a wide dialog */
+.k2-ui .k2-choices[data-cards="3"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(200px, (100% - 16px) / 3)), 1fr));
+}
 @media not all and (min-width: 64rem) {
-  .k2-ui .k2-choices[data-cards] {
+  .k2-ui .k2-choices:is([data-cards], [data-cards="3"]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -9527,6 +9685,18 @@
 .k2-ui .k2-tile-button-description {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+}
+/* the other sentence a tile can show (`reserve`) lies unseen in the same place, so the longer one gives the height */
+.k2-ui .k2-tile-button-description[data-other] {
+  display: grid;
+}
+.k2-ui .k2-tile-button-description[data-other]::before,
+.k2-ui .k2-tile-button-description[data-other] > span {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-tile-button-description[data-other]::before {
+  content: attr(data-other);
+  visibility: hidden;
 }
 .k2-ui :is(.k2-tile-button, .k2-tile-button-body) > .k2-icon {
   font-size: 20px;
@@ -9599,7 +9769,7 @@
 .k2-ui .k2-tile-button:is([aria-pressed="true"], [aria-current]) > .k2-tile-button-body > .k2-icon {
   color: var(--k2-blue);
 }
-.k2-ui .k2-tile-button:is(:focus-visible, :has(.k2-mark-input:focus-visible)) {
+.k2-ui .k2-tile-button:is(:focus-visible, [data-keyed], :has(.k2-mark-input:focus-visible)) {
   outline: 2px solid transparent;
   outline-offset: -2px;
   box-shadow: inset 0 0 0 2px var(--k2-blue);
@@ -9607,6 +9777,548 @@
 .k2-ui .k2-tile-button:is(:disabled, [aria-disabled="true"], [data-disabled], :has(input:disabled)) {
   opacity: 0.5;
   cursor: default;
+}
+/* A card with a picture above its words (`picture` of a Choice's option or of a TileButton), drawn from the shapes of
+   `Picture` below. The room of its group decides, not the window: cards stand below each other with their picture beside
+   the words until they have room beside each other. Two cards of a Choice are few enough for the picture on top there too. */
+.k2-ui :is(.k2-choices[data-pictures], .k2-inline[data-wrap]:has(> .k2-tile-button .k2-tile-button-picture)) {
+  container: k2-pictures / inline-size;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: stretch;
+  gap: 12px;
+}
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture) {
+  /* what the picture stands on: a shape that lies over a line is filled with it */
+  --k2-pic-ground: var(--k2-n50);
+  /* beside the words; the groups below put it on top */
+  --k2-pic-wrap: nowrap;
+  --k2-pic-width: 144px;
+  --k2-pic-height: auto;
+  --k2-pic-zoom: 0.75;
+  position: relative;
+  flex: 1 1 100%;
+  flex-wrap: var(--k2-pic-wrap);
+  align-content: flex-start;
+  gap: 0;
+  min-height: 78px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--k2-surface);
+  box-shadow: none;
+}
+.k2-ui .k2-choices[data-pictures="2"] > .k2-tile-button:has(.k2-tile-button-picture) {
+  --k2-pic-wrap: wrap;
+  --k2-pic-width: 100%;
+  --k2-pic-height: 84px;
+  --k2-pic-zoom: 1;
+}
+@container k2-pictures (width >= 416px) {
+  .k2-ui .k2-choices:is([data-pictures="2"], [data-pictures="4"]) > .k2-tile-button:has(.k2-tile-button-picture),
+  .k2-ui .k2-inline[data-wrap] > .k2-tile-button:has(.k2-tile-button-picture) {
+    --k2-pic-wrap: wrap;
+    --k2-pic-width: 100%;
+    --k2-pic-height: 104px;
+    --k2-pic-zoom: 1;
+    --k2-pic-pad: 14px;
+    flex-basis: calc(50% - 6px);
+  }
+}
+/* three in one line; tiles of an Inline up to four */
+@container k2-pictures (width >= 624px) {
+  .k2-ui .k2-choices[data-pictures="3"] > .k2-tile-button:has(.k2-tile-button-picture) {
+    --k2-pic-wrap: wrap;
+    --k2-pic-width: 100%;
+    --k2-pic-height: 104px;
+    --k2-pic-zoom: 1;
+    --k2-pic-pad: 14px;
+    flex-basis: calc((100% - 24px) / 3);
+  }
+  .k2-ui .k2-inline[data-wrap] > .k2-tile-button:has(.k2-tile-button-picture) {
+    flex-basis: 147px;
+  }
+}
+@container k2-pictures (width >= 836px) {
+  .k2-ui .k2-choices[data-pictures="4"] > .k2-tile-button:has(.k2-tile-button-picture) {
+    flex-basis: calc((100% - 36px) / 4);
+  }
+}
+/* the edge lies over the picture, which fills the card up to it */
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--k2-line);
+  pointer-events: none;
+}
+.k2-ui .k2-tile-button-picture {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  flex: 0 0 var(--k2-pic-width);
+  box-sizing: border-box;
+  height: var(--k2-pic-height);
+  padding-inline: var(--k2-pic-pad, 10px);
+  background: var(--k2-pic-ground);
+}
+.k2-ui .k2-tile-button-scene {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  zoom: var(--k2-pic-zoom);
+}
+.k2-ui .k2-tile-button .k2-tile-button-picture ~ .k2-tile-button-copy {
+  flex: 1 1 0;
+  padding: 12px 14px 14px;
+}
+.k2-ui .k2-tile-button-picture ~ .k2-tile-button-copy > .k2-tile-button-title {
+  font-weight: 600;
+}
+.k2-ui .k2-tile-button .k2-tile-button-picture ~ .k2-mark {
+  margin: 12px 14px 0 -4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tile-button:has(.k2-tile-button-picture):where(:not(:disabled, [aria-disabled="true"], [data-disabled])):hover {
+    background: var(--k2-surface);
+  }
+  .k2-ui .k2-tile-button:has(.k2-tile-button-picture):where(:not(:disabled, [aria-disabled="true"], [data-disabled])):hover::after {
+    box-shadow: inset 0 0 0 1px var(--k2-n400);
+  }
+}
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture):where(:not(:disabled, [aria-disabled="true"], [data-disabled])):active {
+  --k2-pic-ground: var(--k2-n100);
+}
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture):is([data-checked], [aria-pressed="true"], [aria-current]) {
+  --k2-pic-ground: var(--k2-blue-tint);
+}
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture):is([data-checked], [aria-pressed="true"], [aria-current])::after {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+/* a chosen card already has a blue edge, so the focus stands around it */
+.k2-ui .k2-tile-button:has(.k2-tile-button-picture):is(:focus-visible, [data-keyed], :has(.k2-mark-input:focus-visible)) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* ── Picture: the one set of shapes for the picture of a choice; flat, in tokens, so they follow the theme and the app */
+.k2-ui .k2-tile-button-scene {
+  --k2-pic-app: var(--k2-app, var(--k2-blue));
+  --k2-pic-app-fill: var(--k2-pic-app);
+}
+.k2-ui .k2-tile-button-scene svg {
+  display: block;
+  flex: none;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.k2-ui .k2-pic-sign {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--k2-surface);
+  color: var(--k2-n600);
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
+}
+.k2-ui .k2-pic-sign > .k2-icon {
+  font-size: 22px;
+}
+.k2-ui .k2-pic-sign[data-color] {
+  /* a page without a colour of its app draws `var(--k2-app)` in blue, as v2 does everywhere */
+  background: var(--k2-c-fill, var(--k2-c, var(--k2-blue)));
+  color: var(--k2-white);
+  box-shadow: none;
+}
+.k2-ui .k2-pic-corner {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  display: grid;
+}
+.k2-ui .k2-pic-row {
+  display: flex;
+  flex: none;
+  gap: 7px;
+}
+.k2-ui :is(.k2-pic-row, .k2-pic-house) .k2-pic-sign {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+}
+.k2-ui :is(.k2-pic-row, .k2-pic-house) .k2-pic-sign > .k2-icon {
+  font-size: 20px;
+}
+/* it gives way in a narrow card, never its ends */
+.k2-ui .k2-pic-arrow {
+  position: relative;
+  display: grid;
+  place-content: center;
+  flex: 0 1 104px;
+  min-width: 20px;
+  height: 16px;
+  margin-inline: 10px;
+  color: var(--k2-n600);
+}
+/* a house is wide, and its arrow leaves right at its wall */
+.k2-ui .k2-pic-house + .k2-pic-arrow {
+  margin-inline: 4px 6px;
+}
+.k2-ui .k2-pic-arrow::before {
+  content: "";
+  position: absolute;
+  inset: 7px 7px 7px 5px;
+  background: currentColor;
+}
+.k2-ui .k2-pic-arrow::after {
+  content: "";
+  position: absolute;
+  top: 4.5px;
+  left: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: currentColor;
+}
+.k2-ui .k2-pic-arrow > svg {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  width: 9px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.k2-ui .k2-pic-arrow[data-from="right"]::before {
+  inset-inline: 7px 5px;
+}
+.k2-ui .k2-pic-arrow[data-from="right"]::after {
+  right: 2px;
+  left: auto;
+}
+.k2-ui .k2-pic-arrow[data-from="right"] > svg {
+  right: auto;
+  left: 6px;
+  transform: scaleX(-1);
+}
+.k2-ui .k2-pic-carried {
+  position: relative;
+  z-index: 1;
+  border-radius: 6px;
+  background: var(--k2-pic-ground);
+  box-shadow: 0 0 0 5px var(--k2-pic-ground);
+}
+.k2-ui .k2-pic-gap {
+  display: grid;
+  align-items: center;
+  flex: 0 1 46px;
+  min-width: 20px;
+  padding-inline: 8px;
+  box-sizing: border-box;
+}
+.k2-ui .k2-pic-gap[data-dotted]::before {
+  content: "";
+  border-top: 2px dotted var(--k2-n400);
+}
+.k2-ui .k2-pic-faces {
+  display: flex;
+  flex: none;
+  padding-inline-end: 7px;
+}
+.k2-ui .k2-pic-faces > :is(.k2-av, .k2-pic-unknown) {
+  width: 34px;
+  height: 34px;
+  margin-inline-end: -7px;
+  border-radius: var(--k2-r-round);
+  font-size: 12px;
+  box-shadow: 0 0 0 2px var(--k2-pic-ground);
+}
+.k2-ui .k2-pic-unknown {
+  display: grid;
+  place-items: center;
+  background: var(--k2-n200);
+  color: var(--k2-n400);
+}
+.k2-ui .k2-pic-unknown > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui .k2-pic-bubble {
+  --k2-pic-ground: var(--k2-surface);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 11px;
+  box-sizing: border-box;
+  width: 126px;
+  height: 54px;
+  border: 1.5px solid var(--k2-n400);
+  border-radius: 15px;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-pic-bubble > svg:last-child {
+  position: absolute;
+  bottom: -10px;
+  left: 16px;
+  width: 14px;
+  height: 10px;
+}
+.k2-ui .k2-pic-bubble > .k2-mk {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+.k2-ui .k2-pic-bubble > .k2-mk > .k2-icon {
+  font-size: 19px;
+}
+.k2-ui .k2-pic-seal {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+  color: var(--k2-n600);
+  box-shadow: 0 0 0 1.5px var(--k2-n400);
+}
+.k2-ui .k2-pic-seal > .k2-icon {
+  font-size: 15px;
+}
+.k2-ui .k2-pic-house {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 78px;
+}
+.k2-ui .k2-pic-inside {
+  position: absolute;
+  inset: 28px 0 4px;
+  display: grid;
+  place-items: center;
+}
+.k2-ui .k2-pic-lines {
+  width: 50px;
+}
+.k2-ui .k2-pic-sheet {
+  width: 24px;
+  height: 30px;
+}
+.k2-ui .k2-pic-value {
+  width: 24px;
+  height: 24px;
+}
+.k2-ui .k2-pic-page {
+  width: 132px;
+  height: 84px;
+}
+.k2-ui .k2-pic-phone {
+  width: 52px;
+  height: 88px;
+}
+.k2-ui .k2-pic-monitor {
+  width: 132px;
+  height: 88px;
+}
+.k2-ui .k2-pic-view {
+  width: 110px;
+  height: 77px;
+}
+/* two cards below each other are lower: the tall pictures with them */
+@container k2-pictures (width < 416px) {
+  .k2-ui .k2-choices[data-pictures="2"] :is(.k2-pic-page, .k2-pic-phone, .k2-pic-monitor, .k2-pic-view, .k2-pic-house) {
+    zoom: 0.8;
+  }
+}
+/* the paints of the drawings */
+.k2-ui .k2-pic-paper {
+  fill: var(--k2-surface);
+  stroke: var(--k2-n400);
+  stroke-width: 1.5;
+}
+.k2-ui .k2-pic-edge {
+  stroke: var(--k2-n400);
+  stroke-width: 1.6;
+}
+.k2-ui .k2-pic-quiet {
+  stroke: var(--k2-n300);
+  stroke-width: 3;
+}
+.k2-ui .k2-pic-faint {
+  stroke: var(--k2-n200);
+  stroke-width: 4;
+}
+.k2-ui .k2-pic-view > .k2-pic-faint {
+  stroke: var(--k2-n300);
+}
+.k2-ui .k2-pic-bars {
+  stroke: var(--k2-data-blue);
+  stroke-width: 2.5;
+}
+.k2-ui .k2-pic-ground {
+  fill: var(--k2-surface);
+}
+.k2-ui .k2-pic-wall {
+  stroke: var(--k2-n600);
+  stroke-width: 2;
+}
+.k2-ui .k2-pic-app {
+  fill: color-mix(in srgb, var(--k2-pic-app) 16%, var(--k2-surface));
+  stroke: var(--k2-pic-app);
+  stroke-width: 1.5;
+}
+.k2-ui .k2-pic-app-line {
+  stroke: var(--k2-pic-app);
+  stroke-width: 2.5;
+}
+.k2-ui .k2-pic-app-fill {
+  fill: var(--k2-pic-app);
+}
+.k2-ui .k2-pic-app-block {
+  fill: color-mix(in srgb, var(--k2-pic-app) 30%, var(--k2-surface));
+}
+.k2-ui .k2-pic-scroll {
+  stroke: var(--k2-n400);
+  stroke-width: 2.5;
+}
+.k2-ui .k2-pic-mount {
+  fill: var(--k2-n400);
+}
+.k2-ui .k2-pic-screen {
+  fill: var(--k2-terminal-hover);
+}
+.k2-ui .k2-pic-screen-title {
+  stroke: var(--k2-white);
+  stroke-width: 6;
+}
+.k2-ui .k2-pic-screen-line {
+  stroke: color-mix(in srgb, var(--k2-terminal-ink) 70%, var(--k2-terminal-hover));
+  stroke-width: 4;
+}
+.k2-ui .k2-pic-code-ground {
+  fill: var(--k2-white);
+}
+.k2-ui .k2-pic-code {
+  stroke: var(--k2-terminal);
+  stroke-width: 2.5;
+  stroke-linejoin: miter;
+  stroke-linecap: square;
+}
+.k2-ui .k2-pic-day {
+  width: 36px;
+  height: 40px;
+}
+.k2-ui .k2-pic-day > :is(rect, path) {
+  stroke: var(--k2-n300);
+  stroke-width: 1.5;
+}
+.k2-ui .k2-pic-day > rect {
+  fill: var(--k2-surface);
+}
+.k2-ui .k2-pic-day > text {
+  fill: var(--k2-n500);
+  font: 600 14px/1 var(--k2-font);
+}
+.k2-ui .k2-pic-day > text[data-long] {
+  font-size: 12px;
+}
+.k2-ui .k2-pic-day[data-tone="bad"] {
+  --k2-pic-app: var(--k2-data-red);
+  --k2-pic-app-fill: var(--k2-pic-bad-fill, var(--k2-data-red));
+}
+.k2-ui .k2-pic-day[data-state="included"] > :is(rect, path) {
+  stroke: var(--k2-pic-app);
+}
+.k2-ui .k2-pic-day[data-state="included"] > rect {
+  fill: color-mix(in srgb, var(--k2-pic-app) 14%, var(--k2-surface));
+}
+.k2-ui .k2-pic-day[data-state="included"] > text {
+  fill: var(--k2-pic-app);
+}
+.k2-ui .k2-pic-day[data-state="this"] > rect {
+  fill: var(--k2-pic-app-fill);
+  stroke: var(--k2-pic-app-fill);
+}
+.k2-ui .k2-pic-day[data-state="this"] > path {
+  stroke: color-mix(in srgb, var(--k2-white) 55%, var(--k2-pic-app-fill));
+}
+.k2-ui .k2-pic-day[data-state="this"] > text {
+  fill: var(--k2-white);
+}
+.k2-ui .k2-pic-file {
+  width: 36px;
+  height: 44px;
+  stroke: var(--k2-n300);
+  stroke-width: 1.5;
+}
+.k2-ui .k2-pic-file:not(:last-child) {
+  margin-inline-end: 5px;
+}
+.k2-ui .k2-pic-file > path:first-child {
+  fill: var(--k2-surface);
+}
+.k2-ui .k2-pic-file[data-state] {
+  stroke: var(--k2-pic-app);
+}
+.k2-ui .k2-pic-file[data-state] > path:first-child {
+  fill: color-mix(in srgb, var(--k2-pic-app) 14%, var(--k2-surface));
+}
+.k2-ui .k2-pic-file[data-state] > path:last-child {
+  stroke-width: 2;
+}
+.k2-ui .k2-pic-grid {
+  stroke: var(--k2-n200);
+  stroke-width: 1;
+}
+.k2-ui .k2-pic-view > .k2-pic-quiet {
+  stroke-width: 3;
+}
+.k2-ui .k2-pic-card {
+  fill: var(--k2-n100);
+  stroke: var(--k2-n300);
+  stroke-width: 1;
+}
+.k2-ui .k2-pic-view > [data-tone="zinc"] {
+  fill: var(--k2-data-zinc);
+}
+.k2-ui .k2-pic-view > [data-tone="blue"] {
+  fill: var(--k2-data-blue);
+}
+.k2-ui .k2-pic-view > [data-tone="emerald"] {
+  fill: var(--k2-data-emerald);
+}
+.k2-ui .k2-pic-view > [data-tone="violet"] {
+  fill: var(--k2-data-violet);
+}
+.k2-ui .k2-pic-view > [data-tone="amber"] {
+  fill: var(--k2-data-amber);
+}
+/* Any app colour stays readable: a filled shape keeps its white sign, and a line keeps its contrast to the surface; hue
+   and chroma stay the app's. A browser without relative colours draws the colour as it is. */
+@supports (color: oklch(from red l c h)) {
+  .k2-ui .k2-pic-sign[data-color] {
+    --k2-c-fill: oklch(from var(--k2-c, var(--k2-blue)) min(l, 0.62) c h);
+  }
+  .k2-ui .k2-tile-button-scene {
+    --k2-pic-app: oklch(from var(--k2-app, var(--k2-blue)) min(l, 0.6) c h);
+    --k2-pic-app-fill: oklch(from var(--k2-app, var(--k2-blue)) min(l, 0.6) c h);
+    --k2-pic-bad-fill: oklch(from var(--k2-data-red) min(l, 0.58) c h);
+  }
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-tile-button-scene,
+    .k2-ui.dark .k2-tile-button-scene,
+    .k2-ui[data-theme="dark"] .k2-tile-button-scene {
+      --k2-pic-app: oklch(from var(--k2-app, var(--k2-blue)) max(l, 0.7) c h);
+    }
+  }
 }
 /* in a column's flow a tile keeps the text edge, as a field does; its width of its own would reach past it */
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-tile-button {
@@ -9984,6 +10696,9 @@
   min-height: calc(var(--k2-rows) * 20px);
   max-height: 200px;
 }
+.k2-ui .k2-input[data-still] > textarea {
+  max-height: calc(var(--k2-rows) * 20px);
+}
 .k2-ui .k2-input > .k2-icon {
   color: var(--k2-subtle);
 }
@@ -10245,13 +10960,13 @@
   height: var(--k2-h-bar-input, var(--k2-h-control-small));
 }
 /* a form in a section: 12 px between its rows of fields and choices, as in a dialog */
-.k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) {
+.k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-fbeside, .k2-fswap, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-fbeside, .k2-fswap, .k2-field, .k2-choices, .k2-choice) {
   margin-top: 12px;
 }
 /* a form directly in a pane's column (a short form beside a list): each row of fields and choices keeps the same 12 px
    from what stands above it, the head's line, a notice or the field before, so a hint never sits on the next label. A
    setting is a row with its own height and keeps it. */
-.k2-ui .k2-scroll > :is(.k2-frow, .k2-fbeside, .k2-field:not([data-setting]), .k2-choices, .k2-choice) {
+.k2-ui .k2-scroll > :is(.k2-frow, .k2-fbeside, .k2-fswap, .k2-field:not([data-setting]), .k2-choices, .k2-choice) {
   margin-top: 12px;
 }
 /* Field: label 20 (up to two lines), control 36, hint or error; a field row shares one grid (K5) */
@@ -10264,7 +10979,7 @@
   min-width: 0;
 }
 /* Empty rows and rows of standalone controls keep their own height. */
-.k2-ui .k2-frow:where(:has(> .k2-field)) {
+.k2-ui .k2-frow:where(:has(> .k2-field, > .k2-fswap)) {
   grid-template-rows: minmax(20px, auto) auto auto;
   row-gap: 4px;
 }
@@ -10309,11 +11024,55 @@
 .k2-ui .k2-field:where([data-unlabelled]) {
   grid-template-rows: none;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-field {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > :is(.k2-field, .k2-fswap) {
   padding: 0 var(--k2-edge);
 }
+/* Field.Swap: the versions of what a choice asks lie in one place, the tallest gives its height, and only the one shown
+   is seen. Its fields and rows stand on the edge the place itself has. */
+.k2-ui .k2-fswap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.k2-ui .k2-fswap-version {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  row-gap: 12px;
+  min-width: 0;
+}
+/* the group around each version takes a hidden one out of the form and draws nothing itself */
+.k2-ui .k2-fswap > fieldset {
+  display: contents;
+}
+/* A version that does not show is hidden as a whole, its own box too: the versions lie on each other, so that box would
+   take every press meant for the one shown. Hidden, nothing in it is reached by a pointer, by Tab, by the search in the
+   page or by a screen reader, also no part that shows itself whatever stands around it (the chosen stars of a rating).
+   The attribute, not `:disabled`: in a form that is locked as a whole the version shown is disabled too, and stays. */
+.k2-ui .k2-fswap > fieldset[disabled] * {
+  visibility: hidden !important;
+}
+.k2-ui .k2-fswap-version > .k2-frow {
+  padding: 0;
+}
+/* as a cell of a row, the one field of a version stands on the row's lines: labels, controls and hints. Several fields
+   stand below each other, and the height they need more goes under the controls of the row, not between them. */
+.k2-ui .k2-frow:where(:has(> .k2-fswap)) {
+  grid-template-rows: minmax(20px, auto) auto 1fr;
+}
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version {
+  grid-row: 1 / -1;
+}
+.k2-ui .k2-frow > .k2-fswap,
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version:where(:has(> .k2-field:only-child)),
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version > .k2-field:where(:only-child) {
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+  row-gap: 4px;
+}
 /* a form reads down one column of a fixed width: its fields never run across a wide pane (settings stand as rows) */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside) {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside, .k2-fswap) {
   max-width: 600px;
 }
 /* a control in the flow of a column without a field, such as a reply box in a band or a colour in a popover, stands
@@ -10397,6 +11156,9 @@
 .k2-ui .k2-field-message {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+  /* WebKit lays an error that takes the hint's place out without a height at first: at the end of a scrolled dialog
+     that cut the scroll place, and the fields moved by this line */
+  min-height: 16px;
 }
 /* the message takes the room under the quick values along, so what follows keeps its distance */
 .k2-ui .k2-presets + .k2-field-message {
@@ -13171,6 +13933,8 @@
 .k2-ui .k2-notice-title {
   font-weight: 600;
   grid-column: words;
+  /* a long name without a space, such as a file's, breaks instead of running out of the notice */
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-notice-title > .k2-notice-meta {
   font: var(--k2-t-meta);
@@ -13182,6 +13946,7 @@
   font: var(--k2-t-row);
   color: var(--k2-text-2);
   grid-column: words;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-notice[data-title] .k2-notice-text {
   grid-column: words-start / -1;
@@ -15566,6 +16331,14 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* The words of a wide dialog's status wrap beside its buttons: two lines are as high as a button, so they come, grow
+   and go without moving the foot or the content. Without 240 px beside the buttons they take their
+   own line above, and so does content with a width of its own, such as a text that is quoted. */
+.k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty]) {
+  flex: 1 1 240px;
+  min-width: min-content;
+  margin-block: -2px;
+}
 /* a way to another task at the start of the foot gives its place to the status while the status has words; the
    phone's sheet leaves it out (its foot holds only the buttons) */
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status:not([data-empty])) > .k2-dialog-aside,
@@ -15662,14 +16435,27 @@
   padding-top: 16px;
 }
 /* The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking
-   the room the others leave. A status stands on a line of its own above them, short or long, so its coming or going
-   (a failed save) leaves every button its size and place; the sheet stands on the window's bottom, so the foot grows
-   up. A docked UnsavedBar keeps its own line. */
+   the room the others leave. A status stands above them. The sheet stands on the window's bottom, so a foot that grew
+   would take the room of the content and move or cover its fields: a dialog that has a status keeps the place of two
+   lines from the start, also while there are no words (`data-empty="placed"`), unless it has no buttons either. A
+   docked UnsavedBar keeps its own line. */
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: 48px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty]) {
-  flex-basis: 100%;
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty=""], [data-empty]:has(+ .k2-bar-end[data-empty])) {
+  position: static;
+  flex: 1 0 100%;
+  width: auto;
+  height: auto;
+  min-height: 40px;
+  overflow: visible;
+  clip-path: none;
+  /* one line stands next to the buttons it speaks of */
+  align-content: end;
 }
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
   flex: 1;
@@ -16400,6 +17186,7 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  overflow-anchor: none;
   outline: none;
   touch-action: pan-x pan-y;
 }
@@ -16614,6 +17401,38 @@
   max-width: calc(100% - 24px);
   padding: 10px 14px;
   transform: translateX(-50%);
+}
+
+/* A newer state of the shown file takes a while: a thin line on the top edge, over the file, so nothing moves. */
+.k2-ui .k2-lightbox-newer {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--k2-data-blue) 15%, transparent);
+  pointer-events: none;
+}
+.k2-ui .k2-lightbox-newer::after {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: var(--k2-data-blue);
+  content: "";
+  animation: k2-lightbox-newer 900ms ease-in-out infinite;
+}
+@keyframes k2-lightbox-newer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(286%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-lightbox-newer::after {
+    width: 100%;
+    animation: none;
+  }
 }
 
 /* A text on its sheet: the reading measure and the type of a page, with its own first heading. */
@@ -18983,8 +19802,19 @@
   flex: none;
   height: var(--k2-h-control-small);
 }
-/* the end fade of a column gives way while the bar stands at its bottom: it would wash the bar out */
-.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+/* the end fade of a column gives way while a floating bar stands at its bottom, the save bar or the bar of what is
+   chosen: the mask covers everything in the column and would wash the bar out. The bar of a list in a column of
+   another pane (below) stands at the bottom of that outer column, so the rule names the paths down to it; never a
+   search through everything the column holds, which the browser would repeat with every change in it */
+.k2-ui
+  .k2-split
+  > .k2-pane
+  > .k2-scroll:has(
+    > .k2-unsaved,
+    > .k2-selbar[data-on],
+    > .k2-pane > .k2-scroll > .k2-selbar[data-on],
+    > .k2-split > .k2-pane > .k2-scroll > .k2-selbar[data-on]
+  ) {
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -21120,7 +21950,7 @@
     border-left: 0;
     border-top: var(--k2-hairline);
   }
-  .k2-ui .k2-frow {
+  .k2-ui .k2-frow:where(:not([data-pair])) {
     grid-auto-flow: row;
     grid-template-rows: none;
     row-gap: 12px;
@@ -21135,21 +21965,32 @@
     grid-area: 1 / 1 / 4;
     grid-template-rows: subgrid;
   }
-  .k2-ui .k2-frow > * {
+  .k2-ui .k2-frow:where(:not([data-pair])) > * {
     grid-row: auto;
   }
-  .k2-ui .k2-frow > .k2-field {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field {
     grid-row: auto;
     grid-template-rows: minmax(20px, auto) auto auto;
   }
-  .k2-ui .k2-frow > .k2-field:where([data-unlabelled]) {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field:where([data-unlabelled]) {
     grid-template-rows: none;
   }
-  .k2-ui .k2-frow > .k2-field > .k2-field-label {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field > .k2-field-label {
     align-self: center;
   }
-  .k2-ui .k2-frow > .k2-field > .k2-field-action {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field > .k2-field-action {
     align-self: auto;
+  }
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap {
+    grid-row: auto;
+    grid-template-rows: none;
+  }
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > fieldset > .k2-fswap-version > .k2-field {
+    grid-row: auto;
+    grid-template-rows: minmax(20px, auto) auto auto;
+  }
+  .k2-ui .k2-frow[data-pair] {
+    column-gap: 10px;
   }
   .k2-ui .k2-steps {
     grid-template-columns: minmax(0, 1fr);
@@ -23850,7 +24691,7 @@
 
 /* Phone fields use the same below-768 query as the slider and the phone layout, including fractional widths.
    Keep the token local: buttons, bars and their folding geometry still use 36/28 px. A coarse pointer alone
-   only enlarges the small buttons' hit areas (above); it does not turn a wide touch screen into a phone form.
+   only enlarges hit areas (above); it does not turn a wide touch screen into a phone form.
    A folded search keeps its 36 px icon width; the field height does not set the head's folding geometry. */
 @media not all and (min-width: 1024px) {
   /* A lazy field's reserved space uses the same height as the field it replaces. */
@@ -23871,6 +24712,8 @@
   .k2-ui .k2-fed-field > .k2-input > input,
   .k2-ui .k2-input[data-tags] > .k2-chip,
   .k2-ui .k2-input > :is(input, textarea, .k2-time-seg, .k2-time-sep),
+  /* the filter line sets its field's role by a heavier rule, so it is named with its weight */
+  .k2-ui .k2-fbar[data-search] .k2-fbar-search input,
   .k2-ui .k2-code > input,
   .k2-ui .k2-code-box {
     font-size: 16px;

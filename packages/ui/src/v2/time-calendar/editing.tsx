@@ -32,7 +32,12 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
   const [attached, setAttached] = createSignal<Attached>();
   const find = (id: string) => attached()?.clicks.find(id);
   const saving: Saving = createSaving(calendar, save, find);
-  const creating = createCreating(calendar, { marks, saving: () => saving, focusDay: () => attached()?.clicks.anyDay() });
+  const creating = createCreating(calendar, {
+    marks,
+    saving: () => saving,
+    focusDay: () => attached()?.clicks.nearest(undefined, undefined),
+    endPress: () => attached()?.clicks.press.cancel(),
+  });
   let carry: Carry | undefined;
 
   /** Where someone clicked or went with the keyboard last. */

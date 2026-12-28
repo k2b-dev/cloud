@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../test/browser";
+import { browserName, launchBrowser, marksOnceOver, recordMarks, settled } from "../../test/browser";
 import { layoutProblems } from "../../test/layout-check";
+import { scrolledAfterOneFrameDrag } from "../../test/one-frame-drag";
 import { overflowFixture, testCalendarOverflow } from "./calendar-overflow.browser-suite";
 
 // Uniform weeks, sticky geometry, pinned focus, and edge autoscroll need a real engine and the shipped CSS.
@@ -348,21 +349,25 @@ describe(`continuous month in ${browserName}`, () => {
     const page = await open("no-preference");
     try {
       await scrollRow(page, "2026-11-09");
+      // The pulse ends by itself after a second, possibly before the test gets to look.
+      await page.evaluate(recordMarks, { selector: "[data-pulse='true']", name: "data-calendar-day-key" });
+      const pulse = "2026-10-09";
+      const lasting = 600;
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
-      await page.locator(`${cell("2026-10-09")} [data-pulse="true"]`).waitFor();
-      await page.waitForFunction(() => !document.querySelector("[data-pulse='true']"));
+      expect(await marksOnceOver(page, { lasting })).toEqual([pulse]);
+      await settled(page);
       await scrollRow(page, "2026-11-09");
       await page.locator("body").click({ position: { x: 1, y: 1 } });
       await page.keyboard.press("h");
       await atWeek(page, "2026-09-28");
-      await page.locator(`${cell("2026-10-09")} [data-pulse="true"]`).waitFor();
+      expect(await marksOnceOver(page, { lasting, count: 2 })).toEqual([pulse, pulse]);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.waitForFunction(() => !document.querySelector("[data-pulse='true']"));
+      await settled(page);
       await scrollRow(page, "2026-11-09");
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
-      expect(await page.locator("[data-pulse='true']").count()).toBe(0);
+      expect(await marksOnceOver(page, { lasting, count: 2 })).toEqual([pulse, pulse]);
     } finally {
       await page.close();
     }
@@ -419,6 +424,49 @@ describe(`continuous month in ${browserName}`, () => {
       await page.close();
     }
   }, 30_000);
+  // #6727: a busy machine delivers a whole quick drag between two frames, which left the view still at the edge.
+  for (const gesture of ["selection", "entry"] as const)
+    for (const edge of ["top", "bottom"] as const)
+      test(`a drag of ${gesture === "entry" ? "an entry" : "a selection"} to the ${edge} edge before the first frame scrolls on`, async () => {
+        const page = await open();
+        try {
+          const grid = (await page.locator(GRID).boundingBox())!;
+          const day = (await page.locator(cell(gesture === "entry" ? "2026-10-09" : "2026-10-16")).boundingBox())!;
+          const bar = (await page.locator(".k2b-calendar-event", { hasText: "Fair setup" }).first().boundingBox())!;
+          const x = day.x + day.width / 2;
+          const scrolled = await scrolledAfterOneFrameDrag(page, GRID, async () => {
+            await page.mouse.move(x, gesture === "entry" ? bar.y + bar.height / 2 : day.y + day.height - 8);
+            await page.mouse.down();
+            await page.mouse.move(x, edge === "top" ? grid.y + 4 : grid.y + grid.height - 4, { steps: 8 });
+          });
+          if (edge === "top") expect(scrolled).toBeLessThan(-30);
+          else expect(scrolled).toBeGreaterThan(30);
+          await page.mouse.up();
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
+  test("a drag along the last row on screen selects its days and leaves the view still", async () => {
+    const page = await open();
+    try {
+      const grid = (await page.locator(GRID).boundingBox())!;
+      const from = (await page.locator(cell("2026-10-09")).boundingBox())!;
+      const to = (await page.locator(cell("2026-10-06")).boundingBox())!;
+      const y = grid.y + grid.height - 20;
+      const scrolled = await scrolledAfterOneFrameDrag(page, GRID, async () => {
+        await page.mouse.move(from.x + from.width / 2, y);
+        await page.mouse.down();
+        await page.mouse.move(to.x + to.width / 2, y, { steps: 8 });
+      });
+      expect(scrolled).toBe(0);
+      await page.mouse.up();
+      expect(await page.locator('[aria-selected="true"]').count()).toBe(4);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   // #922: Alt (Option) held when the bar is let go copies it; the bar keeps its place and look while Alt is held.
   test("a drag with Alt copies a bar and leaves it in place; letting Alt go on the way moves it", async () => {
     const page = await open();

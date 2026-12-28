@@ -39,6 +39,8 @@ afterAll(async () => {
 const open = async (scenario: string, width = 390, lang = "de") => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   await page.clock.install({ time: new Date("2026-11-07T12:00:00Z") });
+  // The test's clock moves only with `runFor`. Left running, a slow machine finishes a measurement before the test looks.
+  await page.clock.pauseAt(new Date("2026-11-07T12:00:01Z"));
   await page.goto(`${server.url.href}?scenario=${scenario}&lang=${lang}`);
   await page.locator('[data-k2-part="Pane"]').first().waitFor();
   return page;
@@ -163,7 +165,9 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       const initial = await geometry(page);
       expect(await lead(page)).toBe("Bereit zur Messung");
       await page.getByRole("button", { name: "Test starten", exact: true }).click();
-      await page.clock.runFor(1_000);
+      // The download starts after nine pings of 12 ms. Its curve has a first line when it has two values, 1 s into the
+      // download, and its ramp-up lasts 1.5 s. 1.375 s after the start is between the two.
+      await page.clock.runFor(1_375);
       await settled(page);
       expect(await lead(page)).toMatch(/noch <\d+ s/);
       expect(await terminal(page).textContent()).toMatch(/noch <\d+ s/);

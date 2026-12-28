@@ -183,7 +183,7 @@ export const createCarry = (options: CarryOptions) => {
       if (byMinutes && rect && entry && !entry.task) {
         const column = calendar.columns().column;
         made = blockOf({ entry, title }, rect.height, { long: "", short: "" });
-        made.style.setProperty("--tcal-wide", px(Math.min(column - 7, 280)));
+        made.style.setProperty("--tcal-breadth", px(Math.min(column - 7, 280)));
         made.style.width = px(Math.min(column - 7, 280));
         made.style.height = px(rect.height);
         ghostText = made.querySelector<HTMLElement>(".k2-tcal-time")!;

@@ -5,6 +5,7 @@ import { LocaleProvider } from "../src/intl/locale";
 import { Select } from "../src/v2/controls";
 import { Menu } from "../src/v2/menu";
 import { Dialog } from "../src/v2/overlays";
+import { SegmentedControl } from "../src/v2/segmented";
 import type { Calendar } from "../src/v2/time-calendar/calendar";
 import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
@@ -29,6 +30,10 @@ export type CalendarScene = {
   locale?: string;
   step?: TimeCalendarPlace["step"];
   date?: string;
+  /** Where the picture begins, as an address has it after someone rolled on. */
+  from?: string;
+  /** The page gives every place back it hears of, together with this, as one that remembers how tall an hour was. */
+  remembers?: Partial<TimeCalendarPlace>;
   /** Views that only draw days (`trial`), or the real ones. */
   views?: "trial" | "real";
   steps?: TimeCalendarProps["steps"];
@@ -59,10 +64,16 @@ export type CalendarScene = {
   menus?: boolean;
   /** The page has a menu and a select of its own beside the calendar. */
   around?: boolean;
+  /** The calendar stands in an open dialog: one of the browser, or the one of v2. */
+  inside?: "native" | "v2";
+  /** Two calendars with the same events in `#one` and `#two`, and the page hides the second one. */
+  twice?: boolean;
   /** Answers every request after so many ms, and says until then that the days are loading. */
   answers?: number;
   /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
   manual?: boolean;
+  /** Shows a `SegmentedControl` above the calendar, to compare the slider with. */
+  segmented?: boolean;
 };
 
 /** A change that the page heard of, with its times on the clock of UTC. */
@@ -98,9 +109,13 @@ export type CalendarPage = {
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
   clock?: ManualClock;
+  /** The application wants to go there, so the page adds the next `go`. */
   setPlace: (place: TimeCalendarPlace) => void;
+  /** Only gives a place back, as an address or a store does. */
+  giveBack: (place: TimeCalendarPlace) => void;
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
+  setOmitted: (omitted: Record<string, number> | undefined) => void;
   setOpen: (id: string | undefined) => void;
   setWeekStart: (day: 0 | 1) => void;
   setSteps: (steps: TimeCalendarProps["steps"]) => void;
@@ -127,7 +142,8 @@ const spied = (entry: ViewEntry): ViewEntry => ({
   name: entry.name,
   view: (props) => {
     onMount(() => {
-      window.calendarPage.calendar = props.calendar;
+      // The first pictures for other sizes come after the one of the calendar itself, and each has a copy that is never measured.
+      if (props.calendar.measured() || !window.calendarPage.calendar) window.calendarPage.calendar = props.calendar;
     });
     return entry.view(props);
   },
@@ -135,11 +151,23 @@ const spied = (entry: ViewEntry): ViewEntry => ({
 const trial = trialViews.map(spied);
 const real = views.map(spied);
 
+const segments = [
+  { value: "rows", label: "Zeilen" },
+  { value: "cards", label: "Karten" },
+  { value: "board", label: "Tafel" },
+];
+
 export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const { scene } = props;
-  const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: scene.step ?? "week", date: scene.date ?? "2027-03-17" });
+  const [place, setPlace] = createSignal<TimeCalendarPlace>({
+    step: scene.step ?? "week",
+    date: scene.date ?? "2027-03-17",
+    ...(scene.from !== undefined && { from: scene.from }),
+    ...scene.remembers,
+  });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
+  const [omitted, setOmitted] = createSignal(scene.omitted);
   const [weekStart, setWeekStart] = createSignal(scene.weekStart);
   const [steps, setSteps] = createSignal(scene.steps);
   const [writes, setWrites] = createSignal(true);
@@ -147,6 +175,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [open, setOpen] = createSignal(scene.open);
   const [creates, setCreates] = createSignal(true);
   const [there, setThere] = createSignal(true);
+  let go = 0;
   const page: CalendarPage = {
     places: [],
     known: place(),
@@ -158,12 +187,14 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     changes: [],
     heard: [],
     clock,
-    setPlace: (next) => {
+    setPlace: (next) => page.giveBack({ ...next, go: ++go }),
+    giveBack: (next) => {
       page.known = next;
       setPlace(next);
     },
     setLoad,
     setEvents,
+    setOmitted,
     setOpen,
     setWeekStart,
     setSteps,
@@ -226,52 +257,83 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   // the guard of the test browser fails a test in which the calendar reads one outside any owner.
   const given = () => true;
   const own = <T,>(value: T) => value;
+  const [opened, setOpened] = createSignal(false);
+  onMount(() => setOpened(true));
+  const Frame = () => (
+    <Show when={there()}>
+      <TimeCalendarFrame
+        clock={clock}
+        views={scene.views === "real" ? real : trial}
+        events={given() ? events() : []}
+        timeZone={given() ? own(scene.timeZone ?? "Europe/Berlin") : ""}
+        now={given() ? own(scene.now ?? "2027-03-10T09:24:00Z") : ""}
+        weekStart={given() ? weekStart() : undefined}
+        steps={given() ? steps() : undefined}
+        times={given() ? own(scene.times) : undefined}
+        place={given() ? place() : own(page.known)}
+        load={given() ? load() : undefined}
+        omitted={given() ? omitted() : undefined}
+        loadDay={given() ? own(loadDay) : undefined}
+        open={given() ? open() : undefined}
+        card={given() ? own(scene.card) : undefined}
+        onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
+        onCheck={scene.checks ? own(check) : undefined}
+        onCreate={creates() && writes() ? own(edits.onCreate) : undefined}
+        onMove={writes() ? own(edits.onMove) : undefined}
+        onResize={writes() ? own(edits.onResize) : undefined}
+        onCopy={writes() ? own(edits.onCopy) : undefined}
+        createKinds={given() ? own(scene.createKinds) : undefined}
+        onCreateMore={scene.more ? own(more) : undefined}
+        eventMenu={scene.menus ? own(eventMenu) : undefined}
+        freeMenu={scene.menus ? own(freeMenu) : undefined}
+        controller={
+          given()
+            ? own((controller: TimeCalendarController) => {
+                page.controller = controller;
+              })
+            : undefined
+        }
+        onPlaceChange={
+          given()
+            ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
+                page.known = next;
+                page.places.push([next, history]);
+                if (scene.remembers) page.giveBack({ ...next, ...scene.remembers });
+              })
+            : undefined
+        }
+        onVisibleChange={given() ? own(({ from, to }: TimeCalendarRange) => page.ranges.push(`${from} ${to}`)) : undefined}
+        onNeed={given() ? own(need) : undefined}
+      />
+    </Show>
+  );
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
-      <Show when={there()}>
-        <TimeCalendarFrame
-          clock={clock}
-          views={scene.views === "real" ? real : trial}
-          events={given() ? events() : []}
-          timeZone={given() ? own(scene.timeZone ?? "Europe/Berlin") : ""}
-          now={given() ? own(scene.now ?? "2027-03-10T09:24:00Z") : ""}
-          weekStart={given() ? weekStart() : undefined}
-          steps={given() ? steps() : undefined}
-          times={given() ? own(scene.times) : undefined}
-          place={given() ? place() : own(page.known)}
-          load={given() ? load() : undefined}
-          omitted={given() ? own(scene.omitted) : undefined}
-          loadDay={given() ? own(loadDay) : undefined}
-          open={given() ? open() : undefined}
-          card={given() ? own(scene.card) : undefined}
-          onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
-          onCheck={scene.checks ? own(check) : undefined}
-          onCreate={creates() && writes() ? own(edits.onCreate) : undefined}
-          onMove={writes() ? own(edits.onMove) : undefined}
-          onResize={writes() ? own(edits.onResize) : undefined}
-          onCopy={writes() ? own(edits.onCopy) : undefined}
-          createKinds={given() ? own(scene.createKinds) : undefined}
-          onCreateMore={scene.more ? own(more) : undefined}
-          eventMenu={scene.menus ? own(eventMenu) : undefined}
-          freeMenu={scene.menus ? own(freeMenu) : undefined}
-          controller={
-            given()
-              ? own((controller: TimeCalendarController) => {
-                  page.controller = controller;
-                })
-              : undefined
-          }
-          onPlaceChange={
-            given()
-              ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
-                  page.known = next;
-                  page.places.push([next, history]);
-                })
-              : undefined
-          }
-          onVisibleChange={given() ? own(({ from, to }: TimeCalendarRange) => page.ranges.push(`${from} ${to}`)) : undefined}
-          onNeed={given() ? own(need) : undefined}
-        />
+      <Show when={scene.segmented}>
+        <SegmentedControl label="Ansicht" value="cards" options={segments} />
+      </Show>
+      <Show when={!scene.inside && !scene.twice}>
+        <Frame />
+      </Show>
+      <Show when={scene.twice}>
+        <div id="one" style={{ height: "100%" }}>
+          <Frame />
+        </div>
+        <div id="two" style={{ height: "100%", display: "none" }}>
+          <Frame />
+        </div>
+      </Show>
+      <Show when={scene.inside === "native"}>
+        <dialog ref={(dialog) => onMount(() => dialog.showModal())} style={{ width: "1000px", height: "700px" }}>
+          <Frame />
+        </dialog>
+      </Show>
+      <Show when={scene.inside === "v2"}>
+        <Dialog title="Termin" stage open={opened()} onOpenChange={setOpened} foot={<button type="button">Fertig</button>}>
+          <div style={{ height: "560px" }}>
+            <Frame />
+          </div>
+        </Dialog>
       </Show>
       <Show when={scene.around}>
         <div style={{ position: "fixed", bottom: "0", right: "0", width: "200px" }}>

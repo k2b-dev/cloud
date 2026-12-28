@@ -17,6 +17,8 @@ declare global {
     __fail: () => void;
     __errors: string[];
     __calls: number;
+    /** Ends the outcome action that is running. */
+    __release?: () => void;
     __request: () => void;
     __reopen: () => void;
     __sendFailed: () => void;
@@ -25,6 +27,9 @@ declare global {
     __settle: (failed?: boolean) => void;
   }
 }
+
+/** An action's server call, which answers only when the test says so. */
+const held = () => new Promise<void>((settle) => (window.__release = settle));
 
 function TimelineWidthFixture() {
   return (
@@ -168,7 +173,7 @@ function Fixture() {
         label: "Send again",
         onSelect: async () => {
           window.__calls++;
-          await new Promise((settle) => setTimeout(settle, 200));
+          await held();
           throw new Error("offline");
         },
       },
@@ -181,7 +186,7 @@ function Fixture() {
         label: "Retry sending",
         onSelect: async () => {
           setCurrent("retrying");
-          await new Promise((settle) => setTimeout(settle, 300));
+          await held();
           setCurrent("retried");
         },
       },
@@ -198,7 +203,7 @@ function Fixture() {
         onSelect: async () => {
           setCurrent("running");
           setState("sending");
-          await new Promise((settle) => setTimeout(settle, 150));
+          await held();
           setState("open");
         },
       },

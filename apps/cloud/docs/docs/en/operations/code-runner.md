@@ -698,6 +698,18 @@ Names for additional grant targets require independent viewer-authorized reader
 composition at the consuming page. The one-child-Query limit and runner settings
 are unchanged.
 
+## Files in pieces
+
+A script that writes a file in pieces sends them through
+`/_internal/code/runner/pieces`, one at a time, for lasting Code and for scripts
+in a chat. As with output, the credential of the attempt is the proof: the run
+token or the lease key of the chat job, which the sandbox never receives. Core
+checks that the attempt is still running when a file starts and when it ends. A
+piece between them must carry the credential that started the file. Pieces have
+their own place beside the calls of a run, so a generator can call applications.
+Update Core, the Assistant and the runner together. See
+[Temporary generated files](/en/docs/operations/code-runtime#temporary-generated-files).
+
 ## Code output boundary and rollout
 
 Cloud hides known secret values in output to protect against accidental

@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import type axeCore from "axe-core";
 import { launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
@@ -21,16 +19,8 @@ import {
   runClock,
   soon,
 } from "../../../test/time-calendar-hand";
-import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
+import { axeFaults, type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
-
-declare global {
-  interface Window {
-    axe?: typeof axeCore;
-  }
-}
-
-const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 
 /** Drawing something new over days and hours, with the mouse and with a finger. */
 
@@ -193,27 +183,13 @@ test("a finger that only trembles while it holds changes neither what it marks n
 
 test("the calendar passes axe while something moves, light and dark", async () => {
   await pages.open(week(), WIDE, async (page) => {
-    await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
       await nextFrames(page);
       await page.waitForFunction(() =>
         document.getAnimations().every((animation) => animation.timeline !== document.timeline || animation.playState !== "running"),
       );
-      const found = await page.evaluate(async () => {
-        const result = await window.axe!.run(document.body, {
-          elementRef: true,
-          rules: { "label-content-name-mismatch": { enabled: false } },
-          resultTypes: ["violations"],
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-        });
-        // The entry in the hand stands back on purpose, and a short event is as low as its time.
-        const meant = "[data-carried], .k2-tcal-hours .k2-tcal-entry";
-        return result.violations.flatMap(({ id, nodes }) =>
-          nodes
-            .filter(({ element }) => !element?.closest(meant))
-            .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
-        );
-      });
+      // The entry in the hand stands back, and a short event is as low as its time.
+      const found = await axeFaults(page, ".k2-tcal-hours .k2-tcal-entry", "[data-carried]");
       expect({ state, found }).toEqual({ state, found: [] });
     };
     for (const theme of ["light", "dark"]) {

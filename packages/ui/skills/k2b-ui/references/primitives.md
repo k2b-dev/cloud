@@ -654,6 +654,15 @@ A detail shows a 4:3 picture with `<Preview label={name} icon="camera" image={ph
 The optional caption appears under the icon only when there is no image
 address. A slow or broken image keeps the icon alone.
 
+`count="6 photos"` puts a number of photos on the bottom right corner, across
+from `kind`. Pass the finished words: the application decides on language and
+plural. Assistive technology reads them with `label`. The count stays while the
+picture loads or fails. With the `emptyText` caption there is no count.
+
+The count stands in white on a dark, slightly transparent gray, the same in
+light and dark mode and in every application; it never takes `color`. While a
+count shows, `kind` has the same ground, so both labels match.
+
 ### MediaSplit
 
 Place a lead picture and its thumbnails beside a description. Pass a fragment
@@ -879,12 +888,22 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Pending
 
-Use `Pending` above a list in the same scrolling pane. Supply a title and
-one item per kind of work. Each item takes `label`, optional `mark`,
-`count`, `detail`, `amount`, `due`, `end` and a row destination. A hint
-without a count starts directly beside the mark. With three or more items,
-two columns start at 760 px of section width. An empty array removes the
-section. See `filtered-table.tsx`.
+Use `Pending` above a list in the same scrolling pane. Supply a `label`,
+which names the section for screen readers, and one item per kind of work.
+Each item is a tile with `label`, optional `mark`, `count`, `detail`,
+`amount`, `due`, `end` and a destination (`href` or `onOpen`). An empty array
+removes the section. See `filtered-table.tsx`.
+
+A tile can set a filter. Pass `current` while its filter is set, and give it
+the target that takes the filter away. Count the items without that filter,
+so the tiles stay. Keep the `label` of an item the same in both states: it
+says which tile keeps the focus. Changing numbers belong in `count`.
+
+The section decides the layout, so add no grid and no fold of your own: one
+column below 880 px of section width, two from 880, three from 1560 (four
+tiles stay in two) and four from 2340. Below 520 px a list of five or more
+shows three tiles and "Show more". While the first items load, pass `loading`
+to hold the space. Keep the old items during a refresh.
 
 ### Table
 
@@ -1461,7 +1480,7 @@ of a span and optional server time `now`. Give the bar a `label`.
   `oklch()` or `var(--…)`; anything else renders neutral. For a hex colour
   the primitives derive readable foregrounds themselves (symbols and bars
   3:1, type 4.5:1, light and dark), so a pale yellow works too.
-- `Preview`: `label`, `icon`, `color`, `image`, `kind`. The large picture of
+- `Preview`: `label`, `icon`, `color`, `image`, `kind`, `count`. The large picture of
   the open thing at the top of its detail, 4:3 from text edge to text edge;
   the symbol stands while it loads, fails or is missing.
 
@@ -1540,7 +1559,10 @@ Use one tile for an action, destination or choice. The parent owns layout.
 Tiles may stand one below the other directly in a section, a dialog, its form or
 a popover: they keep the text edge there, as a field does. Put them in
 `Inline wrap` to share a line.
-Give it a `label`, optional `description` and either `icon` or `visual`.
+Give it a `label`, optional `description` and one of `icon`, `visual` or
+`picture` (above the words, drawn from `Picture`; every tile of the group has
+one or none has). A `description` that can change names its other sentence in
+`reserve`, so the tile keeps its height.
 Destinations use `href`, optionally `onNavigate` and `current`. Actions
 use `onClick` and may expose `pressed`.
 
@@ -1573,7 +1595,9 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
-  `Row` does this for its `action`), `flush` (a `ghost` or `text` button
+  `Row` does this for its `action`), `evenDigits` (words with
+  a day or number that changes while the button shows keep their width),
+  `flush` (a `ghost` or `text` button
   with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
   longest value even inside a wrapper that fits its contents),
@@ -1628,6 +1652,11 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   sits on the next label. `Field.Row`
   aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone).
   Pass a removal button as `end` to align it with the controls, or with the first control on a phone.
+  `pair` keeps two fields with short values side by side on the phone too.
+  `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
+  dialog keeps its size when the choice changes. The hidden versions keep their text and are out of the form: a
+  required field in one holds nothing up, and its value is not sent. Never put it in a `Field.Row` with `end`: put it
+  below that row, or the button in a row of its own.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
@@ -1678,7 +1707,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
-  server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
+  server's page on, and grows with its words up to ten lines, then scrolls;
+  with `still` it keeps its `rows` and scrolls inside, for a short note in a
+  dialog where nothing may move), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
   `onKeyDown` (Enter to search, Escape to clear; while
   `isComposingKey(event)` from `@k2b/stdlib/browser` is true, Enter
   belongs to the input method and must not search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
@@ -1988,11 +2019,23 @@ For mutation outcomes follow [Changes](data.md#changes).
   technology. `cards` (one to choose) shows options that need a line each
   to tell them apart, such as the template of a new base, as cards two to
   a row: an option adds `mark` (`{ icon, color }`, 28 px) and `meta` (a
-  quiet line that wraps, never cut); the point stands at the card's end and
+  quiet line that wraps, never cut; where an option below can change that line,
+  the other line goes in `reserve`, so the card keeps its height); the point stands at the card's end and
   the chosen card has the accent's edge. On the phone the cards are one
   list of 56 px rows, the chosen row tinted. They stay radio points: one Tab
-  stop, arrows move, the form sends the value.
+  stop, arrows move, the form sends the value. An option's `picture`
+  (instead of `mark`, on every option or on none) stands above the words:
+  two or three cards share a line in a `wide` dialog, four stand two by
+  two, on the phone they stand below each other. When to use one: skill
+  `cloud-ui`, "Choices in a dialog".
   A Field's `error` also describes each Choice input and marks its checkbox or radio invalid, with a red border until the error clears.
+- `Picture`: the shapes of such a picture for `Choice` and `TileButton`,
+  written one after the other, no CSS: `Sign` (`icon`, `color`, `corner`),
+  `Arrow` (`from` the side that takes the first step; carries its children),
+  `Gap` (`dotted`), `Row`, `Faces` (`people`), `Bubble`, `House`, `Lines`,
+  `Sheet`, `Value`, `Seal` (`icon`, `tone`), `Page` (`shows`), `Phone`,
+  `Monitor`, `Day` (`text`, `state`, `tone`), `File` (`state`), `View`
+  (`kind`).
 - `SegmentedControl`: two to five short values side by side on one grey
   track, the chosen one raised in white, the only control with a shadow
   (a format, a unit): `options: { value, label, icon? }[]`,
@@ -2062,6 +2105,14 @@ For mutation outcomes follow [Changes](data.md#changes).
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and
   restores without reloading. Use stable items and forward abort signals.
+  For a file that is made again while it shows, such as a draft, pass a new
+  item per version with the same `stateOf`, an identity no other file has.
+  The page, place, scale and rotation stay until the newer version is drawn.
+  Pass the item as soon as the work on the version starts and let its `src`
+  wait for it, so the viewer shows the wait and a failure. `onShown` tells
+  which item stands in the viewer now, of every kind, also `content` and a file
+  without a preview. It passes `undefined` after a failure and while another
+  file or a version of another kind loads.
   In a column, dialog, panel, tab or unfolded result that names the file,
   reserve its height and add `compact`. Keep square edges and one strip of
   tools below, between two lines. Put **Open large preview** with
@@ -2513,8 +2564,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Below 1024 px a regular dialog becomes a sheet from the bottom
   that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
-  others leave; a `status` stands on a line of its own above them, short or
-  long, so its coming or going leaves every button its size and place.
+  others leave; a `status` stands above them. A dialog that has one keeps
+  the place of two lines there from the start, also while it is `undefined`.
   Buttons that do not fit side by side stand below each other in their
   order, the main one last, and a label longer than a line wraps in its
   button, so write each label in full. In a sheet too low for them the foot
@@ -2531,15 +2582,19 @@ For a button whose only deed is its menu, use `Menu` with words or an
   foot carry their clear line. On the phone the sheet takes the window's
   height. `status` is one quiet line at the start of the foot, beside the
   buttons, announced when it changes: what the choice holds or why the
-  main action waits ("3 files · 1.5 of 25 MB"). A status that does not
-  fit beside the buttons takes a line of its own above them and wraps
-  there; the buttons stay at the end under it. A status that changes while
+  main action waits ("3 files · 1.5 of 25 MB"). In a `wide` dialog it
+  wraps beside the buttons: two lines are as high as a button, so words
+  that come, grow to two lines or go move nothing. In a regular dialog a
+  status that does not fit beside the buttons takes a line of its own above
+  them and wraps there; the buttons stay at the end under it. A longer one
+  that changes while
   the dialog is open keeps the dialog's top, its content and its fields in
   place: the dialog grows down while it has air, then the content gives
   room and scrolls, never past the end of the focused field; past that the
   dialog moves up, then the content scrolls as little as shows the field.
   A sheet keeps its box (growing would move the field under the finger):
-  its content gives the room and scrolls. There is no other
+  two lines have their place, and only for a third the content gives the
+  room and scrolls. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
@@ -2549,12 +2604,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `busy` while the main action runs (a base being made): nothing closes the
   dialog, the close button included, so the result (a new page or an error)
   has a place; keep the screen's Cancel disabled as long. Say a failed
-  action in `status` (`Text tone="bad"`): it moves nothing, and a long one
-  wraps as plain words do.
+  action in `status` (`Text tone="bad"`), at most two lines, and pass
+  `undefined` before.
   `footStart` is a quiet way to another task at the start of the foot, such
   as a text button "From a file" beside the buttons of "New base";
   while the status has words they take its place. The phone's sheet leaves
   it out, so offer that task another way there.
+  `firstFocus` names the field that takes the focus where that is not the first
+  one, such as the name below a question that is answered already; the phone
+  still skips text fields.
   From the first press or key in it, a dialog keeps its top: content that
   grows (the part a choice shows) does not centre it again, it grows down.
   A dialog about one thing (a base to export, a field to change) carries
@@ -2784,7 +2842,12 @@ spacing and level-three section headings.
   middle, in the shape of `UnsavedBar` (across the pane on the phone, where
   the floating main action gives way). Put it last in the `Pane` of the list, also while
   nothing is chosen: its room stays at the end of the list, so nothing
-  moves when it comes. Below 600 px of the pane the actions keep their
+  moves when it comes. A column of a split fades its end while more lies
+  below. While entries are chosen, the column at whose bottom the bar stands
+  does not fade, so the bar keeps its colour: the list's own column, or the
+  column around the pane or split that holds the list. Deeper nesting, such
+  as a split in a split inside a column, still fades the bar.
+  Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
   deed that destroys stands best in `more`, `danger`, and asks first; on the solid
   bar an action with `danger` keeps the bar's ink and is red in the "…". While

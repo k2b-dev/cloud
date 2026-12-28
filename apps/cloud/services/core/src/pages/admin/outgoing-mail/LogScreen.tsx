@@ -395,9 +395,9 @@ export default function LogScreen(props: LogScreenProps) {
             <Section
               icon="eye"
               title={t().contentSection}
-              summary={t().contentHint}
+              summary={record()!.carriesAccess ? undefined : t().contentHint}
               actions={
-                !body() && !purged()
+                !body() && !purged() && !record()!.carriesAccess
                   ? [{ label: t().showContent, icon: "eye", onClick: () => void showContent(), disabled: busy() }]
                   : undefined
               }
@@ -409,8 +409,15 @@ export default function LogScreen(props: LogScreenProps) {
                   </Notice>
                 )}
               </Show>
-              <Show when={purged()}>
-                <Text muted>{t().contentPurged}</Text>
+              <Show
+                when={record()!.carriesAccess}
+                fallback={
+                  <Show when={purged()}>
+                    <Text muted>{t().contentPurged}</Text>
+                  </Show>
+                }
+              >
+                <Text muted>{purged() ? t().contentAccessPurged : t().contentAccess}</Text>
               </Show>
               <Show when={contentLoading()}>
                 {/* k2b-ui gap: Prose has no loading shape; the first body has no known text/HTML shape yet. */}

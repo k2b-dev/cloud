@@ -6,7 +6,7 @@ import { SegmentedControl } from "../segmented";
 import { useCalendar } from "./calendar";
 import type { Creating } from "./creating";
 import { editMessages } from "./edit-messages";
-import { isInFront } from "./layers";
+import { isInFront, isShown } from "./layers";
 import type { Marks } from "./marks";
 import { insidePage, isEscapeFor, placeOf } from "./small-windows";
 
@@ -27,12 +27,12 @@ export const CreateWindow = (props: { creating: Creating; marks: Marks }) => {
   const { creating } = props;
   const calendar = useCalendar();
   let last: PointerEvent | undefined;
-  /** The press that the calendar must not hear of. `down`: its button or finger has not let go yet. */
-  let held: { id: number; frame: Element; down: boolean; letGo: () => void } | undefined;
-  const holdBack: OpenProps["holdBack"] = (event, frame, letGo) => {
-    held = { id: event.pointerId, frame, down: true, letGo };
-    event.preventDefault();
-    event.stopPropagation();
+  /** Its button or finger has not let go yet. */
+  let down = false;
+  /** The calendar must hear no more of the last press. */
+  let held: { frame: Element; letGo: () => void } | undefined;
+  const holdBack: OpenProps["holdBack"] = (frame, letGo) => {
+    if (down) held = { frame, letGo };
   };
   // It ends with its pointer and the click that belongs to it, and not with the window, which a key can close while the
   // button is down. A mouse clicks in the task in which it lets go, a finger or a pen later or not at all.
@@ -41,6 +41,7 @@ export const CreateWindow = (props: { creating: Creating; marks: Marks }) => {
     const options = { capture: true, signal: stop.signal };
     const pressed = (event: PointerEvent) => {
       last = event;
+      down = true;
       held = undefined;
     };
     const end = () => {
@@ -50,8 +51,9 @@ export const CreateWindow = (props: { creating: Creating; marks: Marks }) => {
       });
     };
     const released = (event: PointerEvent) => {
-      if (!held?.down || held.id !== event.pointerId) return;
-      held.down = false;
+      if (!down || last?.pointerId !== event.pointerId) return;
+      down = false;
+      if (!held) return;
       held.letGo();
       if (event.pointerType === "mouse" || event.type !== "pointerup") end();
     };
@@ -61,16 +63,17 @@ export const CreateWindow = (props: { creating: Creating; marks: Marks }) => {
       if (event.type === "click" && event.detail === 0) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.type === "click" && !held.down) end();
+      if (event.type === "click" && !down) end();
     };
     document.addEventListener("pointerdown", pressed, options);
-    for (const type of ["mousedown", "click", "dblclick", "contextmenu"] as const) document.addEventListener(type, rest, options);
+    for (const type of ["mousedown", "mouseup", "click", "dblclick", "contextmenu"] as const)
+      document.addEventListener(type, rest, options);
     for (const type of ["pointerup", "pointercancel"] as const) document.addEventListener(type, released, options);
     // Let go outside of the window, where nobody told us.
     document.addEventListener("pointermove", (event) => !event.buttons && released(event), { ...options, passive: true });
     // Where that click never came, a key may open the menu.
     const key = () => {
-      if (!held?.down) held = undefined;
+      if (!down) held = undefined;
     };
     document.addEventListener("keydown", key, options);
     onCleanup(() => stop.abort());
@@ -83,8 +86,8 @@ type OpenProps = {
   marks: Marks;
   /** The last press before the window opened, whose double click it outlasts. */
   openedBy?: PointerEvent;
-  /** Keeps a press and all that follows from it away from the calendar, and says when its pointer lets go. */
-  holdBack: (event: PointerEvent, frame: Element, letGo: () => void) => void;
+  /** Keeps what still follows from a press that is down away from the calendar, and says when its pointer lets go. */
+  holdBack: (frame: Element, letGo: () => void) => void;
 };
 const Open = (props: OpenProps) => {
   const calendar = useCalendar();
@@ -97,7 +100,7 @@ const Open = (props: OpenProps) => {
   onMount(() => {
     const frame = root.closest(".k2-tcal")!;
     root.showPopover();
-    onCleanup(standAbove(root, () => root.matches(":popover-open")));
+    onCleanup(standAbove(root, () => root.matches(":popover-open") && isShown(root)));
     const place = () => {
       creating.mark();
       const anchor = marks.rect() ?? (calendar.handle()?.layerOf ? undefined : untrack(creating.draft)?.near);
@@ -113,7 +116,7 @@ const Open = (props: OpenProps) => {
     };
     place();
     input.focus({ preventScroll: true });
-    onCleanup(calendar.followWindow(place));
+    onCleanup(calendar.followWindow(root, place));
     const stop = new AbortController();
     const { signal } = stop;
     const grown = new ResizeObserver(place);
@@ -155,6 +158,12 @@ const Open = (props: OpenProps) => {
     let opener = props.openedBy;
     // The card of an entry or the list of a day that keys opened stands in front of this window, and not beside it.
     const beside = (event: Event) => event.target instanceof Element && !event.target.closest(".k2-tcal-window, [data-k2-toaster]");
+    const letGo = () => {
+      // Tab can have led out of the title meanwhile.
+      if (!signal.aborted && isInFront(root)) input.focus({ preventScroll: true });
+    };
+    // A key or the page opened the window while something else was pressed. That press means nothing any more.
+    props.holdBack(frame, letGo);
     const pressed = (event: PointerEvent) => {
       const second = isSecond(opener, event);
       opener = second ? event : undefined;
@@ -162,15 +171,19 @@ const Open = (props: OpenProps) => {
       if (!second && !untrack(creating.typed)) return creating.close();
       if (!(event.target instanceof Node && frame.contains(event.target))) return;
       // There is something to lose, so the calendar must not hear of it.
-      props.holdBack(event, frame, () => {
-        // Tab can have led out of the title meanwhile.
-        if (!signal.aborted && isInFront(root)) input.focus({ preventScroll: true });
-      });
+      event.preventDefault();
+      event.stopPropagation();
+      props.holdBack(frame, letGo);
       input.focus({ preventScroll: true });
     };
     document.addEventListener("pointerdown", pressed, { capture: true, signal });
+    // A click on nothing, such as the page around the calendar, has taken the focus along. Whoever marks words there needs it.
+    const clicked = (event: MouseEvent) => {
+      if (beside(event) && document.activeElement === document.body && document.getSelection()?.isCollapsed !== false) letGo();
+    };
+    document.addEventListener("click", clicked, { signal });
     const escape = (event: KeyboardEvent) => {
-      if (!isEscapeFor(event, root, calendar)) return;
+      if (!isEscapeFor(event, root)) return;
       event.preventDefault();
       creating.close(true);
     };
@@ -197,6 +210,10 @@ const Open = (props: OpenProps) => {
       role="dialog"
       aria-label={placeholder()}
       data-kind="new"
+      onMouseDown={(event) => {
+        // A press on its words or its edge would take the focus out of the title, and the next letters would be lost.
+        if (event.target instanceof Element && !event.target.closest("input, button, label")) event.preventDefault();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         void creating.submit();

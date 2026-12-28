@@ -161,6 +161,60 @@ export function pageSuite(host: Host) {
       expect(up.groups.at(-1)?.key).toBeNull();
     });
 
+    test("a page continues exactly where a sum over a reference is larger than JavaScript holds exactly", async () => {
+      // sums one apart near 2^54, where a JavaScript number holds only every second one, and a formula on them near 2^55
+      const schema: BaseSchema = {
+        version: 1,
+        tables: [
+          {
+            name: "account",
+            label: "Accounts",
+            fields: [
+              { name: "total", type: "refsum", table: "booking", ref: "account_id", of: "amount" },
+              { name: "twice", type: "decimal", scale: 0, formula: { op: "add", args: [{ ref: "total" }, { ref: "total" }] } },
+            ],
+            rules: {},
+          },
+          {
+            name: "booking",
+            label: "Bookings",
+            fields: [
+              { name: "account_id", type: "reference", table: "account" },
+              { name: "amount", type: "integer" },
+            ],
+            rules: {},
+          },
+        ],
+      };
+      const base = await GridsBase.create(host, `pl${n++}`, schema, frozenClock());
+      for (const last of [4, 1, 6, 3, 2, 5]) {
+        const account = await base.insert(anna, "account", {});
+        for (const amount of [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, last])
+          await base.insert(anna, "booking", { account_id: account, amount });
+      }
+      const up = [2, 5, 4, 1, 6, 3];
+      for (const field of ["total", "twice"])
+        for (const direction of ["asc", "desc"] as const) {
+          const query: PageQuery = { sort: { field, direction }, limit: 1 };
+          const viewed: unknown[] = [];
+          const read: unknown[] = [];
+          for (let after: PageQuery["after"]; ; ) {
+            const page = await tablePage(base, "account", { ...query, after });
+            viewed.push(...page.rows.map((row) => row.id));
+            if (!page.more || viewed.length > 6) break;
+            after = cursorOf(query, page.rows[0]!);
+          }
+          for (let after: PageQuery["after"]; ; ) {
+            const page = await tablePage(base, "account", { ...query, after, reading: {} });
+            read.push(...page.rows.map((row) => row.id));
+            if (!page.more || read.length > 6) break;
+            after = { field, direction, ...page.reading!.places[0]! };
+          }
+          const order = direction === "asc" ? up : up.toReversed();
+          expect({ field, direction, viewed, read }).toEqual({ field, direction, viewed: order, read: order });
+        }
+    });
+
     test("a record written between two pages moves nothing: no record twice, none left out", async () => {
       const base = await parts();
       const query: PageQuery = { sort: { field: "qty", direction: "desc" } };

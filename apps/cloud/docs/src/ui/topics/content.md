@@ -239,6 +239,8 @@ Use it for the picture of the open item at the top of its details, such as the f
 
 The preview keeps its shape in every state, so the page does not move. Its icon shows while the picture loads, when it fails and when there is none, so always pass a fitting `icon`. `label` describes the picture for screen readers. `emptyText` shows only when you pass no `image`.
 
+`count` puts a number of photos on the bottom right corner, across from `kind`, such as "6 photos". Pass the finished words, so your app decides the language and the plural. Screen readers hear it with `label`. It stays while the picture loads or fails, and is left out while `emptyText` shows. The number stands in white on a dark, slightly transparent gray, the same in light and dark mode and in every app, not in `color`. While a number shows, `kind` has the same ground, so both labels match.
+
 <Props of="Preview" />
 
 ### Lightbox
@@ -278,6 +280,8 @@ import { Lightbox } from "@k2b/ui/v2";
 | CSV, TSV, XLSX | `src` or `load` with the original bytes, as Base64 when the encoding matters |
 | Text, Markdown, code | `load`, together with `renderers` |
 | A view that is already on your page | `content` |
+
+**A file that is made again:** give the item of every version the same `stateOf`, an identity of your own that no other file has. The shown version stays, with its page, place, zoom and rotation, until the newer one is drawn. After 400 ms a thin line at the top edge shows that it loads. Without `stateOf` a new item is another file. [Preview a draft](/en/ui/content/media#preview-a-draft) shows an example.
 
 **Loading:** pass the `signal` that each loader receives to your request, so that closing or switching files stops it. A failed load offers **Retry**.
 
