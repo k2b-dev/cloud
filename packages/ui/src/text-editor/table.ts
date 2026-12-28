@@ -544,14 +544,11 @@ export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
   };
   const parsed = () => {
     const draft = source.state.doc.toString();
-    const tables = T.findTables(draft);
+    const scan = scanTables(draft);
+    const { tables } = scan;
+    const issues = tableIssues(scan);
     const next = tables[0];
-    return next &&
-      tables.length === 1 &&
-      next.from === 0 &&
-      next.to === draft.length &&
-      !T.inspectTableStructure(draft).extraCells &&
-      !T.inspectTableStructure(draft).missingSeparator
+    return next && tables.length === 1 && next.from === 0 && next.to === draft.length && !issues.extraCells && !issues.missingSeparator
       ? next
       : null;
   };

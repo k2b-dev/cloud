@@ -4,7 +4,7 @@
  * tables or prose is attempted. Extra and missing body cells remain inspectable.
  */
 import type { ChangeDesc } from "@codemirror/state";
-import { parseLine, scanTables, tableIssues } from "./table-scan";
+import { scanTables, tableIssues } from "./table-scan";
 
 export type Align = "left" | "center" | "right" | null;
 export type Change = { from: number; to: number; insert: string };
@@ -43,49 +43,8 @@ export const findTables = (doc: string): Table[] => scanTables(doc).tables;
 export const tableAt = (doc: string, pos: number): Table | null =>
   findTables(doc).find((table) => pos >= table.from && pos <= table.to) ?? null;
 
-const DELIMITER = /^[ \t]*\|?([ \t]*:?-+:?[ \t]*\|)+([ \t]*:?-+:?[ \t]*)?$/;
-/**
- * Whether the lines alone leave open that a table needs review: only then the note is worth a parse. It errs on the side
- * of asking the parser.
- */
-const mayNeedReview = (lines: readonly string[]): boolean => {
-  let before: Line | null = null;
-  /** How many columns the header above has, and how many lines framed by pipes stand one after the other. */
-  let columns: number | null = null;
-  let framed = 0;
-  let sound = false;
-  let begins = true;
-  for (const text of lines) {
-    if (!text.trim()) {
-      before = columns = null;
-      framed = 0;
-      sound = false;
-      begins = true;
-      continue;
-    }
-    const line = parseLine(text, 0, "");
-    if (columns !== null && line.cells.length > columns) return true;
-    const delimits = before !== null && DELIMITER.test(text);
-    if (before && delimits) columns = Math.min(columns ?? before.cells.length, before.cells.length);
-    if (line.leadingPipe && line.trailingPipe) {
-      framed++;
-      // The second line of a block is the delimiter of a whole table, or its parser has to say what this is.
-      if (framed === 2) sound = begins && delimits && line.cells.length === before?.cells.length;
-      if (framed >= 2 && !sound) return true;
-    } else {
-      framed = 0;
-      sound = false;
-    }
-    begins = before === null;
-    before = line;
-  }
-  return false;
-};
-
 /** Problems that must stay visible before formatted output is sent. This only inspects; it does not repair any text. */
-export const inspectTableStructure = (doc: string): { extraCells: boolean; missingSeparator: boolean } =>
-  // Avoid parsing large prose on every mail preview.
-  doc.includes("|") && mayNeedReview(doc.split(/\r\n?|\n/)) ? tableIssues(scanTables(doc)) : { extraCells: false, missingSeparator: false };
+export const inspectTableStructure = (doc: string): { extraCells: boolean; missingSeparator: boolean } => tableIssues(scanTables(doc));
 export const gridLine = (table: Table, row: number): Line | undefined => (index(row) ? table.lines[row === 0 ? 0 : row + 1] : undefined);
 export const rowCount = (table: Table): number => table.lines.length - 1;
 

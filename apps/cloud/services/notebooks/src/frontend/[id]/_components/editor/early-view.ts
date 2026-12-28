@@ -194,6 +194,6 @@ export const drawEarlyView = (input: Input): EarlyView => {
   return {
     parts,
     lastNumber: "9".repeat(String(text.split("\n").length).length),
-    check: beforeBrackets(text) === text ? tableCheck(text, input.locale) : null,
+    check: tableCheck(text, input.locale),
   };
 };

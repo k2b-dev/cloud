@@ -1,8 +1,15 @@
 /** Reads the tables of a text. Only the editor uses this directly; `markdown-table.ts` holds what others may use. */
-import { GFM, parser } from "@lezer/markdown";
+import { parser, Table as TableSyntax } from "@lezer/markdown";
 import type { Align, Cell, Line, Table } from "./markdown-table";
 
-const gfm = parser.configure(GFM);
+/**
+ * Reads only the blocks of a text. What stands inside a line never decides where a table is, and it would take most of the
+ * time: with thousands of brackets in one paragraph, minutes.
+ */
+const blocks = parser.configure([
+  TableSyntax,
+  { remove: ["Escape", "Entity", "InlineCode", "HTMLTag", "Emphasis", "HardBreak", "Link", "Image", "LinkEnd"] },
+]);
 
 export const parseLine = (text: string, from: number, lineBreak: string): Line => {
   const pipes: number[] = [];
@@ -35,7 +42,7 @@ export type TableScan = {
   tables: Table[];
   /** What was read, with `\n` as its only line break, and its parse; without a pipe there is no table to look for. */
   text: string;
-  tree?: ReturnType<typeof gfm.parse>;
+  tree?: ReturnType<typeof blocks.parse>;
 };
 
 /** Only top-level tables count, never code, quotations or lists. */
@@ -56,7 +63,7 @@ export const scanTables = (doc: string): TableScan => {
   }
   const lineAt = (pos: number) => lines.findLastIndex((line) => line.normalizedFrom <= pos);
   const text = doc.replace(/\r\n?/g, "\n");
-  const tree = gfm.parse(text);
+  const tree = blocks.parse(text);
   for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
     if (node.name !== "Table") continue;
     const rows = lines.slice(lineAt(node.from), lineAt(node.to) + 1).map((line) => parseLine(line.text, line.from, line.lineBreak));
