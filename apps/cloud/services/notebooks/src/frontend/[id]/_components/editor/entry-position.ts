@@ -27,6 +27,9 @@ export const keepEntryPosition = (noteId: string, position: ReadingPosition | nu
   }
 };
 
+/** How far `returnToEntryPosition` scrolled the early view. */
+const RETURNED = "returned";
+
 /** Returns the early view to the kept place, unless the reader has scrolled it, its address names a heading, or it ends above that place. */
 export const returnToEntryPosition = (preview: HTMLElement, noteId: string) => {
   const kept = entryPosition(noteId);
@@ -34,4 +37,14 @@ export const returnToEntryPosition = (preview: HTMLElement, noteId: string) => {
   const row = kept && preview.querySelector(`[data-line="${kept.line}"]`);
   if (!kept || !scroller || !row || scroller.scrollTop >= 1 || window.location.hash) return;
   scroller.scrollTop = row.getBoundingClientRect().top + kept.into - scroller.getBoundingClientRect().top;
+  preview.dataset[RETURNED] = String(scroller.scrollTop);
+};
+
+/**
+ * Whether the reader left the early view where `returnToEntryPosition` put it. Then the kept place counts, not the one it
+ * shows: rows above it may have grown since, for example with a font that came late, and WebKit does not make up for that.
+ */
+export const staysAtEntryPosition = (preview: HTMLElement): boolean => {
+  const { [RETURNED]: returned } = preview.dataset;
+  return returned !== undefined && Number(returned) === preview.querySelector(".k2b-scroll-area")?.scrollTop;
 };

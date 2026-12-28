@@ -95,9 +95,9 @@ const settled = async (page: Page, title: string) => {
     count = length;
   }
 };
-const open = async (width: number, options: { reducedMotion?: "reduce" } = {}) => {
+const open = async (width: number, options: { reducedMotion?: "reduce" } = {}, query = "lastChange&kinds") => {
   const page = await browser.newPage({ viewport: { width, height: width < 600 ? 844 : 900 }, ...options });
-  await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?lastChange&kinds`);
+  await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?${query}`);
   await page.locator('.cm-content[contenteditable="true"]').waitFor();
   await recordFrames(page);
   await settled(page, "Every kind");
@@ -209,6 +209,46 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 60_000);
+
+test("a reload returns to the same place when rows above it grow without a scroll, before it and after it", async () => {
+  // The page mounts the early view, as Notebooks does, and the editor comes a little later.
+  const page = await open(1440, {}, "lastChange&kinds&anew");
+  try {
+    // As a font that comes late does: first in the editor, once the place is kept, then in the early view of the new page.
+    const grow = (row: string) => `${row} { padding-bottom: 20px !important; }`;
+    const scroller = page.locator(".cm-content").locator("xpath=ancestor::*[contains(@class,'k2b-scroll-area')]");
+    // An editor with the focus makes up for the new height itself.
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    const top = (await change(page, () => scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight * 0.4)), "")).at(-1);
+    const kept = await page.waitForFunction(() => JSON.stringify(history.state?.["notebooks.reading"]));
+    const before = await kept.jsonValue();
+    await change(page, () => page.addStyleTag({ content: grow(".cm-content > :first-child") }), "");
+    const read = (await frames(page)).at(-1);
+    expect(wrong(read, top)).not.toEqual([]);
+    await page.waitForFunction((before) => JSON.stringify(history.state?.["notebooks.reading"]) !== before, before, { timeout: 5000 });
+    await page.addInitScript((css) => {
+      const { get, set } = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+      Object.defineProperty(Element.prototype, "scrollTop", {
+        configurable: true,
+        get,
+        set(this: Element, top: number) {
+          set!.call(this, top);
+          if (!top || !this.closest(".notebook-note-preview") || sessionStorage.getItem("grown")) return;
+          document.head.appendChild(document.createElement("style")).textContent = css;
+          sessionStorage.setItem("grown", "yes");
+        },
+      });
+    }, grow(".notebook-note-preview__rows > :first-child"));
+    await page.reload();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await recordFrames(page);
+    await settled(page, "");
+    expect(await page.evaluate(() => sessionStorage.getItem("grown"))).toBe("yes");
+    expect(wrong((await frames(page)).at(-1), read)).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 test("of quick presses the last one wins, and no note in between shows", async () => {
   const page = await open(1440);

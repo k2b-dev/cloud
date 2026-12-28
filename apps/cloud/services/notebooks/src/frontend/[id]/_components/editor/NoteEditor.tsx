@@ -125,7 +125,7 @@ import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { earlyChangeWaits, followEarlyPresses, holdEarlyPresses, takeEarlySelection } from "./early-input";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
-import { entryPosition, keepEntryPosition } from "./entry-position";
+import { entryPosition, keepEntryPosition, staysAtEntryPosition } from "./entry-position";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { prepareNote } from "./next-note";
 import {
@@ -171,7 +171,7 @@ const SAVED_TEXT_RETRIES = 3;
 const REQUEST_LIMIT_MS = 30_000;
 /** How long the next note waits for the templates it offers when it is blank. */
 const TEMPLATES_WAIT_MS = 4_000;
-/** So long after the last scroll the history entry keeps the place; browsers limit how often it may be written. */
+/** So long after the last scroll or change of height the history entry keeps the place; browsers limit how often it may be written. */
 const KEEP_PLACE_MS = 200;
 type LeaveGuard = Pick<ReturnType<typeof createSyncEnded>, "confirmLeave" | "releaseLeave">;
 type EditorInstanceProps = {
@@ -268,7 +268,7 @@ export default function NoteEditor(props: NoteEditorProps) {
   const [current, setCurrent] = createSignal<EditorInstanceProps>(initialEditorProps);
   // Read before anything mounts: the first editor opens where the reader scrolled the server preview.
   const preview = document.getElementById(NOTE_PREVIEW_ID);
-  let openedAt = preview ? previewReadingPosition(preview) : null;
+  let openedAt = preview && !staysAtEntryPosition(preview) ? previewReadingPosition(preview) : null;
   const [routeSource, setRouteSource] = createSignal(initialHref);
   const [failedSource, setFailedSource] = createSignal<string | null>(null);
   const initialHeading = headingFromHash(window.location.hash);
@@ -308,7 +308,7 @@ export default function NoteEditor(props: NoteEditorProps) {
     clearTimeout(placeTimer);
     if (readPlace && window.location.href === shownHref) keepEntryPosition(current().noteId, readPlace());
   };
-  /** The history entry of the open note keeps where the person reads. Returns what to call when they scrolled. */
+  /** The history entry of the open note keeps where the person reads. Returns what to call when they scrolled or the note moved. */
   const followPlace = (read: () => ReadingPosition | null) => {
     readPlace = read;
     onCleanup(() => {
@@ -1607,6 +1607,14 @@ function EditorInstance(
       return view && scrollPort ? editorReadingPosition(view, scrollPort) : null;
     });
     scrollPort?.addEventListener("scroll", scrolled, { passive: true });
+    // Rows above the place may also grow without a scroll, for example with a font that comes late.
+    createEffect(() => {
+      const view = editorView();
+      if (!view) return;
+      const grown = new ResizeObserver(scrolled);
+      grown.observe(view.contentDOM);
+      onCleanup(() => grown.disconnect());
+    });
     window.addEventListener(SYNC_STATE_REQUEST_EVENT, onSyncStateRequest);
     window.addEventListener(RECONNECT_EVENT, onReconnect);
     window.addEventListener(JUMP_TO_PARTICIPANT_EVENT, onJumpToParticipant);
