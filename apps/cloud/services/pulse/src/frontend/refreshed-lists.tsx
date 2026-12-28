@@ -1,4 +1,4 @@
-import { type Accessor, createMemo, createRoot, For, getOwner, type JSX, onCleanup, sharedConfig, untrack } from "solid-js";
+import { type Accessor, createMemo, createRoot, For, getOwner, type JSX, onCleanup, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 
 /**
@@ -68,8 +68,8 @@ export function createKeptContent() {
     for (const entry of kept.values()) entry.dispose();
   });
   return (slot: string, says: unknown, make: () => JSX.Element): JSX.Element => {
-    // the server's picture and its hydration are drawn once, in their own order
-    if (isServer || sharedConfig.context) return make();
+    // the server draws once
+    if (isServer) return make();
     const said = JSON.stringify(says);
     const before = kept.get(slot);
     if (before?.said === said) return before.content;
