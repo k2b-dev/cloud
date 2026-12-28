@@ -3,7 +3,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, waitInPage, waitInPageAsync } from "../test/browser";
 
 // `waitForFunction` calls its condition once per try and takes a promise for a yes, so the browser of the tests refuses
-// one, in whatever form the condition is written (#6799).
+// one and every other answer that is not a plain value, in whatever form the condition is written (#6799).
 
 const html = `<!doctype html><title>Ready then fetch(it)</title><main data-async="">Docs</main>
 <script>
@@ -56,7 +56,7 @@ const failure = async (waiting: Promise<unknown>): Promise<string> =>
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   );
 
-const refused = /answered with a promise.*wait-guard\.browser\.test\.ts:\d+.*waitInPageAsync/s;
+const refused = /Answer this wait, at .*wait-guard\.browser\.test\.ts:\d+, with a plain value.*waitInPageAsync/s;
 
 const stored = async () => false;
 function counted() {
@@ -91,6 +91,9 @@ const asynchronous: Record<string, (page: Page) => Promise<unknown>> = {
   "text with a condition before the call": (page) => page.waitForFunction('window.ready && fetch("/ready")'),
   "text with a new promise": (page) => waitInPage(page, "stored", "new Promise((resolve) => resolve(false))" as unknown as () => unknown),
   "text of statements": (page) => page.waitForFunction("const answer = fetch('/x'); answer"),
+  "text that is a function": (page) => page.waitForFunction("(() => window.done)"),
+  "function that answers with a function": (page) => page.waitForFunction(() => () => false),
+  "async generator for waitForURL": (page) => page.waitForURL(async function* () {} as unknown as (url: URL) => boolean),
   "new promise": (page) => page.waitForFunction(() => new Promise((resolve) => resolve(false))),
   "promise that never settles": (page) => page.waitForFunction(() => new Promise(() => {})),
   "promise that rejects": (page) => page.waitForFunction(() => Promise.reject(new Error("no"))),
@@ -139,7 +142,7 @@ const asynchronous: Record<string, (page: Page) => Promise<unknown>> = {
     page.mainFrame().waitForURL((async (url: URL) => url.pathname === "/never") as unknown as (url: URL) => boolean),
 };
 
-describe("a condition that answers with a promise fails at once", () => {
+describe("a condition that answers with no plain value fails at once", () => {
   test.each(Object.keys(asynchronous))("%s", async (name) => {
     await withPage(async (page) => {
       expect(await failure(asynchronous[name]!(page))).toMatch(refused);
@@ -167,6 +170,39 @@ describe("a condition that answers with a promise fails at once", () => {
   });
 });
 
+// The forms of the review of #7189, each with what Playwright does without the guard and what the wait does with it.
+// `without` was seen with the `guardWaits` call taken out of `browser.ts`. No row passes with the guard.
+const forms: { form: string; condition: string | (() => unknown); without: RegExp; guard: RegExp }[] = [
+  {
+    form: "function*",
+    condition: function* () {
+      yield 1;
+    },
+    without: /SyntaxError/,
+    guard: refused,
+  },
+  {
+    form: "async function*",
+    condition: async function* () {
+      yield 1;
+    },
+    without: /SyntaxError/,
+    guard: refused,
+  },
+  { form: "text of a class", condition: "class X {}", without: /Timeout 500ms/, guard: refused },
+  { form: "text of a block behind a comment", condition: "/* a */ {}", without: /Timeout 500ms/, guard: refused },
+  { form: "text of a generator declaration", condition: "async function* f() { yield 1 }", without: /Timeout 500ms/, guard: refused },
+  { form: "text of a declaration with a call", condition: "function f() { return 1; } f()", without: /SyntaxError/, guard: refused },
+];
+
+describe("a wait that fails without the guard fails with it", () => {
+  test.each(forms.map((row) => [row.form, row] as const))("%s", async (_form, { condition, guard }) => {
+    await withPage(async (page) => {
+      expect(await failure(page.waitForFunction(condition as string, undefined, { timeout: 500 }))).toMatch(guard);
+    });
+  });
+});
+
 const correct: Record<string, (page: Page) => Promise<unknown>> = {
   "function by name": (page) => {
     const mounted = () => document.querySelector("main") !== null;
@@ -182,7 +218,7 @@ const correct: Record<string, (page: Page) => Promise<unknown>> = {
     }),
   text: (page) => page.waitForFunction("window.done === true"),
   "text with a semicolon": (page) => page.waitForFunction("window.done === true;"),
-  "text of statements": (page) => page.waitForFunction("const done = window.done; done"),
+  "text that begins with a parenthesis": (page) => page.waitForFunction("(() => window.done)() === true"),
   "selector with async": (page) => page.waitForFunction('document.querySelector("[data-async]") !== null'),
   "selector of a locator": (page) => page.waitForSelector("[data-async]"),
   "title with then and fetch": (page) => page.waitForFunction('document.title === "Ready then fetch(it)"'),

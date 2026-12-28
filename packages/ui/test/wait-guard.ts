@@ -1,19 +1,23 @@
 import type { Frame, Page } from "playwright";
 
 // `waitForFunction` calls its condition once per try and takes a promise for a yes: the wait ends when that one answer
-// arrives, also with `false`. `waitForURL` does the same with a function, and takes it as matching before it has
-// answered. Instead of guessing from the source which conditions do that, both refuse a promise when they get one (#6799).
+// arrives, also with `false`. `waitForURL` does the same with a function. So both want a plain value: a promise, a
+// function, a class or a generator is a yes that has waited for nothing (#6799).
 
 /** What the page throws; the test process turns it into the message, with the line of the test. */
 const marker = "k2-wait-answered-with-a-promise";
 
-const thenable = (value: unknown): value is PromiseLike<unknown> =>
-  (typeof value === "object" || typeof value === "function") && value !== null && typeof Reflect.get(value, "then") === "function";
+/** Whether `value` is no plain value. It also runs in the page, as its source. */
+const unfit = (value: unknown): boolean =>
+  typeof value === "function" ||
+  (typeof value === "object" &&
+    value !== null &&
+    (typeof Reflect.get(value, "then") === "function" || String(value).endsWith("Generator]")));
 
-/** Runs in the page: the answer of a condition, unless it is a promise, whose rejection must not reach the page's errors. */
-const answer = `(value) => {
-  if (!value || typeof value.then !== "function") return value;
-  value.then(() => {}, () => {});
+/** Runs in the page: the answer, if it is plain. A refused promise that rejects must not reach the page's errors. */
+const plain = `(value) => {
+  if (!(${unfit})(value)) return value;
+  if (typeof value.then === "function") value.then(() => {}, () => {});
   throw new Error("${marker}");
 }`;
 
@@ -27,34 +31,27 @@ const parses = (body: string): boolean => {
 };
 
 /**
- * The text of a condition, with `answer` around what it returns. A function stays a function, written the way Playwright
- * completes a method's shorthand; a text stays a text that Playwright evaluates on every try.
+ * The condition with `plain` around its answer, or `undefined` for a text the guard cannot check. A text goes in only
+ * when it means the same as a program, as Playwright evaluates it, and as an expression.
  */
-const guarded = (source: string, isFunction: boolean): string => {
+const guarded = (source: string, isFunction: boolean): string | undefined => {
   const text = source.trim();
   if (isFunction) {
     const method = text.startsWith("async ") ? `async function ${text.slice("async ".length)}` : `function ${text}`;
     const condition = [text, method].find((candidate) => parses(`(${candidate}\n)`));
     // Not serializable, such as a native function: Playwright's own error says so.
     if (!condition) return source;
-    return `(() => { const k2Condition = (${condition}\n), k2Answer = ${answer}; return (...k2Args) => k2Answer(k2Condition(...k2Args)); })()`;
+    return `(() => { const k2Condition = (${condition}\n), k2Plain = ${plain}; return (...k2Args) => k2Plain(k2Condition(...k2Args)); })()`;
   }
-  // A text that is an async function is never called: the function itself is the yes.
-  const answerText = `((value) => {
-  if (typeof value === "function" && value.constructor.name === "AsyncFunction") throw new Error("${marker}");
-  return (${answer})(value);
-})`;
   const expression = text.replace(/;+$/, "");
-  // As an expression the text needs no second `eval`, which a page's Content Security Policy can refuse on a later try.
-  // A text of statements, or an object literal, is evaluated as before.
-  return !expression.startsWith("{") && parses(`return ((${expression}\n));`)
-    ? `${answerText}((${expression}\n))`
-    : `${answerText}((0, globalThis.eval)(${JSON.stringify(source)}))`;
+  const ambiguous = /^([/<{]|(async\s+)?function\b|(class|let)\b)/.test(expression);
+  if (ambiguous || !parses(expression) || !parses(`return (${expression}\n);`)) return undefined;
+  return `(${plain})((${expression}\n))`;
 };
 
 const refusal = (at: string | undefined) =>
-  `The condition of this wait answered with a promise${at ? `, at ${at}` : ""}. Playwright takes a promise for a yes ` +
-  "and does not ask again. Use waitInPageAsync from packages/ui/test/browser.ts.";
+  `Answer this wait${at ? `, at ${at},` : ""} with a plain value, not a promise, a function or a generator ` +
+  "(a text has to be one expression); for a promise, use waitInPageAsync from packages/ui/test/browser.ts.";
 
 /** The helpers between a test and Playwright, whose lines say nothing about which wait it is. */
 const helper = /\/test\/(?:browser|wait-guard)\.ts$/;
@@ -80,21 +77,21 @@ const guardConditions = (page: Page) => {
   guardedConnections.add(connection);
   const guardedSend: Send = async (object, method, params, options) => {
     if (method !== "waitForFunction") return send.call(connection, object, method, params, options);
+    const frame = options.frames?.find(({ file }) => !helper.test(file));
+    const message = refusal(frame && `${frame.file}:${frame.line}`);
     const expression = guarded(String(params.expression), params.isFunction === true);
+    if (expression === undefined) throw new Error(message);
     try {
       return await send.call(connection, object, method, { ...params, expression }, options);
     } catch (error) {
-      if (error instanceof Error && error.message.includes(marker)) {
-        const frame = options.frames?.find(({ file }) => !helper.test(file));
-        error.message = refusal(frame && `${frame.file}:${frame.line}`);
-      }
+      if (error instanceof Error && error.message.includes(marker)) error.message = message;
       throw error;
     }
   };
   Reflect.set(connection, "sendMessageToServer", guardedSend);
 };
 
-/** `waitForURL` runs a function in the test process, so its frames refuse a promise there. */
+/** `waitForURL` runs a function in the test process, so its frames want a plain answer there. */
 const guardAddresses = (page: Page) => {
   const frames = Object.getPrototypeOf(page.mainFrame()) as Frame;
   if (guardedFrames.has(frames)) return;
@@ -111,7 +108,8 @@ const guardAddresses = (page: Page) => {
       this,
       (address) => {
         const matches: unknown = url(address);
-        if (!thenable(matches)) return Boolean(matches);
+        if (!unfit(matches)) return Boolean(matches);
+        // a rejection of a refused promise must not end the test run
         void Promise.resolve(matches).catch(() => {});
         throw new Error(refusal(at ? `${at[1]}:${at[2]}` : undefined));
       },
@@ -120,7 +118,7 @@ const guardAddresses = (page: Page) => {
   };
 };
 
-/** Makes the waits of `page`, and of every page that shares its connection, refuse a condition that answers with a promise. */
+/** Makes the waits of `page`, and of every page that shares its connection, refuse an answer that is not plain. */
 export const guardWaits = (page: Page) => {
   guardConditions(page);
   guardAddresses(page);
