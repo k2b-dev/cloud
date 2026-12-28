@@ -1,8 +1,7 @@
 import { swapPage } from "@k2b/ssr/nav";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Button, ColorInput, Dialog, Field, Input, Mark, Notice, Select } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { Button, Choice, ColorInput, Dialog, Field, Input, Mark, Picture, Text } from "@k2b/ui/v2";
+import { createSignal } from "solid-js";
 import { setLastSpaceId, writeSpaceSettings } from "../[id]/_components/settings/SpaceSettingsStore";
 import { createSpaceRequest, type SpaceStarter, spaceStarters, starterView } from "../create-space-dialog";
 import { overviewMessages } from "../overview-messages";
@@ -10,8 +9,8 @@ import { SPACE_SWATCHES } from "./space-colors";
 import { SPACE_MARK_ICON } from "./space-mark";
 
 /**
- * "New space" on v2: a starter, the name, a description and the colour. It stays open until the server answers; a
- * refusal shows in the dialog with the input kept. The new Space opens with the starter's view.
+ * "New space" on v2: a starter as a picture of the view it opens with, the name, a description and the colour. It stays
+ * open until the server answers; a refusal shows in its foot with the input kept.
  */
 export default function CreateSpaceDialog(props: { open: boolean; onClose: () => void }) {
   const locale = useLocale();
@@ -24,6 +23,7 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [missing, setMissing] = createSignal(false);
+  let nameField: HTMLElement | undefined;
   const chooseStarter = (id: string) => {
     const selected = starters().find((entry) => entry.id === id);
     if (!selected) return;
@@ -40,14 +40,18 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
   };
   const submit = async () => {
     if (busy()) return;
-    if (!name().trim()) return setMissing(true);
+    if (!name().trim()) {
+      setMissing(true);
+      nameField?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const chosen = starter();
       const space = await createSpaceRequest(
         { name: name().trim(), description: description().trim(), color: color(), starter: chosen },
-        t().createFailed,
+        t(),
       );
       setLastSpaceId(space.id);
       writeSpaceSettings(space.id, { view: starterView[chosen.id] });
@@ -58,67 +62,89 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
       setBusy(false);
     }
   };
+  // the statuses and the view that `starterColumns` of the service and `starterView` give each starter
+  const cards = () => [
+    { value: "blank", label: t().blankCard, meta: t().blankCardMeta, picture: <Picture.View kind="list" /> },
+    { value: "tasks", label: t().tasksCard, meta: t().tasksCardMeta, picture: <Picture.View kind="board" /> },
+    { value: "calendar", label: t().calendarCard, meta: t().calendarCardMeta, picture: <Picture.View kind="calendar" /> },
+    { value: "project", label: t().projectCard, meta: t().projectCardMeta, picture: <Picture.View kind="table" /> },
+  ];
   return (
     <Dialog
       title={t().newSpace}
+      wide
       open={props.open}
       onOpenChange={(open) => !open && close()}
+      firstFocus={() => nameField}
+      status={error() ? <Text tone="bad">{error()}</Text> : t().adminNotice}
       foot={
         <>
           <Button onClick={close} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="plus" busy={busy()} onClick={() => void submit()}>
+          <Button variant="primary" icon="plus" type="submit" form="new-space" busy={busy()}>
             {t().create}
           </Button>
         </>
       }
     >
-      <Field label={t().template} name="starter" hint={starter().description}>
-        <Select
-          disabled={busy()}
-          value={starter().id}
-          options={starters().map((entry) => ({ value: entry.id, label: entry.name }))}
-          onChange={chooseStarter}
-        />
-      </Field>
-      <Notice tone="note" icon="shield-check">
-        {t().adminNotice}
-      </Notice>
-      <Field label={t().name} name="name" hint={t().nameDescription} error={missing() ? t().nameRequired : undefined} required>
-        <Input
-          value={name()}
-          placeholder={starter().name}
-          disabled={busy()}
-          onInput={(value) => {
-            setName(value);
-            setMissing(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !isComposingKey(event)) void submit();
-          }}
-        />
-      </Field>
-      <Field label={t().description} name="description" hint={t().descriptionDescription} optional={t().optional}>
-        <Input multiline value={description()} placeholder={starter().description} disabled={busy()} onInput={setDescription} />
-      </Field>
-      <Field label={t().color} name="color" hint={t().colorDescription}>
-        <ColorInput
-          disabled={busy()}
-          value={color()}
-          onChange={setColor}
-          swatches={SPACE_SWATCHES}
-          custom={false}
-          preview={<Mark icon={SPACE_MARK_ICON} color={color()} />}
-        />
-      </Field>
-      <Show when={error()}>
-        {(message) => (
-          <Notice tone="bad" icon="alert-circle">
-            {message()}
-          </Notice>
-        )}
-      </Show>
+      <form
+        id="new-space"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+        onKeyDown={(event) => {
+          // Enter on a card goes on to the name; in a field it creates the space, as it did before
+          if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || event.target.type !== "radio") return;
+          event.preventDefault();
+          nameField?.focus();
+        }}
+      >
+        {/* the title says it already, so the question is only heard */}
+        <Field>
+          <Choice
+            name="starter"
+            label={t().starterQuestion}
+            cards
+            value={starter().id}
+            options={cards()}
+            disabled={busy()}
+            onChange={chooseStarter}
+          />
+        </Field>
+        <Field.Row>
+          <Field label={t().name} name="name" hint={t().nameDescription} error={missing() ? t().nameRequired : undefined} required>
+            <Input
+              ref={(element) => {
+                nameField = element;
+              }}
+              value={name()}
+              placeholder={starter().id === "blank" ? t().namePlaceholder : starter().name}
+              maxLength={100}
+              disabled={busy()}
+              onInput={(value) => {
+                setName(value);
+                setMissing(false);
+              }}
+            />
+          </Field>
+          <Field label={t().description} name="description" hint={t().descriptionDescription} optional={t().optional}>
+            <Input multiline rows={2} still value={description()} maxLength={500} disabled={busy()} onInput={setDescription} />
+          </Field>
+        </Field.Row>
+        <Field label={t().color} name="color" hint={t().colorDescription}>
+          <ColorInput
+            disabled={busy()}
+            value={color()}
+            onChange={setColor}
+            swatches={SPACE_SWATCHES}
+            custom={false}
+            preview={<Mark icon={SPACE_MARK_ICON} color={color()} />}
+          />
+        </Field>
+      </form>
     </Dialog>
   );
 }

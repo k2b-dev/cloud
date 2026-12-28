@@ -17,7 +17,7 @@ you become its manager.
 ## Create a project board
 
 1. Open **Spaces → New space**. On a phone, open **Spaces ⌄** first.
-2. Choose **Task board**, enter **Product** as the name and choose **Create**.
+2. Choose the **Tasks** card, enter **Product** as the name and choose **Create**.
 3. Choose **New task** (the round **+** on phones). Enter **Review the homepage**.
    Choose **More options**, select yourself under **Assignees** and choose
    **Create Task**.
@@ -26,8 +26,9 @@ you become its manager.
    To undo the change, open the completed task in **Product** and choose
    **Mark incomplete**.
 
-**Blank space**, **Event calendar** and **Project tracker** are alternative
-starters. You can change the Space's fields and workflow later.
+The other cards are **Blank**, **Calendar** and **Project**. Each one shows the
+view the Space opens with and names its first statuses. You can change the
+Space's fields and workflow later.
 
 ## Share a Space
 
@@ -205,7 +206,9 @@ can hold 100 task templates and 100 event templates, with unique names per kind.
 
 Templates can supply a title, description, priority, tags, assignees, checklist,
 or event details. `{{date}}`, `{{weekday}}` and `{{week}}` follow the selected date
-until you edit the text. A weekday or day-offset rule proposes dates. Selecting
+until you edit the text. Under **Dates**, choose what the template proposes:
+**No date**, the next three matching **Weekdays**, or one day a fixed number of
+days from today (**In days**). Selecting
 a time in the calendar takes precedence over the template's time. Assignees
 who no longer have access are left out.
 

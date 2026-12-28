@@ -1,6 +1,7 @@
 import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
+import type { SpaceItemTemplate } from "@/contracts";
 import type { SpaceSettingsContext } from "@/settings-context";
 import SettingsScreen from "./SettingsScreen.island";
 import { settingsTabOf } from "./settings-tabs";
@@ -14,6 +15,29 @@ host.dataset.navRoot = "";
 installPageSwap();
 const worst = document.documentElement.dataset.state === "worst";
 const name = worst ? "Customer service north and the regional partner network" : "Planning";
+const meeting: SpaceItemTemplate = {
+  id: "Tpl001",
+  spaceId: "Space1",
+  kind: "event",
+  name: "Team meeting",
+  icon: null,
+  title: "Team meeting",
+  description: null,
+  priority: null,
+  tags: [],
+  assignees: [],
+  assignCreator: false,
+  checklist: [],
+  estimatedDurationMinutes: null,
+  location: null,
+  url: null,
+  allDay: false,
+  durationMinutes: 60,
+  timeOfDay: "09:00",
+  dateRule: { type: "offset", days: 3 },
+  createdAt: "2026-10-01T00:00:00.000Z",
+  updatedAt: "2026-10-01T00:00:00.000Z",
+};
 const settings: SpaceSettingsContext = {
   space: {
     id: "Space1",
@@ -26,7 +50,7 @@ const settings: SpaceSettingsContext = {
     columns: [],
     virtualColumns: [],
     tags: [],
-    templates: [],
+    templates: document.documentElement.dataset.state === "templates" ? [meeting] : [],
   },
   settings: { view: "list", hideSettings: false },
   permission: "admin",
