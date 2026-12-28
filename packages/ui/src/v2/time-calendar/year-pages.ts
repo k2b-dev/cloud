@@ -47,7 +47,11 @@ export const createYearPages = (options: YearPagesOptions) => {
   let room = 1;
   let top = 0;
   let factor = 1;
+  /** Where a glide leads. */
+  let goal = 0;
   let cancelStill = () => {};
+  /** It has moved, and nobody has said yet that it rests. */
+  let unsettled = false;
   let cancelFrame: (() => void) | undefined;
 
   const setTop = (to: number) => {
@@ -83,6 +87,7 @@ export const createYearPages = (options: YearPagesOptions) => {
 
   const rest = () => {
     cancelStill();
+    unsettled = false;
     if (brake.finger() || glide.running() || swipe.holding()) return;
     const page = pageNow();
     if (!size.loose && Math.abs(top - page * size.page) > 1) return turnTo(page);
@@ -94,16 +99,21 @@ export const createYearPages = (options: YearPagesOptions) => {
   };
   const waitForRest = () => {
     cancelStill();
+    unsettled = true;
     cancelStill = clock.after(STILL, rest);
   };
   const brake = createBrake(clock, scroller, { place: () => ({ left: 0, top }), onLetGo: waitForRest });
+  const glideTo = (target: number) => {
+    const from = top;
+    goal = target;
+    drawFrom(Math.min(from, target), Math.max(from, target));
+    glide.run(GLIDE.page, (share) => moveTo(share === 1 ? target : from + (target - from) * share), rest);
+  };
   const turnTo = (to: number) => {
     glide.stop();
     const page = to < TURN_MARGIN || to >= YEAR_PAGES - TURN_MARGIN ? recentre(to) : to;
     scroller.dataset.free = "";
-    const [from, target] = [top, topOf(page)];
-    drawFrom(Math.min(from, target), Math.max(from, target));
-    glide.run(GLIDE.page, (share) => moveTo(share === 1 ? target : from + (target - from) * share), rest);
+    glideTo(topOf(page));
   };
   /** Shows a year at once. */
   const place = (year: number) => {
@@ -176,7 +186,8 @@ export const createYearPages = (options: YearPagesOptions) => {
     /** Another size of the calendar: the same year stays, and where it rolls the same place of it. */
     resize(next: YearSize, height: number, first: boolean) {
       const [year, share] = [base + pageNow(), (top - pageNow() * size.page) / size.page];
-      const stays = !first && size.loose && next.loose && year === yearOf(calendar.from());
+      // On its way to a year it goes there, and not to where it is just now.
+      const stays = !first && !glide.running() && size.loose && next.loose && year === yearOf(calendar.from());
       size = next;
       room = height;
       if (first) options.onBase(base);
@@ -190,13 +201,15 @@ export const createYearPages = (options: YearPagesOptions) => {
       if (how === "glide") turnTo(yearOf(calendar.from()) - base);
       else place(yearOf(calendar.from()));
     },
-    /** Rolls as little as possible until the month of a day is in the picture. */
+    /** Rolls as little as possible until the month of a day in this year is in the picture, or will be once it stands there. */
     reveal(day: Day) {
-      if (!size.loose || yearOf(day) !== base + pageNow()) return;
+      if (!size.loose) return;
+      const leads = glide.running() ? goal : top;
       const start = (yearOf(day) - base) * size.page;
       const month = looseMonth(size, monthOfDay(day) % 12);
-      const to = clamp(top, start + month.bottom + 8 - room, start + month.top - 8);
-      if (to === top) return;
+      const to = clamp(leads, start + month.bottom + 8 - room, start + month.top - 8);
+      if (to === leads) return;
+      if (glide.running()) return glideTo(to);
       setTop(to);
       drawFrom(top, top, true);
     },
@@ -222,9 +235,16 @@ export const createYearPages = (options: YearPagesOptions) => {
       spring.finish();
       if (there) glide.finish();
     },
-    /** A jump begins, and what the browser still scrolls ends here. A year that it leaves halfway glides to its place. */
+    /**
+     * A jump begins, and what the browser still scrolls ends here. A year that it leaves halfway glides to its place. Years
+     * that rolled freely say right now where they stand, so that a key counts for the same day as after a pause.
+     */
     brake() {
+      const settles = unsettled && size.loose && !glide.running();
       if (brake.pull()) waitForRest();
+      if (!settles) return;
+      unsettled = false;
+      options.rested();
     },
     /** The wheel goes up or down where the years roll freely. True when they have rolled with it already. */
     rolls(by: number): boolean {

@@ -97,7 +97,11 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
   const inYear = (event: KeyboardEvent, target: HTMLElement): boolean => {
     const key = target.dataset.day;
     if (key === undefined || calendar.view() !== "year") return false;
-    const at = dayOfKey(key);
+    if (!(event.key in WAY) && !["PageUp", "PageDown", "Home", "End"].includes(event.key)) return false;
+    // Years that still roll come to rest first, and the chosen day may then be another one.
+    const chosen = calendar.day();
+    calendar.begin();
+    const at = calendar.day() === chosen ? dayOfKey(key) : calendar.day();
     const week = startOfWeek(at, calendar.weekStart());
     const page = event.key === "PageUp" ? -12 : event.key === "PageDown" ? 12 : 0;
     const way = WAY[event.key];
