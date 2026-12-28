@@ -1327,6 +1327,19 @@ const pairs = [
   { first: next, second: { ...next, id: "Cont05", phones: double.phones, updatedAt: "2026-10-06T10:00:00.000Z" }, reasons: ["name"] },
 ];
 
+/** What Contacts has under each ID now: an entry, `null` for one that is gone, or nothing where it gives no answer. */
+type Entries = Record<string, Contact | null | undefined>;
+const answerEntries = (page: Page, entries: () => Entries) =>
+  page.route(/\/api\/contacts\/books\/Book01\/contacts\/Cont\d+$/, (route) => {
+    const entry = entries()[route.request().url().split("/").at(-1)!];
+    if (entry) return route.fulfill({ json: entry });
+    if (entry === null) return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Contact not found" } });
+    return route.fulfill({ status: 503, json: { code: "app_unavailable" } });
+  });
+const later = "2026-12-01T10:00:00.000Z";
+/** The first pair after its merge: the entry that stays has a new date and the number of the other one. */
+const mergedPair: Entries = { Cont01: { ...malin, phones: [...malin.phones, ...double.phones], updatedAt: later }, Cont04: null };
+
 /** Opens the review from the menu of the book. */
 const openDuplicates = async (page: Page, width: number) => {
   if (width < 1024) {
@@ -1662,6 +1675,7 @@ for (const { answer, sent } of [
     try {
       let left = many;
       let done = false;
+      await answerEntries(page, () => mergedPair);
       await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: left }));
       await page.route("**/contacts/duplicates/merge", async (route) => {
         if (done) left = left.slice(1);
@@ -1717,6 +1731,7 @@ for (const [name, { read, merged, again }] of Object.entries(lateMerges))
           let left = list;
           let lost = 0;
           let tries = 0;
+          await answerEntries(page, () => mergedPair);
           await page.route("**/contacts/duplicates", (route) => (lost-- > 0 ? route.abort() : route.fulfill({ json: left })));
           await page.route("**/contacts/duplicates/merge", async (route) => {
             tries += 1;
@@ -1753,6 +1768,75 @@ for (const [name, { read, merged, again }] of Object.entries(lateMerges))
             await page.getByText("Kontakte zusammengeführt").waitFor();
           }
           expect(tries).toBe(again ? 2 : 1);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
+// A pair also leaves the list when somebody else deletes or changes one of its entries, and a second try then gets the
+// 404 of a merge that was made. Only the entries themselves tell the two apart.
+const notMerged = "Nicht zusammengeführt, weil einer der Einträge inzwischen gelöscht oder geändert wurde.";
+const notCertain = "Es ist nicht sicher, ob die Kontakte zusammengeführt wurden.";
+const meanwhile: Record<string, { entries: Entries; says: string; other?: Contact }> = {
+  "the other entry was deleted": { entries: { Cont01: malin, Cont04: null }, says: notMerged },
+  "the entry that stays was deleted": { entries: { Cont01: null, Cont04: double }, says: notMerged },
+  "the other entry was changed": { entries: { Cont01: malin, Cont04: { ...double, emails: [], updatedAt: later } }, says: notMerged },
+  "both entries were deleted": { entries: { Cont01: null, Cont04: null }, says: notCertain },
+  "one was deleted and the other changed": { entries: { Cont01: { ...malin, updatedAt: later }, Cont04: null }, says: notCertain },
+  // a merge would look the same, and nothing tells them apart
+  "one was deleted that had nothing to hand over, and the other changed": {
+    entries: { Cont01: { ...malin, updatedAt: later }, Cont04: null },
+    says: notCertain,
+    other: { ...malin, id: "Cont04" },
+  },
+  "the entries cannot be read": { entries: {}, says: notCertain },
+};
+for (const [name, { entries, says, other = double }] of Object.entries(meanwhile))
+  for (const list of [many, pairs.slice(0, 1)].map(([first, ...rest]) => [{ ...first!, second: other }, ...rest]))
+    for (const seen of ["by the next try", "by the read after the first"] as const)
+      test(`a merge that was not made is not called one, ${name}, of ${list.length}, seen ${seen}`, async () => {
+        const width = list.length > 1 ? 1440 : 390;
+        const { page, errors } = await open(width);
+        try {
+          let left = list;
+          let tries = 0;
+          await answerEntries(page, () => entries);
+          await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: left }));
+          await page.route("**/contacts/duplicates/merge", (route) => {
+            tries += 1;
+            if (seen === "by the read after the first") left = list.slice(1);
+            return tries === 1
+              ? route.fulfill({ status: 504, json: { code: "upstream_timeout" } })
+              : route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Contact not found" } });
+          });
+          const dialog = await openDuplicates(page, width);
+          const merge = dialog.getByRole("button", { name: "Zusammenführen" });
+          const status = dialog.getByRole("status");
+          await looked(dialog);
+          await merge.click();
+          if (seen === "by the next try") {
+            await status.getByText(notCertain).waitFor();
+            await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+            left = list.slice(1);
+            await looked(dialog);
+            await merge.click();
+          }
+          // the pair is gone and does not count as decided
+          await dialog.getByText(list.length > 1 ? "1 von 2" : "Keine Duplikate gefunden.").waitFor();
+          await status.getByText(says).waitFor();
+          await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+          expect((await status.innerText()).trim()).toBe(says);
+          if (shots && says === notMerged) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({ path: join(shots, `duplicates-not-merged-${width}.png`) });
+          }
+          await page.waitForTimeout(700); // fixed wait: longer than the pause after which the dialog closes on its own
+          await dialog.locator('[data-slot="head"]').getByRole("button", { name: "Schließen" }).click();
+          await dialog.waitFor({ state: "detached" });
+          await page.waitForTimeout(500); // fixed wait: the time a message would need to appear
+          expect(await page.getByText("Kontakte zusammengeführt").count()).toBe(0);
+          expect(tries).toBe(seen === "by the next try" ? 2 : 1);
           expect(errors).toEqual([]);
         } finally {
           await page.close();

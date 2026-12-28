@@ -440,6 +440,25 @@ suite("Merging two contacts", () => {
     expect(address!.location?.status).not.toBe("found");
   });
 
+  // The dialog tells a merge whose answer got lost from an entry that somebody else deleted by these two dates.
+  test("the entry that stays has the date of the list until a merge changes it, also when the other one is deleted", async () => {
+    const email = { email: `${crypto.randomUUID()}@fjordstudio.example` };
+    const listed = async (id: string) => {
+      const list = unwrap(await contactsService.contact.duplicates.list({ ...(await access()), limit: 100 }));
+      const pair = list.find((match) => match.first.id === id || match.second.id === id)!;
+      return pair.first.id === id ? pair.first : pair.second;
+    };
+    const keep = await create({ firstName: "Malin", emails: [email] });
+    const removed = await create({ firstName: "M.", emails: [email] });
+    const before = (await listed(keep.id)).updatedAt;
+    unwrap(await contactsService.contact.remove({ ...(await access()), id: removed.id }));
+    expect((await get(keep.id))?.updatedAt).toBe(before);
+    const other = await create({ firstName: "M.", emails: [email] });
+    expect((await listed(keep.id)).updatedAt).toBe(before);
+    unwrap(await merge(keep, other));
+    expect(Date.parse((await get(keep.id))!.updatedAt)).toBeGreaterThan(Date.parse(before));
+  });
+
   test("an entry that changed since the person looked is not merged", async () => {
     const keep = await create({ firstName: "Malin" });
     const remove = await create({ firstName: "M." });
