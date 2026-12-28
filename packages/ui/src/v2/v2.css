@@ -17391,9 +17391,40 @@
   color: var(--k2-subtle);
   font-weight: 400;
 }
-.k2-ui .k2-lightbox-facts > [data-file] > dt {
+.k2-ui .k2-lightbox-facts > [data-file] > dt,
+.k2-ui .k2-lightbox-facts[data-foot] > div > dt {
   position: absolute;
+  /* one point inside the fact: as a line below the value it would give the panel something to scroll */
+  grid-area: auto;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
   clip-path: inset(50%);
+}
+/* the fact an application puts first: its value large, its label below, no icon */
+.k2-ui .k2-lightbox-facts > [data-heading] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.k2-ui .k2-lightbox-facts > [data-heading] > dd {
+  grid-area: 1 / 1;
+  font: 600 24px/30px var(--k2-font);
+}
+.k2-ui .k2-lightbox-facts > [data-heading] > dt {
+  grid-area: 2 / 1;
+}
+.k2-ui .k2-lightbox-facts > [data-awaited] {
+  visibility: hidden;
+}
+/* at the lower edge of the panel, below what scrolls */
+.k2-ui .k2-lightbox-facts[data-foot] {
+  flex: none;
+  /* a very long value scrolls here, so the details keep their room */
+  max-height: 40%;
+  overflow: auto;
+  padding-block: 12px;
+  border-top: var(--k2-hairline);
 }
 .k2-ui .k2-lightbox-sheets {
   display: grid;

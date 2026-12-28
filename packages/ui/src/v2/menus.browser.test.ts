@@ -584,7 +584,7 @@ test("tabs: 'Weitere +2' is the button of a menu of the views without a tab; key
     expect(await focused(page)).toBe("Archiv");
     await page.keyboard.press("Escape");
     await closed(page, menu);
-    expect(await focused(page)).toContain("Weitere");
+    await more.and(page.locator(":focus")).waitFor();
     // the pointer: a click opens it under the tab, a choice runs and closes it
     await more.click();
     await page.locator(menu).waitFor();

@@ -263,9 +263,9 @@ describe("@k2b/ui open file list and K1 detail rows", () => {
 
       const showAll = page.locator(".k2b-file-grid-stack__more", { hasText: "Show all 7" });
       await showAll.click();
-      await page.waitForFunction(() => document.activeElement?.textContent?.includes("Show less") === true);
+      await page.locator(".k2b-file-grid-stack__more:focus", { hasText: "Show less" }).waitFor();
       await page.locator(".k2b-file-grid-stack__more", { hasText: "Show less" }).last().click();
-      await page.waitForFunction(() => document.activeElement?.textContent?.includes("Show all 7") === true);
+      await page.locator(".k2b-file-grid-stack__more:focus", { hasText: "Show all 7" }).waitFor();
     } finally {
       await page.close();
     }

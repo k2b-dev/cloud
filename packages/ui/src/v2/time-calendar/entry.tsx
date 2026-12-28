@@ -11,6 +11,12 @@ export const hasRing = ({ event, task }: Entry): boolean => (task || event.done 
 export const canCheck = (calendar: Calendar, entry: Entry): boolean =>
   hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false && !calendar.isMade(entry.id);
 
+/** Whether this reader may move an entry or change its length. A task has none. */
+export const canMove = ({ props, isMade }: Calendar, { id, event }: Entry): boolean =>
+  props.onMove !== undefined && !event.busy && event.can?.move !== false && !isMade(id);
+export const canResize = ({ props, isMade }: Calendar, { id, event, task }: Entry): boolean =>
+  props.onResize !== undefined && !task && !event.busy && event.can?.resize !== false && !isMade(id);
+
 /** A task whose time has come. One for a whole day has until that day is over. */
 export const isOverdue = (calendar: Calendar, entry: Entry): boolean =>
   entry.task && !entry.event.done && (entry.allDay ? entry.to <= calendar.today() * DAY_MINUTES : entry.from <= calendar.now());
@@ -126,6 +132,11 @@ export const EntryLink = (props: EntryLinkProps) => {
   });
   const name = createMemo(() => entryName(calendar, props.entry));
   const href = () => (props.entry.event.busy ? undefined : props.entry.event.href);
+  const movable = createMemo(() => canMove(calendar, props.entry));
+  // The list of a day has rows of one length, so nothing is pulled there.
+  const grips = createMemo(
+    () => props.style !== undefined && (props.look === "bar" || props.look === "block") && canResize(calendar, props.entry),
+  );
   return (
     <>
       <a
@@ -143,6 +154,8 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-done={props.entry.event.done ? "" : undefined}
         data-overdue={overdue() ? "" : undefined}
         data-open={calendar.isOpen(props.entry.id) ? "" : undefined}
+        data-carried={calendar.carried(props.entry.id)}
+        data-movable={movable() ? "" : undefined}
         data-saving={calendar.isMade(props.entry.id) ? "" : undefined}
         href={href()}
         role={href() === undefined ? "button" : undefined}
@@ -152,6 +165,12 @@ export const EntryLink = (props: EntryLinkProps) => {
         style={{ ...toneStyle(eventTone(props.entry.event)), ...props.style }}
       >
         {parts()}
+        <Show when={grips() && !props.before}>
+          <i class="k2-tcal-grip" data-grip="start" />
+        </Show>
+        <Show when={grips() && !props.after}>
+          <i class="k2-tcal-grip" data-grip="end" />
+        </Show>
       </a>
       <Show when={canCheck(calendar, props.entry)}>
         <button
