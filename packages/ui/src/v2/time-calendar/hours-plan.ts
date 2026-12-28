@@ -278,7 +278,7 @@ export const spotStyle = (spot: HourSpot & { readonly above?: boolean }, task: b
   // One that is too short for its least height ends at the line of its hour instead of covering it.
   return {
     ...across,
-    "--tcal-wide": across.width,
+    "--tcal-breadth": across.width,
     top: `min(${share(from)} + 1px + var(--tcal-gap), ${share(hourEnd(to))} - var(--tcal-gap) - var(--tcal-least))`,
     height: `max(var(--tcal-least), ${share(to - from)} - 1px - 2 * var(--tcal-gap))`,
   };

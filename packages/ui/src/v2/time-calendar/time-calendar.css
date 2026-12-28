@@ -1374,7 +1374,7 @@
   container: k2-tcal-block / inline-size;
   display: block;
   overflow: hidden;
-  padding: 4px clamp(2.5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px);
+  padding: 4px clamp(2.5px, calc((var(--tcal-breadth) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-breadth) - 69.5px) * 99), 7px);
   border-radius: 6px;
   background: var(--tcal-fill);
   line-height: 16px;

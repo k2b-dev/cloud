@@ -64,7 +64,9 @@ const randomEvents = (seed: number, count: number): TimeCalendarEvent[] => {
 
 /** What someone sees: names, entries, "+n", labels and the time it is, with their places. */
 const picture = () => {
-  const scroller = document.querySelector(".k2-tcal-hours-scroll")!.getBoundingClientRect();
+  // The server draws the day as well as the week that stands in for it where a day has no room, and CSS shows one of them.
+  const shown = [...document.querySelectorAll(".k2-tcal-hours-scroll")].find((element) => element.clientWidth > 0)!;
+  const scroller = shown.getBoundingClientRect();
   const parts =
     ".k2-tcal-names > div, .k2-tcal-entry, .k2-tcal-more, .k2-tcal-hour-more, .k2-tcal-times > *, .k2-tcal-now, .k2-tcal-hour-day";
   return [...document.querySelectorAll<HTMLElement>(parts)].flatMap((element) => {
@@ -99,6 +101,11 @@ test("the first picture of the server stands where the browser goes on, at every
     [700, 600, {}],
     [640, 1000, { step: "day" }],
     [2100, 1300, {}],
+    // the narrowest page with hours, a low one, and hours that someone stretched and rolled
+    [560, 900, {}],
+    [560, 700, { step: "day" }],
+    [844, 390, {}],
+    [844, 390, { remembers: { hourHeight: 90, minute: 600 } }],
     [1126, 820, { now: "2027-03-10T20:40:00Z" }],
     [1126, 500, { now: "2027-03-10T20:40:00Z", step: "day" }],
     [1126, 820, { date: "2027-03-28" }],
