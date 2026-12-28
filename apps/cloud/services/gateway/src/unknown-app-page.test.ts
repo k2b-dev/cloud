@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
 import * as services from "@k2b/cloud/services";
+import { createLoginRedirectUrl } from "@k2b/cloud/shared";
 import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { APPS_SETTLE_MS, createAvailability, VANISHED_APP_MS } from "./availability";
@@ -44,6 +45,8 @@ const fixture = () => {
     fetch: (req) => {
       const url = new URL(req.url);
       core.push({ method: req.method, url: url.pathname + url.search, headers: req.headers });
+      // A visitor without a session is sent to sign in, and back to what Core was asked for.
+      if (req.headers.has("X-Sign-In")) return new Response(null, { status: 302, headers: { Location: createLoginRedirectUrl(req.url) } });
       return new Response("page not found", { status: 404, headers: { "Content-Type": "text/html" } });
     },
   });
@@ -141,6 +144,15 @@ test.each([
   const [opened, posted] = telemetry.mock.calls.map((call: unknown[]) => (call[0] as { pathTemplate: string }).pathTemplate);
   expect(opened).toBe(posted!);
   expect(opened).not.toContain("private");
+});
+
+test("a visitor who must sign in comes back to the address they opened", async () => {
+  const f = fixture();
+  f.running();
+  const login = async (path: string) => (await f.request(path, { headers: { ...page, "X-Sign-In": "1" } })).headers.get("Location");
+  expect(await login("//app/invented/x?tab=2")).toBe("/auth/login?redirectTo=%2Fapp%2Finvented%2Fx%3Ftab%3D2");
+  // As on every other invented address.
+  expect(await login("/something-invented?tab=2")).toBe("/auth/login?redirectTo=%2Fsomething-invented%3Ftab%3D2");
 });
 
 test("HEAD gets the same status without a body", async () => {

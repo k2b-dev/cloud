@@ -2,6 +2,7 @@ import { PWA_SERVICE_WORKER_PATH, PWA_SHELL_APP_ID } from "@k2b/cloud/contracts"
 import { PUBLIC_HOST_HEADER, PUBLIC_SURFACE_PREFIX } from "@k2b/cloud/contracts/app-domains";
 import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server/request-timeout.ts";
 import { publishRequestTelemetry, ROUTE_TEMPLATE_HEADER } from "@k2b/cloud/services";
+import { createLoginRedirectUrl } from "@k2b/cloud/shared";
 import type { PublicTarget } from "./app-domains";
 import type { AppUnavailableReason } from "./availability";
 import type { ClientAddress } from "./client-address";
@@ -357,6 +358,9 @@ export const proxyRequest = async (
     // outside /pwa can register a worker for the mobile app's scope.
     if (!publicTarget && (match.appId !== "core" || url.pathname !== "/service-worker.js" || url.search))
       headers.delete("Service-Worker-Allowed");
+    // Core sends a visitor who must sign in first back to what it was asked for; that is the address they opened.
+    if (unknownPage && headers.get("Location") === createLoginRedirectUrl(targetUrl.href))
+      headers.set("Location", createLoginRedirectUrl(upstreamUrl(match.baseUrl, requested).href));
     if (publicTarget) publicResponseHeaders(headers);
     else {
       headers.set("X-Gateway-App", match.appId);
