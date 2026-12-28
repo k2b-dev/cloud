@@ -605,10 +605,14 @@ const HourDay = (props: { day: Day; hourHeight: number; front: boolean }) => {
   const week = createMemo(() => calendar.index().week(day));
   const room = createMemo(() => besideIn(calendar.columns().column));
   const hourHeight = createMemo(() => props.hourHeight);
+  const keep = createMemo(() => {
+    const moved = calendar.moved();
+    return moved && moved.first <= day && moved.until >= day ? moved.id : undefined;
+  });
   const plan = createMemo(() => {
     if (hourHeight() === 0) return NOTHING;
     return calendar.measured()
-      ? planHours(week(), day, { hourHeight: hourHeight(), room: room() })
+      ? planHours(week(), day, { hourHeight: hourHeight(), room: room(), keep: keep() })
       : planFirstHours(week(), day, hourHeight());
   });
   const items = createMemo(() => new Map(plan().items.map((item) => [item.entry.id + (item.fits ? ` ${item.fits}` : ""), item])));

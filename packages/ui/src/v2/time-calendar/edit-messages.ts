@@ -1,11 +1,19 @@
 import { i18n } from "@k2b/stdlib";
 
-/** The words around creating entries, and of the menus. */
+/** The words around moving, changing the length of and creating entries. */
 const messages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      moved: ({ title, when }: { title: string; when: string }) => `“${title}” moved: ${when}`,
+      changed: ({ title, when }: { title: string; when: string }) => `“${title}” changed: ${when}`,
+      copied: ({ title, when }: { title: string; when: string }) => `“${title}” copied: ${when}`,
+      movedShort: ({ when }: { when: string }) => `Moved: ${when}`,
+      changedShort: ({ when }: { when: string }) => `Changed: ${when}`,
+      copiedShort: ({ when }: { when: string }) => `Copied: ${when}`,
       created: ({ title, when }: { title: string; when: string }) => `“${title}” created: ${when}`,
+      copyTo: ({ target }: { target: string }) => `Copy · ${target}`,
+      notHere: "Not here",
       title: "Title",
       kind: "Kind",
       event: "Event",
@@ -22,7 +30,15 @@ const messages = i18n.define({
       actions: "Actions",
     },
     de: {
+      moved: ({ title, when }) => `„${title}“ verschoben: ${when}`,
+      changed: ({ title, when }) => `„${title}“ geändert: ${when}`,
+      copied: ({ title, when }) => `„${title}“ kopiert: ${when}`,
+      movedShort: ({ when }) => `Verschoben: ${when}`,
+      changedShort: ({ when }) => `Geändert: ${when}`,
+      copiedShort: ({ when }) => `Kopiert: ${when}`,
       created: ({ title, when }) => `„${title}“ angelegt: ${when}`,
+      copyTo: ({ target }) => `Kopie · ${target}`,
+      notHere: "Hier nicht",
       title: "Titel",
       kind: "Art",
       event: "Termin",

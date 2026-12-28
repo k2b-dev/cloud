@@ -14,11 +14,8 @@ import {
   marked,
   newWindow,
   nextFrames,
-  pageOfPicture,
   pieces,
   pinchAt,
-  pull,
-  toast,
 } from "../../../test/time-calendar-hand";
 import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -327,46 +324,10 @@ test("the keyboard creates on the chosen day and hour, and gets the focus back",
   });
 }, 30_000);
 
-test("pulling on free time does nothing yet, with the mouse", async () => {
-  for (const step of ["month", "week"] as const) {
-    await pages.open(scene({ step }), WIDE, async (page) => {
-      const before = await pageOfPicture(page);
-      const [from, near, far] =
-        step === "month"
-          ? [await inDay(page, "2027-03-17"), await inDay(page, "2027-03-18"), await inDay(page, "2027-03-23")]
-          : [await atTime(page, "2027-03-10", 12.1), await atTime(page, "2027-03-10", 14), await atTime(page, "2027-03-13", 17)];
-      const edges = [
-        { x: 4, y: from.y },
-        { x: WIDE.width - 4, y: from.y },
-        { x: from.x, y: WIDE.height - 4 },
-      ];
-      for (const to of [{ x: from.x + 3, y: from.y }, { x: from.x + 14, y: from.y + 3 }, near, far, ...edges]) {
-        await pull(page, from, to, 12);
-        // long enough for a browser that scrolls towards the pointer by itself
-        await page.waitForTimeout(250);
-        expect({ step, to, left: await leftovers(page) }).toEqual({ step, to, left: [] });
-        await page.mouse.up();
-        // longer than two presses that count as a double click
-        await page.waitForTimeout(550);
-        expect({ step, to, open: await page.locator(".k2-tcal-window").count(), at: await pageOfPicture(page) }).toEqual({
-          step,
-          to,
-          open: 0,
-          at: before,
-        });
-      }
-      expect([await changes(page), await leftovers(page), await toast(page).count()]).toEqual([[], [], 0]);
-    });
-  }
-}, 40_000);
-
-test("a finger that holds still marks a day or a time and creates there, and one that moves on creates nothing", async () => {
+test("a finger that holds still marks a day or a time and creates there, and one that moves on before creates nothing", async () => {
   for (const step of ["month", "week"] as const) {
     await pages.open(scene({ step }), { ...WIDE, touch: true }, async (page) => {
-      const [from, to] =
-        step === "month"
-          ? [await inDay(page, "2027-03-23"), await inDay(page, "2027-03-24")]
-          : [await atTime(page, "2027-03-10", 12.3), await atTime(page, "2027-03-10", 14)];
+      const from = step === "month" ? await inDay(page, "2027-03-23") : await atTime(page, "2027-03-10", 12.3);
       const nothing = async (what: string) =>
         expect({ step, what, open: await newWindow(page), left: await leftovers(page), changes: await changes(page) }).toEqual({
           step,
@@ -385,14 +346,6 @@ test("a finger that holds still marks a day or a time and creates there, and one
       await page.waitForTimeout(450);
       const times = step === "month" ? "2027-03-23" : "12:15";
       expect([await marked(page), await newWindow(page)]).toEqual([[times], undefined]);
-      await finger(page, "pointermove", to);
-      await nextFrames(page);
-      await nothing("it was pulled away");
-      await finger(page, "pointerup", to);
-      await nextFrames(page);
-      await nothing("it was let go somewhere else");
-      await finger(page, "pointerdown", from);
-      await page.waitForTimeout(450);
       await finger(page, "pointercancel", from);
       await nextFrames(page);
       await nothing("the browser took it");
