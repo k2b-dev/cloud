@@ -52,20 +52,46 @@ export const firstDayFor = (lens: Lens, day: Day): Day => {
 export const properFirst = (lens: Lens, from: Day): Day =>
   lens.view === "weeks" || lens.view === "phone" ? startOfWeek(from, lens.weekStart) : firstDayFor(lens, from);
 
+const shows = (lens: Lens, from: Day, day: Day) => day >= from && day < from + daysInView(lens, from);
+
+/** The picture of a step where all of it has room. */
+const roomyLens = (lens: Lens, step: TimeCalendarStep): Lens => ({
+  ...lens,
+  step,
+  view: viewOf(step, { phone: false, times: true }),
+  weeks: WEEKS_OF[step] ?? 6,
+});
+
 /**
- * The first day of the picture that a place opens with. `from` is the first day that was really on the screen, also when
- * there was no room for the chosen step and another one stood in for it. So it is taken as it is, whatever step shows now.
- * Only a year cannot begin there: weeks that show January often begin in December. It is the year of the day someone looked
- * at in the picture of `step`, as when an open page gets narrow.
+ * Whether the chosen day lies outside of the picture, where the told step and first day alone would say something else:
+ * fewer weeks of a month fitted, or a month stood in for three weeks.
  */
-export const openingFirst = (lens: Lens, { step, day, from }: { step: TimeCalendarStep; day: Day; from: Day | undefined }): Day => {
-  if (from === undefined) return firstDayFor(lens, day);
-  if (lens.view !== "year" || step === "year") return properFirst(lens, from);
-  const told: Lens = { ...lens, step, view: viewOf(step, { phone: false, times: true }), weeks: WEEKS_OF[step] ?? 6 };
-  return firstDayFor(lens, dayLookedAt(told, { from, day }));
+export const awayFrom = (lens: Lens, step: TimeCalendarStep, { from, day }: Stand): boolean | undefined => {
+  const shown = shows(lens, from, day);
+  return shown === shows(roomyLens(lens, step), from, day) ? undefined : !shown;
 };
 
-const shows = (lens: Lens, from: Day, day: Day) => day >= from && day < from + daysInView(lens, from);
+/** What a place says about the picture that it was told for. */
+export type ToldPicture = { step: TimeCalendarStep; day: Day; from: Day | undefined; away?: boolean };
+
+/**
+ * The first day of the picture that a place opens with. `from` is the first day that was really on the screen, also when
+ * there was no room for the chosen step and another one stood in for it. So the picture begins there, whatever step shows
+ * now. One thing comes before it: a chosen day that was in the told picture is in this one as well. Where fewer weeks fit
+ * it stands in the last of them, and a week or a day that stands in for weeks is its own.
+ * Only a year cannot begin at `from`: weeks that show January often begin in December. It is the year of the day someone
+ * looked at in the told picture, as when an open page gets narrow.
+ */
+export const openingFirst = (lens: Lens, { step, day, from, away }: ToldPicture): Day => {
+  if (from === undefined) return firstDayFor(lens, day);
+  const first = properFirst(lens, from);
+  if (step === "year" || lens.view === "list") return first;
+  const told = roomyLens(lens, step);
+  if (lens.view === "year") return firstDayFor(lens, dayLookedAt(told, { from, day: away ? from - 1 : day }));
+  const wasShown = away === undefined ? shows(told, properFirst(told, from), day) : !away;
+  if (!wasShown || shows(lens, first, day)) return first;
+  return lens.view === "hours" ? firstDayFor(lens, day) : startOfWeek(day, lens.weekStart) - 7 * (lens.weeks - 1);
+};
 
 /** The day someone looks at. It stays in the picture when the step changes: the chosen one, else today, else the middle. */
 export const dayLookedAt = (lens: Lens, { from, day }: Stand): Day => {

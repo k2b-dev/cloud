@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, readThroughRows, settled } from "../../../../../../../../packages/ui/test/browser";
 import { LOGS_PER_PAGE, logSearchOf, logsApiParams, logsQuery, parseLogsAddress } from "../query";
 import { FIXTURE_NOW, fixtureEntries, fixtureSearch } from "./logs-fixture-data";
 
@@ -627,19 +627,9 @@ describe("the log list on v2", () => {
       const allRounds = async () => {
         const grid = tab.locator('[data-k2-part="Table"]');
         const rounds = new Set<string>();
-        const dimensions = await grid.evaluate((node) => ({ height: node.clientHeight, total: node.scrollHeight }));
-        expect(dimensions.height).toBeGreaterThan(0);
-        for (let top = 0; top < dimensions.total; top += dimensions.height) {
-          await grid.evaluate((node, offset) => {
-            node.scrollTop = offset;
-          }, top);
-          await settled(tab);
+        await readThroughRows(grid, async () => {
           for (const row of await rowTexts(tab)) if (row.includes("Abgleich")) rounds.add(row);
-        }
-        await grid.evaluate((node) => {
-          node.scrollTop = 0;
         });
-        await settled(tab);
         return [...rounds];
       };
       const before = await allRounds();

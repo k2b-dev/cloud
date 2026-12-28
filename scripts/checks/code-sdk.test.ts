@@ -187,7 +187,7 @@ test("the documented Gustav export compiles and runs against the built-in catalo
   expect(calls).toEqual([
     {
       name: "grids.records.list",
-      input: { table: "orders", limit: 50 },
+      input: { table: "orders", limit: 200 },
       options: { target: { type: "grids.base", id: "00000000-0000-4000-8000-0000000000b1" }, refs: {} },
     },
   ]);

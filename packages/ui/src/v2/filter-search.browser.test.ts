@@ -38,8 +38,9 @@ const withPage = async (
   run: (page: Page) => Promise<void>,
   beforeMount?: (page: Page) => Promise<void>,
   regression = false,
+  hasTouch = false,
 ) => {
-  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch });
   page.setDefaultTimeout(2500);
   const errors = pageErrors(page);
   await page.route("http://filter-search.test/**", (route) => {
@@ -66,6 +67,24 @@ const withPage = async (
     await page.close();
   }
 };
+
+// A phone browser zooms into a page when a field with smaller text takes the focus.
+for (const [width, hasTouch, size] of [
+  [1440, false, "14px"],
+  [390, true, "16px"],
+] as const)
+  test(`${width}: the search field has ${size} text`, async () => {
+    await withPage(
+      width,
+      async (page) => {
+        const field = page.locator(".k2-fbar-search input");
+        expect(await field.evaluate((element) => getComputedStyle(element).fontSize)).toBe(size);
+      },
+      undefined,
+      false,
+      hasTouch,
+    );
+  });
 
 test("adding a field on desktop wraps whole statements and keeps the editor accessible", async () => {
   await withPage(
@@ -160,7 +179,8 @@ for (const width of [375, 390, 768, 1023, 1024, 1440])
       expect(state).toMatchObject({
         preferred: 420,
         height: width < 1024 ? 44 : 36,
-        font: "14px",
+        // 16 px on a phone, so Safari does not zoom into the page when the field takes the focus
+        font: width < 1024 ? "16px" : "14px",
         inner: "12px",
         border: "0px/0px",
         headBorder: "0px",

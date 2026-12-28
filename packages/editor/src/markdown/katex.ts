@@ -1,7 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import katex from "katex";
 import { intersectsMarkdownSpans, mergeMarkdownSpans } from "./_lib/changed-blocks";
 import {
@@ -12,83 +12,41 @@ import {
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
 import { codeFenceLanguage } from "./lib/markdown-fences";
 
-// =============================================================================
-// Module-scoped render cache
-// =============================================================================
-//
-// KaTeX is fast (~1–5ms per formula), but on a Numpy-style note with 50+
-// formulas, repeatedly re-rendering on scroll-past-and-back adds up. CM's
-// widget reuse handles the in-viewport case via `eq()`, but widgets that
-// scroll out of the viewport are destroyed + recreated → fresh katex.render
-// every time. Cache the rendered DOM keyed by (mode, latex) and hand out
-// deep clones so callers can insert without aliasing.
-//
-// `cloneNode(true)` is safe here: katex output is plain spans + divs with
-// CSS classes (no event handlers, no shadow DOM, no canvas). The font
-// references live in global stylesheets so classes survive the clone.
-
-type RenderEntry = { node: HTMLElement; timestamp: number };
+/** KaTeX takes 1–5 ms a formula, and CodeMirror draws a widget again whenever it scrolls back into view. */
 const RENDER_CACHE_MAX = 200;
-const renderCache = new Map<string, RenderEntry>();
+const renderCache = new Map<string, string>();
 
-/** Single-pass min-by-timestamp eviction (mirrors mermaid's
- *  `evictOldestSvg`). LRU keeps the working set hot without
- *  scanning + sorting on every overflow. */
-const evictOldestRender = (): void => {
-  let oldestKey: string | undefined;
-  let oldestTs = Number.POSITIVE_INFINITY;
-  for (const [k, e] of renderCache) {
-    if (e.timestamp < oldestTs) {
-      oldestTs = e.timestamp;
-      oldestKey = k;
+/** The formula as KaTeX writes it, or `null` if KaTeX fails outright; a formula it cannot read is drawn as an error. */
+const renderKatex = (latex: string, displayMode: boolean): string | null => {
+  const key = `${displayMode ? "B" : "I"}:${latex}`;
+  let html = renderCache.get(key);
+  if (html === undefined) {
+    try {
+      html = katex.renderToString(latex, { throwOnError: false, displayMode });
+    } catch {
+      return null;
     }
   }
-  if (oldestKey !== undefined) renderCache.delete(oldestKey);
+  // The key drawn longest ago goes first.
+  renderCache.delete(key);
+  renderCache.set(key, html);
+  if (renderCache.size > RENDER_CACHE_MAX) for (const oldest of renderCache.keys()) if (renderCache.delete(oldest)) break;
+  return html;
 };
 
-/** Render LaTeX to a detached DOM element (block or inline). On
- *  cache hit, returns a deep clone of the cached prototype and
- *  bumps its timestamp for LRU. On miss, runs `katex.render` once,
- *  caches the prototype, returns a clone. Returns `null` if katex
- *  throws (rare with `throwOnError: false`, but defensive) so the
- *  caller can render the error fallback instead. */
-const tryRenderKatex = (latex: string, displayMode: boolean): HTMLElement | null => {
-  const key = `${displayMode ? "B" : "I"}:${latex}`;
-  const entry = renderCache.get(key);
-  if (entry) {
-    entry.timestamp = Date.now();
-    return entry.node.cloneNode(true) as HTMLElement;
-  }
-  // Use a `div` host for block math (katex-display wraps as block)
-  // and a `span` for inline so the natural flow keeps inline math
-  // inline.
-  const prototype = document.createElement(displayMode ? "div" : "span");
-  try {
-    katex.render(latex, prototype, { throwOnError: false, displayMode });
-  } catch {
-    return null;
-  }
-  renderCache.set(key, { node: prototype, timestamp: Date.now() });
-  if (renderCache.size > RENDER_CACHE_MAX) evictOldestRender();
-  return prototype.cloneNode(true) as HTMLElement;
-};
-
-class InlineMathWidget extends WidgetType {
+class InlineMathWidget extends HtmlWidget {
   constructor(private latex: string) {
     super();
   }
 
-  override toDOM() {
-    const rendered = tryRenderKatex(this.latex, false);
-    const span = rendered ?? document.createElement("span");
-    span.className = "cm-katex-inline";
-    if (!rendered) {
-      span.innerHTML = `<span class="cm-katex-error text-red-500">$${this.latex}$</span>`;
-    }
-    return span;
+  override html() {
+    const error = () => `<span class="cm-katex-error text-red-500">$${escapeHtml(this.latex)}$</span>`;
+    return `<span class="cm-katex-inline">${renderKatex(this.latex, false) ?? error()}</span>`;
   }
 
   override ignoreEvent(event: Event) {
@@ -100,7 +58,7 @@ class InlineMathWidget extends WidgetType {
   }
 }
 
-class BlockMathWidget extends WidgetType {
+class BlockMathWidget extends HtmlWidget {
   constructor(
     private latex: string,
     private fromPos: number,
@@ -108,10 +66,13 @@ class BlockMathWidget extends WidgetType {
     super();
   }
 
-  override toDOM(view: EditorView) {
-    const container = document.createElement("div");
-    container.className = "cm-katex-block !m-0";
-    container.setAttribute("contenteditable", "false");
+  override html() {
+    const error = () =>
+      `<div class="text-red-500 font-mono text-sm"><i class="ti ti-alert-circle"></i> Invalid LaTeX<pre class="mt-2">${escapeHtml(this.latex)}</pre></div>`;
+    return `<div class="cm-katex-block !m-0" contenteditable="false"><div class="p-1 overflow-x-auto flex items-center justify-center"><div class="text-center">${renderKatex(this.latex, true) ?? error()}</div></div></div>`;
+  }
+
+  protected override connect(container: HTMLElement, view: EditorView) {
     container.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -121,24 +82,6 @@ class BlockMathWidget extends WidgetType {
     container.ondblclick = (event) => {
       event.stopPropagation();
     };
-
-    const wrapper = document.createElement("div");
-    wrapper.className = "p-1 overflow-x-auto flex items-center justify-center";
-
-    const rendered = tryRenderKatex(this.latex, true);
-    const mathDiv = rendered ?? document.createElement("div");
-    mathDiv.className = "text-center";
-    if (!rendered) {
-      mathDiv.innerHTML = `
-        <div class="text-red-500 font-mono text-sm">
-          <i class="ti ti-alert-circle"></i> Invalid LaTeX
-          <pre class="mt-2">${this.latex}</pre>
-        </div>`;
-    }
-
-    wrapper.appendChild(mathDiv);
-    container.appendChild(wrapper);
-    return container;
   }
 
   override eq(other: WidgetType) {

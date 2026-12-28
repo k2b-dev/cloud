@@ -6255,7 +6255,6 @@
 .k2-ui .k2-group-row-count {
   color: var(--k2-subtle);
   font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
 }
 /* The count belongs to the title. Keep a group total on the far edge, even with more columns off screen. */
 .k2-ui .k2-group-row[data-summary] {
@@ -6266,7 +6265,6 @@
 }
 .k2-ui .k2-group-row-meta {
   margin-inline-start: auto;
-  font-variant-numeric: tabular-nums;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -9104,6 +9102,9 @@
   flex: none;
   color: var(--k2-text);
 }
+.k2-ui .k2-btn-label.k2-even {
+  font-variant-numeric: tabular-nums;
+}
 /* A neutral fill with a matching edge keeps the same box as the other variants and their focus rings. */
 .k2-ui .k2-btn:where(:not([data-variant]), [data-variant="secondary"]):where(:not([data-danger], :disabled, [aria-disabled="true"])):active {
   background: var(--k2-secondary-hover);
@@ -9640,8 +9641,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+/* three stand in one line where each has 200 px, such as in a wide dialog */
+.k2-ui .k2-choices[data-cards="3"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(200px, (100% - 16px) / 3)), 1fr));
+}
 @media not all and (min-width: 64rem) {
-  .k2-ui .k2-choices[data-cards] {
+  .k2-ui .k2-choices:is([data-cards], [data-cards="3"]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -19782,8 +19787,19 @@
   flex: none;
   height: var(--k2-h-control-small);
 }
-/* the end fade of a column gives way while the bar stands at its bottom: it would wash the bar out */
-.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+/* the end fade of a column gives way while a floating bar stands at its bottom, the save bar or the bar of what is
+   chosen: the mask covers everything in the column and would wash the bar out. The bar of a list in a column of
+   another pane (below) stands at the bottom of that outer column, so the rule names the paths down to it; never a
+   search through everything the column holds, which the browser would repeat with every change in it */
+.k2-ui
+  .k2-split
+  > .k2-pane
+  > .k2-scroll:has(
+    > .k2-unsaved,
+    > .k2-selbar[data-on],
+    > .k2-pane > .k2-scroll > .k2-selbar[data-on],
+    > .k2-split > .k2-pane > .k2-scroll > .k2-selbar[data-on]
+  ) {
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -24681,6 +24697,8 @@
   .k2-ui .k2-fed-field > .k2-input > input,
   .k2-ui .k2-input[data-tags] > .k2-chip,
   .k2-ui .k2-input > :is(input, textarea, .k2-time-seg, .k2-time-sep),
+  /* the filter line sets its field's role by a heavier rule, so it is named with its weight */
+  .k2-ui .k2-fbar[data-search] .k2-fbar-search input,
   .k2-ui .k2-code > input,
   .k2-ui .k2-code-box {
     font-size: 16px;
