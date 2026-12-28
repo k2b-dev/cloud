@@ -34,8 +34,8 @@ describe("a file that writes something in an unusual way", () => {
       const result = await pdf.extractPages(bytes, pages);
       if (expected === "UNSUPPORTED") expect(result).toMatchObject({ ok: false, error: { code: "UNSUPPORTED", status: 422 } });
       else {
-        expect(result).toMatchObject({ ok: true, data: { notices: expected } });
-        if (!result.ok) return;
+        if (!result.ok) throw new Error(result.error.message);
+        expect(result.data.notices).toEqual([...expected] as typeof result.data.notices);
         const written = contents(result.data.bytes);
         for (const text of has) expect(written).toContain(text);
         for (const text of lacks) expect(written).not.toContain(text);
@@ -43,8 +43,18 @@ describe("a file that writes something in an unusual way", () => {
         expect(await compareObjects(bytes, result.data.bytes, picks, result.data.notices)).toEqual([]);
       }
       // With all its pages, nothing can belong to another file, so nobody has to refuse it.
-      for (const all of [await pdf.reorderPages(bytes, [2, 1]), await pdf.rotatePages(bytes, { degrees: 90 })])
-        expect(all).toMatchObject({ ok: true });
+      const info = await pdf.inspect(bytes);
+      if (!info.ok || info.data.protection === "password") throw new Error("The file does not open.");
+      const order = info.data.pages.map(({ number }) => number).reverse();
+      for (const [all, picks] of [
+        [await pdf.reorderPages(bytes, order), order.map((page) => page - 1)],
+        [await pdf.rotatePages(bytes, { degrees: 90 }), order.toReversed().map((page) => page - 1)],
+      ] as const) {
+        if (!all.ok) throw new Error(all.error.message);
+        // Such an object has two numbers, so the result has it twice.
+        if (kind.includes("two references")) continue;
+        expect(await compareObjects(bytes, all.data.bytes, picks, all.data.notices)).toEqual([]);
+      }
     });
 });
 

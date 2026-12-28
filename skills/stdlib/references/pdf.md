@@ -51,11 +51,12 @@ Always handle `notices`. Write the texts in the application. Codes of `PdfNotice
 `document_entry_removed`. `extractPages` and `split` return `PdfLeftOutNotice`, which adds
 `form_fields_removed`, `layers_removed` and `tag_texts_kept`. The last one says that a tag covers a remaining
 page and also something that is gone, and that a text for both, such as a description, stays as a whole.
-There, the lists `fields`, `layers` and `files` have at most 1,000 names. If more were lost, `more` has the
-number of names that are missing in the list. Show it, for example as "and 200 more".
+`form_fields_removed`, `layers_removed` and `attachments_removed` have a `count`. Show this number. In
+`PdfLeftOutNotice`, the lists `fields`, `layers` and `files` beside it end after the first 1,000 names.
 
 `document_entry_removed` with `StructTreeRoot` says that all tags for screen readers are gone, because
-something in them has a form that the functions cannot place on a page. The rest of the file stays.
+something in them has a form that the functions cannot place on a page, or also belongs to another part of
+the document. The rest of the file stays.
 
 `extractPages` and `split` leave out what only the other pages show: pictures, fonts, comments,
 fields, tags, bookmarks and attached files. An entry that leads to something the functions do not

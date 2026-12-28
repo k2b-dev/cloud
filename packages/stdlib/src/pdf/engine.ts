@@ -270,7 +270,7 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   const start = first && (source.get(first) instanceof PDFArray ? first : copier.item(first, "action", "OpenAction"));
   if (start) {
     const place = source.get(start) instanceof PDFArray ? copier.place(start) : copier.action(start);
-    if (place) set("OpenAction", copier.copy(place));
+    if (place) set("OpenAction", copier.copy(place, "OpenAction"));
     else if (source.get(start) instanceof PDFArray) copier.lostLinks++;
   }
   set("Outlines", await writeBookmarks(copier, out, notify, pace, () => placeOf("Outlines")));
@@ -296,12 +296,14 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
     const elsewhere = ["Parent", "Annots", ...(moved ? ["DPart"] : []), ...(copier.partial ? ["B"] : [])].map(name);
     const dict = copier.dictionary(page.dict, new Set([...unknown, ...elsewhere]));
     for (const [key, value] of page.inherited)
-      if (!source.get(page.dict.get(key))) dict.set(key, resources && key === RESOURCES ? resources : copier.inherited(value));
+      if (!source.get(page.dict.get(key)))
+        dict.set(key, resources && key === RESOURCES ? resources : copier.inherited(value, `Page.${source.nameOf(key)}`));
     if (page.dict.has(name("Annots")))
       dict.set(
         name("Annots"),
         copier.list(
           source.items(page.dict, name("Annots")).map((value) => copier.item(value, "annotation", "Page.Annots")),
+          "Page.Annots",
           true,
         ),
       );
@@ -348,7 +350,7 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   if (source.get(source.trailer.get(name("ID"))) && !firstId(source)) copier.lostEntries.add("Trailer.ID");
   const info = source.trailer.get(name("Info"));
   if (info) {
-    const copy = copier.copy(copier.item(info, "data", "Trailer.Info"));
+    const copy = copier.copy(copier.item(info, "data", "Trailer.Info"), "Trailer.Info");
     out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
   }
   await copier.drain(pace, !left);
@@ -373,9 +375,9 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   const shown = new Set(seen);
   source.spend(files.all.size);
   const lost = [...[...files.all].flatMap(([file, name]) => (shown.has(file) ? [] : [name])), ...copier.strayFiles];
-  const list = copier.partial ? firstNames(source, lost, lost.length, (file) => file) : { names: lost, rest: {} };
-  for (const file of list.names) source.grow(file.length);
-  if (lost.length > 0) notify({ code: "attachments_removed", files: list.names, ...list.rest });
+  const listed = copier.partial ? firstNames(source, lost, lost.length, (file) => file) : lost;
+  for (const file of listed) source.grow(file.length);
+  if (lost.length > 0) notify({ code: "attachments_removed", count: lost.length, files: listed });
   const added = await addedEntries(
     source,
     { bookmarks: catalog.has(name("Outlines")), top: !moved, tags: copier.partial !== undefined },

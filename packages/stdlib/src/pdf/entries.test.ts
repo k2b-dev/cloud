@@ -166,9 +166,9 @@ describe("entries that stand once in a file", () => {
     ...Object.fromEntries(
       [...ENTRIES.keys()]
         .filter((entry) => entry.startsWith("AcroForm") && entry !== "AcroForm.XFA")
-        .map((entry): [string, PdfLeftOutNotice[]] => [entry, [{ code: "form_fields_removed", fields: ["mark"] }]]),
+        .map((entry): [string, PdfLeftOutNotice[]] => [entry, [{ code: "form_fields_removed", count: 1, fields: ["mark"] }]]),
     ),
-    "AcroForm.XFA": [{ code: "form_fields_removed", fields: ["mark"] }, { code: "xfa_removed" }],
+    "AcroForm.XFA": [{ code: "form_fields_removed", count: 1, fields: ["mark"] }, { code: "xfa_removed" }],
   };
   for (const [entry, { value, kept }] of [...Object.entries(CASES), ...unknown])
     test(`${entry} when a page is left out`, async () => {
@@ -176,7 +176,7 @@ describe("entries that stand once in a file", () => {
       const gone = (LEFT_OUT.get(entry) ?? "gone") === "gone";
       const said: PdfLeftOutNotice[] = gone ? [entry === "AcroForm.XFA" ? { code: "xfa_removed" } : removed(entry)] : [];
       // No page uses this layer.
-      if (entry === "OCProperties") said.push({ code: "layers_removed", layers: ["mark"] });
+      if (entry === "OCProperties") said.push({ code: "layers_removed", count: 1, layers: ["mark"] });
       // The entry belongs to page 1 or to the document.
       const { bytes: first, notices } = await extract(bytes, 1);
       expect(notices).toEqual(said);

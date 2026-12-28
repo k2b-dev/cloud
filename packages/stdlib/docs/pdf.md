@@ -91,9 +91,9 @@ notice has a `code`. An empty list means that nothing in the table below happene
 | `code` | Further values | Meaning |
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
-| `form_fields_removed` | `fields`, `more` | Only pages that you left out show these fields. Only `extractPages` and `split` report this. |
-| `layers_removed` | `layers`, `more` | Nothing on the pages of the result uses these layers. Only `extractPages` and `split` report this. |
-| `attachments_removed` | `files`, `more` | These files belonged to something that is not in the result, such as a page or a part of a mailing. They are gone even if the document lists them too. A name is empty if nothing in the PDF describes the file. |
+| `form_fields_removed` | `count`, `fields` | Only pages that you left out show these fields. Only `extractPages` and `split` report this. |
+| `layers_removed` | `count`, `layers` | Nothing on the pages of the result uses these layers. Only `extractPages` and `split` report this. |
+| `attachments_removed` | `count`, `files` | These files belonged to something that is not in the result, such as a page or a part of a mailing. They are gone even if the document lists them too. A name is empty if nothing in the PDF describes the file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
 | `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page that another program took out. The same goes for a comment, a video or a field that such an action shows, plays or resets. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, or one list of the file has the name twice for different pages. Then the first place stays. |
@@ -102,9 +102,9 @@ notice has a `code`. An empty list means that nothing in the table below happene
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. After `extractPages` and `split`, an entry of any other object is named after its kind, such as `Annot.IRT` for a comment that answers another one. `StructElem.K` means that a tag lost a part that nobody can place, and `StructElem.Headers` that a cell of a table lost a heading. `StructTreeRoot` means that all tags are gone, see [When you leave out pages](#when-you-leave-out-pages). |
 
-After `extractPages` and `split`, each of the lists `fields`, `layers` and `files` has at most 1,000
-names. If more were lost, the notice also has the number `more`. It says how many names are missing in the
-list. Without `more`, the list is complete.
+`count` says how many fields, layers or files were lost. The list beside it has all their names, but in
+`extractPages` and `split` it ends after the first 1,000. So tell people the number, and show the names as
+examples.
 
 A page takes its pictures and fonts from the nearest list in the file: its own, or one of a
 level above it. Some files have both, and a level above has more. The PDF standard and Poppler
@@ -143,7 +143,8 @@ nobody can tell to which page it belongs, and `extractPages` and `split` refuse 
 - a comment without a kind (`Subtype`),
 - a layer that the settings for layers name, but the list of layers does not,
 - a value of another kind in the place of a list of pictures, fonts, fields or layers,
-- texts for buttons (`Opt`) that stand above several fields, if one of their buttons goes,
+- texts for buttons (`Opt`) that stand above several fields, or a field with such texts that does not list
+  all its buttons, if a button goes or a place in the list is empty,
 - content of a page that lies in another file.
 
 `reorderPages` and `rotatePages` accept these files, because all pages stay together.
@@ -155,15 +156,23 @@ rule about layers hides. A tag for a comment or a link stays with it, also if th
 page.
 
 The tags of a document stand in one tree, and a wrong entry in it could describe any page. So
-`extractPages` and `split` compare the whole tree with a table. It has the entries that the PDF standard gives
-to the tree, the tags, their attributes and their lists of names, with the kind of value that each of them can
-have. If something in the tree is not in the table or has another kind of value, all tags go. The rest of the
-file stays, and the notice is `document_entry_removed` with `StructTreeRoot`. This also happens if a tag has a
-picture where only the parts of a tag can have one, if a tag stands at two places, or if the list of names
-(`IDTree`) and a tag do not agree on the name. The result no longer says that it has tags (`Marked`),
-and a screen reader reads it like a file that never had any. Of 85 public test files with tags, 84 keep
-them. Those are files from Word, PowerPoint, Excel, LibreOffice, InDesign, Acrobat, macOS, browsers, LaTeX
-and Typst, among others.
+`extractPages` and `split` keep the tags only if the whole tree is clear. All tags go if one of these is true:
+
+- Something in the tree is not in the PDF standard, or has another kind of value than the standard gives it.
+- Something else stands in the place of a tag, such as a comment. The comment itself stays on its page.
+- Something that the tags describe with, such as attributes or a text, also belongs to another part of the
+  document. What it looks like does not matter.
+- A tag names a page that is no page of the file, or an attached file that is something else as well.
+- A tag stands at two places, or two tags have the same name (`ID`).
+- The list of names (`IDTree`) has another name for a tag, or a list of tags for one name.
+
+The rest of the file stays, and the notice is `document_entry_removed` with `StructTreeRoot`. The result no
+longer says that it has tags (`Marked`), and a screen reader reads it like a file that never had any. Of 85
+public test files with tags, 84 keep them. Those are files from Word, PowerPoint, Excel, LibreOffice,
+InDesign, Acrobat, macOS, browsers, LaTeX and Typst, among others.
+
+A tag never brings along a page, a comment or a picture. If it names one that no remaining page shows, this part
+of the tag goes, and the notice is `document_entry_removed` with `StructElem.K`.
 
 Attributes that several tags share (`ClassMap`) stay if a remaining tag uses them. The others go without a
 notice.
@@ -174,17 +183,18 @@ notice is `document_entry_removed` with `StructElem.K`.
 
 A tag without any content, such as an empty cell, stays with the page that it names. If neither the
 tag nor one above it names a page, it stays when the content before or after it does. If such a tag goes
-and has a text, also in its attributes, or a name of its own, the notice is `document_entry_removed` with `StructElem.K`. The same
-notice tells that a tag named a picture which no remaining page shows. The picture goes. When the
+and has a text, also in its attributes, or a name of its own, the notice is `document_entry_removed` with `StructElem.K`. When the
 heading of a table goes, the cells below it no longer name it, and the notice is
 `document_entry_removed` with `StructElem.Headers`. If a list goes on with one that is gone, the entry is
 `StructElem.ContinuedFrom`. When Acrobat joins files, it writes the title and other data of each file into the
 tags (`Info` and `Metadata`). They go, with a notice for each kind. So does its own entry `ADBE_FT` if it leads
 to something else.
 
-Radio buttons and check boxes can have a text for each button in one list (`Opt`). It loses the same items as
-the list of the buttons. If the chosen button is gone, the value becomes `Off`, and the notice is
-`document_entry_removed` with `Annot.V`. For the value that a reset gives back, it is `Annot.DV`.
+Radio buttons and check boxes can have a text for each button in one list (`Opt`). It loses the same places as
+the list of the buttons, also those that are empty in the file because a program deleted the button. If the
+value names no button that stays, it becomes `Off`, and the notice is `document_entry_removed` with `Annot.V`.
+For the value that a reset gives back, it is `Annot.DV`. `reorderPages` and `rotatePages` do the same with
+empty places.
 
 If an action loses its target, the actions after it (`Next`) still run, however the file writes them. A
 bookmark that jumps to a page that is gone goes with all its actions.
@@ -507,7 +517,8 @@ still run.
 A generator mixes the forms by chance: fonts, pictures, comments, fields with three levels, buttons
 with texts, chains of actions, tags, layers and bookmarks, each written in one of the ways that programs
 use. In every third file, something in the tree of tags is wrong. The tests take pages out of 400 of these
-files, always the same ones, and compare each result as described below.
+files, always the same ones, and compare each result as described below. In 400 more files, one value
+somewhere in the tags is replaced by any other object of the file.
 
 After every function, another test compares the result with the file object by object. It uses
 none of the code that writes the result. Every text and every picture in the result must

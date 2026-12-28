@@ -206,17 +206,22 @@ const withLevels = (source: Source, fields: Iterable<string>) => {
     }
   return names;
 };
-/** The fields by the pages that show them, with the level above each. */
-const fieldPages = perSource((source: Source, pages: readonly SourcePage[], { nodes }: Fields, partial: LeaveOut) => {
+/** The level above each field, or -1. */
+const levelsAbove = perSource((_: Source, { nodes }: Fields) => {
   const above = nodes.map(() => -1);
   for (const [at, { kids }] of nodes.entries()) for (const kid of kids) above[kid] = at;
+  return above;
+});
+/** The fields by the pages that show them, with the level above each. */
+const fieldPages = perSource((source: Source, pages: readonly SourcePage[], fields: Fields, partial: LeaveOut) => {
+  const { nodes } = fields;
   /** A level without a place of its own stays only for what lies below it. A field without any place stays in every part. */
   const pagesOf = ({ value, kids }: Node) => {
     const own = partial.pagesOf(value, kids.length === 0)?.filter((page) => allPages(source, pages).has(page));
     return own && own.length > 0 ? own : kids.length === 0 ? undefined : [];
   };
   return {
-    above,
+    above: levelsAbove(source, fields),
     places: new Parted(nodes.map(pagesOf), (steps) => source.spend(steps)),
     named: nodes.flatMap(({ field }, at) => (field ? [{ at, name: field.name }] : [])),
     names: withLevels(
@@ -229,7 +234,7 @@ const fieldPages = perSource((source: Source, pages: readonly SourcePage[], { no
 const FIELD_ENTRIES = new Set("FT Parent Kids T TU TM Ff V DV AA DA DR Q DS RV Opt MaxLen TI I SV Lock".split(" ").map(name));
 /** How many names one notice lists. Without a limit, the lists of many parts would need more memory than the parts. */
 const MAX_NAMES = 1000;
-/** The first names among these, and how many of `count` are missing there. */
+/** The first names among these. `count` says how many there are. */
 export const firstNames = <T>(source: Source, all: Iterable<T>, count: number, nameOf: (item: T) => string | undefined) => {
   const names: string[] = [];
   for (const item of all) {
@@ -238,20 +243,24 @@ export const firstNames = <T>(source: Source, all: Iterable<T>, count: number, n
     const name = nameOf(item);
     if (name !== undefined) names.push(name);
   }
-  return { names, rest: count > names.length ? { more: count - names.length } : {} };
+  return names;
 };
 const OPT = name("Opt");
 /**
- * A field with several buttons can have a text for each of them (`Opt`), in the order of `Kids`. Both lists lose the same items. A
- * value that names a button which is gone becomes `Off`, because readers would take it for a position in the shorter list.
+ * A field with several buttons can have a text for each of them (`Opt`), in the order of `Kids`. No result has the places in `Kids`
+ * that are empty, lead nowhere, or name a button that is gone, so both lists lose the same positions here. A value that names none of
+ * the buttons that stay becomes `Off`, because readers would take it for a position in the shorter list.
  */
-const leaveButtons = (copier: Copier, partial: LeaveOut, { nodes }: Fields, above: readonly number[], stays: Uint8Array, at: number) => {
-  const { source, replaced } = copier;
-  const { dict } = nodes[at]!;
-  const texts = source.get(dict.get(OPT));
-  if (!(texts instanceof PDFArray)) return;
-  const below = [...nodes[at]!.kids];
-  for (const kid of below) below.push(...nodes[kid]!.kids);
+const leaveButtons = (copier: Copier, fields: Fields, at: number) => {
+  const { source, replaced, partial } = copier;
+  const { nodes } = fields;
+  const above = levelsAbove(source, fields);
+  const { dict, kids: below } = nodes[at]!;
+  const kids = source.array(dict.get(KIDS));
+  const listed = new Set(kids);
+  const others = below.filter((kid) => !listed.has(nodes[kid]!.value));
+  const gone = kids.map((kid) => copier.lacks(kid));
+  if (!gone.includes(true) && !(partial && others.some((kid) => copier.lacks(nodes[kid]!.value)))) return;
   const levels: number[] = [];
   for (let level = at; level >= 0; level = above[level]!) levels.push(level);
   source.spend(levels.length + below.length);
@@ -259,34 +268,39 @@ const leaveButtons = (copier: Copier, partial: LeaveOut, { nodes }: Fields, abov
   const nearest = (among: readonly number[], key: PDFName) => {
     for (const level of among) {
       const found = source.get(nodes[level]!.dict.get(key));
-      if (found) return found;
+      if (found) return { found, level };
     }
     return undefined;
   };
-  if (nearest([...levels, ...below], FT) !== name("Btn")) return;
-  if (!below.some((kid) => stays[kid] === 0)) return;
-  if (below.length > nodes[at]!.kids.length) throw strange("texts of buttons that stand above several fields");
-  const kids = source.array(dict.get(KIDS));
-  const gone = kids.map((kid) => source.get(kid) !== undefined && partial.isGone(kid));
+  const texts = nearest(levels, OPT);
+  if (!(texts?.found instanceof PDFArray) || nearest([...levels, ...below], FT)?.found !== name("Btn")) return;
+  // The texts belong to the buttons of the fields below, and nobody knows to which ones.
+  const isGroup = below.some((kid) => nodes[kid]!.kids.length > 0);
+  if (partial && (isGroup || texts.level !== at)) throw strange("texts of buttons that stand above several fields");
+  if (partial && others.length > 0) throw strange("a button that its field does not list, although the field has texts for its buttons");
+  if (isGroup) return;
+  if (others.length > 0) copier.lostEntries.add("Annot.Opt");
+  // A page in the place of a button.
+  if (kids.some((kid, index) => gone[index] && source.get(kid) && !partial?.isGone(kid))) copier.lostEntries.add("Private");
+  const left = (list: readonly PDFObject[]) =>
+    arrayOf(
+      dict.context,
+      list.filter((_, index) => !gone[index]),
+    );
   const changes: [PDFName, PDFObject | undefined][] = [
-    [
-      OPT,
-      arrayOf(
-        dict.context,
-        source.array(texts).filter((_, index) => !gone[index]),
-      ),
-    ],
+    [KIDS, left(kids)],
+    [OPT, left(source.array(texts.found))],
   ];
   const states = new Set(
     kids.flatMap((kid, index) => {
       const button = gone[index] ? undefined : source.dict(kid);
       const looks = source.entries(source.dict(source.dict(button?.get(name("AP")))?.get(name("N"))));
-      return [source.get(button?.get(name("AS"))), ...looks.map(([key]) => key)];
+      return [source.get(button?.get(AS)), ...looks.map(([key]) => key)];
     }),
   );
   const off = name("Off");
   for (const key of ["V", "DV"]) {
-    const value = nearest(levels, name(key));
+    const value = nearest(levels, name(key))?.found;
     if (!(value instanceof PDFName) || value === off || states.has(value)) continue;
     changes.push([name(key), off]);
     copier.lostEntries.add(`Annot.${key}`);
@@ -344,14 +358,14 @@ const leaveFields = async (copier: Copier, partial: LeaveOut, fields: Fields, no
   });
   for (const at of staying) {
     if (pace.due) await pace.pause();
-    leaveButtons(copier, partial, fields, above, stays, at);
+    leaveButtons(copier, fields, at);
   }
   if (staying.length < nodes.length) {
     let count = named.length;
     for (const at of staying) if (nodes[at]!.field) count--;
     source.spend(staying.length);
     const lost = firstNames(source, named, count, ({ at, name }) => (stays[at] === 0 ? name : undefined));
-    if (count > 0) notify({ code: "form_fields_removed", fields: lost.names, ...lost.rest });
+    if (count > 0) notify({ code: "form_fields_removed", count, fields: lost });
     // Few actions name a field by text, so this waits until one does.
     let left: ReadonlySet<string> | undefined;
     partial.lostField = (field) => {
@@ -381,6 +395,11 @@ export const writeForm = async (
   const from = formOf(source);
   let signed = ((source.entry(from, name("SigFlags"), "number")?.asNumber() ?? 0) & 1) === 1;
   const { nodes, has } = partial ? await leaveFields(copier, partial, fields, leftOut, pace) : { nodes: fields.nodes, has: () => true };
+  if (!partial)
+    for (const at of nodes.keys()) {
+      if (pace.due) await pace.pause();
+      leaveButtons(copier, fields, at);
+    }
   for (const { field } of nodes) {
     if (pace.due) await pace.pause();
     if (field?.signed) {
@@ -393,21 +412,28 @@ export const writeForm = async (
   const lists = source.dict(from.get(DR));
   const later = partial && lists ? [DR] : [];
   const form = copier.dictionary(from, new Set([...["Fields", "CO", "SigFlags"].map(name), ...gone, ...later]));
-  const list = async (values: readonly PDFObject[]) => {
+  const list = async (values: readonly PDFObject[], entry: string) => {
     const copies = PDFArray.withContext(out);
     for (const value of values) {
       if (pace.due) await pace.pause();
-      const copy = copier.copy(value);
+      const copy = copier.copy(value, entry);
       if (copy !== PDFNull) copies.push(copy);
     }
     return copies;
   };
-  form.set(name("Fields"), await list(fields.listed.filter(has).map((at) => fields.nodes[at]!.value)));
+  form.set(
+    name("Fields"),
+    await list(
+      fields.listed.filter(has).map((at) => fields.nodes[at]!.value),
+      "AcroForm.Fields",
+    ),
+  );
   const order = await list(
     source
       .items(from, name("CO"))
       .filter((value) => has(positions.get(value) ?? -1) || !positions.has(value))
       .map((value) => copier.item(value, "annotation", "AcroForm.CO")),
+    "AcroForm.CO",
   );
   if (order.size() > 0) form.set(name("CO"), order);
   // Without the mark that the file may only grow: it was written anew.
@@ -419,7 +445,8 @@ export const writeForm = async (
     const comments = copier.pages().flatMap((page) => source.items(source.dict(page)!, name("Annots")));
     const dicts = [...nodes.map(({ dict }) => dict), ...comments.map((value) => source.dict(value))];
     const places = [...nodes.flatMap(({ value }) => (partial.unplaced.has(value) ? [] : [value])), ...comments];
-    form.set(DR, copier.copy(await partial.resources.defaults(lists, [from, ...dicts], places, (value) => copier.has(value), pace)));
+    const list = await partial.resources.defaults(lists, [from, ...dicts], places, (value) => copier.has(value), pace);
+    form.set(DR, copier.copy(list, "AcroForm.DR"));
   };
   return { form, defaults };
 };
@@ -527,7 +554,7 @@ export const writeBookmarks = async (
         item.dict,
         new Set([...["Parent", "Prev", "Next", "First", "Last", "Count"].map(name), ...(item.lost ? [DEST, A] : [])]),
       );
-      if (item.page && !item.lost) dict.set(DEST, arrayOf(out, [copier.copy(item.page), name("Fit")]));
+      if (item.page && !item.lost) dict.set(DEST, arrayOf(out, [copier.copy(item.page, "Outlines.SE"), name("Fit")]));
       dict.set(name("Parent"), parent);
       const below: PDFRef[] = [];
       const inside = await write(item.kids, ref, below);
@@ -678,7 +705,7 @@ export const writeNames = async (
         throw new Refusal("UNSUPPORTED", "A link leads to an attached file that no page of the result shows.");
       continue;
     }
-    const copy = copier.copy(copier.item(value, "file", "Names.EmbeddedFiles"));
+    const copy = copier.copy(copier.item(value, "file", "Names.EmbeddedFiles"), "Names.EmbeddedFiles");
     if (copy !== PDFNull) attached.push([key, copy]);
   }
   // Some programs name one file here and not a list.
@@ -687,7 +714,7 @@ export const writeNames = async (
   for (const value of copier.partial ? associatedBy.with(copier.pageFiles).map((at) => listed[at]!) : listed) {
     if (pace.due) await pace.pause();
     if (!hasArrived(copier, value)) continue;
-    const copy = copier.copy(copier.item(value, "file", "AF"));
+    const copy = copier.copy(copier.item(value, "file", "AF"), "AF");
     if (copy !== PDFNull) associated.push(copy);
   }
   const { all, twins, byPage } = await placesByPage(source, copier.all, pace);
@@ -699,8 +726,8 @@ export const writeNames = async (
     if (!place) continue;
     count--;
     source.grow(key.sizeInBytes());
-    if (key instanceof PDFName) old.set(key, copier.copy(place));
-    else places.push([key, copier.copy(place)]);
+    if (key instanceof PDFName) old.set(key, copier.copy(place, "Dests"));
+    else places.push([key, copier.copy(place, "Names.Dests")]);
   }
   if (count > 0) notify({ code: "destinations_removed", count });
   if (attached.length > 0 || places.length > 0) names ??= PDFDict.withContext(out);
@@ -728,7 +755,14 @@ export const writeLayers = async (copier: Copier, out: PDFContext, notify: Notif
   const layers = copier.partial ? await leaveLayers(copier, copier.partial, out, from, listed, notify, pace) : source.array(listed);
   const result = copier.dictionary(from, new Set([OCGS, D]));
   // Some viewers stop at an empty place in the list, so it stays. Without any list they show what a group of layers hides.
-  if (listed) result.set(OCGS, copier.list(layers.map((layer) => copier.item(layer, "layer", "OCProperties.OCGs"))));
+  if (listed)
+    result.set(
+      OCGS,
+      copier.list(
+        layers.map((layer) => copier.item(layer, "layer", "OCProperties.OCGs")),
+        "OCProperties.OCGs",
+      ),
+    );
   if (!settings) return result;
   const view = PDFDict.withContext(out);
   if (copier.partial) {
@@ -737,7 +771,10 @@ export const writeLayers = async (copier: Copier, out: PDFContext, notify: Notif
   }
   for (const [key, value] of source.entries(settings)) {
     if (pace.due) await pace.pause();
-    view.set(key, source.get(value) instanceof PDFArray ? copier.list(source.array(value)) : copier.copy(value));
+    view.set(
+      key,
+      source.get(value) instanceof PDFArray ? copier.list(source.array(value), "OCProperties.D") : copier.copy(value, "OCProperties.D"),
+    );
   }
   result.set(D, view);
   return result;
@@ -844,10 +881,9 @@ const leaveLayers = async (
   }
   partial.without.push((value) => set.has(value) && !kept.has(value));
   if (kept.size === set.size) return source.array(listed);
-  const lost = firstNames(source, all.entries(), all.filter((layer) => !kept.has(layer)).length, ([at, layer]) =>
-    kept.has(layer) ? undefined : names[at]!,
-  );
-  notify({ code: "layers_removed", layers: lost.names, ...lost.rest });
+  const count = all.filter((layer) => !kept.has(layer)).length;
+  const lost = firstNames(source, all.entries(), count, ([at, layer]) => (kept.has(layer) ? undefined : names[at]!));
+  notify({ code: "layers_removed", count, layers: lost });
   const nothing = arrayOf(out, []);
   for (const list of top) {
     source.spend(1);
@@ -930,8 +966,8 @@ export const writeLabels = (copier: Copier, order: readonly number[], out: PDFCo
     before = label;
     if (goesOn) continue;
     const dict = PDFDict.withContext(out);
-    if (label.style) dict.set(name("S"), copier.copy(label.style));
-    if (label.prefix) dict.set(name("P"), copier.copy(label.prefix));
+    if (label.style) dict.set(name("S"), label.style);
+    if (label.prefix) dict.set(name("P"), copier.copy(label.prefix, "PageLabels.P"));
     if (label.number !== 1) dict.set(name("St"), PDFNumber.of(label.number));
     list.push(PDFNumber.of(position));
     list.push(dict);

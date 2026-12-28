@@ -50,7 +50,9 @@ const contents = (bytes: Uint8Array) => {
 };
 describe("what goes with a page", () => {
   test("fields, bookmarks, links and places of pages that are left out", async () => {
-    expect(await notices(pdf.extractPages(file("form"), [1, 2]))).toEqual([{ code: "form_fields_removed", fields: ["address.note"] }]);
+    expect(await notices(pdf.extractPages(file("form"), [1, 2]))).toEqual([
+      { code: "form_fields_removed", count: 1, fields: ["address.note"] },
+    ]);
     expect(await notices(pdf.extractPages(file("bookmarks"), [1]))).toEqual([
       { code: "bookmarks_removed", count: 3 },
       { code: "destinations_removed", count: 2 },
@@ -85,9 +87,13 @@ describe("what goes with a page", () => {
     expect(await notices(pdf.extractPages(bytes, [2]))).toEqual([]);
   });
   test("files attached to a page that is left out", async () => {
-    expect(await notices(pdf.extractPages(file("attachments"), [1, 3]))).toEqual([{ code: "attachments_removed", files: ["memo.txt"] }]);
+    expect(await notices(pdf.extractPages(file("attachments"), [1, 3]))).toEqual([
+      { code: "attachments_removed", count: 1, files: ["memo.txt"] },
+    ]);
     // One file belongs to the first two pages. It stays as long as one of them does.
-    expect(await notices(pdf.extractPages(file("page-files"), [2]))).toEqual([{ code: "attachments_removed", files: ["alone.txt"] }]);
+    expect(await notices(pdf.extractPages(file("page-files"), [2]))).toEqual([
+      { code: "attachments_removed", count: 1, files: ["alone.txt"] },
+    ]);
     expect(data(await pdf.inspect(file("page-files")))).toMatchObject({
       attachments: [
         { name: "shared.txt", page: 1 },
@@ -115,7 +121,7 @@ describe("what goes with a page", () => {
       const info = data(await pdf.inspect(bytes));
       expect(info.protection !== "password" && info.attachments.map(({ name }) => name)).toEqual(names[index]!);
       const gone = [...marks, "two pages.txt"].filter((name) => !names[index]!.includes(name));
-      expect(notices).toEqual([{ code: "attachments_removed", files: expect.any(Array) }]);
+      expect(notices).toEqual([{ code: "attachments_removed", count: expect.any(Number), files: expect.any(Array) }]);
       expect(notices.flatMap((notice) => ("files" in notice ? notice.files : [])).sort()).toEqual(gone.sort());
       expect(contents(bytes)).toContain("a file of the document");
       expect(contents(bytes).includes("a file of two pages")).toBe(index !== 1);
@@ -148,7 +154,7 @@ describe("what goes with a page", () => {
     draft.page({ annotations: [`${field} 0 R`, `${comment} 0 R`] }, two);
     const bytes = draft.build(`/AcroForm << /Fields [${field} 0 R] >>`);
     const [first, second] = data(await pdf.split(bytes, [[1], [2]]));
-    expect(first!.notices).toEqual([{ code: "form_fields_removed", fields: ["city"] }]);
+    expect(first!.notices).toEqual([{ code: "form_fields_removed", count: 1, fields: ["city"] }]);
     expect(contents(first!.bytes)).not.toContain("on page 2)");
     expect(second!.notices).toEqual([]);
     for (const text of ["(Ulm on page 2)", "(comment on page 2)"]) expect(contents(second!.bytes)).toContain(text);
@@ -217,7 +223,7 @@ describe("nothing of a page that is left out stays hidden in the result", () => 
     const list = file("shared-list");
     for (let page = 1; page <= 9; page++) {
       const { bytes, notices } = data(await pdf.extractPages(list, [page]));
-      expect(notices).toEqual(page === 7 ? [] : [{ code: "form_fields_removed", fields: ["push"] }]);
+      expect(notices).toEqual(page === 7 ? [] : [{ code: "form_fields_removed", count: 1, fields: ["push"] }]);
       expect([...contents(bytes).matchAll(/mark-of-page-(\d+)-only/g)].map((match) => Number(match[1]))).toEqual(page === 9 ? [] : [page]);
     }
     // All pages together keep the list as it is, with the picture that no page shows.
@@ -504,7 +510,7 @@ describe("calls, limits and time", () => {
     expect(contents(second.bytes)).toContain("/TU (help)");
     expect(contents(second.bytes).match(/\/Rect/g)).toHaveLength(1);
     expect(contents(second.bytes)).not.toContain("top on page 1");
-    expect(data(await pdf.extractPages(bytes, [1])).notices).toEqual([{ code: "form_fields_removed", fields: ["top.below"] }]);
+    expect(data(await pdf.extractPages(bytes, [1])).notices).toEqual([{ code: "form_fields_removed", count: 1, fields: ["top.below"] }]);
   });
   test("all parts together have a limit", async () => {
     const plain = file("plain");

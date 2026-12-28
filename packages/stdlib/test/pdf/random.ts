@@ -24,10 +24,34 @@ const chance = (seed: number) => {
   };
 };
 const PAGES = 3;
+/** All values in dictionaries and lists, also those inside other ones, with the key above each. */
+const valuesIn = (body: string) => {
+  const found: { key: string; start: number; end: number }[] = [];
+  const open: { key?: string; isList: boolean; start: number }[] = [];
+  const put = (start: number, end: number) => {
+    const holder = open.at(-1);
+    if (!holder?.key) return;
+    found.push({ key: holder.key, start, end });
+    if (!holder.isList) holder.key = undefined;
+  };
+  for (const { 0: token, index } of body.matchAll(/<<|>>|\[|\]|\([^)]*\)|\/[^\s/<>[\]()]+|\d+ 0 R|[^\s/<>[\]()]+/g)) {
+    const holder = open.at(-1);
+    if (token === "<<") open.push({ isList: false, start: index });
+    else if (token === "[") open.push({ isList: true, key: holder?.key ?? "list", start: index });
+    else if (token === ">>" || token === "]") put(open.pop()!.start, index + token.length);
+    else if (holder && !holder.isList && !holder.key) holder.key = token.slice(1);
+    else put(index, index + token.length);
+  }
+  return found;
+};
 
 /** `odd`: something in the tags is written in a way that no program should use. */
 export type Mixed = { bytes: Uint8Array; pages: number[]; odd: boolean };
-export const mixed = (seed: number): Mixed => {
+/**
+ * `exchange`: a value somewhere in the tags is another object of the file, whatever kind that is. The file has tags then, and apart from this
+ * one value they are as programs write them.
+ */
+export const mixed = (seed: number, exchange = false): Mixed => {
   const { below, is, pick, some } = chance(seed);
   const draft = new Draft("mixed");
   const { pdf } = draft;
@@ -144,9 +168,11 @@ export const mixed = (seed: number): Mixed => {
       pick(annotations).push(place);
       return place;
     });
-    const texts = is(0.8) ? `/Opt ${list(states.map(() => placed(`(${mark("button")})`)))}` : "";
+    // Some programs delete a button and leave its place, which then is empty or leads nowhere.
+    const places = kids.flatMap((kid) => (is(0.15) ? [pick(["null", "9997 0 R"]), kid] : [kid]));
+    const texts = is(0.8) ? `/Opt ${list(places.map(() => placed(`(${mark("button")})`)))}` : "";
     const other = is(0.3) ? `/DV /${pick(states)}` : "";
-    own.set(`<< /FT /Btn /Ff ${pick([0, 32768, 49152])} /T (${mark("choice")}) /V /${chosen} ${other} ${texts} /Kids ${list(kids)} >>`);
+    own.set(`<< /FT /Btn /Ff ${pick([0, 32768, 49152])} /T (${mark("choice")}) /V /${chosen} ${other} ${texts} /Kids ${list(places)} >>`);
     return own.ref;
   };
   const fields = [...Array.from({ length: below(4) }, () => field(0)), ...(is(0.5) ? [buttons()] : [])];
@@ -154,7 +180,7 @@ export const mixed = (seed: number): Mixed => {
 
   // Tags. Content has a page of its own, the one of the tag, or that of a tag above. Rarely, it has none, or one that is not there.
   // In every third file, one part of the tree has something in it that no program should write there.
-  const oddity = seed % 3 === 0 ? pick(["entry", "entry", "entry", "twice", "unnamed", "unnamed"]) : undefined;
+  const oddity = seed % 3 === 0 && !exchange ? pick(["entry", "entry", "entry", "twice", "unnamed", "unnamed", "listed"]) : undefined;
   let odd = false;
   let turn = below(30);
   /** `holder`: what the entry stands in. Many of these entries belong into another part of the tree. */
@@ -209,7 +235,8 @@ export const mixed = (seed: number): Mixed => {
       () => `<< /Type /MCR /Pg ${page()} /MCID ${below(9)} ${strange("part")} >>`,
       ...(links.length > 0 ? [() => `<< /Type /OBJR ${is(0.5) ? `/Pg ${page()}` : ""} /Obj ${pick(links)} ${strange("part")} >>`] : []),
       () => `<< /Type /OBJR /Pg ${page()} /Obj ${picture()} >>`,
-      () => `<< /Type /MCR /Pg ${page()} /Stm ${picture()} /MCID ${below(9)} >>`,
+      () =>
+        `<< /Type /MCR /Pg ${page()} /Stm ${picture()} ${links.length > 0 && is(0.3) ? `/StmOwn ${pick(links)}` : ""} /MCID ${below(9)} >>`,
       () => "null",
       ...(hasPage ? [() => "<< /Type /OBJR /Obj 9999 0 R >>"] : []),
       ...(depth < 3 ? Array.from({ length: 4 }, () => () => tag(depth + 1, hasPage, own.ref)) : []),
@@ -250,7 +277,9 @@ export const mixed = (seed: number): Mixed => {
     made.add(own.ref);
     if (id) {
       ids.push(id);
-      headings.push(`(${id}) ${own.ref}`);
+      const isList = oddity === "listed" && is(0.5);
+      if (isList) odd = true;
+      headings.push(`(${id}) ${isList ? `[${own.ref}]` : own.ref}`);
     }
     return own.ref;
   };
@@ -265,7 +294,7 @@ export const mixed = (seed: number): Mixed => {
       shares ? `/ClassMap ${placed(`<< ${shares} >>`)}` : ""
     } ${parents} /RoleMap << /Headline /H1 >> ${spaces.length > 0 ? `/Namespaces ${list(spaces)}` : ""} ${strange("root")} >>`,
   );
-  const hasTags = is(0.8);
+  const hasTags = is(0.8) || exchange;
   const tree = hasTags ? `/StructTreeRoot ${top.ref}` : "";
 
   // The pages share one list, or each has its own. What they draw stands in it.
@@ -308,6 +337,27 @@ export const mixed = (seed: number): Mixed => {
     is(0.3) ? `/AA << /WC ${action()} >>` : "",
     `/OCProperties << /OCGs ${list(layers)} /D << /Order ${list(layers)} /OFF ${list(some(layers, 0.3))} >> >>`,
   ];
+  if (exchange) {
+    /** Every value in the tags and in what they lead to, apart from pages, comments and pictures. */
+    const places: { number: number; start: number; end: number }[] = [];
+    const open = [Number.parseInt(top.ref, 10)];
+    const seen = new Set(open);
+    for (const number of open) {
+      const { body } = pdf.objects[number]!;
+      for (const { key, start, end } of valuesIn(body)) {
+        places.push({ number, start, end });
+        const next = /^(\d+) 0 R$/.exec(body.slice(start, end));
+        const target = Number(next?.[1]);
+        if (!next || ["Pg", "Obj", "Stm", "StmOwn"].includes(key) || seen.has(target) || !pdf.objects[target]) continue;
+        seen.add(target);
+        open.push(target);
+      }
+    }
+    const place = pick(places);
+    const object = pdf.objects[place.number]!;
+    const others = [draft.catalog, ...pdf.objects.flatMap((other, number) => (other ? [number] : []))];
+    object.body = `${object.body.slice(0, place.start)}${pick(others)} 0 R${object.body.slice(place.end)}`;
+  }
   const numbers = pages.map((_, index) => index + 1);
   const chosen = some(numbers, 0.5);
   return { bytes: draft.build(catalog.join(" ")), pages: chosen.length % PAGES === 0 ? [pick(numbers)] : chosen, odd: odd && hasTags };

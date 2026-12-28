@@ -94,7 +94,7 @@ describe("a small file never keeps a function busy", () => {
       for (const [index, { notices }] of [...result.data.entries()].filter(([index]) => index % 333 === 0)) {
         // The notice names the first 1,000 fields that are gone, and says how many it leaves out.
         const first = index === 0 ? 2 : 1;
-        expect(notices).toEqual([{ code: "form_fields_removed", fields: expect.any(Array), more: (pages - 1) * fields - 1000 }]);
+        expect(notices).toEqual([{ code: "form_fields_removed", count: (pages - 1) * fields, fields: expect.any(Array) }]);
         const [notice] = notices;
         if (notice?.code !== "form_fields_removed") return;
         expect(notice.fields).toHaveLength(1000);

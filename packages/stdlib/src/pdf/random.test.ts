@@ -12,12 +12,12 @@ setDefaultTimeout(120_000);
 const FIRST = 0;
 const GROUP = 100;
 
-const wrong = async (seed: number): Promise<string[]> => {
-  const { bytes, pages, odd } = mixed(seed);
+const wrong = async (seed: number, exchange = false): Promise<string[]> => {
+  const { bytes, pages, odd } = mixed(seed, exchange);
   const compare = async (result: PdfResult<PdfPart>, picks: number[]) => {
-    if (!result.ok) return [`${seed}: refused, ${result.error.message}`];
+    if (!result.ok) return exchange ? [] : [`${seed}: refused, ${result.error.message}`];
     const { bytes: written, notices } = result.data;
-    if (!odd && notices.some((notice) => notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot"))
+    if (!odd && !exchange && notices.some((notice) => notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot"))
       return [`${seed}: lost ordinary tags`];
     const problems = await compareObjects(
       bytes,
@@ -38,6 +38,13 @@ describe("files that mix many forms by chance", () => {
     test(`group ${group + 1}`, async () => {
       const problems: string[] = [];
       for (let at = 0; at < GROUP; at++) problems.push(...(await wrong(FIRST + group * GROUP + at)));
+      expect(problems).toEqual([]);
+    });
+  // What a value in the tags looks like does not say what it is. Here, one of them is any other object of the file.
+  for (let group = 0; group < 4; group++)
+    test(`one value in the tags is another object of the file, group ${group + 1}`, async () => {
+      const problems: string[] = [];
+      for (let at = 0; at < GROUP; at++) problems.push(...(await wrong(FIRST + group * GROUP + at, true)));
       expect(problems).toEqual([]);
     });
 });

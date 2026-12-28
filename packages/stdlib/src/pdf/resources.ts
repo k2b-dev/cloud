@@ -258,8 +258,9 @@ export class Resources {
       if (key !== PROPERTIES && value instanceof PDFRef && source.roles.frame.has(value))
         throw source.damaged("A page uses a part of the document in its content.");
       const fit = partial!.grammar.check(group, entry, value);
-      if (fit !== "whole") lostEntries.add(`Resources.${source.nameOf(key)}`);
-      const copy = fit === "unknown" ? PDFNull : this.copier.copy(value);
+      const name = `Resources.${source.nameOf(key)}`;
+      if (fit !== "whole") lostEntries.add(name);
+      const copy = fit === "unknown" ? PDFNull : this.copier.copy(value, name);
       if (copy !== PDFNull) target.dict.set(entry, copy);
     }
   }

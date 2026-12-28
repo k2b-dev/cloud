@@ -186,14 +186,32 @@ export class Copier {
       this.quiet = quiet;
       if (value) {
         await this.partial?.resources.enter(value, pace);
-        this.out.assign(this.copies.get(ref)!, this.copy(value));
+        this.out.assign(this.copies.get(ref)!, this.copyOf(value));
       }
       this.quiet = false;
       if (pace.due) await pace.pause();
     }
   }
 
-  copy(value: PDFObject): PDFObject {
+  /**
+   * The copy of a value that a part of the result asks for. If the result does not have something in it, a notice names `entry`. So
+   * whoever writes a part anew cannot lose anything without a word.
+   */
+  copy(value: PDFObject, entry: string): PDFObject {
+    if (this.hasGap(value)) this.lostEntries.add(entry);
+    return this.copyOf(value);
+  }
+  /** Something in the value is in the file, but not in the result. An attached file has a notice of its own. */
+  private hasGap(value: PDFObject, seen = new Set<PDFObject>()): boolean {
+    if (!this.partial) return false;
+    const found = this.source.get(value);
+    if (found === undefined || (value instanceof PDFRef && this.attachments.stray.has(value))) return false;
+    if (!(found instanceof PDFArray)) return this.isGone(value);
+    if (seen.has(found)) return false;
+    seen.add(found);
+    return this.source.array(this.partial.shorter.get(found) ?? found).some((item) => this.hasGap(item, seen));
+  }
+  private copyOf(value: PDFObject): PDFObject {
     if (value instanceof PDFRef) {
       const copy = this.reference(value);
       this.source.grow(copy.sizeInBytes());
@@ -209,7 +227,7 @@ export class Copier {
       if (this.source.roles.has(value.dict, "xobject", "pattern")) this.source.checkBox(value.dict.get(BBOX));
       return PDFRawStream.of(this.dictionary(value.dict), value.contents);
     }
-    if (value instanceof PDFArray) return this.list(this.source.itemsToCopy(this.partial?.shorter.get(value) ?? value));
+    if (value instanceof PDFArray) return this.listOf(this.source.itemsToCopy(this.partial?.shorter.get(value) ?? value));
     // Every other kind of value stands in the result as it is, and can be as long as a text. A number keeps all its digits.
     this.source.grow(value.sizeInBytes());
     return value;
@@ -226,6 +244,13 @@ export class Copier {
   /** The object belongs to something that is not in the result. */
   isGone(value: PDFObject): boolean {
     return this.lacksPage(value) || (value instanceof PDFRef && this.attachments.stray.has(value)) || this.partial?.isGone(value) === true;
+  }
+  /** Nothing of the value gets a place in the result, or there is none in the file. */
+  lacks(value: PDFObject): boolean {
+    const found = this.source.get(value);
+    if (found === undefined) return true;
+    if (value instanceof PDFRef) return this.leadsNowhere(value);
+    return value instanceof PDFDict && (this.isGone(value) || this.isFrame(value) || this.isLostFile(value));
   }
   private reportStray(ref: PDFRef) {
     const file = this.attachments.stray.get(ref);
@@ -247,16 +272,21 @@ export class Copier {
     return kind !== undefined && FRAME.has(kind);
   }
   /** A value that many pages take from the level above them. A long one is written once. */
-  inherited(value: PDFObject): PDFObject {
-    if (!(value instanceof PDFDict) && !(value instanceof PDFArray && value.size() > 4)) return this.copy(value);
-    const copy = this.once.get(value) ?? this.out.register(this.copy(value));
+  inherited(value: PDFObject, entry: string): PDFObject {
+    if (!(value instanceof PDFDict) && !(value instanceof PDFArray && value.size() > 4)) return this.copy(value, entry);
+    const copy = this.once.get(value) ?? this.out.register(this.copy(value, entry));
     this.once.set(value, copy);
     return copy;
   }
-  list(values: readonly PDFObject[], withoutGaps = false): PDFArray {
+  /** The same for the items of a list. */
+  list(values: readonly PDFObject[], entry: string, withoutGaps = false): PDFArray {
+    if (values.some((value) => this.hasGap(value))) this.lostEntries.add(entry);
+    return this.listOf(values, withoutGaps);
+  }
+  private listOf(values: readonly PDFObject[], withoutGaps = false): PDFArray {
     const out = PDFArray.withContext(this.out);
     for (const value of values) {
-      const copy = this.copy(value);
+      const copy = this.copyOf(value);
       if (!withoutGaps || copy !== PDFNull) out.push(copy);
     }
     return out;
@@ -311,7 +341,7 @@ export class Copier {
       } else if (roles.leads(original, key, "action")) {
         if (key === NEXT && this.source.get(value) instanceof PDFArray) {
           const list = this.source.array(value).flatMap((item) => this.action(item) ?? []);
-          if (list.length > 0) out.set(key, this.list(list));
+          if (list.length > 0) out.set(key, this.listOf(list));
           continue;
         }
         const action = this.action(value);
@@ -319,7 +349,7 @@ export class Copier {
         current = action;
       }
       const kids = key === KIDS && roles.leadsOn(original, KIDS) && this.source.get(current) instanceof PDFArray;
-      const copy = kids ? this.list(this.source.array(current), true) : this.copy(current);
+      const copy = kids ? this.listOf(this.source.array(current), true) : this.copyOf(current);
       if (copy !== PDFNull) out.set(key, copy);
     }
     this.quiet = quiet;
@@ -331,8 +361,7 @@ export class Copier {
    */
   private leadsBack(dict: PDFDict, key: PDFName) {
     const { roles } = this.partial!.grammar;
-    if (roles.has(dict, "tag")) return key === P || key === name("Pg");
-    if (!roles.has(dict, "annotation")) return false;
+    if (!roles.has(dict, "annotation")) return roles.has(dict, "tag") && (key === P || key === name("Pg"));
     return key === P || key === KIDS || (key === PARENT && this.source.get(dict.get(name("Subtype"))) !== name("Popup"));
   }
   private reference(ref: PDFRef): PDFObject {

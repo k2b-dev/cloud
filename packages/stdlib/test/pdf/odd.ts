@@ -43,6 +43,14 @@ const write = (build: (parts: Parts) => Written) => {
   return draft.build(catalog);
 };
 
+/** Three pages with these comments and fields on them. */
+const withThreePages = (build: (parts: Omit<Parts, "pages">) => { annotations: string[][]; catalog: string }) => {
+  const draft = new Draft("odd");
+  const { annotations, catalog } = build({ draft, add: (body) => `${draft.pdf.add(body)} 0 R` });
+  for (const list of annotations) draft.page({ annotations: list });
+  return draft.build(catalog);
+};
+
 /** Two pages with a tag each. `second` writes the tag of page 2. */
 const withTags = (
   second: (page: string, parts: Parts) => string,
@@ -220,7 +228,7 @@ export const ODD: Record<string, () => Odd> = {
   "a group of layers that the document does not list": () =>
     one(
       [1],
-      [{ code: "layers_removed", layers: ["listed"] }],
+      [{ code: "layers_removed", count: 1, layers: ["listed"] }],
       write((parts) => {
         const rule = parts.add(`<< /Type /OCMD /OCGs [${layer(parts, "other")}] /P /AllOff >>`);
         return {
@@ -234,7 +242,7 @@ export const ODD: Record<string, () => Odd> = {
   "a layer that is the title of a group": () =>
     one(
       [1],
-      [{ code: "layers_removed", layers: ["A", "A1", "C", "C1"] }],
+      [{ code: "layers_removed", count: 4, layers: ["A", "A1", "C", "C1"] }],
       write((parts) => {
         const [a, a1, b, b1, c, c1] = ["A", "A1", "B", "B1", "C", "C1"].map((name) => layer(parts, name)) as [
           string,
@@ -255,7 +263,7 @@ export const ODD: Record<string, () => Odd> = {
   "a group of layers behind one that goes": () =>
     one(
       [1],
-      [{ code: "layers_removed", layers: ["B", "B1"] }],
+      [{ code: "layers_removed", count: 2, layers: ["B", "B1"] }],
       write((parts) => {
         const [a, b, b1, c] = ["A", "B", "B1", "C"].map((name) => layer(parts, name)) as [string, string, string, string];
         return {
@@ -787,8 +795,20 @@ const BESIDE: Record<string, (hidden: string, parts: Parts) => { tag?: string; r
     tag: "/A << /O /Table /Headers [(heading)] >>",
     kid: `<< /Type /StructElem /S /TH /Pg ${pages[1]} /K 0 >>`,
   }),
-  "a part of the content with the holder of it": (hidden, { pages }) => ({
-    kid: `<< /Type /MCR /Pg ${pages[0]} /StmOwn ${hidden} /MCID 0 >>`,
+  "a page that stands in the tag": (hidden, { pages }) => ({
+    tag: "/Alt (text)",
+    kid: `<< /Type /StructElem /S /P /Pg << /Type /Page /Mine (${SECRET}) /Inside ${hidden} >> /K [<< /Type /MCR /Pg ${pages[0]} /MCID 5 >>] >>`,
+  }),
+  "an object that only says that it is a page": (_, { add, pages }) => ({
+    kid: `<< /Type /StructElem /S /P /Pg ${add(`<< /Type /Page /Mine (${SECRET}) >>`)} /K [<< /Type /MCR /Pg ${pages[0]} /MCID 5 >>] >>`,
+  }),
+  "a list of tags for one name": (_, { pages }) => ({
+    tag: "/A << /O /Table /Headers [(heading)] >>",
+    kid: `<< /Type /StructElem /S /TD /Pg ${pages[1]} /K 0 >>`,
+  }),
+  "two tags of the same name": (_, { pages, add }) => ({
+    tag: "/A << /O /Table /Headers [(heading)] >>",
+    kid: `<< /Type /StructElem /S /TR /K [${add(`<< /Type /StructElem /S /TD /ID (heading) /Pg ${pages[0]} /K 0 >>`)} << /Type /StructElem /S /TD /ID (heading) /Pg ${pages[1]} /K 0 >>] >>`,
   }),
 };
 for (const [kind, make] of Object.entries(BESIDE))
@@ -800,7 +820,8 @@ for (const [kind, make] of Object.entries(BESIDE))
         const { tag = "", root = "", kid } = make(hidden, parts);
         const other = kid ? add(kid) : "";
         const first = add(`<< /Type /StructElem /S /Figure /Pg ${pages[0]} /K 0 ${tag} >>`);
-        const ids = other && kid?.includes("/S /TH") ? `/IDTree << /Names [(heading) ${other}] >>` : "";
+        const target = kid?.includes("/S /TH") ? other : kid?.includes("/S /TD /Pg") ? `[${other}]` : "";
+        const ids = target ? `/IDTree << /Names [(heading) ${target}] >>` : "";
         return {
           resources: ["", `/XObject << /Pic ${hidden} >>`],
           catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${other}] ${ids} ${root} >>`,
@@ -873,4 +894,243 @@ ODD["what Acrobat says about the file that a part came from, and a font in the a
       return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${part}] >>` };
     }),
     { has: [KEPT, "/font-weight 400"], lacks: [SECRET, "/font-family"] },
+  );
+
+/** Something that belongs to page 2, and a tag of page 1 that leads to it. What it looks like fits, but it is not the tag's own. */
+const FOREIGN: Record<string, (parts: Parts) => { object: string; on: "annotations" | "entries" | "layers"; tag?: string; root?: string }> =
+  {
+    "a comment as attributes": ({ add }) => {
+      const object = add(comment(`/O /Table /Summary (${SECRET})`));
+      return { object, on: "annotations", tag: `/A ${object}` };
+    },
+    "a comment as shared attributes": ({ add }) => {
+      const object = add(comment(`/O /Table /Summary (${SECRET})`));
+      return { object, on: "annotations", tag: "/C /Mine", root: `/ClassMap << /Mine ${object} >>` };
+    },
+    "a layer as attributes": (parts) => {
+      const object = layer(parts, SECRET);
+      return { object, on: "layers", tag: `/A [${object}]` };
+    },
+    "a layer as shared attributes": (parts) => {
+      const object = layer(parts, SECRET);
+      return { object, on: "layers", tag: "/C [/Mine 0]", root: `/ClassMap << /Mine [${object}] >>` };
+    },
+    "data that only a program knows as attributes": ({ add }) => {
+      const object = add(`<< /O /Table /Summary (${SECRET}) >>`);
+      return { object, on: "entries", tag: `/A ${object}` };
+    },
+    "a text of a program": ({ add }) => {
+      const object = add(`(${SECRET})`);
+      return { object, on: "entries", tag: `/Alt ${object}` };
+    },
+    "a list of a program in the attributes": ({ add }) => {
+      const object = add(`[(${SECRET})]`);
+      return { object, on: "entries", tag: `/A << /O /Layout /Mine ${object} >>` };
+    },
+    "names of a program for the kinds of tags": ({ add }) => {
+      const object = add(`<< /${SECRET.replaceAll(" ", "")} /P >>`);
+      return { object, on: "entries", root: `/RoleMap ${object}` };
+    },
+    "a comment as an attached file": ({ add }) => {
+      const object = add(comment(`/F 4 /Contents (${SECRET})`));
+      return { object, on: "annotations", tag: `/AF [${object}]` };
+    },
+    "a comment with the name of a file as an attached file": ({ add }) => {
+      const object = add(comment(`/F (name) /Contents (${SECRET})`));
+      return { object, on: "annotations", tag: `/AF ${object}` };
+    },
+    "data with the name of a file as an attached file": ({ add }) => {
+      const object = add(`<< /F (name) /Mine (${SECRET}) >>`);
+      return { object, on: "entries", tag: `/AF ${object}` };
+    },
+  };
+for (const [kind, make] of Object.entries(FOREIGN))
+  ODD[`tags with ${kind}`] = () => {
+    let isLayer = false;
+    const bytes = write((parts) => {
+      const { object, on, tag = "", root = "" } = make(parts);
+      isLayer = on === "layers";
+      const first = parts.add(`<< /Type /StructElem /S /P /Pg ${parts.pages[0]} /K 0 ${tag} >>`);
+      return {
+        ...(on === "annotations" ? { annotations: [[], [object]] as [string[], string[]] } : {}),
+        ...(on === "entries" ? { page: ["", `/PieceInfo << /Mine << /Private ${object} >> >>`] as [string, string] } : {}),
+        resources: ["", on === "layers" ? `/Properties << /Mine ${object} >>` : ""],
+        catalog: `${on === "layers" ? `/OCProperties << /OCGs [${object}] /D << >> >>` : ""} /StructTreeRoot << /Type /StructTreeRoot /K [${first}] ${root} >>`,
+      };
+    });
+    const layers = isLayer ? [{ code: "layers_removed", count: 1, layers: [SECRET] }] : [];
+    return one([1], [removed("StructTreeRoot"), ...layers], bytes, { lacks: [SECRET, SECRET.replaceAll(" ", "")] });
+  };
+/** What a part of a tag names must be in the result without the tag. If it is not, this part goes. */
+const UNSEEN: Record<
+  string,
+  (parts: Parts) => { object: string; annotations?: string[]; resources?: string; fonts?: string; as?: string }
+> = {
+  "a font": ({ draft, add }) => {
+    const file = `${draft.pdf.stream("", SECRET)} 0 R`;
+    const object = add(
+      `<< /Type /Font /Subtype /TrueType /BaseFont /Mine /FontDescriptor << /Type /FontDescriptor /FontName /Mine /FontFile2 ${file} >> >>`,
+    );
+    return { object, fonts: `/Mine ${object}` };
+  },
+  "the window of a comment": ({ draft, add }) => {
+    const own = draft.pdf.reserve();
+    const object = add(`<< /Type /Annot /Subtype /Popup /Rect [9 9 60 30] /Parent ${own} 0 R /Mine (${SECRET}) >>`);
+    draft.pdf.set(own, comment(`/Popup ${object}`));
+    return { object, annotations: [`${own} 0 R`] };
+  },
+  "a measure": ({ add }) => {
+    const object = add(`<< /Type /Measure /Subtype /RL /R (${SECRET}) >>`);
+    return { object, annotations: [comment(`/Measure ${object}`)] };
+  },
+  "more about a color": ({ add }) => {
+    const object = add(`<< /Subtype /NChannel /Mine (${SECRET}) >>`);
+    return {
+      object,
+      resources: `/ColorSpace << /Mine [/DeviceN [/Spot] /DeviceGray << /FunctionType 2 /N 1 /Domain [0 1] >> ${object}] >>`,
+    };
+  },
+  "a comment that no page lists": ({ add }) => ({ object: add(comment(`/Contents (${SECRET})`)) }),
+  "a picture that owns the content": ({ draft }) => {
+    const object = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", `% ${SECRET}`)} 0 R`;
+    return { object, resources: `/XObject << /Pic ${object} >>`, as: "/Type /MCR /MCID 0 /StmOwn" };
+  },
+};
+for (const [kind, make] of Object.entries(UNSEEN))
+  ODD[`a part of a tag that is ${kind}`] = () =>
+    one(
+      [1],
+      [removed("StructElem.K")],
+      write((parts) => {
+        const { object, annotations = [], resources = "", fonts = "", as = "/Type /OBJR /Obj" } = make(parts);
+        const first = parts.add(
+          `<< /Type /StructElem /S /P /Pg ${parts.pages[0]} /K [0 << ${as} ${object} /Pg ${parts.pages[0]} >>] /Alt (${KEPT}) >>`,
+        );
+        return {
+          annotations: [[], annotations],
+          resources: ["", resources],
+          fonts: ["", fonts],
+          catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first}] >>`,
+        };
+      }),
+      secret,
+    );
+/** The tags are wrong here, and the comment is not. */
+const NO_TAG: Record<string, (tag: string, comment: string) => string> = {
+  "in the tree": (tag, comment) => `/K [${tag} ${comment}]`,
+  "in the list by number": (tag, comment) => `/K [${tag}] /ParentTree << /Nums [0 [${tag}] 1 ${comment}] >>`,
+  "in the list by number, among tags": (tag, comment) => `/K [${tag}] /ParentTree << /Nums [0 [${tag} ${comment}]] >>`,
+  "in the list by name": (tag, comment) => `/K [${tag}] /IDTree << /Names [(name) ${comment}] >>`,
+};
+for (const [place, make] of Object.entries(NO_TAG))
+  ODD[`a comment in the place of a tag, ${place}`] = () =>
+    one(
+      [1],
+      [removed("StructTreeRoot")],
+      write(({ add, pages }) => {
+        const own = add(comment(`/Contents (${KEPT})`));
+        const tag = add(`<< /Type /StructElem /S /P /Pg ${pages[0]} /K 0 /Alt (${SECRET}) >>`);
+        return { annotations: [[own], []], catalog: `/StructTreeRoot << /Type /StructTreeRoot ${make(tag, own)} >>` };
+      }),
+      secret,
+    );
+/** Every entry that ISO 32000-2 has for tags. If the table lacks one of them, the tags of this file are gone. */
+ODD["tags with every entry of the standard"] = () =>
+  one(
+    [1],
+    [],
+    write(({ draft, add, pages }) => {
+      const look = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", "% look")} 0 R`;
+      const stamp = add(`<< /Type /Annot /Subtype /Stamp /Rect [9 9 20 20] /AP << /N ${look} >> /StructParent 1 >>`);
+      const file = (text: string) => draft.file(text, text);
+      const space = add(
+        `<< /Type /Namespace /NS (space) /Schema ${file("schema")} 0 R /RoleMapNS << /Own /P /Other [/P ${add("<< /Type /Namespace /NS (standard) >>")}] >> >>`,
+      );
+      const [root, tag, other] = [draft.pdf.reserve(), draft.pdf.reserve(), draft.pdf.reserve()];
+      const drawing = `<< /Type /MCR /Pg ${pages[0]} /Stm ${look} /StmOwn ${stamp} /MCID 0 >>`;
+      const content = `<< /Type /MCR /Pg ${pages[0]} /MCID 1 >>`;
+      draft.pdf.set(
+        tag,
+        `<< /Type /StructElem /S /TD /P ${root} 0 R /ID (cell) /Ref [${other} 0 R] /Pg ${pages[0]} /K [0 ${drawing} ${content} << /Type /OBJR /Pg ${pages[0]} /Obj ${stamp} >>] /A [<< /O /Table /Headers [(heading)] /Summary (summary) /Short (short) >> 0 << /O /NSO /NS ${space} /Own (own) >>] /C [/Shared 0] /R 1 /T (title) /Lang (en) /Alt (${KEPT}) /E (long form) /ActualText (actual) /AF [${file("formula")} 0 R] /NS ${space} /PhoneticAlphabet /ipa /Phoneme (phoneme) >>`,
+      );
+      draft.pdf.set(
+        other,
+        `<< /Type /StructElem /S /TH /P ${root} 0 R /ID (heading) /Pg ${pages[0]} /K 2 /A << /O /List /ListNumbering /Decimal /ContinuedList true /ContinuedFrom (cell) >> >>`,
+      );
+      const shared = "<< /O /UserProperties /P [<< /N (property) /V 1 /F (one) /H false >>] >>";
+      draft.pdf.set(
+        root,
+        `<< /Type /StructTreeRoot /K [${tag} 0 R ${other} 0 R] /IDTree << /Names [(cell) ${tag} 0 R (heading) ${other} 0 R] >> /ParentTree << /Nums [0 [${tag} 0 R ${tag} 0 R ${other} 0 R] 1 ${tag} 0 R] >> /ParentTreeNextKey 2 /RoleMap << /Headline /H1 >> /ClassMap << /Shared ${shared} >> /Namespaces [${space}] /PronunciationLexicon [${file("lexicon")} 0 R] /AF [${file("source")} 0 R] >>`,
+      );
+      return { page: ["/StructParents 0", ""], annotations: [[stamp], []], catalog: `/StructTreeRoot ${root} 0 R` };
+    }),
+    {
+      has: [
+        "/StmOwn",
+        "/PhoneticAlphabet",
+        "/ContinuedFrom",
+        "/RoleMapNS",
+        "/ClassMap",
+        "/PronunciationLexicon",
+        "/ParentTreeNextKey",
+        KEPT,
+      ],
+      lacks: [],
+    },
+  );
+/**
+ * A program deleted a button and left its place in the list. The other buttons keep their texts, also when all pages stay. A value that
+ * was the position of the lost button names none any more.
+ */
+for (const empty of ["null", "9999 0 R"])
+  for (const chosen of [0, 1])
+    for (const flags of [0, 49152])
+      for (const pages of [[1], [1, 2], [3]])
+        ODD[`${flags ? "radio buttons" : "a check box"} with the empty place ${empty}, value ${chosen}, pages ${pages}`] = () =>
+          one(
+            pages,
+            chosen === 1 && pages[0] === 1 ? [] : [removed("Annot.V")],
+            withThreePages(({ add, draft }) => {
+              const field = draft.pdf.reserve();
+              const look = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", "% look")} 0 R`;
+              const button = (at: number) =>
+                add(
+                  `<< /Type /Annot /Subtype /Widget /Rect [9 9 20 20] /Parent ${field} 0 R /AS /${at === chosen ? at : "Off"} /AP << /N << /${at} ${look} /Off ${look} >> >> >>`,
+                );
+              const places = [button(1), button(2)];
+              draft.pdf.set(
+                field,
+                `<< /FT /Btn /Ff ${flags} /T (choice) /V /${chosen} /Opt [(no) (yes) (maybe)] /Kids [${empty} ${places.join(" ")}] >>`,
+              );
+              return { annotations: [[places[0]!], [], [places[1]!]], catalog: `/AcroForm << /Fields [${field} 0 R] >>` };
+            }),
+            {
+              has: [
+                pages[0] === 3
+                  ? "/Opt [ (maybe) ]"
+                  : pages.length === 1 || !pages.includes(3)
+                    ? "/Opt [ (yes) ]"
+                    : "/Opt [ (yes) (maybe) ]",
+              ],
+              lacks: ["(no)"],
+            },
+          );
+ODD["a button that its field does not list, with texts for the buttons"] = () =>
+  refused(
+    write(({ add, draft }) => {
+      const field = draft.pdf.reserve();
+      const places = [0, 1].map(() => add(`<< /Type /Annot /Subtype /Widget /Rect [9 9 20 20] /Parent ${field} 0 R /AS /Off >>`));
+      draft.pdf.set(field, `<< /FT /Btn /T (choice) /Opt [(${SECRET}) (${KEPT})] /Kids [${places[1]}] >>`);
+      return { annotations: [[places[0]!], [places[1]!]], catalog: `/AcroForm << /Fields [${field} 0 R] >>` };
+    }),
+  );
+ODD["an empty place among the buttons of a field below the one with the texts"] = () =>
+  refused(
+    write(({ add, draft }) => {
+      const [group, field] = [draft.pdf.reserve(), draft.pdf.reserve()];
+      const place = add(`<< /Type /Annot /Subtype /Widget /Rect [9 9 20 20] /Parent ${field} 0 R /AS /Off >>`);
+      draft.pdf.set(field, `<< /T (choice) /Parent ${group} 0 R /Kids [null ${place}] >>`);
+      draft.pdf.set(group, `<< /FT /Btn /T (group) /Opt [(no) (yes)] /Kids [${field} 0 R] >>`);
+      return { annotations: [[place], []], catalog: `/AcroForm << /Fields [${group} 0 R] >>` };
+    }),
   );

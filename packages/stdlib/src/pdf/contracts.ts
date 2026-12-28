@@ -43,9 +43,8 @@ export type PdfNotice =
     }
   | /** Files that belonged to something that is not in the result, or that nothing in the document shows. */ {
       code: "attachments_removed";
+      count: number;
       files: string[];
-      /** How many names are missing in the list. Only `extractPages` and `split` shorten it. */
-      more?: number;
     }
   | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
   | /** Bookmarks whose page or other target is not in the result. */ { code: "bookmarks_removed"; count: number }
@@ -57,14 +56,14 @@ export type PdfNotice =
    * does not know has `Page.` in front of its name.
    */ { code: "document_entry_removed"; entry: string };
 /**
- * What `extractPages` and `split` can say as well. A list of names there has at most 1,000. If more were lost, `more` says how many are
- * missing in the list. In their `document_entry_removed`, an entry of any other object has the kind of
- * the object in front, for example `Annot.IRT`.
+ * What `extractPages` and `split` can say as well. Every list of names has the full number beside it (`count`), because here a list ends
+ * after the first 1,000 names. In `document_entry_removed`, an entry of an object that is no page has the kind of the object in front, for
+ * example `Annot.IRT`.
  */
 export type PdfLeftOutNotice =
   | PdfNotice
-  | /** Form fields that only the pages show which are left out. */ { code: "form_fields_removed"; fields: string[]; more?: number }
-  | /** Layers that nothing on the pages of the result uses. */ { code: "layers_removed"; layers: string[]; more?: number }
+  | /** Form fields that only the pages show which are left out. */ { code: "form_fields_removed"; count: number; fields: string[] }
+  | /** Layers that nothing on the pages of the result uses. */ { code: "layers_removed"; count: number; layers: string[] }
   | /**
    * Tags for screen readers with a text for content of several pages, of which the result does not have all. Nobody can divide
    * such a text, so it still tells something about a page that is left out.
