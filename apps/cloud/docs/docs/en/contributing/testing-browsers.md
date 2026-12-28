@@ -119,8 +119,8 @@ one at their limit, and they read as hangs in the code they cover
 ([#3526](https://github.com/k2b-dev/cloud/issues/3526)).
 
 When a test fails with `did not arrive (net::ERR_NETWORK_CHANGED)`, the
-machine is the cause and not the change: Chromium ends every request on its way
-when a network address comes or goes, for example with a new Docker network, and
+machine is the cause and not the change: Chromium ends requests that are on
+their way when a network address comes or goes, for example with a new Docker network, and
 `launchBrowser()` fails the running test on the spot instead of letting it go on
 with a page that lacks a file.
 

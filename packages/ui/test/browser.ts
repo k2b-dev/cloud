@@ -666,8 +666,8 @@ const traceOpening = (started: StartedBrowser, step: string, context?: ContextSe
 };
 type Opening = ReturnType<typeof traceOpening>;
 
-// When the machine gets or loses a network address, for example because a Docker network starts, Chromium ends every
-// request on its way with this error, also one to 127.0.0.1. No start option turns that off: on Linux, its
+// When the machine gets or loses a network address, for example because a Docker network starts, Chromium ends
+// requests that are on their way with this error, also ones to 127.0.0.1. No start option turns that off: on Linux, its
 // NetworkChangeNotifier watches the addresses in every case. So the test fails on the spot and says why, before the
 // page without its stylesheet or script fails it with something else (#6799). Contexts that were open then are closed,
 // so the rest of the test ends instead of running beside the next one.
