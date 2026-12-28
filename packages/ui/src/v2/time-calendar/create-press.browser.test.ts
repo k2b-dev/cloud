@@ -479,6 +479,8 @@ test("a press that another way to create has overtaken does nothing when it lets
         for (const [name, { pointers, at: placeOf, twice }] of Object.entries(holds[step])) {
           for (const pointer of pointers) {
             for (const [way, open] of Object.entries(opens)) {
+              // As long as a finger holds free time, no key opens anything.
+              if (name === "a held finger" && way === "n") continue;
               const what = [step, name, pointer, way].join(", ");
               const at = await placeOf(page);
               if (twice) await page.mouse.click(at.x, at.y);

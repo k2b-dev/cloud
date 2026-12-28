@@ -18,6 +18,8 @@ const EDGE = 4;
 /** How far above a finger its picture stands, and below the edge of it for a mouse. */
 const ABOVE_FINGER = 62;
 const BELOW_MOUSE = 16;
+/** Farther than any edge that rolls the picture on is wide. */
+const OFF_EDGE = 40;
 
 /** The views where something can be picked up and put down. */
 const CARRIES = new Set(["weeks", "hours", "phone"]);
@@ -123,6 +125,22 @@ export const createCarry = (options: CarryOptions) => {
     };
     const title = entry ? entry.title || words().messages.untitled : (held.item?.title ?? words().messages.newEvent);
     const release = calendar.keep();
+    let last = held.start;
+    /** Where a jump found the pointer. What was asked for stands until the hand has left the edge it may be at. */
+    let jumpedAt: Point | undefined;
+    let rolling = false;
+    const unwatch = calendar.moves(() => {
+      if (!rolling) jumpedAt = last;
+    });
+    /** Rolls on at the edge, which is a jump itself where it turns the page. */
+    const rollOn = (at: Point, frame: { time: number; ms: number }) => {
+      last = at;
+      if (jumpedAt && Math.hypot(at.x - jumpedAt.x, at.y - jumpedAt.y) > OFF_EDGE) jumpedAt = undefined;
+      if (jumpedAt) return;
+      rolling = true;
+      roll(at, byMinutes, moving, frame);
+      rolling = false;
+    };
     const stop = new AbortController();
     let alt = altHeld && copies();
     /** A finger that holds still trembles. Until it goes further, what it holds is where it was taken. */
@@ -270,6 +288,7 @@ export const createCarry = (options: CarryOptions) => {
 
     const end = () => {
       stop.abort();
+      unwatch();
       release();
       marks.clear();
       note?.remove();
@@ -306,7 +325,7 @@ export const createCarry = (options: CarryOptions) => {
         if (!stillHeld()) return options.stop();
         const at = aimed(to);
         showCursor(to);
-        if (!still || hold.kind !== "new") roll(at, byMinutes, moving, { time, ms });
+        if (!still || hold.kind !== "new") rollOn(at, { time, ms });
         target = targetAt(at);
         if (target) {
           marks.show({
