@@ -1360,8 +1360,8 @@ test("while something stands in front of the pages, no key changes them", async 
 test("a notice about a file is seen far down in a long PDF, and the place there stays", async () => {
   const bytes = await fixtures.words(Array.from({ length: 200 }, (_, index) => `W${index + 1}`));
   const cut = await fixtures.cutOff();
-  for (const width of [1440, 390])
-    await visit({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 }, async ({ page, open }) => {
+  for (const width of [1440, 820, 390, 320])
+    await visit({ viewport: { width, height: width < 1024 ? 844 : 900 }, hasTouch: width < 1024 }, async ({ page, open }) => {
       await open("long.pdf", bytes);
       await tiles(page).first().waitFor();
       await page.mouse.move(width / 2, 500);
@@ -1403,8 +1403,25 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
           `${width}: ${text}`,
         ).toBe(true);
         expect(await place(), `${width}: ${text}`).toBe(before);
-        const [notice, acts] = [(await words.boundingBox())!, (await bar.boundingBox())!];
-        expect(notice.y + notice.height, `${width}: above the bar`).toBeLessThanOrEqual(acts.y);
+        // a notice stands above the bar or beside it, never on it, and both can be pressed
+        expect(
+          await bar.evaluate((bar) => {
+            const acts = bar.getBoundingClientRect();
+            const notices = [...document.querySelectorAll(".k2-toast")];
+            const covered = notices.filter((notice) => {
+              const box = notice.getBoundingClientRect();
+              return box.left < acts.right && acts.left < box.right && box.top < acts.bottom && acts.top < box.bottom;
+            });
+            const buttons = [bar, ...notices].flatMap((part) => [...part.querySelectorAll("button")]);
+            const blocked = buttons.filter((button) => {
+              const box = button.getBoundingClientRect();
+              if (box.width === 0 || getComputedStyle(button).visibility === "hidden") return false;
+              return !button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+            });
+            return { notices: notices.length > 0, covered: covered.length, blocked: blocked.map((button) => button.outerHTML.slice(0, 80)) };
+          }),
+          `${width}: ${text}`,
+        ).toEqual({ notices: true, covered: 0, blocked: [] });
       };
       await drop(page, [{ name: "cut.pdf", bytes: cut }]);
       await inSight("cut.pdf is damaged or cut off");
@@ -1423,6 +1440,12 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
       ).toHaveLength(1);
       const shots = process.env.SHOTS;
       if (shots) await page.screenshot({ path: join(shots, `notice-${width}-${browserName}.png`) });
+      // the longest notice beside the widest bar, with all 200 pages chosen
+      await page.keyboard.press((await undoKey(page)).replace("z", "a"));
+      await page.getByText("200 selected", { exact: true }).first().waitFor({ state: "attached" });
+      const long = "Delivery report of the northern warehouse for the third quarter, second corrected version";
+      await drop(page, [{ name: `${long}.pdf`, bytes: cut }]);
+      await inSight(`${long}.pdf is damaged or cut off`);
       // the next notice takes its place
       await drop(page, [{ name: "photo.jpg", type: "image/jpeg" }]);
       await inSight("photo.jpg is not a PDF file.");

@@ -19635,8 +19635,11 @@
 }
 /* the height of the bar's controls; a plain toolbar and a docked one keep their own */
 @scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar:not(.k2-floatbar-plain, .k2-floatbar-dock))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+  /* `min-*` as well: a touch workspace asks 48 px of every other button */
   :scope .k2-btn.k2-btn.k2-btn {
     height: var(--k2-bars-control);
+    min-height: var(--k2-bars-control);
+    min-width: var(--k2-bars-control);
   }
   :scope .k2-btn.k2-btn.k2-btn[data-icon-only] {
     width: var(--k2-bars-control);

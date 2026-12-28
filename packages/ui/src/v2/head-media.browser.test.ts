@@ -728,10 +728,11 @@ test("the settings page keeps its change count and both actions in view across t
       await settled(page);
       const visible = await bar.evaluate((bar) => {
         const bounds = bar.getBoundingClientRect();
-        const count = bar.querySelector("b")!;
+        const count = bar.querySelector<HTMLElement>(".k2-bars-count")!;
+        const words = bar.querySelector<HTMLElement>(".k2-unsaved-text > span:not([data-room])")!;
         return {
           inside: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,
-          whole: count.offsetWidth <= count.parentElement!.clientWidth,
+          whole: count.scrollWidth <= count.clientWidth && words.scrollWidth <= words.parentElement!.clientWidth,
           actions: [...bar.querySelectorAll("button")]
             .filter((button) => {
               const box = button.getBoundingClientRect();
