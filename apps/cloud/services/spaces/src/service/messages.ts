@@ -182,6 +182,8 @@ const catalog = i18n.define({
       movedItemTime: ({ title }: { title: string }) => `Moved “${title}” to a new time.`,
       changedItemField: ({ field, title }: { field: string; title: string }) => `Changed the ${field} of “${title}”.`,
       changedItemFields: ({ fields, title }: { fields: string; title: string }) => `Updated the ${fields} of “${title}”.`,
+      keptSeriesEvents: ({ count }: { count: number }) =>
+        count === 1 ? "One changed event stays as a single event." : `${count} changed events stay as single events.`,
       fieldEstimate: "estimate",
       fieldAssignees: "assignees",
       fieldAllDay: "all-day setting",
@@ -420,6 +422,10 @@ const catalog = i18n.define({
       movedItemTime: ({ title }) => `„${title}“ auf einen neuen Zeitpunkt verschoben.`,
       changedItemField: ({ field, title }) => `${field} von „${title}“ geändert.`,
       changedItemFields: ({ fields, title }) => `${fields} von „${title}“ aktualisiert.`,
+      keptSeriesEvents: ({ count }) =>
+        count === 1
+          ? "Ein geänderter Termin bleibt als einzelner Termin stehen."
+          : `${count} geänderte Termine bleiben als einzelne Termine stehen.`,
       fieldEstimate: "Schätzung",
       fieldAssignees: "Zuweisungen",
       fieldAllDay: "Ganztägigkeit",

@@ -138,6 +138,7 @@ import {
   type SpaceItemReaction,
   type SpaceItemTemplate,
   type TemplateDateRule,
+  type UpdatedSpaceItem,
 } from "./contracts";
 import { openSpace, type SpaceMinimum, type SpaceRequest, spaceRule } from "./permissions";
 import {
@@ -1500,7 +1501,11 @@ const mutationError = <T>(result: Exclude<MutationResult<T>, { ok: true }>, cont
   return fail(localizeSpacesError(error, context.locale));
 };
 
-const itemMutationResult = async (result: MutationResult<SpaceItem>, summary: (item: SpaceItem) => string, context: SpaceCapability) => {
+const itemMutationResult = async (
+  result: MutationResult<UpdatedSpaceItem>,
+  summary: (item: UpdatedSpaceItem) => string,
+  context: SpaceCapability,
+) => {
   if (!result.ok) return mutationError(result, context);
   const [item] = await spacesPublicResources.projectItems([result.data]);
   if (!item) return capabilityFail(context, err.internal("Failed to project Space item"), "operationFailed");
@@ -2200,7 +2205,11 @@ const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, con
         data: { ...data, ...(data.tagIds ? { tagIds } : {}) },
         actor: spaceActivityActor(context),
       }),
-      (item) => itemUpdateSummary(resolved.data.item, item, input, context),
+      (item) =>
+        [
+          itemUpdateSummary(resolved.data.item, item, input, context),
+          ...(item.keptEvents ? [spacesMessages(context.locale).keptSeriesEvents({ count: item.keptEvents })] : []),
+        ].join(" "),
       context,
     );
   });

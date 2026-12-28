@@ -22,6 +22,8 @@ type EditItemParams = {
    * series and the start it replaces), as the calendar's "This occurrence" does; the series stays as it is.
    */
   occurrence?: { seriesItemId: string; recurrenceId: string };
+  /** Says what a save did beyond what the person changed in the form. */
+  notify?: (message: string) => void;
 };
 
 /** Creates one item in the given Space; a refusal throws the server's reason, or `failure` when it gives none. */
@@ -44,7 +46,10 @@ export const createSpaceItem = async (spaceId: string, data: ItemFormData, failu
   return res.json();
 };
 
-/** Saves what the person changed in the form of an existing item; without a change there is nothing to send. */
+/**
+ * Saves what the person changed in the form of an existing item; without a change there is nothing to send. Resolves
+ * with how many changed events of a series stay as single events because the repetition was turned off.
+ */
 export const saveItemFormData = async (params: {
   spaceId: string;
   itemId: string;
@@ -52,14 +57,14 @@ export const saveItemFormData = async (params: {
   claim?: ClaimFields;
   locale?: string;
   signal?: AbortSignal;
-}): Promise<void> => {
-  if (Object.keys(params.changes).length === 0) return;
+}): Promise<number> => {
+  if (Object.keys(params.changes).length === 0) return 0;
   const { t } = spaceMessages.resolve(params.locale ? [params.locale] : []);
   const res = await apiClient[":id"].items[":itemId"].$patch(
     { param: { id: params.spaceId, itemId: params.itemId }, json: { ...params.changes, ...params.claim } },
     { init: { signal: params.signal } },
   );
-  if (res.ok) return;
+  if (res.ok) return (await res.json()).keptEvents ?? 0;
   const changed = { TITLE_CONFLICT: t.titleChanged, DESCRIPTION_CONFLICT: t.descriptionChanged };
   throw await readSaveError(res, { changed, failed: t.itemUpdateFailed });
 };
@@ -138,7 +143,10 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
               locale,
               signal,
             });
-          else await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, changes, claim, locale, signal });
+          else {
+            const kept = await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, changes, claim, locale, signal });
+            if (kept > 0) params.notify?.(t.keptSeriesEvents({ count: kept }));
+          }
           close(data);
         }}
         onCancel={() => close(null)}

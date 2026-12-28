@@ -131,6 +131,24 @@ afterwards.
 that were changed on their own. A changed event has details of its own, and
 deleting it there removes only that date. The question tells you which applies.
 
+### Stop an event from repeating
+
+Edit the **Entire series**, set **Repeat** to **Does not repeat**, and save. One
+event stays, on the first date the series still has. Every event you changed on
+its own stays too, as a single event with its notes, comments, tags and people.
+If you changed the first date, only the changed version stays, so no two events
+lie on that day. Deleted events stay deleted. When changed events stay, Spaces
+says how many.
+
+Saving cannot be undone. Comments on other events that you did not change can no
+longer be opened.
+
+An updated calendar invitation that no longer repeats does the same. The
+organizer's title, time, description, location and link apply to the event that
+stays. Notes that you wrote on the first date are added below the organizer's
+description. If the organizer cancels the series, the single events count as
+done, like the cancelled event.
+
 ### Work together without taking the same task
 
 Choose **I'm on it** to claim an open, unblocked task and assign yourself.

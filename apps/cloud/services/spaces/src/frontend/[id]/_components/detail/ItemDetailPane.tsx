@@ -607,6 +607,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         tags: props.space.tags,
         dateConfig: props.dateConfig,
         currentUserId: props.currentUserId,
+        notify: (message) => toast(message, { status: "ok" }),
       });
       if (saved) reconcileAfterWrite();
     } finally {

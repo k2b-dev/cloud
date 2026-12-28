@@ -31,6 +31,7 @@ import type {
   SpaceItemClaim,
   SpaceTag,
   SplitRecurringItem,
+  UpdatedSpaceItem,
   UpdateItem,
 } from "@/contracts";
 import { INACTIVE_ITEM_DAYS, ItemRequestKeySchema, validAssigneeDelta } from "@/contracts";
@@ -240,13 +241,16 @@ export const persistCalendarEvent = async (params: {
   const [current] = await params.db<
     {
       space_id: string;
+      description: string | null;
       starts_at: Date | null;
       recurrence_rrule: string | null;
+      recurrence_dtstart: Date | null;
+      recurrence_exdate: Date[] | null;
       recurring_event_id: string | null;
       completed_at: Date | null;
     }[]
   >`
-    SELECT space_id, starts_at, recurrence_rrule, recurring_event_id, completed_at
+    SELECT space_id, description, starts_at, recurrence_rrule, recurrence_dtstart, recurrence_exdate, recurring_event_id, completed_at
     FROM spaces.items
     WHERE id = ${params.itemId}::uuid
     FOR UPDATE
@@ -256,6 +260,25 @@ export const persistCalendarEvent = async (params: {
     return { ok: false, error: "Recurring series cannot also be an override", status: 400 };
   }
   const eventBefore = await itemEventState(params.db, params.itemId);
+  // The organizer's title, time and texts apply to the event that stays. What the person wrote on its first date stays.
+  const stops = Boolean(current.recurrence_rrule && !params.data.recurrenceRule && !current.recurring_event_id);
+  const changed = stops
+    ? await lockChangedEvents(
+        params.db,
+        params.itemId,
+        (current.recurrence_exdate ?? []).map((date) => date.toISOString()),
+      )
+    : [];
+  const first = stops ? (current.recurrence_dtstart ?? current.starts_at!).toISOString() : "";
+  const own = changed.find((event) => event.date === first);
+  const [ownText] = own
+    ? await params.db<{ description: string | null }[]>`SELECT description FROM spaces.items WHERE id = ${own.id}::uuid`
+    : [];
+  const note = ownText?.description;
+  const description =
+    note && note !== current.description && note !== params.data.description
+      ? [params.data.description, note].filter(Boolean).join("\n\n")
+      : params.data.description;
   const seriesShiftMilliseconds =
     current.recurrence_rrule && params.data.recurrenceRule && !current.recurring_event_id && current.starts_at
       ? new Date(params.data.startsAt).getTime() - current.starts_at.getTime()
@@ -263,7 +286,7 @@ export const persistCalendarEvent = async (params: {
   await params.db`
     UPDATE spaces.items
     SET title = ${params.data.title},
-        description = ${params.data.description},
+        description = ${description},
         location = ${params.data.location},
         url = ${params.data.url},
         starts_at = ${params.data.startsAt}::timestamptz,
@@ -330,6 +353,17 @@ export const persistCalendarEvent = async (params: {
           updated_at = now()
       WHERE item.id = ${params.itemId}::uuid
     `;
+  }
+  if (stops) {
+    await endSeries(params.db, { seriesId: params.itemId, spaceId: params.spaceId, events: changed, first });
+    // A cancelled series leaves no open event behind.
+    if (params.completed)
+      await params.db`
+        UPDATE spaces.items AS item
+        SET completed_at = series.completed_at, column_id = series.column_id
+        FROM spaces.items AS series
+        WHERE series.id = ${params.itemId}::uuid AND item.id = ANY(${toPgUuidArray(changed.map((event) => event.id))}::uuid[])
+      `;
   }
   await publishItemUpdated(params.db, params.itemId, eventBefore);
   if (params.completed && current.completed_at === null) {
@@ -419,6 +453,156 @@ const moveSeriesRows = async (
     FROM unnest(${before}::timestamptz[], ${after}::timestamptz[]) AS dates(before, after)
     WHERE comment.item_id = ${params.seriesId}::uuid AND comment.recurrence_id = dates.before
   `;
+};
+
+/**
+ * The changed events of a series that stops repeating. One on a date the series left out was deleted, so it stays as it
+ * is and does not return.
+ */
+const lockChangedEvents = async (tx: SqlExecutor, seriesId: string, excluded: string[]) =>
+  (
+    await tx<{ id: string; recurrence_id: Date }[]>`
+      SELECT id, recurrence_id FROM spaces.items
+      WHERE recurring_event_id = ${seriesId}::uuid AND recurrence_id <> ALL(${toPgTimestampArray(excluded)}::timestamptz[])
+      ORDER BY recurrence_id
+      FOR UPDATE
+    `
+  ).map((row) => ({ id: row.id, date: row.recurrence_id.toISOString() }));
+
+/**
+ * Takes the changed events out of a series that stops repeating: each becomes a single event with the comments of its
+ * date. The series' item is the event of the `first` date, so a changed version of that date goes into it, with its
+ * people, tags and everything attached to it, and leaves no second event on that day. Returns how many changed events
+ * stay.
+ */
+const endSeries = async (
+  tx: SqlExecutor,
+  params: {
+    seriesId: string;
+    spaceId: string;
+    events: Array<{ id: string; date: string }>;
+    first: string;
+    keepAssignees?: boolean;
+    keepTags?: boolean;
+  },
+): Promise<number> => {
+  const { seriesId, spaceId, events, first } = params;
+  const own = events.find((event) => event.date === first);
+  const singles = toPgUuidArray(events.filter((event) => event !== own).map((event) => event.id));
+  await tx`
+    UPDATE spaces.comments AS comment
+    SET item_id = item.id, recurrence_id = NULL
+    FROM spaces.items AS item
+    WHERE item.id = ANY(${singles}::uuid[]) AND comment.item_id = ${seriesId}::uuid AND comment.recurrence_id = item.recurrence_id
+  `;
+  await tx`
+    UPDATE spaces.items SET recurring_event_id = NULL, recurrence_id = NULL, updated_at = now() WHERE id = ANY(${singles}::uuid[])
+  `;
+  await tx`
+    UPDATE spaces.comments SET recurrence_id = NULL WHERE item_id = ${seriesId}::uuid AND recurrence_id = ${first}::timestamptz
+  `;
+  for (const event of events) if (event !== own) await publishSpaceChange(tx, { type: "item.updated", spaceId, itemId: event.id });
+  if (!own) return events.length;
+
+  await tx`UPDATE spaces.comments SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
+  if (!params.keepAssignees) {
+    await tx`DELETE FROM spaces.item_assignees WHERE item_id = ${seriesId}::uuid`;
+    await tx`UPDATE spaces.item_assignees SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
+  }
+  if (!params.keepTags) {
+    await tx`DELETE FROM spaces.item_tags WHERE item_id = ${seriesId}::uuid`;
+    await tx`UPDATE spaces.item_tags SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
+  }
+  await tx`
+    INSERT INTO spaces.item_links (item_id, url, label, created_at)
+    SELECT ${seriesId}::uuid, url, label, created_at FROM spaces.item_links WHERE item_id = ${own.id}::uuid
+    ON CONFLICT DO NOTHING
+  `;
+  await tx`
+    INSERT INTO spaces.item_resource_refs (item_id, resource_type, resource_id, label, created_at)
+    SELECT ${seriesId}::uuid, resource_type, resource_id, label, created_at FROM spaces.item_resource_refs WHERE item_id = ${own.id}::uuid
+    ON CONFLICT DO NOTHING
+  `;
+  await tx`
+    INSERT INTO spaces.item_reactions (item_id, emoji, user_id, service_account_id, created_at)
+    SELECT ${seriesId}::uuid, emoji, user_id, service_account_id, created_at FROM spaces.item_reactions WHERE item_id = ${own.id}::uuid
+    ON CONFLICT DO NOTHING
+  `;
+  await tx`UPDATE spaces.item_attachments SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
+  await tx`UPDATE spaces.item_checklist_entries SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
+  // Without a bucket, an entry cannot collide with one the series has for the same hour.
+  await tx`UPDATE spaces.activity_events SET item_id = ${seriesId}::uuid, bucket_started_at = NULL WHERE item_id = ${own.id}::uuid`;
+  await publishSpaceChange(tx, { type: "item.deleted", spaceId, itemId: own.id });
+  await publishDependentsChange(tx, { spaceId, blockerItemId: own.id });
+  await tx`DELETE FROM spaces.items WHERE id = ${own.id}::uuid`;
+  return events.length;
+};
+
+/**
+ * The first date a series still has: its place in the series and its time. Turning the repetition off leaves the series'
+ * item there, so a date that was deleted on its own does not come back.
+ */
+const firstDate = (event: RecurringEvent, dateConfig: DateContext) =>
+  expandRecurringEvents({
+    events: [event],
+    rangeStart: event.recurrence!.dtstart ?? event.start,
+    rangeEnd: new Date(8_640_000_000_000_000),
+    expansionLimit: 1,
+    generationLimit: MAX_OCCURRENCE_LOOKUP_STEPS,
+    dateConfig,
+  })[0];
+
+/**
+ * What the item of a series that stops repeating becomes: the event of its first date, as it was changed on its own, if
+ * it was. A field the person changes in the same save stays theirs.
+ */
+const asFirstDate = async (
+  tx: SqlExecutor,
+  params: { series: SpaceItem; data: UpdateItem; dateConfig: DateContext },
+): Promise<{ data: UpdateItem; events: Array<{ id: string; date: string }>; first: string }> => {
+  const { series, data } = params;
+  const excluded = series.recurrence!.exdate;
+  const events = await lockChangedEvents(tx, series.id, excluded);
+  const start = series.startsAt!;
+  const date = firstDate(
+    {
+      id: series.id,
+      title: series.title,
+      start,
+      end: series.endsAt!,
+      allDay: series.allDay,
+      recurrence: { ...series.recurrence!, dtstart: series.recurrence!.dtstart ?? start },
+    },
+    params.dateConfig,
+  );
+  const first = date ? new Date(date.start).toISOString() : new Date(series.recurrence!.dtstart ?? start).toISOString();
+  const own = events.find((event) => event.date === first);
+  const changed = own ? await get({ id: own.id }, tx) : null;
+  const shown = changed ?? {
+    ...series,
+    startsAt: first,
+    endsAt: date ? new Date(date.end).toISOString() : series.endsAt,
+  };
+  const kept = <Field extends "title" | "description" | "location" | "url" | "priority" | "columnId">(field: Field) =>
+    data[field] === undefined || data[field] === series[field] ? shown[field] : data[field];
+  const sameTime = (sent: string | null | undefined, stored: string | null) =>
+    sent === undefined || (sent !== null && stored !== null && Date.parse(sent) === Date.parse(stored));
+  const timeKept =
+    sameTime(data.startsAt, start) && sameTime(data.endsAt, series.endsAt) && (data.allDay ?? series.allDay) === series.allDay;
+  return {
+    events,
+    first,
+    data: {
+      ...data,
+      title: kept("title")!,
+      description: kept("description"),
+      location: kept("location"),
+      url: kept("url"),
+      priority: kept("priority"),
+      columnId: kept("columnId"),
+      ...(timeKept ? { startsAt: shown.startsAt, endsAt: shown.endsAt, allDay: shown.allDay } : {}),
+    },
+  };
 };
 
 const replaceItemAssignees = async (db: SqlExecutor, itemId: string, principals: AssigneePrincipal[]): Promise<void> => {
@@ -2281,8 +2465,10 @@ export const update = async (params: {
   actor?: SpaceActivityIdentity;
   access?: RequestAuthority;
   expectedSpaceId?: string;
-}): Promise<MutationResult<SpaceItem>> => {
-  const { id, data } = params;
+}): Promise<MutationResult<UpdatedSpaceItem>> => {
+  const { id } = params;
+  // Turning the repetition off can replace it with what the first date of the series was changed to.
+  let data = params.data;
 
   const existing = await get({ id });
   if (!existing) {
@@ -2290,8 +2476,9 @@ export const update = async (params: {
   }
   // Before the transaction: on a cold cache the setting would take a second connection.
   const zones = await seriesZones(params.dateConfig);
-  const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
-    if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
+  const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string; keptEvents: number }>> => {
+    const stops = data.recurrence === null && existing.recurrence !== null && !existing.recurringEventId;
+    if (data.columnId !== undefined || stops) await lockDependencies(tx, existing.spaceId);
     // Leaving a series takes the series' lock before the event's row, as removing one of its events does.
     const leaving =
       existing.recurringEventId && data.recurringEventId !== undefined && data.recurringEventId !== existing.recurringEventId
@@ -2350,6 +2537,11 @@ export const update = async (params: {
     }
 
     const current = mapToItem(locked);
+    const ending =
+      data.recurrence === null && current.recurrence && !current.recurringEventId
+        ? await asFirstDate(tx, { series: current, data, dateConfig: zones[0] })
+        : null;
+    if (ending) data = ending.data;
     const columnId = data.columnId ?? current.columnId;
     const title = data.title ?? current.title;
     const description = data.description === undefined ? current.description : data.description;
@@ -2562,6 +2754,16 @@ export const update = async (params: {
       await replaceItemTags(tx, id, data.tagIds);
     }
     if (movedDates) await moveSeriesRows(tx, { seriesId: id, targetId: id, moved: movedDates });
+    const keptEvents = ending
+      ? await endSeries(tx, {
+          seriesId: id,
+          spaceId: current.spaceId,
+          events: ending.events,
+          first: ending.first,
+          keepAssignees: Boolean(data.assigneeIds || data.addAssigneeIds?.length || data.removeAssigneeIds?.length),
+          keepTags: data.tagIds !== undefined,
+        })
+      : 0;
 
     const facts = itemChangeMetadata(
       // A rule that only moved along with its series is no change of its own.
@@ -2616,7 +2818,7 @@ export const update = async (params: {
     if (completes && completed) await publishItemEvent(tx, "item.completed", id, current.spaceId);
     await publishSpaceChange(tx, { type: completes ? "item.completed" : "item.updated", spaceId: current.spaceId, itemId: id });
     if (completes) await publishDependentsChange(tx, { spaceId: current.spaceId, blockerItemId: id });
-    return { ok: true, data: updated };
+    return { ok: true, data: { id: updated.id, keptEvents } };
   });
   if (!result.ok) return result;
 
@@ -2626,7 +2828,7 @@ export const update = async (params: {
   }
 
   spacesLive.wake();
-  return { ok: true, data: item };
+  return { ok: true, data: result.data.keptEvents > 0 ? { ...item, keptEvents: result.data.keptEvents } : item };
 };
 
 /**

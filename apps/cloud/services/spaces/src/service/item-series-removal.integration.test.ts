@@ -16,9 +16,11 @@ import { newShortId } from "../lib/short-id";
 import { readEvents } from "./calendar-file.test-fixture";
 import * as comments from "./comments";
 import { generate } from "./ical";
+import * as links from "./item-links";
 import * as items from "./items";
 import { spacesApiErrorMessage } from "./messages";
 import { expandRecurringEvents } from "./recurrence";
+import * as tags from "./tags";
 
 const suite = databaseSuite();
 setDefaultTimeout(30_000);
@@ -2162,5 +2164,247 @@ suite("Spaces series removal", () => {
     expect(results.map((result) => result.ok)).toEqual(ids.map(() => true));
     const hours = kind === "moved" ? [11, 11, 11, 11, 11] : [9, 9, 11, 11, 11];
     expect(await calendar(space)).toEqual(hours.flatMap((hour, index) => ids.map(() => `Standup ${week(index + 1, hour)}`)));
+  });
+
+  /** What people read at an item: its stored row and the comments that open with it. */
+  const stored = async (id: string) => {
+    const item = (await items.get({ id }))!;
+    const page = await comments.list({ itemId: id });
+    return {
+      title: item.title,
+      description: item.description,
+      startsAt: item.startsAt,
+      recurringEventId: item.recurringEventId,
+      recurrenceId: item.recurrenceId,
+      recurrence: item.recurrence,
+      assignees: item.assignees?.map((assignee) => assignee.id),
+      tags: item.tags?.map((tag) => tag.name),
+      comments: page.items.map((comment) => comment.content).toSorted(),
+    };
+  };
+
+  /** A changed event as a person leaves it: notes, a person, a tag, a link and a comment written at the event itself. */
+  const annotate = async (space: Board, id: string, name: string) => {
+    const tag = await tags.create({ spaceId: space.id, data: { name, color: "#3b82f6" } });
+    if (!tag.ok) throw new Error(tag.error);
+    const updated = await items.update({
+      id,
+      data: { description: `Notes of ${name}`, assigneeIds: [space.user.id], tagIds: [tag.data.id] },
+    });
+    if (!updated.ok) throw new Error(updated.error);
+    await links.add({ itemId: id, spaceId: space.id, link: { url: `https://example.test/${name}` } });
+    const comment = await comments.create({
+      requestId: crypto.randomUUID(),
+      itemId: id,
+      author: { kind: "user", id: space.user.id },
+      content: `At ${name}`,
+    });
+    if (!comment.ok) throw new Error(comment.error);
+  };
+
+  const stopRepeating = async (space: Board, id: string, data: Parameters<typeof items.update>[0]["data"] = {}) => {
+    const result = await items.update({
+      id,
+      data: { ...data, recurrence: null },
+      expectedSpaceId: space.id,
+      dateConfig: { timeZone: installationZone },
+    });
+    if (!result.ok) throw new Error(result.error);
+    return result.data.keptEvents;
+  };
+
+  test("removing the repetition keeps every changed date as a single event with its notes and comments", async () => {
+    const { space, id, before, after } = await prepared();
+    await annotate(space, before, "early");
+    expect(await remove(space, id, week(3), "this")).toEqual(done());
+    expect(await calendar(space)).toHaveLength(4);
+    expect(await rows(space)).toEqual(["Changed", "Changed", "Standup"]);
+
+    expect(await stopRepeating(space, id)).toBe(2);
+
+    expect(await calendar(space)).toEqual([`Standup ${week(1)}`, `Changed ${week(2, 11)}`, `Changed ${week(4, 11)}`]);
+    expect(await rows(space)).toEqual(["Changed", "Changed", "Standup"]);
+    const single = { recurringEventId: null, recurrenceId: null, recurrence: null, title: "Changed" };
+    expect(await stored(before)).toEqual({
+      ...single,
+      description: "Notes of early",
+      startsAt: week(2, 11),
+      assignees: [space.user.id],
+      tags: ["early"],
+      comments: ["At early", "Week 2"],
+    });
+    expect(await stored(after)).toMatchObject({ ...single, startsAt: week(4, 11), comments: ["Week 4"] });
+    expect(await links.list({ itemId: before })).toHaveLength(1);
+    const feed = await generate({ spaceId: space.id, baseUrl: "https://cloud.example.test" });
+    expect(feed.match(/BEGIN:VEVENT/g)).toHaveLength(3);
+    expect(feed).not.toContain("RECURRENCE-ID");
+  });
+
+  test("a changed first date is the only event left on that day, with everything attached to it", async () => {
+    const { space, id, before, after } = await prepared();
+    const own = await change(space, id, week(1), week(1, 14));
+    await annotate(space, own, "first");
+    const comment = await comments.create({
+      requestId: crypto.randomUUID(),
+      itemId: id,
+      recurrenceId: week(1),
+      author: { kind: "user", id: space.user.id },
+      content: "Week 1",
+    });
+    expect(comment.ok).toBe(true);
+    expect(await calendar(space)).toHaveLength(5);
+    expect(await rows(space)).toHaveLength(4);
+
+    expect(await stopRepeating(space, id)).toBe(3);
+
+    expect(await calendar(space)).toEqual([`Changed ${week(1, 14)}`, `Changed ${week(2, 11)}`, `Changed ${week(4, 11)}`]);
+    expect(await rows(space)).toEqual(["Changed", "Changed", "Changed"]);
+    expect(await stored(id)).toEqual({
+      title: "Changed",
+      description: "Notes of first",
+      startsAt: week(1, 14),
+      recurringEventId: null,
+      recurrenceId: null,
+      recurrence: null,
+      assignees: [space.user.id],
+      tags: ["first"],
+      // Week 3 had no change of its own: its comment stays with the series' item, out of sight as before.
+      comments: ["At first", "Week 1"],
+    });
+    expect(await links.list({ itemId: id })).toHaveLength(1);
+    expect(await items.get({ id: own })).toBeNull();
+    expect((await stored(before)).comments).toEqual(["Week 2"]);
+    expect((await stored(after)).comments).toEqual(["Week 4"]);
+  });
+
+  test("what the person changes while removing the repetition wins over the changed first date", async () => {
+    const { space, id } = await prepared();
+    await change(space, id, week(1), week(1, 14));
+
+    await stopRepeating(space, id, { title: "Kickoff", startsAt: week(1, 16), endsAt: week(1, 17), allDay: false });
+
+    expect((await calendar(space))[0]).toBe(`Kickoff ${week(1, 16)}`);
+    expect(await calendar(space)).toHaveLength(3);
+  });
+
+  test("a deleted first date stays deleted when the repetition goes", async () => {
+    const { space, id } = await prepared();
+    expect(await remove(space, id, week(1), "this")).toEqual(done());
+
+    // A form sends the times it opened with, which are the series' own.
+    await stopRepeating(space, id, { startsAt: week(1), endsAt: new Date(Date.parse(week(1)) + 30 * 60_000).toISOString() });
+
+    // The next date was changed, so its changed version is the series' item now.
+    expect(await calendar(space)).toEqual([`Changed ${week(2, 11)}`, `Changed ${week(4, 11)}`]);
+    expect(await rows(space)).toHaveLength(2);
+    expect((await stored(id)).comments).toEqual(["Week 2"]);
+
+    const plain = await board();
+    const series2 = await series(plain);
+    await remove(plain, series2, week(1), "this");
+    expect(await stopRepeating(plain, series2)).toBeUndefined();
+    expect(await calendar(plain)).toEqual([`Standup ${week(2)}`]);
+  });
+
+  test("an all-day series and a series across the change of the clocks keep their changed dates", async () => {
+    installationZone = "Europe/Berlin";
+    const dateConfig: DateContext = { timeZone: installationZone };
+    const day = (date: string) => new Date(dates.zonedDateTimeToInstant(`${date}T00:00:00`, installationZone)).toISOString();
+    const whole = await board();
+    const id = await series(whole, {
+      startsAt: day("2027-03-27"),
+      endsAt: day("2027-03-28"),
+      allDay: true,
+      rrule: "FREQ=DAILY;COUNT=4",
+      dateConfig,
+    });
+    await change(whole, id, day("2027-03-29"), day("2027-04-02"), dateConfig);
+    await remove(whole, id, day("2027-03-28"), "this", dateConfig);
+    expect(await calendar(whole, dateConfig)).toHaveLength(3);
+    expect(await rows(whole)).toHaveLength(2);
+
+    expect(await stopRepeating(whole, id)).toBe(1);
+
+    expect(await calendar(whole, dateConfig)).toEqual([`Standup ${day("2027-03-27")}`, `Changed ${day("2027-04-02")}`]);
+    expect(await rows(whole)).toEqual(["Changed", "Standup"]);
+
+    // 09:00 in Berlin, before and after 28 March.
+    const space = await board();
+    const weekly = await series(space, { startsAt: "2027-03-23T08:00:00.000Z", dateConfig });
+    await change(space, weekly, "2027-03-30T07:00:00.000Z", "2027-03-30T12:00:00.000Z", dateConfig);
+    await remove(space, weekly, "2027-04-06T07:00:00.000Z", "this", dateConfig);
+    await remove(space, weekly, "2027-03-23T08:00:00.000Z", "this", dateConfig);
+
+    expect(await stopRepeating(space, weekly)).toBe(1);
+
+    expect(await calendar(space, dateConfig)).toEqual(["Changed 2027-03-30T12:00:00.000Z"]);
+    expect(await rows(space)).toEqual(["Changed"]);
+  });
+
+  test("an update of an invitation that stops repeating keeps the organizer's event and the person's changes", async () => {
+    for (const cancelled of [false, true]) {
+      const { space, id, before } = await prepared();
+      const own = await change(space, id, week(1), week(1, 14));
+      await annotate(space, own, `organizer-${cancelled}`);
+      const persisted = await sql.begin((tx) =>
+        items.persistCalendarEvent({
+          db: tx,
+          spaceId: space.id,
+          itemId: id,
+          createdBy: space.user.id,
+          completed: cancelled,
+          shortId: newShortId(),
+          data: {
+            title: "Agreed",
+            description: "From the organizer",
+            location: null,
+            url: null,
+            startsAt: week(1, 8),
+            endsAt: week(1, 9),
+            allDay: false,
+            recurrenceRule: null,
+          },
+        }),
+      );
+      expect(persisted.ok).toBe(true);
+
+      expect(await stored(id)).toMatchObject({
+        title: "Agreed",
+        startsAt: week(1, 8),
+        description: `From the organizer\n\nNotes of organizer-${cancelled}`,
+        tags: [`organizer-${cancelled}`],
+        comments: [`At organizer-${cancelled}`],
+      });
+      expect(await stored(before)).toMatchObject({ recurringEventId: null, comments: ["Week 2"] });
+      expect(await rows(space)).toEqual(["Agreed", "Changed", "Changed"]);
+      const [open] = await sql<{ count: number }[]>`
+        SELECT COUNT(*)::int AS count FROM spaces.items WHERE space_id = ${space.id}::uuid AND completed_at IS NULL
+      `;
+      expect(open?.count).toBe(cancelled ? 0 : 3);
+    }
+  });
+
+  test("the route and the Assistant say how many changed events stay", async () => {
+    const route = await prepared();
+    const token = await apiToken(route.space);
+    const patch = async (body: unknown) => {
+      const response = await spacesApi.request(`/${route.space.short_id}/items/${await shortId(route.id)}`, {
+        method: "PATCH",
+        headers: { ...caller(), authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()) as { keptEvents?: number };
+    };
+    expect((await patch({ title: "Renamed" })).keptEvents).toBeUndefined();
+    expect((await patch({ recurrence: null })).keptEvents).toBe(2);
+
+    const assistant = await prepared();
+    const action = spacesCapabilities.actions["event.update"];
+    const result = await action.run(
+      action.input.parse({ itemId: await shortId(assistant.id), recurrence: null }),
+      await capabilityContext(assistant.space),
+    );
+    expect(result.ok && result.data.summary).toContain("2 changed events stay as single events.");
   });
 });
