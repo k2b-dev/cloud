@@ -17,7 +17,8 @@ import { gridsActionReview } from "../integrity-review";
 import { baseCaller, listV2BaseManagers, lookupManagedV2Bases, managedV2Bases, requireBase } from "./access";
 import { getBase, openBase, openEngine } from "./bases";
 import { RecordFilterSchema } from "./record-filter";
-import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPage, updateRecord } from "./records";
+import { LIST_MAX, listRecords, OFFSET_LIST_MAX } from "./record-list";
+import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, updateRecord } from "./records";
 
 /**
  * The Grids base as a Cloud resource type (`grids.base`): Core reads it to show and link a base and resolves its
@@ -249,9 +250,6 @@ const Person = z.object({
 /** What a write answers: enough to read the record again or change it next; its values come from record.read. */
 const Written = z.object({ id: z.number(), revision: z.number(), state: z.enum(["draft", "final"]).optional() }).strict();
 
-/** Records a list call brings at most: a page a person or model can read whole. */
-const LIST_MAX = 50;
-
 const V2RecordsListInputSchema = z
   .object({
     table: TableName,
@@ -270,7 +268,19 @@ const V2RecordsListInputSchema = z
       .optional()
       .describe("Order of the records; newest first without it."),
     limit: z.number().int().min(1).max(LIST_MAX).default(20).describe(`Records on this page, 1 to ${LIST_MAX}.`),
-    offset: z.number().int().min(0).max(100_000).default(0).describe("Records to skip: the previous page's offset plus its rows."),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .max(100_000)
+      .default(0)
+      .describe(`Records to skip: the previous page's offset plus its rows. Only with a limit up to ${OFFSET_LIST_MAX}.`),
+    cursor: z
+      .string()
+      .min(1)
+      .max(2048)
+      .optional()
+      .describe("page.nextCursor of the page before, with the same table, filters, search and sort. Not with offset."),
   })
   .strict();
 const V2RecordsListDataSchema = z
@@ -280,6 +290,10 @@ const V2RecordsListDataSchema = z
     total: z.number(),
     people: z.record(z.string(), Person),
     titles: z.record(z.string(), z.record(z.string(), z.string())),
+    tooLarge: z
+      .string()
+      .optional()
+      .describe("ID of the next record when it alone is too large for a result: rows is empty, and page.nextCursor goes on behind it."),
   })
   .strict();
 const V2RecordReadInputSchema = z.object({ table: TableName, record: RecordId }).strict();
@@ -338,18 +352,15 @@ async function writeReview(
 export const v2RecordQueries = {
   "records.list": {
     title: "List Grids records",
-    description: `Read one page of a Grids table's records with every field, newest first unless sorted; at most ${LIST_MAX} per call. matching counts all records the search finds: read on with offset.`,
+    description: `Read one page of a Grids table's records with every field, newest first unless sorted; at most ${LIST_MAX} per call. matching counts all records the search finds. To read a whole table, pass page.nextCursor as cursor until page.hasMore is false: records changed meanwhile make no other one repeat or go missing. A page over ${OFFSET_LIST_MAX} records or with a cursor ends early when it would be too large.`,
     target: "base",
     input: V2RecordsListInputSchema,
     data: V2RecordsListDataSchema,
     openWorld: false,
     run: async (input: z.infer<typeof V2RecordsListInputSchema>, context: CapabilityExecutionContext) => {
       const { table, ...query } = input;
-      const page = await recordPage(context.target?.id ?? "", table, query, callerOf(context));
-      return answered(page, (data) => ({
-        data: { rows: data.rows, matching: data.matching, total: data.total, people: data.people, titles: data.titles },
-        summary: `${data.rows.length}/${data.matching}`,
-      }));
+      const page = await listRecords(context.target?.id ?? "", table, query, callerOf(context));
+      return answered(page, (list) => list);
     },
   },
   "record.read": {

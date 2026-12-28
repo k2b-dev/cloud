@@ -33,6 +33,7 @@ const baseItem = {
   recurrenceExdate: [],
   recurringEventId: null,
   recurringEventShortId: null,
+  recurringEventAllDay: null,
   recurrenceId: null,
   createdAt: new Date("2026-06-01T08:00:00.000Z"),
   updatedAt: new Date("2026-06-01T08:00:00.000Z"),
@@ -51,7 +52,8 @@ describe("createICalContent", () => {
     });
 
     expect(content).toContain("X-WR-TIMEZONE:America/New_York");
-    expect(content).toContain("DTSTART;TZID=America/New_York:");
+    expect(content).toContain("DTSTART;TZID=America/New_York:20260601T030000\r\n");
+    expect(content).toContain("DTEND;TZID=America/New_York:20260601T040000\r\n");
     expect(unfold(content)).toContain("https://cloud.test/app/spaces/space1?view=calendar&item=event1");
     expect(content).toContain("UID:event1@spaces.cloud");
     expect(content).not.toContain(baseItem.id);
@@ -74,7 +76,7 @@ describe("createICalContent", () => {
     });
 
     expect(content).toContain(
-      'SUMMARY:Comma\\, semi\\; back\\\\slash "quote" äöü and a long title that ha\r\n s to be folded at seventy-five octets\r\n',
+      'SUMMARY:Comma\\, semi\\; back\\\\slash "quote" äöü and a long title that has\r\n  to be folded at seventy-five octets\r\n',
     );
     expect(content).toContain("DESCRIPTION:Line1\\nLine2\\nLine3\\; a\\, b\r\n");
     expect(content).toContain("LOCATION:Room 1\\, Building\\; A\\nFloor 2\r\n");
@@ -115,6 +117,7 @@ describe("createICalContent", () => {
           recurrenceExdate: [],
           recurringEventId: baseItem.id,
           recurringEventShortId: baseItem.shortId,
+          recurringEventAllDay: false,
           recurrenceId: new Date("2026-06-03T07:00:00.000Z"),
         },
       ],
@@ -123,10 +126,11 @@ describe("createICalContent", () => {
       dateConfig: { timeZone: "Europe/Berlin", locale: "en", firstDayOfWeek: 1 },
     });
 
-    expect(content).toContain("RRULE:FREQ=WEEKLY;COUNT=4;INTERVAL=2;BYDAY=MO,WE");
-    expect(content).toContain("EXDATE");
+    expect(content).toContain("RRULE:FREQ=WEEKLY;COUNT=4;INTERVAL=2;BYDAY=MO,WE\r\n");
+    expect(content).toContain("EXDATE;TZID=Europe/Berlin:20260615T090000\r\n");
     expect(content).toContain("UID:event1@spaces.cloud");
-    expect(content).toContain("RECURRENCE-ID;TZID=Europe/Berlin:");
+    expect(content).toContain("RECURRENCE-ID;TZID=Europe/Berlin:20260603T090000\r\n");
+    expect(content).toContain("DTSTART;TZID=Europe/Berlin:20260603T130000\r\n");
     expect(content).toContain("SUMMARY:Moved planning");
   });
 });
