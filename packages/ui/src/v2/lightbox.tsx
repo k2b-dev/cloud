@@ -47,7 +47,10 @@ export type LightboxItem = {
   meta?: string;
   /** Facts of your own in the details, in this order and before the viewer's: its kind, size, and pages or pixels. */
   facts?: readonly LightboxFact[];
-  /** Path, media type and size help choose the renderer. The name supplies the default path. */
+  /**
+   * Path, media type and size help choose the renderer. The name supplies the default path. For a picture made of the
+   * file the path is the name with one more ending (`Plan.pdf.webp`), and the size stays the one of the file.
+   */
   file?: FileViewFile;
   /**
    * Which file this item is a state of, for a file that is made again while it shows, such as a draft: an identity of

@@ -112,7 +112,7 @@ One panel on the right shows what fits the file. It has the same width and place
 | CSV, TSV | The delimiter, the encoding, and the view as a table or as text |
 | Every file | Its kind, its size, and its pages, pixels, length, or rows and columns, and the facts you add |
 
-The **Details** button in the head and the key `i` open and close it. In a viewer wider than 1120 px it is open at first. Set `initialPages` to `"open"` or `"closed"` to change that. An `embedded` viewer starts with it closed. Once a person opens or closes it, that choice holds for all files until the viewer closes. In a viewer up to 880 px wide the same content comes from below. A `compact` viewer has no panel.
+The **Details** button in the head and the key `i` open and close it. In a viewer wider than 1120 px it is open at first. Set `initialPages` to `"open"` or `"closed"` to change that. An `embedded` viewer starts with it closed. Once a person opens or closes it, that choice holds for all files until the viewer closes. In a viewer up to 880 px wide the same content comes from below. A `compact` viewer has no panel. When a CSV file does not read well, it offers the delimiter and the encoding above the table.
 
 Add what your application knows about a file with `facts`, such as who changed it, when, and its folder. They stand before the facts of the viewer, in your order.
 
@@ -131,6 +131,7 @@ const item: LightboxItem = {
 - Write the values in the person's language and time zone, and pass only what this person may see. On a public page that is usually neither a name nor a folder.
 - For a link, draw the value with [Text](/en/ui/v2/content/text) and its `href`.
 - A fact without a `value` gets no line, so leave out what you do not know. A getter can supply a value that arrives later.
+- When you show a picture made of the file, such as one from a preview service, add its ending to the name in `file.path`: `Plan.pdf.webp` for `Plan.pdf`. Pass the size of the file itself. The details then leave out the pixels of the picture.
 - Do not repeat the kind, the size, or the number of pages. The viewer shows them itself.
 
 ### Preview a draft

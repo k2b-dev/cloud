@@ -875,7 +875,8 @@ describe("the facts", () => {
       const page = await load({ files: `${late},photo`, hold, held });
       try {
         const media = page.locator("video, audio");
-        await media.waitFor();
+        // a sound shows its player only once it answered
+        await media.waitFor({ state: "attached" });
         const read = media.evaluate(
           (element) =>
             new Promise<void>((done) =>
