@@ -9303,9 +9303,19 @@
   align-items: baseline;
   text-align: start;
 }
-/* a button that is no menu has its words in the middle */
-.k2-ui .k2-btn:not([data-menu]) > .k2-btn-label[data-reserve] {
-  justify-items: center;
+/* the other words a button can show: a line each, without height and unseen, so the longest gives the width */
+.k2-ui .k2-btn-label[data-words] {
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-btn-label[data-words]::before {
+  content: attr(data-words);
+  display: block;
+  height: 0;
+  visibility: hidden;
+  white-space: pre;
 }
 .k2-ui .k2-btn-label[data-reserve]::after {
   grid-area: 1 / 1;
@@ -9317,14 +9327,14 @@
   text-overflow: ellipsis;
 }
 /* a button named by a value gives way to its room rather than standing out of its place */
-.k2-ui .k2-btn:has(> .k2-btn-label[data-reserve]) {
+.k2-ui .k2-btn:has(> .k2-btn-label:is([data-reserve], [data-words])) {
   flex-shrink: 1;
   min-width: 0;
   max-width: 100%;
 }
 /* A shrink-to-fit parent measures the flush button including its negative start margin.
    Restore the inset once and respect both margins when the column supplies an edge. */
-.k2-ui .k2-btn:is([data-variant="ghost"], [data-variant="text"])[data-flush]:has(> .k2-btn-label[data-reserve]) {
+.k2-ui .k2-btn:is([data-variant="ghost"], [data-variant="text"])[data-flush]:has(> .k2-btn-label:is([data-reserve], [data-words])) {
   max-width: calc(100% + 8px - 2 * var(--k2-btn-edge, 0px));
 }
 .k2-ui .k2-btn-label[data-reserve] > [data-value] {

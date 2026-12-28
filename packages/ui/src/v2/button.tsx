@@ -407,12 +407,10 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
         <Show when={!iconOnly()}>
           <span
             class={props.tile ? "k2-tile-button-body" : `k2-btn-label${props.evenDigits ? " k2-even" : ""}`}
-            data-reserve={props.reserve && ""}
+            // drawn by the stylesheet, a line each, so a name or a test reads the shown words alone
+            data-words={props.reserve?.join("\n")}
           >
-            {/* drawn by the stylesheet, as in a menu named by a value, so a name or a test reads the shown words alone */}
-            {props.reserve
-              ? [<span>{label()}</span>, props.reserve.map((words) => <span aria-hidden="true" data-value={words} />)]
-              : label()}
+            {label()}
           </span>
         </Show>
         <Show when={props.menu}>

@@ -20,18 +20,28 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
   value: readonly PickedPrincipal[];
   /** Every pick and every removal applies at once. */
   onChange: (value: PickedPrincipal[]) => void;
-  /** One principal at a time: a pick replaces the one before. Several by default. */
-  single?: boolean;
-  /**
-   * The picker is one field that keeps its height however many are chosen, for a dialog that must not move: their names
-   * stand in one line, and the list opens with the chosen ones and the first entries of the directory. These are the
-   * words of the empty field, such as "Choose people". Not with `single`.
-   */
-  oneLine?: string;
-  /** The one line of the open list when nothing matches; with `oneLine`. */
-  noResults?: string;
   disabled?: boolean;
-};
+} & (
+    | {
+        /** One principal at a time: a pick replaces the one before. Several by default. */
+        single?: boolean;
+        oneLine?: false;
+        placeholder?: undefined;
+        noResults?: undefined;
+      }
+    | {
+        single?: false;
+        /**
+         * The picker is one field that keeps its height however many are chosen, for a dialog that must not move: their
+         * names stand in one line, and the list opens with the chosen ones and the first entries of the directory.
+         */
+        oneLine: true;
+        /** The words of the empty field, such as "Choose people". */
+        placeholder: string;
+        /** The one line of the open list when nothing matches. */
+        noResults?: string;
+      }
+  );
 
 /**
  * The v2 principal picker: the chosen people, groups and service accounts as chips, each removable by its name, and
@@ -48,7 +58,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const t = () => accessMessages.resolve([locale()]).t;
   const options = mergeProps(props, {
     get browse() {
-      return props.oneLine !== undefined;
+      return props.oneLine === true;
     },
   });
   // What the last search found, by key, so a pick knows its principal and face. The chosen ones come from `value`
@@ -152,21 +162,19 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   );
   return (
     <Show when={props.oneLine} fallback={<Chips />}>
-      {(placeholder) => (
-        <Select
-          multiple
-          oneLine
-          openOnFocus
-          label={props.label}
-          placeholder={placeholder()}
-          noResults={props.noResults}
-          value={keys()}
-          onChange={pick}
-          known={props.value.map(pickedItem)}
-          load={load}
-          disabled={props.disabled}
-        />
-      )}
+      <Select
+        multiple
+        oneLine
+        openOnFocus
+        label={props.label}
+        placeholder={props.placeholder ?? ""}
+        noResults={props.noResults}
+        value={keys()}
+        onChange={pick}
+        known={props.value.map(pickedItem)}
+        load={load}
+        disabled={props.disabled}
+      />
     </Show>
   );
 }

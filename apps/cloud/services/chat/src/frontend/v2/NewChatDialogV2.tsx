@@ -194,7 +194,8 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
         fallback={
           <PrincipalPicker
             label={words().members}
-            oneLine={words().chooseMembers}
+            oneLine
+            placeholder={words().chooseMembers}
             noResults={words().nobodyFound}
             value={pickedOf(chat.chosen())}
             onChange={edit((picked: PickedPrincipal[]) => chat.setChosen(membersOf(picked).slice(0, MEMBER_PAGE_SIZE)))}
@@ -258,7 +259,8 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
         fallback={
           <PrincipalPicker
             label={words().audience}
-            oneLine={words().choose}
+            oneLine
+            placeholder={words().choose}
             noResults={words().noGroupFound}
             value={channel.entries().map(({ principal, displayName }) => ({ principal, display: { displayName } }))}
             onChange={edit((picked: PickedPrincipal[]) =>

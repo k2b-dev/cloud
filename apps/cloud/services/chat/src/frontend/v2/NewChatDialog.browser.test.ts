@@ -679,7 +679,7 @@ test("the keyboard alone starts a chat, and what is chosen is heard", async () =
     expect(await people.getAttribute("placeholder")).toBe("Clara Conrad");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Enter");
-    expect(await dialog.isVisible()).toBe(true);
+    await dialog.waitFor({ state: "visible" });
     const heard = await people.evaluate((input) =>
       (input.getAttribute("aria-describedby") ?? "").split(" ").map((part) => document.getElementById(part)?.textContent?.trim()),
     );
