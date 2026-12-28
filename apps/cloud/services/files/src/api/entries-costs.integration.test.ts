@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { withSingleConnectionSql } from "../../../../../../scripts/fixtures/single-connection-sql";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { maintainStorages } from "../service/maintenance";
 import { bytesOf, changeEntry, copyEntry, createFile, createFolder, replaceFile, useObjectStorage } from "./entries.test-fixture";
 import { createAccount, createGroup, createPerson, createStorageOf, request, send } from "./storages.test-fixture";
 
@@ -140,6 +141,48 @@ suite("What files and folders cost the database", () => {
         expect({ action, whole }).toEqual({ action, whole: [] });
         // The counters do count.
         expect(now.entries!.indexed).toBeGreaterThan(last.entries!.indexed);
+        last = now;
+      }
+    });
+  });
+
+  test("a large folder costs as much as it holds, also while the database has no statistics about its storage", async () => {
+    // As after an import into a new storage: the statistics are there, and the storage is not in them.
+    await sql`ALTER TABLE files.entries SET (autovacuum_enabled = false)`;
+    await sql`ALTER TABLE files.versions SET (autovacuum_enabled = false)`;
+    await sql`ANALYZE files.entries, files.versions, files.storages`;
+    const owner = await createPerson();
+    const [from, to, copies] = [(await createStorageOf(owner)).id, (await createStorageOf(owner)).id, (await createStorageOf(owner)).id];
+    const folder = await createFolder(owner, from, "Large");
+    const files = 3000;
+    await fillWith(from, folder.id, files);
+    await withSingleConnectionSql(async () => {
+      const read = async () => {
+        await sql`SELECT pg_stat_force_next_flush()`;
+        const [row] = await sql<{ rows: number }[]>`
+          SELECT SUM(seq_tup_read + idx_tup_fetch)::float8 + (
+            SELECT SUM(idx_tup_read) FROM pg_stat_user_indexes WHERE schemaname = 'files' AND relname IN ('entries', 'versions')
+          )::float8 AS rows FROM pg_stat_user_tables WHERE schemaname = 'files' AND relname IN ('entries', 'versions')`;
+        return row!.rows;
+      };
+      const actions: Record<string, () => Promise<unknown>> = {
+        copy: () => copyEntry(owner, folder.id, { folderId: copies }),
+        "move to another storage": () => changeEntry(owner, folder.id, { folderId: to }),
+        "move back": () => changeEntry(owner, folder.id, { folderId: from }),
+        "remove for good": async () => {
+          await sql`DELETE FROM files.storages WHERE id = ${from}::uuid`;
+          const removed = await maintainStorages({ now: new Date(), signal: new AbortController().signal, heartbeat: async () => {} });
+          expect(removed).toMatchObject({ entries: files + 2, failed: 0 });
+        },
+      };
+      let last = await read();
+      for (const [action, run] of Object.entries(actions)) {
+        await run();
+        const now = await read();
+        // Looking through the storage for each file would read millions.
+        const perFile = (now - last) / files;
+        expect(perFile, action).toBeGreaterThan(1);
+        expect(perFile, action).toBeLessThan(60);
         last = now;
       }
     });

@@ -128,16 +128,18 @@ export const createFolder = async (caller: StorageCaller, parentId: string, inpu
 };
 
 /** How many levels a folder has below itself. It looks only at folders, however many files are in them. */
-const heightOf = async (tx: Db, folderId: string): Promise<number> => {
+const heightOf = async (tx: Db, folder: Pick<TreeEntry, "id" | "storage_id">): Promise<number> => {
   const [row] = await tx<{ height: number }[]>`
     WITH RECURSIVE below AS (
-      SELECT ${folderId}::uuid AS id, 0 AS depth
+      SELECT ${folder.id}::uuid AS id, 0 AS depth
       UNION ALL
       SELECT child.id, below.depth + 1 FROM below
       CROSS JOIN LATERAL (SELECT id FROM files.entries WHERE parent_id = below.id AND version_id IS NULL OFFSET 0) child
       WHERE below.depth <= ${MAX_LEVELS}::int
     )
-    SELECT MAX(depth + (EXISTS (SELECT 1 FROM files.entries inside WHERE inside.parent_id = below.id))::int)::int AS height FROM below`;
+    SELECT MAX(depth + (EXISTS (
+      SELECT 1 FROM files.entries inside WHERE inside.storage_id = ${folder.storage_id}::uuid AND inside.parent_id = below.id
+    ))::int)::int AS height FROM below`;
   return row?.height ?? 0;
 };
 
@@ -235,7 +237,7 @@ export const changeEntry = async (caller: StorageCaller, id: string, input: Chan
           const moved = await moveToOtherStorage(tx, caller, entry, target, name, place.data.level);
           return moved.ok ? written(tx, entry.id) : moved;
         }
-        if (!entry.version_id && place.data.level + (await heightOf(tx, entry.id)) > MAX_LEVELS)
+        if (!entry.version_id && place.data.level + (await heightOf(tx, entry)) > MAX_LEVELS)
           return refuse(caller.locale, "TOO_MANY_LEVELS", { limit: MAX_LEVELS });
       }
       await tx`UPDATE files.entries SET parent_id = ${folderId}::uuid, name = ${name} WHERE id = ${entry.id}::uuid`;

@@ -61,7 +61,7 @@ const removeStorage = async (id: string, before: Date): Promise<boolean> =>
  * Removes the files and folders of storages that are gone for good. From the moment its storage goes, nobody finds an
  * entry any more, so this may take its time and stop anywhere. Each step takes entries that nothing is in, so it never
  * takes a folder from under its files; the top folder is the last. The database queues the content of every version that
- * goes with them.
+ * goes with them. ARRAY and OFFSET keep each step to the entries it looks at, however many other storages there are.
  */
 const removeEntriesWithoutStorage = async ({ signal, heartbeat }: MaintenanceRun, result: { entries: number; failed: number }) => {
   const tops = await sql<{ id: string }[]>`
@@ -73,10 +73,11 @@ const removeEntriesWithoutStorage = async ({ signal, heartbeat }: MaintenanceRun
         if (signal.aborted) return;
         found = (
           await sql`
-            DELETE FROM files.entries WHERE id IN (
+            DELETE FROM files.entries WHERE id = ANY(ARRAY(
               SELECT entry.id FROM files.entries entry
-              WHERE entry.storage_id = ${id}::uuid AND NOT EXISTS (SELECT 1 FROM files.entries inside WHERE inside.parent_id = entry.id)
-              LIMIT ${ENTRY_BATCH})
+              WHERE entry.storage_id = ${id}::uuid AND NOT EXISTS (
+                SELECT 1 FROM files.entries inside WHERE inside.storage_id = ${id}::uuid AND inside.parent_id = entry.id OFFSET 0)
+              LIMIT ${ENTRY_BATCH}))
             RETURNING id`
         ).length;
         result.entries += found;

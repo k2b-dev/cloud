@@ -81,11 +81,13 @@ export const migrate = async (): Promise<void> => {
       name text COLLATE "C",
       version_id uuid,
       created_at timestamptz NOT NULL DEFAULT now(),
-      CONSTRAINT entries_place UNIQUE (storage_id, id),
-      -- The same as one name in each folder, because everything in a folder is in the storage of the folder. The storage
-      -- stands in it so that a look at the children of a folder has one index that fits exactly, whatever the planner knows.
-      CONSTRAINT entries_one_name UNIQUE (parent_id, storage_id, name),
-      CONSTRAINT entries_same_storage FOREIGN KEY (storage_id, parent_id) REFERENCES files.entries (storage_id, id),
+      -- The order of the columns in these two matters. Of all indexes only the second one begins with the storage, so the
+      -- database cannot look for the children of a folder by reading the whole storage. It would do that for every row that
+      -- moves or goes, as long as its statistics do not know a new storage.
+      CONSTRAINT entries_place UNIQUE (id, storage_id),
+      -- The same as one name in each folder, because everything in a folder is in the storage of the folder.
+      CONSTRAINT entries_one_name UNIQUE (storage_id, parent_id, name),
+      CONSTRAINT entries_same_storage FOREIGN KEY (parent_id, storage_id) REFERENCES files.entries (id, storage_id),
       CONSTRAINT entries_top_folder CHECK (
         CASE WHEN id = storage_id
           THEN parent_id IS NULL AND name IS NULL AND version_id IS NULL
