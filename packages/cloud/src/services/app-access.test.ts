@@ -126,6 +126,54 @@ describe("application entry rules", () => {
     authority.actor.credentialExpiresAt = "2026-10-22T12:00:00Z";
     expect(evaluateAppAccess(authority, app)).toBe(false);
   });
+  test("a key without scopes sets no limit, an empty list only for the key of a person", () => {
+    const thing = { type: "contacts.book", id: "book" };
+    const own = { access: "own" as const, managedBy: null };
+    const accounts = {
+      person: {
+        kind: "user_delegated" as const,
+        owner: { kind: "person" as const, userId: user.id },
+        access: "owner" as const,
+        managedBy: null,
+      },
+      agent: { kind: "agent" as const, owner: { kind: "organization" as const }, ...own },
+      object: { kind: "resource_bound" as const, appId: "contacts", owner: { kind: "resource" as const, ref: thing }, ...own },
+    };
+    const listed = { id: "listed", access: appAccess.grants() };
+    const state = (permission: "read" | null) => ({ app_id: listed.id, configured: true, permission });
+    const enters = (name: keyof typeof accounts, unscoped: boolean, admin = false) => {
+      const base = service();
+      if (base.actor.kind !== "service_account") throw new Error("fixture");
+      const authority: RequestAuthority = {
+        ...base,
+        scopes: [],
+        actor: {
+          ...base.actor,
+          scopes: [],
+          ...(unscoped ? { unscoped: true as const } : {}),
+          delegatedUser: name === "person" ? { ...user, roles: admin ? ["user", "admin"] : ["user"] } : null,
+          serviceAccount: { ...base.actor.serviceAccount, ...accounts[name] },
+        },
+      };
+      return {
+        signedIn: evaluateAppAccess(authority, { id: "open", access: appAccess.signedIn() }),
+        onList: evaluateAppAccess(authority, listed, state("read")),
+        notOnList: evaluateAppAccess(authority, listed, state(null)),
+        admins: evaluateAppAccess(authority, { id: "ops", access: appAccess.roles(["admin"]) }),
+        ownApp: evaluateAppAccess(authority, { id: "contacts", access: appAccess.signedIn() }),
+      };
+    };
+    const admitted = { signedIn: true, onList: true, notOnList: false, admins: false, ownApp: true };
+    const refused = { signedIn: false, onList: false, notOnList: false, admins: false, ownApp: false };
+    expect(enters("person", true)).toEqual(admitted);
+    expect(enters("person", false)).toEqual(admitted);
+    expect(enters("person", true, true)).toEqual({ ...admitted, admins: true });
+    expect(enters("agent", true)).toEqual(admitted);
+    expect(enters("agent", false)).toEqual(refused);
+    // The key of an object without scopes stays in the application of the object.
+    expect(enters("object", true)).toEqual({ ...refused, ownApp: true });
+    expect(enters("object", false)).toEqual(refused);
+  });
   test("personal full-access API keys keep their empty-scope meaning; prefixed scopes remain bounded", () => {
     const authority = service();
     const app = { id: "invoices", access: appAccess.signedIn() };

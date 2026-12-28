@@ -20,6 +20,7 @@ import {
 import { createComputed, createMemo, createSignal, on, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { AdminBrowseResult, FileEntry, FileVersion } from "../../contracts";
+import { versionRuleLine } from "../version-rule-messages";
 import { AdminActionError, fullPath, locator, read } from "./actions";
 import { lostAdminAccess } from "./admin-pages";
 import { type AdminClock, useAdminFormat } from "./format";
@@ -145,6 +146,7 @@ export default function Versions(props: {
         <Facts items={[{ label: t().path, value: path(), mono: true }]} />
         <Text type="meta" muted>
           {t().versionsLead}
+          <Show when={props.browse.versionRule}>{(rule) => <> {versionRuleLine(locale(), rule())}</>}</Show>
         </Text>
         <Show when={currentVersions() !== undefined && readFailed()}>
           <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void versions.refresh() }]}>

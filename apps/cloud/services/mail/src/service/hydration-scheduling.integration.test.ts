@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { FetchMessageObject } from "imapflow";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
@@ -368,7 +368,7 @@ suite("mail body hydration scheduling", () => {
 
   test("Read retries hydrate the provider copy and repair local text without changing decisions or access", async () => {
     const fixture = await createSyncedMailbox("read-retry");
-    const account = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId });
+    const account = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: userId });
     if (!account.ok || ownerContext.actor.kind !== "user") throw new Error("Missing delegated reader");
     await stopHydrationRuntime();
     const enqueue = spyOn(syncRuntime, "enqueueMessageHydration").mockResolvedValue(undefined);
@@ -386,7 +386,7 @@ suite("mail body hydration scheduling", () => {
           serviceAccount: account.data,
           delegatedUser: ownerContext.actor.user,
           credentialId: read.data.credential.id,
-          scopes: read.data.credential.scopes,
+          scopes: ["read"],
         },
       };
       await deliver(fixture, 1);

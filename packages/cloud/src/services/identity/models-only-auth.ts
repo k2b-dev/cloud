@@ -15,7 +15,7 @@ export const authenticateModelsOnlyCredential = async (
     credential.status !== "active" ||
     credential.serviceAccountId !== serviceAccount.id ||
     serviceAccount.status !== "active" ||
-    credential.scopes.length !== 1 ||
+    credential.scopes?.length !== 1 ||
     credential.scopes[0] !== AI_INFERENCE_SCOPE
   )
     return null;

@@ -105,7 +105,8 @@ not a public grant. Other Venues still require the Code account's own row.
 Cloud's entity search is caller-scoped before it applies text, kind, provider,
 or relation filters:
 
-- full user accounts can search the account directory;
+- full user accounts can search the account directory, except for accounts that
+  act with all rights of a person;
 - guest accounts can find only themselves and their direct or recursively
   inherited groups;
 - standalone and agent accounts with a `read` scope find only exact entries
@@ -114,6 +115,13 @@ or relation filters:
 
 An account of a person with rights of its own appears only in the results of the
 person who owns it. Nobody else finds it, not even with its exact name or ID.
+
+An account that acts with all rights of a person, such as the account of a
+personal API key, carries a name that the person typed. The search leaves it out
+for active and ended keys, for every filter and in the total. People do not find
+their own keys here either; those stand under **My account → API keys**. Only
+administrators get these accounts, when they ask for them with
+`service_account_kinds=user_delegated`.
 
 Exact lookups accept `user_ids`, `group_ids`, and `service_account_ids`;
 all remain within the caller's directory visibility. Group relation queries
@@ -126,7 +134,7 @@ queries retain disabled members so a group manager can remove them.
 
 | Query parameter | Values | Default |
 | --- | --- | --- |
-| `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds; an empty list also allows all |
+| `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
 | `service_account_status` | `active` or `disabled` | Both statuses |
 
 These filters apply only to service-account rows, before totals and pagination;
@@ -148,7 +156,9 @@ accounts.
 `GET /api/accounts/entities` accepts `service_account_kinds` (comma-separated
 `standalone`, `agent`, `resource_bound`, or `user_delegated`) and
 `service_account_status` (`active` or `disabled`). Omitting either filter
-leaves that field unrestricted; an empty kind list is also unrestricted. Invalid
+leaves that field unrestricted; an empty kind list is also unrestricted. Accounts
+of personal API keys (`user_delegated`) appear only for an administrator who asks
+for this kind. For everybody else, asking for it returns nothing. Invalid
 values return `400`. These filters apply only to service accounts, before totals and
 pagination; user and group results keep their existing visibility.
 
@@ -363,9 +373,11 @@ A resource-bound service account must pass three checks:
 
 1. its `appId`, `resourceType`, and `resourceId` match the requested resource;
 2. its service-account principal has a matching access grant;
-3. its credential scope allows the operation.
+3. its credential scope allows the operation. A new API key has no scopes, so
+   only the grant limits it.
 
-The effective permission is the lower of the resource grant and the scope.
+With scopes, the effective permission is the lower of the resource grant and the
+scope.
 
 ```text
 resource grant: admin
@@ -380,9 +392,10 @@ fails closed without it. The context applies the credential ceiling to the
 result, including any floor.
 
 User and user-delegated actors use their user grants. Standalone, agent and
-resource-bound accounts are capped by their credential scopes. Code invocations
-use their verified mandate, exact account grants and public grants up to `read`;
-Code accounts have no credentials.
+resource-bound accounts are capped by their credential scopes, if the credential
+has any. An empty list allows them nothing. Code invocations use their verified
+mandate, exact account grants and public grants up to `read`; Code accounts have
+no credentials.
 Standalone, agent and Code accounts have no resource binding; resource-bound
 accounts must match the application, resource type and exact resource ID.
 Use the context's `app` option for application-qualified scopes.

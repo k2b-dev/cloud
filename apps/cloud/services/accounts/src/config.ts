@@ -1,4 +1,5 @@
 import { appAccess, defineApp } from "@k2b/cloud";
+import { decideMailAccess } from "@k2b/cloud/services/notifications/mail-access";
 import { NOTIFICATIONS } from "./notifications";
 
 export const app = defineApp({
@@ -27,7 +28,14 @@ export const app = defineApp({
   // Lists, filters and actions change only the content column; the rail and panel stay.
   pageSwap: true,
   baseUrl: "http://app-accounts:3000",
-  notifications: NOTIFICATIONS,
+  notifications: decideMailAccess(NOTIFICATIONS, {
+    loginLink: true,
+    freeIpaWelcome: true,
+    localWelcome: false,
+    accountRequestDenied: false,
+    administrativeMessage: false,
+    deviceRevoked: false,
+  }),
   nav: {
     href: "/app/accounts",
     match: "/app/accounts",

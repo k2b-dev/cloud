@@ -6,6 +6,7 @@ import type { AppAccessDeclaration, AppAccessSnapshot } from "../contracts/app-a
 import { publishAppAccessChanged, wakeAppAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { isAppSessionActor, userFromActor } from "../server/actor";
+import { isUnlimitedApiKey } from "../server/credential-scope";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
   type AccessEntry,
@@ -69,24 +70,14 @@ export const canRepairAppAccess = (authority: RequestAuthority): boolean => {
   if (!credentialIsEligible(authority) || isAppSessionActor(authority.actor) || !userFromActor(authority.actor)?.roles.includes("admin"))
     return false;
   const kind = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
-  return (
-    kind === "session" ||
-    (kind === "api_key" &&
-      authority.actor.kind === "service_account" &&
-      usesOwnerRights(authority.actor.serviceAccount) &&
-      authority.scopes.length === 0) ||
-    authority.scopes.includes("admin")
-  );
+  return kind === "session" || isUnlimitedApiKey(authority) || authority.scopes.includes("admin");
 };
 const canWriteList = (authority: RequestAuthority, appId: string): boolean => {
   if (!credentialIsEligible(authority)) return false;
   const kind = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
   return (
     kind === "session" ||
-    (kind === "api_key" &&
-      authority.actor.kind === "service_account" &&
-      usesOwnerRights(authority.actor.serviceAccount) &&
-      authority.scopes.length === 0) ||
+    isUnlimitedApiKey(authority) ||
     authority.scopes.some((scope) => ["write", "admin", `${appId}:write`, `${appId}:admin`, `${appId}:*`].includes(scope))
   );
 };
@@ -310,7 +301,7 @@ const hasRestrictedManager = async (
   const credentials = await db<
     (ServiceAccountFactsRow & {
       id: string;
-      scopes: string[];
+      scopes: string[] | null;
       expires_at: Date | null;
       service_account_id: string;
       name: string;
@@ -356,13 +347,14 @@ const hasRestrictedManager = async (
           ...serviceAccountFacts(candidate),
         },
         delegatedUser: null,
-        scopes: candidate.scopes,
+        scopes: candidate.scopes ?? [],
+        ...(candidate.scopes === null ? { unscoped: true as const } : {}),
         credentialId: candidate.id,
         credentialExpiresAt: candidate.expires_at?.toISOString() ?? null,
       },
       accessSubject: { type: "service_account", serviceAccountId: candidate.service_account_id },
       credentialKind: "api_key",
-      scopes: candidate.scopes,
+      scopes: candidate.scopes ?? [],
     };
     if (canWriteList(authority, appId) && (await canManage(authority, { db }))) return true;
   }

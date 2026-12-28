@@ -379,6 +379,27 @@ export async function outgoingMailBrowserFixture() {
   return {
     url: `http://127.0.0.1:${server.port}`,
     requests,
+    /** A sign-in mail that waits and one that was sent, both without content for anybody. */
+    addAccessMail() {
+      const mail = { appId: "core", to: ["mia.muster@example.test"], carriesAccess: true };
+      data = {
+        ...data,
+        messages: [
+          record("eeeeeeee-0000-4000-8000-000000000001", "Anmeldecode für Cloud", {
+            ...mail,
+            status: "queued",
+            attempts: 0,
+            sentAt: undefined,
+          }),
+          record("eeeeeeee-0000-4000-8000-000000000002", "Anmeldecode für Cloud", {
+            ...mail,
+            response: "250 2.0.0",
+            contentPurgedAt: "2026-11-24T08:00:05.000Z",
+          }),
+          ...data.messages,
+        ],
+      };
+    },
     reset() {
       data = outgoingMailStart();
       requests.length = 0;

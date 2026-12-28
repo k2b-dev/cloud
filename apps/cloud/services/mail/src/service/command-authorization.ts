@@ -115,31 +115,28 @@ const serviceAccountActorAllowed = async (
     WHERE id = ${actorId}::uuid
   `;
   if (!serviceAccount || serviceAccount.status !== "active") return false;
+  let scopes: string[] | null = command.credential_scopes ?? [];
+  if (command.credential_id) {
+    const [credential] = await db<{ unscoped: boolean }[]>`
+      SELECT credential.scopes IS NULL AS unscoped
+      FROM auth.service_account_credentials credential
+      WHERE credential.id = ${command.credential_id}::uuid
+        AND credential.service_account_id = ${actorId}::uuid
+        AND credential.status = 'active'
+        AND credential.revoked_at IS NULL
+        AND (credential.expires_at IS NULL OR credential.expires_at > now())
+        AND COALESCE(credential.scopes, '{}') @> ${toPgTextArray(scopes)}::text[]
+        AND COALESCE(credential.scopes, '{}') <@ ${toPgTextArray(scopes)}::text[]
+    `;
+    if (!credential) return false;
+    // A command stores a key without scopes as an empty list. Only the key itself says that it sets no limit.
+    if (credential.unscoped) scopes = null;
+  }
   const ceiling = credentialScopeCeiling(
-    {
-      credentialKind: command.credential_id ? "api_key" : "oauth",
-      accountKind: serviceAccount.kind,
-      scopes: command.credential_scopes ?? [],
-    },
+    { credentialKind: command.credential_id ? "api_key" : "oauth", accountKind: serviceAccount.kind, scopes },
     "mail",
   );
   if (!hasPermission(ceiling, permission)) return false;
-  if (command.credential_id) {
-    const [credential] = await db<{ active: boolean }[]>`
-      SELECT EXISTS (
-        SELECT 1
-        FROM auth.service_account_credentials credential
-        WHERE credential.id = ${command.credential_id}::uuid
-          AND credential.service_account_id = ${actorId}::uuid
-          AND credential.status = 'active'
-          AND credential.revoked_at IS NULL
-          AND (credential.expires_at IS NULL OR credential.expires_at > now())
-          AND credential.scopes @> ${toPgTextArray(command.credential_scopes ?? [])}::text[]
-          AND credential.scopes <@ ${toPgTextArray(command.credential_scopes ?? [])}::text[]
-      ) AS active
-    `;
-    if (credential?.active !== true) return false;
-  }
   if (serviceAccount.kind !== "resource_bound") return true;
   return (
     serviceAccount.app_id === "mail" && serviceAccount.resource_type === "mailbox" && serviceAccount.resource_id === command.mailbox_id

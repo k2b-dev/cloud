@@ -20,8 +20,10 @@ reveal group membership or management relationships.
 Open **Accounts → API keys → Directory access**, select the machine
 account, then add the exact entries it needs. Each entry has a revoke control.
 The account starts with no directory entries. Adding a group shares the group's
-name and directory information, not its members. Personal-group owner details
-and machine creator, delegation and resource-binding details are omitted.
+name and directory information, not its members. The account of a personal API
+key carries the name that its person typed, and a share reveals this name to the
+machine. Personal-group owner details and machine creator, delegation and
+resource-binding details are omitted.
 
 ## Search as the machine
 

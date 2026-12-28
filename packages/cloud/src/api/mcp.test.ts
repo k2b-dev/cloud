@@ -220,7 +220,7 @@ const createMcpRoutes = (dependencies: McpTestDependencies = {}) => {
             },
             accessSubject: { type: "user", userId: user.id },
             credentialKind: "invocation",
-            scopes: [...authority.scopes],
+            scopes: [...(authority.scopes ?? [])],
           };
         },
       }),

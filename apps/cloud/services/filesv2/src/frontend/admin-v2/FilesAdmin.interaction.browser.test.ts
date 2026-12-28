@@ -2,9 +2,19 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../../packages/ui/test/browser";
-import { activityRange, adminRowId, shareRange, storageRange, templateRange, uploadRange } from "./files-admin.fixture";
+import type { Configuration, VersionRetention } from "../../contracts";
+import {
+  activityRange,
+  adminRowId,
+  configuration,
+  settingsStates,
+  shareRange,
+  storageRange,
+  templateRange,
+  uploadRange,
+} from "./files-admin.fixture";
 
 // The deeds of the Files administration with its islands running: what each sends, and what it asks first. The
 // pictures of every state are FilesAdmin.browser.test.ts.
@@ -1319,6 +1329,8 @@ test("settings save the changed values with the floating bar; the token only whe
     expect(saved).toHaveLength(1);
     expect(saved[0]!.body).toMatchObject({ collabora: { url: "https://office.example.org/" }, activityRetentionDays: 365 });
     expect(saved[0]!.body).not.toHaveProperty("token");
+    // Numbers nobody touched are not sent, so they cannot undo what another administrator saved meanwhile.
+    expect(saved[0]!.body).not.toHaveProperty("versions");
     await page.getByLabel("Token").fill("secret-token");
     await saveSettings(page);
     expect(posted("/api/filesv2/admin/configuration")[1]!.body).toMatchObject({ token: "secret-token" });
@@ -1338,6 +1350,822 @@ test("a retention that is no whole number is a change of its own: the bar shows 
     await page.getByRole("button", { name: "Speichern" }).waitFor({ state: "hidden" });
     expect(await days.inputValue()).toBe("365");
     expect(posted("/api/filesv2/admin/configuration")).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("the version numbers explain themselves while somebody types and are saved as four numbers", async () => {
+  const page = await open("einstellungen");
+  try {
+    const group = page.getByRole("region", { name: "Versionen", exact: true });
+    const number = (name: string) => group.getByRole("spinbutton", { name, exact: true });
+    const rule = group.getByRole("status");
+    expect(await Promise.all(["Letzte Versionen", "Tage", "Wochen", "Monate"].map((name) => number(name).inputValue()))).toEqual([
+      "10",
+      "30",
+      "0",
+      "12",
+    ]);
+    expect(await rule.textContent()).toBe(
+      "Neben dem aktuellen Inhalt bleiben von jeder Datei die letzten 10 Versionen. Dazu bleibt die neueste Version aus jedem der letzten 30 Tage und aus jedem der letzten 12 Monate. Tage, Wochen und Monate ohne Version zählen nicht. Ein Tag beginnt um Mitternacht UTC, eine Woche am Montag. Alle anderen Versionen werden entfernt. Angeheftete Versionen bleiben immer und zählen nicht mit.",
+    );
+    await group.getByText("Entfernte Versionen verlassen den Bucket erst nach 30 Tagen", { exact: false }).waitFor();
+    const lower = group.getByText("Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen", { exact: false });
+    expect(await lower.count()).toBe(0);
+
+    // A higher number removes nothing, a lower one says so before anybody saves.
+    await number("Wochen").fill("4");
+    await rule.getByText("aus jeder der letzten 4 Wochen", { exact: false }).waitFor();
+    expect(await lower.count()).toBe(0);
+    await number("Letzte Versionen").fill("1");
+    await rule.getByText("Neben dem aktuellen Inhalt bleibt von jeder Datei die letzte Version.", { exact: false }).waitFor();
+    await lower.waitFor();
+
+    // While a number is refused, the sentence stands at its field and no rule is shown.
+    for (const wrong of ["", "-1", "2.5", "0", "101"]) {
+      await number("Letzte Versionen").fill(wrong);
+      await group.getByText("Gib eine ganze Zahl von 1 bis 100 ein.").waitFor();
+      expect(await number("Letzte Versionen").getAttribute("aria-invalid")).toBe("true");
+      expect(await rule.textContent()).toBe("Korrigiere die Zahlen oben, um zu sehen, welche Versionen bleiben.");
+    }
+    // Saving it is refused by name, and discard brings the saved numbers and their rule back.
+    await page.getByRole("button", { name: "Speichern" }).click();
+    await page.getByText("Letzte Versionen: Gib eine ganze Zahl von 1 bis 100 ein.").waitFor();
+    expect(posted("/api/filesv2/admin/configuration")).toEqual([]);
+    await page.getByRole("button", { name: "Verwerfen" }).click();
+    await rule.getByText("die letzten 10 Versionen", { exact: false }).waitFor();
+
+    await number("Wochen").fill("4");
+    await number("Letzte Versionen").fill("5");
+    await number("Tage").fill("0");
+    await number("Monate").fill("1");
+    await rule
+      .getByText("Dazu bleibt die neueste Version aus jeder der letzten 4 Wochen und aus dem letzten Monat.", { exact: false })
+      .waitFor();
+    await saveSettings(page);
+    expect(posted("/api/filesv2/admin/configuration")[0]!.body).toMatchObject({
+      versions: { last: 5, days: 0, weeks: 4, months: 1 },
+      versionsBefore: { last: 10, days: 30, weeks: 0, months: 12 },
+    });
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+/** Whether the whole element is on the screen and nothing, such as the floating bar, covers it. */
+const inView = (locator: Locator) =>
+  locator.evaluate((node) => {
+    const { left, top, bottom } = node.getBoundingClientRect();
+    return [top + 2, bottom - 2].every((y) => node.contains(document.elementFromPoint(left + 2, y)));
+  });
+
+test.each([1440, 390])(
+  "version numbers another administrator saved meanwhile are not lowered unseen (%s)",
+  async (width) => {
+    const page = await open("einstellungen");
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      // Another administrator raised the days from 30 to 365 while this page stood open.
+      let saved = { last: 10, days: 365, weeks: 0, months: 12 };
+      const refused: unknown[] = [];
+      await page.route("**/api/filesv2/admin/configuration", async (route) => {
+        const { versions, versionsBefore } = route.request().postDataJSON();
+        if (Bun.deepEquals(versionsBefore, saved)) {
+          saved = versions;
+          return route.fulfill({ json: { saved: true } });
+        }
+        refused.push(versions);
+        return route.fulfill({ status: 409, json: { code: "versions_changed", message: "Lies die Einstellungen neu." } });
+      });
+      await page.route("**/api/filesv2/admin?*", (route) =>
+        route.fulfill({ json: { ...settingsStates.einstellungen!(), configuration: { ...configuration, versions: saved } } }),
+      );
+      const group = page.getByRole("region", { name: "Versionen", exact: true });
+      const number = (name: string) => group.getByRole("spinbutton", { name, exact: true });
+      const lower = group.getByText("Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen", { exact: false });
+      const collabora = page.getByRole("textbox", { name: "Adresse" }).last();
+      await collabora.fill("https://office.example.org/");
+      await number("Letzte Versionen").fill("20");
+      expect(await lower.count()).toBe(0);
+      await page.getByRole("button", { name: "Speichern" }).click();
+      // The bar cuts long sentences off, so the notice stands in the group, and the page goes there.
+      const notice = group.getByText("Prüfe die Zahlen, dann speichere.", { exact: false });
+      await notice.waitFor();
+      await page.getByText("Die Zahlen der Versionen haben sich geändert.", { exact: false }).waitFor();
+      await settled(page);
+      expect(await inView(notice)).toBe(true);
+      expect(refused).toEqual([{ last: 20, days: 30, weeks: 0, months: 12 }]);
+      expect(saved.days).toBe(365);
+      // The page has the other administrator's days, keeps what was typed here, and has nothing to warn about.
+      expect(await number("Tage").inputValue()).toBe("365");
+      expect(await number("Letzte Versionen").inputValue()).toBe("20");
+      expect(await collabora.inputValue()).toBe("https://office.example.org/");
+      expect(await lower.count()).toBe(0);
+      // Once more, now with a number that both changed: four weeks are more than this page shows and less than what is
+      // saved by now. It is refused again, and then the page warns where the person looks.
+      saved = { ...saved, weeks: 8 };
+      await number("Wochen").fill("4");
+      expect(await lower.count()).toBe(0);
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.click();
+      await lower.waitFor();
+      await settled(page);
+      expect(saved).toEqual({ last: 10, days: 365, weeks: 8, months: 12 });
+      expect([await inView(notice), await inView(lower)]).toEqual([true, true]);
+      await shot(page, "version-numbers-changed", width);
+      await number("Wochen").fill("8");
+      await Promise.all([page.waitForEvent("domcontentloaded"), retry.click()]);
+      expect(saved).toEqual({ last: 20, days: 365, weeks: 8, months: 12 });
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+type Saved = { versions: VersionRetention | null; settings: Configuration; token?: string };
+/** The settings page against a server that keeps what is saved, and refuses numbers made from others as the real one does. */
+const openWithServer = async (lang: "de" | "en") => {
+  sent = [];
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // As in Cloud, a refresh waits while the page guards unsaved input; without any it reads the document again.
+  await page.addInitScript(() => {
+    const guarded = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    Reflect.set(globalThis, Symbol.for("@k2b/ssr/nav-swap"), {
+      started: 0,
+      refresh: () => (guarded() ? Promise.resolve("deferred") : undefined),
+    });
+  });
+  await page.goto(`${server.url.href}?state=einstellungen&lang=${lang}`);
+  await settled(page);
+  const { activityRetentionDays, url, cloud, freeipa, collabora } = configuration;
+  const saved: Saved = {
+    versions: { last: 10, days: 30, weeks: 0, months: 12 },
+    settings: { activityRetentionDays, url, cloud, freeipa, collabora },
+  };
+  /** What happens to the next save: `before` it and `after` it somebody else may save, and its answer may get lost. */
+  const next: {
+    before?: Partial<VersionRetention>;
+    after?: Partial<VersionRetention>;
+    fate?: "lost" | "never arrived" | "invalid";
+    readFails?: boolean;
+    /** Keeps the save, or the read after it, waiting until the test lets it go on. */
+    holdSave?: () => Promise<void>;
+    holdRead?: () => Promise<void>;
+  } = {};
+  const others = (change?: Partial<VersionRetention>) => {
+    if (change && saved.versions) saved.versions = { ...saved.versions, ...change };
+  };
+  await page.route("**/api/filesv2/admin/configuration", async (route) => {
+    const { versions, versionsBefore, token, ...settings } = route.request().postDataJSON();
+    await next.holdSave?.();
+    others(next.before);
+    if (next.fate === "never arrived") return route.abort();
+    if (next.fate === "invalid") return route.fulfill({ status: 400, json: { code: "invalid", message: "The server's own sentence." } });
+    if (versions && !Bun.deepEquals(versions, saved.versions) && !Bun.deepEquals(versionsBefore, saved.versions))
+      return route.fulfill({ status: 409, json: { code: "versions_changed", message: "The server's own sentence." } });
+    if (versions) saved.versions = versions;
+    saved.settings = settings;
+    if (token) saved.token = token;
+    others(next.after);
+    return next.fate === "lost" ? route.abort() : route.fulfill({ json: { saved: true } });
+  });
+  await page.route("**/api/filesv2/admin?*", async (route) => {
+    await next.holdRead?.();
+    if (next.readFails) return route.abort();
+    return route.fulfill({
+      json: { ...settingsStates.einstellungen!(), configuration: { ...configuration, ...saved.settings, versions: saved.versions } },
+    });
+  });
+  return { page, saved, next };
+};
+const settingsWords = {
+  de: {
+    group: "Versionen",
+    fields: { last: "Letzte Versionen", days: "Tage", weeks: "Wochen", months: "Monate" },
+    address: "Adresse",
+    activity: "Aufbewahren für",
+    save: "Speichern",
+    discard: "Verwerfen",
+    saved: "Gespeichert",
+    blame: "Jemand hat die Zahlen",
+    retry: "Erneut versuchen",
+    open: "Prüfe die Zahlen, dann speichere.",
+    done: "Es ist nichts mehr zu speichern.",
+    lower: "Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen",
+    changed: "Nicht gespeichert: Die Zahlen der Versionen haben sich geändert.",
+    noAnswer: "Nicht gespeichert: Es kam keine Antwort.",
+    unsure: "also speichere noch einmal.",
+    server: "Nicht gespeichert: The server's own sentence.",
+  },
+  en: {
+    group: "Versions",
+    fields: { last: "Last versions", days: "Days", weeks: "Weeks", months: "Months" },
+    address: "Address",
+    activity: "Keep for",
+    save: "Save",
+    discard: "Discard",
+    saved: "Saved",
+    blame: "Somebody changed the numbers",
+    retry: "Try again",
+    open: "Check the numbers, then save.",
+    done: "There is nothing left to save.",
+    lower: "Once you save, Files removes the versions that no longer fit",
+    changed: "Not saved: The numbers of the versions have changed.",
+    noAnswer: "Not saved: No answer came.",
+    unsure: "so save once more.",
+    server: "Not saved: The server's own sentence.",
+  },
+} as const;
+
+/**
+ * The person types 20 last versions (10 were saved, with 30 days and 12 months). Every row says what somebody else saves
+ * and what happens to the save, then what the page says and which button the bar has. `reload` is a save like any other:
+ * the page says "Saved" and reads itself again.
+ */
+const other = { same: { last: 20 }, another: { days: 365 }, both: { last: 20, days: 365 }, against: { last: 50 } };
+type Row = {
+  what: string;
+  before?: Partial<VersionRetention>;
+  after?: Partial<VersionRetention>;
+  fate?: "lost" | "never arrived";
+  readFails?: boolean;
+  /** Typed besides the 20 last versions. */
+  also?: "weeks" | "address" | "token";
+  notice?: "open" | "done";
+  button?: "save" | "retry";
+  /** What the bar or a toast says about the save. */
+  says?: "changed" | "noAnswer" | "unsure" | "server";
+  lower?: true;
+  reload?: true;
+};
+const afterSave: Row[] = [
+  // Refused, or not refused because the numbers are the saved ones.
+  { what: "same number, nothing left", before: other.same, reload: true },
+  { what: "same number, a number left", before: other.same, also: "weeks", notice: "open", button: "retry", says: "changed" },
+  { what: "another number, the own one left", before: other.another, notice: "open", button: "retry", says: "changed" },
+  { what: "the own number changed otherwise", before: other.against, notice: "open", button: "retry", says: "changed", lower: true },
+  { what: "both, nothing left", before: other.both, notice: "done" },
+  { what: "both, a number left", before: other.both, also: "weeks", notice: "open", button: "retry", says: "changed" },
+  { what: "both, another field left", before: other.both, also: "address", notice: "open", button: "retry", says: "changed" },
+  { what: "refused, and the new numbers cannot be read", before: other.another, readFails: true, button: "retry", says: "server" },
+  // The save arrived and its answer got lost.
+  { what: "lost, nobody else", fate: "lost", reload: true },
+  { what: "lost, another field too", fate: "lost", also: "address", reload: true },
+  { what: "lost, same number", fate: "lost", after: other.same, reload: true },
+  { what: "lost, same number, a token left", fate: "lost", after: other.same, also: "token", button: "save", says: "unsure" },
+  { what: "lost, another number", fate: "lost", after: other.another, notice: "done" },
+  {
+    what: "lost, another number, a token left",
+    fate: "lost",
+    after: other.another,
+    also: "token",
+    notice: "open",
+    button: "save",
+    says: "unsure",
+  },
+  {
+    what: "lost, the own number changed otherwise",
+    fate: "lost",
+    after: other.against,
+    notice: "open",
+    button: "retry",
+    says: "noAnswer",
+    lower: true,
+  },
+  { what: "lost, both", fate: "lost", after: other.both, notice: "done" },
+  { what: "lost, both, a token left", fate: "lost", after: other.both, also: "token", notice: "open", button: "save", says: "unsure" },
+  { what: "lost, and what is saved cannot be read", fate: "lost", readFails: true, button: "save", says: "unsure" },
+  // The save never arrived.
+  { what: "never arrived, nobody else", fate: "never arrived", button: "retry", says: "noAnswer" },
+  { what: "never arrived, same number", fate: "never arrived", before: other.same, reload: true },
+  {
+    what: "never arrived, same number, a number left",
+    fate: "never arrived",
+    before: other.same,
+    also: "weeks",
+    button: "retry",
+    says: "noAnswer",
+  },
+  {
+    what: "never arrived, another number",
+    fate: "never arrived",
+    before: other.another,
+    notice: "open",
+    button: "retry",
+    says: "noAnswer",
+  },
+  { what: "never arrived, both", fate: "never arrived", before: other.both, notice: "done" },
+  {
+    what: "never arrived, both, another field left",
+    fate: "never arrived",
+    before: other.both,
+    also: "address",
+    notice: "open",
+    button: "retry",
+    says: "noAnswer",
+  },
+];
+
+test.each(["de", "en"] as const)(
+  "after a save that was refused or got no answer, sentence and buttons fit what is saved and what is open (%s)",
+  async (lang) => {
+    const words = settingsWords[lang];
+    for (const row of afterSave) {
+      const { page, saved, next } = await openWithServer(lang);
+      try {
+        Object.assign(next, { before: row.before, after: row.after, fate: row.fate, readFails: row.readFails });
+        const group = page.getByRole("region", { name: words.group, exact: true });
+        const number = (field: keyof VersionRetention) => group.getByRole("spinbutton", { name: words.fields[field], exact: true });
+        const address = page.getByRole("textbox", { name: words.address }).last();
+        const button = (name: string) => page.getByRole("button", { name, exact: true });
+        await number("last").fill("20");
+        if (row.also === "weeks") await number("weeks").fill("4");
+        if (row.also === "address") await address.fill("https://office.example.org/");
+        if (row.also === "token") await page.getByLabel("Token").fill("secret-token");
+        if (row.reload) {
+          await Promise.all([page.waitForEvent("domcontentloaded"), button(words.save).click()]);
+          expect({ what: row.what, last: saved.versions?.last }).toEqual({ what: row.what, last: 20 });
+          continue;
+        }
+        await button(words.save).click();
+        // The outcome shows as the words of the bar or a toast, or as the notice when no bar is left.
+        await page
+          .getByText(row.says ? words[row.says] : words[row.notice!], { exact: false })
+          .first()
+          .waitFor();
+        if (!row.button) await button(words.save).waitFor({ state: "hidden" });
+        await settled(page);
+        const count = (text: string) => page.getByText(text, { exact: false }).count();
+        const shown = {
+          what: row.what,
+          open: await group.getByText(words.open, { exact: false }).count(),
+          done: await group.getByText(words.done, { exact: false }).count(),
+          lower: await group.getByText(words.lower, { exact: false }).count(),
+          save: await button(words.save).count(),
+          retry: await button(words.retry).count(),
+          nothingSaved: (await count(words.changed)) + (await count(words.noAnswer)) + (await count(words.server)) > 0,
+        };
+        expect(shown).toEqual({
+          what: row.what,
+          open: row.notice === "open" ? 1 : 0,
+          done: row.notice === "done" ? 1 : 0,
+          lower: row.lower ? 1 : 0,
+          save: row.button === "save" ? 1 : 0,
+          retry: row.button === "retry" ? 1 : 0,
+          nothingSaved: row.says !== undefined && row.says !== "unsure",
+        });
+        // What was typed is still there, over what is saved.
+        expect(await number("last").inputValue()).toBe("20");
+        if (row.also === "weeks") expect(await number("weeks").inputValue()).toBe("4");
+        if (row.also === "address") expect(await address.inputValue()).toBe("https://office.example.org/");
+        if (!row.readFails) expect(await number("days").inputValue()).toBe(String(saved.versions?.days));
+        // The button that is offered works: the next save arrives, and everything typed is saved.
+        if (!row.button) continue;
+        Object.assign(next, { before: undefined, after: undefined, fate: undefined, readFails: undefined });
+        if (row.says === "server") {
+          await button(words.retry).click();
+          await group.getByText(words.open, { exact: false }).waitFor();
+        }
+        await Promise.all([page.waitForEvent("domcontentloaded"), button(row.button === "save" ? words.save : words.retry).click()]);
+        expect({ what: row.what, ...saved.versions }).toMatchObject({ what: row.what, last: 20, weeks: row.also === "weeks" ? 4 : 0 });
+        if (row.before?.days ?? row.after?.days) expect(saved.versions?.days).toBe(365);
+      } finally {
+        await page.close();
+      }
+    }
+  },
+  180_000,
+);
+
+/**
+ * What somebody types while a save runs, or while the page reads what is saved after an answer that got lost. The saved
+ * 10 last versions and 365 days of activity are the start. The last entry stays open over what is saved, and numbers
+ * that this page sent are nobody else's.
+ */
+type Meanwhile = {
+  what: string;
+  field: "last" | "activity";
+  sent: string;
+  then: string;
+  while?: "read";
+  after?: Partial<VersionRetention>;
+  fate?: "lost" | "never arrived";
+  readFails?: true;
+  /** The save reaches the server only after the page has read what is saved. */
+  lands?: true;
+  says: "saved" | "noAnswer" | "unsure";
+  button: "save" | "retry";
+  /** The page does not know the saved numbers, so the next save is refused once and shows them. */
+  refusedOnce?: true;
+};
+const meanwhile: Meanwhile[] = [
+  { what: "typed back, answer late", field: "last", sent: "5", then: "10", says: "saved", button: "save" },
+  { what: "typed back, answer lost", field: "last", sent: "5", then: "10", fate: "lost", says: "saved", button: "save" },
+  { what: "typed back while reading", field: "last", sent: "5", then: "10", fate: "lost", while: "read", says: "saved", button: "save" },
+  { what: "a third number", field: "last", sent: "5", then: "8", fate: "lost", says: "saved", button: "save" },
+  { what: "activity typed back", field: "activity", sent: "30", then: "365", fate: "lost", says: "saved", button: "save" },
+  {
+    what: "typed back, another number by somebody else",
+    field: "last",
+    sent: "5",
+    then: "10",
+    fate: "lost",
+    after: { days: 365 },
+    says: "saved",
+    button: "save",
+  },
+  { what: "typed back, never arrived", field: "last", sent: "5", then: "10", fate: "never arrived", says: "noAnswer", button: "retry" },
+  {
+    what: "typed back, arrives after the read",
+    field: "last",
+    sent: "5",
+    then: "10",
+    fate: "never arrived",
+    lands: true,
+    says: "noAnswer",
+    button: "retry",
+    refusedOnce: true,
+  },
+  {
+    what: "typed back, nobody can read what is saved",
+    field: "last",
+    sent: "5",
+    then: "10",
+    fate: "lost",
+    readFails: true,
+    says: "unsure",
+    button: "save",
+    refusedOnce: true,
+  },
+];
+
+test.each(["de", "en"] as const)(
+  "an entry made while a save runs stays open over what is saved, and nobody else is blamed for it (%s)",
+  async (lang) => {
+    const words = settingsWords[lang];
+    for (const row of meanwhile) {
+      const { page, saved, next } = await openWithServer(lang);
+      const gate = responseGate();
+      try {
+        Object.assign(next, { after: row.after, fate: row.fate, readFails: row.readFails });
+        next[row.while === "read" ? "holdRead" : "holdSave"] = gate.hold;
+        const field = page.getByRole("spinbutton", { name: row.field === "last" ? words.fields.last : words.activity, exact: true });
+        const button = (name: string) => page.getByRole("button", { name, exact: true });
+        const count = (text: string) => page.getByText(text, { exact: false }).count();
+        const stored = () => String(row.field === "last" ? saved.versions?.last : saved.settings.activityRetentionDays);
+        await field.fill(row.sent);
+        // Subscribe before the click: the read can follow the lost answer at once.
+        const reading = row.while === "read" ? page.waitForRequest("**/api/filesv2/admin?*") : undefined;
+        await Promise.all([reading, button(words.save).click()]);
+        await field.fill(row.then);
+        await gate.release();
+        await page
+          .getByText(words[row.says], { exact: row.says === "saved" })
+          .first()
+          .waitFor();
+        await settled(page);
+        expect({
+          what: row.what,
+          field: await field.inputValue(),
+          stored: stored(),
+          save: await button(words.save).count(),
+          retry: await button(words.retry).count(),
+          blame: await count(words.blame),
+          open: await count(words.open),
+          done: await count(words.done),
+        }).toEqual({
+          what: row.what,
+          field: row.then,
+          stored: row.fate === "never arrived" ? "10" : row.sent,
+          save: row.button === "save" ? 1 : 0,
+          retry: row.button === "retry" ? 1 : 0,
+          blame: row.after ? 1 : 0,
+          open: row.after ? 1 : 0,
+          done: 0,
+        });
+        // The entry can be saved with the button that is there.
+        if (row.lands && saved.versions) saved.versions = { ...saved.versions, last: Number(row.sent) };
+        Object.assign(next, { after: undefined, fate: undefined, readFails: undefined, holdRead: undefined, holdSave: undefined });
+        if (row.refusedOnce) {
+          await button(words[row.button]).click();
+          await page.getByText(words.changed, { exact: false }).first().waitFor();
+          await settled(page);
+          expect([await field.inputValue(), await count(words.blame)]).toEqual([row.then, 0]);
+        }
+        await Promise.all([page.waitForEvent("domcontentloaded"), button(row.refusedOnce ? words.retry : words[row.button]).click()]);
+        expect({ what: row.what, stored: stored() }).toEqual({ what: row.what, stored: row.then });
+      } finally {
+        gate.close();
+        await page.close();
+      }
+    }
+  },
+  120_000,
+);
+
+/** Every field of the settings page: what somebody types first and as a third value. A switch has only two states. */
+const settingsFields: { area: string; label: string; first?: string; third?: string }[] = [
+  { area: "Filegate", label: "Adresse", first: "http://files-a.example.org", third: "http://files-b.example.org" },
+  { area: "Filegate", label: "Token", first: "secret-a", third: "secret-b" },
+  { area: "Cloud-Ablagen", label: "Root", first: "cloud-a", third: "cloud-b" },
+  { area: "Cloud-Ablagen", label: "Neue Ablagen", first: "Objektspeicher", third: "Objektspeicher" },
+  { area: "Cloud-Ablagen", label: "Verzeichnisse automatisch anlegen" },
+  { area: "Cloud-Ablagen", label: "Verwaiste Verzeichnisse automatisch archivieren" },
+  ...["Cloud-Ablagen", "FreeIPA-Ablagen"].flatMap((area) =>
+    ["Basis", "Persönliche Verzeichnisse", "Gruppenverzeichnisse", "Archiv"].map((label, index) => ({
+      area,
+      label,
+      first: `a-${index}`,
+      third: `b-${index}`,
+    })),
+  ),
+  { area: "FreeIPA-Ablagen", label: "Root", first: "ipa-a", third: "ipa-b" },
+  { area: "FreeIPA-Ablagen", label: "Persönliche Verzeichnisse automatisch anlegen" },
+  { area: "Collabora Online", label: "Adresse", first: "https://office-a.example.org", third: "https://office-b.example.org" },
+  { area: "Collabora Online", label: "Format neuer Dokumente", first: "Microsoft Office", third: "Microsoft Office" },
+  { area: "Collabora Online", label: "Interne Collabora-Adresse", first: "http://in-a.example.org", third: "http://in-b.example.org" },
+  {
+    area: "Collabora Online",
+    label: "Adresse von Dateien für Collabora",
+    first: "http://wopi-a.example.org",
+    third: "http://wopi-b.example.org",
+  },
+  { area: "Aktivität", label: "Aufbewahren für", first: "90", third: "30" },
+  { area: "Versionen", label: "Letzte Versionen", first: "20", third: "8" },
+  { area: "Versionen", label: "Tage", first: "60", third: "20" },
+  { area: "Versionen", label: "Wochen", first: "4", third: "2" },
+  { area: "Versionen", label: "Monate", first: "24", third: "6" },
+  // Last, because the switches of an area work only while it is on.
+  { area: "Cloud-Ablagen", label: "Aktiv" },
+  { area: "FreeIPA-Ablagen", label: "Aktiv" },
+];
+
+test.each(
+  (["typed back", "a third value", "the other fields"] as const).flatMap((entry) =>
+    (["lost", "late", "refused"] as const).map((answer) => [entry, answer] as const),
+  ),
+)(
+  "every field keeps what is typed while a save runs: %s, answer %s",
+  async (entry, answer) => {
+    const { page, saved, next } = await openWithServer("de");
+    const gate = responseGate();
+    try {
+      const words = settingsWords.de;
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      await page.locator("details").evaluateAll((folds) => {
+        for (const fold of folds) if (fold instanceof HTMLDetailsElement) fold.open = true;
+      });
+      const place = ({ area, label }: { area: string; label: string }) =>
+        page
+          .getByRole("region", { name: area, exact: true })
+          .locator(".fa-srow")
+          .filter({ has: page.locator(".fa-l").getByText(label, { exact: true }) })
+          .locator(".fa-ctl");
+      const control = (field: { area: string; label: string }) => place(field).locator("input, button, [role=combobox]").first();
+      // A field that joins the page later belongs in the list above.
+      expect(await page.locator(".fa-srow").count()).toBe(settingsFields.length);
+      const read = async (field: { area: string; label: string }) => {
+        const node = control(field);
+        return node.evaluate((element) =>
+          element.getAttribute("role") === "switch" || (element instanceof HTMLInputElement && element.type === "checkbox")
+            ? String(element.getAttribute("aria-checked") ?? (element instanceof HTMLInputElement && element.checked))
+            : element instanceof HTMLInputElement
+              ? element.value
+              : (element.textContent ?? "").trim(),
+        );
+      };
+      const write = async (field: { area: string; label: string }, value: string) => {
+        const shown = await read(field);
+        if (shown === value) return;
+        const node = control(field);
+        if (value === "true" || value === "false") return place(field).locator(".k2-switch").click();
+        if (await node.evaluate((element) => element instanceof HTMLInputElement)) return node.fill(value);
+        await node.click();
+        await page.getByRole("option", { name: value, exact: false }).click();
+      };
+      const readAll = async () => {
+        const shown: Record<string, string> = {};
+        for (const field of settingsFields) shown[`${field.area}: ${field.label}`] = await read(field);
+        return shown;
+      };
+      const start = await readAll();
+      const before = (field: { area: string; label: string }) => start[`${field.area}: ${field.label}`]!;
+      const changed = (field: (typeof settingsFields)[number]) => field.first ?? String(before(field) !== "true");
+      const [last] = settingsFields.filter((field) => field.label === "Letzte Versionen");
+      for (const field of entry === "the other fields" ? [last!] : settingsFields) await write(field, changed(field));
+      Object.assign(next, {
+        holdSave: gate.hold,
+        fate: answer === "lost" ? "lost" : undefined,
+        before: answer === "refused" ? { days: 200 } : undefined,
+      });
+      await button(words.save).click();
+      if (entry === "typed back") for (const field of settingsFields.toReversed()) await write(field, before(field));
+      if (entry === "a third value") for (const field of settingsFields) if (field.third) await write(field, field.third);
+      if (entry === "the other fields") for (const field of settingsFields) await write(field, changed(field));
+      const typed = await readAll();
+      await gate.release();
+      // Nobody can see whether a token is saved, so after a lost answer it takes one more save.
+      const tokenSent = entry !== "the other fields";
+      const says = answer === "refused" ? words.changed : answer === "lost" && tokenSent ? words.unsure : words.saved;
+      await page
+        .getByText(says, { exact: says === words.saved })
+        .first()
+        .waitFor();
+      await settled(page);
+      expect(await readAll()).toEqual(typed);
+      expect(saved.versions).toEqual(
+        answer === "refused"
+          ? { last: 10, days: 200, weeks: 0, months: 12 }
+          : tokenSent
+            ? { last: 20, days: 60, weeks: 4, months: 24 }
+            : { last: 20, days: 30, weeks: 0, months: 12 },
+      );
+      const count = (text: string) => page.getByText(text, { exact: false }).count();
+      expect({
+        blame: await count(words.blame),
+        open: await count(words.open),
+        done: await count(words.done),
+        // The page warns as soon as what is typed is lower than what is saved by now.
+        lower: await count(words.lower),
+      }).toEqual({
+        blame: answer === "refused" ? 1 : 0,
+        open: answer === "refused" ? 1 : 0,
+        done: 0,
+        lower: answer !== "refused" && entry === "the other fields" ? 0 : 1,
+      });
+      Object.assign(next, { holdSave: undefined, fate: undefined, before: undefined });
+      await Promise.all([page.waitForEvent("domcontentloaded"), button(answer === "refused" ? words.retry : words.save).click()]);
+      const value = (area: string, label: string) => typed[`${area}: ${label}`]!;
+      const paths = (area: string) => ({
+        enabled: value(area, "Aktiv") === "true",
+        root: value(area, "Root"),
+        prefix: value(area, "Basis"),
+        homes: value(area, "Persönliche Verzeichnisse"),
+        groups: value(area, "Gruppenverzeichnisse"),
+        archive: value(area, "Archiv"),
+      });
+      expect(saved.settings).toMatchObject({
+        activityRetentionDays: Number(value("Aktivität", "Aufbewahren für")),
+        url: value("Filegate", "Adresse"),
+        cloud: {
+          ...paths("Cloud-Ablagen"),
+          autoCreate: value("Cloud-Ablagen", "Verzeichnisse automatisch anlegen") === "true",
+          autoArchive: value("Cloud-Ablagen", "Verwaiste Verzeichnisse automatisch archivieren") === "true",
+        },
+        freeipa: {
+          ...paths("FreeIPA-Ablagen"),
+          autoCreate: value("FreeIPA-Ablagen", "Persönliche Verzeichnisse automatisch anlegen") === "true",
+        },
+        collabora: {
+          url: value("Collabora Online", "Adresse"),
+          internalUrl: value("Collabora Online", "Interne Collabora-Adresse"),
+          wopiOrigin: value("Collabora Online", "Adresse von Dateien für Collabora"),
+          documentFormat: entry === "typed back" ? "odf" : "ooxml",
+        },
+      });
+      expect(saved.settings.cloud.newStorage ?? "filegate").toBe(entry === "typed back" ? "filegate" : "s3");
+      expect(saved.versions).toEqual({
+        last: Number(value("Versionen", "Letzte Versionen")),
+        days: Number(value("Versionen", "Tage")),
+        weeks: Number(value("Versionen", "Wochen")),
+        months: Number(value("Versionen", "Monate")),
+      });
+      expect(saved.token).toBe(
+        entry === "a third value" ? "secret-b" : entry === "typed back" && answer === "refused" ? undefined : "secret-a",
+      );
+    } finally {
+      gate.close();
+      await page.close();
+    }
+  },
+  90_000,
+);
+
+test("discarding while nobody knows what is saved shows it as soon as it can be read; until then the bar stays", async () => {
+  const { page, next } = await openWithServer("de");
+  try {
+    const words = settingsWords.de;
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const last = page.getByRole("spinbutton", { name: words.fields.last, exact: true });
+    Object.assign(next, { fate: "lost", readFails: true });
+    await last.fill("5");
+    await button(words.save).click();
+    await page.getByText(words.unsure, { exact: false }).first().waitFor();
+    await Promise.all([page.waitForEvent("requestfailed"), button(words.discard).click()]);
+    await settled(page);
+    expect([await last.inputValue(), await button(words.save).count()]).toEqual(["10", 1]);
+    next.readFails = false;
+    await button(words.discard).click();
+    await button(words.save).waitFor({ state: "hidden" });
+    // The save had arrived: 5 is what is saved, and the page says nothing about somebody else.
+    expect(await last.inputValue()).toBe("5");
+    expect(await page.getByText(words.blame, { exact: false }).count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("an entry typed back while a refused save runs leaves nothing open, and the reason does not reach the next change", async () => {
+  for (const fate of ["invalid", undefined] as const) {
+    const { page, next } = await openWithServer("de");
+    const gate = responseGate();
+    try {
+      const words = settingsWords.de;
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const last = page.getByRole("spinbutton", { name: words.fields.last, exact: true });
+      const failure = page.getByText("Nicht gespeichert:", { exact: false });
+      Object.assign(next, { fate, before: fate ? undefined : other.another, holdSave: gate.hold });
+      await last.fill("5");
+      await button(words.save).click();
+      await last.fill("10");
+      await gate.release();
+      // The server refused the entry, or somebody else changed another number.
+      await page
+        .getByText(fate ? "The server's own sentence." : words.done, { exact: false })
+        .first()
+        .waitFor();
+      await button(words.save).waitFor({ state: "hidden" });
+      expect([await last.inputValue(), await button(words.retry).count()]).toEqual(["10", 0]);
+      await last.fill("12");
+      await button(words.save).waitFor();
+      expect(await failure.count()).toBe(0);
+    } finally {
+      gate.close();
+      await page.close();
+    }
+  }
+}, 60_000);
+
+test.each([1440, 390])(
+  "with nothing left to save the notice says so, and it follows the next change and its discard (%s)",
+  async (width) => {
+    const { page, next } = await openWithServer("de");
+    try {
+      const words = settingsWords.de;
+      await page.setViewportSize({ width, height: 900 });
+      next.before = other.both;
+      const group = page.getByRole("region", { name: words.group, exact: true });
+      const save = page.getByRole("button", { name: words.save, exact: true });
+      const done = group.getByText(words.done, { exact: false });
+      const open = group.getByText(words.open, { exact: false });
+      await group.getByRole("spinbutton", { name: words.fields.last, exact: true }).fill("20");
+      await save.click();
+      await done.waitFor();
+      await save.waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await inView(done)).toBe(true);
+      await shot(page, "version-numbers-already-saved", width);
+      // The next change is a new one: the bar offers to save it and speaks of no failure, and the notice agrees.
+      await group.getByRole("spinbutton", { name: words.fields.weeks, exact: true }).fill("4");
+      await save.waitFor();
+      await open.waitFor();
+      expect([await done.count(), await page.getByText("Nicht gespeichert:", { exact: false }).count()]).toEqual([0, 0]);
+      await page.getByRole("button", { name: "Verwerfen" }).click();
+      await save.waitFor({ state: "hidden" });
+      await done.waitFor();
+      expect(await open.count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test("a save refused because the numbers cannot be read any more does not claim to show new ones", async () => {
+  const { page, saved } = await openWithServer("de");
+  try {
+    const words = settingsWords.de;
+    saved.versions = null;
+    const group = page.getByRole("region", { name: words.group, exact: true });
+    const last = group.getByRole("spinbutton", { name: words.fields.last, exact: true });
+    await last.fill("20");
+    await page.getByRole("button", { name: words.save, exact: true }).click();
+    await group.getByText("Die gespeicherten Zahlen sind nicht lesbar", { exact: false }).waitFor();
+    expect(await group.getByText(words.open, { exact: false }).count()).toBe(0);
+    expect(await last.inputValue()).toBe("20");
+    expect(await group.getByRole("spinbutton", { name: words.fields.days, exact: true }).inputValue()).toBe("");
+    expect(await page.getByRole("button", { name: words.retry }).count()).toBe(1);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("version numbers that cannot be read show empty, and saving without new ones keeps what is stored", async () => {
+  const page = await open("einstellungen-unlesbar");
+  try {
+    const group = page.getByRole("region", { name: "Versionen", exact: true });
+    const last = group.getByRole("spinbutton", { name: "Letzte Versionen", exact: true });
+    expect(await last.inputValue()).toBe("");
+    await group.getByText("deshalb wird zurzeit keine Version entfernt", { exact: false }).waitFor();
+    expect(await last.getAttribute("aria-invalid")).toBeNull();
+    await page.getByLabel("Token").fill("secret-token");
+    await saveSettings(page);
+    expect(posted("/api/filesv2/admin/configuration")[0]!.body).not.toHaveProperty("versions");
+    // One number alone is no rule yet: the empty ones are asked for.
+    await group.getByRole("spinbutton", { name: "Tage", exact: true }).fill("7");
+    await group.getByText("Gib eine ganze Zahl von 1 bis 100 ein.").waitFor();
   } finally {
     await page.close();
   }

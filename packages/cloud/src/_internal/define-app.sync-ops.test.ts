@@ -110,7 +110,7 @@ test("internal Sync operations require a bound invocation and current admin auth
       actor: { kind: "user", user: currentUser },
       accessSubject: { type: "user", userId: user.id },
       credentialKind: "invocation",
-      scopes: activeClaims.scopes,
+      scopes: activeClaims.scopes ?? [],
     })),
     spyOn(auth, "requireRole").mockReturnValue(async (c, next) => {
       c.set("actor", { kind: "user", user });

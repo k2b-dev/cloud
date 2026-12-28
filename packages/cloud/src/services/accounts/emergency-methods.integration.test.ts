@@ -20,6 +20,7 @@ import { resolveOAuthTokenActor } from "../oauth-tokens";
 import { pairingSecret } from "../pairing-secret";
 import { createPwaDeviceService } from "../pwa-devices";
 import { serviceAccountCredentials } from "../service-account-credentials";
+import { serviceAccounts } from "../service-accounts";
 import { SessionAppDeviceInactiveError, session } from "../session";
 import { requireConfirmedBrowserSignIn } from "../session/recent";
 import { createTestAppSession, createTestSession } from "../session/session.test-fixture";
@@ -133,7 +134,7 @@ suiteFor(
     test.each(["local", "ipa"] as const)(`API key creation follows reserved policy (${kind}, %s)`, async (provider) => {
       const owner = await person("admin", provider);
       const createDirect = async () => {
-        const holder = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: owner.user.id });
+        const holder = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: owner.user.id });
         if (!holder.ok) throw new Error(holder.error.message);
         return serviceAccountCredentials.createApiToken({ serviceAccountId: holder.data.id, name: "Direct fixture" });
       };

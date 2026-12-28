@@ -7,12 +7,13 @@ import {
   resourceAccessSignal,
   resourceAppAccess,
 } from "../_internal/app-access-resources";
-import { isCodeAccount, isOwnAccountOfPerson, usesOwnerRights } from "../access/service-account-facts";
+import { isCodeAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import { startBounded } from "../api/fanout";
 import type { AppMeta } from "../contracts/app";
 import { AppAccessRuleSchema, type FixedAppAccessRule } from "../contracts/app-access";
 import { sql } from "../runtime/clients";
 import { userFromActor } from "../server/actor";
+import { isUnlimitedApiKey } from "../server/credential-scope";
 import { type AuthContext, auth, type RequestAuthority } from "../server/middleware/auth";
 import { buildAccessPrincipalCondition } from "../server/services/access";
 import { logger } from "./logging";
@@ -54,16 +55,13 @@ export const credentialAllows = (authority: RequestAuthority, appId: string): bo
   }
   const credentialKind = authority.credentialKind === "invocation" ? actor.delegation?.credentialKind : authority.credentialKind;
   if (authority.scopes.includes("ai:inference")) return false;
-  // A key with all rights of a person intentionally carries no scopes. Every other
-  // key retains its caps; app-prefixed scopes are already used by applications.
+  // Keys with scopes retain their caps; app-prefixed scopes are already used by applications.
   if (credentialKind === "session" || credentialKind === "mandate") return true;
-  if (
-    credentialKind === "api_key" &&
-    actor.kind === "service_account" &&
-    usesOwnerRights(actor.serviceAccount) &&
-    authority.scopes.length === 0
-  )
-    return true;
+  if (isUnlimitedApiKey(authority)) {
+    // Without scopes, nothing limits the key of an object in another application, so it enters only its own.
+    const ownApp = actor.kind === "service_account" ? actor.serviceAccount.appId : null;
+    return ownApp === null || ownApp === appId;
+  }
   return authority.scopes.some((scope) =>
     ["read", "write", "admin", `${appId}:read`, `${appId}:write`, `${appId}:admin`, `${appId}:*`].includes(scope),
   );

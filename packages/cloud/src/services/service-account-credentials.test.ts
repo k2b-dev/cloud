@@ -73,7 +73,7 @@ suite("serviceAccountCredentials", () => {
       if (!created.ok) return;
       expect(created.data.token).toMatch(/^cld_[0-9a-f]{24}_[0-9a-f]{64}$/);
       expect(created.data.credential.name).toBe("Test key");
-      expect((await credentialState(created.data.credential.id))?.secret_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect((await credentialState(created.data.credential.id))?.secret_hash).toMatch(/^unscoped:sha256:[0-9a-f]{64}$/);
 
       const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
       expect(authenticated?.delegatedUser?.id).toBe(user.id);
@@ -201,7 +201,7 @@ suite("serviceAccountCredentials", () => {
       expect(authenticated.every((result) => result?.delegatedUser?.id === user.id)).toBe(true);
 
       const state = await credentialState(created.data.credential.id);
-      expect(state?.secret_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(state?.secret_hash).toMatch(/^unscoped:sha256:[0-9a-f]{64}$/);
       expect(state?.last_used_at).toBeInstanceOf(Date);
       expect(await successfulAuthenticationEvents(created.data.credential.id)).toBe(1);
 

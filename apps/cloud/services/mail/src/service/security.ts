@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { audit, escapeLikePattern, isUniqueViolation, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { audit, escapeLikePattern, isUniqueViolation, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type {
   CreateMailProtectedIdentityInput,
@@ -308,7 +308,10 @@ export const reportMessage = async (params: {
     const actorId = actor.kind === "user" ? actor.userId : actor.serviceAccountId;
     const addedSources = await tx<{ report_id: string }[]>`
       INSERT INTO mail.security_report_sources (report_id, actor_kind, actor_id)
-      VALUES (${report.id}::uuid, ${actor.kind}, ${actorId}::uuid)
+      SELECT ${report.id}::uuid, ${actor.kind}, ${actorId}::uuid
+      -- One person counts once, also with several API keys.
+      WHERE NOT EXISTS (SELECT 1 FROM mail.security_report_sources source WHERE source.report_id = ${report.id}::uuid
+        AND source.actor_kind = ${actor.kind} AND source.actor_id IN ${serviceAccounts.ownIdsSql({ kind: actor.kind, id: actorId })})
       ON CONFLICT DO NOTHING
       RETURNING report_id
     `;

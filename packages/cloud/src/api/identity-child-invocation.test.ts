@@ -116,7 +116,7 @@ async function fixture(
               createdAt: now.toISOString(),
             },
             delegatedUser: null,
-            scopes: [...claims.scopes],
+            scopes: [...(claims.scopes ?? [])],
             credentialId: parentId,
             credentialExpiresAt: new Date(now.getTime() + 30_000).toISOString(),
             delegation,
@@ -126,7 +126,7 @@ async function fixture(
         ? { type: "service_account", serviceAccountId: person.id }
         : { type: "user", userId: person.id },
       credentialKind: "invocation",
-      scopes: [...claims.scopes],
+      scopes: [...(claims.scopes ?? [])],
     };
   };
   const lease: NestedInvocationLease = {

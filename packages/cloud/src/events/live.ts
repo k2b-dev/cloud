@@ -3,6 +3,7 @@ import { type Context, Hono } from "hono";
 import { upgradeWebSocket } from "hono/bun";
 import type { z } from "zod";
 import { userFromActor } from "../server/actor";
+import { signedInScopes } from "../server/credential-scope";
 import { type CredentialDeadline, credentialDeadline, credentialExpiresAt, guardAppAccessSocket } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { rateLimit } from "../server/middleware/rate-limit";
@@ -59,6 +60,7 @@ const viewerOf = <Env extends AuthContext>(c: Context<Env>): LiveViewer => {
   const accessSubject = c.get("accessSubject");
   const scopes = c.get("credentialScopes") ?? [];
   const actor = c.get("actor");
+  const unscoped = signedInScopes({ actor, scopes }) === null;
   // When the person who owns an account signs out everywhere, its open connections end like theirs.
   const owner = actor.kind === "service_account" ? actor.serviceAccount.ownerPerson : undefined;
   const principal =
@@ -70,7 +72,9 @@ const viewerOf = <Env extends AuthContext>(c: Context<Env>): LiveViewer => {
       ? c.get("sessionKind") === "app"
         ? ":app"
         : ""
-      : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
+      : unscoped
+        ? ":unscoped"
+        : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
   return {
     id: `${principal}${credential}`,
     actor,

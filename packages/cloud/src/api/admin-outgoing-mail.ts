@@ -90,12 +90,14 @@ const logPage = z.object({
   nextCursor: z.string().optional(),
 });
 const contentResponse = z.union([
-  z.object({ purged: z.literal(true), contentPurgedAt: z.string() }),
+  z.object({ purged: z.literal(true), contentPurgedAt: z.string(), carriesAccess: z.literal(true).optional() }),
   z.object({
     purged: z.literal(false),
     text: z.string().nullable(),
     html: z.string().nullable(),
     headers: z.record(z.string(), z.string()).nullable(),
+    // Set when the content exists only for the delivery: text, HTML and headers are then null.
+    carriesAccess: z.literal(true).optional(),
   }),
 ]);
 export const createAdminOutgoingMailRoutes = (authenticate: MiddlewareHandler<AuthContext> = auth.requireRole("admin")) =>

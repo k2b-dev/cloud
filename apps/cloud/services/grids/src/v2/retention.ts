@@ -12,7 +12,7 @@ import { type BaseCaller, requireBase } from "./access";
 import { baseStore, type V2Base } from "./bases";
 import { checkHoldAdmission } from "./hold-admission";
 import { gridsLive, gridsLiveKey } from "./live";
-import { actorIdOf, people } from "./people";
+import { actorIdOf, ownActorIds, people } from "./people";
 import {
   type Hold,
   type HoldInput,
@@ -282,7 +282,7 @@ export async function createHold(baseId: string, input: HoldInput, caller: BaseC
     const [existing] = await tx<HoldRow[]>`SELECT * FROM grids.preservation_holds WHERE id=${value.id}::uuid`;
     if (existing)
       return existing.base_id === baseId.toLowerCase() &&
-        existing.created_by === actorIdOf(caller.actor) &&
+        (await ownActorIds(caller.actor, tx)).includes(existing.created_by) &&
         existing.table_id === tableId &&
         existing.table_name === table &&
         existing.reason === value.reason
@@ -310,7 +310,9 @@ export async function releaseHold(baseId: string, id: string, input: ReleaseHold
     const [before] = await tx<HoldRow[]>`SELECT * FROM grids.preservation_holds WHERE base_id=${baseId}::uuid AND id=${id}::uuid`;
     if (!before) return fail(err.notFound("Hold"));
     if (before.released_at)
-      return before.released_by === actorIdOf(caller.actor) && before.release_reason === parsed.data.reason
+      return before.released_by &&
+        (await ownActorIds(caller.actor, tx)).includes(before.released_by) &&
+        before.release_reason === parsed.data.reason
         ? ok(holdView(before))
         : fail(err.conflict("That hold was already released."));
     const [row] = await tx<HoldRow[]>`UPDATE grids.preservation_holds SET released_at=clock_timestamp(),

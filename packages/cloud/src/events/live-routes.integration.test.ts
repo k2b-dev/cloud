@@ -11,8 +11,10 @@ import { useRegisteredTestApp } from "../services/identity/application.test-fixt
 import "../../../../scripts/fixtures/authorization-preload";
 import { prepareIdentitySigner } from "../services/identity/key-ring";
 import * as identityRuntimeConfig from "../services/identity/runtime-config";
+import { serviceAccountCredentials } from "../services/service-account-credentials";
 import { session } from "../services/session";
-import { createTestSession } from "../services/session/session.test-fixture";
+import { createTestBrowserSignIn, createTestSession } from "../services/session/session.test-fixture";
+import { loadCurrentUser } from "../services/session/user";
 import * as settings from "../services/settings";
 import { publicCloudOrigin } from "../shared/app-url";
 import { subscribeIdentityAccessChanged, wakeAppAccessChanged } from "./app-access";
@@ -475,6 +477,47 @@ suite("live routes", () => {
       for (const socket of sockets) expect(socket.state.closed).toEqual({ code: 1008, reason: "session_expired" });
     } finally {
       for (const socket of sockets) socket.socket.close();
+    }
+  });
+
+  test("replacing or ending an API key closes its sockets on both replicas, but not those of another key", async () => {
+    const member = await person("Key reader");
+    allow("api-key", member);
+    const user = await loadCurrentUser({ userId: member.id });
+    if (!user) throw new Error("Missing key owner");
+    const browserSignIn = await createTestBrowserSignIn(member.id);
+    const create = async (name: string) => {
+      const created = await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name });
+      if (!created.ok) throw new Error(created.error.message);
+      return created.data;
+    };
+    const openWith = async (token: string) => {
+      const headers = { authorization: `Bearer ${token}`, "x-forwarded-for": uniqueCallerAddress() };
+      const sockets = [await open(0, headers), await open(1, headers)];
+      for (const socket of sockets) socket.sub("s", "item", { key: "api-key" });
+      await until(() => sockets.every((socket) => socket.of("s")[0]?.t === "ready"));
+      return sockets;
+    };
+    const [old, other] = [await create("Replaced"), await create("Other")];
+    const [oldSockets, otherSockets] = [await openWith(old.token), await openWith(other.token)];
+    const closed = async (sockets: typeof oldSockets) => {
+      await until(() => sockets.every((socket) => socket.state.closed !== null));
+      for (const socket of sockets) expect(socket.state.closed).toEqual({ code: 1008, reason: "session_expired" });
+    };
+    try {
+      const replaced = await serviceAccountCredentials.replaceApiKey({
+        credentialId: old.credential.id,
+        owner: { type: "person", user, browserSignIn },
+      });
+      if (!replaced.ok) throw new Error(replaced.error.message);
+      await closed(oldSockets);
+      const newSockets = await openWith(replaced.data.token);
+      const ended = await serviceAccountCredentials.revokeForDelegatedUser({ credentialId: replaced.data.credential.id, user });
+      if (!ended.ok) throw new Error(ended.error.message);
+      await closed(newSockets);
+      expect(otherSockets.map((socket) => socket.state.closed)).toEqual([null, null]);
+    } finally {
+      for (const socket of [...oldSockets, ...otherSockets]) socket.socket.close();
     }
   });
 

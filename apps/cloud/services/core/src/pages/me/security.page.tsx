@@ -1,4 +1,5 @@
 import { cloudMcpResourceUri, publicCloudOrigin } from "@k2b/cloud/api";
+import { apiKeyAnswer } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { describeBrowser } from "@k2b/cloud/server/request-context";
 import { appApproval, audit, coreSettings, pwaDevices, serviceAccountCredentials, webauthn } from "@k2b/cloud/services";
@@ -45,7 +46,7 @@ export default ssr<AuthContext>(async (c) => {
           view="keys"
           now={now.toISOString()}
           apiKeys={{
-            keys,
+            keys: keys.map((key) => apiKeyAnswer(key, "owner")),
             openAiBaseUrl: openAiApiEnabled ? `${cloudUrl}/api/ai/openai/v1` : null,
             mcpEndpoint: cloudMcpResourceUri(rawAppUrl),
             cloudUrl,

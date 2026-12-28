@@ -32,6 +32,8 @@ test("account projection preserves admin-only targets and the Core actor", async
       async (request) => {
         expect(request.actor).toMatchObject({ userId: user.id, roles });
         expect(request.kinds).toEqual(roles.includes("admin") ? ["user", "group", "service_account"] : ["group"]);
+        // Without a choice of kinds the directory leaves out the accounts of personal keys, for an administrator too.
+        expect(request.serviceAccountKinds).toBeUndefined();
         expect(request.pagination).toEqual({ page: 1, perPage: 7 });
         expect(request.search).toBe("Ada");
         return { items: [], page: 1, perPage: 7, total: 0, hasNext: false };
@@ -94,11 +96,10 @@ test("directory descriptions stay inside the shared search contract", async () =
   expect(result.data.data[0]?.links[0]?.href).toBe("/app/accounts/groups/12345678-1234-4234-8234-123456789abc");
 });
 
-test("a found service account opens where it lives now: agent or API key record, the person of a personal key, or the account list", () => {
-  const account = { id: "sa-1", name: "Export bot", delegatedUserId: null };
+test("a found service account opens where it lives now: agent or API key record, or the account list", () => {
+  const account = { id: "sa-1", name: "Export bot" };
   expect(serviceAccountHref({ ...account, kind: "agent" })).toBe("/app/accounts/users/sa-1");
   expect(serviceAccountHref({ ...account, kind: "standalone" })).toBe("/app/accounts/users/sa-1");
-  expect(serviceAccountHref({ ...account, kind: "user_delegated", delegatedUserId: "u-7" })).toBe("/app/accounts/users/u-7");
   expect(serviceAccountHref({ ...account, kind: "resource_bound" })).toBe("/app/accounts/users/sa-1");
   expect(serviceAccountHref({ ...account, kind: "code" })).toBe("/app/accounts/users?q=Export+bot");
 });

@@ -24,8 +24,11 @@ type DbRow = Record<string, unknown>;
 type SqlFragment = SQLQuery;
 
 export type EntityListParams = {
-  visibility:
-    | { type: "directory" }
+  visibility: /**
+   * `personalAccounts`: also the accounts that act with all rights of a person, such as that of a personal API key. They
+   * carry a name the person chose, so only an administrator who asks for this kind may get them.
+   */
+    | { type: "directory"; personalAccounts?: boolean }
     | { type: "self_and_effective_groups"; userId: string }
     | { type: "directory_shares"; serviceAccountId: string };
   /** The person who asks. Only they find their own accounts with rights of their own; nobody finds those of others. */
@@ -450,6 +453,10 @@ export const list = async (
       : null;
   const pattern = params.search ? `%${escapeLikePattern(params.search.trim().toLowerCase())}%` : null;
   const spec = buildQuerySpec(params);
+  // An administrator shares each entry of a directory share on purpose, so a machine finds such an account there too.
+  const personalAccounts =
+    params.visibility.type === "directory_shares" ||
+    (params.visibility.type === "directory" && params.visibility.personalAccounts === true);
   const personalCondition = sql`(kind <> 'group' OR NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = entity_rows.id))`;
   const visibilityCondition =
     params.visibility.type === "directory"
@@ -697,7 +704,7 @@ export const list = async (
             WHEN ${ownAccountOfPersonSql()} THEN sa.owned_by_user_id = ${params.ownAccountsOf}::uuid
             WHEN sa.kind = 'code' THEN ${codeHandle}::text IS NOT NULL AND sa.handle = ${codeHandle}
             ELSE TRUE
-          END AND NOT ${otherRelation} AND ${machineRelation}
+          END AND (${personalAccounts} OR sa.account_access <> 'owner') AND NOT ${otherRelation} AND ${machineRelation}
       ),
       entity_rows AS (
         SELECT * FROM user_rows

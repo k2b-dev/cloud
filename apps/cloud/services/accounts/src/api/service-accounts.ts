@@ -1,3 +1,4 @@
+import { apiKeyAnswer } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, expectUserBackedActor, getLocale, jsonResponse, requiresAdmin, respond, v } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
@@ -112,7 +113,7 @@ const app = new Hono<AuthContext>()
       return respond(
         c,
         ok({
-          credentials: credentialsPage.items,
+          credentials: credentialsPage.items.map((key) => apiKeyAnswer(key, key.serviceAccount.access)),
           pagination: createPagination(pagination, credentialsPage.total),
         }),
       );

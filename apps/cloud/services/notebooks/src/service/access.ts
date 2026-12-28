@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import type { ResourcePrincipal } from "@k2b/cloud/contracts";
+import type { ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
@@ -24,7 +24,6 @@ import {
 import {
   accounts,
   escapeLikePattern,
-  type ServiceAccountCredential,
   type ServiceAccountKind,
   serviceAccountCredentials,
   serviceAccounts,
@@ -514,9 +513,11 @@ export const listNotebookApiKeys = async (notebookId: string): Promise<NotebookA
 
   return keys.map((item) => {
     const accessPermission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    const permission = resolveNotebookApiKeyPermission(accessPermission, item.scopes);
+    // Notebooks compares scopes by name, so a key without scopes opens nothing here yet.
+    const scopes = item.scopes ?? [];
+    const permission = resolveNotebookApiKeyPermission(accessPermission, scopes);
     const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, permission };
+    return { ...credential, scopes, permission };
   });
 };
 

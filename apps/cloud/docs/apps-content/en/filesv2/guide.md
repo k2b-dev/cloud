@@ -421,6 +421,10 @@ restore it as a new file. Restoring as a new file preserves the original and
 its history. Use it when an in-place restore has no current revision to guard
 against newer content.
 
+A line above the list says which versions of this file stay. An administrator
+decides that for object storage; for a file on a file server, the server
+decides.
+
 A failed version refresh keeps the last list and offers **Try again**; actions
 stay disabled until refresh succeeds. A comment's author is the person who
 wrote the comment, not necessarily the author of the file contents.

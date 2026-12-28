@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join, resolve } from "node:path";
 import { accountsMessages } from "../messages";
 import { actionLabel, actionOptions } from "./audit-labels";
 
@@ -28,7 +29,9 @@ describe("localized audit labels", () => {
     const sections = actionOptions(t);
     expect(sections.at(-2)?.options.map((option) => option.value)).toEqual([
       "service_account_credential.create",
+      "service_account_credential.replace",
       "service_account_credential.revoke",
+      "service_account.disable",
       "service_account_credential.authenticate",
     ]);
     expect(sections.at(-1)).toEqual({
@@ -38,6 +41,21 @@ describe("localized audit labels", () => {
         { value: "ai.approval.revoke", label: revoke, icon: "ti ti-circle-x" },
       ],
     });
+  });
+
+  test("every action that the services for accounts and keys write has a name", async () => {
+    const services = resolve(import.meta.dir, "../../../../../../../packages/cloud/src/services");
+    const written = new Set<string>();
+    for (const file of new Bun.Glob("service-account*.ts").scanSync(services)) {
+      if (file.includes(".test.")) continue;
+      const source = await Bun.file(join(services, file)).text();
+      for (const [, action] of source.matchAll(/\baction: "([^"]+)"/g)) written.add(action!);
+    }
+    expect([...written]).toContain("service_account.disable");
+    for (const locale of ["en", "de"]) {
+      const { t } = accountsMessages.resolve([locale]);
+      expect([...written].filter((action) => actionLabel(action, t) === action)).toEqual([]);
+    }
   });
 
   test("keeps unknown audit action codes unchanged", () => {

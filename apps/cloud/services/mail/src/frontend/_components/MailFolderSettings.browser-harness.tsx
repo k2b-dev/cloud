@@ -12,14 +12,15 @@ import { mailSettingsMessages } from "./mail-settings-messages";
 export type FolderSettingsHarnessOptions = {
   locale: "en" | "de";
   folders: MailAdminFolderView[];
-  /** How long the reload after a change takes; Mail's settings mark the folders as reloading meanwhile. */
-  reloadMs?: number;
+  /** The reload after a change waits for `finishReload`; Mail's settings mark the folders as reloading meanwhile. */
+  holdReload?: boolean;
 };
 
 declare global {
   interface Window {
     openMailboxSettings: (id: string) => void;
     mountFolderSettings: (options: FolderSettingsHarnessOptions) => void;
+    finishReload?: () => void;
   }
 }
 
@@ -49,7 +50,7 @@ window.mountFolderSettings = (options) => {
                   reloading={reloading()}
                   onReload={async () => {
                     setReloading(true);
-                    await new Promise((done) => setTimeout(done, options.reloadMs ?? 0));
+                    if (options.holdReload) await new Promise<void>((done) => (window.finishReload = done));
                     setReloading(false);
                   }}
                   onWorkspaceChange={() => {}}

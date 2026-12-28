@@ -118,8 +118,8 @@ To read an XRechnung 3.0 UBL invoice, use `einvoice.parseXml(xml, { mode: "incom
 For `format === "ubl-en16931"`, `pdfAttachments` contains the sender's embedded
 PDFs. Treat the bytes and filenames as untrusted input.
 
-Other stdlib entries, including `/finance/validate`, `/browser`, `/solid`
-and `/bun`, are rejected with `code_import_forbidden`. Dynamic imports also
+Other stdlib entries, including `/finance/validate`, `/pdf`, `/browser`,
+`/solid` and `/bun`, are rejected with `code_import_forbidden`. Dynamic imports also
 remain unavailable. `sdk pull` refreshes `@sdk`; it does not install stdlib
 declarations in the local project. Local editors need separate package
 resolution. The server check always uses the platform's library types and

@@ -1,22 +1,10 @@
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import type { AuthContext, RequestActor } from "@k2b/cloud/server";
+import type { AuthContext } from "@k2b/cloud/server";
 import { err } from "@k2b/stdlib";
 import type { Context } from "hono";
 import type { UserFilesCall, Via } from "./service/activity";
 import { FilesError } from "./service/errors";
-import { filesRequestActor } from "./service/machine-access";
-
-/**
- * Files stores nothing for an object or an app: no storage, favorites, recent files, shares or templates. Its key may
- * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it. An account that does
- * not say who owns it gets nothing either.
- */
-export const hasNoStorage = (actor: RequestActor): boolean => {
-  if (actor.kind !== "service_account") return false;
-  const { owner, managedBy } = actor.serviceAccount;
-  if (managedBy?.appId === "core" && managedBy.for?.type === "core.code") return false;
-  return owner?.kind !== "person" && owner?.kind !== "organization";
-};
+import { filesRequestActor, hasNoStorage } from "./service/machine-access";
 
 export function requestCall(c: Pick<Context<AuthContext>, "get" | "req">): UserFilesCall {
   const actor = c.get("actor");

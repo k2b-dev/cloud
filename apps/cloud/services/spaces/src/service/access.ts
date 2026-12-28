@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import type { ResourcePrincipal } from "@k2b/cloud/contracts";
+import type { ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessPrincipalColumns,
@@ -23,14 +23,7 @@ import {
   updateAccess,
   userFromActor,
 } from "@k2b/cloud/server";
-import {
-  accounts,
-  audit,
-  type ServiceAccountCredential,
-  serviceAccountCredentials,
-  serviceAccounts,
-  serviceAccountUsesOwnGrants,
-} from "@k2b/cloud/services";
+import { accounts, audit, serviceAccountCredentials, serviceAccounts, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
@@ -475,9 +468,11 @@ export const listSpaceApiKeys = async (spaceId: string): Promise<SpaceApiKey[]> 
 
   return keys.items.map((item) => {
     const accessPermission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    const permission = resolveSpaceApiKeyPermission(accessPermission, item.scopes);
+    // Spaces compares scopes by name, so a key without scopes opens nothing here yet.
+    const scopes = item.scopes ?? [];
+    const permission = resolveSpaceApiKeyPermission(accessPermission, scopes);
     const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, permission };
+    return { ...credential, scopes, permission };
   });
 };
 

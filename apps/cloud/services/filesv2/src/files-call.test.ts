@@ -3,9 +3,10 @@ import type { CapabilityExecutionContext, ServiceAccount } from "@k2b/cloud/cont
 import type { AuthContext, RequestActor } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { testActor } from "../test/files-call";
-import { capabilityCall, hasNoStorage, requestCall } from "./files-call";
+import { capabilityCall, requestCall } from "./files-call";
 import { systemCall, visitorCall } from "./service/activity";
 import { FilesError } from "./service/errors";
+import { hasNoStorage } from "./service/machine-access";
 
 if (testActor.kind !== "user") throw new Error("expected user fixture");
 const actor = testActor;

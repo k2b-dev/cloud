@@ -1,18 +1,20 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { crypto, err, fail, ok, type PageParams, type Paginated, type Result } from "@k2b/stdlib";
+import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { isOwnAccountOfPerson } from "../access/service-account-facts";
-import { AI_INFERENCE_SCOPE, type User } from "../contracts/shared";
+import { AI_INFERENCE_SCOPE, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
+import { type AccessSubject, lockAccessMutationAuthority } from "../server/services/access";
 import { accounts } from "./accounts";
 import { ownAccountOfPersonSql } from "./accounts/group-sql";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
+import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
 import { audit } from "./audit";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
 import {
   currentOwnerPerson,
-  getUserDelegated,
+  managedWithoutApiKeysSql,
   type ServiceAccount,
   type ServiceAccountFacts,
   type ServiceAccountFactsRow,
@@ -38,7 +40,8 @@ export type ServiceAccountCredential = {
   kind: ServiceAccountCredentialKind;
   status: ServiceAccountCredentialStatus;
   tokenPrefix: string;
-  scopes: string[];
+  /** `null`: the key has no scopes of its own, only the access of its account limits it. */
+  scopes: string[] | null;
   expiresAt: string | null;
   lastUsedAt: string | null;
   createdBy: string | null;
@@ -87,7 +90,7 @@ type DbCredentialRow = {
   kind: ServiceAccountCredentialKind;
   status: ServiceAccountCredentialStatus;
   token_prefix: string;
-  scopes: string[];
+  scopes: string[] | null;
   expires_at: Date | null;
   last_used_at: Date | null;
   created_by: string | null;
@@ -129,7 +132,12 @@ type DbCredentialOverviewRow = DbCredentialRow &
 const TOKEN_PREFIX = "cld";
 const TOKEN_PATTERN = /^cld_([0-9a-f]{24})_([0-9a-f]{64})$/i;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const SECRET_HASH_PATTERN = /^sha256:([0-9a-f]{64})$/;
+/**
+ * The stored digest of a key without scopes has a prefix that older versions of Cloud do not know. They read its missing
+ * scopes as an empty list, which would open everything to the key of a person, so the prefix makes them refuse it.
+ */
+const UNSCOPED_HASH_PREFIX = "unscoped:";
+const SECRET_HASH_PATTERN = /^(?:unscoped:)?sha256:([0-9a-f]{64})$/;
 const SUCCESS_ACTIVITY_INTERVAL_MS = 60_000;
 
 const isForeignKeyViolation = (error: unknown): boolean => {
@@ -138,8 +146,6 @@ const isForeignKeyViolation = (error: unknown): boolean => {
   return e.code === "23503" || e.errno === "23503";
 };
 
-const USER_DELEGATED_UNIQUE_CONSTRAINT = "uniq_service_accounts_user_delegated";
-
 const mapCredential = (row: DbCredentialRow): ServiceAccountCredential => ({
   id: row.id,
   serviceAccountId: row.service_account_id,
@@ -147,7 +153,7 @@ const mapCredential = (row: DbCredentialRow): ServiceAccountCredential => ({
   kind: row.kind,
   status: row.status,
   tokenPrefix: row.token_prefix,
-  scopes: row.scopes ?? [],
+  scopes: row.scopes,
   expiresAt: row.expires_at?.toISOString() ?? null,
   lastUsedAt: row.last_used_at?.toISOString() ?? null,
   createdBy: row.created_by,
@@ -224,15 +230,18 @@ const generateTokenParts = (): { tokenPrefix: string; secret: string; token: str
 
 // API token secrets carry 256 bits of entropy, so a fast digest is sufficient and avoids password-KDF cost per request.
 // Domain-separate models-only keys so older platforms fail verification instead of granting full authority.
-const hashApiTokenSecret = (secret: string, scopes: readonly string[]): string =>
-  `sha256:${createHash("sha256")
-    .update(scopes.includes(AI_INFERENCE_SCOPE) ? `${AI_INFERENCE_SCOPE}:${secret}` : secret)
-    .digest("hex")}`;
+const digestApiTokenSecret = (secret: string, scopes: readonly string[] | null): string =>
+  createHash("sha256")
+    .update(scopes?.includes(AI_INFERENCE_SCOPE) ? `${AI_INFERENCE_SCOPE}:${secret}` : secret)
+    .digest("hex");
 
-const verifyApiTokenSecret = async (secret: string, storedHash: string, scopes: readonly string[]): Promise<boolean> => {
+const hashApiTokenSecret = (secret: string, scopes: readonly string[] | null): string =>
+  `${scopes === null ? UNSCOPED_HASH_PREFIX : ""}sha256:${digestApiTokenSecret(secret, scopes)}`;
+
+const verifyApiTokenSecret = async (secret: string, storedHash: string, scopes: readonly string[] | null): Promise<boolean> => {
   const match = storedHash.match(SECRET_HASH_PATTERN);
   if (match) {
-    const actual = Buffer.from(hashApiTokenSecret(secret, scopes).slice("sha256:".length), "hex");
+    const actual = Buffer.from(digestApiTokenSecret(secret, scopes), "hex");
     const expected = Buffer.from(match[1]!, "hex");
     return timingSafeEqual(actual, expected);
   }
@@ -259,26 +268,15 @@ const generateUniqueTokenParts = async (db: SqlRunner): Promise<{ tokenPrefix: s
 
 export const isApiToken = (token: string | null | undefined): boolean => Boolean(token && TOKEN_PATTERN.test(token));
 
-export const getOrCreateUserDelegatedServiceAccount = async (params: {
-  userId: string;
-  createdBy?: string | null;
-}): Promise<Result<ServiceAccount>> => {
-  const existing = await getUserDelegated({ userId: params.userId });
-  if (existing) return ok(existing);
+type NewApiKey = { credential: ServiceAccountCredential; token: string };
 
-  try {
-    return await serviceAccounts.createUserDelegated({
-      name: "Personal API keys",
-      delegatedUserId: params.userId,
-      createdBy: params.createdBy ?? params.userId,
-    });
-  } catch (error) {
-    if (!isUniqueViolation(error, USER_DELEGATED_UNIQUE_CONSTRAINT)) throw error;
-    const raced = await getUserDelegated({ userId: params.userId });
-    return raced ? ok(raced) : fail(err.internal("Failed to load user service account"));
-  }
+const signInMethodUnavailable: ServiceError = {
+  code: "SIGN_IN_METHOD_UNAVAILABLE",
+  status: 403,
+  message: "This sign-in method is unavailable for this account.",
 };
 
+/** Runs in the caller's transaction, which must end without a commit when this fails. */
 const insertApiToken = async (
   db: SqlRunner,
   params: {
@@ -286,18 +284,21 @@ const insertApiToken = async (
     name: string;
     createdBy?: string | null;
     expiresAt?: string | null;
-    scopes?: string[];
+    scopes: string[] | null;
   },
-): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
+): Promise<Result<NewApiKey>> => {
   if (!UUID_PATTERN.test(params.serviceAccountId)) return fail(err.notFound("Service account"));
-  const [account] = await db<(ServiceAccountFactsRow & { kind: ServiceAccount["kind"]; reserved_account: boolean | null })[]>`
-    SELECT sa.kind, ${serviceAccountFactsSql()}, ${reservedEmergencyIdentitySql("u")} AS reserved_account
-    FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id=sa.owned_by_user_id
+  const [account] = await db<
+    (ServiceAccountFactsRow & { kind: ServiceAccount["kind"]; managed: boolean; reserved_account: boolean | null })[]
+  >`
+    SELECT sa.kind, ${serviceAccountFactsSql()}, ${managedWithoutApiKeysSql()} AS managed,
+      ${reservedEmergencyIdentitySql("u")} AS reserved_account
+    FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id = sa.owned_by_user_id
     WHERE sa.id = ${params.serviceAccountId}::uuid FOR SHARE OF sa
   `;
   if (!account || !mayHoldApiKey({ kind: account.kind, ...serviceAccountFacts(account) })) return fail(err.notFound("Service account"));
-  if (account.reserved_account)
-    return fail({ code: "SIGN_IN_METHOD_UNAVAILABLE", status: 403, message: "This sign-in method is unavailable for this account." });
+  if (account.managed) return fail(err.forbidden("An app manages this account, so it cannot have an API key"));
+  if (account.reserved_account) return fail(signInMethodUnavailable);
   const name = normalizeName(params.name);
   if (!name) return fail(err.badInput("API key name is required"));
   if (name.length > 120) return fail(err.badInput("API key name must be 120 characters or fewer"));
@@ -309,8 +310,23 @@ const insertApiToken = async (
     if (expiresAt.getTime() <= Date.now()) return fail(err.badInput("Expiry must be in the future"));
   }
 
+  const ofApp = account.owned_by_type === "cloud.app";
+  if (ofApp && params.scopes === null) return fail(err.badInput("The key of an app needs scopes"));
+  if (!ofApp && (account.owned_by_user_id !== null || account.owned_by_type !== null)) {
+    // The row lock above is shared, so this one decides between two new keys at the same time.
+    await lockAccountKeys(db, params.serviceAccountId);
+    const [other] = await db`
+      SELECT 1 FROM auth.service_account_credentials c
+      WHERE c.service_account_id = ${params.serviceAccountId}::uuid AND c.kind = 'api_token' AND c.status = 'active'
+        AND (c.expires_at IS NULL OR c.expires_at > now())
+        -- Several keys with scopes at one account are from before; #6929 converts them.
+        AND (c.scopes IS NULL OR ${params.scopes === null}) LIMIT 1
+    `;
+    if (other) return fail(err.conflict("This account already has a valid API key. Replace that key instead"));
+  }
+
   const parts = await generateUniqueTokenParts(db);
-  const secretHash = hashApiTokenSecret(parts.secret, params.scopes ?? []);
+  const secretHash = hashApiTokenSecret(parts.secret, params.scopes);
 
   try {
     const [row] = await db<DbCredentialRow[]>`
@@ -328,7 +344,7 @@ const insertApiToken = async (
         ${name},
         ${parts.tokenPrefix},
         ${secretHash},
-        ${toPgTextArray(params.scopes ?? [])}::text[],
+        ${params.scopes === null ? null : toPgTextArray(params.scopes)}::text[],
         ${expiresAt},
         ${params.createdBy ?? null}::uuid
       )
@@ -343,78 +359,273 @@ const insertApiToken = async (
   }
 };
 
+/** New and replaced keys of one account follow each other. Taken after the row lock of the account. */
+const lockAccountKeys = (db: SqlRunner, serviceAccountId: string) =>
+  db`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_account_credentials.account:' || ${serviceAccountId}, 0))`;
+
 export const createApiToken = async (
   params: {
     serviceAccountId: string;
     name: string;
     createdBy?: string | null;
     expiresAt?: string | null;
-    scopes?: string[];
+    /** `null`: no scopes, only the access of the account limits the key. An empty list opens nothing but a person's account. */
+    scopes?: string[] | null;
   },
   options: { db?: SQL } = {},
-): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
+): Promise<Result<NewApiKey>> => {
   if (params.scopes?.includes(AI_INFERENCE_SCOPE)) return fail(err.badInput("ai:inference is reserved for models-only personal API keys"));
-  return insertApiToken(options.db ?? sql, params);
+  const insert = (db: SQL) => insertApiToken(db, { ...params, scopes: params.scopes === undefined ? [] : params.scopes });
+  return options.db ? insert(options.db) : sql.begin(insert);
 };
 
+/** The browser session of the person, confirmed within the last ten minutes. */
+type BrowserSignIn = { userId: string; sid: string };
+
+/** The app proves inside the transaction that the caller may manage the object. It calls no other app and no network. */
+type ObjectOwner = {
+  type: "resource";
+  appId: string;
+  resourceType: string;
+  resourceId: string;
+  /** The person who asks, for the audit log, and the subject whose access to the object counts. */
+  actor: User;
+  accessSubject: AccessSubject;
+  authorize: (db: SQL) => Promise<Result<unknown>>;
+};
+
+/** Whom an account belongs to, with what proves that the caller may give it a key. */
+export type ServiceAccountKeyOwner =
+  | { type: "person"; user: User; browserSignIn: BrowserSignIn }
+  | ObjectOwner
+  | { type: "organization"; actor: User };
+
+export type NewServiceAccountOwner =
+  | (Extract<ServiceAccountKeyOwner, { type: "person" }> & { access: ServiceAccountAccess })
+  | (ObjectOwner & {
+      /** Writes the first access of the account into the app's own table. Without it, belonging to the object is the right. */
+      grant?: (db: SQL, account: ServiceAccount) => Promise<Result<unknown>>;
+    })
+  | (Extract<ServiceAccountKeyOwner, { type: "organization" }> & { kind: StandaloneServiceAccountKind });
+
+/** Ends the transaction without a trace; the caller turns it back into the result. */
+class KeyRefusedError extends Error {
+  constructor(readonly reason: ServiceError) {
+    super(reason.message);
+  }
+}
+
+const orRefuse = <T>(result: Result<T>): T => {
+  if (!result.ok) throw new KeyRefusedError(result.error);
+  return result.data;
+};
+
+const refuse = (reason: ServiceError): never => {
+  throw new KeyRefusedError(reason);
+};
+
+const confirmBrowserSignIn = async (db: SQL, user: User, signIn: BrowserSignIn): Promise<void> => {
+  if (signIn.userId !== user.id) return refuse(err.forbidden("The browser sign-in belongs to another account."));
+  try {
+    const account = await requireConfirmedBrowserSignIn(db, signIn, (code) => {
+      throw new ConfirmedBrowserSignInError(code);
+    });
+    if (hasReservedEmergencyUid(account)) refuse(signInMethodUnavailable);
+  } catch (error) {
+    if (error instanceof ConfirmedBrowserSignInError) refuse({ code: error.code, status: 403, message: error.message });
+    throw error;
+  }
+};
+
+/**
+ * Locks accounts and people in the order that every change of access uses, then checks that the caller may give keys to
+ * accounts of this owner. An object is locked last, by the app.
+ */
+const authorizeKeyOwner = async (db: SQL, owner: ServiceAccountKeyOwner, serviceAccountId?: string): Promise<void> => {
+  const subject: AccessSubject =
+    owner.type === "resource" ? owner.accessSubject : { type: "user", userId: owner.type === "person" ? owner.user.id : owner.actor.id };
+  const active = await lockAccessMutationAuthority(
+    { subject, ...(serviceAccountId ? { principal: { type: "service_account" as const, serviceAccountId } } : {}) },
+    db,
+  );
+  if (owner.type === "person") await confirmBrowserSignIn(db, owner.user, owner.browserSignIn);
+  if (!active) refuse(err.forbidden("This account cannot create new access."));
+  if (owner.type === "resource") orRefuse(await owner.authorize(db));
+  if (owner.type === "organization" && !(await hasInstallationAdminInTransaction({ kind: "user", user: owner.actor }, db)))
+    refuse(err.forbidden("Administrator access required"));
+};
+
+const keyActor = (owner: ServiceAccountKeyOwner): User => (owner.type === "person" ? owner.user : owner.actor);
+
+/** Commits everything or nothing, also no entry in the audit log that claims success. */
+const inKeyTransaction = async (
+  entry: { action: string; actor: User; label: string | null; metadata: Record<string, unknown> },
+  run: (db: SQL) => Promise<NewApiKey>,
+): Promise<Result<NewApiKey>> => {
+  const { action, metadata } = entry;
+  const actor = actorForUser(entry.actor);
+  try {
+    return await sql.begin(async (db) => {
+      const created = await run(db);
+      return audit.recordResult({
+        action,
+        actor,
+        target: { type: "service_account_credential", id: created.credential.id, label: created.credential.name },
+        metadata: { ...metadata, serviceAccountId: created.credential.serviceAccountId, expiresAt: created.credential.expiresAt },
+        result: ok(created),
+        db,
+      });
+    });
+  } catch (error) {
+    if (!(error instanceof KeyRefusedError)) throw error;
+    return audit.recordResult({
+      action,
+      actor,
+      target: { type: "service_account_credential", id: null, label: entry.label },
+      metadata,
+      result: fail(error.reason),
+    });
+  }
+};
+
+const createAccount = async (db: SQL, owner: NewServiceAccountOwner, name: string): Promise<Result<ServiceAccount>> => {
+  const createdBy = keyActor(owner).id;
+  if (owner.type === "person") return serviceAccounts.createUserDelegated({ name, delegatedUserId: owner.user.id, createdBy }, db);
+  if (owner.type === "organization") return serviceAccounts.createStandalone({ name, kind: owner.kind, createdBy }, db);
+  const { appId, resourceType, resourceId } = owner;
+  return serviceAccounts.createResourceBound({ name, appId, resourceType, resourceId, createdBy }, db);
+};
+
+type NewServiceAccountWithKey = { owner: NewServiceAccountOwner; name: string; expiresAt?: string | null };
+
+const createAccountAndKey = async (
+  { owner, name, expiresAt = null }: NewServiceAccountWithKey,
+  modelsOnly = false,
+): Promise<Result<NewApiKey>> => {
+  if (owner.type === "person" && owner.access !== "owner")
+    return fail(err.badInput("An account of a person with rights of its own cannot be created yet"));
+  if (owner.type === "resource" && isAppAccountBinding(owner)) return fail(err.badInput("An app signs in with keys of its own"));
+  return inKeyTransaction(
+    {
+      action: "service_account_credential.create",
+      actor: keyActor(owner),
+      label: name,
+      metadata: {
+        kind: "api_token",
+        access: modelsOnly ? "models" : "full",
+        ...(owner.type === "resource"
+          ? { appId: owner.appId, resourceType: owner.resourceType, resourceId: owner.resourceId }
+          : owner.type === "organization"
+            ? { serviceAccountKind: owner.kind }
+            : {}),
+      },
+    },
+    async (db) => {
+      await authorizeKeyOwner(db, owner);
+      const account = orRefuse(await createAccount(db, owner, name));
+      const created = orRefuse(
+        await insertApiToken(db, {
+          serviceAccountId: account.id,
+          name,
+          expiresAt,
+          createdBy: keyActor(owner).id,
+          scopes: modelsOnly ? [AI_INFERENCE_SCOPE] : null,
+        }),
+      );
+      if (owner.type === "resource" && owner.grant) orRefuse(await owner.grant(db, account));
+      return created;
+    },
+  );
+};
+
+/**
+ * Creates an account, its API key and its first access in one transaction. The account carries the name of the key, and
+ * the key has no scopes: what it may do stands only in the access of the account. The raw key is returned once.
+ */
+export const createServiceAccountWithKey = (params: NewServiceAccountWithKey): Promise<Result<NewApiKey>> => createAccountAndKey(params);
+
+/**
+ * Replaces the API key of an account created by hand. The old key is refused from the next request on and its live
+ * connections end; the account keeps its access everywhere, and the new key keeps the name and the limit of the old one.
+ * Without `expiresAt` it also ends when the old one would have. Of two replacements at the same time one is refused.
+ */
+export const replaceApiKey = async (params: {
+  credentialId: string;
+  owner: ServiceAccountKeyOwner;
+  expiresAt?: string | null;
+}): Promise<Result<NewApiKey>> => {
+  const { credentialId, owner } = params;
+  const known = await getOverview({ id: credentialId });
+  if (!known || !isAccountOfOwner(known.serviceAccount, owner)) return fail(err.notFound("API key"));
+  const replaced = await inKeyTransaction(
+    {
+      action: "service_account_credential.replace",
+      actor: keyActor(owner),
+      label: known.name,
+      metadata: { kind: "api_token", replacedCredentialId: credentialId },
+    },
+    async (db) => {
+      await authorizeKeyOwner(db, owner, known.serviceAccountId);
+      await lockAccountKeys(db, known.serviceAccountId);
+      const [account] = await db<{ status: string }[]>`
+        SELECT status FROM auth.service_accounts WHERE id = ${known.serviceAccountId}::uuid
+      `;
+      if (!account) return refuse(err.notFound("API key"));
+      if (account.status !== "active") return refuse(err.badInput("Service account is disabled"));
+      const [old] = await db<DbCredentialRow[]>`
+        UPDATE auth.service_account_credentials
+        SET status = 'revoked', revoked_at = now(), revoked_by = ${keyActor(owner).id}::uuid
+        WHERE id = ${credentialId}::uuid AND service_account_id = ${known.serviceAccountId}::uuid
+          AND status = 'active' AND kind = 'api_token'
+        RETURNING id, service_account_id, name, kind, status, token_prefix, scopes, expires_at,
+          last_used_at, created_by, created_at, revoked_at, revoked_by
+      `;
+      if (!old) return refuse(err.conflict("This API key was already replaced or revoked"));
+      return orRefuse(
+        await insertApiToken(db, {
+          serviceAccountId: known.serviceAccountId,
+          name: old.name,
+          expiresAt: params.expiresAt === undefined ? (old.expires_at?.toISOString() ?? null) : params.expiresAt,
+          createdBy: keyActor(owner).id,
+          scopes: old.scopes,
+        }),
+      );
+    },
+  );
+  if (replaced.ok) wakeIdentityAccessChanged();
+  return replaced;
+};
+
+const isAppAccountBinding = (binding: { appId: string; resourceType: string }): boolean =>
+  binding.resourceType === "cloud.app" || `${binding.appId}.${binding.resourceType}` === "cloud.app";
+
+const isAccountOfOwner = (account: ServiceAccount, owner: ServiceAccountKeyOwner): boolean => {
+  if (owner.type === "person") return account.owner?.kind === "person" && account.owner.userId === owner.user.id;
+  if (owner.type === "organization") return account.owner?.kind === "organization";
+  return (
+    !isAppAccountBinding(owner) &&
+    account.appId === owner.appId &&
+    account.resourceType === owner.resourceType &&
+    account.resourceId === owner.resourceId
+  );
+};
+
+/** A new key of a person: with full access or only for AI models, each with an account of its own. */
 export const createUserApiToken = async (params: {
   user: User;
-  browserSignIn: { userId: string; sid: string };
+  browserSignIn: BrowserSignIn;
   access?: "full" | "models";
   name: string;
   expiresAt?: string | null;
-}): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
-  const confirmSignIn = async (db: SQL): Promise<ReturnType<typeof fail> | null> => {
-    if (params.browserSignIn.userId !== params.user.id) return fail(err.forbidden("The browser sign-in belongs to another account."));
-    try {
-      const account = await requireConfirmedBrowserSignIn(db, params.browserSignIn, (code) => {
-        throw new ConfirmedBrowserSignInError(code);
-      });
-      if (hasReservedEmergencyUid(account))
-        return fail({ code: "SIGN_IN_METHOD_UNAVAILABLE", status: 403, message: "This sign-in method is unavailable for this account." });
-      return null;
-    } catch (error) {
-      if (error instanceof ConfirmedBrowserSignInError) return fail({ code: error.code, status: 403, message: error.message });
-      throw error;
-    }
-  };
-
-  // Checked before the key holder is created and again where the key is written.
-  const early = await confirmSignIn(sql);
-  if (early) return early;
-  const serviceAccountResult = await getOrCreateUserDelegatedServiceAccount({
-    userId: params.user.id,
-    createdBy: params.user.id,
-  });
-  if (!serviceAccountResult.ok) return fail(serviceAccountResult.error);
-
-  return sql.begin(async (tx) => {
-    const rejected = await confirmSignIn(tx);
-    if (rejected) return rejected;
-
-    const result = await insertApiToken(tx, {
-      serviceAccountId: serviceAccountResult.data.id,
+}): Promise<Result<NewApiKey>> =>
+  createAccountAndKey(
+    {
+      owner: { type: "person", user: params.user, browserSignIn: params.browserSignIn, access: "owner" },
       name: params.name,
       expiresAt: params.expiresAt,
-      createdBy: params.user.id,
-      scopes: params.access === "models" ? [AI_INFERENCE_SCOPE] : [],
-    });
-
-    return audit.recordResult({
-      action: "service_account_credential.create",
-      actor: actorForUser(params.user),
-      target: { type: "service_account_credential", id: result.ok ? result.data.credential.id : null, label: params.name },
-      metadata: {
-        serviceAccountId: serviceAccountResult.data.id,
-        access: params.access ?? "full",
-        kind: "api_token",
-        expiresAt: params.expiresAt ?? null,
-      },
-      result,
-      db: tx,
-    });
-  });
-};
+    },
+    params.access === "models",
+  );
 
 export const createResourceApiToken = async (params: {
   serviceAccountId: string;
@@ -422,20 +633,22 @@ export const createResourceApiToken = async (params: {
   name: string;
   expiresAt?: string | null;
   scopes?: string[];
-}): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
+}): Promise<Result<{ credential: ServiceAccountCredential & { scopes: string[] }; token: string }>> => {
   if (params.scopes?.includes(AI_INFERENCE_SCOPE)) return fail(err.badInput("ai:inference is reserved for models-only personal API keys"));
   const serviceAccount = await serviceAccounts.get({ id: params.serviceAccountId });
   if (!serviceAccount || serviceAccount.kind !== "resource_bound") return fail(err.notFound("Resource service account"));
   if (serviceAccount.status !== "active") return fail(err.badInput("Resource service account is disabled"));
 
+  const scopes = params.scopes ?? [];
   return sql.begin(async (tx) => {
-    const result = await insertApiToken(tx, {
+    const issued = await insertApiToken(tx, {
       serviceAccountId: serviceAccount.id,
       name: params.name,
       expiresAt: params.expiresAt,
       createdBy: params.actor.id,
-      scopes: params.scopes,
+      scopes,
     });
+    const result = issued.ok ? ok({ ...issued.data, credential: { ...issued.data.credential, scopes } }) : issued;
 
     return audit.recordResult({
       action: "service_account_credential.create",
@@ -462,6 +675,7 @@ export const createStandaloneApiToken = async (params: {
   actor: User;
   name: string;
   expiresAt?: string | null;
+  /** Only for callers from before; without it the key has no scopes and its account alone decides. */
   scopes?: string[];
   access?: "full" | "models";
 }): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
@@ -482,7 +696,7 @@ export const createStandaloneApiToken = async (params: {
       name: params.name,
       expiresAt: params.expiresAt,
       createdBy: params.actor.id,
-      scopes: params.access === "models" ? [AI_INFERENCE_SCOPE] : (params.scopes ?? ["read", "write", "admin"]),
+      scopes: params.access === "models" ? [AI_INFERENCE_SCOPE] : (params.scopes ?? null),
     });
 
     return audit.recordResult({
@@ -691,10 +905,42 @@ export const getOverview = async (params: { id: string }): Promise<ServiceAccoun
   return row ? mapCredentialOverview(row) : null;
 };
 
+/** First the account, then its keys, as everywhere else: ending two keys of one account at the same time cannot block. */
+const lockPersonAccount = (db: SQL, credentialId: string) => db`
+  SELECT sa.id FROM auth.service_accounts sa
+  WHERE sa.id = (SELECT service_account_id FROM auth.service_account_credentials WHERE id = ${credentialId}::uuid)
+    AND sa.account_access = 'owner' FOR UPDATE
+`;
+
+/**
+ * The account of a personal key exists only for that key, so it ends with it. It stays in the database, disabled, so that
+ * a history can still show its name. The one account of a person from before ends with the last of its keys.
+ */
+const disableAccountWithoutKey = async (db: SQL, serviceAccountId: string, actor: User | null): Promise<void> => {
+  const [account] = await db<{ name: string }[]>`
+    UPDATE auth.service_accounts sa SET status = 'disabled'
+    WHERE sa.id = ${serviceAccountId}::uuid AND sa.status = 'active' AND sa.account_access = 'owner' AND sa.managed_by_app IS NULL
+      AND NOT EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = sa.id AND c.status = 'active')
+    RETURNING sa.name
+  `;
+  if (!account) return;
+  await audit.record(
+    {
+      action: "service_account.disable",
+      outcome: "allowed",
+      actor: actor ? actorForUser(actor) : null,
+      target: { type: "service_account", id: serviceAccountId, label: account.name },
+      metadata: { serviceAccountId, status: "disabled" },
+    },
+    db,
+  );
+};
+
 export const revokeForDelegatedUser = async (params: { credentialId: string; user: User }): Promise<Result<void>> => {
   if (!UUID_PATTERN.test(params.credentialId)) return fail(err.notFound("API key"));
 
   const revoked = await sql.begin(async (tx) => {
+    await lockPersonAccount(tx, params.credentialId);
     const [row] = await tx<DbCredentialRow[]>`
       UPDATE auth.service_account_credentials c
       SET status = 'revoked',
@@ -710,6 +956,7 @@ export const revokeForDelegatedUser = async (params: { credentialId: string; use
         c.last_used_at, c.created_by, c.created_at, c.revoked_at, c.revoked_by
     `;
 
+    if (row) await disableAccountWithoutKey(tx, row.service_account_id, params.user);
     const result = row ? ok() : fail(err.notFound("API key"));
     return audit.recordResult({
       action: "service_account_credential.revoke",
@@ -752,6 +999,7 @@ export const revoke = async (params: RevokeCredentialInput, options: { db?: SQL 
           WHERE id = ${credentialId}::uuid AND kind = 'api_token'
           LIMIT 1
         `;
+    if (row) await disableAccountWithoutKey(db, row.service_account_id, params.actor ?? null);
     const result = row || existing?.status === "revoked" ? ok() : fail(err.notFound("API key"));
     return audit.recordResult({
       action: "service_account_credential.revoke",
@@ -802,6 +1050,7 @@ export const revoke = async (params: RevokeCredentialInput, options: { db?: SQL 
         }
       }
     }
+    await lockPersonAccount(db, params.credentialId);
     return run(db);
   };
   // Only app workload keys end inside a caller's transaction (their rotation and release, and a pulse source's unused
@@ -1030,7 +1279,8 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
 
 export const serviceAccountCredentials = {
   isApiToken,
-  getOrCreateUserDelegatedServiceAccount,
+  createServiceAccountWithKey,
+  replaceApiKey,
   createApiToken,
   createUserApiToken,
   createResourceApiToken,

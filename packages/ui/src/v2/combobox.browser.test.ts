@@ -5,7 +5,6 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-combobox.client";
-import { lookupTiming } from "./lookup-search";
 import { measureV2Layout } from "./testing";
 
 // A text field that suggests while a person types (Combobox, test/v2-combobox.client.tsx): the focus stays in the
@@ -538,17 +537,18 @@ test("keys of an input method's composition never choose a suggestion", async ()
 
 test("a slow search shows placeholders after 150 ms, a failed one says so and loads again", async () => {
   await withPage(1440, async (page) => {
-    await page.evaluate((ms) => (window.__k2LoadMs = ms), lookupTiming.placeholder * 4);
+    await page.evaluate(() => (window.__k2Hold = true));
     const field = brand(page);
     await field.focus();
     await field.pressSequentially("Hol");
     await page.locator(".k2-lookup-skel[data-shown]").waitFor({ state: "visible" });
     expect(await page.getByRole("listbox").getAttribute("aria-busy")).toBe("true");
     expect(await page.locator(".k2-lookup-skel > .k2-skel").count()).toBe(1);
+    await page.evaluate(() => window.__k2Answer!());
     await page.getByRole("option").first().waitFor({ state: "visible" });
     expect(await page.locator(".k2-lookup-skel").count()).toBe(0);
     await page.evaluate(() => {
-      window.__k2LoadMs = 20;
+      window.__k2Hold = false;
       window.__k2LoadFails = true;
     });
     await field.pressSequentially("z");
@@ -564,7 +564,7 @@ test("a slow search shows placeholders after 150 ms, a failed one says so and lo
 
 test("a list that closes while its search loads ends that search: Escape and Tab abort it, and nothing shows later", async () => {
   await withPage(1440, async (page) => {
-    await page.evaluate((ms) => (window.__k2LoadMs = ms), lookupTiming.placeholder * 4);
+    await page.evaluate(() => (window.__k2Hold = true));
     const field = brand(page);
     for (const key of ["Escape", "Tab"]) {
       await field.focus();
@@ -587,7 +587,7 @@ test("a list that closes while its search loads ends that search: Escape and Tab
 
 test("a list closed while its search loaded opens again with the arrows and loads for the text", async () => {
   await withPage(1440, async (page) => {
-    await page.evaluate((ms) => (window.__k2LoadMs = ms), lookupTiming.placeholder * 4);
+    await page.evaluate(() => (window.__k2Hold = true));
     const field = brand(page);
     await field.focus();
     await field.pressSequentially("Hol");
@@ -599,7 +599,7 @@ test("a list closed while its search loaded opens again with the arrows and load
     expect(await page.getByRole("listbox").count()).toBe(0);
     for (const key of ["ArrowDown", "ArrowUp"]) {
       await page.evaluate(() => {
-        window.__k2LoadMs = 20;
+        window.__k2Hold = false;
         window.__k2Loads!.length = 0;
       });
       await page.keyboard.press(key);
@@ -615,7 +615,7 @@ test("a list closed while its search loaded opens again with the arrows and load
       });
       expect(await field.inputValue()).toBe("Hol");
       // closed again while it loads, for the next key
-      await page.evaluate((ms) => (window.__k2LoadMs = ms), lookupTiming.placeholder * 4);
+      await page.evaluate(() => (window.__k2Hold = true));
       await page.keyboard.press("Escape");
       await settled(page);
       await page.evaluate(() => (window.__k2Loads!.length = 0));

@@ -6,6 +6,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
+import { migrateS3Store } from "../data/s3-store-migration";
 import { readConfiguration, resetConfiguration, writeConfiguration } from "./configuration";
 
 const suite = suiteFor("database", "valkey");
@@ -15,6 +16,8 @@ suite("Files unreadable settings recovery", () => {
   beforeAll(async () => {
     await assertPrivateDatabase();
     await migrateAudit();
+    await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
+    await migrateS3Store();
     await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
     await sql`CREATE TABLE IF NOT EXISTS settings.entries (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`.simple();
   });

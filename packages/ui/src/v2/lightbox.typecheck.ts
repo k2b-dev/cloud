@@ -16,6 +16,10 @@ export const details: LightboxProps = {
   onPageChange: (_page: number) => {},
   renderers,
 };
+/** Two states of one draft: the identity of the file, not a flag. */
+export const draft: LightboxItem[] = [1, 2].map((state) => ({ name: "Draft.pdf", src: `/draft.pdf?state=${state}`, stateOf: "draft:42" }));
+// @ts-expect-error A flag would also hold for another file, so the property takes an identity.
+export const flagged: LightboxItem = { name: "Draft.pdf", src: "/draft.pdf", stateOf: true };
 export const text: LightboxProps = { ...overlay, renderers };
 
 // @ts-expect-error The package root only provides the text renderer.

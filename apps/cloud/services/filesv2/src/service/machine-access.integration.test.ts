@@ -29,6 +29,7 @@ import { entryRefId } from "../resource-ref";
 import { filesService as service } from ".";
 import { verifyEditorToken } from "./collabora";
 import { FilesRoot } from "./filegate-facade";
+import { currentLinkActor } from "./machine-access";
 import { S3_ROOT } from "./s3-root";
 import { templateService } from "./templates";
 
@@ -39,7 +40,6 @@ suite("Files machine storage through actual API tokens", () => {
   let runtime: ProcessSync | undefined;
   let gateway: Awaited<ReturnType<typeof activityFilegate>> | undefined;
   let admin: Extract<RequestActor, { kind: "user" }>;
-  let personalAccountId: string;
   let client: Filegate;
   let office: ReturnType<typeof Bun.serve> | undefined;
   let oauthPrivateKey: CryptoKey;
@@ -113,6 +113,13 @@ suite("Files machine storage through actual API tokens", () => {
       idempotencyKey: Bun.randomUUIDv7(),
     };
   }
+  /** An account of the person for the keys of one test, because it ends with the last of its keys. */
+  async function personalAccount() {
+    if (admin.kind !== "user") throw new Error("Missing person");
+    const account = await serviceAccounts.createUserDelegated({ name: "Personal Files fixture", delegatedUserId: admin.user.id });
+    if (!account.ok) throw new Error("Delegated fixture account failed");
+    return account.data.id;
+  }
   async function revokedPublication(share: { id: string; url: string }, directory: string, revoke: () => Promise<unknown>) {
     const racingToken = new URL(share.url).pathname.split("/").at(-1)!;
     const racingUpload = await service.publicInboxUpload(racingToken, {
@@ -184,9 +191,6 @@ suite("Files machine storage through actual API tokens", () => {
     const user = await accounts.users.get({ id: adminId });
     if (!user) throw new Error("Missing administrator");
     admin = { kind: "user", user };
-    const personalAccount = await serviceAccounts.createUserDelegated({ name: "Personal Files fixture", delegatedUserId: user.id });
-    if (!personalAccount.ok) throw new Error("Delegated fixture account failed");
-    personalAccountId = personalAccount.data.id;
     await coreSettings.set("app.url", "http://files-machine.test");
     runtime = await startProcessSync({ application: "filesv2" });
     gateway = await activityFilegate();
@@ -431,6 +435,7 @@ suite("Files machine storage through actual API tokens", () => {
         await next();
       })
       .route("/", frontend);
+    const personalAccountId = await personalAccount();
     const issued = await serviceAccountCredentials.createApiToken({
       serviceAccountId: personalAccountId,
       name: "Editor Read ceiling",
@@ -618,6 +623,54 @@ suite("Files machine storage through actual API tokens", () => {
     }
   }, 60000);
 
+  test("a stored link never works for the account of an object or an app, also with a key without scopes", async () => {
+    for (const [resourceType, resourceId] of [
+      ["book", crypto.randomUUID()],
+      ["cloud.app", "contacts"],
+    ] as const) {
+      const created = await serviceAccounts.createResourceBound({ name: "Contacts key", appId: "contacts", resourceType, resourceId });
+      if (!created.ok) throw new Error(created.error.message);
+      const serviceAccount = created.data;
+      const stored = { kind: "service_account" as const, serviceAccount, delegatedUser: null, scopes: [] };
+      await expect(currentLinkActor(stored)).rejects.toMatchObject({ status: 403 });
+    }
+  });
+  test("links and editor sessions of an agent's key without scopes work, and an empty list still allows nothing", async () => {
+    const created = await serviceAccountCredentials.createServiceAccountWithKey({
+      owner: { type: "organization", kind: "agent", actor: admin.user },
+      name: "Files new key",
+    });
+    if (!created.ok) throw new Error(created.error.code);
+    const { token: key, credential } = created.data;
+    expect(credential.scopes).toBeNull();
+    const id = credential.serviceAccountId;
+    const storage = await service.createMachineStorage(call(), { ownerId: id, area: "cloud" });
+    const principal = { type: "service_account" as const, serviceAccountId: id };
+    await service.grantStorage(call(), storage.id, { path: "", principal, permission: "admin" });
+    const base = `/bases/${storage.baseId}`;
+    const linkPath = (url: string) => new URL(url).pathname.replace("/share/filesv2", "");
+    const opened = await data<{ id: string; url: string }>(
+      await request(key, `${base}/uploads`, "POST", {
+        idempotencyKey: Bun.randomUUIDv7(),
+        path: "report.odt",
+        size: 3,
+        onConflict: "error",
+      }),
+    );
+    expect((await publicRequest(`${linkPath(opened.url)}?segment=0`, { method: "PUT", body: "abc" })).status).toBe(200);
+    await data(await request(key, `${base}/uploads/${opened.id}/commit`, "POST", {}));
+    const download = await data<{ url: string }>(await request(key, `${base}/download`, "POST", { path: "report.odt" }));
+    const bytes = await publicRequest(linkPath(download.url));
+    expect({ status: bytes.status, body: await bytes.text() }).toEqual({ status: 200, body: "abc" });
+    const editor = await data<OfficeEditorLaunch>(await request(key, `${base}/editor`, "POST", { path: "report.odt" }));
+    const editorRef = new URL(new URL(editor.action).searchParams.get("WOPISrc")!).pathname.split("/").at(-1)!;
+    expect((await service.editorFileInfo(editor.token, editorRef)).UserCanWrite).toBe(true);
+
+    // The same link and session with a key from before that has an empty list.
+    await sql`UPDATE auth.service_account_credentials SET scopes = '{}' WHERE id = ${credential.id}::uuid`;
+    await denied(await publicRequest(linkPath(download.url)));
+    await expect(service.editorFileInfo(editor.token, editorRef)).rejects.toMatchObject({ status: 403 });
+  }, 60_000);
   for (const kind of ["agent", "standalone"] as const) {
     test(`${kind}: no grant, exact grants, path/resource/scope caps, transfers, sharing, revoke and disable`, async () => {
       const created = await serviceAccounts.createStandalone({ name: `Files ${kind}`, kind, createdBy: admin.user.id });
@@ -923,6 +976,7 @@ suite("Files machine storage through actual API tokens", () => {
       const humanLease = await service.download(call(), { baseId: storage.baseId, path: "note.txt" });
       const humanBytes = await publicRequest(new URL(humanLease.url).pathname.replace("/share/filesv2", ""));
       expect(await humanBytes.text()).toBe("abc");
+      const personalAccountId = await personalAccount();
       const personalKey = await serviceAccountCredentials.createApiToken({
         serviceAccountId: personalAccountId,
         name: `Personal ${kind} fixture`,
@@ -1004,11 +1058,13 @@ suite("Files machine storage through actual API tokens", () => {
           .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
           .sign(oauthPrivateKey);
       const administrative = await sign("admin");
-      const restricted = await Promise.all([sign("read"), sign("write")]);
+      const [readOnly, writeOnly] = await Promise.all([sign("read"), sign("write")]);
+      const restricted = [readOnly, writeOnly];
       const storageInput = { ownerId: owner.id, area: "cloud" };
       const grantsInput = { principal: { type: "user", userId: admin.user.id }, path: "", permission: "admin" };
+      await data(await request(readOnly, "/admin/machine-storage"));
+      expect((await request(writeOnly, "/admin/machine-storage")).status).toBe(403);
       for (const bearer of restricted) {
-        await data(await request(bearer, "/admin/machine-storage"));
         expect((await request(bearer, "/admin/machine-storage", "POST", storageInput)).status).toBe(403);
       }
       const [absent] = await sql<
@@ -1050,7 +1106,7 @@ suite("Files machine storage through actual API tokens", () => {
       let personal: string | null = null;
       if (delegated) {
         const credential = await serviceAccountCredentials.createApiToken({
-          serviceAccountId: personalAccountId,
+          serviceAccountId: await personalAccount(),
           name: "Personal share cleanup",
           scopes: [],
         });

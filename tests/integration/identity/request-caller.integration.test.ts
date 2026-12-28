@@ -15,6 +15,7 @@ import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import {
   type AuthContext,
+  actorCredentialScopeCeiling,
   auth,
   hasCredentialScope,
   type RequestAuthority,
@@ -22,6 +23,7 @@ import {
   requireInvocation,
   resolveDisplayNames,
 } from "../../../packages/cloud/src/server";
+import { credentialAllows } from "../../../packages/cloud/src/services/app-access";
 import { CODE_VERSION_MANDATE_WORKLOAD_TYPE, mandates } from "../../../packages/cloud/src/services/mandates";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
@@ -160,16 +162,16 @@ suiteFor(
   });
 
   /** Signs in directly, then through Core at the first application, then from there at the second one. */
-  const follow = async (credential: Parameters<typeof headersOf>[0]) => {
+  const follow = async (credential: Parameters<typeof headersOf>[0], options: { secondStatus?: number } = {}) => {
     expect((await signIn(credential)).status).toBe(204);
     const start = seen.direct!;
     expect((await dispatch({ authority: start.authority })).status).toBe(200);
-    expect(seen.secondStatus).toBe(200);
-    for (const step of [start, seen.first!, seen.second!]) expectSameRights(step);
+    expect(seen.secondStatus).toBe(options.secondStatus ?? 200);
+    for (const step of [start, seen.first!, ...(seen.second ? [seen.second] : [])]) expectSameRights(step);
     // One hop, then the next: only who passed the request on differs.
     expect(start.caller).toMatchObject({ relayedBy: null, mandate: null });
     expect(sorted(seen.first!.caller)).toEqual({ ...sorted(start.caller), relayedBy: "core" });
-    expect(sorted(seen.second!.caller)).toEqual({ ...sorted(start.caller), relayedBy: FIRST });
+    if (seen.second) expect(sorted(seen.second.caller)).toEqual({ ...sorted(start.caller), relayedBy: FIRST });
     return start;
   };
 
@@ -205,6 +207,28 @@ suiteFor(
     if (!created.ok) throw new Error(created.error.message);
     return created.data;
   };
+  /** An account of each owner with a key: `null` for a new one, a list for one from before. */
+  const keyOf = async (owner: "person" | "object" | "organization", scopes: string[] | null) => {
+    const account =
+      owner === "person"
+        ? await serviceAccounts.createUserDelegated({ name: "Laptop", delegatedUserId: ownerId })
+        : {
+            ok: true as const,
+            data: { id: await createAccount(owner === "object" ? "resource_bound" : "standalone", crypto.randomUUID()) },
+          };
+    if (!account.ok) throw new Error(account.error.message);
+    const created = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: "Laptop", scopes });
+    if (!created.ok) throw new Error(created.error.message);
+    return created.data;
+  };
+  /** What an application asks about the limit of a key: through Cloud, and by comparing names itself. */
+  const limitAt = ({ caller, authority }: Seen, appId: string) => ({
+    scopes: caller.credential?.scopes,
+    admitted: credentialAllows(authority, appId),
+    ceiling: actorCredentialScopeCeiling(authority, appId),
+    mayWrite: hasCredentialScope(authority, appId, "write"),
+    names: [...authority.scopes, ...(authority.actor.kind === "service_account" ? authority.actor.scopes : [])],
+  });
   const accessToken = async (body: Record<string, string>) => {
     const answer = await oauthRoutes.request("/oauth/token", {
       method: "POST",
@@ -411,6 +435,56 @@ suiteFor(
       credential: { kind: "api_key", id: created.data.credential.id, scopes: ["read", "write"], expiresAt },
     });
     expectNoPerson(start);
+  });
+
+  test("a key without scopes has no limit of its own, over two applications", async () => {
+    const noLimit = { scopes: null, admitted: true, ceiling: "admin" as const, mayWrite: true, names: [] };
+    // The key of a person from before says the same with an empty list.
+    for (const scopes of [null, []]) {
+      await follow({ bearer: (await keyOf("person", scopes)).token });
+      expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
+      expect(limitAt(seen.second!, SECOND)).toEqual(noLimit);
+      // An OAuth program without a scope loses the administrator role on the way, a key without scopes does not.
+      for (const step of [seen.direct, seen.first, seen.second]) expect(step?.caller.person?.roles).toContain("admin");
+    }
+    const { credential, token } = await keyOf("organization", null);
+    const start = await follow({ bearer: token });
+    expect(limitAt(start, FIRST)).toEqual(noLimit);
+    expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
+    expect(limitAt(seen.second!, SECOND)).toEqual(noLimit);
+    expectNoPerson(start);
+    // An application with an older `@k2b/cloud` expects a list here and refuses the whole call.
+    expect(decodeJwt(firstToken.replace("Bearer ", ""))).toMatchObject({ credential_id: credential.id, scopes: null });
+
+    seen.second = undefined;
+    await follow({ bearer: (await keyOf("object", null)).token }, { secondStatus: 403 });
+    expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
+    expect(limitAt(seen.first!, SECOND)).toMatchObject({ admitted: false });
+    expect(seen.second).toBeUndefined();
+  });
+
+  test("an empty list from before still opens nothing at an object or for the organization", async () => {
+    for (const owner of ["object", "organization"] as const) {
+      expect((await signIn({ bearer: (await keyOf(owner, [])).token })).status).toBe(204);
+      expect(limitAt(seen.direct!, FIRST), owner).toEqual({ scopes: [], admitted: false, ceiling: "none", mayWrite: false, names: [] });
+      expect((await dispatch({ authority: seen.direct!.authority })).status, owner).toBe(403);
+      expect(seen.first, owner).toBeUndefined();
+    }
+  });
+
+  test("a key that gets another limit on the way ends the call", async () => {
+    for (const [from, to] of [
+      [null, "{}"],
+      [["read"], null],
+    ] as const) {
+      const { credential, token } = await keyOf("organization", from && [...from]);
+      expect((await signIn({ bearer: token })).status).toBe(204);
+      beforeSecond = () => sql`UPDATE auth.service_account_credentials SET scopes = ${to}::text[] WHERE id = ${credential.id}::uuid`;
+      await dispatch({ authority: seen.direct!.authority });
+      expect(seen.first).toBeDefined();
+      expect(seen.secondStatus).toBe(403);
+      expect(seen.second).toBeUndefined();
+    }
   });
 
   test("Code of a person acts as the person, under its order and without a sign-in", async () => {

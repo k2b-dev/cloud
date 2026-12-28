@@ -25,7 +25,7 @@
 26 apps/cloud/services/core/src/migrate/core/app-approval.ts
 2 apps/cloud/services/core/src/migrate/core/app-bootstrap.ts
 3 apps/cloud/services/core/src/migrate/core/app-domains.ts
-73 apps/cloud/services/core/src/migrate/core/auth.ts
+72 apps/cloud/services/core/src/migrate/core/auth.ts
 3 apps/cloud/services/core/src/migrate/core/code-account-handles.ts
 7 apps/cloud/services/core/src/migrate/core/code-activation.ts
 8 apps/cloud/services/core/src/migrate/core/code-activity.ts

@@ -134,6 +134,7 @@ export default ssr<AuthContext>(async (c) => {
                   availability: initial.result.availability,
                   root: initial.result.root,
                   issue: initial.result.issue,
+                  deletedObjectDays: initial.result.deletedObjectDays,
                 }
               : location.view === "templates"
                 ? { view: "templates", location, templates }

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
@@ -241,6 +242,48 @@ describe("Grids v2 SQL console", () => {
     for (let i = 0; i < SAVED_MAX; i++) must(await saveSql(id, { name: `Abfrage ${i}`, sql: "SELECT 1" }, ben.caller));
     expect(status(await saveSql(id, { name: "Eine zu viel", sql: "SELECT 1" }, ben.caller))).toBe(409);
     expect(must(await listSaved(id, ben.caller)).total).toBe(SAVED_MAX);
+  });
+
+  baseTest("the API keys of one person share runs and saved queries, also after a key has ended", async () => {
+    const id = await workshop();
+    const keyOf = async ({ user }: typeof ben, name: string): Promise<BaseCaller> => {
+      const account = must(await serviceAccounts.createUserDelegated({ name, delegatedUserId: user.id }));
+      return testCaller({
+        actor: {
+          kind: "service_account",
+          serviceAccount: account,
+          delegatedUser: user,
+          scopes: [],
+          unscoped: true,
+          credentialId: testUuid(),
+        },
+        accessSubject: { type: "user", userId: user.id, delegatedByServiceAccountId: account.id },
+      });
+    };
+    const [first, second, stranger] = [await keyOf(ben, "Laptop"), await keyOf(ben, "Server"), await keyOf(anna, "Laptop")];
+    const saved = must(await saveSql(id, { name: "Bestand", sql: "SELECT bestand FROM teile" }, first));
+    must(await runSql(id, "SELECT 1", first));
+    // The key ends, and with it its account.
+    if (first.actor.kind !== "service_account") throw new Error("Missing key");
+    must(await serviceAccounts.setStatus({ id: first.actor.serviceAccount.id, status: "disabled" }));
+
+    expect(must(await listSaved(id, second)).items.map((query) => query.id)).toEqual([saved.id]);
+    expect(must(await listRuns(id, second)).items.map((run) => run.sql)).toEqual(["SELECT 1"]);
+    expect(must(await getSaved(id, saved.id, second)).name).toBe("Bestand");
+    expect(must(await changeSaved(id, saved.id, { name: "Lager" }, second)).name).toBe("Lager");
+    // The limits count for the person, not for each key.
+    await sql`INSERT INTO grids.sql_saved (base_id, owner, name, sql)
+      SELECT ${id}::uuid, ${`service_account:${first.actor.serviceAccount.id}`}, 'Query ' || n, 'SELECT 1' FROM generate_series(2, ${SAVED_MAX}::int) n`;
+    expect(status(await saveSql(id, { name: "Too many", sql: "SELECT 1" }, second))).toBe(409);
+    // Neither the key of another person nor a browser of the same person sees them, as before.
+    for (const other of [stranger, ben.caller]) {
+      expect(must(await listSaved(id, other)).items).toEqual([]);
+      expect(must(await listRuns(id, other)).items).toEqual([]);
+      expect(status(await getSaved(id, saved.id, other))).toBe(404);
+      expect(status(await deleteSaved(id, saved.id, other))).toBe(404);
+    }
+    must(await deleteSaved(id, saved.id, second));
+    expect(status(await getSaved(id, saved.id, second))).toBe(404);
   });
 
   baseTest("the route answers an outcome, refuses a text over 16 KiB and keeps others out", async () => {

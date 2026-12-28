@@ -1,5 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { accounts } from "@k2b/cloud/services";
+import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { Lock } from "@k2b/sync";
 import {
@@ -81,7 +81,9 @@ const holderFromContext = (context: MailRequestContext): DraftLeaseHolder => {
   };
 };
 
-const sameHolder = (left: DraftLeaseHolder, right: DraftLeaseHolder): boolean => left.kind === right.kind && left.id === right.id;
+/** The API keys of one person are one holder, like the tabs and devices of a person. */
+const sameHolder = async (current: DraftLeaseHolder, asking: DraftLeaseHolder): Promise<boolean> =>
+  current.kind === asking.kind && (current.id === asking.id || (await serviceAccounts.ownIds(asking)).includes(current.id));
 
 const resolveAuthorizedDraft = async (params: {
   context: MailRequestContext;
@@ -193,7 +195,7 @@ export const acquireDraftLease = async (params: {
     if (current) {
       // Ownership belongs to a person, including their tabs, popouts and devices.
       // Each editor still saves against its own revision; a shared token never bypasses CAS.
-      if (sameHolder(current.value.holder, holder)) {
+      if (await sameHolder(current.value.holder, holder)) {
         const lock = restoreLock(current.value.lock);
         if (!(await leaseMutex().extend(lock, { ttlMs: DRAFT_LEASE_TTL_MS }))) {
           await leaseStore().delete({ tenantId: draft.data, key: "lease" });
@@ -285,7 +287,7 @@ export const requireDraftLeaseAvailable = async (params: {
     const current = await currentEntry(params.draftId);
     if (
       !current ||
-      sameHolder(current.value.holder, holder) ||
+      (await sameHolder(current.value.holder, holder)) ||
       !(await leaseHolderMayEdit(current.value.holder, params.mailboxId, params.draftId))
     )
       return ok();
@@ -301,7 +303,7 @@ export const requireDraftLeaseAvailable = async (params: {
 
 const ownedEntry = async (draftId: string, holder: DraftLeaseHolder, token: string): Promise<DraftLeaseEntry | null> => {
   const entry = await currentEntry(draftId);
-  return entry && sameHolder(entry.value.holder, holder) && entry.value.token === token ? entry.value : null;
+  return entry && entry.value.token === token && (await sameHolder(entry.value.holder, holder)) ? entry.value : null;
 };
 
 export const withOwnedDraftLease = async <T>(params: {

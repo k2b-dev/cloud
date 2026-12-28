@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { authorizedId, createPermissionContext, type RequestAuthority } from "@k2b/cloud/server";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { itemEventState, publishItemUpdated } from "../app-events";
 import type { MutationResult } from "../contracts";
 import { spaceRule } from "../permissions";
@@ -19,7 +20,11 @@ export const read = async (itemId: string, db: Db = sql): Promise<TaskWork> => {
 
 type WorkClaim = NonNullable<TaskWork["claim"]>;
 
-const heldBy = (claim: WorkClaim, actor: activity.SpaceActivityIdentity) => claim.actor.kind === actor.kind && claim.actor.id === actor.id;
+/** The API keys of one person hold a claim together: work goes on with a new key after the old one has ended. */
+const heldBy = async (claim: WorkClaim, { kind, id }: activity.SpaceActivityIdentity, db: Db) =>
+  claim.actor.kind === kind &&
+  id !== null &&
+  (claim.actor.id === id || (await serviceAccounts.ownIds({ kind, id }, db)).includes(claim.actor.id));
 const claimed = {
   ok: false,
   error: "Task is claimed; release its current claim before changing ownership or completing it",
@@ -43,10 +48,10 @@ export const checkClaim = async (
   const { claim } = await read(itemId, db);
   if (claim && force) {
     if (claim.id !== claimId) return { ok: false, error: "Task claim changed; read its current state before taking it over", status: 409 };
-    return { ok: true, data: heldBy(claim, actor) ? null : claim };
+    return { ok: true, data: (await heldBy(claim, actor, db)) ? null : claim };
   }
   if (claimId && !force && claim?.id !== claimId) return { ok: false, error: "Task claim is no longer active", status: 409 };
-  if (claim && (claim.id !== claimId || !heldBy(claim, actor))) return claimed;
+  if (claim && (claim.id !== claimId || !(await heldBy(claim, actor, db)))) return claimed;
   return { ok: true, data: null };
 };
 
@@ -134,13 +139,14 @@ export const change = async (params: {
       `;
       if (blocked?.blocked) return { ok: false, error: "Complete all blocking tasks first", status: 409 };
       // A retry of the current claim returns it; any other claim competes with it.
-      if (work.claim) return work.claim.id === params.claimId && heldBy(work.claim, params.actor) ? { ok: true, data: work } : claimed;
+      if (work.claim)
+        return work.claim.id === params.claimId && (await heldBy(work.claim, params.actor, tx)) ? { ok: true, data: work } : claimed;
       work.claim = { id: params.claimId, actor: params.actor, claimedAt: new Date().toISOString() };
     } else {
       if (params.force && params.operation === "release") {
         if (!work.claim || work.claim.id !== params.claimId)
           return { ok: false, error: "Task claim changed; read its current state before releasing", status: 409 };
-        if (!heldBy(work.claim, params.actor)) takenOver = work.claim;
+        if (!(await heldBy(work.claim, params.actor, tx))) takenOver = work.claim;
       } else {
         const check = await checkClaim(params.itemId, params.actor, params.claimId, tx);
         if (!check.ok) return check;

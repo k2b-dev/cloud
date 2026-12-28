@@ -639,7 +639,9 @@ export const listSourceApiKeys = async (params: {
   return ok(
     keys.items.map((item) => {
       const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-      return { ...credential, permission: sourceApiKeyPermission(credential.scopes) };
+      // Pulse compares scopes by name, so a key without scopes sends nothing here yet.
+      const scopes = credential.scopes ?? [];
+      return { ...credential, scopes, permission: sourceApiKeyPermission(scopes) };
     }),
   );
 };

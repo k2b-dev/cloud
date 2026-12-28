@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { ItemFilterSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { testAuthority } from "../permissions.test-fixture";
 import * as comments from "./comments";
 import * as dependencies from "./item-dependencies";
-import { get, listFiltered, move, setCompleted } from "./items";
+import { create, get, listFiltered, move, setCompleted } from "./items";
 import { change, read } from "./task-work";
 
 const suite = databaseSuite();
@@ -247,6 +248,57 @@ suite("Spaces agent work", () => {
       await sql`DELETE FROM spaces.spaces WHERE id = ${spaceId}::uuid`;
       for (const grant of grants) await sql`DELETE FROM auth.access WHERE id = ${grant.id}::uuid`;
       for (const account of accounts) await sql`DELETE FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
+    }
+  });
+
+  test("the API keys of one person hold a claim and repeat a request together, another person's key does not", async () => {
+    const [space] = await sql<
+      { id: string }[]
+    >`INSERT INTO spaces.spaces (short_id, name) VALUES (${newShortId()}, 'Personal keys') RETURNING id`;
+    const spaceId = space!.id;
+    const people = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile)
+      VALUES (${`claim-a-${crypto.randomUUID()}`}, 'local', 'user'), (${`claim-b-${crypto.randomUUID()}`}, 'local', 'user') RETURNING id`;
+    try {
+      const keyOf = async (userId: string) => {
+        const [grant] = await sql<
+          { id: string }[]
+        >`INSERT INTO auth.access (user_id, permission) VALUES (${userId}::uuid, 'write') RETURNING id`;
+        await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceId}::uuid, ${grant!.id}::uuid)`;
+        const account = await serviceAccounts.createUserDelegated({ name: "Personal key", delegatedUserId: userId });
+        if (!account.ok) throw new Error(account.error.message);
+        return {
+          actor: { kind: "service_account" as const, id: account.data.id },
+          authority: testAuthority({ type: "user", userId }, spaceId),
+        };
+      };
+      const [first, second, stranger] = [await keyOf(people[0]!.id), await keyOf(people[0]!.id), await keyOf(people[1]!.id)];
+      const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name, rank, is_done)
+        VALUES (${newShortId()}, ${spaceId}::uuid, 'Open', 1024, false) RETURNING id`;
+      const add = ({ actor, authority }: typeof first) =>
+        create({
+          spaceId,
+          data: { columnId: column!.id, title: "Order parts", requestKey: "retry" },
+          createdBy: null,
+          actor,
+          access: authority,
+        });
+      const made = await add(first);
+      if (!made.ok) throw new Error(made.error);
+      const itemId = made.data.id;
+      expect(await add(second)).toMatchObject({ ok: true, data: { id: itemId } });
+      const other = await add(stranger);
+      expect(other.ok && other.data.id !== itemId).toBe(true);
+
+      const claimId = crypto.randomUUID();
+      expect((await change({ itemId, spaceId, ...first, operation: "claim", claimId })).ok).toBe(true);
+      await serviceAccounts.setStatus({ id: first.actor.id, status: "disabled" });
+      const progress = (key: typeof first) => change({ itemId, spaceId, ...key, operation: "progress", claimId, content: "Ordered" });
+      expect(await progress(stranger)).toMatchObject({ ok: false, status: 409 });
+      expect(await progress(second)).toMatchObject({ ok: true });
+      expect(await change({ itemId, spaceId, ...second, operation: "release", claimId })).toMatchObject({ ok: true });
+    } finally {
+      await sql`DELETE FROM spaces.spaces WHERE id = ${spaceId}::uuid`;
+      for (const { id } of people) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
     }
   });
 

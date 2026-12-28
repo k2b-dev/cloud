@@ -10,6 +10,7 @@ import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-a
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
+import { signedInLimit } from "../../../../../../scripts/fixtures/personal-api-keys";
 import { mailCapabilities } from "../capabilities";
 import { MailboxListInputSchema } from "../capability-contracts";
 import { newShortId } from "../lib/short-id";
@@ -98,7 +99,7 @@ suite("Mail REST access for service-account credentials", () => {
         kind: "service_account",
         serviceAccount: authenticated.serviceAccount,
         delegatedUser: null,
-        scopes: authenticated.credential.scopes,
+        ...signedInLimit(authenticated.credential),
         credentialId: authenticated.credential.id,
         credentialExpiresAt: authenticated.credential.expiresAt,
       },
@@ -303,7 +304,7 @@ suite("Mail REST access for service-account credentials", () => {
       name: `personal ${suffix}`,
     });
     if (!personal.ok) throw new Error(personal.error.message);
-    expect(personal.data.credential.scopes).toEqual([]);
+    expect(personal.data.credential.scopes).toBeNull();
     expect(await listedPermission(personal.data.token)).toBe("admin");
     expect((await createTag(personal.data.token)).status).toBe(200);
   });
@@ -444,7 +445,7 @@ suite("Mail REST access for service-account credentials", () => {
           kind: "service_account",
           serviceAccount: authenticated.serviceAccount,
           delegatedUser: null,
-          scopes: authenticated.credential.scopes,
+          ...signedInLimit(authenticated.credential),
           credentialId: authenticated.credential.id,
           credentialExpiresAt: authenticated.credential.expiresAt,
         },
@@ -474,7 +475,7 @@ suite("Mail REST access for service-account credentials", () => {
         initiator_actor_id: null,
         access_subject_kind: "service_account",
         access_subject_id: accountId,
-        credential_scopes: authenticated.credential.scopes,
+        credential_scopes: authenticated.credential.scopes ?? [],
         credential_id: authenticated.credential.id,
         credential_expires_at: authenticated.credential.expiresAt,
       };
