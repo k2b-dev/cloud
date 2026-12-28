@@ -303,6 +303,8 @@ const places = (page: Page) =>
   });
 const shot = async (page: Page, file: string) => {
   if (!shots) return;
+  // away from the button that was pressed last: it would show its hover
+  await page.mouse.move(4, page.viewportSize()!.height - 4);
   await settled(page);
   await page.screenshot({ path: `${shots}/${file}.png` });
 };

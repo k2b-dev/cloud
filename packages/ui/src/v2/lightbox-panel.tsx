@@ -71,14 +71,18 @@ const Parts = (props: PanelProps & { below?: boolean }): JSX.Element => {
 export const LightboxPanel = (props: PanelProps & { ref: (panel: HTMLElement) => void; file: unknown }): JSX.Element => {
   const t = useLightboxMessages();
   let panel!: HTMLElement;
-  /** What has the focus in here. It can leave with the file it belongs to; the keys then stay in the panel. */
+  /**
+   * What has the focus in here. It can leave with the file it belongs to; the keys then stay in the panel, unless the
+   * file's own view took the focus, as a PDF does when a newer state has no such page any more.
+   */
   let held: Element | undefined;
   createEffect(
     on(
       () => [props.file, props.tab],
-      () => {
-        if (held && !held.isConnected && document.activeElement === document.body) panel.focus({ preventScroll: true });
-      },
+      () =>
+        queueMicrotask(() => {
+          if (held && !held.isConnected && document.activeElement === document.body) panel.focus({ preventScroll: true });
+        }),
       { defer: true },
     ),
   );

@@ -10,7 +10,7 @@ import {
   onCleanup,
   onMount,
 } from "solid-js";
-import { clampZoom, type FitMode, fitAcross, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
+import { barWidth, clampZoom, type FitMode, fitAcross, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
 
 /**
  * A picture on its sheet. Its zoom counts from the picture's own size: it opens fitted into the view, never larger than
@@ -71,6 +71,8 @@ export const LightboxImage = (props: {
     const value = clampZoom(mode === "width" ? across() : mode === "page" ? whole : Math.min(1, whole));
     props.place.start = mode === "start" ? value : undefined;
     props.onScale(value);
+    // WebKit keeps the ground as wide as before its new scroll bar until the area is laid out again
+    barWidth(area);
   };
 
   /** What stays where it is while the picture grows or turns: a place in the view and the point of the sheet under it. */

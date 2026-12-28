@@ -16405,11 +16405,10 @@
     translate: none !important;
   }
 }
-/* A swipe on the sheet scrolls its host. Core keeps every scroll inside a modal in the box it began in, and Chromium
-   takes the clipped sheet itself for such a box, so the swipe ended there and nothing moved. The host keeps the scroll
-   from the page. */
+/* A swipe on the sheet scrolls its host. Core writes `contain` on the sheet itself, and Chromium keeps the scroll in such
+   a box also where the box only clips, so the swipe ended there and nothing moved. The host keeps it from the page. */
 .k2-ui [data-presentation="sheet"][data-driver="scroll-snap"] {
-  overscroll-behavior: auto;
+  overscroll-behavior: auto !important;
 }
 /* On a small touch screen the dialog is a sheet (core's presentation "auto"): the whole width at the bottom, its top
    corners round, as high as its content up to most of the screen; a swipe down closes it. */

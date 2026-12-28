@@ -631,7 +631,7 @@ describe("a newer state of the shown file", () => {
       // the page under the focus is gone: the keys go to the document
       await give(page, 3, { pages: 3 });
       await stateShows(page, root, 3);
-      expect(await page.locator(".k2-lightbox-pdf").evaluate((area) => document.activeElement === area)).toBe(true);
+      expect(await page.evaluate(() => document.activeElement?.className)).toBe("k2-lightbox-pdf");
     } finally {
       await page.context().close();
     }
