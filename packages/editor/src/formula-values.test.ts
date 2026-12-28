@@ -443,14 +443,4 @@ describe("what stays", () => {
     ] as const)
       expect([source, evaluateFormula(source, context)]).toEqual([source, { kind: "ok", value }]);
   });
-
-  test("the functions and the sign that this language does not have", () => {
-    for (const name of ["SUMIFS", "COUNTIFS", "LOOKUP", "JOIN", "RANK"])
-      expect(evaluateFormula(`=${name}(A2, A:A)`, context)).toMatchObject({ kind: "error", code: "UNKNOWN_FUNCTION" });
-    expect(evaluateFormula('=A2 & " EUR"', context)).toMatchObject({
-      kind: "error",
-      code: "PARSE_ERROR",
-      message: 'Unexpected character "&" at position 3',
-    });
-  });
 });

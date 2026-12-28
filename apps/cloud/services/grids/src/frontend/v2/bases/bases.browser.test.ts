@@ -249,7 +249,7 @@ describe("Grids v2 › bases", () => {
         // Compare the failure transition with the same overlay state: opening a phone sheet can scroll its ancestors.
         const pending = await table.boundingBox();
         finish?.();
-        await tab.getByText("Die Base ließ sich nicht löschen.", { exact: true }).waitFor();
+        await tab.locator('[data-k2-part="Toast"]').getByText("Die Base ließ sich nicht löschen.", { exact: true }).waitFor();
         await tab.getByText("Wird verschoben…", { exact: true }).waitFor({ state: "detached" });
         expect(await table.boundingBox()).toEqual(pending);
         expect(errors).toEqual([]);
@@ -698,7 +698,7 @@ describe("Grids v2 › bases", () => {
       await b.getByRole("textbox", { name: "Grund" }).fill("Vergleich geschlossen");
       answer();
       await holds.getByText("Betriebsprüfung 2026").waitFor({ state: "detached" });
-      await tab.getByText("„Betriebsprüfung 2026“ ist aufgehoben.").waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("„Betriebsprüfung 2026“ ist aufgehoben.").waitFor();
       // B stays open with what was typed, and can be sent
       await b.waitFor({ state: "visible" });
       expect(await b.getByRole("textbox", { name: "Grund" }).inputValue()).toBe("Vergleich geschlossen");

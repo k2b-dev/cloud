@@ -961,7 +961,7 @@ describe("Venue feedback page on v2", () => {
         await tab.getByRole("button", { name: "Erneut senden" }).click({ force: true });
         expect(sends.length).toBe(2);
         release(201);
-        await tab.getByText("Danke für dein Feedback!").waitFor();
+        await tab.locator("main").getByText("Danke für dein Feedback!").waitFor();
         const thanks = (await tab.locator("main").innerText()).replace(/\s+/g, " ");
         expect(thanks).toContain("Es ist anonym angekommen.");
         // the stars that were sent, as one picture with their words
