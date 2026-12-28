@@ -30,7 +30,9 @@ const ROWS: [entry: string, decision: Decision, leftOut?: Decision][] = [
   ["PageLayout", "kept"], // How the window shows pages at first.
   ["PageMode", "kept"], // Which list the window shows at first.
   ["Threads", "kept", "gone"], // Each article names its own places on pages, and leads from one page to the next.
-  ["StructTreeRoot", "anew"], // Each tag names its own page. The order of the tags stays, and a notice says so.
+  // Each tag names its own page. The order of the tags stays, and a notice says so. One tag can describe many pages and lead to anything,
+  // so nobody can tell for sure what of the tree belongs to some pages only.
+  ["StructTreeRoot", "anew", "gone"],
   ["Metadata", "kept"], // Title, author and dates.
   ["SpiderInfo", "kept", "gone"], // Where pages of the web came from.
   ["PieceInfo", "kept", "gone"], // Private data of programs. Some store the whole document here once more.
@@ -141,8 +143,6 @@ const WRITTEN = {
   PageLabels: "Kids Nums Limits Type S P St",
   "Names.Dests": "Kids Names Limits",
   "Names.EmbeddedFiles": "Kids Names Limits",
-  "StructTreeRoot.ParentTree": "Kids Nums Limits",
-  "StructTreeRoot.IDTree": "Kids Names Limits",
 };
 const KNOWN = new Map(Object.entries(WRITTEN).map(([part, keys]) => [part, new Set(keys.split(" "))]));
 /** Entries of the page tree that the result writes itself. */
@@ -160,45 +160,35 @@ const looker = (source: Source) => {
   };
   return { found, look };
 };
-/** What programs added to the lists of names and numbers. `tags`: to those of the tags. */
+/** What programs added to the lists of names and numbers. */
 const addedToLists = perSource(async (source: Source, pace: Pace) => {
   const { catalog } = source;
   const names = source.dict(catalog.get(name("Names")));
-  const tagTree = source.dict(catalog.get(name("StructTreeRoot")));
-  const labels = catalog.get(name("PageLabels"));
-  const read = async (trees: readonly (readonly [keyof typeof WRITTEN, PDFObject | undefined])[]) => {
-    const { found, look } = looker(source);
-    for (const [part, tree] of trees) {
-      const open = [tree];
-      while (open.length > 0) {
-        const node = source.dict(open.pop());
-        if (look(part, node)) for (const kid of source.array(node!.get(name("Kids")))) open.push(kid);
-        if (pace.due) await pace.pause();
-      }
-      if (part === "PageLabels") for (const [, label] of source.tree(tree, "Nums")) look(part, source.dict(label));
+  const { found, look } = looker(source);
+  const trees: readonly (readonly [keyof typeof WRITTEN, PDFObject | undefined])[] = [
+    ["PageLabels", catalog.get(name("PageLabels"))],
+    ["Names.Dests", names?.get(name("Dests"))],
+    ["Names.EmbeddedFiles", names?.get(name("EmbeddedFiles"))],
+  ];
+  for (const [part, tree] of trees) {
+    const open = [tree];
+    while (open.length > 0) {
+      const node = source.dict(open.pop());
+      if (look(part, node)) for (const kid of source.array(node!.get(name("Kids")))) open.push(kid);
+      if (pace.due) await pace.pause();
     }
-    return found;
-  };
-  return {
-    document: await read([
-      ["PageLabels", labels],
-      ["Names.Dests", names?.get(name("Dests"))],
-      ["Names.EmbeddedFiles", names?.get(name("EmbeddedFiles"))],
-    ]),
-    tags: await read([
-      ["StructTreeRoot.ParentTree", tagTree?.get(name("ParentTree"))],
-      ["StructTreeRoot.IDTree", tagTree?.get(name("IDTree"))],
-    ]),
-  };
+    if (part === "PageLabels") for (const [, label] of source.tree(tree, "Nums")) look(part, source.dict(label));
+  }
+  return found;
 });
 
 /**
  * What programs added to such parts. The file keeps what they added to its list of bookmarks or to the top of its page tree if
- * `bookmarks` or `top` is set. `tags`: the lists of tags are written anew as well.
+ * `bookmarks` or `top` is set.
  */
 export const addedEntries = async (
   source: Source,
-  { bookmarks, top, tags }: { bookmarks: boolean; top: boolean; tags: boolean },
+  { bookmarks, top }: { bookmarks: boolean; top: boolean },
   pace: Pace,
 ): Promise<ReadonlySet<string>> => {
   const { found, look } = looker(source);
@@ -206,6 +196,5 @@ export const addedEntries = async (
   const root = source.dict(source.catalog.get(name("Pages")));
   for (const level of source.levels) if (!top || level !== root) look("Pages", level);
   if (!bookmarks) look("Outlines", source.dict(source.catalog.get(name("Outlines"))));
-  const lists = await addedToLists(source, pace);
-  return new Set([...found, ...lists.document, ...(tags ? lists.tags : [])]);
+  return new Set([...found, ...(await addedToLists(source, pace))]);
 };

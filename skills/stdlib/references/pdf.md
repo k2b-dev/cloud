@@ -49,17 +49,15 @@ Always handle `notices`. Write the texts in the application. Codes of `PdfNotice
 `signature_invalidated`, `attachments_removed`, `xfa_removed`, `bookmarks_removed`,
 `links_removed`, `destinations_removed`, `reading_order_unchanged` and
 `document_entry_removed`. `extractPages` and `split` return `PdfLeftOutNotice`, which adds
-`form_fields_removed`, `layers_removed` and `tag_texts_kept`. The last one says that a tag covers a remaining
-page and also something that is gone, and that a text for both, such as a description, stays as a whole.
+`form_fields_removed` and `layers_removed`.
 `form_fields_removed`, `layers_removed` and `attachments_removed` have a `count`. Show this number. In
 `PdfLeftOutNotice`, the lists `fields`, `layers` and `files` beside it end after the first 1,000 names.
 
-`document_entry_removed` with `StructTreeRoot` says that all tags for screen readers are gone, because
-something in them has a form that the functions cannot place on a page, or also belongs to another part of
-the document. The rest of the file stays.
+`extractPages` and `split` always leave out the structure for screen readers (tags) when a page is missing, with
+`document_entry_removed` and `StructTreeRoot`. Tell people that the original keeps it. If all pages stay, so do the tags.
 
 `extractPages` and `split` leave out what only the other pages show: pictures, fonts, comments,
-fields, tags, bookmarks and attached files. An entry that leads to something the functions do not
+fields, bookmarks and attached files. An entry that leads to something the functions do not
 know goes as well, with `document_entry_removed` such as `Annot.IRT`. If a file writes something in
 a form that the standard does not allow and nobody can tell to which page it belongs, these two
 functions refuse it with `UNSUPPORTED`, for example for a comment without a `Subtype`. Metadata, scripts and

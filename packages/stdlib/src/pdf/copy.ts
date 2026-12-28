@@ -11,6 +11,7 @@ import {
   PDFRef,
   type PDFString,
 } from "@cantoo/pdf-lib";
+import { decisionOf } from "./entries";
 import { type Files, streamsOf } from "./files";
 import type { FramePart } from "./frame";
 import type { LeaveOut } from "./leave-out";
@@ -35,6 +36,12 @@ const NEXT = name("Next");
 const RESOURCES = name("Resources");
 const DR = name("DR");
 const PARENT = name("Parent");
+const ANNOTS = name("Annots");
+const A = name("A");
+/** Numbers in the list of tags, at pages, comments and drawings. */
+const TAG_NUMBERS = new Set(["StructParents", "StructParent"].map(name));
+/** Tags that a bookmark or an action names beside its page. */
+const TAG_TARGETS = new Set(["SE", "SD"].map(name));
 
 /** All pages of a file, also those that were taken out before or belong to an older state of it. */
 export const allPages = perSource((source: Source, pages: readonly SourcePage[]) => {
@@ -128,16 +135,17 @@ export class Copier {
   readonly brought = new Set<PDFDict>();
   /** Set when the result does not have all pages of the file. */
   partial?: LeaveOut;
+  /** Set when the file has tags and the result has none of them. */
+  untagged = false;
   lostLinks = 0;
   private readonly copies = new Map<PDFRef, PDFRef>();
   private queue: [ref: PDFRef, quiet: boolean][] = [];
-  /** Tags that something named before the pages were copied. */
-  private waiting: [ref: PDFRef, quiet: boolean][] = [];
   private readonly anyPage: ReadonlySet<PDFObject>;
   /** Attached files that nothing in the document shows. */
   readonly strayFiles = new Set<string>();
   private readonly once = new Map<PDFObject, PDFObject>();
   private readonly losses = new Map<PDFDict, Loss>();
+  private readonly comments = new Map<PDFRef, readonly (number | undefined)[]>();
 
   constructor(
     readonly source: Source,
@@ -173,16 +181,11 @@ export class Copier {
       this.partial?.grammar.roles.give(dict, role);
     }
   }
-  /** Copies everything that was referred to so far. `tags`: also the tags, which must wait until the pages are copied. */
-  async drain(pace: Pace, tags = true) {
-    if (tags) this.queue = [...this.waiting.splice(0), ...this.queue];
+  /** Copies everything that was referred to so far. */
+  async drain(pace: Pace) {
     for (let next = this.queue.pop(); next; next = this.queue.pop()) {
       const [ref, quiet] = next;
       const value = this.source.get(ref);
-      if (!tags && value instanceof PDFDict && this.partial?.grammar.roles.has(value, "tag")) {
-        this.waiting.push(next);
-        continue;
-      }
       this.quiet = quiet;
       if (value) {
         await this.partial?.resources.enter(value, pace);
@@ -308,7 +311,7 @@ export class Copier {
     const { partial } = this;
     const isPlace = partial?.grammar.roles.has(original, "place");
     for (const [key, value] of this.source.entriesToCopy(from)) {
-      if (skip?.has(key)) continue;
+      if (skip?.has(key) || (this.untagged && this.isForTags(original, key, value))) continue;
       this.source.grow(key.asString().length);
       if (partial && (key === RESOURCES || key === DR) && partial.grammar.roles.leads(original, key, "resources")) {
         const list = key === RESOURCES && partial.resources.lists.get(original);
@@ -355,13 +358,19 @@ export class Copier {
     this.quiet = quiet;
     return out;
   }
+  /** The entry only leads into the tags. The notice about them says that it is gone. */
+  private isForTags(dict: PDFDict, key: PDFName, value: PDFObject) {
+    const { roles } = this.source;
+    if (TAG_NUMBERS.has(key)) return roles.has(dict, "page", "annotation", "xobject");
+    return TAG_TARGETS.has(key) && roles.has(dict, "bookmark", "action") && this.hasGap(value);
+  }
   /**
    * The entry leads back, or to other parts of what holds it. It gets shorter with the pages, and nothing on a page is lost. The
    * window of a comment is different: what it names there is the comment that it shows.
    */
   private leadsBack(dict: PDFDict, key: PDFName) {
     const { roles } = this.partial!.grammar;
-    if (!roles.has(dict, "annotation")) return roles.has(dict, "tag") && (key === P || key === name("Pg"));
+    if (!roles.has(dict, "annotation")) return false;
     return key === P || key === KIDS || (key === PARENT && this.source.get(dict.get(name("Subtype"))) !== name("Popup"));
   }
   private reference(ref: PDFRef): PDFObject {
@@ -371,7 +380,7 @@ export class Copier {
       const target = this.source.peekValue(ref);
       const old = this.source.roles.past.has(ref) || this.lacksPage(ref);
       if (!this.quiet && (old || (!place && target instanceof PDFDict && this.isFrame(target)))) this.lostEntries.add("Private");
-      if (place && !place.whole && !this.isGone(ref)) this.lostEntries.add(place.part);
+      if (place && !this.hasPlace(place) && !this.isGone(ref)) this.lostEntries.add(place.part);
       return PDFNull;
     }
     const known = this.copies.get(ref);
@@ -386,12 +395,16 @@ export class Copier {
     this.queue.push([ref, this.quiet]);
     return copy;
   }
+  /** The result has this part of the frame as well. */
+  private hasPlace({ part, whole }: FramePart) {
+    return whole && decisionOf(part, this) !== "gone";
+  }
   /** The object is in the file but gets no place in the result. */
   private leadsNowhere(ref: PDFRef): boolean {
     if (this.isGone(ref)) return true;
     if (this.copies.has(ref)) return false;
     const place = this.frame.get(ref);
-    if (place) return !place.whole;
+    if (place) return !this.hasPlace(place);
     if (this.source.roles.frame.get(ref) === CATALOG) return false;
     const target = this.source.get(ref);
     return target instanceof PDFDict && (this.isFrame(target) || this.dropsFile(target));
@@ -419,10 +432,10 @@ export class Copier {
     this.give(place, "place");
     return place;
   }
-  /** The view names a page or a tag of the result, and nothing else that would come along. */
+  /** The view names a page of the result, and nothing else that would come along. */
   private isWholePlace(view: PDFArray, page: PDFObject) {
     const { grammar } = this.partial!;
-    const known = !this.isGone(page) && (this.anyPage.has(page) || grammar.fits(page, "tag"));
+    const known = !this.isGone(page) && this.anyPage.has(page);
     return (
       known &&
       this.source
@@ -449,8 +462,30 @@ export class Copier {
     if (!place) return true;
     const page = pageOf(this.source, this.all, place);
     const position = page && this.kept.get(page);
-    if (position !== undefined) this.replaced.set(target, altered(this.source, target, [[P, PDFNumber.of(position)]]));
-    return position !== undefined;
+    if (position === undefined) return false;
+    const changes: [PDFName, PDFObject][] = [[P, PDFNumber.of(position)]];
+    // The comment with the file can be a number as well. The result has no empty places among the comments of a page.
+    const number = this.source.number(target.get(A));
+    if (number !== undefined) {
+      const places = this.commentPlaces(page!);
+      const next = places[number];
+      if (next === undefined && number < places.length) return false;
+      if (next !== undefined) changes.push([A, PDFNumber.of(next)]);
+    }
+    this.replaced.set(target, altered(this.source, target, changes));
+    return true;
+  }
+  /** The place in the result of each comment of a page. Undefined for one that the result does not have. */
+  private commentPlaces(page: PDFRef): readonly (number | undefined)[] {
+    const known = this.comments.get(page);
+    if (known) return known;
+    const items = this.source.items(this.source.dict(page)!, ANNOTS);
+    this.source.spend(items.length);
+    let next = 0;
+    const isComment = (value: PDFObject) => !this.lacks(value) && (!this.partial || this.partial.grammar.fits(value, "annotation"));
+    const places = items.map((value) => (isComment(value) ? next++ : undefined));
+    this.comments.set(page, places);
+    return places;
   }
   /**
    * An action as the result needs it, or undefined when it has nothing left to act on. An action that lost its target but

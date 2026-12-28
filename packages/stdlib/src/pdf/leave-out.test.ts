@@ -121,7 +121,10 @@ describe("what goes with a page", () => {
       const info = data(await pdf.inspect(bytes));
       expect(info.protection !== "password" && info.attachments.map(({ name }) => name)).toEqual(names[index]!);
       const gone = [...marks, "two pages.txt"].filter((name) => !names[index]!.includes(name));
-      expect(notices).toEqual([{ code: "attachments_removed", count: expect.any(Number), files: expect.any(Array) }]);
+      expect(notices).toEqual([
+        { code: "attachments_removed", count: expect.any(Number), files: expect.any(Array) },
+        { code: "document_entry_removed", entry: "StructTreeRoot" },
+      ]);
       expect(notices.flatMap((notice) => ("files" in notice ? notice.files : [])).sort()).toEqual(gone.sort());
       expect(contents(bytes)).toContain("a file of the document");
       expect(contents(bytes).includes("a file of two pages")).toBe(index !== 1);
@@ -133,8 +136,8 @@ describe("what goes with a page", () => {
         for (const target of [2, 3] as const) {
           const { bytes, notices } = data(await pdf.extractPages(withAction(action, place, target), [1, 3]));
           const said = notices.filter(({ code }) => code === "links_removed" || code === "bookmarks_removed");
-          // No page of an article or of a mailing can be told apart, so these two parts go with any page.
-          const lost = target === 2 || kind === "Thread" || kind === "GoToDp";
+          // No page of an article, of a mailing or of the tags can be told apart, so these parts go with any page.
+          const lost = target === 2 || ["Thread", "GoToDp", "GoTo with a tag"].includes(kind);
           expect({ place, target, said }).toEqual({
             place,
             target,
@@ -213,8 +216,8 @@ describe("nothing of a page that is left out stays hidden in the result", () => 
     text("form", ["Ada note", "form page 3"], ["Ada city"], contents(data(await pdf.extractPages(file("form"), [1])).bytes));
     text(
       "tagged",
-      ["tagged text 1", "tagged text 3"],
-      ["tagged text 2"],
+      ["/ActualText", "/StructParents", "/Marked"],
+      ["/Lang (en-GB)"],
       contents(data(await pdf.extractPages(file("tagged"), [2])).bytes),
     );
     text("attachments", ["memo on a page"], ["files page 1"], contents(data(await pdf.extractPages(file("attachments"), [1])).bytes));
@@ -229,12 +232,9 @@ describe("nothing of a page that is left out stays hidden in the result", () => 
     // All pages together keep the list as it is, with the picture that no page shows.
     expect(contents(data(await pdf.rotatePages(list, { degrees: 90 })).bytes)).toContain(markOf(9));
   });
-  test("scripts and tags of the document stay when they stand in objects of their own", async () => {
+  test("scripts of the document stay when they stand in objects of their own", async () => {
     const { bytes, notices } = data(await pdf.extractPages(file("tangled"), [2]));
     expect(contents(bytes)).toContain("var kept = 1;");
-    // Nobody knows one of the entries that the tree of this file has.
-    expect(contents(bytes)).not.toContain("/StructTreeRoot");
-    expect(contents(data(await pdf.extractPages(file("marked"), [2])).bytes)).toMatch(/\/ParentTree \d+ 0 R/);
     expect(notices).toContainEqual({ code: "document_entry_removed", entry: "Page.Unknown" });
     expect(notices).toContainEqual({ code: "document_entry_removed", entry: "Outlines.Unknown" });
   });
@@ -245,28 +245,25 @@ describe("nothing of a page that is left out stays hidden in the result", () => 
       expect(contents(bytes)).toMatch(new RegExp(`/${key} [^D ]`));
     expect(contents(bytes)).toContain("/Helvetica-Bold");
   });
-  test("a tag that covers two pages keeps its part of each", async () => {
-    const draft = new Draft("tags");
-    const { pdf: raw } = draft;
-    draft.page();
-    draft.page();
-    const { pages } = draft;
-    const [root, top, first, second, both] = [raw.reserve(), raw.reserve(), raw.reserve(), raw.reserve(), raw.reserve()];
-    raw.set(first, `<< /Type /StructElem /S /P /P ${top} 0 R /Pg ${pages[0]} 0 R /K [0] >>`);
-    raw.set(second, `<< /Type /StructElem /S /P /P ${top} 0 R /Pg ${pages[1]} 0 R /K [0] >>`);
-    raw.set(top, `<< /Type /StructElem /S /Document /P ${root} 0 R /K [${first} 0 R ${second} 0 R ${both} 0 R] >>`);
-    raw.set(both, `<< /Type /StructElem /S /H1 /P ${top} 0 R /Pg ${pages[0]} 0 R /K [77 << /Type /MCR /Pg ${pages[1]} 0 R /MCID 8 >>] >>`);
-    raw.set(root, `<< /Type /StructTreeRoot /K [${top} 0 R] >>`);
-    const bytes = draft.build(`/StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >>`);
-    for (const page of [0, 1]) {
-      const result = data(await pdf.extractPages(bytes, [page + 1]));
-      expect(result.notices).toEqual([]);
-      expect(await compareObjects(bytes, result.bytes, [page], [])).toEqual([]);
-      const all = (await PDFDocument.load(result.bytes)).context.enumerateIndirectObjects().map(([, value]) => String(value));
-      const kids = (kind: string) => all.find((text) => text.includes(kind))?.match(/\/K \[([^\]]*)\]/)?.[1];
-      expect(kids("/S /Document")?.match(/ R/g)).toHaveLength(2);
-      expect(kids("/S /H1")?.includes("77")).toBe(page === 0);
-      expect(kids("/S /H1")?.includes("MCID 8")).toBe(page === 1);
+  test("the tags go when a page is left out, and only then", async () => {
+    for (const name of ["tagged", "marked", "tangled"]) {
+      const info = data(await pdf.inspect(file(name)));
+      if (info.protection === "password") throw new Error("unreachable");
+      const all = info.pages.map(({ number }) => number);
+      const isTold = ({ notices }: PdfPart) =>
+        notices.some((notice) => notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot");
+      const [whole, ...parts] = data(await pdf.split(file(name), [all, ...all.map((page) => [page])]));
+      expect({ name, told: isTold(whole!), has: contents(whole!.bytes).includes("/StructTreeRoot") }).toEqual({
+        name,
+        told: false,
+        has: true,
+      });
+      for (const part of parts)
+        expect({ name, told: isTold(part), has: contents(part.bytes).includes("/StructTreeRoot") }).toEqual({
+          name,
+          told: true,
+          has: false,
+        });
     }
   });
   test("a font keeps everything that a viewer needs to draw it, and a picture what pdfTeX says about it", async () => {
@@ -460,7 +457,7 @@ describe("an entry that nobody knows never brings along something of another pag
     const bytes = await withEntry(file("marked"), "Vendor", (document) => document.context.obj({ Size: [1, 2], Kind: "Mine" }) as PDFDict);
     const result = data(await pdf.extractPages(bytes, [1]));
     // Lists by name or number are written anew. Every other object keeps the entry.
-    const anew = /^(PageLabels|Names(\.\w+)?|StructTreeRoot\.\w+Tree)\.Vendor$/;
+    const anew = /^(PageLabels|Names(\.\w+)?)\.Vendor$/;
     expect(
       result.notices.filter(
         (notice) => notice.code === "document_entry_removed" && /Vendor/.test(notice.entry) && !anew.test(notice.entry),

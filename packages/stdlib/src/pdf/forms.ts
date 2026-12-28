@@ -1,6 +1,7 @@
 import { PDFArray, PDFDict, PDFName, type PDFObject, PDFRef } from "@cantoo/pdf-lib";
 import { allRoles } from "./grammar";
-import { name, type Pace, perSource, Refusal, type Source, type SourcePage } from "./source";
+import { isTag } from "./leave-out";
+import { eachPart, name, type Pace, perSource, Refusal, type Source, type SourcePage } from "./source";
 
 const SUBTYPE = name("Subtype");
 const KIDS = name("Kids");
@@ -13,16 +14,40 @@ export const GROUPS = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shadi
  */
 export const strange = (what: string) => new Refusal("UNSUPPORTED", `Nobody can tell to which page this belongs: ${what}.`);
 
+/** Something outside of the tags leads to an object that is only a reference to another one. No tags come into the result. */
+const hasTwoNumbers = async (source: Source, pace: Pace) => {
+  const twice = new Set<PDFObject>();
+  for (const ref of source.refs()) {
+    if (source.peek(ref) instanceof PDFRef) twice.add(ref);
+    if (pace.due) await pace.pause();
+  }
+  if (twice.size === 0) return false;
+  const roles = await allRoles(source, pace);
+  const tags = source.catalog.get(name("StructTreeRoot"));
+  const reached = new Set<PDFRef>();
+  const add = (part: PDFObject) => {
+    if (part instanceof PDFRef && part !== tags) reached.add(part);
+  };
+  for (const part of [...source.trailer.values(), ...source.catalog.values()]) eachPart(part, add);
+  // A set also visits what is added on the way.
+  for (const ref of reached) {
+    const found = source.get(ref);
+    if (!(found instanceof PDFDict && isTag(source, roles, found))) {
+      if (twice.has(ref)) return true;
+      if (found !== source.catalog) eachPart(found, add);
+    }
+    if (pace.due) await pace.pause();
+  }
+  return false;
+};
+
 /**
- * What hangs on pages must have the usual form before pages are left out. Tags and layers have their own checks where they are read.
+ * What hangs on pages must have the usual form before pages are left out. Layers have their own checks where they are read, and the tags go.
  * Results with all pages do not need this: they keep such things as they are.
  */
 export const checkForms = perSource(async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<void> => {
   // Everything here compares objects by their number, and this would give one object two of them.
-  for (const ref of source.refs()) {
-    if (source.peek(ref) instanceof PDFRef) throw strange("an object that is only a reference to another one");
-    if (pace.due) await pace.pause();
-  }
+  if (await hasTwoNumbers(source, pace)) throw strange("an object that is only a reference to another one");
   // A comment without a place (`Rect`) belongs to the page that lists it. Acrobat and macOS write the windows of comments this way.
   for (const [index, page] of pages.entries()) {
     for (const value of source.items(page.dict, name("Annots"))) {

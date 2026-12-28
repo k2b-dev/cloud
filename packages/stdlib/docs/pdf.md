@@ -97,10 +97,9 @@ notice has a `code`. An empty list means that nothing in the table below happene
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
 | `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page that another program took out. The same goes for a comment, a video or a field that such an action shows, plays or resets. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, or one list of the file has the name twice for different pages. Then the first place stays. |
-| `tag_texts_kept` | `count` | These tags cover a page of the result and also something that you left out, and have a text for both, such as a description. It can stand in the tag, in its attributes, such as the `Summary` of a table, or in attributes that several tags share. The whole text stays, so it can tell something about the page that is gone. Only `extractPages` and `split` report this. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. After `extractPages` and `split`, an entry of any other object is named after its kind, such as `Annot.IRT` for a comment that answers another one. `StructElem.K` means that a tag lost a part that nobody can place, and `StructElem.Headers` that a cell of a table lost a heading. `StructTreeRoot` means that all tags are gone, see [When you leave out pages](#when-you-leave-out-pages). |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. After `extractPages` and `split`, an entry of any other object is named after its kind, such as `Annot.IRT` for a comment that answers another one. `StructTreeRoot` means that the structure for screen readers is gone, see [When you leave out pages](#when-you-leave-out-pages). |
 
 `count` says how many fields, layers or files were lost. The list beside it has all their names, but in
 `extractPages` and `split` it ends after the first 1,000. So tell people the number, and show the names as
@@ -126,7 +125,7 @@ whole. What belongs only to the other pages is not in the result, also not hidde
   such a field uses. If a list of the form is the only one that has a font, the font stays.
 - Comments, links and form fields on these pages. A field with a place on a remaining page stays,
   with its value. So does a field above it, but without its own place on a page that is gone.
-- Tags for screen readers, bookmarks, named places and layers.
+- Bookmarks, named places and layers.
 - Attached files that something on these pages shows, also if the document lists them again, as
   PDF/A-3 files do. A file stays as long as one of its pages does.
 
@@ -152,49 +151,36 @@ nobody can tell to which page it belongs, and `extractPages` and `split` refuse 
 A layer stays if a remaining page uses it, if a bookmark that stays or the action at the start switches
 it, or if it is the title of a group with such a layer. A file
 with a list of layers keeps a list, even an empty one, because without it viewers would show what a
-rule about layers hides. A tag for a comment or a link stays with it, also if the tag names another
-page.
+rule about layers hides.
 
-The tags of a document stand in one tree, and a wrong entry in it could describe any page. So
-`extractPages` and `split` keep the tags only if the whole tree is clear. All tags go if one of these is true:
+**The structure for screen readers is lost when you leave out pages.** A PDF can have tags that say what is a
+heading, a list or a table, in which order to read the page, and what a picture shows. All of them stand in one
+tree for the whole document, and one tag can describe several pages. So `extractPages` and `split` leave out
+the whole tree, also if it is damaged. The notice is `document_entry_removed` with `StructTreeRoot`. A
+screen reader then reads the result like a file that never had tags. The original keeps its structure, so
+offer it to people who need it.
 
-- Something in the tree is not in the PDF standard, or has another kind of value than the standard gives it.
-- Something else stands in the place of a tag, such as a comment. The comment itself stays on its page.
-- Something that the tags describe with, such as attributes or a text, also belongs to another part of the
-  document. What it looks like does not matter.
-- A tag names a page that is no page of the file, or an attached file that is something else as well.
-- A tag stands at two places, or two tags have the same name (`ID`).
-- The list of names (`IDTree`) has another name for a tag, or a list of tags for one name.
+- The result no longer says that it has tags (`Marked`). Its metadata can still claim that it is accessible, for
+  example as PDF/UA.
+- An attached file that only a tag shows goes with the tags, also if the document lists it. The notice is
+  `attachments_removed`.
+- A link that only names a tag, and no page, is lost. The notice is `links_removed`.
 
-The rest of the file stays, and the notice is `document_entry_removed` with `StructTreeRoot`. The result no
-longer says that it has tags (`Marked`), and a screen reader reads it like a file that never had any. Of 85
-public test files with tags, 84 keep them. Those are files from Word, PowerPoint, Excel, LibreOffice,
-InDesign, Acrobat, macOS, browsers, LaTeX and Typst, among others.
-
-A tag never brings along a page, a comment or a picture. If it names one that no remaining page shows, this part
-of the tag goes, and the notice is `document_entry_removed` with `StructElem.K`.
-
-Attributes that several tags share (`ClassMap`) stay if a remaining tag uses them. The others go without a
-notice.
-
-Some programs take out a page but leave its tags, without the page or with one that is not in the file.
-Nobody knows where such content stands, so it goes, and a tag that has nothing else goes with it. The
-notice is `document_entry_removed` with `StructElem.K`.
-
-A tag without any content, such as an empty cell, stays with the page that it names. If neither the
-tag nor one above it names a page, it stays when the content before or after it does. If such a tag goes
-and has a text, also in its attributes, or a name of its own, the notice is `document_entry_removed` with `StructElem.K`. When the
-heading of a table goes, the cells below it no longer name it, and the notice is
-`document_entry_removed` with `StructElem.Headers`. If a list goes on with one that is gone, the entry is
-`StructElem.ContinuedFrom`. When Acrobat joins files, it writes the title and other data of each file into the
-tags (`Info` and `Metadata`). They go, with a notice for each kind. So does its own entry `ADBE_FT` if it leads
-to something else.
+If the result has all pages of the file, the tags stay.
 
 Radio buttons and check boxes can have a text for each button in one list (`Opt`). It loses the same places as
 the list of the buttons, also those that are empty in the file because a program deleted the button. If the
 value names no button that stays, it becomes `Off`, and the notice is `document_entry_removed` with `Annot.V`.
+The notice is the same if the first of several buttons with the same name goes, and the next one has another text.
 For the value that a reset gives back, it is `Annot.DV`. `reorderPages` and `rotatePages` do the same with
 empty places.
+
+Some of these lists have no text for a button, or fewer texts than buttons. Viewers then read the number that
+turns the button on, such as `/1`, as a position in the list, or take the text of another button with the same
+name. In the shorter list, this would be another text. If the value of a button would change this way,
+`extractPages` and `split` refuse the file with `UNSUPPORTED`. `reorderPages` and `rotatePages` give the notice
+`document_entry_removed` with `Annot.Opt`, and also `Annot.V` if it is the value of the field. A field with a text
+for each button is never refused for this.
 
 If an action loses its target, the actions after it (`Next`) still run, however the file writes them. A
 bookmark that jumps to a page that is gone goes with all its actions.
@@ -210,10 +196,7 @@ These parts of a document can hold something of any page. So they always go, wit
 This stays, even if it was made from a page that is gone:
 
 - The title, the author and other metadata. Some programs put a small picture of the first page there.
-- The settings of the document, and attached files, fields and tags that belong to no page.
-- The texts of a tag that covers a remaining page as well, for example the description of a table
-  that goes on over two pages. The notice is `tag_texts_kept`.
-- The names that the document gives to kinds of tags (`RoleMap`) and to its namespaces.
+- The settings of the document, and attached files and fields that belong to no page.
 - The name and the value of a field that also has a place on a remaining page, and the title of a
   bookmark or a group of layers that stays for the ones below it.
 - Scripts, also one that names a field of a page that is gone. The functions do not read scripts.
@@ -260,7 +243,7 @@ new part, or it is empty. Every object that nothing in the result refers to is t
 
 Some programs take out a page but leave it in the file, where no viewer shows it. The
 result does not have such a page. Links, bookmarks and named places that lead to it are
-reported. Tags that describe it stay, and so does everything else that
+reported. If all other pages stay, the tags that describe it stay as well, and so does everything else that
 the document still refers to. So a result may still tell something about a page that
 another program took out.
 
@@ -329,7 +312,7 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |
 | Everything that the result gets from the file, before it is packed. For `inspect`, the list of attached files | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose pages all get the same long label. |
 | Unpacked content of pages, pictures and letters that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB | Fixed. |
-| Values that one call looks at, also when it looks at the same one again | 3 million, 8 for each byte of the file with its unpacked structure, and 20,000 for each result. An object counts as 50 and a dictionary as 20 when they are copied | Fixed. It stops a small file that repeats a list or a long name in many places, also when a `split` would copy a long list into thousands of files. The public test files of pdf.js need less than 10 percent of it, and one of them 28 percent. A large `split` of a file whose fonts have long lists of widths can reach it, see below. |
+| Values that one call looks at, also when it looks at the same one again | 3 million, 8 for each byte of the file with its unpacked structure, and 20,000 for each result. An object counts as 50 and a dictionary as 20 when they are copied | Fixed. It stops a small file that repeats a list or a long name in many places, also when a `split` would copy a long list into thousands of files. The public test files of pdf.js need less than 10 percent of it, and one of them 16 percent. A large `split` of a file whose fonts have long lists of widths can reach it, see below. |
 | Values that one step looks at | 10 million | Fixed. |
 | Size of all parts of a `split` | 4 times `maxBytes` | `maxBytes` |
 | Names of lost fields, files and layers in all parts of a `split` | 20 million | Fixed. A notice lists at most 1,000 names, so a `split` into single pages stays below it. |
@@ -516,14 +499,15 @@ still run.
 
 A generator mixes the forms by chance: fonts, pictures, comments, fields with three levels, buttons
 with texts, chains of actions, tags, layers and bookmarks, each written in one of the ways that programs
-use. In every third file, something in the tree of tags is wrong. The tests take pages out of 400 of these
-files, always the same ones, and compare each result as described below. In 400 more files, one value
+use. The tests take pages out of 400 of these files and put the pages of each file into another order. The files are
+always the same ones, and each result is compared as described below. In 400 more files, one value
 somewhere in the tags is replaced by any other object of the file.
 
 After every function, another test compares the result with the file object by object. It uses
 none of the code that writes the result. Every text and every picture in the result must
 belong to a remaining page or to the document as a whole. Everything that belongs to a
-remaining page must be there as it was, or a notice must name it. Further tests put an unknown
+remaining page must be there as it was, or a notice must name it. When pages are left out, no trace of the tags may
+be there. Further tests put an unknown
 entry that leads to another page into every object, and a value of each wrong kind into every
 entry that the functions read.
 

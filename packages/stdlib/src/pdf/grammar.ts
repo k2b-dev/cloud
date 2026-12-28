@@ -35,7 +35,7 @@ const MORE: Rows = {
   sigref: { to: { TransformParams: "data" }, away: ["Data"] },
   seed: { to: { Cert: "data", TimeStamp: "data", MDP: "data" } },
   look: { to: { IF: "data" } },
-  bookmark: { to: { Dest: "place", SE: "tag" } },
+  bookmark: { to: { Dest: "place" } },
   action: {
     to: {
       ...{ T: "[annotation]", Fields: "[annotation]", State: "[layer]", JS: "stream", R: "rendition", Sound: "stream", Trans: "data" },
@@ -107,32 +107,23 @@ const MORE: Rows = {
     to: { X: "[data]", Y: "[data]", D: "[data]", A: "[data]", T: "[data]", S: "[data]", GCS: "data", DCS: "data", PDU: "data" },
   },
   intent: { to: { DestOutputProfile: "color", DestOutputProfileRef: "data", MixingHints: "color", SpectralData: "list stream" } },
-  tags: {
-    to: { RoleMap: "data", ClassMap: "list [attribute]", Namespaces: "[namespace]", PronunciationLexicon: "[file]", AF: "[file]" },
-  },
-  tag: { to: { A: "[attribute]", NS: "namespace", Stm: "stream", StmOwn: "object" } },
-  namespace: { to: { RoleMapNS: "list [namespace]", Schema: "file" } },
-  attribute: { to: { NS: "namespace", P: "[data]" } },
   collection: { to: { Schema: "list data", Sort: "data", Colors: "data", Folders: "folder", Split: "data" } },
   folder: { to: { Child: "folder", Next: "folder", CI: "data", Thumb: "xobject" }, away: ["Parent"] },
   /** Numbers, names and texts. Nothing leads on from here. */
   data: {},
 };
+/** Such a result has no tags, so nothing in it leads to one. */
+const TAGS = new Set(["tags", "tag", "[tag]"]);
 /** What each stream can have, whatever it is. */
 const PACKED = { DecodeParms: "[parms]", FDecodeParms: "[parms]", F: "file" };
 export const ALL: Rows = Object.fromEntries(
-  [...new Set([...Object.keys(ROWS), ...Object.keys(MORE)])].map((role) => {
+  [...new Set([...Object.keys(ROWS), ...Object.keys(MORE)])].flatMap((role) => {
+    if (TAGS.has(role)) return [];
     const [first, more] = [ROWS[role], MORE[role]];
+    const ways = Object.entries({ ...first?.to, ...more?.to }).filter(([, way]) => !TAGS.has(way));
     const stream = more?.stream ?? first?.stream;
-    return [
-      role,
-      {
-        to: { ...first?.to, ...more?.to, ...(stream && PACKED) },
-        away: [...(first?.away ?? []), ...(more?.away ?? [])],
-        each: more?.each,
-        stream,
-      },
-    ];
+    const away = [...(first?.away ?? []), ...(more?.away ?? [])];
+    return [[role, { to: { ...Object.fromEntries(ways), ...(stream && PACKED) }, away, each: more?.each, stream }]];
   }),
 );
 const reader = readerOf(ALL);
@@ -156,7 +147,7 @@ const SHOWN: Record<string, string> = {
   ...{ annotation: "Annot", action: "Action", bookmark: "Outlines", form: "AcroForm", names: "Names", page: "Page", tree: "Pages" },
   ...{ resources: "Resources", xobject: "XObject", font: "Font", descriptor: "FontDescriptor", encoding: "Encoding", pattern: "Pattern" },
   ...{ shading: "Shading", state: "ExtGState", color: "ColorSpace", layer: "OCG", layers: "OCProperties", layerview: "OCProperties" },
-  ...{ file: "Filespec", tags: "StructTreeRoot", tag: "StructElem", attribute: "StructElem", intent: "OutputIntent", stream: "Stream" },
+  ...{ file: "Filespec", intent: "OutputIntent", stream: "Stream" },
   ...{ value: "Sig", sigref: "Sig", collection: "Collection", function: "Function", group: "Group", viewport: "Viewport" },
 };
 const shownName = (role: string | undefined): string => {

@@ -41,8 +41,6 @@ export const placesOf = (table: Table): Place[] => {
 /** What an object of a kind must have. */
 const NEEDED: Record<string, (page: string) => string> = {
   annotation: (page) => `/Type /Annot /Subtype /Square /Rect [9 9 20 20] /P ${page}`,
-  tag: (page) => `/Type /StructElem /S /P /Pg ${page}`,
-  tags: () => "/Type /StructTreeRoot",
   xobject: () => "/Type /XObject /Subtype /Form /BBox [0 0 9 9]",
   pattern: () => "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9",
   font: () => "/Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0]",
@@ -90,9 +88,6 @@ export const fileFor = (table: Table, { role, key, way, route }: Place, form: Fo
   /** The document lists each layer once more. */
   const listing = (kind: string, value: string) =>
     kind === "layers" && role !== "layers" && value.endsWith(" R") ? `/OCGs [${value}]` : "";
-  /** Shared attributes stay only with a tag that uses them. */
-  const using = (entry: string, page: string) =>
-    entry.startsWith("/ClassMap") ? `/K << /Type /StructElem /S /P /Pg ${page} /K 0 /C /Mine >>` : "";
   const written = (page: number) => {
     const ref = `${numbers[page - 1]} 0 R`;
     const target = roleOf(way);
@@ -113,7 +108,7 @@ export const fileFor = (table: Table, { role, key, way, route }: Place, form: Fo
     let entry = `/${key} ${isUsual ? placed(way, value) : form === "in a list or without one" ? (way.startsWith("[") ? value : `[${value}]`) : value}`;
     for (const step of route.steps.toReversed()) {
       const own = roleOf(step.way);
-      entry = `/${step.key} ${placed(step.way, object(own, ref, `${entry} ${listing(own, value)} ${using(entry, ref)}`))}`;
+      entry = `/${step.key} ${placed(step.way, object(own, ref, `${entry} ${listing(own, value)}`))}`;
     }
     return entry;
   };

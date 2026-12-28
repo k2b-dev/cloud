@@ -21,7 +21,6 @@ import { LeaveOut } from "./leave-out";
 import { firstNames, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
 import { Resources } from "./resources";
 import { isText, name, Pace, perSource, Refusal, Source, type SourcePage } from "./source";
-import { leaveTags, writeTags } from "./tags";
 import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
@@ -32,6 +31,9 @@ export type Pick = { index: number; turn: number };
 
 const ROTATE = name("Rotate");
 const RESOURCES = name("Resources");
+const TAGS = name("StructTreeRoot");
+/** What `MarkInfo` says about the tags. */
+const MARKS = ["Marked", "Suspects", "UserProperties"].map(name);
 const turnOf = (source: Source, page: SourcePage): PdfPageInfo["rotation"] => {
   // Viewers do different things with a text in place of the number.
   const value = (source.entry(page.dict, ROTATE, "number") ?? source.typed(page.inherited.get(ROTATE), ROTATE, "number"))?.asNumber() ?? 0;
@@ -199,6 +201,7 @@ const frames = perSource((_: Source) => new Map<boolean, Copier["frame"]>());
 /** Prepares what every step needs to know when the result does not have all pages. */
 const leaveOut = async (copier: Copier, { source, pages, files }: Opened, out: PDFContext, pace: Pace) => {
   await checkForms(source, pages, pace);
+  copier.untagged = source.get(source.catalog.get(TAGS)) !== undefined;
   const lacks = (value: PDFObject) => copier.lacksPage(value);
   copier.partial = await LeaveOut.start(source, pages, await allRoles(source, pace), lacks, new Resources(copier, out), pace);
   const shown = copier.pages().flatMap((page) => [...(files.pages.get(page)?.keys() ?? [])]);
@@ -238,11 +241,15 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
 
   // Attached files come first, because links name them by the keys that they get here.
   await nameFiles(copier, pace);
-  // Before anything is copied, because fields, bookmarks and actions can name a tag.
-  const left = copier.partial && (await leaveTags(copier, copier.partial, out, pace));
   const { form, defaults } = await writeForm(copier, out, notify, notifyLeftOut, pace);
-  // Only the pages tell which pictures of a tag the result shows, so without some pages the tags come after them.
-  const tags = left ? undefined : await writeTags(copier, undefined, out, notifyLeftOut, pace);
+  const tagTree = copier.partial ? undefined : source.part("StructTreeRoot");
+  const tags = tagTree && copier.dictionary(tagTree);
+  // A document without its tags no longer says that it has some.
+  const mark = copier.untagged ? source.dict(source.catalog.get(name("MarkInfo"))) : undefined;
+  if (mark) {
+    const changes = MARKS.map((key): [PDFName, undefined] => [key, undefined]);
+    copier.replaced.set(mark, altered(source, mark, changes));
+  }
   // What is written anew follows below.
   const skipped = source.entries(source.catalog).flatMap(([key]) => (decisionOf(source.nameOf(key), copier) === "kept" ? [] : [key]));
   // The pages that a person prints are stored as positions, which now mean other pages.
@@ -353,8 +360,6 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
     const copy = copier.copy(copier.item(info, "data", "Trailer.Info"), "Trailer.Info");
     out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
   }
-  await copier.drain(pace, !left);
-  if (left) set("StructTreeRoot", await writeTags(copier, left, out, notifyLeftOut, pace));
   await copier.drain(pace);
   await defaults?.();
   const { names, places, files: associated } = await writeNames(copier, out, notify, pace);
@@ -378,17 +383,12 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   const listed = copier.partial ? firstNames(source, lost, lost.length, (file) => file) : lost;
   for (const file of listed) source.grow(file.length);
   if (lost.length > 0) notify({ code: "attachments_removed", count: lost.length, files: listed });
-  const added = await addedEntries(
-    source,
-    { bookmarks: catalog.has(name("Outlines")), top: !moved, tags: copier.partial !== undefined },
-    pace,
-  );
+  const added = await addedEntries(source, { bookmarks: catalog.has(name("Outlines")), top: !moved }, pace);
   const gone = entriesOf(source).filter((entry) => decisionOf(entry, copier) === "gone");
   for (const entry of new Set([...copier.lostEntries, ...added, ...gone]))
     notify(entry === "AcroForm.XFA" ? { code: "xfa_removed" } : { code: "document_entry_removed", entry });
   const order = picks.map(({ index }) => index);
-  if (catalog.has(name("StructTreeRoot")) && order.some((index, i) => i > 0 && index < order[i - 1]!))
-    notify({ code: "reading_order_unchanged" });
+  if (catalog.has(TAGS) && order.some((index, i) => i > 0 && index < order[i - 1]!)) notify({ code: "reading_order_unchanged" });
 
   const { packed } = source;
   const [major, minor] = source.version;

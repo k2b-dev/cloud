@@ -45,11 +45,9 @@ const valuesIn = (body: string) => {
   return found;
 };
 
-/** `odd`: something in the tags is written in a way that no program should use. */
-export type Mixed = { bytes: Uint8Array; pages: number[]; odd: boolean };
+export type Mixed = { bytes: Uint8Array; pages: number[] };
 /**
- * `exchange`: a value somewhere in the tags is another object of the file, whatever kind that is. The file has tags then, and apart from this
- * one value they are as programs write them.
+ * `exchange`: a value somewhere in the tags is another object of the file, whatever kind that is.
  */
 export const mixed = (seed: number, exchange = false): Mixed => {
   const { below, is, pick, some } = chance(seed);
@@ -101,6 +99,8 @@ export const mixed = (seed: number, exchange = false): Mixed => {
 
   const annotations: string[][] = pages.map(() => []);
   const comments: string[] = [];
+  /** The full names of fields. */
+  const names: string[] = [];
   const action = (depth = 0): string => {
     const kinds: (() => string)[] = [
       () => `/S /GoTo /D [${page()} /Fit]`,
@@ -109,6 +109,9 @@ export const mixed = (seed: number, exchange = false): Mixed => {
       () => `/S /SetOCGState /State [/${pick(["ON", "OFF", "Toggle"])} ${pick(layers)}]`,
       () => (is(0.5) ? `/S /JavaScript /JS (${mark("script")})` : `/S /JavaScript /JS ${pdf.stream("", mark("script"))} 0 R`),
       ...(comments.length > 0 ? [() => `/S /Hide /T ${is(0.5) ? pick(comments) : list(some(comments, 0.5))}`] : []),
+      ...(names.length > 0
+        ? [() => `/S /Hide /T ${is(0.5) ? `(${pick(names)})` : list(some(names, 0.5).map((text) => `(${text})`))}`]
+        : []),
     ];
     const follow = depth < 3 && is(0.6);
     const next = follow ? `/Next ${is(0.5) ? action(depth + 1) : list(Array.from({ length: 1 + below(3) }, () => action(depth + 1)))}` : "";
@@ -137,11 +140,13 @@ export const mixed = (seed: number, exchange = false): Mixed => {
   }
 
   // Fields with up to three levels. The list of fonts and the text style can stand in any of them.
-  const field = (depth: number, above?: string): string => {
+  const field = (depth: number, above?: string, path = ""): string => {
     const own = reserved();
+    const title = mark("field");
+    names.push(`${path}${title}`);
     const isPlace = depth === 2 || is(0.3);
     const entries = [
-      `/T (${mark("field")}) /FT /Tx /V (${mark("value")})`,
+      `/T (${title}) /FT /Tx /V (${mark("value")})`,
       above ? `/Parent ${above}` : "",
       is(0.4) ? defaults() : "",
       is(0.4) ? style() : "",
@@ -150,7 +155,10 @@ export const mixed = (seed: number, exchange = false): Mixed => {
       const place = `/Type /Annot /Subtype /Widget /Rect [9 9 60 30] ${is(0.5) ? look() : ""} ${is(0.2) ? `/AA << /K ${action()} >>` : ""}`;
       own.set(`<< ${entries.join(" ")} ${place} >>`);
       pick(annotations).push(own.ref);
-    } else own.set(`<< ${entries.join(" ")} /Kids ${list(Array.from({ length: 1 + below(3) }, () => field(depth + 1, own.ref)))} >>`);
+    } else
+      own.set(
+        `<< ${entries.join(" ")} /Kids ${list(Array.from({ length: 1 + below(3) }, () => field(depth + 1, own.ref, `${path}${title}.`)))} >>`,
+      );
     return own.ref;
   };
   /** Radio buttons or a check box on several pages, with a text for each button in a list of its own. */
@@ -170,7 +178,10 @@ export const mixed = (seed: number, exchange = false): Mixed => {
     });
     // Some programs delete a button and leave its place, which then is empty or leads nowhere.
     const places = kids.flatMap((kid) => (is(0.15) ? [pick(["null", "9997 0 R"]), kid] : [kid]));
-    const texts = is(0.8) ? `/Opt ${list(places.map(() => placed(`(${mark("button")})`)))}` : "";
+    // Others write no text for a button, or fewer texts than there are buttons.
+    const gaps = is(0.3) ? 0.3 : 0;
+    const all = places.map(() => (is(gaps) ? pick(["null", "9996 0 R", "7"]) : placed(`(${mark("button")})`)));
+    const texts = is(0.8) ? `/Opt ${list(is(gaps) ? all.slice(0, -1) : all)}` : "";
     const other = is(0.3) ? `/DV /${pick(states)}` : "";
     own.set(`<< /FT /Btn /Ff ${pick([0, 32768, 49152])} /T (${mark("choice")}) /V /${chosen} ${other} ${texts} /Kids ${list(places)} >>`);
     return own.ref;
@@ -179,36 +190,9 @@ export const mixed = (seed: number, exchange = false): Mixed => {
   const form = `/AcroForm << /Fields ${list(fields)} ${is(0.6) ? defaults() : ""} ${is(0.6) ? style() : ""} >>`;
 
   // Tags. Content has a page of its own, the one of the tag, or that of a tag above. Rarely, it has none, or one that is not there.
-  // In every third file, one part of the tree has something in it that no program should write there.
-  const oddity = seed % 3 === 0 && !exchange ? pick(["entry", "entry", "entry", "twice", "unnamed", "unnamed", "listed"]) : undefined;
-  let odd = false;
-  let turn = below(30);
-  /** `holder`: what the entry stands in. Many of these entries belong into another part of the tree. */
-  const strange = (holder: "root" | "tag" | "part" | "attributes" | "namespace"): string => {
-    if (oddity !== "entry" || turn-- !== 0) return "";
-    odd = true;
-    const text = `(${mark("odd")})`;
-    if (holder === "tag" && is(0.5)) return `/${pick(["Obj", "Stm", "StmOwn"])} ${picture()}`;
-    const value = pick([
-      () => picture(),
-      () => add(text),
-      () => `<< /Inside ${pick([picture(), text, page()])} >>`,
-      () => list([picture(), text]),
-      () => add(`<< /Type /StructElem /S /P /Alt ${text} >>`),
-      () => page(),
-    ])();
-    const entries = {
-      root: ["RoleMap", "Own", "Alt", "Obj"],
-      tag: ["Own", "Alt", "T", "S", "A", "C", "Ref", "NS", "P", "Pg", "K", "Headers"],
-      part: ["StmOwn", "Own", "Alt", "A", "Pg", "MCID"],
-      attributes: ["Own", "Headers", "Summary", "P", "Obj"],
-      namespace: ["Own", "Schema", "RoleMapNS"],
-    }[holder];
-    return `/${pick(entries)} ${value}`;
-  };
   const ids: string[] = [];
   const classes = Array.from({ length: below(4) }, (_, index) => `Class${index}`);
-  const spaces = Array.from({ length: below(3) }, () => add(`<< /Type /Namespace /NS (${mark("space")}) ${strange("namespace")} >>`));
+  const spaces = Array.from({ length: below(3) }, () => add(`<< /Type /Namespace /NS (${mark("space")}) >>`));
   const links = annotations.flat().filter((value) => value.endsWith(" R"));
   /** Attributes of a tag. They can have texts, and the names of other tags. */
   const attributes = (): string => {
@@ -222,7 +206,7 @@ export const mixed = (seed: number, exchange = false): Mixed => {
       () => `/O /UserProperties /P ${list([`<< /N (${mark("property")}) /V ${pick(["1", "true", `(${mark("property")})`])} /H false >>`])}`,
       ...(spaces.length > 0 ? [() => `/O /NSO /NS ${pick(spaces)} /kind (${mark("attribute")})`] : []),
     ])();
-    return placed(`<< ${one} ${strange("attributes")} >>`);
+    return placed(`<< ${one} >>`);
   };
   const several = () => pick([attributes, () => list([attributes(), "0", attributes()]), () => list([attributes()])])();
   const tag = (depth: number, inherited: boolean, above: string): string => {
@@ -232,8 +216,8 @@ export const mixed = (seed: number, exchange = false): Mixed => {
     const parts: (() => string)[] = [
       ...(hasPage || is(0.08) ? [() => `${below(9)}`] : []),
       ...(is(0.05) ? [() => "<< /Type /MCR /Pg 9998 0 R /MCID 3 >>"] : []),
-      () => `<< /Type /MCR /Pg ${page()} /MCID ${below(9)} ${strange("part")} >>`,
-      ...(links.length > 0 ? [() => `<< /Type /OBJR ${is(0.5) ? `/Pg ${page()}` : ""} /Obj ${pick(links)} ${strange("part")} >>`] : []),
+      () => `<< /Type /MCR /Pg ${page()} /MCID ${below(9)} >>`,
+      ...(links.length > 0 ? [() => `<< /Type /OBJR ${is(0.5) ? `/Pg ${page()}` : ""} /Obj ${pick(links)} >>`] : []),
       () => `<< /Type /OBJR /Pg ${page()} /Obj ${picture()} >>`,
       () =>
         `<< /Type /MCR /Pg ${page()} /Stm ${picture()} ${links.length > 0 && is(0.3) ? `/StmOwn ${pick(links)}` : ""} /MCID ${below(9)} >>`,
@@ -242,20 +226,13 @@ export const mixed = (seed: number, exchange = false): Mixed => {
       ...(depth < 3 ? Array.from({ length: 4 }, () => () => tag(depth + 1, hasPage, own.ref)) : []),
     ];
     const kids = Array.from({ length: below(4) }, () => placed(pick(parts)()));
-    const [twice] = kids.filter((kid) => made.has(kid));
-    if (oddity === "twice" && !odd && twice && is(0.2)) {
-      odd = true;
-      kids.push(twice);
-    }
     const k = kids.length === 1 && is(0.5) ? `/K ${kids[0]}` : kids.length === 0 && is(0.5) ? "" : `/K ${list(kids)}`;
     const id = is(0.4) ? mark("heading") : undefined;
-    const isUnnamed = id !== undefined && oddity === "unnamed" && is(0.3);
-    if (isUnnamed) odd = true;
     const entries = [
       `/Type /StructElem /S /${pick(["P", "Figure", "TD", "TH", "Span"])} /P ${above}`,
       named ? `/Pg ${page()}` : "",
       k,
-      id && !isUnnamed ? `/ID (${id})` : "",
+      id ? `/ID (${id})` : "",
       is(0.4) ? `/A ${several()}` : "",
       classes.length > 0 && is(0.3)
         ? `/C ${
@@ -269,22 +246,17 @@ export const mixed = (seed: number, exchange = false): Mixed => {
       is(0.5) ? `/${pick(["Alt", "ActualText", "E", "T", "Phoneme"])} ${placed(`(${mark("tag")})`)}` : "",
       is(0.1) ? "/Lang (de) /R 1" : "",
       spaces.length > 0 && is(0.2) ? `/NS ${pick(spaces)}` : "",
-      strange("tag"),
       // Acrobat writes this when it joins files.
       is(0.05) ? `/Info ${placed(`<< /Title (${mark("information")}) >>`)}` : "",
     ];
     own.set(`<< ${entries.join(" ")} >>`);
-    made.add(own.ref);
     if (id) {
       ids.push(id);
-      const isList = oddity === "listed" && is(0.5);
-      if (isList) odd = true;
-      headings.push(`(${id}) ${isList ? `[${own.ref}]` : own.ref}`);
+      headings.push(`(${id}) ${own.ref}`);
     }
     return own.ref;
   };
   const headings: string[] = [];
-  const made = new Set<string>();
   const top = reserved();
   const tags = Array.from({ length: below(6) }, () => tag(0, false, top.ref));
   const shares = classes.map((key) => `/${key} ${several()}`).join(" ");
@@ -292,7 +264,7 @@ export const mixed = (seed: number, exchange = false): Mixed => {
   top.set(
     `<< /Type /StructTreeRoot /K ${list(tags)} ${headings.length > 0 ? `/IDTree << /Names [${headings.sort().join(" ")}] >>` : ""} ${
       shares ? `/ClassMap ${placed(`<< ${shares} >>`)}` : ""
-    } ${parents} /RoleMap << /Headline /H1 >> ${spaces.length > 0 ? `/Namespaces ${list(spaces)}` : ""} ${strange("root")} >>`,
+    } ${parents} /RoleMap << /Headline /H1 >> ${spaces.length > 0 ? `/Namespaces ${list(spaces)}` : ""} >>`,
   );
   const hasTags = is(0.8) || exchange;
   const tree = hasTags ? `/StructTreeRoot ${top.ref}` : "";
@@ -310,7 +282,14 @@ export const mixed = (seed: number, exchange = false): Mixed => {
       ...shows.map((layer) => `/OC /Layer${layer} BDC EMC`),
       is(0.2) ? "/State0 gs" : "",
     ].join("\n");
-    draft.page({ content, annotations: annotations[index], entries: is(0.3) ? `/AA << /O ${action()} >>` : "" }, number);
+    draft.page(
+      {
+        content,
+        annotations: annotations[index],
+        entries: `${is(0.3) ? `/AA << /O ${action()} >>` : ""} ${is(0.3) ? `/PieceInfo << /Mine << /Private ${add(`<< /S /P /T (${mark("data")}) >>`)} >> >>` : ""}`,
+      },
+      number,
+    );
     const own = pdf.objects[number]!;
     const missing = `${state} ${properties}`;
     const listed =
@@ -360,5 +339,5 @@ export const mixed = (seed: number, exchange = false): Mixed => {
   }
   const numbers = pages.map((_, index) => index + 1);
   const chosen = some(numbers, 0.5);
-  return { bytes: draft.build(catalog.join(" ")), pages: chosen.length % PAGES === 0 ? [pick(numbers)] : chosen, odd: odd && hasTags };
+  return { bytes: draft.build(catalog.join(" ")), pages: chosen.length % PAGES === 0 ? [pick(numbers)] : chosen };
 };

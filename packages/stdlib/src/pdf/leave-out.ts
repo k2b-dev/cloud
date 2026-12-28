@@ -1,4 +1,4 @@
-import { type PDFArray, PDFDict, type PDFObject, PDFRef } from "@cantoo/pdf-lib";
+import { type PDFArray, PDFBool, PDFDict, PDFName, type PDFObject, PDFRef } from "@cantoo/pdf-lib";
 import { Grammar } from "./grammar";
 import type { Resources } from "./resources";
 import type { Roles } from "./roles";
@@ -34,10 +34,26 @@ const onPages = perSource(async (source: Source, pages: readonly SourcePage[], p
   return { places, videos };
 });
 
+/**
+ * The result has no tags. An action, a comment or a layer can stand in the tree in the place of a tag. `roles` say what it is for the
+ * rest of the document, and it stays that unless it is written as a tag.
+ */
+export const isTag = (source: Source, roles: Roles, dict: PDFDict) => {
+  if (!source.roles.has(dict, "tag") || !(source.get(dict.get(name("S"))) instanceof PDFName)) return false;
+  const [above, inside] = [source.dict(dict.get(P)), source.get(dict.get(name("K")))];
+  return (
+    roles.of(dict).length === 0 ||
+    dict.has(name("Pg")) ||
+    // A group of drawings can have the entry as well, as `true` or `false`.
+    (inside !== undefined && !(inside instanceof PDFBool)) ||
+    (above !== undefined && source.roles.has(above, "tag", "tags"))
+  );
+};
+
 /** What one result needs to know when it does not have all pages of its file. */
 export class LeaveOut {
   readonly grammar: Grammar;
-  /** Fields, tags and layers that are not in the result. */
+  /** Fields and layers that are not in the result. */
   readonly without: ((value: PDFObject) => boolean)[] = [];
   /** Fields whose own place lies on a page that is left out, while other fields below them stay. They keep no place. */
   readonly unplaced = new Set<PDFObject>();
@@ -88,7 +104,7 @@ export class LeaveOut {
     if (this.lacksPage(value) || this.placeOf(value) === "gone" || this.without.some((lacks) => lacks(value))) return true;
     const dict = this.source.dict(value);
     // An article goes over many pages, and its parts lead from one to the next.
-    return dict !== undefined && this.grammar.roles.has(dict, "thread", "bead");
+    return dict !== undefined && (this.grammar.roles.has(dict, "thread", "bead") || isTag(this.source, this.grammar.roles, dict));
   }
   lostVideo(title: string): boolean {
     const videos = this.found.videos.get(title);

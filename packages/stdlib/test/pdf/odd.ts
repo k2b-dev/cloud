@@ -55,7 +55,6 @@ const withThreePages = (build: (parts: Omit<Parts, "pages">) => { annotations: s
 const withTags = (
   second: (page: string, parts: Parts) => string,
   more: (tags: { first: string; second: string }, parts: Parts) => Written = () => ({}),
-  listed = (tag: string, _: Parts) => tag,
 ) =>
   write((parts) => {
     const { add, pages } = parts;
@@ -65,7 +64,7 @@ const withTags = (
     return {
       ...written,
       page: ["/StructParents 0", "/StructParents 1"],
-      catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${other}] /ParentTree << /Nums [0 [${first}] 1 [${listed(other, parts)}]] >> >> ${written.catalog ?? ""}`,
+      catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${other}] /ParentTree << /Nums [0 [${first}] 1 [${other}]] >> >> ${written.catalog ?? ""}`,
     };
   });
 const tagOf = (page: string) => `<< /Type /StructElem /S /P /Pg ${page} /K 0 /ActualText (${SECRET}) >>`;
@@ -83,43 +82,38 @@ const one = (pages: number[], expected: Odd["expected"], bytes: Uint8Array, rest
   ...rest,
 });
 const secret = { lacks: [SECRET], has: [KEPT] };
+/** The tags are gone, and so is everything that they say. */
+const untagged = { lacks: [SECRET, KEPT, "/StructParent", "/Marked"] };
 const refused = (bytes: Uint8Array) => one([1], "UNSUPPORTED", bytes);
-/** Nobody knows the page of this tag, so it goes. */
-const placeless = (second: Parameters<typeof withTags>[0]) =>
-  one([1], [{ code: "document_entry_removed", entry: "StructElem.K" }], withTags(second), secret);
-
-/** Something in these tags is written in a way that no table knows. All tags go, and the rest stays. */
-const untagged = (bytes: Uint8Array, lacks = [SECRET]) => one([1], [removed("StructTreeRoot")], bytes, { lacks });
-
 export const ODD: Record<string, () => Odd> = {
   "a bookmark that leads to a tag": () =>
     one(
       [1],
-      [{ code: "bookmarks_removed", count: 1 }],
+      [{ code: "bookmarks_removed", count: 1 }, removed("StructTreeRoot")],
       withTags(tagOf, ({ second }, parts) => ({ catalog: bookmark(parts, `/Dest [${second} /Fit]`) })),
-      secret,
+      untagged,
     ),
   "a bookmark with an action that leads to a tag": () =>
     one(
       [1],
-      [{ code: "bookmarks_removed", count: 1 }],
+      [{ code: "bookmarks_removed", count: 1 }, removed("StructTreeRoot")],
       withTags(tagOf, ({ second }, parts) => ({ catalog: bookmark(parts, `/A << /S /GoTo /D [${second} /Fit] >>`) })),
-      secret,
+      untagged,
     ),
   "a bookmark for a tag that lists only its parts": () =>
     one(
       [1],
-      [{ code: "bookmarks_removed", count: 1 }],
+      [{ code: "bookmarks_removed", count: 1 }, removed("StructTreeRoot")],
       withTags(
         (page) => `<< /Type /StructElem /S /P /K [<< /Type /MCR /Pg ${page} /MCID 0 >>] /ActualText (${SECRET}) >>`,
         ({ second }, parts) => ({ catalog: bookmark(parts, `/SE ${second}`) }),
       ),
-      secret,
+      untagged,
     ),
   "a bookmark for the tag of a link, which names no page": () =>
     one(
       [1],
-      [{ code: "bookmarks_removed", count: 1 }],
+      [{ code: "bookmarks_removed", count: 1 }, removed("StructTreeRoot")],
       write((parts) => {
         const link = parts.add("<< /Type /Annot /Subtype /Link /Rect [9 9 20 20] /A << /S /URI /URI (https://example.com/) >> >>");
         const first = parts.add(`<< /Type /StructElem /S /P /Pg ${parts.pages[0]} /K 0 /ActualText (${KEPT}) >>`);
@@ -129,52 +123,23 @@ export const ODD: Record<string, () => Odd> = {
           catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${tag}] >> ${bookmark(parts, `/SE ${tag}`)}`,
         };
       }),
-      secret,
+      untagged,
     ),
   "a named place that leads to a tag": () =>
     one(
       [1],
-      [
-        { code: "bookmarks_removed", count: 1 },
-        { code: "destinations_removed", count: 1 },
-      ],
+      [{ code: "bookmarks_removed", count: 1 }, { code: "destinations_removed", count: 1 }, removed("StructTreeRoot")],
       withTags(tagOf, ({ second }, parts) => ({
         catalog: `/Names << /Dests << /Names [(${SECRET} place) [${second} /Fit]] >> >> ${bookmark(parts, `/Dest (${SECRET} place)`)}`,
       })),
-      secret,
+      untagged,
     ),
-  "a bookmark that leads to a tag of a page that stays": () =>
+  "a bookmark for a tag of a page that stays": () =>
     one(
       [1],
-      [],
-      withTags(tagOf, ({ first }, parts) => ({ catalog: bookmark(parts, `/Dest [${first} /Fit]`) })),
-      {
-        has: [KEPT, `${SECRET} title`],
-      },
-    ),
-  "a tag that does not say what it is": () =>
-    untagged(withTags((page) => `<< /Type /StructElem /Pg ${page} /K 0 /ActualText (${SECRET}) >>`)),
-  "a tag behind two references": () => refused(withTags(tagOf, undefined, (tag, { add }) => add(tag))),
-  "a tag with its page behind two references": () => refused(withTags((page, { add }) => tagOf(add(page)))),
-  "a tag that names a font as its page": () =>
-    untagged(
-      withTags((_, { draft }) => tagOf(`${draft.font} 0 R`)),
-      [SECRET, KEPT],
-    ),
-  "a tag that names a page that is not in the file": () => placeless(() => tagOf("999 0 R")),
-  "a tag without a page": () => placeless(() => `<< /Type /StructElem /S /P /K 0 /ActualText (${SECRET}) >>`),
-  "a tag with content that names its page and with other content": () =>
-    one(
-      [1],
-      [
-        { code: "document_entry_removed", entry: "StructElem.K" },
-        { code: "tag_texts_kept", count: 1 },
-      ],
-      write(({ pages }) => {
-        const tag = `<< /Type /StructElem /S /P /K [<< /Type /MCR /Pg ${pages[0]} /MCID 0 >> 5 << /Type /MCR /MCID 7 >>] /Alt (${KEPT}) >>`;
-        return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tag}] >>` };
-      }),
-      { has: [KEPT], lacks: ["/MCID 7"] },
+      [removed("StructTreeRoot")],
+      withTags(tagOf, ({ first }, parts) => ({ catalog: bookmark(parts, `/SE ${first}`) })),
+      { has: [`${SECRET} title`], lacks: [KEPT, "/SE"] },
     ),
   "an answer to a comment without a kind and a place": () =>
     refused(
@@ -287,35 +252,6 @@ export const ODD: Record<string, () => Odd> = {
         };
       }),
       { has: ["/Courier-Bold"] },
-    ),
-  "a tag for a link that names another page": () =>
-    one(
-      [1],
-      [],
-      write(({ add, draft, pages }) => {
-        const link = add(
-          "<< /Type /Annot /Subtype /Link /Rect [9 9 20 20] /StructParent 0 /A << /S /URI /URI (https://example.com/) >> >>",
-        );
-        const tag = draft.pdf.reserve();
-        draft.pdf.set(tag, `<< /Type /StructElem /S /Link /Pg ${pages[1]} /K << /Type /OBJR /Obj ${link} >> /Alt (${KEPT}) >>`);
-        return {
-          annotations: [[link], []],
-          catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tag} 0 R] /ParentTree << /Nums [0 ${tag} 0 R] >> >>`,
-        };
-      }),
-      { has: [KEPT] },
-    ),
-  "a tag for a comment that no page lists": () =>
-    one(
-      [1],
-      [],
-      write(({ add, pages }) => {
-        const lost = add(comment(`/P ${pages[1]} /Contents (${SECRET})`));
-        const first = add(`<< /Type /StructElem /S /P /Pg ${pages[0]} /K 0 /ActualText (${KEPT}) >>`);
-        const second = add(`<< /Type /StructElem /S /Annot /Pg ${pages[0]} /K << /Type /OBJR /Obj ${lost} >> /ActualText (${SECRET}) >>`);
-        return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${second}] >>` };
-      }),
-      secret,
     ),
   ...Object.fromEntries(
     ["[PICTURE]", "/Odd"].map((value) => [
@@ -517,89 +453,6 @@ for (const [kind, name] of Object.entries(HIDDEN))
         }),
         { lacks: [SECRET] },
       );
-/** A tag of page 1 with a picture. Its page draws it, or only the other one does. */
-const PARTS: Record<string, (picture: string, page: string) => string> = {
-  "an object": (picture, page) => `<< /Type /OBJR /Pg ${page} /Obj ${picture} >>`,
-  "a part of its content": (picture, page) => `<< /Type /MCR /Pg ${page} /Stm ${picture} /MCID 0 >>`,
-};
-for (const [kind, part] of Object.entries(PARTS))
-  for (const shown of [true, false])
-    for (const single of [true, false])
-      ODD[`${single ? "a tag" : "one part of a tag"} names a picture as ${kind}, and its page ${shown ? "shows it" : "does not"}`] = () =>
-        one(
-          [1],
-          shown ? [] : [removed("StructElem.K")],
-          write(({ add, draft, pages }) => {
-            const picture = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", `% ${shown ? "drawn here" : SECRET}`)} 0 R`;
-            const own = part(picture, pages[0]);
-            const tag = add(`<< /Type /StructElem /S /Figure /Pg ${pages[0]} /K ${single ? own : `[0 ${own}]`} /Alt (${KEPT}) >>`);
-            const list = `/XObject << /Pic ${picture} >>`;
-            return {
-              content: shown ? "/Pic Do" : "",
-              resources: shown ? [list, ""] : ["", list],
-              catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tag}] >>`,
-            };
-          }),
-          { has: [KEPT, ...(shown ? ["drawn here"] : [])], lacks: [SECRET] },
-        );
-
-/** Ways to say that a tag has nothing on its page. */
-const EMPTY: Record<string, (parts: Parts) => string> = {
-  "no list": () => "",
-  "an empty list": () => "/K []",
-  "an empty place": () => "/K [null]",
-  "a lost object": () => "/K [999 0 R]",
-  "a lost link": () => "/K << /Type /OBJR /Obj 999 0 R >>",
-  "a lost link in a list": () => "/K [<< /Type /OBJR /Obj 999 0 R >>]",
-  "a list in an object of its own": ({ add }) => `/K ${add("[]")}`,
-};
-for (const [kind, empty] of Object.entries(EMPTY))
-  for (const [where, at] of [
-    ["of page 1 behind one of page 2", 0],
-    ["of page 2 behind one of page 1", 1],
-  ] as const)
-    for (const own of [true, false])
-      ODD[`an empty tag ${where}, with ${kind}, ${own ? "which names its page" : "in one that names the page"}`] = () =>
-        one(
-          [1],
-          [],
-          write((parts) => {
-            const { add, pages } = parts;
-            const text = (index: number) => add(`<< /Type /StructElem /S /P /Pg ${pages[index]} /K 0 >>`);
-            const page = `/Pg ${pages[at]}`;
-            const figure = add(`<< /Type /StructElem /S /Figure ${own ? page : ""} ${empty(parts)} /Alt (${at === 0 ? KEPT : SECRET}) >>`);
-            const placed = own ? figure : add(`<< /Type /StructElem /S /Sect ${page} /K [${figure}] >>`);
-            const tags = at === 0 ? [text(0), text(1), placed, text(1)] : [text(0), placed, text(1)];
-            return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tags.join(" ")}] >>` };
-          }),
-          at === 0 ? { has: [KEPT] } : { lacks: [SECRET] },
-        );
-
-/** Where a cell of a table can name its heading. */
-const CELLS: Record<string, { cell: (add: Parts["add"], own: string) => string; root?: string }> = {
-  "in its attributes": { cell: (_, headers) => `/A << /O /Table ${headers} >>` },
-  "in a list of attributes": { cell: (add, headers) => `/A [${add(`<< /O /Table ${headers} >>`)} 0]` },
-  "in a class": { cell: () => "/C /Cell", root: "/ClassMap << /Cell << /O /Table HEADERS >> >>" },
-};
-for (const [kind, { cell, root = "" }] of Object.entries(CELLS))
-  for (const stays of [true, false])
-    ODD[`a cell names its heading ${kind}, on ${stays ? "the same page" : "a page that is left out"}`] = () =>
-      one(
-        [1],
-        stays ? [] : [removed("StructElem.Headers")],
-        write(({ add, pages }) => {
-          const headers = "/Headers [(heading one) (heading two)]";
-          const heading = (text: string, page: string) =>
-            add(`<< /Type /StructElem /S /TH /Pg ${page} /K 0 /ID (${text}) /A << /O /Table /Scope /Column >> >>`);
-          const [one, two] = [heading("heading one", pages[0]), heading("heading two", pages[stays ? 0 : 1])];
-          const other = add(`<< /Type /StructElem /S /TD /Pg ${pages[0]} /K 1 ${cell(add, headers)} >>`);
-          const ids = `/IDTree << /Names [(heading one) ${one} (heading two) ${two}] >>`;
-          return {
-            catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${one} ${two} ${other}] ${ids} ${root.replace("HEADERS", headers)} >>`,
-          };
-        }),
-        { has: ["(heading one)", ...(stays ? ["(heading two)"] : [])], lacks: stays ? [] : ["(heading two)"] },
-      );
 /** What nobody names in the list of the form. It stays unless only a page that is left out has it. */
 const IN_FORM: Record<string, { stays: boolean; list: (parts: Parts) => Written & { entry: string } }> = {
   "a font that only the form has": {
@@ -641,31 +494,6 @@ ODD["the label of a page with a kind, a start and a text"] = () =>
     write(() => ({ catalog: `/PageLabels << /Nums [0 << /S /D /P (${KEPT}) >> 1 << /S /r /St 4 /P (${SECRET}) >>] >>` })),
     { has: ["/S /r", "/St 4", SECRET], lacks: [KEPT, "/S /D"] },
   );
-ODD["the number of page 1 leads to a tag of page 2"] = () =>
-  one(
-    [1],
-    [removed("StructTreeRoot.ParentTree")],
-    write(({ add, pages }) => {
-      const [first, second] = pages.map((page) => add(`<< /Type /StructElem /S /P /Pg ${page} /K 0 >>`));
-      return {
-        page: ["/StructParents 0", "/StructParents 1"],
-        catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${second}] /ParentTree << /Nums [0 [${first} ${second}] 1 [${second}]] >> >>`,
-      };
-    }),
-  );
-/** The bookmark leads to the tag before the pages are copied. */
-ODD["a bookmark for a cell that names a heading of another page"] = () =>
-  one(
-    [1],
-    [removed("StructElem.Headers")],
-    write((parts) => {
-      const { add, pages } = parts;
-      const heading = add(`<< /Type /StructElem /S /TH /Pg ${pages[1]} /K 0 /ID (lost heading) >>`);
-      const cell = add(`<< /Type /StructElem /S /TD /Pg ${pages[0]} /K 1 /A << /O /Table /Headers [(lost heading)] >> >>`);
-      return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${cell} ${heading}] >> ${bookmark(parts, `/SE ${cell}`)}` };
-    }),
-    { lacks: ["lost heading"] },
-  );
 /** No page lists this comment, so nobody compares its list with what the pages use. */
 ODD["a comment in the action at the start, with a list that page 2 uses"] = () =>
   one(
@@ -681,30 +509,6 @@ ODD["a comment in the action at the start, with a list that page 2 uses"] = () =
     }),
     { lacks: [SECRET] },
   );
-/** Where a tag can have a text for people. */
-const SAID: Record<string, (text: string, add: Parts["add"]) => [entry: string, root?: string]> = {
-  ...Object.fromEntries(["ActualText", "Alt", "E", "T", "Phoneme"].map((key) => [key, (text: string) => [`/${key} ${text}`]])),
-  "a summary": (text) => [`/A << /O /Table /Summary ${text} >>`],
-  "a short name in a list": (text, add) => [`/A [${add(`<< /O /Table /Short ${add(text)} >>`)} 0]`],
-  "a property": (text) => [`/A << /O /UserProperties /P [<< /N (kind) /V ${text} >>] >>`],
-  "a shared summary": (text) => ["/C /Wide", `/ClassMap << /Wide << /O /Table /Summary ${text} >> >>`],
-  "one of several shared summaries": (text) => ["/C [/Other 0 /Wide 1]", `/ClassMap << /Wide [<< /O /Table /Summary ${text} >> 0] >>`],
-};
-for (const [key, said] of Object.entries(SAID))
-  ODD[`${key} of a tag that covers both pages`] = () =>
-    one(
-      [1],
-      [{ code: "tag_texts_kept", count: 1 }],
-      write(({ add, pages }) => {
-        const parts = pages.map((page) => `<< /Type /MCR /Pg ${page} /MCID 0 >>`);
-        const inner = add(`<< /Type /StructElem /S /Span /K [${parts.join(" ")}] >>`);
-        const [entry, root = ""] = said(`(${KEPT} and ${SECRET})`, add);
-        const tag = add(`<< /Type /StructElem /S /P /K [${inner}] ${entry} >>`);
-        return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tag}] ${root} >>` };
-      }),
-      { has: [`${KEPT} and ${SECRET}`] },
-    );
-
 /** The window of a comment as Acrobat and macOS write it: without a place. */
 for (const listed of [true, false])
   ODD[`the window of a comment without a place, ${listed ? "listed on its page" : "which only the comment names"}`] = () =>
@@ -734,101 +538,6 @@ for (const key of ["Kids", "Parent", "P", "Pg"])
       { lacks: [SECRET] },
     );
 
-ODD["shared attributes that only a tag of page 2 uses, or none"] = () =>
-  one(
-    [1],
-    [],
-    write(({ add, pages }) => {
-      const tags = pages.map((page, index) => add(`<< /Type /StructElem /S /Table /Pg ${page} /K 0 /C /Class${index} >>`));
-      const shared = [KEPT, SECRET, `${SECRET} unused`].map((text, index) => `/Class${index} << /O /Table /Summary (${text}) >>`);
-      return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tags.join(" ")}] /ClassMap << ${shared.join(" ")} >> >>` };
-    }),
-    secret,
-  );
-ODD["a list that goes on with one of page 2"] = () =>
-  one(
-    [1],
-    [removed("StructElem.ContinuedFrom")],
-    write(({ add, pages }) => {
-      const list = (page: string, entries: string) => add(`<< /Type /StructElem /S /L /Pg ${page} /K 0 ${entries} >>`);
-      const tags = [
-        list(pages[0], "/A << /O /List /ListNumbering /Decimal /ContinuedFrom (lost list) >>"),
-        list(pages[1], "/ID (lost list)"),
-      ];
-      return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${tags.join(" ")}] >>` };
-    }),
-    { lacks: ["lost list"] },
-  );
-ODD["a text without a page below a tag that goes with page 2"] = () =>
-  one(
-    [1],
-    [removed("StructElem.K")],
-    write(({ add, pages }) => {
-      const first = add(`<< /Type /StructElem /S /P /Pg ${pages[0]} /K 0 /Alt (${KEPT}) >>`);
-      const inside = add(`<< /Type /StructElem /S /P /Pg ${pages[1]} /K 0 >>`);
-      const figure = add(`<< /Type /StructElem /S /Figure /Alt (${SECRET}) >>`);
-      const part = add(`<< /Type /StructElem /S /Sect /K [${inside} ${figure}] >>`);
-      return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${part}] >>` };
-    }),
-    secret,
-  );
-/** Something in the tree that no program should write there, with a picture of page 2 in it. All tags go. */
-const BESIDE: Record<string, (hidden: string, parts: Parts) => { tag?: string; root?: string; kid?: string }> = {
-  "an object of a tag itself": (hidden) => ({ tag: `/Obj ${hidden}` }),
-  "the content of a tag itself": (hidden) => ({ tag: `/Stm ${hidden} /StmOwn ${hidden}` }),
-  "an entry that nobody knows": (hidden) => ({ tag: `/Mine ${hidden}` }),
-  "a text that is a picture": (hidden) => ({ tag: `/Alt ${hidden}` }),
-  "attributes that lead on": (hidden) => ({ tag: `/A << /O /Layout /Mine << /Inside ${hidden} >> >>` }),
-  "attributes with a picture in a list": (hidden) => ({ tag: `/A [<< /O /Layout /Mine [0 ${hidden}] >> 0]` }),
-  "shared attributes that lead on": (hidden) => ({ root: `/ClassMap << /Mine << /O /Layout /Mine ${hidden} >> >>` }),
-  "an entry of the tree that nobody knows": (hidden) => ({ root: `/Mine ${hidden}` }),
-  "a name that stands for a picture": (hidden) => ({ root: `/RoleMap << /Mine ${hidden} >>` }),
-  "a tag that only another tag names": (hidden, { add }) => ({
-    tag: `/Ref ${add(`<< /Type /StructElem /S /P /K << /Type /OBJR /Obj ${hidden} >> /Alt (${SECRET}) >>`)}`,
-  }),
-  "itself below it": (_, { add, draft }) => {
-    const twice = draft.pdf.reserve();
-    draft.pdf.set(twice, `<< /Type /StructElem /S /Span /K [${twice} 0 R] >>`);
-    return { kid: `<< /Type /StructElem /S /Sect /K [${twice} 0 R ${add("null")}] >>` };
-  },
-  "a name for a tag that only the list of names has": (_, { pages }) => ({
-    tag: "/A << /O /Table /Headers [(heading)] >>",
-    kid: `<< /Type /StructElem /S /TH /Pg ${pages[1]} /K 0 >>`,
-  }),
-  "a page that stands in the tag": (hidden, { pages }) => ({
-    tag: "/Alt (text)",
-    kid: `<< /Type /StructElem /S /P /Pg << /Type /Page /Mine (${SECRET}) /Inside ${hidden} >> /K [<< /Type /MCR /Pg ${pages[0]} /MCID 5 >>] >>`,
-  }),
-  "an object that only says that it is a page": (_, { add, pages }) => ({
-    kid: `<< /Type /StructElem /S /P /Pg ${add(`<< /Type /Page /Mine (${SECRET}) >>`)} /K [<< /Type /MCR /Pg ${pages[0]} /MCID 5 >>] >>`,
-  }),
-  "a list of tags for one name": (_, { pages }) => ({
-    tag: "/A << /O /Table /Headers [(heading)] >>",
-    kid: `<< /Type /StructElem /S /TD /Pg ${pages[1]} /K 0 >>`,
-  }),
-  "two tags of the same name": (_, { pages, add }) => ({
-    tag: "/A << /O /Table /Headers [(heading)] >>",
-    kid: `<< /Type /StructElem /S /TR /K [${add(`<< /Type /StructElem /S /TD /ID (heading) /Pg ${pages[0]} /K 0 >>`)} << /Type /StructElem /S /TD /ID (heading) /Pg ${pages[1]} /K 0 >>] >>`,
-  }),
-};
-for (const [kind, make] of Object.entries(BESIDE))
-  ODD[`tags with ${kind}`] = () =>
-    untagged(
-      write((parts) => {
-        const { add, draft, pages } = parts;
-        const hidden = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", `% ${SECRET}`)} 0 R`;
-        const { tag = "", root = "", kid } = make(hidden, parts);
-        const other = kid ? add(kid) : "";
-        const first = add(`<< /Type /StructElem /S /Figure /Pg ${pages[0]} /K 0 ${tag} >>`);
-        const target = kid?.includes("/S /TH") ? other : kid?.includes("/S /TD /Pg") ? `[${other}]` : "";
-        const ids = target ? `/IDTree << /Names [(heading) ${target}] >>` : "";
-        return {
-          resources: ["", `/XObject << /Pic ${hidden} >>`],
-          catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first} ${other}] ${ids} ${root} >>`,
-        };
-      }),
-      [SECRET, "(heading)"],
-    );
 /** Buttons of one field on both pages, with a text for each in the order of the buttons. */
 for (const [kind, flags] of [
   ["radio buttons", 49152],
@@ -881,150 +590,6 @@ ODD["texts of buttons that stand above two fields"] = () =>
       return { annotations: [[places[0]!], [places[1]!]], catalog: `/AcroForm << /Fields [${group} 0 R] >>` };
     }),
   );
-ODD["what Acrobat says about the file that a part came from, and a font in the attributes"] = () =>
-  one(
-    [1],
-    [removed("StructElem.Info"), removed("StructElem.Metadata"), removed("StructElem.ADBE_FT"), removed("StructElem.font-family")],
-    write(({ add, draft, pages }) => {
-      const about = `<< /Title (${SECRET}) >>`;
-      const metadata = `${draft.pdf.stream("/Type /Metadata /Subtype /XML", `<x>${SECRET}</x>`)} 0 R`;
-      const style = `/A << /O /ADBE_FT-Style /font-family ${draft.font} 0 R /font-weight 400 >>`;
-      const inner = add(`<< /Type /StructElem /S /P /Pg ${pages[0]} /K 0 /Alt (${KEPT}) ${style} >>`);
-      const part = add(`<< /Type /StructElem /S /Part /K [${inner}] /Info ${about} /Metadata ${metadata} /ADBE_FT ${about} >>`);
-      return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${part}] >>` };
-    }),
-    { has: [KEPT, "/font-weight 400"], lacks: [SECRET, "/font-family"] },
-  );
-
-/** Something that belongs to page 2, and a tag of page 1 that leads to it. What it looks like fits, but it is not the tag's own. */
-const FOREIGN: Record<
-  string,
-  (parts: Parts) => { object: string; on: "annotations" | "entries" | "layers"; tag?: string; root?: string; file?: string }
-> = {
-  "a comment as attributes": ({ add }) => {
-    const object = add(comment(`/O /Table /Summary (${SECRET})`));
-    return { object, on: "annotations", tag: `/A ${object}` };
-  },
-  "a comment as shared attributes": ({ add }) => {
-    const object = add(comment(`/O /Table /Summary (${SECRET})`));
-    return { object, on: "annotations", tag: "/C /Mine", root: `/ClassMap << /Mine ${object} >>` };
-  },
-  "a layer as attributes": (parts) => {
-    const object = layer(parts, SECRET);
-    return { object, on: "layers", tag: `/A [${object}]` };
-  },
-  "a layer as shared attributes": (parts) => {
-    const object = layer(parts, SECRET);
-    return { object, on: "layers", tag: "/C [/Mine 0]", root: `/ClassMap << /Mine [${object}] >>` };
-  },
-  "data that only a program knows as attributes": ({ add }) => {
-    const object = add(`<< /O /Table /Summary (${SECRET}) >>`);
-    return { object, on: "entries", tag: `/A ${object}` };
-  },
-  "a text of a program": ({ add }) => {
-    const object = add(`(${SECRET})`);
-    return { object, on: "entries", tag: `/Alt ${object}` };
-  },
-  "a list of a program in the attributes": ({ add }) => {
-    const object = add(`[(${SECRET})]`);
-    return { object, on: "entries", tag: `/A << /O /Layout /Mine ${object} >>` };
-  },
-  "names of a program for the kinds of tags": ({ add }) => {
-    const object = add(`<< /${SECRET.replaceAll(" ", "")} /P >>`);
-    return { object, on: "entries", root: `/RoleMap ${object}` };
-  },
-  "a comment as an attached file": ({ add }) => {
-    const object = add(comment(`/F 4 /Contents (${SECRET})`));
-    return { object, on: "annotations", tag: `/AF [${object}]` };
-  },
-  "a comment with the name of a file as an attached file": ({ add }) => {
-    const object = add(comment(`/F (name) /Contents (${SECRET})`));
-    return { object, on: "annotations", tag: `/AF ${object}` };
-  },
-  "a comment that has a file as an attached file": ({ draft, add }) => {
-    const file = `${draft.pdf.stream("/Type /EmbeddedFile", SECRET)} 0 R`;
-    const object = add(comment(`/F (name) /EF << /F ${file} >> /Contents (${SECRET})`));
-    return { object, on: "annotations", tag: `/AF ${object}`, file: "name" };
-  },
-  "data with the name of a file as an attached file": ({ add }) => {
-    const object = add(`<< /F (name) /Mine (${SECRET}) >>`);
-    return { object, on: "entries", tag: `/AF ${object}` };
-  },
-};
-for (const [kind, make] of Object.entries(FOREIGN))
-  ODD[`tags with ${kind}`] = () => {
-    let isLayer = false;
-    let lost: string | undefined;
-    const bytes = write((parts) => {
-      const { object, on, tag = "", root = "", file } = make(parts);
-      lost = file;
-      isLayer = on === "layers";
-      const first = parts.add(`<< /Type /StructElem /S /P /Pg ${parts.pages[0]} /K 0 ${tag} >>`);
-      return {
-        ...(on === "annotations" ? { annotations: [[], [object]] as [string[], string[]] } : {}),
-        ...(on === "entries" ? { page: ["", `/PieceInfo << /Mine << /Private ${object} >> >>`] as [string, string] } : {}),
-        resources: ["", on === "layers" ? `/Properties << /Mine ${object} >>` : ""],
-        catalog: `${on === "layers" ? `/OCProperties << /OCGs [${object}] /D << >> >>` : ""} /StructTreeRoot << /Type /StructTreeRoot /K [${first}] ${root} >>`,
-      };
-    });
-    const layers = isLayer ? [{ code: "layers_removed", count: 1, layers: [SECRET] }] : [];
-    const files = lost === undefined ? [] : [{ code: "attachments_removed", count: 1, files: [lost] }];
-    return one([1], [...files, removed("StructTreeRoot"), ...layers], bytes, { lacks: [SECRET, SECRET.replaceAll(" ", "")] });
-  };
-/** What a part of a tag names must be in the result without the tag. If it is not, this part goes. */
-const UNSEEN: Record<
-  string,
-  (parts: Parts) => { object: string; annotations?: string[]; resources?: string; fonts?: string; as?: string }
-> = {
-  "a font": ({ draft, add }) => {
-    const file = `${draft.pdf.stream("", SECRET)} 0 R`;
-    const object = add(
-      `<< /Type /Font /Subtype /TrueType /BaseFont /Mine /FontDescriptor << /Type /FontDescriptor /FontName /Mine /FontFile2 ${file} >> >>`,
-    );
-    return { object, fonts: `/Mine ${object}` };
-  },
-  "the window of a comment": ({ draft, add }) => {
-    const own = draft.pdf.reserve();
-    const object = add(`<< /Type /Annot /Subtype /Popup /Rect [9 9 60 30] /Parent ${own} 0 R /Mine (${SECRET}) >>`);
-    draft.pdf.set(own, comment(`/Popup ${object}`));
-    return { object, annotations: [`${own} 0 R`] };
-  },
-  "a measure": ({ add }) => {
-    const object = add(`<< /Type /Measure /Subtype /RL /R (${SECRET}) >>`);
-    return { object, annotations: [comment(`/Measure ${object}`)] };
-  },
-  "more about a color": ({ add }) => {
-    const object = add(`<< /Subtype /NChannel /Mine (${SECRET}) >>`);
-    return {
-      object,
-      resources: `/ColorSpace << /Mine [/DeviceN [/Spot] /DeviceGray << /FunctionType 2 /N 1 /Domain [0 1] >> ${object}] >>`,
-    };
-  },
-  "a comment that no page lists": ({ add }) => ({ object: add(comment(`/Contents (${SECRET})`)) }),
-  "a picture that owns the content": ({ draft }) => {
-    const object = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", `% ${SECRET}`)} 0 R`;
-    return { object, resources: `/XObject << /Pic ${object} >>`, as: "/Type /MCR /MCID 0 /StmOwn" };
-  },
-};
-for (const [kind, make] of Object.entries(UNSEEN))
-  ODD[`a part of a tag that is ${kind}`] = () =>
-    one(
-      [1],
-      [removed("StructElem.K")],
-      write((parts) => {
-        const { object, annotations = [], resources = "", fonts = "", as = "/Type /OBJR /Obj" } = make(parts);
-        const first = parts.add(
-          `<< /Type /StructElem /S /P /Pg ${parts.pages[0]} /K [0 << ${as} ${object} /Pg ${parts.pages[0]} >>] /Alt (${KEPT}) >>`,
-        );
-        return {
-          annotations: [[], annotations],
-          resources: ["", resources],
-          fonts: ["", fonts],
-          catalog: `/StructTreeRoot << /Type /StructTreeRoot /K [${first}] >>`,
-        };
-      }),
-      secret,
-    );
 /** The document names a comment of page 2 where something else belongs. */
 const GAPS: Record<string, { entry: string; make: (comment: string, pages: readonly string[]) => Written }> = {
   "in the list of attached files": { entry: "AF", make: (comment) => ({ catalog: `/AF [${comment}]` }) },
@@ -1050,6 +615,84 @@ ODD["another page in the list of comments"] = () =>
     [removed("Page.Annots"), removed("Private")],
     write(({ pages }) => ({ page: ["", `/Subtype /Text /Rect [9 9 20 20] /Mine (${SECRET})`], annotations: [[pages[1]], []] })),
     { lacks: [SECRET] },
+  );
+/** Trees that no program should write. They go like any other, and never stop the rest. */
+const STRANGE: Record<string, (tag: string, parts: Parts) => string> = {
+  "a tag behind two references": (tag, { add }) => `<< /K [${add(tag)}] >>`,
+  "a tag with its page behind two references": (_, { add, pages }) => `<< /K << /S /P /Pg ${add(pages[0])} /K 0 >> >>`,
+  "a list of names without names": (tag, { add }) => `<< /K ${tag} /IDTree << /Dests ${add("<< >>")} >> >>`,
+  "two tags of the same name": (tag) => `<< /K [${tag} << /S /P /ID (name) >> << /S /P /ID (name) >>] >>`,
+  "a tag that stands in itself": (_, { draft }) => {
+    const own = draft.pdf.reserve();
+    draft.pdf.set(own, `<< /S /P /K [${own} 0 R] >>`);
+    return `<< /K ${own} 0 R >>`;
+  },
+  "10,000 tags, each inside the one before": (tag, { add }) =>
+    `<< /K ${Array.from({ length: 10_000 }).reduce<string>((inner) => add(`<< /S /P /K ${inner} >>`), tag)} >>`,
+  "a list in the place of the tree": (tag) => `[${tag}]`,
+  "a number in the place of the tree": () => "5",
+  "a page in the place of the tree": (_, { pages }) => pages[1],
+};
+for (const [kind, make] of Object.entries(STRANGE))
+  ODD[`tags: ${kind}`] = () =>
+    one(
+      [1],
+      [removed("StructTreeRoot")],
+      write((parts) => {
+        const tag = parts.add(`<< /Type /StructElem /S /P /Pg ${parts.pages[1]} /K 0 /Alt (${SECRET}) >>`);
+        return { catalog: `/StructTreeRoot ${parts.add(make(tag, parts))} /MarkInfo << /Marked true >>` };
+      }),
+      untagged,
+    );
+/** Something of page 2 in the tree. What leads to it from page 1 looks like a part of a tag. */
+const FOREIGN: Record<string, (parts: Parts) => { object: string; root: (page: string) => string }> = {
+  "an action that names a field, in the place of a tag": ({ add }) => {
+    const object = add(`<< /S /Hide /T (${SECRET}) >>`);
+    return { object, root: () => `/K [${object}]` };
+  },
+  "data of a program, in the place of a tag": ({ add }) => {
+    const object = add(`<< /S /P /T (${SECRET}) >>`);
+    return { object, root: () => `/K [${object}]` };
+  },
+  "a tag of page 2 as attributes": ({ add, pages }) => {
+    const object = add(`<< /S /P /Pg ${pages[1]} /K 0 /ActualText (${SECRET}) >>`);
+    return { object, root: (page) => `/K [<< /S /P /Pg ${page} /K 0 /A ${object} >> ${object}]` };
+  },
+  "a tag of page 2 as shared attributes": ({ add, pages }) => {
+    const object = add(`<< /S /P /Pg ${pages[1]} /K 0 /ActualText (${SECRET}) >>`);
+    return { object, root: (page) => `/K [<< /S /P /Pg ${page} /K 0 /C /Mine >> ${object}] /ClassMap << /Mine ${object} >>` };
+  },
+};
+for (const [kind, make] of Object.entries(FOREIGN))
+  ODD[`tags: ${kind}`] = () =>
+    one(
+      [1],
+      [removed("StructTreeRoot")],
+      write((parts) => {
+        const { object, root } = make(parts);
+        return {
+          page: ["", `/PieceInfo << /Mine << /Private ${object} >> >>`],
+          catalog: `/StructTreeRoot << /Type /StructTreeRoot ${root(parts.pages[0])} >>`,
+        };
+      }),
+      untagged,
+    );
+ODD["everything that leads into the tags"] = () =>
+  one(
+    [1],
+    [{ code: "links_removed", count: 1 }, removed("StructTreeRoot")],
+    withTags(tagOf, ({ first }, { draft, pages }) => {
+      const jump = (entries: string) =>
+        `<< /Type /Annot /Subtype /Link /Rect [9 9 20 20] /StructParent 2 /A << /S /GoTo ${entries} /SD [${first} /Fit] >> >>`;
+      const drawing = draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9] /StructParents 3 /StructParent 4", "% look");
+      return {
+        content: "/Mine Do",
+        resources: [`/XObject << /Mine ${drawing} 0 R >>`, ""],
+        annotations: [[jump(`/D [${pages[0]} /Fit]`), jump("")], []],
+        catalog: "/MarkInfo << /Marked true /Suspects true /UserProperties true /Mine (own) >>",
+      };
+    }),
+    { has: ["/D [", "(own)"], lacks: [...untagged.lacks, "/SD", "/Suspects", "/UserProperties"] },
   );
 /** The tags are wrong here, and the comment is not. */
 const NO_TAG: Record<string, (tag: string, comment: string) => string> = {
@@ -1086,50 +729,6 @@ ODD["a layer in the place of a tag, which a bookmark switches"] = () =>
       };
     }),
     secret,
-  );
-/** Every entry that ISO 32000-2 has for tags. If the table lacks one of them, the tags of this file are gone. */
-ODD["tags with every entry of the standard"] = () =>
-  one(
-    [1],
-    [],
-    write(({ draft, add, pages }) => {
-      const look = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", "% look")} 0 R`;
-      const stamp = add(`<< /Type /Annot /Subtype /Stamp /Rect [9 9 20 20] /AP << /N ${look} >> /StructParent 1 >>`);
-      const file = (text: string) => draft.file(text, text);
-      const space = add(
-        `<< /Type /Namespace /NS (space) /Schema ${file("schema")} 0 R /RoleMapNS << /Own /P /Other [/P ${add("<< /Type /Namespace /NS (standard) >>")}] >> >>`,
-      );
-      const [root, tag, other] = [draft.pdf.reserve(), draft.pdf.reserve(), draft.pdf.reserve()];
-      const drawing = `<< /Type /MCR /Pg ${pages[0]} /Stm ${look} /StmOwn ${stamp} /MCID 0 >>`;
-      const content = `<< /Type /MCR /Pg ${pages[0]} /MCID 1 >>`;
-      draft.pdf.set(
-        tag,
-        `<< /Type /StructElem /S /TD /P ${root} 0 R /ID (cell) /Ref [${other} 0 R] /Pg ${pages[0]} /K [0 ${drawing} ${content} << /Type /OBJR /Pg ${pages[0]} /Obj ${stamp} >>] /A [<< /O /Table /Headers [(heading)] /Summary (summary) /Short (short) >> 0 << /O /NSO /NS ${space} /Own (own) >>] /C [/Shared 0] /R 1 /T (title) /Lang (en) /Alt (${KEPT}) /E (long form) /ActualText (actual) /AF [${file("formula")} 0 R] /NS ${space} /PhoneticAlphabet /ipa /Phoneme (phoneme) >>`,
-      );
-      draft.pdf.set(
-        other,
-        `<< /Type /StructElem /S /TH /P ${root} 0 R /ID (heading) /Pg ${pages[0]} /K 2 /A << /O /List /ListNumbering /Decimal /ContinuedList true /ContinuedFrom (cell) >> >>`,
-      );
-      const shared = "<< /O /UserProperties /P [<< /N (property) /V 1 /F (one) /H false >>] >>";
-      draft.pdf.set(
-        root,
-        `<< /Type /StructTreeRoot /K [${tag} 0 R ${other} 0 R] /IDTree << /Names [(cell) ${tag} 0 R (heading) ${other} 0 R] >> /ParentTree << /Nums [0 [${tag} 0 R ${tag} 0 R ${other} 0 R] 1 ${tag} 0 R] >> /ParentTreeNextKey 2 /RoleMap << /Headline /H1 >> /ClassMap << /Shared ${shared} >> /Namespaces [${space}] /PronunciationLexicon [${file("lexicon")} 0 R] /AF [${file("source")} 0 R] >>`,
-      );
-      return { page: ["/StructParents 0", ""], annotations: [[stamp], []], catalog: `/StructTreeRoot ${root} 0 R` };
-    }),
-    {
-      has: [
-        "/StmOwn",
-        "/PhoneticAlphabet",
-        "/ContinuedFrom",
-        "/RoleMapNS",
-        "/ClassMap",
-        "/PronunciationLexicon",
-        "/ParentTreeNextKey",
-        KEPT,
-      ],
-      lacks: [],
-    },
   );
 /**
  * A program deleted a button and left its place in the list. The other buttons keep their texts, also when all pages stay. A value that
@@ -1168,6 +767,69 @@ for (const empty of ["null", "9999 0 R"])
               lacks: ["(no)"],
             },
           );
+/** A button without a text of its own. Readers take the number of its state for a position in the list, which gets shorter. */
+type Buttons = { texts: string; states: [string, string, string]; value: string; pages: number[]; empty?: boolean };
+const buttons = ({ texts, states, value, pages, empty = false }: Buttons, flags: number, expected: Odd["expected"], has: string[] = []) =>
+  one(
+    pages,
+    expected,
+    withThreePages(({ add, draft }) => {
+      const field = draft.pdf.reserve();
+      const look = `${draft.pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", "% look")} 0 R`;
+      const places = states.map((state) =>
+        add(
+          `<< /Type /Annot /Subtype /Widget /Rect [9 9 20 20] /Parent ${field} 0 R /AS /${state === value ? state : "Off"} /AP << /N << /${state} ${look} /Off ${look} >> >> >>`,
+        ),
+      );
+      const listed = empty ? ["null", ...places.slice(1)] : places;
+      draft.pdf.set(field, `<< /FT /Btn /Ff ${flags} /T (choice) /V /${value} /Opt ${texts} /Kids [${listed.join(" ")}] >>`);
+      return {
+        annotations: places.map((place, at) => (empty && at === 0 ? [] : [place])),
+        catalog: `/AcroForm << /Fields [${field} 0 R] >>`,
+      };
+    }),
+    { has: [`/V /${value}`, ...has] },
+  );
+const NUMBERS: Buttons["states"] = ["0", "1", "2"];
+for (const [kind, flags] of [
+  ["radio buttons", 49152],
+  ["a check box", 0],
+] as const) {
+  for (const gap of ["null", "9999 0 R", "5"]) {
+    const texts = `[(no) ${gap} (maybe)]`;
+    const named = `${kind} with ${gap} in the place of a text`;
+    ODD[`${named}, and the button before it goes`] = () =>
+      buttons({ texts, states: NUMBERS, value: "1", pages: [2, 3] }, flags, "UNSUPPORTED");
+    ODD[`${named}, and the button behind it goes`] = () => buttons({ texts, states: NUMBERS, value: "1", pages: [1, 2] }, flags, []);
+    ODD[`${named}, and names as states`] = () => buttons({ texts, states: ["A", "B", "C"], value: "B", pages: [2, 3] }, flags, []);
+    ODD[`${named}, behind an empty place for a button`] = () =>
+      buttons({ texts, states: NUMBERS, value: "1", pages: [1, 2, 3], empty: true }, flags, [removed("Annot.Opt"), removed("Annot.V")]);
+  }
+  ODD[`${kind} with fewer texts than buttons`] = () =>
+    buttons({ texts: "[(no) (yes)]", states: ["0", "2", "1"], value: "1", pages: [2, 3] }, flags, "UNSUPPORTED");
+  ODD[`${kind} without a text, in the same state as a button that goes`] = () =>
+    buttons({ texts: "[(no) null (maybe)]", states: ["A", "A", "C"], value: "A", pages: [2, 3] }, flags, "UNSUPPORTED");
+  ODD[`${kind} in the same state with other texts, and the first one goes`] = () =>
+    buttons({ texts: "[(no) (yes) (maybe)]", states: ["A", "A", "C"], value: "A", pages: [2, 3] }, flags, [removed("Annot.V")]);
+  ODD[`${kind} with a text for each, and numbers as states in another order`] = () =>
+    buttons({ texts: "[(no) (yes) (maybe)]", states: ["2", "0", "1"], value: "1", pages: [2, 3] }, flags, [], ["/Opt [ (yes) (maybe) ]"]);
+}
+/** The position of a comment on its page says in which attached file the jump goes on. */
+for (const [kind, target, expected] of [
+  ["the second comment", 1, []],
+  ["the empty place", 0, [{ code: "links_removed", count: 1 }]],
+] as const)
+  ODD[`a jump into the attached file of ${kind} of a page, behind an empty place`] = () =>
+    one(
+      [2, 1],
+      [...expected],
+      write(({ draft, pages }) => {
+        const file = draft.file("inner.pdf", "inner");
+        const jump = `<< /Type /Annot /Subtype /Link /Rect [9 9 20 20] /A << /S /GoToE /D [0 /Fit] /T << /R /C /P 1 /A ${target} >> >> /P ${pages[0]} >>`;
+        return { annotations: [[jump], ["null", `<< /Type /Annot /Subtype /FileAttachment /Rect [9 9 20 20] /FS ${file} 0 R >>`]] };
+      }),
+      target === 1 ? { has: ["/P 0", "/A 0"] } : { lacks: ["/GoToE"] },
+    );
 ODD["a button that its field does not list, with texts for the buttons"] = () =>
   refused(
     write(({ add, draft }) => {

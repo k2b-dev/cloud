@@ -57,15 +57,21 @@ const listedFiles = (source: Source): Names => {
 };
 
 /** The page of a tag: its own or that of the first tag inside it. `known` keeps what was found for other tags. */
-export const pageOfTag = (source: Source, value: PDFObject | undefined, known: Map<PDFDict, PDFRef | undefined>): PDFRef | undefined => {
-  const tag = source.dict(value);
+export const pageOfTag = (
+  source: Source,
+  value: PDFObject | undefined,
+  known: Map<PDFDict, PDFRef | undefined>,
+  depth = 0,
+): PDFRef | undefined => {
+  // How deep a program can go differs from browser to browser.
+  const tag = depth < 1000 ? source.dict(value) : undefined;
   if (!tag || known.has(tag)) return tag && known.get(tag);
   known.set(tag, undefined);
   let page: PDFObject | undefined = tag.get(PG);
   const kids = tag.get(K);
   if (!(page instanceof PDFRef))
     for (const kid of source.get(kids) instanceof PDFArray ? source.array(kids) : [kids]) {
-      page = pageOfTag(source, kid, known);
+      page = pageOfTag(source, kid, known, depth + 1);
       if (page) break;
     }
   const found = page instanceof PDFRef ? page : undefined;

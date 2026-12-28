@@ -13,12 +13,12 @@ const FIRST = 0;
 const GROUP = 100;
 
 const wrong = async (seed: number, exchange = false): Promise<string[]> => {
-  const { bytes, pages, odd } = mixed(seed, exchange);
+  const { bytes, pages } = mixed(seed, exchange);
   const compare = async (result: PdfResult<PdfPart>, picks: number[]) => {
-    if (!result.ok) return exchange ? [] : [`${seed}: refused, ${result.error.message}`];
+    // The one reason to refuse such a file: a button without a text, which would get that of another one.
+    if (!result.ok)
+      return result.error.message.includes("A button has no text of its own") ? [] : [`${seed}: refused, ${result.error.message}`];
     const { bytes: written, notices } = result.data;
-    if (!odd && !exchange && notices.some((notice) => notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot"))
-      return [`${seed}: lost ordinary tags`];
     const problems = await compareObjects(
       bytes,
       written,

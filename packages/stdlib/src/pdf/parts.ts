@@ -246,10 +246,31 @@ export const firstNames = <T>(source: Source, all: Iterable<T>, count: number, n
   return names;
 };
 const OPT = name("Opt");
+const OFF = name("Off");
+/**
+ * What readers take for a button in a state if it has no text of its own: the text of the first button with this state, or the one at the
+ * position that the state names as a number, or the state itself.
+ */
+const readerOfStates = (source: Source, states: readonly (PDFName | undefined)[], texts: readonly PDFObject[]) => {
+  const first = new Map<PDFName | undefined, number>();
+  for (const [at, state] of states.slice(0, texts.length).entries()) if (!first.has(state)) first.set(state, at);
+  return (state: PDFName) => {
+    const own = source.nameOf(state);
+    const at = first.get(state);
+    const number = String(Number(own)) === own ? Number(own) : -1;
+    return (at === undefined ? undefined : textOf(source, texts[at])) ?? (textOf(source, texts[number]) || own);
+  };
+};
+/** A text for a button. Readers take a name for one as well. */
+const textOf = (source: Source, value: PDFObject | undefined) => {
+  const found = source.get(value);
+  return found instanceof PDFName || isText(found) ? source.shown(found) : undefined;
+};
 /**
  * A field with several buttons can have a text for each of them (`Opt`), in the order of `Kids`. No result has the places in `Kids`
  * that are empty, lead nowhere, or name a button that is gone, so both lists lose the same positions here. A value that names none of
- * the buttons that stay becomes `Off`, because readers would take it for a position in the shorter list.
+ * the buttons that stay becomes `Off`, because readers would take it for a position in the shorter list. If a button that stays has no text
+ * and would get another value this way, a result without some pages is refused, and one with all pages gets a notice.
  */
 const leaveButtons = (copier: Copier, fields: Fields, at: number) => {
   const { source, replaced, partial } = copier;
@@ -287,22 +308,37 @@ const leaveButtons = (copier: Copier, fields: Fields, at: number) => {
       dict.context,
       list.filter((_, index) => !gone[index]),
     );
+  const list = source.array(texts.found);
   const changes: [PDFName, PDFObject | undefined][] = [
     [KIDS, left(kids)],
-    [OPT, left(source.array(texts.found))],
+    [OPT, left(list)],
   ];
-  const states = new Set(
-    kids.flatMap((kid, index) => {
-      const button = gone[index] ? undefined : source.dict(kid);
-      const looks = source.entries(source.dict(source.dict(button?.get(name("AP")))?.get(name("N"))));
-      return [source.get(button?.get(AS)), ...looks.map(([key]) => key)];
-    }),
-  );
-  const off = name("Off");
+  const stateOf = kids.map((kid) => {
+    const button = source.dict(kid);
+    const looks = source.entries(source.dict(source.dict(button?.get(name("AP")))?.get(name("N")))).map(([key]) => key);
+    const now = source.get(button?.get(AS));
+    const all = new Set([...looks, ...(now instanceof PDFName ? [now] : [])]);
+    all.delete(OFF);
+    return all;
+  });
+  const isLeft = (_: unknown, index: number) => !gone[index];
+  const states = new Set(stateOf.filter(isLeft).flatMap((all) => [...all]));
+  const on = stateOf.map(([first]) => first);
+  const [before, after] = [readerOfStates(source, on, list), readerOfStates(source, on.filter(isLeft), list.filter(isLeft))];
+  const isOther = (all: ReadonlySet<PDFName>, index: number) =>
+    !gone[index] &&
+    [...all].some((state) => !(state === on[index] && textOf(source, list[index]) !== undefined) && before(state) !== after(state));
+  if (stateOf.some(isOther)) {
+    if (partial) throw new Refusal("UNSUPPORTED", "A button has no text of its own in the list of its field, and would get another value.");
+    copier.lostEntries.add("Annot.Opt");
+  }
   for (const key of ["V", "DV"]) {
     const value = nearest(levels, name(key))?.found;
-    if (!(value instanceof PDFName) || value === off || states.has(value)) continue;
-    changes.push([name(key), off]);
+    const state = value instanceof PDFName ? value : isText(value) ? name(source.shown(value)) : undefined;
+    if (!state || state === OFF) continue;
+    if (state === value && !states.has(state)) changes.push([name(key), OFF]);
+    // Two buttons can have the same state and different texts. Readers take the first one, which can be gone.
+    else if (before(state) === after(state)) continue;
     copier.lostEntries.add(`Annot.${key}`);
   }
   replaced.set(dict, altered(source, replaced.get(dict) ?? dict, changes));
