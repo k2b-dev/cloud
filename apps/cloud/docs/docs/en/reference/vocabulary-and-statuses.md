@@ -25,7 +25,7 @@ read in the interface.
 | Access subject | Principal whose resource grants are checked |
 | Principal | User, group, service account, authenticated users, or public |
 | Permission | `none`, `read`, `write`, or `admin` |
-| Resource-bound service account | Machine identity behind the API keys of one application resource; only a key with scopes can enter other applications, where it gets what is public or shared with this identity |
+| Resource-bound service account | Machine identity behind the API keys of one application resource; such a key can enter every application that is open to all signed-in people, and gets there only what is public or shared with this identity |
 | Account of a person with rights of its own | Machine identity that a person gave access to single objects; each grant counts only while the person manages the object |
 | Basis | The grant that allowed a grant of such an account |
 | At rest | A grant whose basis exists but does not count now |
