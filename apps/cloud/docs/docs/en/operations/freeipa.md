@@ -190,8 +190,9 @@ what happens when an IPA-backed account expires or leaves synchronization scope:
 | Make local user | Retain the account as a local full account |
 | Delete account | Delete the Cloud account through its lifecycle policy |
 
-With **Delete account**, an expired account is signed out at its end, and Cloud
-deletes it only after the last day shown for it is over, counted in UTC.
+With **Delete account**, Cloud deletes an expired account at the time that its
+end in FreeIPA gives, also during its last day. Only an end set in FreeIPA itself
+or by an older Cloud version can have a time before the end of the day.
 
 Review the destination category's allowed-access policy before changing this.
 Retaining an account does not guarantee it can sign in, and a provider transition
@@ -268,10 +269,6 @@ User changes are the deduplicated union of accounts leaving sync scope and
 full users being demoted to guests. Group changes count mirrored IPA groups
 that would be deleted. Percentages use the local IPA user or group count before
 the run.
-
-With **Delete account**, an expired account counts in the run that ends its
-access. It does not count again while Cloud keeps it until its last day is over,
-or when Cloud deletes it after that.
 
 A plan is rejected when either its absolute or percentage limit is exceeded.
 Equality is allowed. Zero means no destructive changes; it never means

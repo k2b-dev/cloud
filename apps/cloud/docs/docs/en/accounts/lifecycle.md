@@ -40,8 +40,11 @@ account changes into another kind. Two cases can end earlier on that day:
   last day or kind.
 - An expiry set in FreeIPA keeps the time that FreeIPA gives.
 
-When an account ends, Cloud deletes it only after its last day is over, never
-during that day.
+When an account ends, Cloud deletes it only after its last day is over. The
+exception is a FreeIPA account with the transition policy **Delete account**. Its
+end can have a time during the day if it was set in FreeIPA itself or by an older
+Cloud version. Cloud then deletes the account at that time, also during its last
+day.
 
 An expired account loses access to Cloud, including through its sessions and
 personal API credentials.

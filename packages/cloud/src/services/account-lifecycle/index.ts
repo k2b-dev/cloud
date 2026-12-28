@@ -382,11 +382,6 @@ export const accountLifecycle = {
         summary.skipped += 1;
         continue;
       }
-      // Signed out above; the account itself stays until the last day that Cloud shows for it is over.
-      if (transitionPolicy === "delete" && (row.account_expires as Date) >= startOfAccountDay()) {
-        summary.skipped += 1;
-        continue;
-      }
       const ipaDelete = await deleteFromFreeIpa(ipaSession, uid, runtime.signal);
       await checkpoint();
       if (!ipaDelete.ok) {

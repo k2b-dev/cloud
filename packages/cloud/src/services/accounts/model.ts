@@ -59,7 +59,7 @@ export const endOfAccountDay = (date: Date): Date => {
 export const accountExpiryAfterDays = (days: number): Date => endOfAccountDay(new Date(Date.now() + days * 24 * 60 * 60 * 1000));
 
 /**
- * The start of today. An account whose end lies before it is past its last day, and only then may Cloud delete it: an end
+ * The start of today. An account whose end lies before it is past its last day, and only then may a cleanup delete it: an end
  * in the middle of a day ends the access at that time, but Cloud still shows that day as the last one.
  */
 export const startOfAccountDay = (): Date => {

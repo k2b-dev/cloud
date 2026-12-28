@@ -2,7 +2,7 @@ import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
-import { calculateIpaProfileFromGroupNames, parseIpaAccountTransitionPolicy, parseIpaMatchMode, startOfAccountDay } from "../account-model";
+import { calculateIpaProfileFromGroupNames, parseIpaAccountTransitionPolicy, parseIpaMatchMode } from "../account-model";
 import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAccountAdminTransaction } from "../accounts/admin-guard";
 import { ordinaryAccountIdentity } from "../accounts/identity";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
@@ -26,7 +26,7 @@ import {
 } from "./sync-planning";
 
 type DbRow = Record<string, unknown>;
-type LocalIpaRow = DbRow & { id: string; uid: string; mail: string | null; entryId: string | null; handledEnd: Date | null };
+type LocalIpaRow = DbRow & { id: string; uid: string; mail: string | null; entryId: string | null };
 
 const log = logger("auth:ipa:sync");
 
@@ -63,15 +63,6 @@ const transitionSuperseded = async (db: typeof sql, userId: string, observedAt: 
       AND status_observed_at >= ${observedAt}::timestamptz) AS locked
   `;
   return row?.locked === true;
-};
-
-/**
- * Stores the end of an expired account before its transition. The transition may keep the account for now, and from its
- * end on nothing may sign in with it: API keys and passkeys are refused by the stored end only.
- */
-const recordIpaEnd = async (db: typeof sql, userId: string, end: Date, observedAt: string): Promise<void> => {
-  await db`UPDATE auth.users SET account_expires = ${end}, account_expires_observed_at = ${observedAt}::timestamptz
-    WHERE id = ${userId}::uuid AND account_expires_observed_at < ${observedAt}::timestamptz`;
 };
 
 /** Upserts the IPA mirror; true when it records a new lock. An unlocked observation lifts only older locks. */
@@ -409,9 +400,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
 
   const localIpaRows = (
     await sql<DbRow[]>`
-      SELECT u.id, u.uid, u.mail, u.display_name, u.profile, ui.ipa_entry_id,
-        -- read again after it was over: an earlier run or a sign-in already ended the access of this account
-        CASE WHEN u.account_expires <= u.account_expires_observed_at THEN u.account_expires END AS handled_end
+      SELECT u.id, u.uid, u.mail, u.display_name, u.profile, ui.ipa_entry_id
       FROM auth.users u
       LEFT JOIN auth.user_ipa_data ui ON ui.user_id = u.id
       WHERE u.provider = 'ipa'
@@ -424,7 +413,6 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       uid: row.uid as string,
       mail: (row.mail as string | null) ?? null,
       entryId: (row.ipa_entry_id as string | null) ?? null,
-      handledEnd: (row.handled_end as Date | null) ?? null,
     }),
   );
   const localIpaGroupRows = await sql<DbRow[]>`
@@ -466,10 +454,10 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   // A locked account stays a locked FreeIPA account, also when it expired or left sync scope: a transition would
   // turn it into a local account whose passkeys and API keys work again. It transitions once FreeIPA unlocks it.
   const remoteLocked = allUsers.filter((user) => user.locked);
-  const expiredRemoteEnds = new Map(
+  const expiredRemoteRowIds = new Set(
     allUsers.filter(isExpired).flatMap((user) => {
       const row = currentRowForRemoteUser(user);
-      return row ? [[row.id, user.ipaAccountExpires] as const] : [];
+      return row ? [row.id] : [];
     }),
   );
   const lockedRemoteByRowId = new Map(
@@ -485,13 +473,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     return false;
   });
   const newlyLocked = new Set<string>();
-  // With "delete", an ended account counts once, in the run that ends its access, and not again while Cloud keeps it for
-  // the rest of its day or when it goes after that. Otherwise the ends of one day add up and stop every run.
-  const counted = staleLocalUsers.filter((row) => {
-    const end = expiredRemoteEnds.get(row.id);
-    return transitionPolicy !== "delete" || !end || row.handledEnd?.getTime() !== end.getTime();
-  });
-  const affectedUserIds = new Set(counted.map((row) => row.id));
+  const affectedUserIds = new Set(staleLocalUsers.map((row) => row.id));
   for (const user of activeUsers) {
     const previousRow = currentRowForRemoteUser(user);
     const previousProfile = previousRow?.profile as "user" | "guest" | undefined;
@@ -503,7 +485,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   const deletedGroupNames = localIpaGroupRows.map((row) => row.name as string).filter((name) => !groupCns.has(name));
   const guard = assessIpaDestructionGuard({
     affectedUserIds,
-    localUsers: localIpaUsers - (staleLocalUsers.length - counted.length),
+    localUsers: localIpaUsers,
     deletedGroupNames,
     localGroups,
     limits: config.syncGuard,
@@ -696,25 +678,21 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       // A lock seen after this snapshot keeps the account; the next sync decides with the newer state.
       if (await transitionSuperseded(tx, userId, observedAt)) continue;
       if (
-        expiredRemoteEnds.has(userId) &&
+        expiredRemoteRowIds.has(userId) &&
         (
           await tx`SELECT 1 FROM auth.users WHERE id=${userId}::uuid
         AND account_expires_observed_at>${observedAt}::timestamptz`
         ).length
       )
         continue;
-      const [expiredAdmin] = expiredRemoteEnds.has(userId)
+      const [expiredAdmin] = expiredRemoteRowIds.has(userId)
         ? await tx`SELECT 1 FROM auth.users
         WHERE id=${userId}::uuid AND is_admin AND profile='user'`
         : [];
       // Session invalidation and the transition are one durable commit.
       await session.revokeAllForUserInTransaction(tx, userId);
-      const expired = expiredRemoteEnds.get(userId);
-      if (expired) await recordIpaEnd(tx, userId, expired, observedAt);
 
       if (transitionPolicy === "delete") {
-        // Signed out, but not deleted before the last day that Cloud shows for the account is over.
-        if (expired && expired >= startOfAccountDay()) continue;
         await writeDeletedAccountAudit({
           db: tx,
           userId,
@@ -1012,7 +990,6 @@ const reconcileOutOfScopeUser = async (params: {
   previousProfile: "user" | "guest";
   reason: "ipa_expired_demoted" | "ipa_expired_deleted" | "sync_out_of_scope_demoted" | "sync_out_of_scope_deleted";
   meta?: Record<string, unknown>;
-  accountExpires: Date | null;
   observedAt: string;
 }): Promise<void> => {
   const transitionPolicy = parseIpaAccountTransitionPolicy(await settings.get<string | null>("freeipa.account_transition_policy"));
@@ -1032,10 +1009,7 @@ const reconcileOutOfScopeUser = async (params: {
       )
         return;
       await session.revokeAllForUserInTransaction(tx, params.userId);
-      if (params.accountExpires) await recordIpaEnd(tx, params.userId, params.accountExpires, params.observedAt);
       if (transitionPolicy === "delete") {
-        // Signed out, but not deleted before the last day that Cloud shows for the account is over.
-        if (params.accountExpires && params.accountExpires >= startOfAccountDay()) return;
         await writeDeletedAccountAudit({
           db: tx,
           userId: params.userId,
@@ -1178,7 +1152,6 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
         displayName: (existingRow?.display_name as string | null) ?? user.displayName,
         previousProfile,
         reason: "ipa_expired_demoted",
-        accountExpires: user.ipaAccountExpires,
         meta: { accountExpiresAt: user.ipaAccountExpires?.toISOString() ?? null },
       });
     }
