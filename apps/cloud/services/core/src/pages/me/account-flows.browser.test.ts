@@ -2,10 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page } from "@k2b/ui/v2/testing";
+import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Request } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { pinPageClock } from "./account-pages.test-fixture";
 
 // The deeds of the account screens on v2, end to end in a browser: the screens render from frozen fixtures
@@ -68,15 +69,19 @@ type Answer = { status?: number; json: unknown } | "abort";
 type Api = Record<string, Answer[]>;
 type Seen = { method: string; path: string; body: unknown }[];
 
-const page = (screen: string) =>
-  `<!doctype html><html lang="en" class="light" data-screen="${screen}"><head><meta charset="utf-8">` +
+type View = { lang?: "en" | "de"; width?: number; height?: number };
+const page = (screen: string, lang: string) =>
+  `<!doctype html><html lang="${lang}" class="light" data-screen="${screen}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
   `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 /** Opens a screen at `address`; `api` answers "METHOD /path" in order, everything else is a 404. */
-const open = async (screen: string, address: string, api: Api, clock?: Date) => {
-  const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
+const open = async (screen: string, address: string, api: Api, clock?: Date, view: View = {}) => {
+  const context: BrowserContext = await browser.newContext({
+    viewport: { width: view.width ?? 1280, height: view.height ?? 860 },
+    reducedMotion: "reduce",
+  });
   // Date starts at a fixed instant, so dates the page computes are the same on every day the test runs.
   if (!clock) await context.addInitScript(pinPageClock, Date.parse(PINNED));
   const tab = await context.newPage();
@@ -92,7 +97,8 @@ const open = async (screen: string, address: string, api: Api, clock?: Date) => 
       navigations.push(`${url.pathname}${url.search}`);
       return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>left</title>" });
     }
-    if (request.isNavigationRequest()) return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(screen) });
+    if (request.isNavigationRequest())
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(screen, view.lang ?? "en") });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     const key = `${request.method()} ${url.pathname}`;
     // the requests of the API; pictures such as the logo are not
@@ -381,7 +387,7 @@ describe("account deeds on v2", () => {
       await tab.getByRole("button", { name: "Create key" }).first().click();
       await dialog(tab).getByRole("textbox").first().fill("Backup");
       await dialog(tab).locator('[data-k2-part="Select"]').click();
-      await tab.getByRole("option", { name: "Custom date…" }).click();
+      await tab.getByRole("option", { name: "Another day" }).click();
       const day = dialog(tab).getByRole("textbox", { name: "Expires on" });
       await day.waitFor();
       // without a day the key is not created
@@ -409,7 +415,7 @@ describe("account deeds on v2", () => {
       await tab.getByRole("button", { name: "Create key" }).first().click();
       await dialog(tab).getByRole("textbox").first().fill("Backup");
       await dialog(tab).locator('[data-k2-part="Select"]').click();
-      await tab.getByRole("option", { name: "Custom date…" }).click();
+      await tab.getByRole("option", { name: "Another day" }).click();
       const day = dialog(tab).getByRole("textbox", { name: "Expires on" });
       const create = dialog(tab).getByRole("button", { name: "Create key" });
       const keys = () => seen.filter((entry) => entry.path === "/api/me/api-keys");
@@ -541,3 +547,251 @@ test("a last-administrator passkey refusal explains the safeguard and keeps the 
     await context.close();
   }
 }, 30_000);
+
+// The three dialogs of "My account" that ask a question with cards. `CLOUD_ACCOUNT_SHOTS=<dir>` also saves pictures.
+const shots = process.env.CLOUD_ACCOUNT_SHOTS;
+const shoot = async (tab: Page, name: string) => {
+  if (shots) await tab.screenshot({ path: resolve(shots, `${name}.png`) });
+};
+const words = {
+  en: {
+    create: "Create key",
+    full: "Everything you may do",
+    models: "AI models only",
+    lifetime: "Lifetime",
+    lifetimes: ["15 minutes", "1 hour", "30 days", "90 days", "365 days", "No expiry", "Another day"],
+    until: "Expires on",
+    noDay: "Choose a day in the future.",
+    noDate: /^Not a date/,
+    noName: "Name is required.",
+    longName: "At most 120 characters.",
+    failed: "Failed to create API key.",
+    browser: "Create API keys and passkeys in Cloud in the browser.",
+    connect: "Connect a tool",
+    other: "Another tool, or with an API key",
+    copy: /^Copy: /,
+    done: "Done",
+    extendUntil: "Extend until",
+    extendFailed: "Failed to extend account.",
+    extended: "Account extended until",
+  },
+  de: {
+    create: "Schlüssel erstellen",
+    full: "Alles, was du darfst",
+    models: "Nur KI-Modelle",
+    lifetime: "Gültigkeit",
+    lifetimes: ["15 Minuten", "1 Stunde", "30 Tage", "90 Tage", "365 Tage", "Unbegrenzt", "Anderer Tag"],
+    until: "Läuft ab am",
+    noDay: "Wähle einen Tag in der Zukunft.",
+    noDate: /^Kein gültiges Datum/,
+    noName: "Gib einen Namen ein.",
+    longName: "Höchstens 120 Zeichen.",
+    failed: "Der API Key konnte nicht erstellt werden.",
+    browser: "API-Schlüssel und Passkeys legst du in Cloud im Browser an.",
+    connect: "Werkzeug verbinden",
+    other: "Anderes Werkzeug oder mit API-Schlüssel",
+    copy: /^Kopieren: /,
+    done: "Fertig",
+    extendUntil: "Bis",
+    extendFailed: "Das Konto konnte nicht verlängert werden.",
+    extended: "Konto bis",
+  },
+};
+
+for (const lang of ["en", "de"] as const)
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    const at = `${width} px, ${lang}`;
+    const w = words[lang];
+    const view = { lang, width, height };
+
+    test(`${at}: every kind and lifetime of a key is sent as chosen, and nothing in its dialog moves`, async () => {
+      const minutes = [15, 60, 30 * 1440, 90 * 1440, 365 * 1440, null];
+      const refused = { status: 500, json: { code: "INTERNAL" } };
+      const { context, tab, errors, seen } = await open(
+        "keys",
+        "/me/security?view=keys",
+        {
+          "POST /api/me/api-keys": [
+            ...Array.from({ length: 13 }, () => refused),
+            { status: 403, json: { code: "BROWSER_SIGN_IN_REQUIRED" } },
+          ],
+        },
+        undefined,
+        view,
+      );
+      try {
+        await tab.getByRole("button", { name: w.create }).first().click();
+        const create = dialog(tab).getByRole("button", { name: w.create });
+        const name = dialog(tab).getByRole("textbox", { name: "Name" });
+        const full = dialog(tab).getByRole("radio", { name: w.full });
+        const models = dialog(tab).getByRole("radio", { name: w.models });
+        const before = await dialogPlaces(dialog(tab));
+        const same = async (step: string) => expect({ step, ...(await dialogPlaces(dialog(tab))) }).toEqual({ step, ...before });
+        // the name waits for its text; on the phone the keyboard would cover the sheet
+        expect(await (width === 390 ? full : name).evaluate((input) => input === document.activeElement)).toBe(true);
+        expect((await measureV2Layout(tab, { root: ".k2-dialog" })).problems).toEqual([]);
+        await shoot(tab, `key-full-${lang}-${width}`);
+        await full.focus();
+        await tab.keyboard.press("ArrowRight");
+        expect(await models.isChecked()).toBe(true);
+        await same("models");
+        await shoot(tab, `key-models-${lang}-${width}`);
+        await name.fill("");
+        await create.click();
+        await dialog(tab).getByText(w.noName).waitFor();
+        await same("no name");
+        await shoot(tab, `key-no-name-${lang}-${width}`);
+        // a name longer than the server takes is said at its field; nothing of it is cut or sent
+        await name.fill("k".repeat(121));
+        await dialog(tab).getByText(w.longName).waitFor();
+        await create.click();
+        expect(await name.inputValue()).toHaveLength(121);
+        expect(seen).toEqual([]);
+        await same("long name");
+        await name.fill("CI");
+        const day = dialog(tab).getByRole("textbox", { name: w.until });
+        for (const [access, card] of [
+          ["full", full],
+          ["models", models],
+        ] as const) {
+          await card.check();
+          for (const [index, lifetime] of w.lifetimes.entries()) {
+            await dialog(tab).getByRole("combobox", { name: w.lifetime }).click();
+            await tab.getByRole("option", { name: lifetime, exact: true }).click();
+            await same(`${access} ${lifetime}`);
+            const custom = index === w.lifetimes.length - 1;
+            expect(await day.count()).toBe(custom ? 1 : 0);
+            if (custom && access === "full") {
+              await create.click();
+              await dialog(tab).getByText(w.noDay).waitFor();
+              await same("no day");
+              await shoot(tab, `key-no-day-${lang}-${width}`);
+              await day.fill(lang === "de" ? "31.11.2026" : "11/31/2026");
+              await create.click();
+              await dialog(tab).getByText(w.noDate).waitFor();
+              await same("no date");
+              await day.fill(lang === "de" ? "15.12.2026" : "12/15/2026");
+            }
+            const sent = seen.length;
+            await create.click();
+            await eventually(() => seen.length === sent + 1);
+            await dialog(tab)
+              .getByRole("status")
+              .getByText(seen.length === 14 ? w.browser : w.failed)
+              .waitFor();
+            await same(`${access} ${lifetime} refused`);
+            const body = seen.at(-1)!.body as { name: string; access: string; expiresAt: string | null };
+            expect(body).toEqual({ name: "CI", access, expiresAt: body.expiresAt });
+            if (custom) expect(body.expiresAt).toBe("2026-12-15T22:59:59.999Z");
+            else if (minutes[index] === null) expect(body.expiresAt).toBeNull();
+            // the page's clock flows from the pinned instant: at most the seconds this test runs
+            else expect(Math.floor((Date.parse(body.expiresAt!) - Date.parse(PINNED)) / 120_000)).toBe(Math.floor(minutes[index]! / 2));
+            expect(await name.inputValue()).toBe("CI");
+          }
+        }
+        await shoot(tab, `key-refused-${lang}-${width}`);
+        // a day that is no date holds up only the choice it belongs to
+        await day.fill(lang === "de" ? "31.11.2026" : "11/31/2026");
+        await dialog(tab).getByRole("combobox", { name: w.lifetime }).click();
+        await tab.getByRole("option", { name: w.lifetimes[0]!, exact: true }).click();
+        await create.click();
+        await eventually(() => seen.length === 15);
+        // a window as low as over an open keyboard: the content scrolls, the buttons stay
+        await tab.setViewportSize({ width, height: 420 });
+        await settled(tab);
+        const foot = (await create.boundingBox())!;
+        expect(foot.y + foot.height).toBeLessThanOrEqual(420);
+        await shoot(tab, `key-low-${lang}-${width}`);
+        await tab.keyboard.press("Escape");
+        await dialog(tab).waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+    test(`${at}: each tool shows its two commands, copied as shown, and nothing in the dialog moves`, async () => {
+      const { context, tab, errors } = await open("keys", "/me/security?view=keys", {}, undefined, view);
+      try {
+        await tab.evaluate(() => {
+          const copied: string[] = [];
+          Reflect.set(window, "__copied", copied);
+          Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void copied.push(text) } });
+        });
+        await tab.getByRole("button", { name: w.connect }).click();
+        const mcp = "https://cloud.example.test/api/mcp/v1";
+        const before = await dialogPlaces(dialog(tab));
+        for (const [tool, commands] of [
+          ["Terminal", ["curl -fsSL https://cloud.example.test/cli | sh", "cld login --server https://cloud.example.test"]],
+          ["Codex", [`codex mcp add cloud --url ${mcp}`, "codex mcp login cloud --scopes read,write,offline_access"]],
+          ["Claude Code", [`claude mcp add --transport http --scope user cloud ${mcp}`, "claude mcp login cloud"]],
+          [
+            w.other,
+            [
+              mcp,
+              `codex mcp add cloud --url ${mcp} --bearer-token-env-var CLOUD_API_KEY`,
+              `claude mcp add --transport http --scope user cloud ${mcp} --header "Authorization: Bearer $CLOUD_API_KEY"`,
+            ],
+          ],
+        ] as const) {
+          if (tool === w.other) await dialog(tab).getByRole("button", { name: tool }).click();
+          else await dialog(tab).getByRole("radio", { name: tool }).check();
+          const copy = dialog(tab).getByRole("button", { name: w.copy });
+          expect(await copy.count()).toBe(commands.length);
+          for (const [index, command] of commands.entries()) {
+            expect(await dialog(tab).locator("dd:visible").nth(index).innerText()).toBe(command);
+            await copy.nth(index).click();
+            expect(await tab.evaluate(() => (Reflect.get(window, "__copied") as string[]).at(-1))).toBe(command);
+          }
+          await dialog(tab)
+            .locator(".k2-dialog-body")
+            .evaluate((body) => body.scrollTo(0, 0));
+          expect({ tool, ...(await dialogPlaces(dialog(tab))) }).toEqual({ tool, ...before });
+          expect((await measureV2Layout(tab, { root: ".k2-dialog" })).problems).toEqual([]);
+          await shoot(tab, `connect-${tool === w.other ? "other" : tool.toLowerCase().replace(" ", "-")}-${lang}-${width}`);
+        }
+        await dialog(tab).getByRole("button", { name: w.done }).click();
+        await dialog(tab).waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test(`${at}: extending one's own account names the new last day first, and an error keeps the dialog`, async () => {
+      const { context, tab, errors, seen } = await open(
+        "extend",
+        "/me",
+        {
+          "POST /api/me/account-extension": [
+            { status: 400, json: { message: "Server text" } },
+            { json: { message: "ok", newExpiry: "2027-11-24T10:00:00.000Z" } },
+          ],
+        },
+        undefined,
+        view,
+      );
+      try {
+        await tab.getByRole("button", { name: "Extend", exact: true }).click();
+        const until = lang === "de" ? "24. Nov. 2027" : "Nov 24, 2027";
+        const extend = dialog(tab).getByRole("button", { name: `${w.extendUntil} ${until}` });
+        await extend.waitFor();
+        expect(seen).toEqual([]);
+        const before = await dialogPlaces(dialog(tab));
+        await shoot(tab, `extend-own-${lang}-${width}`);
+        await extend.click();
+        await dialog(tab).getByRole("status").getByText(w.extendFailed).waitFor();
+        expect(await dialogPlaces(dialog(tab))).toEqual(before);
+        await shoot(tab, `extend-own-refused-${lang}-${width}`);
+        await extend.click();
+        await dialog(tab).getByText(`${w.extended} ${until}`).waitFor();
+        expect(seen).toEqual(Array.from({ length: 2 }, () => ({ method: "POST", path: "/api/me/account-extension", body: null })));
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+  }
