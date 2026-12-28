@@ -24,10 +24,11 @@ const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
 const { Canvas, Pane, Workspace } = await import("@k2b/ui/v2");
 
 /**
- * WebKit paints no frame of a page with less than 200 characters while a script is still missing. The real page has more
- * in its bars, and a short note alone has not. Nobody sees this text, and it takes no room.
+ * WebKit paints no frame of a page with less than 200 characters or a picture while a script is still missing. Text whose
+ * font is still loading does not count, also not when the font has arrived: a whole note in Onest can count for nothing.
+ * So this text is in a font of the system. Nobody sees it, and it takes no room.
  */
-const ENOUGH_TEXT = `<p aria-hidden="true" style="position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)">${"The names of the other notes. ".repeat(12)}</p>`;
+const ENOUGH_TEXT = `<p aria-hidden="true" style="position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);font-family:serif">${"The names of the other notes. ".repeat(12)}</p>`;
 
 /**
  * The place of a note on its real page: Cloud's app bar, the notebook's sidebar and, while they are open, the details
@@ -631,7 +632,7 @@ export const startNoteServer = async () => {
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8">${cookie}<meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
+        </head><body class="k2b-ui" style="margin:0">${ENOUGH_TEXT}<div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
         ${surface}
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
