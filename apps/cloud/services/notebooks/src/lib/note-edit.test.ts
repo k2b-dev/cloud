@@ -129,6 +129,17 @@ describe("block hash", () => {
     }
   }
 
+  // A pattern that backtracks gives up on such a run and hashes the block with its blank lines at the end untrimmed.
+  test.each([
+    ["many Windows line ends", "\r\n", 40],
+    ["30,000 plain line ends", "\n", 30_000],
+  ])("keeps the hash of a section with many blank lines, with %s", (_name, eol, count) => {
+    const section = ["## Plan", "first", ...Array.from({ length: count }, (_, i) => ["", "  ", "\t"][i % 3]), "last  "].join(eol);
+    for (const end of ["", eol, "\n", `${eol} \t${eol}`]) {
+      expect(hashOf(`@target${eol}${section}${end}`)).toBe(noteContentHash(`\0${section}`));
+    }
+  });
+
   test("notices a changed indentation of the first line", () => {
     expect(hashOf("@target\n  - one\n- two")).not.toBe(hashOf("@target\n- one\n- two"));
   });

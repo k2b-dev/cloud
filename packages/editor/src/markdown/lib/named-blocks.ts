@@ -234,10 +234,13 @@ export const namedBlockBody = (
   block: Pick<NamedBlock, "type" | "startLine" | "endLine" | "blockStart" | "blockEnd">,
 ): string => {
   if (block.type !== "data") {
-    return md
-      .slice(block.blockStart, block.blockEnd)
-      .replace(/(\r?\n[^\S\n]*)+$/, "")
-      .replace(/\r$/, "");
+    const text = md.slice(block.blockStart, block.blockEnd);
+    // Cut at the first line break after the last text, without a pattern: a repeated one backtracks on blank lines.
+    const lineBreak = text.indexOf("\n", text.trimEnd().length);
+    let end = lineBreak === -1 ? text.length : lineBreak;
+    if (lineBreak !== -1 && text[end - 1] === "\r") end -= 1;
+    if (text[end - 1] === "\r") end -= 1;
+    return text.slice(0, end);
   }
   const lines = linesWithOffsets(md);
   const firstContent = lines[block.startLine]?.nextFrom ?? block.blockStart;
