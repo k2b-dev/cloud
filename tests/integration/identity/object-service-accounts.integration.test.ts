@@ -13,6 +13,7 @@ import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "..
 import { type AppAccessRule, appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { CAPABILITY_PROTOCOL_VERSION, type CapabilityDefinitions } from "../../../packages/cloud/src/contracts/capabilities";
 import type { ObjectServiceAccountsDeclaration } from "../../../packages/cloud/src/contracts/object-service-accounts";
+import { AvatarStateSchema } from "../../../packages/cloud/src/contracts/profile";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import {
@@ -32,6 +33,7 @@ import { serviceAccounts } from "../../../packages/cloud/src/services/service-ac
 import { createTestBrowserSignIn, createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
+import { insertCodeAccount } from "../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
@@ -55,11 +57,11 @@ let whileLocked: (() => Promise<unknown>) | undefined;
 const shelfAccounts: ObjectServiceAccountsDeclaration = {
   levels: ["read", "write", "admin"],
   authorize: async (tx, { id }, { authority }) => {
-    const [shelf] = await tx`SELECT id FROM shelves WHERE id = ${id} FOR UPDATE`;
-    if (!shelf) return ok("none");
+    const [shelf] = await tx<{ id: string }[]>`SELECT id FROM shelves WHERE id = ${id} FOR UPDATE`;
+    if (!shelf) return ok(null);
     const level = await getEffectivePermission({ accessIds: await shelfAccess(tx, id), subject: authority.accessSubject }, tx);
     await whileLocked?.();
-    return ok(level);
+    return ok({ id: shelf.id, level });
   },
   grants: {
     read: (tx, { id }, accountIds) =>
@@ -86,11 +88,13 @@ const shelfAccounts: ObjectServiceAccountsDeclaration = {
 const sensorAccounts: ObjectServiceAccountsDeclaration = {
   levels: ["write"],
   authorize: async (tx, { id }, { authority }) => {
-    const [sensor] = await tx<{ manager: string; editor: string }[]>`
-      SELECT manager, editor FROM sensors WHERE id = ${id} AND site_active FOR UPDATE`;
+    // Finds an id in capitals too, as a uuid column does.
+    const [sensor] = await tx<{ id: string; manager: string; editor: string }[]>`
+      SELECT id, manager, editor FROM sensors WHERE id = lower(${id}) AND site_active FOR UPDATE`;
     const { accessSubject } = authority;
-    if (!sensor || accessSubject.type !== "user") return ok("none");
-    return ok(sensor.manager === accessSubject.userId ? "admin" : sensor.editor === accessSubject.userId ? "write" : "none");
+    if (!sensor || accessSubject.type !== "user") return ok(null);
+    const level = sensor.manager === accessSubject.userId ? "admin" : sensor.editor === accessSubject.userId ? "write" : "none";
+    return ok({ id: sensor.id, level });
   },
 };
 
@@ -311,7 +315,7 @@ suiteFor(
 
     const history = await sql<{ action: string; actor_user_id: string }[]>`
       SELECT action, actor_user_id FROM audit.events WHERE outcome = 'allowed'
-        AND (target_id = ${writer.account.id} OR metadata->>'serviceAccountId' = ${writer.account.id}) ORDER BY created_at, id`;
+        AND action <> 'service_account_credential.authenticate' AND (target_id = ${writer.account.id} OR metadata->>'serviceAccountId' = ${writer.account.id}) ORDER BY created_at, id`;
     expect(history.map((entry) => entry.action)).toEqual([
       "service_account_credential.create",
       "service_account.update",
@@ -327,19 +331,15 @@ suiteFor(
     const path = `${SENSOR_ROUTES}/${await sensor()}`;
     const { account, key } = await create(path, "write", managerSession, null);
     expect(key).toBeNull();
-    const AvatarSchema = z.object({ kind: z.string(), hash: z.string().nullable() }).loose();
-    const before = await answered(AvatarSchema, await send(managerSession, "GET", `${path}/${account.id}/avatar`));
+    const before = await answered(AvatarStateSchema, await send(managerSession, "GET", `${path}/${account.id}/avatar`));
     const photo = `data:image/png;base64,${Buffer.from(
       "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001000500010d0a2db40000000049454e44ae426082",
       "hex",
     ).toString("base64")}`;
-    const after = await answered(
-      AvatarSchema,
-      await send(managerSession, "PUT", `${path}/${account.id}/avatar`, { kind: "photo", dataUrl: photo }),
-    );
-    expect([before.kind, after.kind]).toEqual([before.kind, "photo"]);
-    expect((await listOf(path))[0]?.avatarHash).toBe(after.hash);
-    const cleared = await answered(AvatarSchema, await send(managerSession, "DELETE", `${path}/${account.id}/avatar`));
+    const after = await answered(AvatarStateSchema, await send(managerSession, "PUT", `${path}/${account.id}/avatar`, { dataUrl: photo }));
+    expect([before.hasPhoto, after.kind]).toEqual([false, "photo"]);
+    expect((await listOf(path))[0]?.avatarHash).toBe(after.avatarHash);
+    const cleared = await answered(AvatarStateSchema, await send(managerSession, "DELETE", `${path}/${account.id}/avatar`));
     expect(cleared.kind).not.toBe("photo");
     expect((await send(editorSession, "GET", `${path}/${account.id}/avatar`)).status).toBe(403);
   });
@@ -354,6 +354,10 @@ suiteFor(
     expect(await levelAt(key.token, `/api/sensors/sensors/${other}`)).toBe(404);
     expect((await send(managerSession, "POST", path, { name: "Too much", level: "admin" })).status).toBe(400);
     expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id = ${account.id}::uuid`).toHaveLength(0);
+    // An account under another spelling of the id would not end with the object.
+    const capitals = `${SENSOR_ROUTES}/${id.toUpperCase()}`;
+    expect((await send(managerSession, "POST", capitals, { name: "Capitals", level: "write", key: {} })).status).toBe(404);
+    expect((await send(managerSession, "GET", capitals)).status).toBe(404);
     // The rule of this application: nothing changes while the site rests.
     await sql`UPDATE sensors SET site_active = false WHERE id = ${id}`;
     expect((await send(managerSession, "GET", path)).status).toBe(404);
@@ -368,7 +372,7 @@ suiteFor(
       ["PATCH", `${path}/${account.id}`, { name: "Renamed" }],
       ["PATCH", `${path}/${account.id}`, { level: "write" }],
       ["GET", `${path}/${account.id}/avatar`],
-      ["PUT", `${path}/${account.id}/avatar`, { kind: "robot", params: null }],
+      ["PUT", `${path}/${account.id}/avatar`, { use: "built" }],
       ["DELETE", `${path}/${account.id}/avatar`],
       ["POST", `${path}/${account.id}/key`, {}],
       ["POST", `${path}/${account.id}/key/${keyId}/replace`, {}],
@@ -639,14 +643,6 @@ suiteFor(
   });
 
   describe("the end of an object", () => {
-    const newCode = async (id: string) => {
-      const [row] = await sql<
-        { id: string }[]
-      >`INSERT INTO auth.service_accounts (name, title, kind, owned_by_type, owned_by_id, account_access, managed_by_app)
-        VALUES (${`code:${id}`}, 'Shelf', 'code', ${shelfRef(id).type}, ${id}, 'own', 'core') RETURNING id`;
-      return { id: row!.id };
-    };
-
     test("ends every account in the same transaction, at every object and with an open connection", async () => {
       const id = await shelf();
       const other = await shelf();
@@ -657,7 +653,7 @@ suiteFor(
         ensureManagedServiceAccount({ owner: shelfRef(id), for: { type: "shelves.rule", id: "1" }, name: "Rule" }),
       );
       if (!kept.ok) throw new Error(kept.error.message);
-      const code = await newCode(id);
+      const code = await insertCodeAccount(`${shelfRef(id).type}:${id}`);
       for (const serviceAccountId of [byHand.account.id, kept.data.id, code.id]) {
         const granted = await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: "write" });
         if (!granted.ok) throw new Error(granted.error.message);
@@ -746,7 +742,7 @@ suiteFor(
         }),
       );
       await reached.promise;
-      const created = newCode(id).then(
+      const created = insertCodeAccount(`${shelfRef(id).type}:${id}`).then(
         () => "created",
         (error: { constraint?: string }) => error.constraint,
       );
@@ -787,7 +783,7 @@ suiteFor(
           permission: "admin",
           object: shelfRef(id),
         }),
-      ).toMatchObject({ ok: false, error: { status: 403 } });
+      ).toMatchObject({ ok: false, error: { status: 400 } });
       expect(await as(SHELVES, () => removeManagedServiceAccount(rule(id)))).toBe(true);
       expect(await as(SHELVES, () => removeManagedServiceAccount(rule(id)))).toBe(false);
       expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });

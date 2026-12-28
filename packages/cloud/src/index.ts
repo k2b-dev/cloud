@@ -65,6 +65,7 @@ export type {
 } from "./contracts/notification-types";
 export { notification } from "./contracts/notification-types";
 export type {
+  ObjectServiceAccountAuthority,
   ObjectServiceAccountGrants,
   ObjectServiceAccountLevel,
   ObjectServiceAccountsDeclaration,

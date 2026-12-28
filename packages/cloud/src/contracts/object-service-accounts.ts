@@ -9,6 +9,9 @@ export type ObjectServiceAccountLevel = (typeof OBJECT_SERVICE_ACCOUNT_LEVELS)[n
 /** One object as its service accounts name it. `ref` is what `createAccess()` and `updateAccess()` ask for as `object`. */
 export type ServiceAccountObject = { id: string; ref: CloudResourceRef };
 
+/** What `authorize` finds. An account carries the id of its object, so another spelling of it counts as no object. */
+export type ObjectServiceAccountAuthority = { id: string; level: "none" | ObjectServiceAccountLevel };
+
 /** Grants in the application's own table. Every function runs in the transaction in which `authorize` locked the object. */
 export type ObjectServiceAccountGrants = {
   /** The level that each of these accounts has at the object itself. Leave out an account without a grant. */
@@ -35,16 +38,17 @@ export type ObjectServiceAccountsDeclaration = {
   /** The levels that people can choose. Without `grants` exactly one: what belonging to the object allows. */
   levels: readonly [ObjectServiceAccountLevel, ...ObjectServiceAccountLevel[]];
   /**
-   * Locks the object until the transaction ends and answers the level that this caller has at it now, read with `tx`.
-   * `none` also stands for an object that does not exist or has ended. Only `admin` may go on, so apply here what else has
-   * to hold, such as an active parent: a failed result is answered as it is. The id comes from the request and can be any
-   * text. Call no other application and no network, because Cloud holds locks meanwhile.
+   * Locks the object until the transaction ends and answers the level that this caller has at it now, read with `tx`, and
+   * the id of the object as the table stores it. `null` stands for an object that does not exist or has ended. Only `admin`
+   * may go on, so apply here what else has to hold, such as an active parent: a failed result is answered as it is. The id
+   * in `object` comes from the request and can be any text. Call no other application and no network, because Cloud holds
+   * locks meanwhile.
    */
   authorize: (
     tx: TransactionSQL,
     object: ServiceAccountObject,
     caller: { authority: RequestAuthority; locale?: string },
-  ) => Promise<Result<"none" | ObjectServiceAccountLevel>>;
+  ) => Promise<Result<ObjectServiceAccountAuthority | null>>;
   /** Without them, belonging to the object is the whole right of an account. */
   grants?: ObjectServiceAccountGrants;
 };

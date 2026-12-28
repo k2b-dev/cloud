@@ -92,10 +92,11 @@ const authorizeObject = async (
   object: ServiceAccountObject,
   caller: ObjectServiceAccountCaller,
 ): Promise<Result<void>> => {
-  const level = await type.declaration.authorize(tx, object, { authority: caller.authority, locale: caller.locale });
-  if (!level.ok) return fail(level.error.status === 404 ? objectNotFound() : level.error);
-  if (level.data === "none") return fail(objectNotFound());
-  return level.data === "admin" ? ok() : fail(mustManage());
+  const found = await type.declaration.authorize(tx, object, { authority: caller.authority, locale: caller.locale });
+  if (!found.ok) return fail(found.error.status === 404 ? objectNotFound() : found.error);
+  // A uuid column also finds an id in capitals. An account with that spelling would not end with its object.
+  if (!found.data || found.data.id !== object.id || found.data.level === "none") return fail(objectNotFound());
+  return found.data.level === "admin" ? ok() : fail(mustManage());
 };
 
 const ownerFor = (type: ObjectServiceAccountType, object: ServiceAccountObject, caller: ObjectServiceAccountCaller, actor: User) => ({

@@ -3,6 +3,7 @@ import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/events";
 import { appEventFixture, deliverAppEvent } from "@k2b/cloud/events/testing";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { createSync } from "@k2b/sync";
 import * as Y from "yjs";
 import {
@@ -565,6 +566,18 @@ suite("Notebooks declared resource event producers", () => {
     await notes.getAnchoredYjsState({ noteId: unchanged.id });
     expect(await marker(unchanged.id)).toBeNull();
     expect(await flush()).toBe(1);
+  });
+  test("the accounts of a notebook end with it", async () => {
+    const book = await notebook();
+    const account = await serviceAccounts.createResourceBound({
+      name: "Import",
+      appId: "notebooks",
+      resourceType: "notebook",
+      resourceId: book.id,
+    });
+    if (!account.ok) throw new Error(account.error.message);
+    expect((await notebooks.remove({ id: book.id })).ok).toBe(true);
+    expect(await serviceAccounts.get({ id: account.data.id })).toBeNull();
   });
   test("a marker failure rolls back the domain write and leaves no pending change", async () => {
     const book = await notebook();

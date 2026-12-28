@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { databaseSuite, initializeTestPlatform, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { testRequest } from "../permissions.test-fixture";
 import * as itemDependencies from "./item-dependencies";
@@ -159,7 +160,15 @@ suite("Spaces live updates", () => {
     ]);
     expect((await pendingFor(target.id)).slice(2)).toEqual([{ type: "item.transferred", itemId }]);
 
+    const account = await serviceAccounts.createResourceBound({
+      name: "Import",
+      appId: "spaces",
+      resourceType: "space",
+      resourceId: target.id,
+    });
+    if (!account.ok) throw new Error(account.error.message);
     expect((await spaces.remove({ id: target.id })).ok).toBe(true);
+    expect(await serviceAccounts.get({ id: account.data.id })).toBeNull();
     expect((await pendingFor(target.id)).slice(3)).toEqual(["access", { type: "space.deleted" }]);
   });
 });

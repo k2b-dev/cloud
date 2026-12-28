@@ -192,4 +192,12 @@ suite("Venue keeps a manager", () => {
       "admin",
     );
   });
+
+  test("the accounts of a venue end with it", async () => {
+    const venueId = await insertVenue();
+    const manager = await bindAdmin(venueId, "user");
+    const key = await bindAdmin(venueId, "key");
+    expect(await venueService.venues.delete(venueId, venueTestPermissions(manager.id))).toMatchObject({ ok: true });
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE id = ${key.id}::uuid`).toHaveLength(0);
+  });
 });

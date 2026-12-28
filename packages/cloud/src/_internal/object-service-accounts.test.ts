@@ -7,7 +7,7 @@ import type { ObjectServiceAccountsDeclaration } from "../contracts/object-servi
 import { compileCapabilities } from "./capabilities";
 import { openApiDocument } from "./openapi";
 
-const authorize: ObjectServiceAccountsDeclaration["authorize"] = async () => ok("none");
+const authorize: ObjectServiceAccountsDeclaration["authorize"] = async () => ok(null);
 const grants: ObjectServiceAccountsDeclaration["grants"] = { read: async () => [], write: async () => ok(), remove: async () => ok() };
 const definitions = (serviceAccounts?: ObjectServiceAccountsDeclaration): CapabilityDefinitions => ({
   protocolVersion: CAPABILITY_PROTOCOL_VERSION,

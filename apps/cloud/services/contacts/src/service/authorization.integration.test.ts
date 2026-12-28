@@ -510,6 +510,19 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     });
   }
 
+  test("the accounts of a book end with it", async () => {
+    const fresh = await makeFixture();
+    const account = await serviceAccounts.createResourceBound({
+      name: "Import",
+      appId: "contacts",
+      resourceType: "contact_book",
+      resourceId: fresh.bookId,
+    });
+    if (!account.ok) throw new Error(account.error.message);
+    expect((await contactsService.book.remove({ ...(await entry(bookAdmin, fresh)), id: fresh.bookId })).ok).toBeTrue();
+    expect(await serviceAccounts.get({ id: account.data.id })).toBeNull();
+  });
+
   for (const move of [contactsService.contact.move, contactsService.contact.bulk.move]) {
     test("moves require write on both exact books", async () => {
       const fresh = await makeFixture();

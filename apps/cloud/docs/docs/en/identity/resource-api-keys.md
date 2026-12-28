@@ -62,10 +62,12 @@ const itemServiceAccounts: ObjectServiceAccountsDeclaration = {
   levels: ["read", "write"],
   authorize: async (tx, { id }, { authority }) => {
     // The id can be any text, so compare it as text.
-    const [item] = await tx`SELECT id FROM inventory.items WHERE id::text = ${id} AND deleted_at IS NULL FOR UPDATE`;
-    if (!item) return ok("none");
-    const entries = await tx<{ access_id: string }[]>`SELECT access_id FROM inventory.item_access WHERE item_id = ${id}::uuid`;
-    return ok(await getEffectivePermission({ accessIds: entries.map((entry) => entry.access_id), subject: authority.accessSubject }, tx));
+    const [item] = await tx<{ id: string }[]>`
+      SELECT id FROM inventory.items WHERE id::text = ${id} AND deleted_at IS NULL FOR UPDATE`;
+    if (!item) return ok(null);
+    const entries = await tx<{ access_id: string }[]>`SELECT access_id FROM inventory.item_access WHERE item_id = ${item.id}::uuid`;
+    const accessIds = entries.map((entry) => entry.access_id);
+    return ok({ id: item.id, level: await getEffectivePermission({ accessIds, subject: authority.accessSubject }, tx) });
   },
   grants: {
     read: (tx, { id }, serviceAccountIds) =>
@@ -105,20 +107,25 @@ The source of this example is
 | Field | Required | What it does |
 | --- | --- | --- |
 | `levels` | Yes | The levels that people can choose, of `read`, `write` and `admin` |
-| `authorize(tx, object, caller)` | Yes | Locks the object and returns the level that the caller has now. Return `none` for an object that does not exist or has ended |
+| `authorize(tx, object, caller)` | Yes | Locks the object and returns its stored ID and the level that the caller has now. Return `null` for an object that does not exist or has ended |
 | `grants.read` | With `grants` | Returns the level of each of the given accounts at the object |
 | `grants.write` | With `grants` | Gives the account this level, also when it already has another one |
 | `grants.remove` | With `grants` | Removes the grant of the account |
 
 All functions run in one transaction. Use only the `tx` they receive, and call no
 other application and no network there, because Cloud holds locks meanwhile.
-`object.id` comes from the request and can be any text. Pass `object.ref` to
-`createAccess()` and `updateAccess()`, or they refuse
+Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
 [**Manage**](#manage-only-at-the-own-object).
+
+`object.id` comes from the request and can be any text. Return the `id` from your table
+in `authorize`, never the one you received. Cloud compares the two and answers `404` if
+they differ. A `uuid` column also finds an ID in capitals, and an account
+with that spelling would not end with its object.
 
 Put rules of your application into `authorize`. For example, a source of
 measurements can be changed only while its base is active. A failed `Result` goes
-to the caller as it is.
+to the caller as it is, so return the level `none` first for someone who may not know that the
+object exists.
 
 Leave out `grants` if belonging to the object is the whole right, as for a source
 of measurements. Declare exactly one level then, and compare
@@ -222,7 +229,7 @@ stay ended, so say that in your delete dialog.
 The rules for both functions:
 
 - Use the type and ID that the accounts have. For accounts from the routes, this is
-  `<app>.<type>` and the ID in the path.
+  `<app>.<type>` and the ID that `authorize` returns.
 - Lock the object first, for example with the `UPDATE` above.
 - Use an ordinary transaction. Both refuse another isolation level than
   `READ COMMITTED`.
@@ -271,8 +278,8 @@ for. Both must be types of your application. The account has no access at first.
 it what it needs with `createAccess()`, `write` at most. It never gets an API
 key, and it ends with its object.
 
-Pass `{ db: tx }` as the second argument to run in your own transaction. Never put the title of an object into
-the name, because the name
+Pass `{ db: tx }` as the second argument to run in your own transaction. Never put
+the title of an object into the name, because the name
 [stays after the account is deleted](/en/docs/identity/service-accounts#after-an-account-is-deleted).
 
 ## Create a key with your own routes

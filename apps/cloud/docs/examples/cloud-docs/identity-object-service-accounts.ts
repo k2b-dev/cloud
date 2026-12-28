@@ -22,10 +22,12 @@ const itemServiceAccounts: ObjectServiceAccountsDeclaration = {
   levels: ["read", "write"],
   authorize: async (tx, { id }, { authority }) => {
     // The id can be any text, so compare it as text.
-    const [item] = await tx`SELECT id FROM inventory.items WHERE id::text = ${id} AND deleted_at IS NULL FOR UPDATE`;
-    if (!item) return ok("none");
-    const entries = await tx<{ access_id: string }[]>`SELECT access_id FROM inventory.item_access WHERE item_id = ${id}::uuid`;
-    return ok(await getEffectivePermission({ accessIds: entries.map((entry) => entry.access_id), subject: authority.accessSubject }, tx));
+    const [item] = await tx<{ id: string }[]>`
+      SELECT id FROM inventory.items WHERE id::text = ${id} AND deleted_at IS NULL FOR UPDATE`;
+    if (!item) return ok(null);
+    const entries = await tx<{ access_id: string }[]>`SELECT access_id FROM inventory.item_access WHERE item_id = ${item.id}::uuid`;
+    const accessIds = entries.map((entry) => entry.access_id);
+    return ok({ id: item.id, level: await getEffectivePermission({ accessIds, subject: authority.accessSubject }, tx) });
   },
   grants: {
     read: (tx, { id }, serviceAccountIds) =>

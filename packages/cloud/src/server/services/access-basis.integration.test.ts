@@ -545,7 +545,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       return { person, account, group, thing };
     };
     /** Holds the change open until the grant waits for it or is written. */
-    const race = async (change: (tx: SQL) => Promise<unknown>, thing: Thing, account: string) => {
+    const race = async (change: (tx: SQL) => Promise<unknown>, thing: Thing, account: string, grant = add) => {
       const changed = Promise.withResolvers<void>();
       const commit = Promise.withResolvers<void>();
       const losing = sql.begin(async (tx) => {
@@ -554,7 +554,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         await commit.promise;
       });
       await changed.promise;
-      const adding = add(thing, account);
+      const adding = grant(thing, account);
       const waiting = async () => {
         const [row] = await sql<{ blocked: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock') AS blocked`;
@@ -580,6 +580,28 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         expect(await race(change(own), thing, account)).toMatchObject({ ok: false, error: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" } });
         expect(await levelOf(thing, account)).toBe("none");
       }
+    });
+
+    test("a refusal at the last moment leaves the transaction of the app usable", async () => {
+      const { person, account, thing } = await setup();
+      const own = await share(thing, { userId: person }, "admin");
+      let after: unknown;
+      const refused = await race(
+        (tx) => tx`DELETE FROM auth.access WHERE id = ${own}::uuid`,
+        thing,
+        account,
+        (_thing, serviceAccountId) =>
+          sql.begin(async (tx) => {
+            const granted = await createAccess(
+              { principal: { type: "service_account", serviceAccountId }, permission: "write", resourceAccess: resourceOf(thing) },
+              tx,
+            );
+            [after] = await tx`SELECT 1 AS works`;
+            return granted;
+          }),
+      );
+      expect(refused).toMatchObject({ ok: false, error: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE", status: 403 } });
+      expect(after).toEqual({ works: 1 });
     });
 
     test("the person leaves the group while they add the account: the grant exists and does not count", async () => {
