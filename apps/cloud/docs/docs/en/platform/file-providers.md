@@ -754,19 +754,23 @@ accepts entries with them and ignores them.
 
 Check the names before you update `@k2b/cloud`: your entries may already have a
 field named `thumbnailHref` or `detail`, or your list input a field named
-`recent`, with another meaning. What happens depends on the shape of the field in
-your schema:
+`recent`, with another meaning. Cloud uses a field with one of these names as
+soon as it fits the contract. It does not have to look the same. `thumbnailHref`
+and `detail` fit when the contract allows every value that your schema allows,
+and `recent` fits when your schema accepts `true`. There is no warning, because
+Cloud cannot know what the field means to you. These fields fit, for example:
 
-- **Another shape**, for example a `detail` that is an object or a text without a
-  maximum length: you do not have to change anything. Your application starts and
-  writes the warning above, and consumers do not use the field.
-- **The same shape as in the contract**, for example a `detail` that is a text of
-  1 to 255 characters: Cloud cannot tell it from the short line, and there is no
-  warning. Consumers use the field. A consumer that shows short lines shows the
-  text of your `detail` to everyone who sees the entry, takes your
-  `thumbnailHref` as the address of a picture, and sends `recent: true` to ask
-  for the newest files. The file chooser does none of this yet, but it is
-  planned. Rename the field.
+- `recent: z.boolean().optional()`. Cloud may send `recent: true` to ask for the
+  newest files.
+- `detail: z.enum(["draft", "final"])`, or a `detail` of at most 80 characters.
+  The value becomes the short line, visible to everyone who sees the entry.
+
+Rename a field that fits but means something else. The file chooser does not send
+`recent` or show short lines and pictures yet, but it is planned.
+
+A field that does not fit, for example a `detail` that is an object or a text
+without a maximum length, needs no change. Your application starts and writes the
+warning above, and consumers do not use the field.
 
 `title` and `icon` are new fields in `fileProvider`. A catalog reader from a
 release before them leaves out a declaration that carries them, so the

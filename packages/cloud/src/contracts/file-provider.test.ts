@@ -510,6 +510,14 @@ describe("recent files, pictures and short lines", () => {
       "thumbnailHref",
     ]);
     expect(checked(withPreview)).toEqual({ problem: undefined, parts: ["thumbnailHref", "detail"], recent: true });
+    // A field that fits is used, also when it is narrower or accepts more than `true`. Nothing shows what it means.
+    for (const detail of [z.enum(["draft", "final"]), z.string().min(1).max(80)])
+      expect(checked({ data: entries({ detail }) })).toEqual({ problem: undefined, parts: ["detail"], recent: false });
+    expect(checked({ input: FileProviderListInputSchema.extend({ recent: z.boolean().optional().describe("Own.") }).strict() })).toEqual({
+      problem: undefined,
+      parts: [],
+      recent: true,
+    });
     expect(checked({})).toEqual({ problem: undefined, parts: [], recent: false });
   });
 
