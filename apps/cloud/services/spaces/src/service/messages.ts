@@ -510,6 +510,7 @@ export const spacesApiErrorMessage = (status: number, locale?: string | null, ba
       "Dieser Space hat schon die größtmögliche Zahl an Vorlagen dieser Art.",
     "A checklist is only available for tasks": "Eine Checkliste gibt es nur bei Aufgaben.",
     "An event needs a date": "Ein Termin braucht ein Datum.",
+    "The answer has no event": "Die Antwort enthält keinen Termin.",
     "Recurring occurrence not found": "Diesen Termin gibt es in der Serie nicht.",
     "Item is not a recurring series": "Der Eintrag ist keine Serie.",
     "A changed event keeps its date in the series. To move it, change its start and end.":
