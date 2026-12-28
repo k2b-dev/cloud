@@ -1358,6 +1358,24 @@ const openDuplicates = async (page: Page, width: number) => {
   return page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
 };
 
+/** An element as a person would tell it apart: tag, role and name. Runs in the page, so it takes nothing from here. */
+const recordFocus = (page: Page) =>
+  page.addInitScript(() => {
+    const name = (element: Element | null) => {
+      if (!element) return "nothing";
+      const label = element instanceof HTMLInputElement ? element.labels?.[0]?.textContent : element.textContent;
+      return `${element.tagName} ${element.getAttribute("role") ?? ""} "${(element.getAttribute("aria-label") ?? label ?? "").slice(0, 40)}"`;
+    };
+    const changes: string[] = [];
+    const note = (change: string) => changes.push(`${Math.round(performance.now())} ms ${change}`) > 5 && changes.shift();
+    document.addEventListener("focusin", (event) => note(`to ${name(event.target as Element)}`), true);
+    document.addEventListener("focusout", (event) => event.relatedTarget || note(`left ${name(event.target as Element)}`), true);
+    Object.assign(window, { focusTrail: () => ({ focused: name(document.activeElement), changes }) });
+  });
+/** Where the focus is and how it got there, for the message of a red run. */
+const focusTrail = (page: Page) =>
+  page.evaluate(() => (window as unknown as { focusTrail: () => { focused: string; changes: string[] } }).focusTrail());
+
 /** The message of the page, not the copy of it that a screen reader hears. */
 const mergedMessage = (page: Page) => page.locator('[data-slot="toast-title"]').getByText("Kontakte zusammengeführt", { exact: true });
 /** The pause of a person between two presses, on the clock of the page. */
@@ -1510,6 +1528,7 @@ for (const [button, delay] of [
       await page.clock.install({ time: new Date(later) });
       const errors = pageErrors(page);
       try {
+        await recordFocus(page);
         let merges = 0;
         let left = many;
         await page.route("**/contacts/duplicates", async (route) => {
@@ -1559,7 +1578,9 @@ for (const [button, delay] of [
             menuOpened: (await page.getByRole("menu").count()) > menus,
             // the focus stands on the new pair, which tells a screen reader that it is a new one
             focus:
-              last || (await dialog.locator("input:checked").evaluateAll((all) => all.some((input) => input === document.activeElement))),
+              last ||
+              (await dialog.locator("input:checked").evaluateAll((all) => all.some((input) => input === document.activeElement))) ||
+              (await focusTrail(page)),
           });
           if (last) continue;
           await dialog.locator('[data-slot="head"]').getByRole("button", { name: "Schließen" }).click();
@@ -1636,14 +1657,18 @@ test("five pairs by keyboard alone: Tab finds the same button on each, at every 
         merges += 1;
         return route.abort();
       });
+      await recordFocus(page);
+      await page.reload();
+      await settled(page);
       const dialog = await openDuplicates(page, 1440);
       await looked(dialog);
-      const reached: string[] = [];
+      const reached: unknown[] = [];
       // a pair takes at most the wait and one more round
       const rounds = 4 * (Math.ceil(600 / (2 * pace)) + 2);
       for (let round = 0; round < rounds && !(await dialog.getByText("5 von 5").isVisible()); round += 1) {
         await page.keyboard.press("Tab");
-        reached.push(await page.evaluate(() => document.activeElement?.textContent ?? ""));
+        const text = await page.evaluate(() => document.activeElement?.textContent ?? "");
+        reached.push(text === "Beide behalten" ? text : await focusTrail(page));
         await pause(page, pace);
         await page.keyboard.press("Enter");
         await pause(page, pace);
@@ -1670,6 +1695,48 @@ test("five pairs by keyboard alone: Tab finds the same button on each, at every 
   };
   await Promise.all([20, 120, 200, 350, 700].map(walk));
 }, 180_000);
+
+// The page behind the dialog turns inert only one frame after the dialog stands there. A menu that stayed open behind it
+// took the focus back when the dialog came to cover it, and the next Tab went to a link behind the dialog. The test holds
+// that frame back, so the order does not depend on the machine.
+test("the menu that opened the review of duplicates is gone and takes no focus back, also before the page is inert", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    await recordFocus(page);
+    await page.reload();
+    await settled(page);
+    await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: pairs }));
+    await page
+      .getByRole("link", { name: /Studio Nord/ })
+      .first()
+      .hover();
+    const actions = page.getByRole("button", { name: "Aktionen für Studio Nord" }).first();
+    await actions.click();
+    await page.evaluate(() => {
+      window.requestAnimationFrame = () => 0;
+    });
+    await page.getByRole("menuitem", { name: "Duplikate prüfen" }).click();
+    const dialog = page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
+    const pair = dialog.getByRole("radio", { name: "Malin Adler" });
+    await pair.and(page.locator(":focus")).waitFor();
+    // the pointer moves on, off the place of the menu
+    await page.mouse.move(700, 450);
+    await page.mouse.move(720, 460);
+    expect({ menus: await page.getByRole("menu").count(), focus: await focusTrail(page) }).toMatchObject({
+      menus: 0,
+      focus: { focused: expect.stringContaining("Malin Adler") },
+    });
+    await page.keyboard.press("Tab");
+    expect(await focusTrail(page)).toMatchObject({ focused: expect.stringContaining("Beide behalten") });
+    // and closing leaves the person on the button of the menu
+    await dialog.getByRole("button", { name: "Schließen" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await actions.and(page.locator(":focus")).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 // What the dialog says after which answer stands in `contact-duplicates.behavior.test.tsx`. One example of each ending is
 // here: a merge that worked, one that did not because somebody else was faster, and one nobody can tell.

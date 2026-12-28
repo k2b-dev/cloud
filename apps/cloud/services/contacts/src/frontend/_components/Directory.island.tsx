@@ -429,7 +429,8 @@ export default function Directory(props: Props) {
                     },
                   ]
                 : []),
-              { label: t().duplicate, icon: "users", disabled: locked(), onClick: () => duplicates(book.id) },
+              // Not the Promise of the whole review: the menu would stay open behind the dialog and could take its focus.
+              { label: t().duplicate, icon: "users", disabled: locked(), onClick: () => void duplicates(book.id) },
             ]
           : undefined,
       })),
