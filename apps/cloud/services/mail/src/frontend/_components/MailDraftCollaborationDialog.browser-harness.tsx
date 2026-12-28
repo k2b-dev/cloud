@@ -19,9 +19,13 @@ window.openDraftCollaboration = (locale) => {
     // The same person in another tab: the longest German choice labels.
     conflict: {
       reason: "occupied",
-      lease: { holder, acquiredAt: new Date(Date.now() - 60_000).toISOString(), expiresAt: new Date(Date.now() + 30_000).toISOString() },
+      lease: {
+        holder,
+        own: true,
+        acquiredAt: new Date(Date.now() - 60_000).toISOString(),
+        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+      },
     },
-    currentActor: { kind: holder.kind, id: holder.id },
     dateConfig: { locale, timeZone: "UTC" },
     locale,
   }).then((choice) => window.collaborationChoices.push(choice ?? null));

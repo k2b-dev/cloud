@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { createTestAppSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
@@ -307,8 +308,22 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
     const base = await fixtureBase(),
       owner = await createActor("SQL cancellation owner"),
       reader = await createActor("SQL other reader");
-    await grantUser(base, owner.id, "read");
+    const access = await grantUser(base, owner.id, "read");
     await grantUser(base, reader.id, "read");
+    const account = await serviceAccounts.createUserDelegated({ name: "SQL key", delegatedUserId: owner.id });
+    if (!account.ok) throw new Error(account.error.message);
+    const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: "SQL key", scopes: null });
+    if (!key.ok) throw new Error(key.error.message);
+    const cancelWithKey = async (runId: string) =>
+      app.request(`/api/pulse/bases/${base.shortId}/sql/cancel`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key.data.token}`,
+          "content-type": "application/json",
+          "x-forwarded-for": uniqueCallerAddress(),
+        },
+        body: JSON.stringify({ runId }),
+      });
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
     const active: { controller: AbortController; response: Promise<Response | Error> }[] = [];
     const start = (runId: string) => {
@@ -340,12 +355,22 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
       expect(result.status).toBe(400);
       expect(await result.json()).toMatchObject({ code: "CANCELLED" });
       await waitUntil(async () => !(await hasProcess(id)));
+      // A key of the person cancels what the browser started, but only while the person may read the base.
+      const keyRunId = crypto.randomUUID(),
+        forKey = start(keyRunId);
+      await waitUntil(() => hasProcess(sqlQueryId(base.id, keyRunId)));
+      expect((await cancelWithKey(keyRunId)).status).toBe(200);
+      const stopped = await forKey.response;
+      if (stopped instanceof Error) throw stopped;
+      expect(await stopped.json()).toMatchObject({ code: "CANCELLED" });
       const closeId = crypto.randomUUID(),
         closed = start(closeId);
       await waitUntil(() => hasProcess(sqlQueryId(base.id, closeId)));
       closed.controller.abort();
       expect(await closed.response).toBeInstanceOf(Error);
       await waitUntil(async () => !(await hasProcess(sqlQueryId(base.id, closeId))));
+      await sql`DELETE FROM auth.access WHERE id = ${access}::uuid`;
+      expect((await cancelWithKey(keyRunId)).status).toBe(403);
     } finally {
       for (const running of active) running.controller.abort();
       await Promise.all(active.map((running) => running.response));

@@ -20,11 +20,12 @@ export const read = async (itemId: string, db: Db = sql): Promise<TaskWork> => {
 
 type WorkClaim = NonNullable<TaskWork["claim"]>;
 
-/** The API keys of one person hold a claim together: work goes on with a new key after the old one has ended. */
+/** A person and the programs with all their rights hold a claim together, also after the key that took it has ended. */
 const heldBy = async (claim: WorkClaim, { kind, id }: activity.SpaceActivityIdentity, db: Db) =>
-  claim.actor.kind === kind &&
   id !== null &&
-  (claim.actor.id === id || (await serviceAccounts.ownIds({ kind, id }, db)).includes(claim.actor.id));
+  ((claim.actor.kind === kind && claim.actor.id === id) ||
+    serviceAccounts.isOwnActor(await serviceAccounts.ownActors({ kind, id }, db), claim.actor.kind, claim.actor.id));
+
 const claimed = {
   ok: false,
   error: "Task is claimed; release its current claim before changing ownership or completing it",

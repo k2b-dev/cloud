@@ -75,7 +75,7 @@ if (process.env.MAIL_LEASE_AVAILABILITY_CHILD !== "1") {
   }));
   mock.module("@k2b/cloud/services", () => ({
     accounts: { users: { get: async () => other } },
-    serviceAccounts: { ownIds: async (actor: { id: string }) => [actor.id] },
+    serviceAccounts: { ownActors: async (actor: { kind: string; id: string }) => [actor], isOwnActor: () => false },
   }));
   mock.module("./access", () => ({ requireDraftAccess: access }));
   mock.module("./live", () => ({ mailLive: { wake() {} } }));

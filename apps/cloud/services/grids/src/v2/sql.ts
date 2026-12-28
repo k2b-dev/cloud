@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { sql } from "@k2b/cloud";
 import { appAssetPath, type RequestActor } from "@k2b/cloud/server";
-import { logger, toPgTextArray } from "@k2b/cloud/services";
+import { logger } from "@k2b/cloud/services";
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
@@ -13,7 +13,7 @@ import { unwrap } from "../engine/rsql-store";
 import { GRIDS_QUERY_BYTES, GridsDbError } from "../engine/store";
 import { type BaseCaller, memberBase, requireBase } from "./access";
 import { openBase } from "./bases";
-import { actorIdOf, ownActorIds } from "./people";
+import { actorIdOf, ownActorIdsSql } from "./people";
 import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 import type { SqlCheckInput, SqlCheckOutput } from "./sql-check";
 import { nameOf, positionOf, type SqlToken, significant, tokenize, withoutComments } from "./sql-text";
@@ -594,7 +594,6 @@ const summaryOf = (outcome: SqlOutcome): SqlRunSummary =>
 
 /** Keeps a run and drops the person's runs beyond the last 50, in one statement. */
 async function keepRun(baseId: string, actor: RequestActor, text: string, outcome: SqlOutcome) {
-  const owners = await ownActorIds(actor);
   await sql`
     WITH kept AS (
       INSERT INTO grids.sql_runs (base_id, owner, sql, summary)
@@ -602,7 +601,7 @@ async function keepRun(baseId: string, actor: RequestActor, text: string, outcom
       RETURNING id
     )
     DELETE FROM grids.sql_runs WHERE id IN (
-      SELECT id FROM grids.sql_runs WHERE base_id = ${baseId}::uuid AND owner = ANY(${toPgTextArray(owners)}::text[])
+      SELECT id FROM grids.sql_runs WHERE base_id = ${baseId}::uuid AND owner = ANY(${ownActorIdsSql(actor)})
       ORDER BY id DESC OFFSET ${RUNS_KEPT - 1}
     ) AND id NOT IN (SELECT id FROM kept)`;
 }
@@ -610,7 +609,7 @@ async function keepRun(baseId: string, actor: RequestActor, text: string, outcom
 /** Only who may read the base has runs and saved queries in it; the base itself is not opened. */
 const member = async (baseId: string, caller: BaseCaller, db?: SQL) => {
   const grant = await requireBase(baseId, caller, "read", db, memberBase);
-  return grant?.id ? ok({ id: grant.id, owners: toPgTextArray(await ownActorIds(caller.actor, db)) }) : fail(err.notFound("Base"));
+  return grant?.id ? ok({ id: grant.id }) : fail(err.notFound("Base"));
 };
 
 /** One page of a person's list: as many whole entries as fit `LIST_BYTES` encoded, at least one; `next` continues it. */
@@ -635,7 +634,7 @@ export async function listRuns(baseId: string, caller: BaseCaller, after = 0): P
   // `r.id` is the number; a bare `id` would be the text the list reads, where "99" comes after "100"
   const rows = await sql<{ id: string; sql: string; ran_at: Date; summary: SqlRunSummary; total: number }[]>`
     SELECT r.id::text, r.sql, r.ran_at, r.summary, count(*) OVER ()::int AS total FROM grids.sql_runs r
-    WHERE r.base_id = ${owner.data.id}::uuid AND r.owner = ANY(${owner.data.owners}::text[])
+    WHERE r.base_id = ${owner.data.id}::uuid AND r.owner = ANY(${ownActorIdsSql(caller.actor)})
     ORDER BY r.id DESC LIMIT ${RUNS_KEPT} OFFSET ${after}`;
   const runs = rows.map((row) => ({ id: row.id, sql: row.sql, at: row.ran_at.toISOString(), summary: row.summary }));
   return ok(pageOf(runs, rows[0]?.total ?? after, after));
@@ -656,7 +655,7 @@ export async function listSaved(baseId: string, caller: BaseCaller, after = 0): 
   if (!owner.ok) return owner;
   const rows = await sql<(SavedRow & { total: number })[]>`
     SELECT s.id::text, s.name, s.sql, s.rows, s.updated_at, count(*) OVER ()::int AS total FROM grids.sql_saved s
-    WHERE s.base_id = ${owner.data.id}::uuid AND s.owner = ANY(${owner.data.owners}::text[])
+    WHERE s.base_id = ${owner.data.id}::uuid AND s.owner = ANY(${ownActorIdsSql(caller.actor)})
     ORDER BY s.updated_at DESC, s.id LIMIT ${SAVED_MAX} OFFSET ${after}`;
   return ok(pageOf(rows.map(savedOf), rows[0]?.total ?? after, after));
 }
@@ -667,7 +666,7 @@ export async function getSaved(baseId: string, id: string, caller: BaseCaller): 
   if (!owner.ok) return owner;
   const [row] = await sql<SavedRow[]>`
     SELECT id::text, name, sql, rows, updated_at FROM grids.sql_saved
-    WHERE id = ${id}::uuid AND base_id = ${owner.data.id}::uuid AND owner = ANY(${owner.data.owners}::text[])`;
+    WHERE id = ${id}::uuid AND base_id = ${owner.data.id}::uuid AND owner = ANY(${ownActorIdsSql(caller.actor)})`;
   return row ? ok(savedOf(row)) : fail(err.notFound("Saved query"));
 }
 
@@ -694,7 +693,7 @@ export async function saveSql(baseId: string, input: SavedInput, caller: BaseCal
     const [row] = await tx<SavedRow[]>`
       INSERT INTO grids.sql_saved (base_id, owner, name, sql, rows)
       SELECT ${owner.data.id}::uuid, ${actorIdOf(caller.actor)}, ${input.name.trim()}, ${input.sql}, ${input.rows ?? null}
-      WHERE (SELECT count(*) FROM grids.sql_saved WHERE base_id = ${owner.data.id}::uuid AND owner = ANY(${owner.data.owners}::text[])) < ${SAVED_MAX}
+      WHERE (SELECT count(*) FROM grids.sql_saved WHERE base_id = ${owner.data.id}::uuid AND owner = ANY(${ownActorIdsSql(caller.actor)})) < ${SAVED_MAX}
       RETURNING id::text, name, sql, rows, updated_at`;
     return row
       ? ok(savedOf(row))
@@ -714,7 +713,7 @@ export async function changeSaved(baseId: string, id: string, input: Partial<Sav
       sql = coalesce(${input.sql ?? null}, sql),
       rows = CASE WHEN ${input.rows !== undefined} THEN ${input.rows ?? null}::integer ELSE rows END,
       updated_at = now()
-    WHERE id = ${id}::uuid AND base_id = ${owner.data.id}::uuid AND owner = ANY(${owner.data.owners}::text[])
+    WHERE id = ${id}::uuid AND base_id = ${owner.data.id}::uuid AND owner = ANY(${ownActorIdsSql(caller.actor)})
     RETURNING id::text, name, sql, rows, updated_at`;
   return row ? ok(savedOf(row)) : fail(err.notFound("Saved query"));
 }
@@ -724,6 +723,6 @@ export async function deleteSaved(baseId: string, id: string, caller: BaseCaller
   const owner = await member(baseId, caller);
   if (!owner.ok) return owner;
   const deleted = await sql`
-    DELETE FROM grids.sql_saved WHERE id = ${id}::uuid AND base_id = ${owner.data.id}::uuid AND owner = ANY(${owner.data.owners}::text[]) RETURNING id`;
+    DELETE FROM grids.sql_saved WHERE id = ${id}::uuid AND base_id = ${owner.data.id}::uuid AND owner = ANY(${ownActorIdsSql(caller.actor)}) RETURNING id`;
   return deleted.length ? ok(undefined) : fail(err.notFound("Saved query"));
 }

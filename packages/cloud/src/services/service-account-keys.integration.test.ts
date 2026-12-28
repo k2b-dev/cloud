@@ -431,13 +431,23 @@ suiteFor(
     // What one of them stored belongs to all of them, and to nobody else.
     const stranger = valueOf(await createServiceAccountWithKey({ owner: await ofPerson(await person()), name: "Laptop" }));
     const agent = valueOf(await createServiceAccountWithKey({ owner: ofOrganization(await person(true)), name: "Agent" }));
-    const own = (id: string, kind = "service_account") => serviceAccounts.ownIds({ kind, id });
-    const together = await own(shared.id);
-    expect(together[0]).toBe(shared.id);
-    expect(together.toSorted()).toEqual([shared.id, ...accounts].toSorted());
-    for (const id of accounts) expect(await own(id)).toEqual(together);
-    for (const { credential } of [stranger, agent]) expect(await own(credential.serviceAccountId)).toEqual([credential.serviceAccountId]);
-    expect(await own(user.id, "user")).toEqual([user.id]);
+    const own = (id: string, kind = "service_account") => serviceAccounts.ownActors({ kind, id });
+    const account = (id: string) => ({ kind: "service_account", id });
+    const together = await own(user.id, "user");
+    expect(together.slice(0, 2)).toEqual([{ kind: "user", id: user.id }, account(shared.id)]);
+    expect(together.map(({ id }) => id).toSorted()).toEqual([user.id, shared.id, ...accounts].toSorted());
+    for (const id of [shared.id, ...accounts]) expect(await own(id)).toEqual(together);
+    const strangers = await own(stranger.credential.serviceAccountId);
+    expect(strangers).toEqual([{ kind: "user", id: expect.any(String) }, account(stranger.credential.serviceAccountId)]);
+    expect(await own(agent.credential.serviceAccountId)).toEqual([account(agent.credential.serviceAccountId)]);
+    // The same id with another kind is somebody else.
+    expect(await own(user.id)).toEqual([account(user.id)]);
+    expect(await own(shared.id, "user")).toEqual([{ kind: "user", id: shared.id }]);
+    expect(serviceAccounts.isOwnActor(together, "user", user.id)).toBe(true);
+    expect(serviceAccounts.isOwnActor(together, "service_account", user.id)).toBe(false);
+    expect(serviceAccounts.isOwnActor(together, null, user.id)).toBe(false);
+    expect(serviceAccounts.isOwnActor(together, "user", null)).toBe(false);
+    for (const { id } of strangers) expect(together.map((entry) => entry.id)).not.toContain(id);
     // The page of the administrator reads the same keys by the person.
     const overview = await serviceAccountCredentials.listOverview({
       filter: { userId: user.id, serviceAccountKind: "user_delegated", credentialStatus: "active" },

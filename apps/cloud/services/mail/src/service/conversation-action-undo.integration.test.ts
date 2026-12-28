@@ -459,7 +459,7 @@ suite("mail conversation action undo", () => {
     ]);
   });
 
-  test("the API keys of one person repeat and undo each other's moves, another person's key does not", async () => {
+  test("the API keys of one person repeat and undo each other's moves, the browser repeats them, another person's key does neither", async () => {
     const [first, second, stranger] = [await signInWithKey(userId), await signInWithKey(userId), await signInWithKey(readerId)];
     await sql`UPDATE auth.access SET permission = 'write' WHERE user_id = ${readerId}::uuid
       AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
@@ -483,10 +483,18 @@ suite("mail conversation action undo", () => {
             },
           ],
         });
-      expect(await again(second)).toMatchObject({ ok: true, data: [{ id: row.commandId }] });
+      for (const same of [second, context]) expect(await again(same)).toMatchObject({ ok: true, data: [{ id: row.commandId }] });
       expect(await again(stranger)).toMatchObject({ ok: false, error: { status: 409 } });
+      // Whose a command is gives no right to the mailbox.
+      const setAccess = (permission: "none" | "admin") => sql`UPDATE auth.access SET permission = ${permission}::auth.permission_level
+        WHERE user_id = ${userId}::uuid AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+      await setAccess("none");
+      for (const same of [second, context]) expect((await again(same)).ok).toBe(false);
+      await setAccess("admin");
       await serviceAccounts.setStatus({ id: first.actor.serviceAccount.id, status: "disabled" });
-      expect(await undo(row, [row.commandId], stranger)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      // A stored Undo does not say whether the browser or a key asked, so the browser does not undo the move of a key yet.
+      for (const other of [stranger, context])
+        expect(await undo(row, [row.commandId], other)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       expect(await undo(row, [row.commandId], second)).toMatchObject({ ok: true, data: { commands: [{ outcome: "cancelled" }] } });
     } finally {
       await sql`UPDATE auth.access SET permission = 'read' WHERE user_id = ${readerId}::uuid

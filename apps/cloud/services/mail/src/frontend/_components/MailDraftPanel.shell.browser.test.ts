@@ -376,6 +376,7 @@ beforeAll(async () => {
           return Response.json({
             token: "lease",
             holder: { kind: "user", id: "Usr001", displayName: "Mira Sander", avatarHash: null },
+            own: true,
             acquiredAt: FIXTURE_NOW,
             expiresAt: "2026-11-26T10:30:00.000Z",
           });

@@ -1983,6 +1983,7 @@ describe("Mail on the v2", () => {
                 id: "10000000-0000-4000-8000-000000000001",
                 content: recovered,
                 createdBy: { kind: "user", userId: "Usr001" },
+                own: true,
                 refusedDeviceInput: true,
                 restoredAt: requests.length ? MAIL_V2_NOW : null,
                 openedDraftId: requests.length ? recovered.id : null,
