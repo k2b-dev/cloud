@@ -83,7 +83,6 @@ jobs:
         with:
           # The history names the commit of each version.
           fetch-depth: 0
-          filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -92,6 +91,9 @@ jobs:
       - id: tag
         env:
           GH_TOKEN: ${{ github.token }}
+          # No download here is retried, so none is cut.
+          GIT_HTTP_LOW_SPEED_LIMIT: "0"
+          GIT_HTTP_LOW_SPEED_TIME: "0"
         run: |
           set -euo pipefail
           bun scripts/release.ts tag | tee -a "$GITHUB_OUTPUT"
@@ -109,13 +111,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          # No download here is retried, so none is cut.
+          GIT_HTTP_LOW_SPEED_LIMIT: "0"
+          GIT_HTTP_LOW_SPEED_TIME: "0"
         run: bun scripts/release.ts resume ${VERSION:+--version "$VERSION"}
 
   release-pr:
@@ -138,7 +142,6 @@ jobs:
         with:
           # The history names the commit of each entry.
           fetch-depth: 0
-          filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -154,6 +157,10 @@ jobs:
       - uses: ./.github/actions/install
       # Rewrites the branch changeset-release/main from this commit and opens or updates its PR.
       - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+        env:
+          # No download here is retried, so none is cut.
+          GIT_HTTP_LOW_SPEED_LIMIT: "0"
+          GIT_HTTP_LOW_SPEED_TIME: "0"
         with:
           # A PR written with GITHUB_TOKEN needs manual approval before its CI can run.
           github-token: ${{ steps.release-app.outputs.token || secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}

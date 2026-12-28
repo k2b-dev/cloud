@@ -53,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Cloud releases are stable X.Y.Z versions." >&2; exit 1; }
-          git fetch --quiet origin "refs/tags/cloud-v$VERSION:refs/tags/cloud-v$VERSION"
+          .github/retry.sh git fetch --quiet origin "refs/tags/cloud-v$VERSION:refs/tags/cloud-v$VERSION"
           tagged=$(git rev-list -n1 "cloud-v$VERSION")
           [[ "$tagged" == "$SHA" ]] || { echo "Tag cloud-v$VERSION points at $tagged, expected $SHA." >&2; exit 1; }
           # The release can be older than this file: before the folders moved, the CLI was in packages/cloud-cli.
@@ -363,7 +363,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -r .version packages/cloud/package.json)
-          git fetch --quiet origin "refs/tags/npm-cloud-v$version:refs/tags/npm-cloud-v$version"
+          .github/retry.sh git fetch --quiet origin "refs/tags/npm-cloud-v$version:refs/tags/npm-cloud-v$version"
           [[ "$(git rev-list -n1 "npm-cloud-v$version")" == "$SHA" ]] || { echo "npm-cloud-v$version is not at $SHA." >&2; exit 1; }
       - name: Wait until the pinned @k2b/ui, @k2b/ssr, @k2b/editor and @k2b/stdlib are installable from npm
         env:
@@ -448,7 +448,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -r .version packages/ui/package.json)
-          git fetch --quiet origin "refs/tags/npm-ui-v$version:refs/tags/npm-ui-v$version"
+          .github/retry.sh git fetch --quiet origin "refs/tags/npm-ui-v$version:refs/tags/npm-ui-v$version"
           [[ "$(git rev-list -n1 "npm-ui-v$version")" == "$SHA" ]] || { echo "npm-ui-v$version is not at $SHA." >&2; exit 1; }
       - name: Wait until the pinned @k2b/ssr and @k2b/stdlib are installable from npm
         env:
@@ -503,7 +503,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -r .version packages/ssr/package.json)
-          git fetch --quiet origin "refs/tags/npm-ssr-v$version:refs/tags/npm-ssr-v$version"
+          .github/retry.sh git fetch --quiet origin "refs/tags/npm-ssr-v$version:refs/tags/npm-ssr-v$version"
           [[ "$(git rev-list -n1 "npm-ssr-v$version")" == "$SHA" ]] || { echo "npm-ssr-v$version is not at $SHA." >&2; exit 1; }
       - name: Publish unless this version is already on npm (a finished release may run again)
         run: .github/npm-publish.sh packages/ssr
@@ -534,7 +534,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -r .version packages/stdlib/package.json)
-          git fetch --quiet origin "refs/tags/npm-stdlib-v$version:refs/tags/npm-stdlib-v$version"
+          .github/retry.sh git fetch --quiet origin "refs/tags/npm-stdlib-v$version:refs/tags/npm-stdlib-v$version"
           [[ "$(git rev-list -n1 "npm-stdlib-v$version")" == "$SHA" ]] || { echo "npm-stdlib-v$version is not at $SHA." >&2; exit 1; }
       - name: Publish unless this version is already on npm (a finished release may run again)
         run: .github/npm-publish.sh packages/stdlib
@@ -573,7 +573,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -r .version packages/editor/package.json)
-          git fetch --quiet origin "refs/tags/npm-editor-v$version:refs/tags/npm-editor-v$version"
+          .github/retry.sh git fetch --quiet origin "refs/tags/npm-editor-v$version:refs/tags/npm-editor-v$version"
           [[ "$(git rev-list -n1 "npm-editor-v$version")" == "$SHA" ]] || { echo "npm-editor-v$version is not at $SHA." >&2; exit 1; }
       - name: Wait until the pinned @k2b/ui and @k2b/stdlib are installable from npm
         env:

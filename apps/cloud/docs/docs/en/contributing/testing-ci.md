@@ -57,7 +57,12 @@ Sometimes the code of the repository arrives slowly: a download that stays
 below 500 kB/s for 20 seconds is given up, and `actions/checkout` starts it
 again in the same job, at most three times in all. Every workflow that checks
 out the repository sets `GIT_HTTP_LOW_SPEED_LIMIT` and
-`GIT_HTTP_LOW_SPEED_TIME` for this.
+`GIT_HTTP_LOW_SPEED_TIME` for this. Only `git fetch` is retried: the one of
+`actions/checkout`, and one through `.github/retry.sh`. A job that loads
+contents later, for example with `filter`, a sparse checkout, or a script
+that uses Git over the network, must load them in the fetch instead, or set
+both variables to `0` for that step. The `ci-checkout` rule checks the
+workflows.
 
 ### When a job may be started again
 
