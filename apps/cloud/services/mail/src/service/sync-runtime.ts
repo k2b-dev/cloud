@@ -3630,8 +3630,8 @@ export const runFolderCheckJob = async (
         continue;
       }
       turnEndsAt ??= performance.now() + FOLDER_CHECK_TURN_MS;
-      // The mailbox stays reserved for a check that waited for it and still needs a place: other work
-      // that asks again at once would otherwise take it each time.
+      // A check that waited for its mailbox and still needs a place keeps its turn: a command that asks
+      // again at once would otherwise take the mailbox each time.
       const reserved = heldSince !== null;
 
       const lease = holdSyncLease(turn.lock, askedAt, () => ctx.heartbeat());
@@ -3681,9 +3681,12 @@ export const runFolderCheckJob = async (
           }
         }
         if (ended === "done") await leaveProviderLeaseLine(resource, waiter, { wake: false });
-        if (ended === "turn" || (ended === "place" && !reserved)) await stepOutOfProviderLeaseLine(resource, waiter);
+        if (ended === "turn") await stepOutOfProviderLeaseLine(resource, waiter);
+        // While the check waits for a place, an action by a person may go first, but no other
+        // background work: that would come between any two folders whenever the places are busy.
+        if (ended === "place" && !reserved) await recordProviderTurn(resource, waiter, "sync");
       } finally {
-        const next = ended === "again" || (ended === "place" && reserved);
+        const next = ended === "again" || ended === "place";
         await releaseProviderLease(turn.lock, next ? { waiter, priority: "sync" } : undefined);
       }
       if (ended === "place") place = await waitForFolderPlace(() => ctx.heartbeat(), reserved);

@@ -1126,6 +1126,24 @@ suite("mail folder checks", () => {
       expect(server.checked(mailbox)).toEqual(["INBOX", "Folder-1"]);
     });
 
+    test("only a person's action goes first while a check waits for a place", async () => {
+      const mailbox = await server.connect("waits-in-turn", { folders: 2 });
+      const taken = Array.from({ length: providerLeases.MAIL_PROVIDER_JOB_CONCURRENCY }, () => places.tryFolderPlace()!);
+      const waiting = spyOn(places, "waitForFolderPlace");
+      try {
+        const run = turn(mailbox, await addDue(mailbox));
+        await waitFor(() => waiting.mock.calls.length === 1, "the check to wait for a place");
+        expect((await askInBackground(mailbox)).lock).toBeNull();
+        await providerLeases.releaseProviderLease(await holdLease(mailbox));
+        taken.pop()!.leave();
+        expect((await run).next).toBeNull();
+      } finally {
+        for (const place of taken) place.leave();
+        waiting.mockRestore();
+      }
+      expect(server.checked(mailbox)).toEqual(["INBOX", "Folder-1"]);
+    });
+
     test("a check for other folders waits for the Inbox checks that started before it", async () => {
       const [inbox, other] = [await server.connect("inbox-only", { folders: 2 }), await server.connect("after-inbox", { folders: 2 })];
       const [inboxCheck, otherCheck] = [await addDue(inbox), await addDue(other, ["Folder-1"])];
