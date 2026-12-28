@@ -10,7 +10,7 @@ type Admin = Authorized<typeof spaceRule, "admin">;
 export const authorizedSpace = {
   /** With `asker`, for an answer that goes to this one person, it carries that person's own calendar address. */
   detail: (proof: Read, asker?: RequestAuthority) =>
-    spacesService.space.getDetail({ id: authorizedId(proof, spaceRule, "read"), addressOf: asker ? addressOwner(asker) : null }),
+    spacesService.space.getDetail({ id: authorizedId(proof, spaceRule, "read"), ...(asker && { addressOf: addressOwner(asker) }) }),
   update: (proof: Write, input: Omit<Parameters<typeof spacesService.space.update>[0], "id">) =>
     spacesService.space.update({ ...input, id: authorizedId(proof, spaceRule, "write") }),
   remove: (proof: Admin) => spacesService.space.remove({ id: authorizedId(proof, spaceRule, "admin") }),

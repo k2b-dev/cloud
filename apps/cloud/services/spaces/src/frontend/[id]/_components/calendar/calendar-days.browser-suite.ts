@@ -818,7 +818,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         "Leerer Termin",
         "Leere Aufgabe mit Frist",
         "Vorlage erstellen …",
-        // behind a line, because it creates no entry of the Space
+        // set apart, because it creates no entry of the Space
         "iCal-Adresse erstellen",
         "Kundentermin",
         "Lieferantenbesuch",
