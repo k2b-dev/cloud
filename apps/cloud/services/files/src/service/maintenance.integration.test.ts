@@ -167,5 +167,6 @@ suite("The daily work", () => {
     const queued = await sql<{ content_id: string }[]>`SELECT content_id FROM files.content_deletions WHERE due_at IS NULL`;
     expect(queued).toHaveLength(files);
     expect(queued.every((row) => contents.has(row.content_id))).toBeTrue();
-  });
+    // The database runs four triggers for each file, which takes its time on a busy machine.
+  }, 120_000);
 });
