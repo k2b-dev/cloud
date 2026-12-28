@@ -44,8 +44,14 @@ const inCell = ({ state }: EditorView, lineFrom: number, { row, column, text, of
   return cell.from + (source.offsets.at(source.text === text ? offset : -1) ?? cell.text.length);
 };
 
-/** Behind a drawn block, such as a notice: nothing can be typed into it, and letters before its first sign would break it. */
-const behindBlock = (view: EditorView, pos: number): EarlyPos => ({ pos: view.lineBlockAt(pos).to, cell: false, apart: true });
+/**
+ * Beside a drawn block, such as a notice: nothing can be typed into it, and letters on its lines would break it. They go
+ * behind it, and only a click in the margin before it puts them in front.
+ */
+const besideBlock = (view: EditorView, pos: number, front = false): EarlyPos => {
+  const { from, to } = view.lineBlockAt(pos);
+  return { pos: front ? from : to, cell: false, apart: true };
+};
 
 /** Where a point in the drawn text stands in the note. */
 const posOf = (view: EditorView, node: Node, offset: number): EarlyPos => {
@@ -56,7 +62,7 @@ const posOf = (view: EditorView, node: Node, offset: number): EarlyPos => {
   if (pos !== null) return { pos, cell: true };
   const row = [...view.contentDOM.children].find((row) => row.contains(node));
   const at = view.posAtDOM(node, offset);
-  return row && !row.classList.contains("cm-line") ? behindBlock(view, at) : { pos: at, cell: false };
+  return row && !row.classList.contains("cm-line") ? besideBlock(view, at) : { pos: at, cell: false };
 };
 
 /** Typing replaces what is selected, but never a part of a drawn block beyond one cell. */
@@ -75,13 +81,14 @@ const clickedAt = (view: EditorView, click: EarlyClick): EarlyPos => {
   const line = view.state.doc.line(click.line);
   if (click.cell) {
     const pos = inCell(view, line.from, click.cell);
-    return pos === null ? behindBlock(view, line.from) : { pos, cell: true };
+    return pos === null ? besideBlock(view, line.from) : { pos, cell: true };
   }
-  if (click.block) return behindBlock(view, line.from);
+  if (click.block) return besideBlock(view, line.from, click.x < 0);
   const row = editorRow(view, click);
-  // At a letter, the note may be narrower or wider by now.
+  // At a letter, the note may be narrower or wider by now. What is drawn in its line, such as a link, has no letters of it.
   const end = click.path.length ? endIn(row, click) : null;
-  if (end) return posOf(view, end.node, end.offset);
+  const drawn = end?.node.parentElement?.closest('[contenteditable="false"]');
+  if (end && !(drawn && row?.contains(drawn))) return posOf(view, end.node, end.offset);
   const box = row?.getBoundingClientRect();
   return { pos: box ? view.posAtCoords({ x: box.left + click.x, y: box.top + click.y }, false) : line.to, cell: false };
 };
@@ -382,13 +389,11 @@ export const followEarlyTyping = (options: {
     dropEarlyTyping(options.noteId);
   };
 
-  /** Whether the press began while the editor took no input. Its click counts, also when the editor is ready by then. */
-  let begun = false;
-  /** A click or a selection counts here, too, while the editor stands there and takes no input yet. */
+  /** A click counts here, too, while the editor stands there and takes no input yet. */
   const pressed = (event: MouseEvent) => {
     const { target } = event;
     const input = window.notebookEarlyInput;
-    if (!view || !input || !begun || event.button || !(target instanceof Element)) return;
+    if (!view || !input || event.button || !(target instanceof Element)) return;
     // The room below a short note is not the editor's own. As later, a click there goes to the end.
     const missed = !view.scrollDOM.contains(target);
     if (missed && (!pressMissedEditor(event) || target.closest(".nb-look"))) return;
@@ -396,31 +401,42 @@ export const followEarlyTyping = (options: {
     const row = [...view.contentDOM.children].find((row) => row.contains(target));
     return cell === null ? undefined : { view, input, cell, target, row, missed };
   };
-  /** A drawn block would open its source now, under the pointer or at the end of the note. */
+  const placeOf = ({ view, cell, target, row, missed }: NonNullable<ReturnType<typeof pressed>>, event: MouseEvent): EarlyPos => {
+    if (cell) {
+      const line = view.state.doc.lineAt(view.posAtDOM(row ?? target)).from;
+      return { pos: inCell(view, line, cell) ?? view.posAtDOM(target), cell: true };
+    }
+    if (row && !row.classList.contains("cm-line")) return besideBlock(view, view.posAtDOM(row));
+    const { clientX: x, clientY: y } = event;
+    const end = view.state.doc.length;
+    const { widget, from } = missed ? view.lineBlockAt(end) : view.elementAtHeight(y - view.documentTop);
+    if (widget) return besideBlock(view, from, !missed && x < view.contentDOM.firstElementChild!.getBoundingClientRect().left);
+    return { pos: missed ? end : view.posAtCoords({ x, y }, false), cell: false };
+  };
+  /** Where the last press went down while the editor took no input. The line may show its source before the button is up. */
+  let down: { place: EarlyPos; doc: Text } | null = null;
   const onMouseDown = (event: MouseEvent) => {
-    begun = options.settling();
-    const at = pressed(event);
-    if (!at || at.cell || (!at.missed && (!at.row || at.row.classList.contains("cm-line")))) return;
-    if (at.missed) document.getSelection()?.removeAllRanges();
+    const at = options.settling() ? pressed(event) : undefined;
+    down = at ? { place: placeOf(at, event), doc: at.view.state.doc } : null;
+    if (!at || at.row?.classList.contains("cm-line")) return;
+    // Any press ends the old selection. In a line the editor does that itself.
+    const { main } = at.view.state.selection;
+    document.getSelection()?.removeAllRanges();
+    if (!main.empty) at.view.dispatch({ selection: { anchor: main.head } });
+    if (at.cell || !(at.row || at.missed)) return;
+    // A drawn block would open its source now, under the pointer or at the end of the note.
     event.preventDefault();
     event.stopPropagation();
   };
+  /** Its click counts, also when the editor is ready by then. */
   const onClick = (event: MouseEvent) => {
-    const at = options.settling() || options.writable() ? pressed(event) : undefined;
-    if (!at) return;
-    const { view, input, cell, target, row, missed } = at;
+    const at = down && (options.settling() || options.writable()) ? pressed(event) : undefined;
+    if (!down || !at) return;
+    const { view, input } = at;
     input.selectWhole(event);
     if (document.getSelection()?.isCollapsed === false || !view.state.selection.main.empty) return;
     const { dom } = view;
-    const pos = missed ? view.state.doc.length : view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
-    const place: EarlyPos = cell
-      ? { pos: inCell(view, view.state.doc.lineAt(view.posAtDOM(row ?? target)).from, cell) ?? view.posAtDOM(target), cell: true }
-      : row && !row.classList.contains("cm-line")
-        ? behindBlock(view, view.posAtDOM(row))
-        : view.lineBlockAt(pos).widget
-          ? behindBlock(view, pos)
-          : { pos, cell: false };
-    input.write(options.noteId, place, event, () => dom);
+    input.write(options.noteId, down.doc === view.state.doc ? down.place : placeOf(at, event), event, () => dom);
     told();
   };
   /** The same for text selected there, by the first key that replaces it. */
@@ -475,7 +491,11 @@ export const followEarlyTyping = (options: {
         // What comes to the edge of a selection is not selected.
         else if (selected) Object.assign(selected, { from: move(selected.from, 1).pos, to: move(selected.to, -1).pos });
       }
-      if (shown) shown = { from: changes.mapPos(shown.from, -1), to: changes.mapPos(shown.to, 1) };
+      // What others write directly before or behind the composed text is not a part of it.
+      if (shown) {
+        const from = changes.mapPos(shown.from, 1);
+        shown = { from, to: Math.max(from, changes.mapPos(shown.to, -1)) };
+      }
       if (title) title.at = changes.mapPos(title.at, -1);
       if (caret !== null) caret = changes.mapPos(caret, -1);
       kept = kept?.map(changes) ?? null;

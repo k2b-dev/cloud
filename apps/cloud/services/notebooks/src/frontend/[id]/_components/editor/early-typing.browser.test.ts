@@ -268,7 +268,7 @@ test("letters, signs and Enter make a new list entry as in the editor, and Undo 
 test("Enter in a table cell goes to the cell below, and after the last row into a new one", async () => {
   const { early, late } = await typedEarlyAndLate(
     async (page) => {
-      // The finished editor puts the caret at the end of a cell, wherever the click was.
+      // The finished editor puts the caret at the end of a cell, wherever the click on its text was.
       const { x, y } = await pointAt(page, "Monta", "g");
       await page.mouse.click(x + 12, y);
       await page.keyboard.type("|x ");
@@ -671,9 +671,10 @@ for (const [what, block, above = "Satz oben.\nWeg hier"] of BLOCK_KINDS)
     const given = note(`${above}\n${block}\nUnd dort`);
     const saved = given.replace(/\n.*Weg hier/, "").replace("\nUnd dort", "");
     const rows = (text: string) => text.split("\n").filter((line) => line);
+    // The lower line first: beside the caret a block shows its source, and that moves only what stands below it.
     const act = async (page: Page) => {
-      await inNotice("Weg ", "hier", "Erstes Wort.")(page);
       await inNotice("Und ", "dort", "Zweites Wort.")(page);
+      await inNotice("Weg ", "hier", "Erstes Wort.")(page);
     };
     for (const now of await Promise.all(MOMENTS.map((moment) => written(moment, act, saved, given)))) {
       expect(now).toContain(`\n${block}\n`);
@@ -898,6 +899,195 @@ for (const [where, given, spot, expected, between, states] of FIRST_CLICKS)
     );
     for (const [state, text] of Object.entries(said)) expect(text, state).toBe(expected);
   }, 60_000);
+
+/** What can be pressed in a note without a new place for the letters. */
+const LEADS = [
+  ["an entry of the contents", "a[href^='#']"],
+  ["the icon behind a web link", ".cm-link-icon"],
+] as const;
+for (const [what, selector] of LEADS)
+  test(`the letters go on in the line after a press on ${what}`, async () => {
+    const line = "Siehe [Plan](https://example.test/plan) dazu.";
+    const given = note(":::toc\n:::", line, "## Teil");
+    const act = async (page: Page) => {
+      await page.evaluate(() => {
+        window.open = () => null;
+      });
+      await clickBefore(page, "Eingang der ", "Ware");
+      await page.keyboard.type("AAA ");
+      await page.locator(`:is(.cm-content, #notebook-note-preview) :is(${selector})`).first().click();
+      await settle(page);
+      await page.keyboard.type("BBB ");
+    };
+    const expected = given.replace("der Ware", "der AAA BBB Ware");
+    expect(await Promise.all(MOMENTS.map((moment) => written(moment, act, undefined, given)))).toEqual([expected, expected]);
+  }, 30_000);
+
+/** One of every kind of block. The last line is for the clicks between two points. */
+const EVERY_BLOCK = [
+  "# Kopf der Seite",
+  "Erste Zeile hier.\nZweite Zeile direkt darunter.",
+  "Ein Absatz mit **fettem** Text und [einem Plan](https://example.test/plan) darin.",
+  "> Ein Zitat steht hier.\n> Und noch eins.",
+  "- Punkt eins\n- Punkt zwei\n    - Innen drei",
+  "1. Nummer eins\n2. Nummer zwei",
+  "- [ ] Offene Arbeit",
+  "| Artikel | Lager |\n| --- | --- |\n| Birne | 7 |\n| Mutter | 12 |",
+  "Unter der Tabelle.",
+  "## Zweiter Teil",
+  "```\neins\n\ndrei\n```",
+  ":::info\nIm Kasten steht etwas.\n:::",
+  "$$\na + b\n$$",
+  ":::data\nbudget: 5000\n:::",
+  "---",
+  "Nach dem Strich.",
+  "Letzter Absatz.",
+].join("\n\n");
+/** The distance between two rows of points, and in how many of the six columns each row has one. Smaller steps find more. */
+const GRID = { step: 45, columns: 1 };
+/**
+ * Points over the whole surface, and the first and the last pixel of some lines. Left out is only what the page itself
+ * calls pressable: a press there leads somewhere else or changes something. The lowest come first, because letters in
+ * the sign of a code block change what stands below it.
+ */
+const gridOf = (page: Page) =>
+  page.evaluate(({ step, columns }) => {
+    const surface = document.querySelector(".notebook-note-preview__scroller")!.getBoundingClientRect();
+    const rows = [...document.querySelectorAll("#notebook-note-preview [data-line]")];
+    const text = rows[0]!.getBoundingClientRect();
+    const across = [
+      surface.left + 5,
+      text.left + 4,
+      text.left + 60,
+      text.left + text.width * 0.4,
+      text.left + text.width * 0.8,
+      surface.right - 14,
+    ];
+    const at: [number, number][] = [];
+    // The last line stays free for the clicks between two points.
+    const end = rows.at(-1)!.getBoundingClientRect().top - 4;
+    for (let y = surface.top + 3, row = 0; y < end; y += step, row++)
+      for (let column = 0; column < columns; column++) at.push([across[(row + column) % across.length]!, y]);
+    for (const line of rows.filter((row) => /Zweite Zeile|noch eins|Punkt zwei|Zweiter Teil/.test(row.textContent!))) {
+      const { top, bottom } = line.getBoundingClientRect();
+      for (const x of [across[2]!, across[4]!]) at.push([x, Math.ceil(top)], [x, Math.ceil(bottom) - 1]);
+    }
+    at.push([surface.left + surface.width / 2, innerHeight - 20]);
+    return at
+      .sort(([, one], [, other]) => other - one)
+      .flatMap(([x, y]) => {
+        const element = document.elementFromPoint(x, y);
+        if (!element || element.closest(window.notebookEarlyInput!.pressable)) return [];
+        const row = element.closest("[data-line]");
+        return [{ x, y, block: !!row && !row.matches(".notebook-note-preview__line") && !element.closest("td, th") }];
+      });
+  }, GRID);
+/** What the point with this number types. */
+const mark = (index: number) => `Q${String.fromCharCode(97 + Math.floor(index / 26), 97 + (index % 26))}`;
+/** Where letters stand: in which cell of a table, or behind how many signs of the note, and whether alone in their line. */
+const placeIn = (text: string, letters: string) => {
+  const others = (part: string) => part.replaceAll(/Q[a-z]{2}/g, "");
+  const at = text.indexOf(letters);
+  if (at < 0) return "nowhere";
+  const line = text.slice(text.lastIndexOf("\n", at) + 1).split("\n")[0]!;
+  if (line.startsWith("Letzter ")) return line.split(letters)[0]!.includes(".") ? "the end" : "where the caret was";
+  const signs = (part: string) => others(part).replaceAll(/\s|-{3,}/g, "").length;
+  // The finished editor puts the caret at the end of a cell, wherever the click on its text was.
+  if (line.startsWith("|")) return `${signs(text.slice(0, text.lastIndexOf("\n", at)))}, cell ${line.split(letters)[0]!.split("|").length}`;
+  return `${signs(text.slice(0, at))}${others(line).trim() ? "" : ", alone"}`;
+};
+/** What the editor of the page holds. What differs from a given text is taken back first. */
+const noteText = (page: Page, given?: string) =>
+  page.evaluate((given) => {
+    const { view } = (document.querySelector(".cm-content") as Element & { cmTile: { view: import("@codemirror/view").EditorView } })
+      .cmTile;
+    const now = view.state.doc.toString();
+    if (given === undefined || now === given) return now;
+    const shorter = Math.min(now.length, given.length);
+    let from = 0;
+    while (from < shorter && now[from] === given[from]) from++;
+    let same = 0;
+    while (same < shorter - from && now.at(-1 - same) === given.at(-1 - same)) same++;
+    view.dispatch({ changes: { from, to: now.length - same, insert: given.slice(from, given.length - same) } });
+    return view.state.doc.toString();
+  }, given);
+/** What every row of the note shows, and where. */
+const rowsOf = (page: Page) =>
+  page.evaluate(() => {
+    const rows = document.querySelectorAll(".cm-content > *, #notebook-note-preview [data-line]");
+    return [...rows].map((row) => `${Math.round(row.getBoundingClientRect().top)} ${row.textContent}`).join("\n");
+  });
+for (const selected of [false, true])
+  for (const width of [1440, 390])
+    test(`a click anywhere on the note goes to the same letter in every state of the page: ${width} px${selected ? ", with a word selected before" : ""}`, async () => {
+      serverState.given = EVERY_BLOCK;
+      serverState.snapshot = snapshot(EVERY_BLOCK);
+      const open = async (state: string) => {
+        const page = await browser.newPage({ viewport: { width, height: 2400 } });
+        try {
+          const { takeOver, read } = await openHeld(page, "given&parity");
+          const points = await gridOf(page);
+          if (state !== MOMENTS[0]) await takeOver();
+          if (state === FINISHED_EDITOR) {
+            read();
+            await page.locator(WRITABLE).waitFor();
+          }
+          await settle(page);
+          let drawn = "";
+          // The clicked block may show its source: the next point counts from the page at rest.
+          const rest = async (after: string) => {
+            const { x, y } = await pointAt(page, "Letzter ", "Absatz");
+            await page.mouse.click(x, y);
+            for (let tries = 0; tries < 200 && drawn && (await rowsOf(page)) !== drawn; tries++) await page.waitForTimeout(20);
+            if (drawn) expect(await rowsOf(page), `at rest after ${after}`).toBe(drawn);
+            if (selected) await page.mouse.dblclick(x + 4, y);
+          };
+          await rest("nothing");
+          await settle(page);
+          drawn = await rowsOf(page);
+          const places: string[] = [];
+          for (const [index, { x, y }] of points.entries()) {
+            await page.mouse.click(x, y);
+            await settle(page);
+            await page.keyboard.type(mark(index));
+            if (state === FINISHED_EDITOR) {
+              // A cell hands its letters on a little later. Where no letter arrives, the wait ends.
+              for (let tries = 0; tries < 25 && !(await noteText(page)).includes(mark(index)); tries++) await page.waitForTimeout(20);
+              places.push(placeIn(await noteText(page), mark(index)));
+              await noteText(page, EVERY_BLOCK);
+              await settle(page);
+            }
+            await rest(`${x}, ${y}`);
+          }
+          if (state === FINISHED_EDITOR) return { points, places };
+          if (state === MOMENTS[0]) await takeOver();
+          read();
+          await page.locator(WRITABLE).waitFor();
+          await page.locator(FIELD).waitFor({ state: "detached" });
+          const now = await noteText(page);
+          return { points, places: points.map((_, index) => placeIn(now, mark(index))), now };
+        } finally {
+          await page.close();
+        }
+      };
+      const [early, waiting, finished] = await Promise.all(EVERY_STATE.map(open));
+      const differ = early!.points.flatMap(({ x, y, block }, index) => {
+        const [one, two, three] = [early!, waiting!, finished!].map(({ places }) => places[index]!);
+        // The finished editor opens the source of a drawn block, leaves a table for a click beside the text field of a cell,
+        // and in some places moves no caret. The letters are kept there.
+        const kept =
+          one === two &&
+          one !== "nowhere" &&
+          (block
+            ? one!.endsWith(", alone")
+            : ["nowhere", "where the caret was"].includes(three!) || (one!.includes("cell") && !three!.includes("cell")));
+        return kept || (one === two && one === three)
+          ? []
+          : [`${Math.round(x)},${Math.round(y * 10) / 10}${block ? " block" : ""}: ${one} | ${two} | ${three}`];
+      });
+      expect(early!.points.length).toBeGreaterThan(30);
+      expect(differ).toEqual([]);
+    }, 150_000);
 
 test("a click counts when the editor becomes ready while the button is down", async () => {
   for (const [spot, expected] of [
@@ -1154,6 +1344,60 @@ for (const [place, before, after] of PLACES)
       const caret = await atCaret(page);
       expect(caret?.before.endsWith(`${before}a 日本語! `), JSON.stringify(caret)).toBe(true);
       expect(caret?.text.endsWith(`${before}a 日本語! ${after}`), JSON.stringify(caret)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+/** What another person does to "Wir kaufen Brot am Markt." while a word is composed behind "Brot". */
+type Edit = (text: Parameters<Parameters<typeof serverState.someoneEdits>[0]>[0], at: number) => void;
+/** Two texts at one place: the one with the lower number stands first. */
+const insertAs =
+  (client: number, words: string, further = 0): Edit =>
+  (text, at) => {
+    text.doc!.clientID = client;
+    text.insert(at + further, words);
+  };
+const FIRST = 1;
+const LAST = 2 ** 32 - 1;
+const BESIDE: [what: string, edits: Edit[], expected: string][] = [
+  ["directly before it", [insertAs(FIRST, ", Milch"), insertAs(FIRST, " und Tee", 7)], "Brot, Milch und Tee日本 am Markt."],
+  ["directly behind it", [insertAs(LAST, ", Milch"), insertAs(LAST, " und Tee", 7)], "Brot日本, Milch und Tee am Markt."],
+  ["on both sides", [insertAs(LAST, " heute"), insertAs(FIRST, ", Milch")], "Brot, Milch日本 heute am Markt."],
+  ["further up in the line", [insertAs(FIRST, "frisches ", -4)], "frisches Brot日本 am Markt."],
+  ["and deletes the word before it", [(text, at) => text.delete(at - 4, 4)], "日本 am Markt."],
+  ["and deletes the word behind it", [(text, at) => text.delete(at, 3)], "Brot日本 Markt."],
+];
+for (const [what, edits, expected] of BESIDE)
+  test(`a composition leaves alone what another person writes meanwhile: ${what}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      const line = "Wir kaufen Brot am Markt.";
+      serverState.given = note(line);
+      const { takeOver, read } = await openHeld(page, "given&parity");
+      serverState.snapshot = snapshot(serverState.given);
+      const { compose, commit } = await inputMethod(page);
+      const nobody = () => {};
+      serverState.someoneEdits = nobody;
+      await clickBefore(page, "Wir kaufen Brot", " am");
+      await compose("に");
+      await takeOver();
+      read();
+      await page.locator(WRITABLE).waitFor();
+      await page.locator(".cm-line").filter({ hasText: "Brotに am" }).waitFor();
+      // The composed text is the first edit, and the page connects with it.
+      while (serverState.someoneEdits === nobody) await page.waitForTimeout(20);
+      for (const [index, edit] of edits.entries()) {
+        const before = await noteText(page);
+        serverState.someoneEdits((text) => edit(text, serverState.given.indexOf(" am Markt")));
+        for (let tries = 0; tries < 100 && (await noteText(page)) === before; tries++) await page.waitForTimeout(20);
+        await compose(["にほ", "にほん"][index]!);
+        await settle(page);
+      }
+      await commit("日本");
+      await page.locator(FIELD).waitFor({ state: "detached" });
+      await settle(page);
+      expect(await noteText(page)).toBe(note(`Wir kaufen ${expected}`));
     } finally {
       await page.close();
     }

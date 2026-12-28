@@ -226,7 +226,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       )
         return null;
       const cell = input.cellOf(target);
-      if (!cell) return target.closest(".k2b-ste-table") ? null : undefined;
+      if (!cell) return;
       const { node, offset } = pointAt(clientX, clientY);
       const there = input.cellOf(node, offset);
       return there?.row === cell.row && there.column === cell.column ? there : cell;
@@ -352,7 +352,11 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     if (!row) return null;
     const box = row.getBoundingClientRect();
     const { node, offset } = pointAt(event.clientX, event.clientY);
-    const path = node?.nodeType === document.TEXT_NODE && row.contains(node) ? pathTo(row, node) : [];
+    // Above and below the letters of a line, only the editor knows which one is meant.
+    const letters = document.createRange();
+    if (node) letters.selectNodeContents(node);
+    const there = [...letters.getClientRects()].some(({ top, bottom }) => top <= event.clientY && event.clientY <= bottom);
+    const path = there && node?.nodeType === document.TEXT_NODE && row.contains(node) ? pathTo(row, node) : [];
     const click: EarlyClick = { ...placeOf(row), path, offset, x: event.clientX - box.left, y: event.clientY - box.top, cell };
     return () => {
       if (document.getSelection()?.isCollapsed !== false) input.write(noteOf(), { click }, event, rowAt(click.line));
@@ -427,13 +431,17 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     },
     true,
   );
-  // A task or a link takes the focus from the text neither here nor in the editor. What adds something is written in itself.
+  // What puts no caret into the text, such as a task or a link, leaves it where the person types, also while the editor
+  // stands there and takes no input yet. The editor does that itself for a task, and it ticks none whose press is
+  // prevented. What adds something is written in itself.
   document.addEventListener(
     "mousedown",
     (event) => {
       const { target } = event;
-      if (document.activeElement !== input.typing?.field || !(target instanceof Element) || !rowOf(target)) return;
-      if (target.closest(input.pressable) && !target.closest(".cm-tag-add, .k2b-ste-table-add")) event.preventDefault();
+      if (document.activeElement !== input.typing?.field || !(target instanceof Element)) return;
+      if (!(rowOf(target) || target.closest(".cm-content")) || target.closest(".cm-tag-add, .k2b-ste-table-add button")) return;
+      if (!rowOf(target) && target.closest("input[type=checkbox]")) return;
+      if (target.closest(input.pressable) || input.cellAt(event) === null) event.preventDefault();
     },
     true,
   );
