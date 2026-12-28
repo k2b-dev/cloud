@@ -515,3 +515,102 @@ test("the list of a day whose button is gone stays inside of a page that gets na
     expect(await inCalendar(page)).toBe(true);
   });
 }, 20_000);
+
+/** One notch of the wheel over the picture, and not over the window. */
+const turnWheel = async (page: Page) => {
+  await settled(page);
+  const at = await page.locator(".k2-tcal-area :is(.k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-list)").evaluate((one) => {
+    const { left, right, top, bottom } = one.getBoundingClientRect();
+    for (let y = bottom - 12; y > top; y -= 12)
+      for (let x = right - 24; x > left; x -= 24) if (one.contains(document.elementFromPoint(x, y))) return { x, y };
+    throw new Error("the window covers everything");
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0, 120);
+};
+const closes = (page: Page) =>
+  page
+    .locator(".k2-tcal-window")
+    .waitFor({ state: "detached", timeout: 1500 })
+    .then(
+      () => true,
+      () => false,
+    );
+const resized = async (page: Page, size: { width: number; height: number }) => {
+  await page.setViewportSize(size);
+  await page.waitForFunction(({ width, height }) => {
+    const known = window.calendarPage.calendar!.size();
+    return known.width === width && known.height === height;
+  }, size);
+  await page.waitForTimeout(400);
+};
+for (const step of ["month", "week", "day", "list"] as const) {
+  test(`the first notch of the wheel after another size closes a card and the list of a day: ${step}`, async () => {
+    const wrong: string[] = [];
+    const events = [...shopEvents(), ...manyEvents(400)];
+    for (const [thing, { opens }] of Object.entries(THINGS)) {
+      for (const [width, height] of [
+        [1000, 820],
+        [500, 820],
+        [1126, 760],
+      ] as const) {
+        for (const when of ["before", "after"]) {
+          await pages.open(scene({ step, opens: true, events, omitted: { [DAY]: 3 } }), { width: 1126, height: 820 }, async (page) => {
+            const open = page.locator(`.k2-tcal-area ${opens}`).first();
+            if (when === "after") await resized(page, { width, height });
+            // in a full month or a small one the event stands behind "+n more" or is a dot
+            if (!(await open.count())) return;
+            await open.click();
+            await page.locator(".k2-tcal-window").waitFor();
+            await page.waitForTimeout(300);
+            if (when === "before") await resized(page, { width, height });
+            const name = `${thing}, opened ${when} ${width}x${height}`;
+            if (!(await page.locator(".k2-tcal-window").count())) wrong.push(`${name}: closed too early`);
+            await turnWheel(page);
+            if (!(await closes(page))) wrong.push(`${name}: still open`);
+          });
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 90_000);
+}
+
+/** The list scrolled down to `to`, with the card of the first event that shows. */
+const cardFurtherDown = async (page: Page, to: number) => {
+  const list = page.locator(".k2-tcal-list");
+  await list.evaluate((one, to) => one.scrollTo(0, to), to);
+  await page.waitForTimeout(400);
+  await list.evaluate((one) => {
+    const { top } = one.getBoundingClientRect();
+    [...one.querySelectorAll<HTMLElement>("[data-entry]")].find((entry) => entry.getBoundingClientRect().top > top + 40)!.click();
+  });
+  await page.locator(".k2-tcal-window").waitFor();
+  await page.waitForTimeout(300);
+};
+test("new events above the picture of a list leave its card open, and the next scroll closes it", async () => {
+  await pages.open(scene({ step: "list", opens: true, events: manyEvents(600) }), { width: 1126, height: 820 }, async (page) => {
+    await cardFurtherDown(page, 900);
+    const early = Array.from({ length: 5 }, (_, at) => ({ id: `new${at}`, title: "Neu", start: `${DAY}T06:00`, end: `${DAY}T07:00` }));
+    await page.evaluate((events) => window.calendarPage.setEvents(events), [...manyEvents(600), ...early]);
+    await page.waitForTimeout(400);
+    expect(await page.locator(".k2-tcal-window").count()).toBe(1);
+    // a single scroll in every browser, as from someone who pulls the scrollbar
+    await page.locator(".k2-tcal-list").evaluate((one) => one.scrollBy(0, 120));
+    expect(await closes(page)).toBe(true);
+  });
+}, 20_000);
+
+test("a list at its end that gets higher leaves its card open, and the next scroll closes it", async () => {
+  await pages.open(scene({ step: "list", opens: true, events: manyEvents(100) }), { width: 1126, height: 500 }, async (page) => {
+    await cardFurtherDown(page, 100_000);
+    const list = page.locator(".k2-tcal-list");
+    const before = await list.evaluate((one) => one.scrollTop);
+    await resized(page, { width: 1126, height: 640 });
+    await settled(page);
+    expect(await list.evaluate((one) => one.scrollTop)).toBeLessThan(before);
+    expect(await page.locator(".k2-tcal-window").count()).toBe(1);
+    await list.evaluate((one) => one.scrollBy(0, -120));
+    expect(await closes(page)).toBe(true);
+  });
+}, 20_000);

@@ -91,17 +91,39 @@ const List = (props: ViewProps) => {
     });
     /** For the time that the brake is on, because the browser then finishes its own way before it glides anywhere else. */
     const glide = createGlide(calendar.clock, isStill);
+    /**
+     * Another size or other events: the browser then moves the list by itself, so that the same day stays, and says so with
+     * the next frame. Nobody has rolled, but whatever scrolls after that is someone again.
+     */
+    let settles = false;
+    let cancelSettles = () => {};
+    createEffect(
+      on(
+        [calendar.size, days],
+        () => {
+          settles = true;
+          cancelSettles();
+          cancelSettles = calendar.clock.frame(() => {
+            cancelSettles = calendar.clock.frame(() => {
+              settles = false;
+            });
+          });
+        },
+        { defer: true },
+      ),
+    );
     let cancel: (() => void) | undefined;
-    let sized = calendar.size();
+    let rolls = false;
     const scrolled = () => {
+      if (!settles) rolls = true;
       cancel ??= calendar.clock.frame(() => {
         cancel = undefined;
+        const rolled = rolls;
+        rolls = false;
         if (calendar.isHidden()) return;
         if (scroller.scrollTop <= 0) toFirst = false;
         calendar.setListAway(scroller.scrollTop >= AWAY);
-        // With another size the browser moves the list so that the same day stays, and nobody has rolled.
-        if (sized === calendar.size()) calendar.rolled();
-        sized = calendar.size();
+        if (rolled) calendar.rolled();
         calendar.placeWindow();
         more();
       });
@@ -109,7 +131,7 @@ const List = (props: ViewProps) => {
     scroller.addEventListener("scroll", scrolled, { passive: true });
     // Someone takes over in the middle of the glide.
     const takeOver = () => {
-      toFirst = false;
+      toFirst = settles = false;
       glide.stop();
     };
     const takes = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
@@ -152,6 +174,7 @@ const List = (props: ViewProps) => {
     });
     onCleanup(() => {
       cancel?.();
+      cancelSettles();
       unwatch();
       glide.stop();
       brake.dispose();
