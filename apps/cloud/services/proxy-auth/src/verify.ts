@@ -1,13 +1,7 @@
 import { type AuthContext, auth, getEffectiveGroups } from "@k2b/cloud/server";
 import { authFlows } from "@k2b/cloud/services";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { proxyAuthService } from "./service";
-
-const getUserBackedActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor") as AuthContext["Variables"]["actor"] | undefined;
-  if (!actor) return null;
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
 
 /**
  * The protected request's URL from Traefik's X-Forwarded-* headers, or the
@@ -44,8 +38,8 @@ export const forwardedRequestUrl = (headers: Headers, fallback: string): string 
  * - 403 = authenticated but not authorized for this client
  */
 const app = new Hono<AuthContext>().get("/verify/:clientId", auth.requireRole("*"), auth.requireOAuthScope("write", "admin"), async (c) => {
-  const actor = c.get("actor") as AuthContext["Variables"]["actor"] | undefined;
-  const user = getUserBackedActor(c);
+  // This route also answers people who are not signed in, and only a signed-in request has facts about its caller.
+  const caller = c.get("actor") ? auth.getCaller(c) : null;
   const clientId = c.req.param("clientId");
 
   const originalUrl = forwardedRequestUrl(c.req.raw.headers, c.req.url);
@@ -57,8 +51,7 @@ const app = new Hono<AuthContext>().get("/verify/:clientId", auth.requireRole("*
   }
 
   // Not logged in → redirect to login with return URL
-  if (!user) {
-    if (actor) return c.text("Access denied: proxy auth requires a user-backed actor.", 403);
+  if (!caller) {
     const returnToken = await authFlows.proxyReturn.create({ clientId, url: originalUrl });
     if (!returnToken) {
       return c.text("Invalid proxy auth return URL", 400);
@@ -66,6 +59,12 @@ const app = new Hono<AuthContext>().get("/verify/:clientId", auth.requireRole("*
     const returnPath = `/auth/proxy-return?token=${encodeURIComponent(returnToken)}`;
     const loginUrl = `/auth/login?redirectTo=${encodeURIComponent(returnPath)}`;
     return c.redirect(loginUrl, 302);
+  }
+
+  // No person stands behind an account with rights of its own, also when it belongs to one.
+  const user = caller.person;
+  if (!user) {
+    return c.text("Access denied: proxy auth requires a user-backed actor.", 403);
   }
 
   // Use the authoritative recursive membership graph for both the gate and

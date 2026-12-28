@@ -229,7 +229,7 @@ const create = async (config: { data: CreateProxyAuthClient; createdBy: string }
 /**
  * Updates mutable client fields and replaces allowed-group links when provided.
  */
-const update = async (config: { id: string; data: UpdateProxyAuthClient; actorId?: string }) => {
+const update = async (config: { id: string; data: UpdateProxyAuthClient; actorId: string }) => {
   const { id, data } = config;
 
   try {
@@ -248,16 +248,15 @@ const update = async (config: { id: string; data: UpdateProxyAuthClient; actorId
         await tx`UPDATE proxy_auth.clients SET description = ${data.description} WHERE id = ${id}::uuid`;
       }
 
-      if (config.actorId)
-        await audit.record(
-          {
-            action: "proxy_auth.client.update",
-            outcome: "allowed",
-            actor: { userId: config.actorId },
-            target: { type: "proxy_auth_client", id },
-          },
-          tx,
-        );
+      await audit.record(
+        {
+          action: "proxy_auth.client.update",
+          outcome: "allowed",
+          actor: { userId: config.actorId },
+          target: { type: "proxy_auth_client", id },
+        },
+        tx,
+      );
       return ok();
     });
   } catch (error: unknown) {
@@ -268,21 +267,20 @@ const update = async (config: { id: string; data: UpdateProxyAuthClient; actorId
 /**
  * Deletes one proxy-auth client by UUID and returns `NOT_FOUND` when missing.
  */
-const remove = async (config: { id: string; actorId?: string }) => {
+const remove = async (config: { id: string; actorId: string }) => {
   try {
     return await sql.begin(async (tx) => {
       const rows = await tx`DELETE FROM proxy_auth.clients WHERE id = ${config.id}::uuid RETURNING id`;
       if (rows.length === 0) return fail(err.notFound("Client"));
-      if (config.actorId)
-        await audit.record(
-          {
-            action: "proxy_auth.client.delete",
-            outcome: "allowed",
-            actor: { userId: config.actorId },
-            target: { type: "proxy_auth_client", id: config.id },
-          },
-          tx,
-        );
+      await audit.record(
+        {
+          action: "proxy_auth.client.delete",
+          outcome: "allowed",
+          actor: { userId: config.actorId },
+          target: { type: "proxy_auth_client", id: config.id },
+        },
+        tx,
+      );
       return ok();
     });
   } catch (error: unknown) {
