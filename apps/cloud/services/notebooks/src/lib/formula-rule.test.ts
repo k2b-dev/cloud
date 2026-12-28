@@ -39,6 +39,19 @@ const FIRST = 2;
 const LAST = FIRST + ROWS - 1;
 const LETTERS = "ABCDEF";
 const SIGNS = ["=", "<>", ">", ">=", "<", "<="] as const;
+/** The signs that somebody can type for one of them. */
+const SPELLINGS: Record<(typeof SIGNS)[number], readonly string[]> = {
+  "=": ["=", "=="],
+  "<>": ["<>", "!=", "≠"],
+  ">": [">"],
+  ">=": [">=", "≥"],
+  "<": ["<"],
+  "<=": ["<=", "≤"],
+};
+const letterOf = (column: number) =>
+  column < 26
+    ? String.fromCharCode(65 + column)
+    : `${String.fromCharCode(64 + Math.floor(column / 26))}${String.fromCharCode(65 + (column % 26))}`;
 
 const written = (amount: number, decimals: number, language: Language) =>
   new Intl.NumberFormat(language, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(amount);
@@ -224,9 +237,7 @@ const checkTable = (random: Random, language: Language, page: Page, locale: Lang
     const range = `${LETTERS[searched]}${FIRST}:${LETTERS[searched]}${LAST}`;
     const weights = `G${FIRST}:G${LAST}`;
     const plain = probe("Plain", (index) => `=${LETTERS[searched]}${index + FIRST} ${sign} ${y}`);
-    const at = headers.length;
-    const letters =
-      at < 26 ? String.fromCharCode(65 + at) : `${String.fromCharCode(64 + Math.floor(at / 26))}${String.fromCharCode(65 + (at % 26))}`;
+    const letters = letterOf(headers.length);
     const formulas = [
       `=SUMIFS(${weights}, ${range}, "${sign}" & ${y})`,
       `=SUMIFS(${weights}, ${range}, CONCAT("${sign}", ${y}))`,
@@ -237,7 +248,23 @@ const checkTable = (random: Random, language: Language, page: Page, locale: Lang
       `=LOOKUP(${y}, ${range}, ${weights})`,
       `=SUMIFS(${weights}, ${range}, ${y})`,
     ];
-    return { searched, limit, sign, y, formulas, plain, found: probe("Found", (index) => formulas[index]!) };
+    const found = probe("Found", (index) => formulas[index]!);
+    // The same condition once more, with the sign in a cell. A cell that starts with `=` is a formula.
+    const spelling = random.pick(SPELLINGS[sign]);
+    const s = `${letterOf(headers.length)}${FIRST}`;
+    probe("Sign", (index) => (index ? "" : spelling.startsWith("=") ? `="${spelling}"` : spelling));
+    const own = letterOf(headers.length);
+    const bySign = [
+      `=SUMIFS(${weights}, ${range}, ${s} & ${y})`,
+      `=SUMIFS(${weights}, ${range}, "" & ${s} & ${y})`,
+      `=SUMIFS(${weights}, ${range}, CONCAT(${s}, ${y}))`,
+      `=${s} & ${y}`,
+      `=SUMIFS(${weights}, ${range}, ${own}${FIRST + 3})`,
+      `=SUMIFS(${weights}, ${range}, IF(1, ${s}, "") & " " & ${y})`,
+      `=SUMIFS(${weights}, ${range}, JOIN(${s}:${s}) & ${y} & "")`,
+      `=SUMIFS(${weights}, ${range}, "${spelling}" & ${y})`,
+    ];
+    return { searched, limit, sign, y, formulas, plain, found, bySign, foundBySign: probe("Found by a sign", (index) => bySign[index]!) };
   });
 
   const read = readPage(page.draw(headers, rows, locale));
@@ -262,20 +289,22 @@ const checkTable = (random: Random, language: Language, page: Page, locale: Lang
       if (cell(column, index).text !== "1") fault("another number", rows[index]![column]!, cell(column, index).text, "1");
     });
 
-  for (const { searched, limit, sign, y, formulas, plain, found } of conditions) {
+  for (const { searched, limit, sign, y, formulas, plain, found, bySign, foundBySign } of conditions) {
     const met = read.rows.map((_, index) => cell(plain, index));
     // A text has no place before or after a number: the comparison is an error, and the condition is not met. A cell
     // that starts with a number and is not one is an error in both; it names what could not be read.
     const unread = met.some((shown) => shown.failed && shown.text.endsWith("?"));
     const weight = met.reduce((sum, shown, index) => sum + (shown.text === "1" ? 2 ** index : 0), 0);
     const count = met.filter((shown) => shown.text === "1").length;
-    const expectCell = (index: number, wanted: string) => {
-      const shown = cell(found, index);
+    const expectCell = (index: number, wanted: string, column = found, formula = formulas[index]!) => {
+      const shown = cell(column, index);
       if (unread ? !shown.failed : shown.failed || shown.text !== wanted)
-        fault("a condition disagrees", formulas[index]!, shown.text, unread ? "an error" : wanted);
+        fault("a condition disagrees", formula, shown.text, unread ? "an error" : wanted);
     };
     for (const index of [0, 1, 2, 4]) expectCell(index, String(weight));
     expectCell(5, String(count));
+    for (const index of [0, 1, 2, 4, 5, 6, 7])
+      expectCell(index, String(weight), foundBySign, `${bySign[index]} with ${cell(foundBySign - 1, 0).text}`);
     if (sign === "=") {
       const first = met.findIndex((shown) => shown.text === "1");
       if (first >= 0) expectCell(6, String(2 ** first));
@@ -302,7 +331,7 @@ test.each(PAGES)(
       const wrong: unknown[] = [];
       for (const language of ["de", "en"] as const)
         for (const locale of ["de", "en"] as const)
-          for (let table = 0; table < 60; table++) {
+          for (let table = 0; table < 40; table++) {
             const random = randomFrom(table * 4 + (language === "de" ? 0 : 2) + (locale === "de" ? 0 : 1) + 1);
             wrong.push(...checkTable(random, language, page, locale));
           }

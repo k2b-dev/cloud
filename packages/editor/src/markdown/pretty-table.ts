@@ -156,6 +156,8 @@ export const formatFormulaError = (error: EvalError, locale?: string): string =>
         return t.emptySearch;
       case "EMPTY_LIMIT":
         return t.emptyLimit({ sign: name });
+      case "UNKNOWN_SIGN":
+        return t.unknownSign({ sign: name });
       case "NOT_A_DATE":
         // A message without a quoted text is about a result outside the calendar.
         return error.message.includes('"') ? t.notADate({ name }) : t.dateOutOfRange;

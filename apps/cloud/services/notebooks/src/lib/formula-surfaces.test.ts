@@ -1,5 +1,6 @@
 /** One table with the whole new spelling: the editor, Book, the PDF, `cld notebooks` and the assistant show one result. */
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { localChartPreviews } from "@k2b/editor/markdown";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { testPermissions } from "../permissions.test-fixture";
@@ -7,6 +8,7 @@ import { loadBookBlockPreview } from "../service/book";
 import { buildNotePdfHtml } from "../service/note-pdf";
 import * as notes from "../service/notes";
 import { renderNotebookBook } from "./book-renderer";
+import { notebookChartOptions } from "./chart-options";
 
 useUnitClients();
 
@@ -141,4 +143,68 @@ test("a text that a formula writes reads like its cells on every page, in the la
     const pdf = buildNotePdfHtml({ markdown: source, notebookShortId: "ABC123", publicOrigin: "https://cloud.example.test", locale });
     expect(shown(pdf.html)).toEqual(shownIn[locale]);
   }
+});
+
+/** The names below the bars of the first chart in the HTML. */
+const chartLabels = (html: string): string[] => {
+  const data = html
+    .match(/data-chart="([^"]*)"/)![1]!
+    .replace(/&(quot|lt|gt|amp|#39);/g, (_entity, name: string) => ({ quot: '"', lt: "<", gt: ">", amp: "&", "#39": "'" })[name]!);
+  return JSON.parse(data).data.map((entry: { label: string }) => entry.label);
+};
+
+test("a chart names its bars as the table beside it reads", () => {
+  const names = [
+    ["H~2~O", "H2O"],
+    ["x^2^", "x2"],
+    ["$x^2$", "x^2"],
+    ["&copy; Yew", "© Yew"],
+    ["a\\*b", "a*b"],
+    ["[**Oak**](https://example.org)", "Oak"],
+    ["[Ash][home]", "Ash"],
+    ["![A map](https://example.org/map.png)", "A map"],
+    ["Elm -> Fir", "Elm → Fir"],
+    ["2026-10-12T09:30:00Z", undefined],
+  ] as const;
+  const table = [
+    line(["Item", "Count", "Label", "List"]),
+    line(["---", "---", "---", "---"]),
+    ...names.map(([name], index) =>
+      line([name, String(index + 1), `=A${index + 2} & " (new)"`, `=JOIN(A${index + 2}:B${index + 2}, " / ")`]),
+    ),
+  ].join("\n");
+  const chart = (x: string) => [":::chart", "type: bar", "title: Items", "data: @items", `x: ${x}`, "y: Count", ":::"].join("\n");
+  const home = "[home]: https://example.org/home";
+  for (const [column, x] of [
+    [0, "Label"],
+    [1, "List"],
+  ] as const)
+    for (const note of [`@items\n${table}\n\n${chart(x)}\n\n${home}`, `${chart(x)}\n\n@items\n${table}\n\n${home}`]) {
+      const book = renderNotebookBook({ markdown: note, notebookId: "ABC123", locale: "en" });
+      expect(book.diagnostics).toEqual([]);
+      const results = shown(book.html).filter((_, index) => index % 2 === column);
+      const wanted = names.map(([, text], index) => (column ? `${text} / ${index + 1}` : `${text} (new)`));
+      expect(results.slice(0, -1)).toEqual(wanted.slice(0, -1));
+      expect(chartLabels(book.html)).toEqual(results.map(String));
+
+      const pdf = buildNotePdfHtml({ markdown: note, notebookShortId: "ABC123", publicOrigin: "https://cloud.example.test", locale: "en" });
+      for (const label of results) expect(pdf.html.split(label!).length).toBeGreaterThan(2);
+    }
+
+  // A page with its own Markdown for tables hands it to its charts too.
+  const renderInline = (raw: string) => raw.replace(/~(\w)~/g, "<sub>$1</sub>");
+  const rows = [["H~2~O", "1", '=A2 & " (new)"', ""]];
+  const own = renderPrettyTableHtml({ headers: ["Item", "Count", "Label", "List"], rows }, { locale: "en", renderInline });
+  const markdown = `@items\n${line(["Item", "Count", "Label", "List"])}\n${line(["---", "---", "---", "---"])}\n${line(rows[0]!)}\n\n${chart("Label")}`;
+  const local = localChartPreviews(markdown, "en", { ...notebookChartOptions, renderInline }, ({ code }) => code);
+  expect(chartLabels(local.blocks[0]!.html)).toEqual(shown(own).map(String));
+});
+
+test("a formula in a list writes its text in the language of the page, as the chart of the list does", () => {
+  const markdown = '@items\n- =1/2 & " kg": 3\n\n:::chart\ntype: bar\ntitle: Items\ndata: @items\n:::';
+  for (const [locale, label] of [
+    ["de", "0,5 kg"],
+    ["en", "0.5 kg"],
+  ] as const)
+    expect(chartLabels(renderNotebookBook({ markdown, notebookId: "ABC123", locale }).html)).toEqual([label]);
 });

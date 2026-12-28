@@ -85,6 +85,8 @@ export type ErrorCode =
   | "EMPTY_SEARCH"
   /** Nothing stands behind the comparison sign of a condition. */
   | "EMPTY_LIMIT"
+  /** A condition starts with a sign that does not exist, such as `=>`. */
+  | "UNKNOWN_SIGN"
   | "NOT_A_DATE"
   | "EMPTY_DATE"
   | "TOO_LONG"
@@ -857,32 +859,82 @@ const commonMark = (a: Value["written"], b: Value["written"]): Value["written"] 
   return b === undefined || b === "quoted" || a === b ? a : "both";
 };
 
-const COMPARISON_SIGN = /^(>=|<=|<>|>|<|=)\s*$/;
+/** Every spelling of the signs in a condition. A page draws `>=` as ≥, `<=` as ≤ and `!=` as ≠, and `&` writes them so. */
+const SIGNS: Record<string, "=" | "<>" | "<" | "<=" | ">" | ">="> = {
+  "=": "=",
+  "==": "=",
+  "<>": "<>",
+  "!=": "<>",
+  "≠": "<>",
+  "<": "<",
+  "<=": "<=",
+  "≤": "<=",
+  ">": ">",
+  ">=": ">=",
+  "≥": ">=",
+};
+const SIGN_PART = "(?:!=|[=<>≠≤≥])";
+/** All signs in a row, so that `=>` is an unknown sign and not a search for the text `>`. */
+const SIGN = `\\s*(${SIGN_PART}(?:\\s*${SIGN_PART})*)\\s*`;
+/** `">=100"` or `"<>paid"`: a condition of SUMIFS and COUNTIFS that compares instead of looking for the text. */
+const CONDITION = new RegExp(`^${SIGN}([^]*)$`);
+const SIGN_ALONE = new RegExp(`^${SIGN}$`);
+const STARTS_WITH_SIGN = new RegExp(`^${SIGN_PART}`);
+const PART_OF_SIGN = /^[\s!=<>≠≤≥]*$/;
 
-/** The condition in a text that another one follows. A sign and a value stay apart, so that `">" & C2` compares as in
- *  `B2 > C2`. */
-const conditionWith = (text: string, condition: Condition | undefined, next: Value, nextText: string): Condition | undefined => {
-  const sign = COMPARISON_SIGN.exec(text)?.[1];
-  // `"<" & "=5"` is one sign in two parts.
-  if (sign && !(next.written === "quoted" && /^[=>]/.test(nextText))) return { sign, limit: next };
-  if (nextText === "") return condition;
-  return text === "" ? next.condition : undefined;
+/** A page draws `<-5` as ←5, which would hide the sign. */
+const ARROWS: Record<string, string> = { "←": "<-", "↔": "<->", "⇔": "<=>", "⇒": "=>" };
+const DRAWN_ARROW = /^[←↔⇔⇒](?=[\p{Sc}.,]?\d)/u;
+
+const typedCondition = (wanted: Value): Condition => {
+  if (typeof wanted.value !== "string") return { limit: wanted };
+  const isDrawn = wanted.typed === undefined && wanted.written !== "quoted";
+  const compared = CONDITION.exec(isDrawn ? wanted.value.replace(DRAWN_ARROW, (arrow) => ARROWS[arrow]!) : wanted.value);
+  if (!compared) return { limit: wanted };
+  return { sign: compared[1], limit: { kind: "ok", value: compared[2]!, written: wanted.written, cell: wanted.cell } };
+};
+
+/** The condition that a text holds from its start, or undefined when it does not start with a sign. */
+const signedCondition = (v: Value): Condition | undefined => {
+  const condition = typedCondition(v);
+  return condition.sign === undefined ? undefined : condition;
+};
+
+/** Finds the condition in a text while the text is put together. A sign and a value stay apart, so that `">" & C2`
+ *  compares as in `B2 > C2`. */
+const conditionInParts = () => {
+  // The start of the text while it can still be a sign. The text itself is not read again for every part.
+  let head: string | undefined = "";
+  let condition: Condition | undefined;
+  return {
+    add: (part: Value, text: string): void => {
+      const sign = head && SIGN_ALONE.exec(head)?.[1];
+      // `"<" & "=5"` is one sign in two parts.
+      if (sign && !(part.written === "quoted" && STARTS_WITH_SIGN.test(text))) condition = { sign, limit: part };
+      else if (text !== "")
+        condition = head === "" ? (part.condition ?? (part.typed === undefined ? undefined : signedCondition(part))) : undefined;
+      if (head === undefined) return;
+      head = PART_OF_SIGN.test(text) ? (head + text).replace(/\s+/g, " ") : undefined;
+      if (head && head.length > 8) head = undefined;
+    },
+    found: () => condition,
+  };
 };
 
 /** The texts that several cells show, one after the other. */
 const joinedText = (parts: Iterable<Value>, state: EvalState): Evaluated => {
   let text = "";
   let written: Value["written"];
-  let condition: Condition | undefined;
+  const condition = conditionInParts();
   for (const part of parts) {
     const shown = shownText(part, state.ctx);
     written = commonMark(written, markOf(part, shown));
-    condition = conditionWith(text, condition, part, shown);
+    condition.add(part, shown);
     text += shown;
     if (text.length > MAX_RESULT_LENGTH) break;
   }
   const result = state.table.built(text, state);
-  return result.kind === "ok" ? { ...result, written, condition } : result;
+  return result.kind === "ok" ? { ...result, written, condition: condition.found() } : result;
 };
 
 /** The mark of a text in which characters were replaced. Without the sign of its decimals, or with a new comma or point,
@@ -898,8 +950,8 @@ const asResult = (result: Evaluated): Evaluated => {
   if (result.kind === "error" || (result.typed === undefined && result.written !== "quoted")) return result;
   const { typed: _typed, shown: _shown, written, condition, ...value } = result;
   if (written !== "quoted") return { ...value, written, condition };
-  const compared = condition ?? typedCondition(result);
-  return compared.sign === undefined ? value : { ...value, condition: compared };
+  const compared = condition ?? signedCondition(result);
+  return compared ? { ...value, condition: compared } : value;
 };
 
 const isReference = (node: AST): node is ReferenceNode =>
@@ -1035,15 +1087,6 @@ const summand = (sums: List, index: number, state: EvalState): number | EvalErro
   return numberOf(result, state.ctx) ?? 0;
 };
 
-/** `">=100"` or `"<>paid"`: a condition of SUMIFS and COUNTIFS that compares instead of looking for the text. */
-const CONDITION = /^(>=|<=|<>|>|<|=)\s*([^]*)$/;
-
-const typedCondition = (wanted: Value): Condition => {
-  const compared = typeof wanted.value === "string" ? CONDITION.exec(wanted.value) : null;
-  if (!compared) return { limit: wanted };
-  return { sign: compared[1], limit: { kind: "ok", value: compared[2]!, written: wanted.written, cell: wanted.cell } };
-};
-
 /** A value that cells are compared with. A number that is quoted in the formula is written as those cells write theirs. */
 const comparedWith = (v: Value, cells: List): Value => {
   const { reading: _reading, ...limit } = v;
@@ -1055,9 +1098,11 @@ const comparedWith = (v: Value, cells: List): Value => {
 
 const conditionOf = (name: string, wanted: Value, cells: List, state: EvalState): ((cell: Value) => boolean | EvalError) | EvalError => {
   const { ctx } = state;
-  const { sign, limit: value } = wanted.condition ?? typedCondition(wanted);
+  const { sign: spelled, limit: value } = wanted.condition ?? typedCondition(wanted);
+  const sign = spelled === undefined ? "=" : SIGNS[spelled];
+  if (!sign) return err("UNKNOWN_SIGN", `${name}: "${shortened(spelled!)}" is not a comparison sign`);
   const limit = comparedWith(value, cells);
-  if (sign === undefined || sign === "=" || sign === "<>")
+  if (sign === "=" || sign === "<>")
     return (cell) => {
       const equal = isEqual(cell, limit, ctx);
       return typeof equal === "boolean" ? equal === (sign !== "<>") : equal;
@@ -1542,7 +1587,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
   CONCAT: (args, state) => {
     let out = "";
     let written: Value["written"];
-    let condition: Condition | undefined;
+    const condition = conditionInParts();
     let known = false;
     for (const a of args) {
       const v = state.evaluate(a);
@@ -1551,14 +1596,14 @@ const FUNCTIONS: Record<string, FuncImpl> = {
       const mark = markOf({ kind: "ok", value: text, written: v.written }, text);
       known ||= mark !== undefined && mark === v.written && mark !== "quoted";
       written = commonMark(written, mark);
-      condition = conditionWith(out, condition, v, text);
+      condition.add(v, text);
       out += text;
       if (out.length > MAX_RESULT_LENGTH) break;
     }
     const result = state.table.built(out, state);
     if (result.kind === "error") return result;
     // Unless `&` or JOIN wrote one of the parts, the text follows the rule for text that a formula builds.
-    return { ...result, written: known || written === "quoted" ? written : undefined, condition };
+    return { ...result, written: known || written === "quoted" ? written : undefined, condition: condition.found() };
   },
   UPPER: (args, state) => {
     if (args.length !== 1) return argCountError("UPPER", "1 argument (text)", args.length);
@@ -1867,7 +1912,18 @@ const evaluateAst = (ast: AST, state: EvalState): Evaluated => {
         const { op, right: operand } = steps.pop()!;
         const right = state.evaluate(operand);
         if (right.kind === "error") return right;
-        left = op === "&" ? joinedText([left, right], state) : applyBinop(op, left, right, state.ctx);
+        if (op !== "&") {
+          left = applyBinop(op, left, right, state.ctx);
+          continue;
+        }
+        // `a & b & c` is one text, so that it is not read again for every part.
+        const parts = [left, right];
+        while (steps.at(-1)?.op === "&") {
+          const next = state.evaluate(steps.pop()!.right);
+          if (next.kind === "error") return next;
+          parts.push(next);
+        }
+        left = joinedText(parts, state);
       }
       return left;
     }

@@ -4,6 +4,7 @@
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import { evaluateFormula, evaluateTableCell, formatValue, MAX_RESULT_LENGTH, textOfHtml } from "./formula";
+import { LIGATURES } from "./markdown/lib/ligatures";
 import { evaluatePrettyTable, formatFormulaError } from "./markdown/pretty-table";
 
 type Table = { headers: string[]; rows: string[][] };
@@ -165,6 +166,94 @@ describe("a condition reads a number as it is written", () => {
     expect(shows(column("12,375", "2,5"), '=COUNTIFS(A2:A3, REPLACE("12,375", ",", "."))')).toBe(1);
   });
 
+  test("a sign counts in both spellings, also when it stands in a cell", () => {
+    const prices = (sign: string, limit = "10"): Table => ({
+      headers: ["Price", "Sign", "Limit"],
+      rows: [
+        ["5", sign, limit],
+        ["10", "", ""],
+        ["15", "", ""],
+      ],
+    });
+    for (const [spellings, count, sum] of [
+      [["="], 1, 10],
+      [["=="], 1, 10],
+      [["<>", "!=", "≠", "**!=**"], 2, 20],
+      [["<"], 1, 5],
+      [["<=", "≤", "`<=`"], 2, 15],
+      [[">"], 1, 15],
+      [[">=", "≥", "**>=**"], 2, 25],
+    ] as const)
+      for (const sign of spellings) {
+        // A cell that starts with `=` is a formula.
+        const table = prices(sign.startsWith("=") ? `="${sign}"` : sign);
+        for (const condition of [
+          "B2 & C2",
+          '"" & B2 & C2',
+          'JOIN(B2:C2, "")',
+          "LOOKUP(5, A2:A4, B2:B4) & C2",
+          "IF(1, B2, 0) & C2",
+          '(B2 & "") & C2',
+          '" " & B2 & " " & C2',
+          ...(/[*`]/.test(sign) ? [] : ["CONCAT(B2, C2)", `"${sign}" & C2`, `"${sign}10"`, `" ${sign} 10"`]),
+        ]) {
+          const found = [shows(table, `=COUNTIFS(A2:A4, ${condition})`), shows(table, `=SUMIFS(A2:A4, A2:A4, ${condition})`)];
+          expect([sign, condition, ...found]).toEqual([sign, condition, count, sum]);
+        }
+        if (sign.startsWith("=")) continue;
+        const whole = prices(/[*`]/.test(sign) ? sign.replace(/=/, "=10") : `${sign}10`);
+        for (const condition of ['B2 & ""', 'JOIN(B2:B2, "") & ""', 'UPPER(B2 & "")', 'LOOKUP(5, A2:A4, B2:B4) & ""'])
+          expect([sign, condition, shows(whole, `=COUNTIFS(A2:A4, ${condition})`)]).toEqual([sign, condition, count]);
+      }
+
+    const states = column("paid", "open", "paid");
+    for (const [condition, count] of [
+      ['"!=paid"', 1],
+      ['"==paid"', 2],
+      ['"!=" & A2', 1],
+      ['"==" & A2', 2],
+      ['"!" & "=" & A2', 1],
+      ['"!" & "=paid"', 1],
+      ['"=" & "=paid"', 2],
+      ['"!="', 3],
+      ['"=="', 0],
+    ] as const)
+      expect([condition, shows(states, `=COUNTIFS(A2:A4, ${condition})`)]).toEqual([condition, count]);
+  });
+
+  test("a sign that the page draws as a symbol counts as it was typed", () => {
+    const signs = LIGATURES.map(({ source }) => source).filter((source) => /^[<>!]/.test(source));
+    expect(signs).toEqual(["<=>", "<->", "<-", "<=", ">=", "!="]);
+    for (const sign of signs)
+      for (const limit of ["5", "5.5", "€5"]) {
+        const table: Table = {
+          headers: ["Price", "Sign", "Limit", "Condition"],
+          rows: [["-10", sign, limit, `${sign}${limit}`], ["-5"], ["5"], ["10"]].map((row) => [...row, "", "", ""].slice(0, 4)),
+        };
+        const typed = shows(table, "=COUNTIFS(A2:A5, D2)");
+        for (const condition of ['D2 & ""', '"" & D2', "JOIN(D2:D2)", "B2 & C2", 'JOIN(B2:C2, "")', "CONCAT(B2, C2)"])
+          expect([sign, limit, condition, shows(table, `=COUNTIFS(A2:A5, ${condition})`)]).toEqual([sign, limit, condition, typed]);
+      }
+  });
+
+  test("a sign that does not exist is an error, and a text with a sign stays a text after one", () => {
+    const table = column("paid", ">5", "≤ 3 kg", "← back");
+    for (const [condition, result] of [
+      ['"=>5"', "UNKNOWN_SIGN"],
+      ['"=<5"', "UNKNOWN_SIGN"],
+      ['"===paid"', "UNKNOWN_SIGN"],
+      ['"!==paid"', "UNKNOWN_SIGN"],
+      ['"=" & ">5"', "UNKNOWN_SIGN"],
+      ['"=>" & A2', "UNKNOWN_SIGN"],
+      ['"=" & A3', 1],
+      ['"!=" & A3', 3],
+      ['"=" & A4', 1],
+      ['"← back"', 1],
+      ['"!paid"', 0],
+    ] as const)
+      expect([condition, shows(table, `=COUNTIFS(A2:A5, ${condition})`)]).toEqual([condition, result]);
+  });
+
   test("a condition is read once, however many cells it meets", () => {
     const reads = (source: string, count: number) => {
       const table = { headers: ["Item", "Price"], rows: Array.from({ length: count }, (_, row) => [`Item ${row}`, String(row)]) };
@@ -253,6 +342,35 @@ describe("& and JOIN write what the cell shows", () => {
     expect(textOfHtml('Oak<br>Ash <img src="x.png" alt="Tree"> <span aria-hidden="true">hidden <b>too</b></span>&#8364;&unknown;')).toBe(
       "Oak Ash Tree €&unknown;",
     );
+  });
+
+  test("a long text is read once, however many parts it has", () => {
+    const readBy = (source: string, rows: string[][]) => {
+      let characters = 0;
+      const exec = RegExp.prototype.exec;
+      const count = spyOn(RegExp.prototype, "exec").mockImplementation(function (this: RegExp, text: string) {
+        // The reader of the formula itself passes the whole formula for each of its words, and reads one word of it.
+        if (!this.sticky) characters += text.length;
+        return exec.call(this, text);
+      });
+      try {
+        expect(evaluateFormula(source, { headers: ["Item", "Result"], rows, currentRow: 0, currentCol: 1 }).kind).toBe("ok");
+      } finally {
+        count.mockRestore();
+      }
+      return characters;
+    };
+    const cells = (count: number) => Array.from({ length: count }, (_, row) => [`Item ${1000 + row}`, ""]);
+    const names = (count: number) => cells(count).map((_, row) => `A${row + 2}`);
+    for (const formula of [
+      (count: number) => `=JOIN(A2:A${count + 1})`,
+      (count: number) => `=${names(count).join(" & ")}`,
+      (count: number) => `=CONCAT(${names(count).join(", ")})`,
+    ]) {
+      const [once, twice] = [100, 200].map((count) => readBy(formula(count), cells(count))) as [number, number];
+      expect(once).toBeGreaterThan(0);
+      expect(twice).toBeLessThan(once * 2.5);
+    }
   });
 
   test("a text cannot grow without end", () => {

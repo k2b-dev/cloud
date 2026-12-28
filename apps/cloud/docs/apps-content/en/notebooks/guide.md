@@ -215,7 +215,9 @@ decimal comma works outside the parentheses of a function, for example
 `&` and `JOIN` write a value as its cell shows it, for example `98,34 EUR` for
 `=C2 & " EUR"`. A link becomes its words and a progress bar its label, such as
 `50%`. To compare with a cell in `SUMIFS` or `COUNTIFS`, join it to the sign:
-`">" & C2`. If that cell is empty, the formula shows an error.
+`">" & C2`. If that cell is empty, the formula shows an error. The sign can
+stand in a cell too: with `>=` in B2, write `B2 & C2`. Conditions know the
+signs `=`, `<>` or `!=`, `<`, `<=`, `>` and `>=`.
 
 Conditions and `LOOKUP` read a cell as it was typed, with its formatting:
 `"Oak"` does not match a bold name or a link. Name a cell with the same

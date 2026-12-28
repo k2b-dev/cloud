@@ -573,4 +573,6 @@ to screen readers. Supply
 uses a host `load` callback for previews; `localChartPreviews` can implement that
 callback for charts over named tables in the same document, including formulas,
 without a server. Pass the chart schema, limits, locale, and diagnostic messages
-from the host. Cross-document queries and subscriptions remain host-owned.
+from the host. If your tables have their own `renderInline` or `textOf`, pass
+them in the chart options too: a chart then shows the text that `&` and `JOIN`
+write in the table. Cross-document queries and subscriptions remain host-owned.
