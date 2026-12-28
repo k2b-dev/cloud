@@ -6,6 +6,7 @@ import { ok } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { Hono } from "hono";
 import { z } from "zod";
+import { CHANGEOVER_STEPS, migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
 import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
 import * as refreshTokens from "../../../apps/cloud/services/oauth/src/service/refresh-tokens";
@@ -16,6 +17,7 @@ import type { ObjectServiceAccountsDeclaration } from "../../../packages/cloud/s
 import { AvatarStateSchema } from "../../../packages/cloud/src/contracts/profile";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
+import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
 import {
   type AuthContext,
   auth,
@@ -154,8 +156,9 @@ suiteFor(
 
   const SHELF_ROUTES = "/api/shelves/_cloud/service-accounts/shelf";
   const SENSOR_ROUTES = "/api/sensors/_cloud/service-accounts/sensor";
-  const send = async (credential: Credential, method: string, path: string, body?: unknown) =>
-    root.request(`http://cloud.test${path}`, {
+  /** In the scope of a request, as every application answers. The audit log takes the acting account from there. */
+  const send = async (credential: Credential, method: string, path: string, body?: unknown) => {
+    const request = new Request(`http://cloud.test${path}`, {
       method,
       headers: {
         ...headersOf(credential),
@@ -164,6 +167,8 @@ suiteFor(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    return withRequestSql(request, () => root.fetch(request));
+  };
   const answered = async <T>(schema: z.ZodType<T>, response: Response, status = 200): Promise<T> => {
     const body = await response.json();
     expect({ status: response.status, body }).toMatchObject({ status });
@@ -478,7 +483,21 @@ suiteFor(
       expect((await send(credential, "GET", path)).status).toBe(200);
       expect((await send(credential, "PATCH", account, { level: "read" })).status).toBe(200);
       expect((await create(path, "read", credential, null)).key).toBeNull();
-      expect(await signsIn(own.key.token)).toBe(true);
+
+      expect((await send(credential, "PATCH", account, { level: "admin" })).status).toBe(200);
+      const [raised] = await sql`SELECT actor_user_id, actor_account_kind, actor_account_id, metadata->>'level' AS level FROM audit.events
+        WHERE action = 'service_account.update' AND outcome = 'allowed' AND target_id = ${own.account.id}
+        ORDER BY created_at DESC, id DESC LIMIT 1`;
+      expect(raised).toEqual({
+        actor_user_id: manager,
+        actor_account_kind: "service_account",
+        actor_account_id: personal.data.credential.serviceAccountId,
+        level: "admin",
+      });
+      // The level stays when the personal key ends.
+      const ended = await serviceAccountCredentials.revoke({ credentialId: personal.data.credential.id, actor: user! });
+      expect([ended.ok, await signsIn(personal.data.token)]).toEqual([true, false]);
+      expect(await levelAt(own.key.token, `/api/shelves/shelves/${id}`)).toBe("admin");
     });
   });
 
@@ -1049,5 +1068,94 @@ suiteFor(
     } finally {
       await meter.close();
     }
+  });
+
+  // Last, because the conversion makes every account of an object wait that is there.
+  describe("an account from before the changeover, which waits for its application", () => {
+    const wait = (accountId: string) =>
+      sql`UPDATE auth.service_accounts SET awaits_app = true, status = 'waiting' WHERE id = ${accountId}::uuid`;
+    const statusOf = async (accountId: string) => {
+      const [row] = await sql<{ status: string }[]>`SELECT status FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+      return row?.status ?? "gone";
+    };
+
+    test("gets no key and cannot sign in, and no route ends the wait", async () => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const old = await createWithKey(path);
+      const { account: bare } = await create(path, "write", managerSession, null);
+      for (const account of [old.account, bare]) await wait(account.id);
+      const account = `${path}/${old.account.id}`;
+
+      expect(await levelAt(old.key.token, `/api/shelves/shelves/${id}`)).toBe(401);
+      expect((await send(managerSession, "POST", `${path}/${bare.id}/key`, {})).status).toBe(409);
+      expect((await send(managerSession, "POST", `${account}/key/${old.key.id}/replace`, {})).status).toBe(400);
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 2, keys: 1 });
+
+      for (const [method, route, body] of [
+        ["PATCH", account, { name: "Renamed", level: "admin" }],
+        ["PUT", `${account}/avatar`, { use: "built" }],
+        ["DELETE", `${account}/avatar`],
+        ["DELETE", `${account}/key/${old.key.id}`],
+      ] as const) {
+        expect((await send(managerSession, method, route, body)).status).toBe(200);
+        expect(await statusOf(old.account.id)).toBe("waiting");
+      }
+      // Now without a key, it still gets none.
+      expect((await send(managerSession, "POST", `${account}/key`, {})).status).toBe(409);
+      const kept = await as(SHELVES, () =>
+        ensureManagedServiceAccount({ owner: shelfRef(id), for: { type: "shelves.rule", id: "1" }, name: "Rule" }),
+      );
+      expect(kept).toMatchObject({ ok: true, data: { status: "active" } });
+      expect([await statusOf(old.account.id), await statusOf(bare.id)]).toEqual(["waiting", "waiting"]);
+    });
+
+    test("stands in the list with its state, and a person who manages the object can delete it", async () => {
+      const path = `${SHELF_ROUTES}/${await shelf()}`;
+      const { account, key } = await createWithKey(path);
+      await wait(account.id);
+      expect(await listOf(path)).toMatchObject([{ id: account.id, status: "waiting", level: "write", key: { id: key.id } }]);
+      expect((await send(editorSession, "DELETE", `${path}/${account.id}`)).status).toBe(403);
+      expect((await send(managerSession, "DELETE", `${path}/${account.id}`)).status).toBe(200);
+      expect([await listOf(path), await statusOf(account.id)]).toEqual([[], "gone"]);
+    });
+
+    test("ends with its object, also a disabled one, and does not come back with it", async () => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const [waiting, disabled] = [await createWithKey(path), await createWithKey(path)];
+      for (const { account } of [waiting, disabled]) await wait(account.id);
+      expect(await serviceAccounts.setStatus({ id: disabled.account.id, status: "disabled" })).toEqual({ ok: true, data: "disabled" });
+      await deleteShelf(id);
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+      await as(SHELVES, () => sql.begin((tx) => resourceRestored(tx, shelfRef(id))));
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+      for (const { key } of [waiting, disabled]) expect(await signsIn(key.token)).toBe(false);
+    });
+
+    test("an object that ends before or while Core converts leaves no account that works", async () => {
+      const [before, during, after] = [await shelf(), await shelf(), await shelf()];
+      const made: { account: { id: string }; key: { token: string } }[] = [];
+      for (const id of [before, during, after]) made.push(await createWithKey(`${SHELF_ROUTES}/${id}`));
+      const statuses = () => Promise.all(made.map(({ account }) => statusOf(account.id)));
+      await deleteShelf(before);
+
+      await sql`DELETE FROM auth.service_account_changeover`;
+      let ending: Promise<unknown> = Promise.resolve();
+      // The accounts wait already, but nothing is committed. The end of the object has to wait for the conversion.
+      const endsNow = {
+        name: "an object ends",
+        run: async () => {
+          ending = deleteShelf(during);
+          await untilSomebodyWaits();
+        },
+      };
+      await changeOver(sql, [...CHANGEOVER_STEPS.slice(0, -1), endsNow, ...CHANGEOVER_STEPS.slice(-1)]);
+      await ending;
+      expect(await statuses()).toEqual(["gone", "gone", "waiting"]);
+      await deleteShelf(after);
+      expect(await statuses()).toEqual(["gone", "gone", "gone"]);
+      for (const { key } of made) expect(await signsIn(key.token)).toBe(false);
+    });
   });
 });
