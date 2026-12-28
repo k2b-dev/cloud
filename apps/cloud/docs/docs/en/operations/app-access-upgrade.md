@@ -380,10 +380,10 @@ COMMIT;
 New standalone and agent API keys created with `access: "full"` and omitted
 `scopes` act as their account. They have no scopes of their own, so only
 resource grants limit an operation. Explicit scopes remain accepted
-but are deprecated for new keys. Existing keys are unchanged, including empty
-scope lists. Replace a limited key by issuing a new one and revoking the old
-one. New OAuth clients created with `cld admin agents create` include `admin`;
-existing clients are unchanged. No data migration is required. See
+but are deprecated for new keys. New OAuth clients created with
+`cld admin agents create` include `admin`; existing clients are unchanged. What
+happens to existing keys is described in [Change over to one account for each API
+key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key). See
 [Agents](/en/docs/identity/service-accounts#use-an-agent-from-the-cli).
 
 ## Event-only live channels

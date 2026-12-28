@@ -9,7 +9,7 @@ import type {
   PlatformPermission,
   RequestActor,
 } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, expectUserBackedActor, type RequestAuthority } from "@k2b/cloud/server";
+import { type AuthContext, auth, expectUserBackedActor, hasCredentialScope, type RequestAuthority } from "@k2b/cloud/server";
 import { mail, renderHtmlToPdf } from "@k2b/cloud/services";
 import { createPgOutbox } from "@k2b/cloud/services/outbox";
 import { fail } from "@k2b/stdlib";
@@ -249,8 +249,8 @@ export const createInvoiceMailReader =
   (mayReadInvoice: (subject: AccessSubject, invoiceId: string) => Promise<boolean>) =>
   async (id: string, authority: RequestAuthority, requestId: string) => {
     const hidden = () => fail({ code: "message_unknown" as const, message: "Mail unavailable.", status: 404 as const });
-    const { actor, accessSubject, credentialKind, scopes } = authority;
-    if (credentialKind !== "session" && !scopes.some((scope) => ["read", "write", "admin"].includes(scope))) return hidden();
+    if (!hasCredentialScope(authority, "backoffice", "read", "write", "admin")) return hidden();
+    const { actor, accessSubject } = authority;
     const apps = await mail.readableApps();
     if (!apps.ok) return apps;
     const page = await mail.list({ ids: [id], apps: apps.data }, { perPage: 1 });

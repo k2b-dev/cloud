@@ -62,7 +62,7 @@ describe("models-only credential boundary", () => {
           .use(guard)
           .get("/", (c) => c.text("ok"));
         expect((await app.request("/", { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
-        lookup.mockResolvedValue({ ...authenticated, credential: { ...authenticated.credential, scopes: [] } });
+        lookup.mockResolvedValue({ ...authenticated, credential: { ...authenticated.credential, scopes: null } });
         expect((await app.request("/", { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
       } finally {
         lookup.mockRestore();
@@ -86,7 +86,7 @@ describe("models-only credential boundary", () => {
         });
         expect(response.status).toBe(401);
       }
-      lookup.mockResolvedValue({ ...authenticated, credential: { ...authenticated.credential, scopes: [] } });
+      lookup.mockResolvedValue({ ...authenticated, credential: { ...authenticated.credential, scopes: null } });
       expect((await meRoutes.request("/api-keys", { method: "POST", headers: { authorization: `Bearer ${token}` } })).status).toBe(403);
     } finally {
       lookup.mockRestore();
@@ -98,7 +98,7 @@ describe("models-only credential boundary", () => {
   test("the normal AI status response includes the operator switch", async () => {
     const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
       ...authenticated,
-      credential: { ...authenticated.credential, scopes: [] },
+      credential: { ...authenticated.credential, scopes: null },
     });
     const readSettings = spyOn(settings, "get").mockResolvedValue(1000);
     const apiEnabled = spyOn(coreSettings, "get").mockResolvedValue(false);
@@ -186,7 +186,7 @@ describe("models-only credential boundary", () => {
       });
       for (const invalid of [
         null,
-        { ...authenticated, credential: { ...authenticated.credential, scopes: [] } },
+        { ...authenticated, credential: { ...authenticated.credential, scopes: null } },
         { ...authenticated, credential: { ...authenticated.credential, status: "revoked" as const } },
         { ...authenticated, credential: { ...authenticated.credential, serviceAccountId: user.id } },
         { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, status: "disabled" as const } },

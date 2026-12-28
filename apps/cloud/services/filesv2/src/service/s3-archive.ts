@@ -7,7 +7,7 @@ import { readBoundedBody } from "../bounded-body";
 import { type ArchiveDownload, BATCH_LIMIT } from "../contracts";
 import type { Binding } from "../data/bases";
 import { FilesError } from "./errors";
-import { currentCredential, storageBaseId } from "./machine-access";
+import { currentLinkActor, storageBaseId } from "./machine-access";
 import { joinPath, userPath } from "./paths";
 import { checkedPath, S3_ROOT } from "./s3-root";
 
@@ -231,8 +231,7 @@ export async function s3ArchiveTransfer(
       const { id, ...credential } = claims.delegated;
       const serviceAccount = await serviceAccounts.get({ id });
       if (serviceAccount?.kind !== "user_delegated") throw new FilesError("forbidden", 403);
-      actor = { kind: "service_account", serviceAccount, delegatedUser: user, ...credential };
-      await currentCredential(actor);
+      actor = await currentLinkActor({ kind: "service_account", serviceAccount, delegatedUser: user, ...credential });
     }
     request.signal.throwIfAborted();
     await authorize(actor, claims);

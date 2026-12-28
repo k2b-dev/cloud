@@ -37,7 +37,6 @@ export const historyEntry = (context: CapabilityExecutionContext) => {
   if (!context.authority) return fail(err.forbidden("Request authority required"));
   const { account, person, credential } = requestCaller(context.authority);
   return ok({
-    accountKind: account.kind,
     accountId: account.id,
     personId: person?.id ?? null,
     signedInWith: credential?.kind ?? null,

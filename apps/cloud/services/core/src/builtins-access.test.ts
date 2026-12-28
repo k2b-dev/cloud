@@ -61,17 +61,19 @@ const person = (roles: Role[] = ["user"], guest = false, phone = false): Request
 const service = (
   appId: string,
   kind: "standalone" | "resource_bound" | "agent" | "user_delegated",
-  scopes = ["read"],
+  limit: string[] | null = ["read"],
   admin = false,
 ): RequestAuthority => {
   const owner = person(admin ? ["user", "admin"] : ["user"]);
   if (owner.actor.kind !== "user") throw new Error("Expected a user fixture");
   const accountId = "22222222-2222-4222-8222-222222222222";
+  const scopes = limit ?? [];
   const delegatedUser = kind === "user_delegated" ? owner.actor.user : null;
   return {
     actor: {
       kind: "service_account",
       scopes,
+      ...(limit === null ? { unscoped: true as const } : {}),
       delegatedUser,
       serviceAccount: {
         id: accountId,
@@ -386,8 +388,9 @@ for (const app of apps)
       // The key of an object also gets into every other app for signed-in callers, and never into one for administrators.
       expect(await canUseApp(service("different-app", "resource_bound"), app)).toBe(!adminOnly);
       expect(await canUseApp(service("different-app", "resource_bound", ["different-app:read"]), app)).toBe(false);
-      expect(await canUseApp(service(app.id, "user_delegated", []), app)).toBe(!adminOnly);
-      expect(await canUseApp(service(app.id, "user_delegated", [], true), app)).toBe(true);
+      expect(await canUseApp(service(app.id, "user_delegated", null), app)).toBe(!adminOnly);
+      expect(await canUseApp(service(app.id, "user_delegated", null, true), app)).toBe(true);
+      expect(await canUseApp(service(app.id, "user_delegated", [], true), app)).toBe(false);
       expect(await canUseApp(service(app.id, "user_delegated", ["ai:inference"], true), app)).toBe(false);
     });
     test("entry access keeps finer navigation placement constraints", async () => {

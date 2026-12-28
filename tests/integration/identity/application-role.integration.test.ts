@@ -1,0 +1,215 @@
+// An application with a database role of its own, after an update. The role has every right on what the release before
+// left, and on new tables only what the update notes grant. With that it does what each application does.
+
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { SQL } from "bun";
+import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
+import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
+import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
+import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
+import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
+import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
+import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
+import { historyActorLabel } from "../../../packages/cloud/src/shared";
+import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+
+const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
+/**
+ * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
+ * toReleaseSchema() fails as long as a new table counts as one of the release.
+ */
+const ONLY_CORE = ["auth.service_account_changeover"];
+
+databaseSuite()("an application with a database role of its own", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  let application: SQL;
+  let added: string[];
+  let grants: string[];
+  // Roles belong to the whole server, so each run has its own.
+  const role = `application_${crypto.randomUUID().slice(0, 8)}`;
+  const object = { appId: "inventory", resourceType: "item", resourceId: "item-1" };
+  let person: string;
+  /** An account at the object that no key opens. The changeover disables it. */
+  let unused: string;
+  /** An object whose key monitoring or a source used until the update. */
+  const watched = { ...object, resourceId: "item-2" };
+  const oldKey = { prefix: "a".repeat(24), secret: "0123456789abcdef" };
+
+  const tables = async () =>
+    (
+      await sql<{ name: string }[]>`SELECT schemaname || '.' || tablename AS name FROM pg_tables
+        WHERE schemaname !~ '^pg_' AND schemaname <> 'information_schema' ORDER BY 1`
+    ).map(({ name }) => name);
+  const asApplication = async <T>(work: () => Promise<T>): Promise<T> => {
+    const restore = bindPlatformClients({ sql: application, redis });
+    try {
+      return await work();
+    } finally {
+      restore();
+    }
+  };
+  const refused = async (work: () => Promise<unknown>) => {
+    try {
+      await asApplication(work);
+      return null;
+    } catch (error) {
+      return error instanceof SQL.PostgresError ? error.errno : error;
+    }
+  };
+  const valueOf = <T>(result: { ok: true; data: T } | { ok: false; error: unknown }): T => {
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    return result.data;
+  };
+
+  beforeAll(async () => {
+    database = await useMigratedDatabase("application_role");
+    await toReleaseSchema();
+    const [owner] = await sql<{ id: string }[]>`
+      INSERT INTO auth.users(uid, provider, profile, display_name) VALUES ('ada', 'local', 'user', 'Ada') RETURNING id`;
+    person = owner!.id;
+    const [account] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id)
+      VALUES ('Old import', 'resource_bound', ${object.appId}, ${object.resourceType}, ${object.resourceId}) RETURNING id`;
+    unused = account!.id;
+    await sql`WITH account AS (
+        INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id)
+        VALUES ('Old monitoring', 'resource_bound', ${watched.appId}, ${watched.resourceType}, ${watched.resourceId}) RETURNING id)
+      INSERT INTO auth.service_account_credentials(service_account_id, name, kind, token_prefix, secret_hash, scopes)
+      SELECT id, 'Monitoring', 'api_token', ${oldKey.prefix}, ${`sha256:${createHash("sha256").update(oldKey.secret).digest("hex")}`}, '{read}'
+      FROM account`;
+
+    await sql.unsafe(`CREATE ROLE ${role} NOLOGIN`).simple();
+    for (const { name } of await sql<{ name: string }[]>`
+      SELECT nspname AS name FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'`)
+      await sql
+        .unsafe(
+          `GRANT USAGE ON SCHEMA "${name}" TO ${role};
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${name}" TO ${role};
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "${name}" TO ${role}`,
+        )
+        .simple();
+
+    const before = new Set(await tables());
+    await migrateAuth();
+    await migrateRoomAccess();
+    await changeOver();
+    added = (await tables()).filter((name) => !before.has(name)).sort();
+
+    const text = await Bun.file(notes).text();
+    const named = [...text.matchAll(/^```sql\n(GRANT .*?)^```$/gms)].map(([, block]) => block!);
+    expect(named).toHaveLength(1);
+    grants = named[0]!
+      .trim()
+      .split("\n")
+      .map((line) => line.replace("application_role", role));
+    // Also what several queries at a time and a transaction inside need, so not one connection with SET ROLE.
+    application = createSql({ max: 4, connection: { role } });
+  });
+  afterAll(async () => {
+    if (!database) return;
+    await application?.close({ timeout: 0 });
+    await sql.unsafe(`DROP OWNED BY ${role}; DROP ROLE ${role}`).simple();
+    await database.drop();
+  });
+
+  test("the update notes name every new table that is not only for Core", async () => {
+    const [session] = await application<{ name: string }[]>`SELECT current_user AS name`;
+    expect(session).toEqual({ name: role });
+    expect(added).toContain("auth.changeover_disabled_accounts");
+    const granted = grants.flatMap((grant) => / ON (\w+\.\w+) TO /.exec(grant)?.[1] ?? []);
+    expect([...granted.filter((name) => added.includes(name)), ...ONLY_CORE].sort()).toEqual(added);
+  });
+
+  test("without the grants the account of an object can neither be found nor created", async () => {
+    expect(await refused(() => serviceAccounts.getByResource(object))).toBe("42501");
+    expect(await refused(() => serviceAccounts.getOrCreateResourceBound({ ...object, name: "Import" }))).toBe("42501");
+  });
+
+  test("with exactly the grants from the update notes it does all its work", async () => {
+    for (const grant of grants) await sql.unsafe(grant).simple();
+    const action = "test.application-role";
+
+    await asApplication(async () => {
+      const actor = await loadCurrentUser({ userId: person });
+      if (!actor) throw new Error("The person is missing");
+      // The account that the changeover disabled does not count, so the object gets a new one.
+      expect(await serviceAccounts.getByResource(object)).toBeNull();
+      const { id } = valueOf(await serviceAccounts.getOrCreateResourceBound({ ...object, name: "Import", createdBy: person }));
+      expect(id).not.toBe(unused);
+      expect(await serviceAccounts.getByResource(object)).toMatchObject({ id, status: "active" });
+
+      const access = valueOf(await createAccess({ principal: { type: "service_account", serviceAccountId: id }, permission: "read" }));
+      valueOf(await updateAccess({ id: access.id, permission: "write" }));
+
+      const key = valueOf(await serviceAccountCredentials.createResourceApiToken({ serviceAccountId: id, actor, name: "Import" }));
+      expect(await serviceAccountCredentials.authenticateApiToken(key.token)).toMatchObject({ serviceAccount: { id } });
+      await audit.record({ action, outcome: "allowed", target: { type: "item", id: object.resourceId, label: null } });
+
+      valueOf(await serviceAccountCredentials.revoke({ credentialId: key.credential.id, actor }));
+      expect(await serviceAccountCredentials.authenticateApiToken(key.token)).toBeNull();
+      valueOf(await deleteAccess({ id: access.id }));
+      valueOf(await serviceAccounts.delete({ id }));
+
+      const [named] = await resolveHistoryActors([{ account: { kind: "service_account", id } }], { locale: "en" });
+      expect(historyActorLabel(named!, "en")).toBe("Import");
+      expect((await audit.list({ filter: { action, search: object.resourceId } })).items).toHaveLength(1);
+    });
+  });
+
+  test("a new key at an object works right after the update, while the old one waits", async () => {
+    const old = `cld_${oldKey.prefix}_${oldKey.secret}`;
+    const [stored] = await sql<{ status: string; key: string }[]>`SELECT account.status, credential.status AS key
+      FROM auth.service_accounts account JOIN auth.service_account_credentials credential ON credential.service_account_id = account.id
+      WHERE credential.token_prefix = ${oldKey.prefix}`;
+    expect(stored).toEqual({ status: "waiting", key: "active" });
+    await asApplication(async () => {
+      expect(await serviceAccountCredentials.authenticateApiToken(old)).toBeNull();
+      expect(await serviceAccounts.getByResource(watched)).toBeNull();
+      const { id } = valueOf(await serviceAccounts.getOrCreateResourceBound({ ...watched, name: "Monitoring", createdBy: person }));
+      const actor = await loadCurrentUser({ userId: person });
+      const key = valueOf(
+        await serviceAccountCredentials.createResourceApiToken({ serviceAccountId: id, actor: actor!, name: "New", scopes: ["read"] }),
+      );
+      expect(await serviceAccountCredentials.authenticateApiToken(key.token)).toMatchObject({ serviceAccount: { id } });
+      expect(await serviceAccountCredentials.authenticateApiToken(old)).toBeNull();
+    });
+  });
+
+  test("it adds an account of a person with rights of its own to an object, reads its level and removes it again", async () => {
+    await asApplication(async () => {
+      const { id } = valueOf(await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: person, createdBy: person }));
+      const manages = valueOf(await createAccess({ principal: { type: "user", userId: person }, permission: "admin" }));
+      const resourceAccess = { own: [manages.id], inherited: null };
+      const added = valueOf(
+        await createAccess({ principal: { type: "service_account", serviceAccountId: id }, permission: "write", resourceAccess }),
+      );
+      const level = () =>
+        getEffectivePermission({
+          accessIds: [manages.id, added.id],
+          subject: { type: "service_account", serviceAccountId: id },
+        });
+      expect(await level()).toBe("write");
+      // The person manages the object no more, which the open connections of the account hear from the database.
+      valueOf(await updateAccess({ id: manages.id, permission: "read" }));
+      expect(await level()).toBe("none");
+      valueOf(await updateAccess({ id: manages.id, permission: "admin" }));
+      expect(await level()).toBe("write");
+      valueOf(await deleteAccess({ id: added.id }));
+      expect(await level()).toBe("none");
+      valueOf(await deleteAccess({ id: manages.id }));
+      valueOf(await serviceAccounts.delete({ id }));
+      const [named] = await resolveHistoryActors([{ account: { kind: "service_account", id } }], { locale: "en" });
+      expect(historyActorLabel(named!, "en")).toBe("Ada via Backup");
+    });
+  });
+
+  test("an application that enables accounts itself needs the one grant more that the notes name", async () => {
+    const enable = () => serviceAccounts.setStatus({ id: unused, status: "active" });
+    expect(await refused(enable)).toBe("42501");
+    const [more] = /GRANT UPDATE \(.*?;/s.exec(await Bun.file(notes).text()) ?? [];
+    await sql.unsafe(more!.replace("application_role", role)).simple();
+    expect(valueOf(await asApplication(enable))).toBe("waiting");
+  });
+});

@@ -136,7 +136,7 @@ suiteFor(
       const createDirect = async () => {
         const holder = await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: owner.user.id });
         if (!holder.ok) throw new Error(holder.error.message);
-        return serviceAccountCredentials.createApiToken({ serviceAccountId: holder.data.id, name: "Direct fixture" });
+        return serviceAccountCredentials.createApiToken({ serviceAccountId: holder.data.id, name: "Direct fixture", scopes: null });
       };
       const result =
         kind === "personal"

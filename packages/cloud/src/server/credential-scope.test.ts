@@ -22,16 +22,13 @@ const actor: RequestActor = {
   scopes: [],
 };
 
-test("full personal API keys resolve a ceiling without changing credential facts", () => {
-  const scopes: string[] = [];
-  expect(credentialScopeCeiling({ credentialKind: "api_key", accountKind: "user_delegated", scopes }, "demo")).toBe("admin");
-  expect(scopes).toEqual([]);
-  for (const kind of ["oauth", "mandate", "session"] as const)
-    expect(credentialScopeCeiling({ credentialKind: kind, accountKind: "user_delegated", scopes }, "demo")).toBe("none");
-  for (const kind of ["standalone", "agent", "resource_bound", "code"] as const)
-    expect(credentialScopeCeiling({ credentialKind: "api_key", accountKind: kind, scopes }, "demo")).toBe("none");
-  expect(actorCredentialScopeCeiling({ ...actor, credentialId: "personal-key" }, "demo")).toBe("admin");
-  expect(actor.scopes).toEqual([]);
+test("an empty list of scopes opens nothing, for the key of a person as for every other credential", () => {
+  for (const kind of ["api_key", "oauth", "mandate", "session"] as const)
+    expect(credentialScopeCeiling({ credentialKind: kind, scopes: [] }, "demo")).toBe("none");
+  for (const kind of ["user_delegated", "standalone", "agent", "resource_bound", "code"] as const) {
+    const key: RequestActor = { ...actor, serviceAccount: { ...actor.serviceAccount, kind }, credentialId: "key" };
+    expect(actorCredentialScopeCeiling(key, "demo")).toBe("none");
+  }
 });
 
 test("direct and forwarded credentials apply the same operation scope admission", () => {
@@ -56,8 +53,7 @@ test("direct and forwarded credentials apply the same operation scope admission"
           credentialKind: forwarded || source === "mandate" ? "invocation" : source,
           scopes,
         };
-        const full = source === "api_key" && scopes.length === 0;
-        const unrestricted = source === "session" || source === "mandate" || full;
+        const unrestricted = source === "session" || source === "mandate";
         const scopedWrite = source === "api_key" && scopes.some((scope) => ["demo:write", "demo:admin", "demo:*"].includes(scope));
         const scopedRead =
           source === "api_key" && scopes.some((scope) => ["demo:read", "demo:write", "demo:admin", "demo:*"].includes(scope));
@@ -78,7 +74,7 @@ test("direct and forwarded credentials apply the same operation scope admission"
 
 test("a key without scopes has no limit of its own; code that compares names still refuses it", () => {
   for (const kind of ["user_delegated", "standalone", "agent", "resource_bound"] as const) {
-    expect(credentialScopeCeiling({ credentialKind: "api_key", accountKind: kind, scopes: null }, "demo")).toBe("admin");
+    expect(credentialScopeCeiling({ credentialKind: "api_key", scopes: null }, "demo")).toBe("admin");
     const serviceAccount = { ...actor.serviceAccount, kind };
     const unscoped: RequestActor = { ...actor, serviceAccount, delegatedUser: null, credentialId: "new-key", unscoped: true };
     const authority: RequestAuthority = {
@@ -98,5 +94,5 @@ test("a key without scopes has no limit of its own; code that compares names sti
   }
   // Only an API key can be without scopes; every other sign-in without them opens nothing.
   for (const kind of ["oauth", "mandate", "session"] as const)
-    expect(credentialScopeCeiling({ credentialKind: kind, accountKind: "standalone", scopes: null }, "demo")).toBe("none");
+    expect(credentialScopeCeiling({ credentialKind: kind, scopes: null }, "demo")).toBe("none");
 });

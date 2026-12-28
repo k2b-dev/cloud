@@ -43,7 +43,7 @@ export const renderResourceRecord = async <E extends AuthContext>(c: Context<E>,
         account={{
           id: account.id,
           name: account.name,
-          active: account.status === "active",
+          status: account.status,
           appId: account.appId,
           resourceType: account.resourceType,
           resourceId: account.resourceId,

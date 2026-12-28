@@ -319,7 +319,7 @@ const insertApiToken = async (
       SELECT 1 FROM auth.service_account_credentials c
       WHERE c.service_account_id = ${params.serviceAccountId}::uuid AND c.kind = 'api_token' AND c.status = 'active'
         AND (c.expires_at IS NULL OR c.expires_at > now())
-        -- Several keys with scopes at one account are from before; #6929 converts them.
+        -- Several keys with scopes at one account of an object are from before; its app takes them over.
         AND (c.scopes IS NULL OR ${params.scopes === null}) LIMIT 1
     `;
     if (other) return fail(err.conflict("This account already has a valid API key. Replace that key instead"));
@@ -369,13 +369,13 @@ export const createApiToken = async (
     name: string;
     createdBy?: string | null;
     expiresAt?: string | null;
-    /** `null`: no scopes, only the access of the account limits the key. An empty list opens nothing but a person's account. */
-    scopes?: string[] | null;
+    /** `null`: no scopes, only the access of the account limits the key. An empty list opens nothing. */
+    scopes: string[] | null;
   },
   options: { db?: SQL } = {},
 ): Promise<Result<NewApiKey>> => {
   if (params.scopes?.includes(AI_INFERENCE_SCOPE)) return fail(err.badInput("ai:inference is reserved for models-only personal API keys"));
-  const insert = (db: SQL) => insertApiToken(db, { ...params, scopes: params.scopes === undefined ? [] : params.scopes });
+  const insert = (db: SQL) => insertApiToken(db, params);
   return options.db ? insert(options.db) : sql.begin(insert);
 };
 

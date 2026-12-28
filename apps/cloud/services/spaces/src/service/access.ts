@@ -4,6 +4,7 @@ import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessPrincipalColumns,
   type AccessSubject,
+  actorCredentialScopeCeiling,
   authorizedId,
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
@@ -67,8 +68,9 @@ const PERMISSION_RANK: Record<PermissionLevel, number> = {
   admin: 3,
 };
 
-export const permissionFromScopes = (scopes: readonly string[]): PermissionLevel => {
-  if (scopes.includes("admin")) return "admin";
+const permissionFromScopes = (scopes: readonly string[] | null): PermissionLevel => {
+  // The key has no limit of its own, only the access of its account counts.
+  if (scopes === null || scopes.includes("admin")) return "admin";
   if (scopes.includes("write")) return "write";
   if (scopes.includes("read")) return "read";
   return "none";
@@ -76,7 +78,7 @@ export const permissionFromScopes = (scopes: readonly string[]): PermissionLevel
 
 const minPermission = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (PERMISSION_RANK[a] <= PERMISSION_RANK[b] ? a : b);
 
-export const resolveSpaceApiKeyPermission = (accessPermission: PermissionLevel, credentialScopes: string[]): PermissionLevel => {
+export const resolveSpaceApiKeyPermission = (accessPermission: PermissionLevel, credentialScopes: string[] | null): PermissionLevel => {
   return minPermission(accessPermission, permissionFromScopes(credentialScopes));
 };
 
@@ -348,7 +350,7 @@ export const getActorsSpacePermissions = async (
     }
     const permission = granted[position] ?? "none";
     return actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated"
-      ? minPermission(permission, permissionFromScopes(actor.scopes))
+      ? minPermission(permission, actorCredentialScopeCeiling(actor, null))
       : permission;
   });
 };
@@ -468,11 +470,9 @@ export const listSpaceApiKeys = async (spaceId: string): Promise<SpaceApiKey[]> 
 
   return keys.items.map((item) => {
     const accessPermission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    // Spaces compares scopes by name, so a key without scopes opens nothing here yet.
-    const scopes = item.scopes ?? [];
-    const permission = resolveSpaceApiKeyPermission(accessPermission, scopes);
+    const permission = resolveSpaceApiKeyPermission(accessPermission, item.scopes);
     const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, scopes, permission };
+    return { ...credential, scopes: item.scopes ?? [], permission };
   });
 };
 

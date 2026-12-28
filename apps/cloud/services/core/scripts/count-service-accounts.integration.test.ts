@@ -271,12 +271,15 @@ The groups add up: each of the 28 service accounts and 41 keys is in exactly one
   Accounts at objects that an OAuth client shares with valid API keys: 1
     of these, at gateway-ops / metrics: 1
 
-6. ACTIVE ACCOUNTS WITHOUT A VALID KEY AND WITHOUT AN OAUTH CLIENT: 3
+6. ACCOUNTS THAT THE CHANGEOVER DISABLES: 6
 
-  The changeover disables them.
-                                  accounts
-  Personal (user_delegated)              1
-  At an object (resource_bound)          2`;
+  Active accounts that no valid key and no OAuth client uses afterward, and accounts of Code that
+  no longer exists. The one account that an app keeps for itself is not among them.
+                                            accounts
+  Personal (user_delegated)                        2
+  At an object (resource_bound)                    2
+  Of an app (resource_bound at cloud.app)          0
+  Of Code (code)                                   2`;
 
 databaseSuite()("count-service-accounts", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -305,6 +308,8 @@ databaseSuite()("count-service-accounts", () => {
     const [existing] = await sql<{ rows: number }[]>`SELECT (SELECT count(*) FROM auth.service_accounts)::int
       + (SELECT count(*) FROM auth.users)::int + (SELECT count(*) FROM auth.service_account_credentials)::int AS rows`;
     if (existing?.rows !== 0) throw new Error("This test needs a database without people and accounts");
+    // As before the changeover, which the setup of Core has already recorded.
+    await sql`DELETE FROM auth.service_account_changeover`;
     // Only this way shapes exist that Cloud does not know.
     await sql.unsafe(`
       ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_kind_check, DROP CONSTRAINT service_accounts_binding_check,
@@ -537,7 +542,7 @@ databaseSuite()("count-service-accounts", () => {
   });
 
   test("what the output says about admin without read or write is true", async () => {
-    const level = (scopes: string[]) => credentialScopeCeiling({ credentialKind: "api_key", accountKind: "standalone", scopes }, "mail");
+    const level = (scopes: string[]) => credentialScopeCeiling({ credentialKind: "api_key", scopes }, "mail");
     expect([level(["admin"]), level(["admin", "write"]), level(FULL)]).toEqual(["admin", "admin", "admin"]);
     const search = (scopes: string[]) =>
       directoryShares.search({

@@ -5,7 +5,7 @@ section: Identity and access
 order: 650
 description: Let an agent or service account find explicitly shared directory entries by name.
 tags: [identity, service-accounts, authorization]
-updated: 2026-10-23
+updated: 2026-12-28
 ---
 
 # Directory shares
@@ -27,12 +27,18 @@ resource-binding details are omitted.
 
 ## Search as the machine
 
-Use the account's own API key or OAuth token with the `read` scope:
+Use the account's own API key, or an OAuth token with the `read` scope:
 
 ```http
 GET /api/accounts/entities?search=Release&kinds=user,group,service_account&per_page=20
 Authorization: Bearer <machine-token>
 ```
+
+A key without scopes may search. So may every older key of an agent that had the
+scope `admin`, also when it had no `read`: since the
+[changeover](/en/docs/identity/service-accounts#accounts-and-keys-from-before-the-changeover)
+it has no limit any more. A credential with scopes, such as an OAuth token, needs
+`read`.
 
 Search, exact-ID filters, totals and pagination all operate inside the current
 shares. An unshared entry produces no result, even if the caller knows its ID.

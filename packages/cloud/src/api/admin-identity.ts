@@ -6,7 +6,7 @@ import { z } from "zod";
 import { listApps } from "../_internal/registry";
 import { CapabilityAppIdSchema } from "../contracts/capabilities";
 import { SaveServiceAccountAvatarSchema } from "../contracts/profile";
-import { AI_INFERENCE_SCOPE, apiKeyAnswer } from "../contracts/shared";
+import { AI_INFERENCE_SCOPE, apiKeyAnswer, type ServiceAccount, ServiceAccountStatusSchema } from "../contracts/shared";
 import { type AuthContext, auth, err, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { clearServiceAccountAvatar, getServiceAccountAvatarState, updateServiceAccountAvatar } from "../services/accounts/avatar";
@@ -53,7 +53,7 @@ const ServiceAccountListQuerySchema = z
     page: z.coerce.number().int().min(1).default(1),
     perPage: z.coerce.number().int().min(1).max(500).default(100),
     kind: StandaloneServiceAccountKindSchema.optional(),
-    status: z.enum(["active", "disabled"]).optional(),
+    status: ServiceAccountStatusSchema.optional(),
     search: z.string().trim().max(200).optional(),
   })
   .strict();
@@ -94,7 +94,7 @@ type IdentityAdminDependencies = {
   revoke: typeof revokeIdentitySigningKey;
   serviceAccounts: Pick<
     typeof serviceAccounts,
-    "getByResource" | "getOrCreateResourceBound" | "createStandalone" | "listStandalone" | "get" | "setStatus"
+    "getByResource" | "getOrCreateResourceBound" | "createStandalone" | "listStandalone" | "get" | "setStatus" | "isFromBeforeChangeover"
   >;
   credentials: Pick<
     typeof serviceAccountCredentials,
@@ -119,6 +119,13 @@ const dependencies: IdentityAdminDependencies = {
   mandates,
   audit,
   avatars: { state: getServiceAccountAvatarState, update: updateServiceAccountAvatar, clear: clearServiceAccountAvatar },
+};
+
+/** An account that an administrator reads and blocks here: a standalone one, or one from before the changeover. */
+const administered = async (accounts: IdentityAdminDependencies["serviceAccounts"], id: string): Promise<ServiceAccount | null> => {
+  const account = await accounts.get({ id });
+  if (!account) return null;
+  return account.kind === "standalone" || account.kind === "agent" || (await accounts.isFromBeforeChangeover({ id })) ? account : null;
 };
 
 const auditActor = (user: AuthContext["Variables"]["user"]) => ({
@@ -289,21 +296,24 @@ export const createAdminIdentityRoutes = (
     )
     .get(
       "/service-accounts/:id",
-      describeRoute({ tags: ["Service accounts"], summary: "Read one standalone service account" }),
+      describeRoute({
+        tags: ["Service accounts"],
+        summary: "Read a standalone service account, or one from before the changeover to one account for each API key",
+      }),
       v("param", ServiceAccountParamsSchema),
       async (c) =>
         respond(c, async () => {
-          const account = await service.serviceAccounts.get({ id: c.req.valid("param").id });
-          return account && (account.kind === "standalone" || account.kind === "agent")
-            ? ok(account)
-            : fail(err.notFound("Service account"));
+          const account = await administered(service.serviceAccounts, c.req.valid("param").id);
+          return account ? ok(account) : fail(err.notFound("Service account"));
         }),
     )
     .patch(
       "/service-accounts/:id",
       describeRoute({
         tags: ["Service accounts"],
-        summary: "Enable or disable a standalone service account; disabled accounts reject every credential immediately",
+        summary: "Enable or disable a service account; disabled accounts reject every credential immediately",
+        description:
+          "Standalone accounts, and those from before the changeover to one account for each API key. An account that waits for its app cannot be made active (409); one that was disabled before waits again.",
       }),
       v("param", ServiceAccountParamsSchema),
       v("json", ServiceAccountStatusInputSchema),
@@ -312,8 +322,8 @@ export const createAdminIdentityRoutes = (
           const { id } = c.req.valid("param");
           const { status } = c.req.valid("json");
           const actor = c.get("user");
-          const account = await service.serviceAccounts.get({ id });
-          if (!account || !(account.kind === "standalone" || account.kind === "agent")) return fail(err.notFound("Service account"));
+          const account = await administered(service.serviceAccounts, id);
+          if (!account) return fail(err.notFound("Service account"));
           const updated = await service.serviceAccounts.setStatus({ id, status });
           if (!updated.ok) return updated;
           await service.audit.record({
@@ -321,9 +331,9 @@ export const createAdminIdentityRoutes = (
             outcome: "allowed",
             actor: auditActor(actor),
             target: { type: "service_account", id: account.id, label: account.name },
-            metadata: { serviceAccountId: account.id, serviceAccountKind: account.kind, status },
+            metadata: { serviceAccountId: account.id, serviceAccountKind: account.kind, status: updated.data },
           });
-          return ok({ ...account, status });
+          return ok({ ...account, status: updated.data });
         }),
     )
     // Every service account shows a robot drawn from its id until someone customises it or sets a photo.

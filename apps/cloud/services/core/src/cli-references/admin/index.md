@@ -270,6 +270,7 @@ Run `cld admin <command> --help` for flags, filters, pagination, and confirmatio
 | Account categories | `accounts config get`, `accounts config set` |
 | Webhooks | `webhooks list`, `webhooks get`, `webhooks apply`, `webhooks create`, `webhooks update`, `webhooks test`, `webhooks delete` |
 | Metrics | `metrics status`, `metrics read`, `metrics catalogue`, `metrics tokens list`, `metrics tokens create`, `metrics tokens revoke` |
+| Service accounts | `service-accounts show`, `service-accounts enable`, `service-accounts disable` |
 | Agents | `agents create`, `agents ls`, `agents revoke`, `agents rotate-secret`, `agents avatar show`, `agents avatar random`, `agents avatar set`, `agents avatar photo`, `agents avatar use`, `agents avatar delete-photo` |
 
 ## AI usage and feedback
@@ -354,6 +355,20 @@ the allowed background actions. For rotation, create and deploy a replacement,
 verify its calls, then revoke the old credential. The equivalent UI is
 **Administration → Apps**, then the app and **Keys → Tokens for host operation**.
 
+
+## Service accounts from before the changeover
+
+The changeover to one account for each API key left accounts that wait for their app, and disabled
+accounts without a valid key. The command that counts service accounts lists them with their ids.
+
+```bash
+cld admin service-accounts show <account-id>
+cld admin service-accounts enable <account-id> --yes
+cld admin service-accounts disable <account-id> --yes
+```
+
+An account that waits for its app cannot be enabled by hand. It works again once the app has taken it
+over. A waiting account that you disable stays disabled then, too.
 
 ## Agents
 

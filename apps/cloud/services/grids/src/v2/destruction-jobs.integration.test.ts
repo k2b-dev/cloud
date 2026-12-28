@@ -1496,7 +1496,7 @@ describe("Grids durable destruction jobs", () => {
     await runDestruction(f.input.id, 1, context());
     expect(await loadDestruction(f.input.id)).toMatchObject({ status: "failed" });
     expect(await f.base.getTrashed("entry", 1)).not.toBeNull();
-    await sql`UPDATE grids.destruction_jobs SET authority=jsonb_set(authority,'{actor,scopes}','null'::jsonb) WHERE id=${f.input.id}::uuid`;
+    // Starting it again stores the limit of the key that does so.
     expect((await retryDestruction(f.id, f.input.id, unscoped)).ok).toBe(true);
     await runDestruction(f.input.id, 2, context());
     expect(await loadDestruction(f.input.id)).toMatchObject({ status: "done" });

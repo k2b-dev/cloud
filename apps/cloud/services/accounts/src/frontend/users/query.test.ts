@@ -102,12 +102,12 @@ describe("what the service is asked for", () => {
 
 describe("the kinds of the account list", () => {
   test("kind, the disabled status and a shared address are list state like any filter", () => {
-    const address = parse("kind=agent,api-key&status=active,disabled&duplicate=yes&sort=mail.desc&group=mail");
+    const address = parse("kind=agent,api-key&status=active,disabled,waiting&duplicate=yes&sort=mail.desc&group=mail");
     expect(address.issues).toEqual([]);
-    expect(address.state.filters).toEqual({ kind: ["agent", "api-key"], status: ["active", "disabled"], duplicate: true });
+    expect(address.state.filters).toEqual({ kind: ["agent", "api-key"], status: ["active", "disabled", "waiting"], duplicate: true });
     expect(directoryQueryOf(address.state, "UTC", NOW)).toMatchObject({
       kinds: ["agent", "api-key"],
-      statuses: ["active", "disabled"],
+      statuses: ["active", "disabled", "waiting"],
       duplicateMail: true,
       sort: { field: "mail", direction: "desc" },
     });

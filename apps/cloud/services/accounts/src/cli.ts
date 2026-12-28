@@ -11,6 +11,7 @@ import {
   printRows as printJsonOrTable,
   printStructured,
 } from "@k2b/cloud/cli";
+import type { ServiceAccountStatus } from "@k2b/cloud/contracts";
 import { principalLabel } from "@k2b/cloud/shared";
 
 type UserProvider = "local" | "ipa";
@@ -84,7 +85,7 @@ type EntityListItem =
         id: string;
         name: string;
         kind: "user_delegated" | "resource_bound" | "standalone" | "agent";
-        status: "active" | "disabled";
+        status: ServiceAccountStatus;
       };
       relation?: { direct?: boolean };
     };
@@ -206,7 +207,7 @@ type ServiceAccountCredential = {
     id: string;
     name: string;
     kind: "user_delegated" | "resource_bound" | "standalone" | "agent";
-    status: "active" | "disabled";
+    status: ServiceAccountStatus;
   };
   owner:
     | { type: "user"; userId: string; uid: string; displayName: string; mail: string | null }
@@ -417,9 +418,12 @@ const auditRows = (items: AuditEvent[], locale?: string) =>
     error: truncate(event.errorMessage ?? event.reason, 72),
   }));
 
-const serviceAccountRows = (items: ServiceAccountCredential[]) =>
+const serviceAccountRows = (ctx: CloudCliContext, items: ServiceAccountCredential[]) =>
   items.map((credential) => ({
-    status: credential.status,
+    status:
+      credential.status === "active" && credential.serviceAccount.status === "waiting"
+        ? cliText(ctx, { en: "waiting for its app", de: "wartet auf die App" })
+        : credential.status,
     name: credential.name,
     owner:
       credential.owner.type === "user"
@@ -1468,7 +1472,7 @@ export default defineCliCommands({
             userId,
           })}`,
         );
-        printJsonOrTable(ctx, response, serviceAccountRows(response.credentials), [
+        printJsonOrTable(ctx, response, serviceAccountRows(ctx, response.credentials), [
           { key: "status" },
           { key: "name" },
           { key: "owner" },

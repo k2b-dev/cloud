@@ -469,12 +469,12 @@ a subject or recipient is no substitute for that check. Without a recognized
 reference, deny access unless your domain explicitly grants application-wide
 visibility. Missing and domain-invisible records must have the same public
 response. The following Backoffice service accepts only invoice mail and uses
-its current domain service to check the access subject. Its existing credential
-scopes are `read`, `write` and `admin`; use your application's own scope contract.
+its current domain service to check the access subject. It asks the platform what
+the credential allows, because an API key without scopes has no limit of its own.
 
 ```ts
 import type { AccessSubject } from "@k2b/cloud/contracts";
-import type { RequestAuthority } from "@k2b/cloud/server";
+import { hasCredentialScope, type RequestAuthority } from "@k2b/cloud/server";
 import { mail } from "@k2b/cloud/services";
 import { fail } from "@k2b/stdlib";
 
@@ -482,8 +482,8 @@ export const createInvoiceMailReader =
   (mayReadInvoice: (subject: AccessSubject, invoiceId: string) => Promise<boolean>) =>
   async (id: string, authority: RequestAuthority, requestId: string) => {
     const hidden = () => fail({ code: "message_unknown" as const, message: "Mail unavailable.", status: 404 as const });
-    const { actor, accessSubject, credentialKind, scopes } = authority;
-    if (credentialKind !== "session" && !scopes.some((scope) => ["read", "write", "admin"].includes(scope))) return hidden();
+    if (!hasCredentialScope(authority, "backoffice", "read", "write", "admin")) return hidden();
+    const { actor, accessSubject } = authority;
     const apps = await mail.readableApps();
     if (!apps.ok) return apps;
     const page = await mail.list({ ids: [id], apps: apps.data }, { perPage: 1 });

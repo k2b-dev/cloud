@@ -10,6 +10,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { useTestAppRegistry } from "../../../../../../../scripts/fixtures/app-registry";
 import { meterSql } from "../../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { withoutFacts } from "../../../test/service-account-release.test-fixture";
 import { migrate as migrateCode } from "./code";
 import { migrate } from "./service-account-facts";
 
@@ -65,47 +66,6 @@ const factsSql = sql`CASE WHEN owned_by_user_id IS NOT NULL THEN 'person ' || ow
 const facts = async (accountId: string) => {
   const [row] = await sql<Facts[]>`SELECT ${factsSql} FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
   return row ? { ...row } : null;
-};
-
-/** The table as the release cloud-v0.100.0 leaves it. */
-const toReleaseSchema = async () => {
-  await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
-  await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts`.simple();
-  await sql`DROP TRIGGER IF EXISTS room_own_account_deadline ON auth.service_accounts`.simple();
-  await sql`DROP TRIGGER IF EXISTS access_basis ON auth.access`.simple();
-  await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();
-  await sql`CREATE OR REPLACE TRIGGER service_account_credential_transition
-    BEFORE UPDATE OF kind, app_id, resource_type, resource_id ON auth.service_accounts
-    FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_transition()`.simple();
-  await sql`CREATE OR REPLACE FUNCTION auth.check_code_access_permission() RETURNS trigger AS $$
-    DECLARE account_kind TEXT;
-    BEGIN
-      SELECT kind INTO account_kind FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
-      IF account_kind = 'code' AND NEW.permission = 'admin' THEN
-        RAISE EXCEPTION 'Code accounts cannot receive admin access' USING ERRCODE = '23514';
-      END IF;
-      RETURN NEW;
-    END $$ LANGUAGE plpgsql;
-    CREATE OR REPLACE FUNCTION auth.check_code_access_transition() RETURNS trigger AS $$
-    BEGIN
-      IF NEW.kind = 'code' AND EXISTS (SELECT 1 FROM auth.access WHERE service_account_id = NEW.id AND permission = 'admin') THEN
-        RAISE EXCEPTION 'Code accounts cannot retain admin access' USING ERRCODE = '23514';
-      END IF;
-      RETURN NEW;
-    END $$ LANGUAGE plpgsql;
-    CREATE OR REPLACE TRIGGER code_access_transition BEFORE UPDATE OF kind ON auth.service_accounts
-      FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_transition()`.simple();
-  await sql`ALTER TABLE auth.service_accounts DROP COLUMN IF EXISTS owned_by_user_id, DROP COLUMN IF EXISTS owned_by_type,
-    DROP COLUMN IF EXISTS owned_by_id, DROP COLUMN IF EXISTS account_access, DROP COLUMN IF EXISTS managed_by_app,
-    DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id, ALTER COLUMN kind SET NOT NULL`.simple();
-  await sql`CREATE OR REPLACE FUNCTION code.guard_account() RETURNS TRIGGER AS $$
-    BEGIN
-      IF NEW.service_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id
-        AND kind = 'code' AND name = CASE WHEN NEW.owner_kind = 'app' THEN 'code:app:' || NEW.owner_app_id ELSE 'code:' || NEW.owner_type || ':' || NEW.owner_id END) THEN
-        RAISE EXCEPTION 'invalid code account' USING ERRCODE = '23514';
-      END IF;
-      RETURN NEW;
-    END $$ LANGUAGE plpgsql`.simple();
 };
 
 type Before = { name: string; kind: string; binding?: [app: string, type: string, id: string]; user?: string; status?: string };
@@ -177,7 +137,7 @@ databaseSuite()("the facts about a service account", () => {
 
   beforeAll(async () => {
     database = await useMigratedDatabase("service_account_facts");
-    await toReleaseSchema();
+    await withoutFacts();
     await fill();
     beforeMigration = await table();
   });
@@ -549,7 +509,7 @@ databaseSuite()("the facts about a service account", () => {
     }
   });
 
-  test("without its own account an app keeps using the oldest one, for old and new writers", async () => {
+  test("without its own account an app gets a new one, and never uses one that was created by hand", async () => {
     const binding = { name: "Orphan", appId: "orphan", resourceType: "cloud.app", resourceId: "orphan" };
     const [first, byHand, byBefore] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
     const row: Before = { name: "Orphan", kind: "resource_bound", binding: ["orphan", "cloud.app", "orphan"] };
@@ -560,7 +520,10 @@ databaseSuite()("the facts about a service account", () => {
     const created = await serviceAccounts.createResourceBound(binding);
     if (!created.ok) throw new Error(created.error.message);
     for (const accountId of [byHand, byBefore, created.data.id]) expect(await facts(accountId)).toEqual(own("cloud.app/orphan"));
-    expect(await serviceAccounts.getOrCreateResourceBound(binding)).toMatchObject({ ok: true, data: { id: byHand } });
+    const managed = await serviceAccounts.getOrCreateResourceBound(binding);
+    if (!managed.ok) throw new Error(managed.error.message);
+    expect([byHand, byBefore, created.data.id]).not.toContain(managed.data.id);
+    expect(await facts(managed.data.id)).toEqual(own("cloud.app/orphan", "orphan"));
   });
 
   test("the account of an app is its oldest one, also when a transaction that began earlier adds another one later", async () => {

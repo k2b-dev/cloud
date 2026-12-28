@@ -33,7 +33,7 @@ export const LOGIN_DAY_MIN = "1970-01-01";
 export const LOGIN_DAY_MAX = "9999-12-30";
 
 const ROLES = ["admin", "member", "guest"] as const satisfies readonly UserDirectoryRole[];
-const STATUSES = ["active", "invited", "expired", "disabled"] as const satisfies readonly AccountDirectoryStatus[];
+const STATUSES = ["active", "invited", "expired", "disabled", "waiting"] as const satisfies readonly AccountDirectoryStatus[];
 const KINDS = ["person", "agent", "api-key"] as const satisfies readonly AccountDirectoryKind[];
 export type LoginPreset = "last-7d" | "last-30d" | "older-90d" | "never";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -84,6 +84,7 @@ export const usersQuery = (locale: string, groups?: GroupLookup) => {
           { value: "invited", label: t.invited },
           { value: "expired", label: t.expired },
           { value: "disabled", label: t.disabled },
+          { value: "waiting", label: t.waiting },
         ] satisfies { value: (typeof STATUSES)[number]; label: string }[],
       }),
       login: field.dateRange({

@@ -12,8 +12,10 @@ import type { LiveViewer } from "@k2b/cloud/events";
 import {
   codeAccountPresenter,
   createPermissionContext,
+  credentialScopeCeiling,
   getEffectivePermissions,
   grantRule,
+  hasCredentialScope,
   type PermissionLevel,
   type RequestAuthority,
   userFromActor,
@@ -53,17 +55,11 @@ export class CodeOwnerUnavailableError extends Error {}
 /** Code editor operations use Write; editor-only source reads retain Read credentials. */
 export const codeCredentialCeiling = ({ authority }: CodeContext): PermissionLevel => {
   const credential = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
-  if (
-    credential === "session" ||
-    credential === "mandate" ||
-    (credential === "api_key" &&
-      authority.actor.kind === "service_account" &&
-      authority.actor.serviceAccount.kind === "user_delegated" &&
-      authority.scopes.length === 0) ||
-    authority.scopes.some((scope) => ["write", "admin", "core:write", "core:admin", "core:*"].includes(scope))
-  )
-    return "write";
-  return authority.scopes.some((scope) => ["read", "core:read"].includes(scope)) ? "read" : "none";
+  if (credential === "session" || credential === "mandate") return "write";
+  // Only a key can be without a limit. Everything else, also a credential that nobody knows, has the scopes of the call.
+  if (credential === "api_key") return (["write", "read"] as const).find((level) => hasCredentialScope(authority, "core", level)) ?? "none";
+  const ceiling = credentialScopeCeiling({ credentialKind: "oauth", scopes: authority.scopes }, "core");
+  return ceiling === "admin" ? "write" : ceiling;
 };
 
 /** One canonical management projection per app/batch. Undefined retains older providers' individual readers. */

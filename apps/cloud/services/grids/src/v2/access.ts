@@ -4,6 +4,7 @@ import { CODE_LIST_MAX_ITEMS } from "@k2b/cloud/contracts";
 import {
   type AccessPrincipalColumns,
   type AccessSubject,
+  actorCredentialScopeCeiling,
   authorizedId,
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
@@ -51,20 +52,10 @@ export function baseCaller(authority: RequestAuthority | undefined | null) {
 
 const RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 const lower = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (RANK[a] <= RANK[b] ? a : b);
-/** The most a credential's scopes allow. */
-const permissionFromCredentialScopes = (scopes: readonly string[]): PermissionLevel => {
-  if (scopes.includes("admin") || scopes.includes("grids:admin") || scopes.includes("grids:*")) return "admin";
-  if (scopes.includes("write") || scopes.includes("grids:write")) return "write";
-  if (scopes.includes("read") || scopes.includes("grids:read")) return "read";
-  return "none";
-};
-/**
- * A service account that does not act as its person is capped by its credential scopes; scopes never grant. A stored job
- * was admitted with the real limit of its key, so there a key without scopes sets none.
- */
-export const scopeCap = (actor: RequestActor, storedJob = false): PermissionLevel =>
-  actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated" && !(storedJob && actor.unscoped)
-    ? permissionFromCredentialScopes(actor.scopes)
+/** A service account that does not act as its person is capped by its credential scopes; scopes never grant. */
+export const scopeCap = (actor: RequestActor): PermissionLevel =>
+  actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated"
+    ? actorCredentialScopeCeiling(actor, V2_BASE_RESOURCE.appId)
     : "admin";
 
 /** A resource-bound key reaches exactly its own base. */
@@ -179,9 +170,7 @@ export const basePermissions = async (baseId: string, callers: readonly BaseIden
     },
     db,
   );
-  return callers.map((caller, n) =>
-    boundElsewhere(caller.actor, baseId) ? "none" : lower(granted[n] ?? "none", scopeCap(caller.actor, "destruction" in caller)),
-  );
+  return callers.map((caller, n) => (boundElsewhere(caller.actor, baseId) ? "none" : lower(granted[n] ?? "none", scopeCap(caller.actor))));
 };
 
 const accessRow = (): AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> => ({

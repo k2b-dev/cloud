@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ok } from "@k2b/stdlib";
+import { fail, ok } from "@k2b/stdlib";
 import type { MiddlewareHandler } from "hono";
 import { generateSpecs } from "hono-openapi";
 import type { AuthContext } from "../server";
@@ -62,7 +62,8 @@ const dependencies = (overrides: Partial<Dependencies> = {}): Dependencies => ({
     createStandalone: async ({ name, kind, createdBy }) => ok(standaloneAccount({ name, kind, createdBy: createdBy ?? null })),
     listStandalone: async () => ({ items: [standaloneAccount()], page: 1, perPage: 100, total: 1, hasNext: false }),
     get: async ({ id }) => (id === STANDALONE_ID ? standaloneAccount() : null),
-    setStatus: async () => ok(),
+    setStatus: async ({ status }) => ok(status),
+    isFromBeforeChangeover: async () => false,
   },
   credentials: {
     createStandaloneApiToken: async ({ serviceAccountId, name, scopes, expiresAt, actor, access }) =>
@@ -687,7 +688,7 @@ describe("standalone service accounts", () => {
           ...base.serviceAccounts,
           setStatus: async (input) => {
             statusChanges.push(input);
-            return ok();
+            return ok(input.status);
           },
         },
         audit: {
@@ -730,6 +731,46 @@ describe("standalone service accounts", () => {
   });
 });
 
+test("an account from before the changeover is read and blocked here, and one that waits for its app stays waiting", async () => {
+  const base = dependencies();
+  const audited: unknown[] = [];
+  const routes = createAdminIdentityRoutes(
+    authenticateAdmin,
+    dependencies({
+      serviceAccounts: {
+        ...base.serviceAccounts,
+        get: async ({ id }) =>
+          standaloneAccount({ id, name: "Import", kind: "resource_bound", status: "waiting", appId: "inventory", resourceType: "item" }),
+        isFromBeforeChangeover: async ({ id }) => id === SERVICE_ACCOUNT_ID,
+        setStatus: async ({ status }) =>
+          status === "active" ? fail({ code: "SERVICE_ACCOUNT_WAITING", status: 409, message: "Waits for its app." }) : ok(status),
+      },
+      audit: {
+        record: async (event) => {
+          audited.push(event);
+        },
+      },
+    }),
+  );
+  const patch = (id: string, status: string) =>
+    routes.request(`/service-accounts/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+  expect(await (await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}`)).json()).toMatchObject({ status: "waiting" });
+  const enabled = await patch(SERVICE_ACCOUNT_ID, "active");
+  expect(enabled.status).toBe(409);
+  expect(await enabled.json()).toMatchObject({ code: "SERVICE_ACCOUNT_WAITING" });
+  expect(audited).toEqual([]);
+  expect(await (await patch(SERVICE_ACCOUNT_ID, "disabled")).json()).toMatchObject({ id: SERVICE_ACCOUNT_ID, status: "disabled" });
+  expect(audited).toMatchObject([{ action: "service_account.disable" }]);
+  // Nobody sets the wait by hand, and an account of an object from after the changeover stays with its app.
+  expect((await patch(SERVICE_ACCOUNT_ID, "waiting")).status).toBe(400);
+  expect((await patch(CREDENTIAL_ID, "disabled")).status).toBe(404);
+  expect((await routes.request(`/service-accounts/${CREDENTIAL_ID}`)).status).toBe(404);
+});
+
 test("admin can restore the exact app workload account without issuing a token", async () => {
   const base = dependencies();
   const writes: unknown[] = [];
@@ -740,7 +781,7 @@ test("admin can restore the exact app workload account without issuing a token",
         ...base.serviceAccounts,
         setStatus: async (input) => {
           writes.push(input);
-          return ok();
+          return ok(input.status);
         },
       },
     }),

@@ -35,6 +35,8 @@ export const apiKeyMessages = i18n.define({
       appKeysManaged: "Automatic app key – managed under Administration › Apps",
       openAppKeys: "Open the app's keys",
       accountInactive: "The account is disabled; its keys do not work.",
+      accountWaiting:
+        "This account is from an older version of Cloud. Its keys do not work until the app has taken the account over. You cannot enable it here.",
       keyGone: "This API key no longer exists.",
       hideNotice: "Hide",
       entryPerson: "Person",
@@ -75,6 +77,8 @@ export const apiKeyMessages = i18n.define({
       appKeysManaged: "Automatischer App-Schlüssel – wird unter Verwaltung › Apps verwaltet",
       openAppKeys: "Zu den App-Schlüsseln",
       accountInactive: "Das Konto ist deaktiviert; seine Schlüssel wirken nicht.",
+      accountWaiting:
+        "Dieses Konto stammt aus einer älteren Version der Cloud. Seine Schlüssel wirken erst wieder, wenn die App das Konto übernommen hat. Von Hand lässt es sich nicht aktivieren.",
       keyGone: "Diesen API Key gibt es nicht mehr.",
       hideNotice: "Ausblenden",
       entryPerson: "Person",

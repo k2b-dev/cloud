@@ -1,3 +1,4 @@
+import type { ServiceAccountStatus } from "@k2b/cloud/contracts";
 import { Canvas, Facts, Mark, Pane, Section, Workspace } from "@k2b/ui/v2";
 import AccountsNav from "../../AccountsNav";
 import { useAccountsMessages } from "../../messages";
@@ -19,7 +20,7 @@ const appKeysHref = (account: ResourceAccountView): string | undefined =>
 export type ResourceAccountView = {
   id: string;
   name: string;
-  active: boolean;
+  status: ServiceAccountStatus;
   appId: string | null;
   resourceType: string | null;
   resourceId: string | null;
@@ -41,6 +42,8 @@ type Props = {
 export default function ResourceScreen(props: Props) {
   const r = useUserRecordMessages();
   const t = useAccountsMessages();
+  const active = () => props.account.status === "active";
+  const status = () => ({ active: t().active, disabled: t().agentDisabled, waiting: r().waiting })[props.account.status];
   return (
     <Workspace sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}>
       <Pane label={r().resourceKind} scrollKey="accounts-resource-record">
@@ -51,12 +54,7 @@ export default function ResourceScreen(props: Props) {
             name={props.account.name}
             meta={r().resourceKind}
             facts={[
-              {
-                label: t().status,
-                value: (
-                  <PortState tone={props.account.active ? "ok" : "warn"}>{props.account.active ? t().active : t().agentDisabled}</PortState>
-                ),
-              },
+              { label: t().status, value: <PortState tone={active() ? "ok" : "warn"}>{status()}</PortState> },
               { label: r().app, value: props.account.appId ?? "–" },
               { label: r().resourceType, value: props.account.resourceType ?? "–" },
             ]}
@@ -69,7 +67,8 @@ export default function ResourceScreen(props: Props) {
                 kind: "resource",
                 id: props.account.id,
                 name: props.account.name,
-                active: props.account.active,
+                active: active(),
+                waiting: props.account.status === "waiting",
                 managedAt: appKeysHref(props.account),
               }}
               first={props.keys}

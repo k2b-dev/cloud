@@ -85,15 +85,15 @@ const narrow: View = { width: 1024, height: 768, touch: false, name: "1024" };
 const phone: View = { width: 390, height: 844, touch: true, name: "390" };
 
 type Sample = "demo" | "worst" | "huge" | "empty";
-const page = (failed: boolean, sample: Sample = "demo") =>
-  `<!doctype html><html lang="de" class="light" data-failed="${failed}" data-sample="${sample}"><head><meta charset="utf-8">` +
+const page = (failed: boolean, sample: Sample = "demo", locale: "de" | "en" = "de") =>
+  `<!doctype html><html lang="${locale}" class="light" data-failed="${failed}" data-sample="${sample}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
   `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 type Seen = { pages: string[]; api: string[]; created: unknown[] };
 
-const open = async (view: View, address: string, options: { failed?: boolean; sample?: Sample } = {}) => {
+const open = async (view: View, address: string, options: { failed?: boolean; sample?: Sample; locale?: "de" | "en" } = {}) => {
   const sample = fixtureSample(options.sample);
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -112,7 +112,10 @@ const open = async (view: View, address: string, options: { failed?: boolean; sa
     if (url.pathname === "/app/accounts/groups") return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(false) });
     if (url.pathname === "/app/accounts/users") {
       seen.pages.push(url.search);
-      return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(Boolean(options.failed), options.sample) });
+      return route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: page(Boolean(options.failed), options.sample, options.locale),
+      });
     }
     if (url.pathname === "/api/accounts/accounts") {
       seen.api.push(url.search);
@@ -559,6 +562,36 @@ describe("the account list on v2", () => {
       }
     }
   }, 90_000);
+
+  test("the state of an account that waits for its app is readable in full at every width, in both languages", async () => {
+    for (const [locale, words] of [
+      ["en", "Waiting for its app"],
+      ["de", "Wartet auf die App"],
+    ] as const)
+      for (const address of ["/app/accounts/users", "/app/accounts/users?kind=api-key"])
+        for (const view of [wide, narrow, phone]) {
+          const { context, tab, errors } = await open(view, address, { sample: "worst", locale });
+          try {
+            const chip = tab.locator(".k2-chip:visible").filter({ hasText: words }).first();
+            await chip.scrollIntoViewIfNeeded();
+            const cut = await chip.locator(".k2-chip-text").evaluate((text) => {
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              const written = range.getBoundingClientRect().right;
+              // the words end inside every box around them, up to the row
+              const boxes: number[] = [];
+              for (let box: Element | null = text; box && !box.matches("tr, li, [data-k2-part=Row]"); box = box.parentElement)
+                boxes.push(box.getBoundingClientRect().right);
+              return written - Math.min(...boxes);
+            });
+            expect(cut, `${words} at ${view.name} px, ${address}`).toBeLessThanOrEqual(0.5);
+            await shoot(tab, `waiting-${locale}${address.includes("api-key") ? "-keys" : ""}-${view.name}`);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }
+  }, 60_000);
 
   test("an old page link loads from its offset, a new search starts at the top and Back restores the directory", async () => {
     const { context, tab, errors, seen } = await open(wide, "/app/accounts/users?sort=name.desc&page=2", { sample: "huge" });
