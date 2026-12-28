@@ -5,7 +5,7 @@ section: Operations
 order: 1140
 description: Configure application containers, platform connections, and environment-specific values.
 tags: [configuration, environment, settings]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Runtime configuration
@@ -712,8 +712,7 @@ offer after `cld login`; `cld` verifies every file against the served manifest. 
 ## Offer the OpenAI-compatible API
 
 In AI settings, enable `ai.openai_api_enabled` (**OpenAI-compatible API**) to
-let people create models-only personal API keys and administrators create
-models-only keys for standalone accounts and agents to use their granted Assistant
+let people create models-only personal API keys and use their granted Assistant
 chat models from external clients. It is off by default. Every request checks
 the switch, so turning it off stops new requests with existing keys too;
 provider calls already running continue.

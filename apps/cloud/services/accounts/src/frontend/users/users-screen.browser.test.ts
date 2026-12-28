@@ -12,7 +12,7 @@ import type { AccountDirectoryEntry } from "@k2b/cloud/contracts";
 import { parseUsersAddress, USERS_PER_PAGE, usersQuery } from "./query";
 import { FIXTURE_ACCOUNTS, FIXTURE_GROUPS, fixtureDirectory, fixtureGroupItems, fixtureSample } from "./users-screen.fixture";
 
-// An administrator filters, sorts and groups the account list on v2: people, agents and API key accounts in one list. The
+// An administrator filters, sorts and groups the account list on v2: people and service accounts in one list. The
 // address holds it all, so reload and back show the same rows. The test stands in for the server: the page and the
 // accounts API answer from the same invented sample (the demo, the break-ui worst case, 1,284 accounts, or none).
 const root = mkdtempSync(join(tmpdir(), "accounts-users-screen-browser-"));
@@ -217,9 +217,9 @@ describe("the account list on v2", () => {
       await tab.waitForURL((url) => !url.search);
       expect(await names(tab)).toEqual(expectedNames(""));
       expect(await tab.evaluate(() => history.length)).toBe(visits);
-      const agents = tab.locator('.k2-tab[href*="view=agents"]:visible');
-      await agents.press("Enter");
-      await tab.waitForURL((url) => url.searchParams.get("view") === "agents");
+      const organization = tab.locator('.k2-tab[href*="view=service-accounts"]:visible');
+      await organization.press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("view") === "service-accounts");
       const address = new URL(tab.url()).search;
       expect(await names(tab)).toEqual(expectedNames(address));
       expect(await tab.evaluate(() => history.length)).toBe(visits + 1);
@@ -349,7 +349,7 @@ describe("the account list on v2", () => {
         "Lager",
         "Verkauf",
         "Werkstatt",
-        // agents and the second account of Jonas have no group
+        // service accounts and the second account of Jonas have no group
         "Ohne Gruppe",
       ]);
       // Milan Horvat (Geschäftsführung, Verkauf) and Petra Lindqvist (Verkauf, Werkstatt) stand twice
@@ -428,7 +428,7 @@ describe("the account list on v2", () => {
     }
   }, 60_000);
 
-  test("the kind filter narrows to agents, its address survives a reload, and Back returns to every account", async () => {
+  test("the kind filter narrows to accounts of the organization, its address survives a reload, and Back returns to every account", async () => {
     const { context, tab, errors, seen } = await open(wide, "/app/accounts/users");
     try {
       // A prior visit to this list is already in history. Editing this visit must leave it untouched.
@@ -438,10 +438,10 @@ describe("the account list on v2", () => {
       });
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: /Art/ }).click();
-      await tab.getByRole("option", { name: /Agent/ }).click();
+      await tab.getByRole("option", { name: /Dienstkonto der Organisation/ }).click();
       await tab.keyboard.press("Escape");
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("kind") === "agent");
-      await waitForRows(tab, expectedNames("kind=agent").length);
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("kind") === "organization");
+      await waitForRows(tab, expectedNames("kind=organization").length);
       expect(await names(tab)).toEqual([
         "Angebotsentwurf",
         "Festplaner",
@@ -451,10 +451,10 @@ describe("the account list on v2", () => {
         "Rechnungsexport",
         "Wochenbericht",
       ]);
-      expect(seen.api.at(-1)).toContain("kind=agent");
-      // an agent row opens the agent's page
+      expect(seen.api.at(-1)).toContain("kind=organization");
+      // its row opens its record
       const first = tab.locator("[data-k2-part=Table] tbody tr td:first-child a").first();
-      expect(await first.getAttribute("href")).toBe("/app/accounts/agents/0b2f5c7e-0000-4000-8000-000000000009");
+      expect(await first.getAttribute("href")).toBe("/app/accounts/users/0b2f5c7e-0000-4000-8000-000000000009?list=kind%3Dorganization");
       await tab.reload();
       await settled(tab);
       expect(await names(tab)).toEqual([
@@ -476,7 +476,7 @@ describe("the account list on v2", () => {
     }
   }, 60_000);
 
-  test("a person-only filter leaves the agents out, and the agents view says how to make one when there is none", async () => {
+  test("a person-only filter leaves service accounts out, and their view says how to make one when there is none", async () => {
     const people = await open(wide, "/app/accounts/users?passkey=no");
     try {
       const shown = await names(people.tab);
@@ -486,21 +486,20 @@ describe("the account list on v2", () => {
     } finally {
       await people.context.close();
     }
-    // an API key account has no page of its own: its row opens its keys on the API key page
+    // a service account of an object names the object, and its row opens its record; the address from before works
     const keys = await open(wide, "/app/accounts/users?kind=api-key");
     try {
       expect(await names(keys.tab)).toEqual(["Formular Auftrag annehmen", "Import Buchhaltung", "Kalender-Abo Werkstatt"]);
       const link = keys.tab.locator("[data-k2-part=Table] tbody tr td:first-child a").first();
-      expect(await link.getAttribute("href")).toBe(
-        "/app/accounts/api-keys?search=Formular+Auftrag+annehmen&kind=resource_bound&automatic=1",
-      );
+      expect(await link.getAttribute("href")).toBe("/app/accounts/users/0b2f5c7e-0000-4000-8000-000000000010?list=kind%3Dobject");
+      expect(await keys.tab.locator("[data-k2-part=Table] tbody").textContent()).toContain("grids:form · auftrag-annehmen");
       expect(keys.errors).toEqual([]);
     } finally {
       await keys.context.close();
     }
-    const empty = await open(wide, "/app/accounts/users?view=agents&kind=agent", { sample: "empty" });
+    const empty = await open(wide, "/app/accounts/users?view=service-accounts&kind=organization", { sample: "empty" });
     try {
-      expect(await empty.tab.locator("#root").textContent()).toContain("cld admin agents create");
+      expect(await empty.tab.locator("#root").textContent()).toContain("cld admin service-accounts create");
       await expectClean(empty.tab);
       expect(empty.errors).toEqual([]);
     } finally {
@@ -568,7 +567,7 @@ describe("the account list on v2", () => {
       ["en", "Waiting for its app"],
       ["de", "Wartet auf die App"],
     ] as const)
-      for (const address of ["/app/accounts/users", "/app/accounts/users?kind=api-key"])
+      for (const address of ["/app/accounts/users", "/app/accounts/users?kind=object"])
         for (const view of [wide, narrow, phone]) {
           const { context, tab, errors } = await open(view, address, { sample: "worst", locale });
           try {
@@ -585,7 +584,7 @@ describe("the account list on v2", () => {
               return written - Math.min(...boxes);
             });
             expect(cut, `${words} at ${view.name} px, ${address}`).toBeLessThanOrEqual(0.5);
-            await shoot(tab, `waiting-${locale}${address.includes("api-key") ? "-keys" : ""}-${view.name}`);
+            await shoot(tab, `waiting-${locale}${address.includes("object") ? "-keys" : ""}-${view.name}`);
             expect(errors).toEqual([]);
           } finally {
             await context.close();

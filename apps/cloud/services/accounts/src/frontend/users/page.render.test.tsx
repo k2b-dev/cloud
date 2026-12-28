@@ -58,22 +58,23 @@ const entry = (index: number, name: string, groups: { id: string; name: string }
   groupCount: groups.length,
   duplicateMail: false,
 });
-const agent: AccountDirectoryEntry = {
-  kind: "agent",
+const organization: AccountDirectoryEntry = {
+  kind: "organization",
   id: "0b2f5c7e-0000-4000-8000-000000000001",
   name: "Wochenbericht",
-  resource: null,
+  object: null,
   status: "active",
+  waitsForApp: false,
   avatarHash: null,
   lastUsed: null,
   createdAt: "2026-09-22T09:14:00.000Z",
 };
-const apiKey: AccountDirectoryEntry = {
-  ...agent,
-  kind: "api-key",
+const ofObject: AccountDirectoryEntry = {
+  ...organization,
+  kind: "object",
   id: "0b2f5c7e-0000-4000-8000-000000000002",
   name: "Buchhaltung 2026",
-  resource: { appId: "finanzen", type: "ledger", id: "2026" },
+  object: { type: "finanzen:ledger", id: "2026" },
 };
 const people: AccountDirectoryEntry[] = [entry(1, "Milan Horvat", [BOARD, SALES]), entry(2, "Ada Renz", [SALES])];
 
@@ -85,7 +86,7 @@ const withUsers = async (
 ) => {
   const directory = spyOn(accountsAppService.account, "directory").mockImplementation(async ({ pagination, kinds }) => {
     const page = pagination?.page ?? 1;
-    const sample = [...people, agent, apiKey].filter((account) => !kinds || kinds.includes(account.kind));
+    const sample = [...people, organization, ofObject].filter((account) => !kinds || kinds.includes(account.kind));
     const items = (page - 1) * 100 < total ? sample : [];
     return { ok: true as const, data: { items, page, perPage: 100, total, hasNext: page * 100 < total } };
   });
@@ -197,18 +198,19 @@ test("a list that cannot be read shows its failure in place, the page stays", as
   }
 });
 
-test("people, agents and API key accounts share the list, each row opening where that account lives", async () => {
+test("people and service accounts share the list, each row opening the record of that account", async () => {
   await withUsers(4, async (app) => {
     const response = await app.request("/app/accounts/users", { headers: { "Accept-Language": "de" } });
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("4 Konten");
     expect(html).toContain("Wochenbericht");
-    expect(html).toContain(`/app/accounts/agents/${agent.id}`);
+    expect(html).toContain(`/app/accounts/users/${organization.id}`);
     expect(html).toContain(`/app/accounts/users/${people[0]!.id}`);
-    // an API key account never had a page: it opens its keys on the API key page, its app beside its name
-    expect(html).toMatch(/\/app\/accounts\/api-keys\?search=Buchhaltung\+2026&(amp;)?kind=resource_bound&(amp;)?automatic=1/);
-    expect(html).toContain("finanzen · ledger");
+    // an account of an object names the kind and ID of that object, never a title only its application knows
+    expect(html).toContain(`/app/accounts/users/${ofObject.id}`);
+    expect(html).toContain("finanzen:ledger · 2026");
+    expect(html).toContain("Organisation");
     // the first picture comes with its data: no loading state
     expect(html).not.toContain('data-k2-part="Loading"');
     expect(html).not.toContain('aria-busy="true"');
@@ -218,8 +220,8 @@ test("people, agents and API key accounts share the list, each row opening where
 test("the former agent list and duplicate address page open their views of the account list, with every parameter", async () => {
   await withUsers(4, async (app, spies) => {
     const cases = [
-      ["/app/accounts/agents", "/app/accounts/users?view=agents&kind=agent"],
-      ["/app/accounts/agents?page=2", "/app/accounts/users?view=agents&kind=agent&page=2"],
+      ["/app/accounts/agents", "/app/accounts/users?view=service-accounts&kind=organization"],
+      ["/app/accounts/agents?page=2", "/app/accounts/users?view=service-accounts&kind=organization&page=2"],
       ["/app/accounts/duplicate-emails", "/app/accounts/users?view=duplicates&duplicate=yes&sort=mail.asc&group=mail"],
       ["/app/accounts/duplicate-emails?page=3", "/app/accounts/users?view=duplicates&duplicate=yes&sort=mail.asc&group=mail&page=3"],
     ] as const;
@@ -229,12 +231,14 @@ test("the former agent list and duplicate address page open their views of the a
       expect(moved.headers.get("location")).toBe(to);
     }
     // each target renders its view of the list on the server
-    const agents = await app.request("/app/accounts/users?view=agents&kind=agent", { headers: { "Accept-Language": "de" } });
-    expect(agents.status).toBe(200);
-    const agentsHtml = await agents.text();
-    expect(agentsHtml).toContain("Art ist Agent");
-    expect(agentsHtml).toContain("Wochenbericht");
-    expect(spies.directory).toHaveBeenLastCalledWith(expect.objectContaining({ kinds: ["agent"] }));
+    const accounts = await app.request("/app/accounts/users?view=service-accounts&kind=organization", {
+      headers: { "Accept-Language": "de" },
+    });
+    expect(accounts.status).toBe(200);
+    const accountsHtml = await accounts.text();
+    expect(accountsHtml).toContain("Art ist Dienstkonto der Organisation");
+    expect(accountsHtml).toContain("Wochenbericht");
+    expect(spies.directory).toHaveBeenLastCalledWith(expect.objectContaining({ kinds: ["organization"] }));
     const duplicates = await app.request("/app/accounts/users?view=duplicates&duplicate=yes&sort=mail.asc&group=mail", {
       headers: { "Accept-Language": "de" },
     });

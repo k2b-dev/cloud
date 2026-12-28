@@ -433,38 +433,19 @@ describe("accounts CLI", () => {
     expect(lines).toEqual(["User added as member."]);
   });
 
-  test("filters service account keys by resolved user", async () => {
-    const { ctx, calls } = createContext(["service-accounts", "list"], { user: "alice" }, [
-      jsonResponse({
-        users: [
-          {
-            id: "u1",
-            uid: "alice",
-            roles: ["user"],
-            provider: "local",
-            profile: "user",
-            givenname: "Alice",
-            sn: "Example",
-            displayName: "Alice Example",
-            mail: "alice@example.org",
-            avatarHash: null,
-          },
-        ],
-        pagination,
-      }),
-      jsonResponse({ credentials: [], pagination: { page: 1, per_page: 50, total: 0, total_pages: 0, has_next: false } }),
-    ]);
-
-    await accountsCli.run(ctx);
-
-    expect(calls.map((call) => call.path)).toEqual([
-      "/api/accounts/users?page=1&per_page=100&search=alice",
-      "/api/accounts/service-accounts?page=1&per_page=50&userId=u1",
-    ]);
+  test("the former commands for keys are gone: `cld admin service-accounts keys` replaces them", async () => {
+    for (const args of [
+      ["service-accounts", "list"],
+      ["service-accounts", "revoke", "key-1"],
+    ]) {
+      const { ctx, calls } = createContext(args, { yes: true }, []);
+      await expect(accountsCli.run(ctx)).rejects.toThrow();
+      expect(calls).toEqual([]);
+    }
   });
 
   test("detects exact user matches across all pages before resolving", async () => {
-    const { ctx, calls } = createContext(["service-accounts", "list"], { user: "Sam Example" }, [
+    const { ctx, calls } = createContext(["users", "get", "Sam Example"], {}, [
       jsonResponse({
         users: [user({ id: "u1", uid: "sam.one", displayName: "Sam Example", mail: "sam.one@example.org" })],
         pagination: { page: 1, per_page: 100, total: 2, total_pages: 2, has_next: true },

@@ -47,7 +47,7 @@ For a service account, its access and its owner decide:
 | --- | --- | --- | --- | --- |
 | Uses the rights of a person, such as a personal API key | Like the person | Like the person | Like the person | Like the person |
 | Account of a person with rights of its own | If the person may enter | No | With a right of its own, if the person may enter | With an entry for exactly this account, if the person may enter |
-| Account of the organization, such as an agent | Yes | No | With a right of its own or of its group | With an entry for the account or its group |
+| Account of the organization | Yes | No | With a right of its own or of its group | With an entry for the account or its group |
 | Account of an object or an app, such as an API key at a Space | Yes | No | With a right of its own | With an entry for exactly this account |
 | Account of Code | Only through its mandate | No | Only through its mandate | Only through its mandate |
 
@@ -164,7 +164,7 @@ must not admit the caller. For a service account bound to a resource of your
 app, inspect only that resource ID. Cloud also asks only the adapter of its
 resource type. A service account bound to a resource of another app has no
 binding in yours: Cloud asks every adapter, and its own grants decide, as for
-standalone and agent accounts. Delegated credentials use
+accounts of the organization. Delegated credentials use
 their resolved access subject. Guests receive no implicit right and can enter
 only when the resource service grants them a right. Credential scopes remain
 in force.
@@ -238,7 +238,7 @@ includes use. Installation administrators do not receive app use automatically.
 
 An `authenticated` grant means **All signed-in people**, including guests.
 It matches a user access subject, including a person's delegated credentials,
-invocations and mandates. Agents and other service accounts need a direct or
+invocations and mandates. Service accounts with rights of their own need a direct or
 group grant. Fixed rules such as `appAccess.signedIn()` retain their existing
 behavior; this change applies to grant rows. See the
 [upgrade inventory](/en/docs/operations/app-access-upgrade#all-signed-in-people).
@@ -412,13 +412,13 @@ entry in one transaction. Audit actions are `app.access.granted`,
 Every edit must leave an effective manager. Empty groups, expired people,
 disabled service accounts, and user-delegated or resource-bound keys cannot
 serve as the last manager. A group with an unexpired member, including nested
-membership, or an active standalone or agent account can. A violating edit
+membership, or an active account of the organization can. A violating edit
 returns HTTP 409 with `code: "LAST_MANAGER"`; add another manager first. This
 check also applies during repair and first configuration.
 
 With a `canManage` restriction, Cloud also needs proof that a remaining
 manager passes it: the current caller with its unchanged authority, an active
-web or mobile session, or an active standalone or agent API credential. The
+web or mobile session, or an active API credential of an account of the organization. The
 check reloads identity and preserves credential limits. It examines at most
 100 stored session and credential candidates; an unproved result rejects the
 edit. An offline manager or an OAuth-only manager might therefore need to sign

@@ -84,7 +84,7 @@ const viewLabel = (t: ListMessages, view: UserView): string =>
     invited: t.viewInvited,
     expired: t.viewExpired,
     "inactive-admins": t.viewInactiveAdmins,
-    agents: t.viewAgents,
+    "service-accounts": t.viewServiceAccounts,
     duplicates: t.viewDuplicates,
   })[view];
 
@@ -100,31 +100,20 @@ const statusChip = (t: ListMessages, entry: AccountDirectoryEntry) =>
     <Chip status="bad">{entry.status === "expired" ? t.expired : t.disabled}</Chip>
   );
 
-const kindWord = (t: ListMessages, entry: AccountDirectoryEntry) => ({ person: t.person, agent: t.agent, "api-key": t.apiKey })[entry.kind];
+const kindWord = (t: ListMessages, entry: AccountDirectoryEntry) => (entry.kind === "person" ? t.person : t.serviceAccount);
 
-/** Each kind of service account in its own symbol and colour, so agents and API key accounts stand out among people. */
+/** Each kind of service account in its own symbol and colour, so they stand out among people. */
 const SERVICE_LOOK = {
-  agent: { icon: "robot", color: "#6d28d9" },
-  "api-key": { icon: "key", color: "#0f766e" },
+  organization: { icon: "robot", color: "#6d28d9" },
+  object: { icon: "key", color: "#0f766e" },
 } as const;
 
-/** The picture of an account's own: a person's or an agent's avatar, through the avatar route of Accounts. */
+/** The picture of an account's own: through the avatar route of Accounts. */
 const pictureOf = (entry: AccountDirectoryEntry) =>
   entry.avatarHash ? `/api/accounts/users/${encodeURIComponent(entry.id)}/avatar?rev=${encodeURIComponent(entry.avatarHash)}` : undefined;
 
 /**
- * Where an account opens until the one account record lands: a person's page, an agent's page, and for an API key
- * account (which never had a page of its own) its keys on the API key page, where administrators saw it before.
- */
-const recordHref = (entry: AccountDirectoryEntry, context: string) =>
-  entry.kind === "person"
-    ? userDetailHref(entry.id, context)
-    : entry.kind === "agent"
-      ? `/app/accounts/agents/${entry.id}`
-      : `/app/accounts/api-keys?${new URLSearchParams({ search: entry.name, kind: "resource_bound", automatic: "1" })}`;
-
-/**
- * The accounts of this Cloud on v2: people, agents and API key accounts in one list, with views, filter statements,
+ * The accounts of this Cloud on v2: people and service accounts in one list, with views, filter statements,
  * sort and grouping in the address, one row per account.
  */
 export default function UsersScreen(props: UsersScreenProps) {
@@ -275,14 +264,17 @@ export default function UsersScreen(props: UsersScreenProps) {
   const nameOf = (entry: AccountDirectoryEntry) => (entry.kind === "person" ? entry.displayName || entry.mail || entry.uid : entry.name);
   /** A person's face: their picture, or initials. */
   const avatar = (entry: AccountDirectoryEntry) => ({ name: nameOf(entry), image: pictureOf(entry) });
-  /** A service account's sign: its kind's symbol in the kind's colour, or the agent's own picture over it. */
-  const mark = (entry: AccountDirectoryEntry & { kind: "agent" | "api-key" }) => ({ ...SERVICE_LOOK[entry.kind], image: pictureOf(entry) });
-  /** Every row leads with its sign: a person's avatar, an agent's robot, an API key account's key. */
+  /** A service account's sign: its kind's symbol in the kind's colour, or its own picture over it. */
+  const mark = (entry: AccountDirectoryEntry & { kind: "organization" | "object" }) => ({
+    ...SERVICE_LOOK[entry.kind],
+    image: pictureOf(entry),
+  });
+  /** Every row leads with its sign: a person's avatar, the robot of an account of the organization, a key for one of an object. */
   const face = (entry: AccountDirectoryEntry) =>
     entry.kind === "person" ? <Avatar {...avatar(entry)} decorative /> : <Mark {...mark(entry)} />;
   const roleWord = (entry: AccountDirectoryEntry) =>
     entry.kind === "person" ? { admin: t().admin, member: t().member, guest: t().guest }[entry.role] : "";
-  /** What an account is in the list: a person's role, or the kind of a service account (its mark shows it too). */
+  /** What an account is in the list: a person's role, or that it is a service account. */
   const roleCell = (entry: AccountDirectoryEntry) => (entry.kind === "person" ? roleWord(entry) : kindWord(t(), entry));
   /** A person's first groups by name, as many as their stack shows. */
   const groupWords = (entry: AccountDirectoryEntry) =>
@@ -316,10 +308,13 @@ export default function UsersScreen(props: UsersScreenProps) {
       timeZone: props.timeZone,
       now: now(),
     });
-  /** The second line on the phone: a person's role and groups, a service account's kind (and an API key's app). */
+  /** Who owns a service account: the organization, or the kind and ID of an object. Only its app knows the title. */
+  const ownerWords = (entry: AccountDirectoryEntry & { kind: "organization" | "object" }) =>
+    entry.object ? `${entry.object.type} · ${entry.object.id}` : t().organization;
+  /** The second line on the phone: a person's role and groups, that it is a service account and whose. */
   const about = (entry: AccountDirectoryEntry) =>
     entry.kind !== "person"
-      ? [kindWord(t(), entry), entry.resource?.appId].filter(Boolean).join(" · ")
+      ? `${kindWord(t(), entry)} · ${ownerWords(entry)}`
       : [roleWord(entry), groupCount(entry) > 3 ? t().groupsCount({ count: number(groupCount(entry)) }) : groupWords(entry)]
           .filter(Boolean)
           .join(" · ");
@@ -334,7 +329,6 @@ export default function UsersScreen(props: UsersScreenProps) {
   };
   // Only a change in the column set replaces a heading. A new direction updates its existing link.
   const withPeople = createMemo(() => state().filters.kind?.includes("person") ?? true);
-  const withKeys = createMemo(() => state().filters.kind?.includes("api-key") ?? true);
   const order = tableOrder({
     query: query(),
     state: displayed,
@@ -342,7 +336,6 @@ export default function UsersScreen(props: UsersScreenProps) {
     href,
     onChange: change,
   });
-  const resourceWords = (resource: { appId: string; type: string }) => `${resource.appId} · ${resource.type}`;
   /** How many accounts the list shows: a count, so it stands quiet beside the statement of the day. */
   const counted = () => {
     const shown = entries()?.length ?? 0;
@@ -491,10 +484,10 @@ export default function UsersScreen(props: UsersScreenProps) {
             rowKey={(row) => row.key}
             sticky
             group={grouped() ? groupOf : undefined}
-            open={(row) => ({ href: recordHref(row.entry, context()) })}
+            open={(row) => ({ href: userDetailHref(row.entry.id, context()) })}
             empty={
-              currentView() === "agents" && !changed()
-                ? { illustration: <Illustration name="welcome" />, text: t().noAgents }
+              currentView() === "service-accounts" && !changed()
+                ? { illustration: <Illustration name="welcome" />, text: t().noServiceAccounts }
                 : changed()
                   ? {
                       illustration: <Illustration name={state().search ? "search" : "filter"} />,
@@ -536,23 +529,18 @@ export default function UsersScreen(props: UsersScreenProps) {
                                 `${row.entry.uid} · ${row.entry.provider === "ipa" ? "FreeIPA" : t().local}`,
                               ] as const,
                             }
-                          : row.entry.resource
-                            ? { lines: ["–", resourceWords(row.entry.resource)] as const }
-                            : "–",
+                          : { lines: ["–", `${t().belongsTo}: ${ownerWords(row.entry)}`] as const },
                       drop: true,
                     },
                   ]
-                : withKeys()
-                  ? [
-                      {
-                        title: t().app,
-                        width: { min: 160, default: 220 },
-                        cell: (row: UserRow) =>
-                          row.entry.kind !== "person" && row.entry.resource ? resourceWords(row.entry.resource) : "–",
-                        drop: true,
-                      },
-                    ]
-                  : []),
+                : [
+                    {
+                      title: t().belongsTo,
+                      width: { min: 160, default: 220 },
+                      cell: (row: UserRow) => (row.entry.kind === "person" ? "–" : ownerWords(row.entry)),
+                      drop: true,
+                    },
+                  ]),
               {
                 title: withPeople() ? t().role : t().kind,
                 width: { min: 90, default: 100 },

@@ -115,20 +115,19 @@ const seeds: Seed[] = [
 
 const service = (
   index: number,
-  kind: "agent" | "api-key",
+  kind: "organization" | "object",
   name: string,
   status: "active" | "disabled" | "waiting",
   lastUsed: number | null,
-  // an API key account belongs to one resource of an app
-  resource: { appId: string; type: string; id: string } | null = kind === "api-key"
-    ? { appId: "finanzen", type: "ledger", id: "2026" }
-    : null,
+  // the kind and ID of the object an account belongs to; one of the organization has none
+  object: { type: string; id: string } | null = kind === "object" ? { type: "finanzen:ledger", id: "2026" } : null,
 ): AccountDirectoryEntry => ({
   kind,
   id: `0b2f5c7e-0000-4000-8000-${String(index).padStart(12, "0")}`,
   name,
-  resource,
+  object,
   status,
+  waitsForApp: status === "waiting",
   avatarHash: null,
   lastUsed: lastUsed === null ? null : daysAgo(lastUsed),
   createdAt: daysAgo(90 + index),
@@ -136,16 +135,16 @@ const service = (
 
 export const FIXTURE_PEOPLE: AccountDirectoryPerson[] = seeds.map((seed, index) => person(seed, index));
 export const FIXTURE_SERVICE_ACCOUNTS: AccountDirectoryEntry[] = [
-  service(1, "agent", "Wochenbericht", "active", 1),
-  service(2, "agent", "Festplaner", "active", null),
-  service(3, "api-key", "Import Buchhaltung", "disabled", 60),
-  service(4, "agent", "Nachbestellung", "active", 0),
-  service(5, "agent", "Rechnungsexport", "disabled", 21),
-  service(6, "api-key", "Kalender-Abo Werkstatt", "active", 2, { appId: "spaces", type: "calendar", id: "werkstatt" }),
-  service(7, "agent", "Posteingang sortieren", "active", 0),
-  service(8, "agent", "Inventur-Assistent", "active", 4),
-  service(9, "agent", "Angebotsentwurf", "active", 1),
-  service(10, "api-key", "Formular Auftrag annehmen", "active", 0, { appId: "grids", type: "form", id: "auftrag-annehmen" }),
+  service(1, "organization", "Wochenbericht", "active", 1),
+  service(2, "organization", "Festplaner", "active", null),
+  service(3, "object", "Import Buchhaltung", "disabled", 60),
+  service(4, "organization", "Nachbestellung", "active", 0),
+  service(5, "organization", "Rechnungsexport", "disabled", 21),
+  service(6, "object", "Kalender-Abo Werkstatt", "active", 2, { type: "spaces:space", id: "werkstatt" }),
+  service(7, "organization", "Posteingang sortieren", "active", 0),
+  service(8, "organization", "Inventur-Assistent", "active", 4),
+  service(9, "organization", "Angebotsentwurf", "active", 1),
+  service(10, "object", "Formular Auftrag annehmen", "active", 0, { type: "grids:form", id: "auftrag-annehmen" }),
 ];
 export const FIXTURE_ACCOUNTS: AccountDirectoryEntry[] = withSharedAddresses([...FIXTURE_PEOPLE, ...FIXTURE_SERVICE_ACCOUNTS]);
 
@@ -237,13 +236,12 @@ const worstSeeds: Seed[] = [
 ];
 const worstAccounts: AccountDirectoryEntry[] = [
   ...worstSeeds.map((seed, index) => person(seed, index, "44444444-4444-4444-8444-")),
-  service(11, "agent", "Benachrichtigungseinstellungen-Synchronisierung für Lager und Versand", "active", 0),
-  service(12, "api-key", "X", "disabled", null, {
-    appId: "spaces",
-    type: "space-calendar-subscription-export",
+  service(11, "organization", "Benachrichtigungseinstellungen-Synchronisierung für Lager und Versand", "active", 0),
+  service(12, "object", "X", "disabled", null, {
+    type: "spaces:space-calendar-subscription-export",
     id: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
   }),
-  service(13, "api-key", "Terminübersicht", "waiting", 2, { appId: "spaces", type: "calendar", id: "werkstatt" }),
+  service(13, "object", "Terminübersicht", "waiting", 2, { type: "spaces:space", id: "werkstatt" }),
 ];
 export const FIXTURE_WORST_ACCOUNTS: AccountDirectoryEntry[] = withSharedAddresses(worstAccounts);
 /** The worst case in a Cloud of 1,284 accounts (break-ui "huge"): the first page holds 100 of them. */
@@ -252,7 +250,7 @@ export const FIXTURE_HUGE_ACCOUNTS: AccountDirectoryEntry[] = withSharedAddresse
   ...Array.from({ length: 1284 - worstAccounts.length }, (_, index) => {
     const base = seeds[index % 14]!;
     if (index % 50 === 49)
-      return service(1000 + index, index % 100 === 99 ? "api-key" : "agent", `Agent ${index + 1}`, "active", index % 30);
+      return service(1000 + index, index % 100 === 99 ? "object" : "organization", `Dienstkonto ${index + 1}`, "active", index % 30);
     return person(
       { ...base, name: `Aushilfe ${index + 1}`, uid: `aushilfe${index + 1}`, mail: `aushilfe${index + 1}@${DOMAIN}`, last: index % 200 },
       index,
@@ -319,7 +317,7 @@ export const fixtureDirectory = (
     if (entry.kind !== "person") {
       if (personOnly) return false;
       if (query.statuses && !query.statuses.some((status) => SERVICE_STATUSES.includes(status))) return false;
-      return !search || `${entry.name} ${entry.resource?.appId ?? ""}`.toLowerCase().includes(search);
+      return !search || `${entry.name} ${entry.object?.type ?? ""}`.toLowerCase().includes(search);
     }
     if (query.statuses && !query.statuses.some((status) => PERSON_STATUSES.includes(status))) return false;
     if (search && !`${entry.displayName} ${entry.mail} ${entry.uid}`.toLowerCase().includes(search)) return false;

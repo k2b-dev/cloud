@@ -1,8 +1,8 @@
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
-import { isAgentServiceAccountKind, type ServiceAccount } from "@k2b/cloud/contracts";
+import type { ServiceAccount } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
-import { accountsAppService as accountsService, coreSettings } from "@k2b/cloud/services";
+import { accountsAppService as accountsService } from "@k2b/cloud/services";
 import { getServiceAccountAvatarState } from "@k2b/cloud/services/accounts/avatar";
 import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
@@ -12,28 +12,28 @@ import { accountsNavigationItems } from "../accounts-nav";
 import { accountsMessages } from "../messages";
 import { firstKeyPage } from "../service-accounts/account-keys.server";
 import { firstDirectoryPage } from "../service-accounts/directory-access.server";
-import AgentScreen from "./AgentScreen.island";
-
-/** The service accounts the account record opens as an agent: the kinds the agent page opened, nothing more. */
-export const isAgentRecordKind = (account: Pick<ServiceAccount, "kind">): boolean => isAgentServiceAccountKind(account.kind);
+import OrganizationAccountScreen from "./OrganizationAccountScreen.island";
 
 /**
- * The agent kind of the account record at `/app/accounts/users/:id`: its name, picture and state, the first page of its
+ * The record of a service account of the organization at `/app/accounts/users/:id`: its name, picture and state, the first page of its
  * API keys and of its directory access (both through the services their sections page with), and who created it.
- * The caller resolved the account and checked its kind.
+ * The caller resolved the account and checked its owner.
  */
-export const renderAgentRecord = async <E extends AuthContext>(c: Context<E>, account: ServiceAccount, pendingRequests: number) => {
+export const renderOrganizationAccountRecord = async <E extends AuthContext>(
+  c: Context<E>,
+  account: ServiceAccount,
+  pendingRequests: number,
+) => {
   const { locale, t } = accountsMessages.resolve([getLocale(c)]);
   const timeZone = getTimeZone(c);
   const actor = expectUserBackedActor(c);
   const now = new Date();
   // the open requests badge came with the record's first round
-  const [picture, creator, modelsAvailable, keys, directory] = await Promise.all([
+  const [picture, creator, keys, directory] = await Promise.all([
     getServiceAccountAvatarState({ id: account.id }),
     account.createdBy ? accountsService.user.get({ id: account.createdBy }) : Promise.resolve(null),
-    coreSettings.get<boolean>("ai.openai_api_enabled"),
     // A failed read shows "could not be loaded" in the section; the head and the picture stay.
-    firstKeyPage({ kind: "agent", id: account.id }, { locale, timeZone, now }, c.req.query("key")),
+    firstKeyPage({ kind: "organization", id: account.id }, { locale, timeZone, now }, c.req.query("key")),
     firstDirectoryPage(actor, account.id),
   ]);
 
@@ -50,8 +50,8 @@ export const renderAgentRecord = async <E extends AuthContext>(c: Context<E>, ac
       ]}
     >
       <AccountsNavigation items={accountsNavigationItems(t, { active: "users", pendingRequests, isAdmin: true })} />
-      <AgentScreen
-        agent={{
+      <OrganizationAccountScreen
+        account={{
           id: account.id,
           name: account.name,
           active: account.status === "active",
@@ -61,7 +61,6 @@ export const renderAgentRecord = async <E extends AuthContext>(c: Context<E>, ac
         }}
         keys={keys}
         directory={directory}
-        modelsAvailable={modelsAvailable === true}
         timeZone={timeZone}
         openKey={c.req.query("key")}
         pendingRequests={pendingRequests}

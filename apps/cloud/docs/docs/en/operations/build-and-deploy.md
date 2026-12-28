@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Build and deploy
@@ -117,7 +117,7 @@ stays listed. A later live lease restores a hidden listing automatically.
 ## Updating sharing controls
 
 Applications rebuilt with the current Cloud package include service accounts
-and agents in their shared permission picker and access CLI by default. Deploy
+in their shared permission picker and access CLI by default. Deploy
 the rebuilt applications to update these surfaces; existing grants do not
 change. Update Core before the consuming applications to provide the directory
 kind and status filters. The permission editor searches active accounts for new
@@ -133,8 +133,8 @@ applications using the new Cloud access resolver. The shared resolver queries
 this table for machine subjects; consumers require the Core migration even
 before the first machine member is added.
 
-The updated applications resolve local group grants for active standalone
-and agent accounts. Spaces assignee eligibility and group coverage include
+The updated applications resolve local group grants for active accounts
+of the organization. Spaces assignee eligibility and group coverage include
 these members. Existing memberships and grants are preserved. IPA groups, directory
 visibility, human group management, resource bindings, and credential scope
 limits keep their existing rules.
@@ -411,7 +411,7 @@ prefixes and proxies public traffic.
 ### Update resource access management
 
 Rebuilt Spaces, Notebooks, and Contacts accept access-management calls from
-standalone accounts and agents with the resource's admin permission and a
+accounts of the organization with the resource's admin permission and a
 matching credential scope. Personal API-key management retains its existing
 user requirement. These route changes require no application schema migration.
 
@@ -602,10 +602,10 @@ Channels require a nonempty name and purpose. Channels cannot create threads,
 and chats with existing threads cannot become channels (`THREADS_UNAVAILABLE`).
 
 Member inputs also accept `{ type: "service_account", serviceAccountId }`.
-Standalone and agent accounts can read, write, and manage according to their
+Accounts of the organization can read, write, and manage according to their
 membership. Resource-bound accounts can be added to their own conversation.
-Member responses include `serviceAccountKind`; an active standalone or agent
-manager can receive management when another member leaves.
+Member responses include `serviceAccountKind`; an active manager of this
+sort can receive management when another member leaves.
 
 ## AI runtime upgrade to Nessi 5
 
@@ -1001,7 +1001,7 @@ Anyone who can read a text message can react, including read-only members,
 channel audience readers, guests and service accounts. Credentials also need
 `write` or `admin` scope: reacting writes the reader's own state, so a
 read-scoped token cannot react. Resource grants still need only `read`.
-User-delegated credentials react as their person; other service and agent
+User-delegated credentials react as their person; other
 credentials react as their service account. Reacting does not join a channel.
 
 Use these endpoints below `/api/chat/conversations/:conversation/messages/:message`:

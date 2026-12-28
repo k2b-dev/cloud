@@ -44,7 +44,7 @@ access changes before asking someone to open the notebook.
 All notes in one notebook share these rights. A note link grants no access.
 Give another account Manage before removing the last manager; otherwise the
 change fails with `LAST_MANAGER`. For credentials, see
-[share with an integration or agent](/en/apps/notebooks/automation#share-a-notebook-with-an-integration-or-agent).
+[share with a service account](/en/apps/notebooks/automation#share-a-notebook-with-a-service-account).
 
 ## Use Notebooks
 

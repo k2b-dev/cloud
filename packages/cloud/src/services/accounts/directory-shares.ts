@@ -1,5 +1,6 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
+import { isOrganizationAccount } from "../../access/service-account-facts";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { signedInScopes } from "../../server/credential-scope";
@@ -7,6 +8,7 @@ import type { RequestActor } from "../../server/middleware/auth";
 import { audit } from "../audit";
 
 import * as entities from "./entities";
+import { organizationAccountSql } from "./group-sql";
 
 export const DirectorySharePrincipalSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("user"), userId: z.uuid() }).strict(),
@@ -18,7 +20,7 @@ type Administrator = Pick<User, "id" | "uid" | "provider" | "roles">;
 const administrator = (actor: Administrator) => actor.roles.includes("admin");
 const auditActor = (actor: Administrator) => ({ userId: actor.id, uid: actor.uid, provider: actor.provider, roles: actor.roles });
 const recipientExists = async (id: string) => {
-  const [row] = await sql`SELECT id FROM auth.service_accounts WHERE id=${id}::uuid AND kind IN ('standalone','agent')`;
+  const [row] = await sql`SELECT sa.id FROM auth.service_accounts sa WHERE sa.id=${id}::uuid AND ${organizationAccountSql()}`;
   return Boolean(row);
 };
 
@@ -33,12 +35,14 @@ export const directoryShares = {
         group_id: string | null;
         service_account_id: string | null;
         label: string;
-        service_account_kind: string | null;
+        service_account_owner: "person" | "object" | "organization" | null;
         total: number;
       }[]
     >`SELECT share.id, share.user_id, share.group_id, share.service_account_id,
         COALESCE(NULLIF(u.display_name,''),u.uid,g.label,g.name,sa.name) AS label,
-        sa.kind AS service_account_kind, count(*) OVER()::int AS total
+        CASE WHEN sa.id IS NULL THEN NULL WHEN sa.owned_by_user_id IS NOT NULL THEN 'person'
+          WHEN sa.owned_by_type IS NOT NULL THEN 'object' ELSE 'organization' END AS service_account_owner,
+        count(*) OVER()::int AS total
       FROM auth.directory_shares share
       LEFT JOIN auth.users u ON u.id=share.user_id
       LEFT JOIN auth.groups g ON g.id=share.group_id
@@ -57,7 +61,7 @@ export const directoryShares = {
       items: rows.map((row) => ({
         id: row.id,
         label: row.label,
-        serviceAccountKind: row.service_account_kind,
+        serviceAccountOwner: row.service_account_owner,
         principal: row.user_id
           ? { type: "user" as const, userId: row.user_id }
           : row.group_id
@@ -138,8 +142,7 @@ export const directoryShares = {
     const result = await (async () => {
       if (
         actor.kind !== "service_account" ||
-        actor.delegatedUser ||
-        !["standalone", "agent"].includes(actor.serviceAccount.kind ?? "") ||
+        !isOrganizationAccount(actor.serviceAccount) ||
         !(actor.scopes.includes("read") || signedInScopes({ actor, scopes: actor.scopes }) === null)
       )
         return fail(err.forbidden("Directory read access required"));

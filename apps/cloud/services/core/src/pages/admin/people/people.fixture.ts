@@ -31,8 +31,8 @@ const entry = (
     id: id(made),
     kind,
     name,
-    handle: kind === "agent" ? null : handle,
-    mail: kind === "agent" ? null : `${handle}@solberg-kramer.example`,
+    handle: kind === "service_account" ? null : handle,
+    mail: kind === "service_account" ? null : `${handle}@solberg-kramer.example`,
     avatarHash: null,
     source: "core",
     admin: false,
@@ -59,13 +59,13 @@ export const needing: PeopleEntry[] = [
     why: "ends",
     at: lastDay("2026-12-05"),
   }),
-  entry("Import Buchhaltung", "agent", ["alle-im-haus"], 0, { why: "key", at: day(5) }),
+  entry("Import Buchhaltung", "service_account", ["alle-im-haus"], 0, { why: "key", at: day(5) }),
   entry("Henrik Brandt", "person", ["buero"], -118, { admin: true, why: "admin", at: day(-118) }),
   entry("Felix Thom", "guest", ["alle-im-haus"], null, { mail: "f.thom@holzwerk.example", why: "invited", at: day(-34) }),
 ];
 export const others: PeopleEntry[] = [
   entry("Ada Renz", "person", ["werkstatt"], 0, { admin: true }),
-  entry("Angebotsentwurf", "agent", ["alle-im-haus"], -1),
+  entry("Angebotsentwurf", "service_account", ["alle-im-haus"], -1),
   entry("Anika Weber", "person", ["buero", "werkstatt"], -15),
   entry("Clara Neumann", "person", ["buero"], -2, { admin: true }),
   entry("Erik Lang", "person", ["ipa-labor", "lehrlinge", "alle-im-haus"], -77, { source: "freeipa", expires: lastDay("2027-09-30") }),
@@ -84,7 +84,7 @@ export const others: PeopleEntry[] = [
   entry("Mira Solberg", "person", ["buero"], -14, { locked: true }),
   entry("Petra Lindqvist", "guest", ["empfang"], -6, { mail: "petra@lindqvist-metall.example", expires: lastDay("2027-06-30") }),
   entry("Sami Yilmaz", "guest", ["fotostudio"], -1, { mail: "s.yilmaz@bildhaus.example", expires: lastDay("2027-02-28") }),
-  entry("Wochenbericht", "agent", ["werkstatt", "alle-im-haus"], 0),
+  entry("Wochenbericht", "service_account", ["werkstatt", "alle-im-haus"], 0),
 ];
 /** Worst cases: long names and addresses without a space, one letter, other scripts, an emoji with joiners, far dates. */
 export const extremes: PeopleEntry[] = [
@@ -114,15 +114,15 @@ const ends = (days: Record<number, number>) => Array.from({ length: 30 }, (_, in
 export const overview: PeopleOverview = {
   person: { total: 128, needs: 1, ends: ends({ 27: 1 }) },
   guest: { total: 176, needs: 3, ends: ends({ 1: 1, 3: 1, 15: 1, 27: 1, 29: 4 }) },
-  agent: { total: 8, needs: 1, ends: ends({}) },
+  service_account: { total: 8, needs: 1, ends: ends({}) },
 };
 export const worstOverview: PeopleOverview = {
   person: { total: 4_120, needs: 12_345, ends: ends(Object.fromEntries(Array.from({ length: 30 }, (_, index) => [index, 1_234]))) },
   guest: { total: 8_312, needs: 0, ends: ends({}) },
-  agent: { total: 48, needs: 0, ends: ends({}) },
+  service_account: { total: 48, needs: 0, ends: ends({}) },
 };
 const zero = { total: 0, needs: 0, ends: ends({}) };
-export const emptyOverview: PeopleOverview = { person: { ...zero, total: 128 }, guest: { ...zero, total: 176 }, agent: zero };
+export const emptyOverview: PeopleOverview = { person: { ...zero, total: 128 }, guest: { ...zero, total: 176 }, service_account: zero };
 
 export const page = (items: PeopleEntry[], total: number | null = items.length, next: string | null = null): PeoplePage => ({
   items,
@@ -139,13 +139,16 @@ const opened = (name: string, over: Partial<PersonRecord> = {}, beside: Partial<
     failed: false,
     record: {
       ...entry,
-      givenname: entry.kind === "agent" ? null : (entry.name.split(" ")[0] ?? null),
-      sn: entry.kind === "agent" ? null : entry.name.split(" ").slice(1).join(" "),
+      givenname: entry.kind === "service_account" ? null : (entry.name.split(" ")[0] ?? null),
+      sn: entry.kind === "service_account" ? null : entry.name.split(" ").slice(1).join(" "),
       createdAt: "2026-09-01T08:00:00.000Z",
       lockedAt: null,
       groups: [],
       inherited: [],
-      passkeys: { count: entry.kind === "agent" || !entry.lastSeen ? 0 : 1, lastUsedAt: entry.kind === "agent" ? null : entry.lastSeen },
+      passkeys: {
+        count: entry.kind === "service_account" || !entry.lastSeen ? 0 : 1,
+        lastUsedAt: entry.kind === "service_account" ? null : entry.lastSeen,
+      },
       ...over,
     },
     confirming: [],
@@ -172,7 +175,6 @@ const key = (name: string, over: Partial<NonNullable<OpenPerson["keys"]>["items"
   id: id(600 + name.length),
   name,
   prefix: "cld_19bd…",
-  modelsOnly: false,
   lastUsedAt: day(-1),
   expiresAt: null,
   ...over,
@@ -197,12 +199,12 @@ export const ending = opened("Tom Oswald", { groups: [standing("lager", "Warenei
 export const lockedPerson = opened("Mira Solberg", { lockedAt: day(-14) });
 export const invitedGuest = opened("Felix Thom");
 export const awayAdmin = opened("Henrik Brandt");
-export const agentOpen = opened(
+export const accountOpen = opened(
   "Import Buchhaltung",
-  { groups: [standing("alle-im-haus", "Personen, Gäste und Agenten")] },
+  { groups: [standing("alle-im-haus", "Personen, Gäste und Dienstkonten")] },
   {
     keys: {
-      items: [key("Nachtlauf", { expiresAt: day(5) }), key("Monatsabschluss", { modelsOnly: true, lastUsedAt: null })],
+      items: [key("Nachtlauf", { expiresAt: day(5) }), key("Monatsabschluss", { lastUsedAt: null })],
       total: 2,
     },
   },

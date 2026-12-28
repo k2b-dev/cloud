@@ -444,7 +444,7 @@ export function createAccessDialogState(
       return isCodeAccount(row.display.serviceAccountKind)
         ? t().serviceAccount
         : ((row.display.serviceAccountKind && serviceAccountKindDisplay(row.display.serviceAccountKind, access()).label) ??
-            (options?.grouped ? "" : t().agent));
+            (options?.grouped ? "" : t().serviceAccount));
     return "";
   };
   /**

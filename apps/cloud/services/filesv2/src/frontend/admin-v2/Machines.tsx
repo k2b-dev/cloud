@@ -29,7 +29,7 @@ type Level = "read" | "write" | "admin";
 const endpoint = apiClient.admin["machine-storage"];
 
 /**
- * Ablagen › Maschinen: storages of agents and standalone service accounts, each with its state; one open beside the
+ * Ablagen › Maschinen: storages of service accounts of the organization, each with its state; one open beside the
  * list with its folder permissions (who, which path, which level), "Zugriff erteilen" and a revoke per permission.
  * "+ Maschinenablage" in the head makes a new one. Ported from cloud-dev/files-admin-v2 v2 (screen 05); before, this
  * lived folded away in the settings. The storages screen draws the list and the open storage in its Canvas; this
@@ -227,7 +227,7 @@ export const createMachines = (props: {
             single
             value={owner()}
             onChange={setOwner}
-            // only an agent or a standalone service account can own a machine storage (the API refuses every other owner)
+            // only a service account of the organization can own a machine storage (the API refuses every other owner)
             serviceAccountKinds={["standalone", "agent"]}
             allowPublic={false}
             allowAuthenticated={false}

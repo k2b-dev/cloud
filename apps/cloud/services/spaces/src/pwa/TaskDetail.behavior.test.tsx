@@ -194,7 +194,7 @@ test("an agent among the assignees shows its robot in a square, a person their r
       ...task,
       people: [
         { id: "22222222-2222-4222-8222-222222222222", kind: "user", displayName: "Lena Example", avatarHash: "lena-rev" },
-        { id: agentId, kind: "service_account", displayName: "Release agent", avatarHash: null },
+        { id: agentId, kind: "service_account", displayName: "Release bot", avatarHash: null },
       ],
     },
   });

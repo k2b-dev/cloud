@@ -56,9 +56,10 @@ const purpose = (statement: string): string => {
     [/^SELECT c\.id, c\.service_account_id/, "API keys: first page"],
     [/audit\.events/, "activity: newest five, no count"],
     [/^SELECT sa\.id, sa\.name, sa\.kind, sa\.status, sa\.delegated_user_id/, "a service account by id"],
+    [/^SELECT sa\.id, sa\.name, sa\.status, sa\.awaits_app/, "a service account with its owner"],
     [/^SELECT ug\.group_id FROM auth\.user_groups_v2/, "groups: direct group ids"],
-    [/avatar_kind, avatar_config/, "agent picture"],
-    [/kind IN \('standalone','agent'\)/, "directory access: the agent check"],
+    [/avatar_kind, avatar_config/, "the picture of the account"],
+    [/^SELECT sa\.id FROM auth\.service_accounts sa WHERE sa\.id=/, "directory access: the owner check"],
     [/auth\.directory_shares/, "directory access: count"],
     [/^SELECT share\.id/, "directory access: first page"],
   ];
@@ -99,12 +100,12 @@ suite("the account record's statement budget on its real route (integration)", (
     for (const id of users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 
-  test("a person's record and an agent's record read their areas in a known list of statements", async () => {
+  test("a person's record and the records of service accounts read their areas in a known list of statements", async () => {
     const adminId = await person("Ada", true);
     const personId = await person("Milan");
-    const [agent] = await sql<{ id: string }[]>`
+    const [organization] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, created_by) VALUES (${`Wochenbericht ${tag}`}, 'agent', ${adminId}::uuid) RETURNING id`;
-    accounts.push(agent!.id);
+    accounts.push(organization!.id);
     const [resource] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
       VALUES (${`Inventar ${tag}`}, 'resource_bound', 'pulse', 'base', ${`inventar-${tag}`}) RETURNING id`;
@@ -117,7 +118,9 @@ suite("the account record's statement budget on its real route (integration)", (
         report[`person ${tab || "overview"}`] = (await statementsOf(`/app/accounts/users/${personId}${tab}`, headers, `Milan ${tag}`))
           .map(purpose)
           .sort();
-      report.agent = (await statementsOf(`/app/accounts/users/${agent!.id}`, headers, `Wochenbericht ${tag}`)).map(purpose).sort();
+      report.organization = (await statementsOf(`/app/accounts/users/${organization!.id}`, headers, `Wochenbericht ${tag}`))
+        .map(purpose)
+        .sort();
       report.resource = (await statementsOf(`/app/accounts/users/${resource!.id}`, headers, `Inventar ${tag}`)).map(purpose).sort();
       expect(report).toEqual(EXPECTED);
     } finally {
@@ -129,9 +132,9 @@ suite("the account record's statement budget on its real route (integration)", (
 /**
  * A person's record reads the head (the person, the badge, the account categories, plus the session person and the
  * screen preferences of every page) and only the open tab, in two rounds: the person and the badge, then the rest at
- * once. v1 read every area on every load: 16 statements. The agent kind reads 12 (v1's agent page 8: the record
- * first asks whether the id is a person, and its directory access, which v1 showed elsewhere, adds three), the API key
- * kind 7; both in three rounds (person and badge, the account, its areas).
+ * once. v1 read every area on every load: 16 statements. The record of an account of the organization reads 12 (its v1 page 8: the record
+ * first asks whether the id is a person, and its directory access, which v1 showed elsewhere, adds three), that of an
+ * object 8; both in three rounds (person and badge, the account, its areas).
  */
 const HEAD = [
   "a person by id",
@@ -163,25 +166,26 @@ const EXPECTED: Record<string, string[]> = {
   "person ?tab=keys": sorted([...HEAD, "API keys: count", "API keys: first page"]),
   // 9: both kinds of device and the sign-in app's settings
   "person ?tab=devices": sorted([...HEAD, "Cloud app devices", "settings: sign-in app", "settings: sign-in app", "sign-in devices"]),
-  agent: [
+  organization: [
     "API keys: count",
     "API keys: first page",
     "a person by id",
     "a person by id",
     "a service account by id",
-    "agent picture",
     "directory access: count",
     "directory access: first page",
-    "directory access: the agent check",
+    "directory access: the owner check",
     "nav: open requests badge",
     "session: the signed-in person",
     "shell: screen preferences",
+    "the picture of the account",
   ],
   resource: sorted([
     "API keys: count",
     "API keys: first page",
     "a person by id",
     "a service account by id",
+    "a service account with its owner",
     "nav: open requests badge",
     "session: the signed-in person",
     "shell: screen preferences",

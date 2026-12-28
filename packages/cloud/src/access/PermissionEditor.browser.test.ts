@@ -141,7 +141,7 @@ describe("PermissionEditor rows in a browser", () => {
     // A short label stays whole next to a long name.
     expect(rows[1]!.parts).toEqual([
       { text: longName, whole: false },
-      { text: "(Agent)", whole: true },
+      { text: "(Service account)", whole: true },
     ]);
   });
 

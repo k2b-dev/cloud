@@ -27,10 +27,10 @@ List bases with `cld pulse list --json`. Resolve an exact name or returned ID;
 use `cld pulse use <base>` or pass `--base <base>` explicitly. Inspect
 `cld pulse get --json` before changing retention, clearing, or deleting.
 
-By default, people and agents with write/admin credential scope can create a
-base and receive its admin access. A delegated agent creates for its person.
-Cloud administrators can restrict creation; every service account counts as an
-agent under the people-only policy. Source-bound credentials cannot create bases.
+By default, people and service accounts with write/admin credential scope can create a
+base and receive its admin access. A personal API key creates for its person.
+Cloud administrators can restrict creation; the people-only policy excludes every
+service account. Source-bound credentials cannot create bases.
 Base access and credential scopes both constrain later operations.
 
 ## Know what a base contains
@@ -48,7 +48,7 @@ cursor for the next one, so use `ORDER BY` for stable pages. In Code pages and
 automations prefer the base target: `pulse.base(baseId).sql.run({ sql })` (also
 `.source.list`, `.alert.list`, `.schema.read`). In either
 form Cloud shows a page only to people who may read that base. Resolve the base first; read
-grants and credential scopes apply equally to agents and people. Query only
+grants and credential scopes apply equally to service accounts and people. Query only
 that base's `samples`, `rollups`, `series`, `events`, `states`, and `sources`
 views. There is no access to sensitive fields, payloads, internal tables,
 credentials, or another base. For two bases, make two calls with their own

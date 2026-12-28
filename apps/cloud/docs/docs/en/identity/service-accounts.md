@@ -1,43 +1,49 @@
 ---
-title: Agents
-navTitle: Agents
+title: Service accounts
+navTitle: Service accounts
 section: Identity and access
 order: 352
-description: Give an integration or a coding agent its own account with an OAuth client or API keys, and grant it access like a person.
-tags: [identity, service-accounts, agents, oauth, client-credentials]
+description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
+tags: [identity, service-accounts, oauth, client-credentials]
 updated: 2026-12-28
 ---
 
-# Agents
+# Service accounts
 
 See [Who may do what](/en/docs/identity/access-model) for the access model.
 
-An agent is an account without a person. An administrator creates it for a
-program, such as a coding agent or an integration. It has a name and a
-picture, and it signs in with an API key or an OAuth client. Grant it access
+A program signs in to Cloud with a service account. Every service account has an
+owner:
+
+| Owner | Example | Who creates it |
+| --- | --- | --- |
+| A person | The account of a personal API key | The person, under **My account** |
+| An object of an application | The account of an API key at a Space | A person who manages the object |
+| The organization | The account of a nightly export or a coding agent | An administrator |
+
+Two sorts of accounts are created by Cloud itself: the account with which an
+application signs in, and the [account of Code](#code-accounts).
+
+This page is mostly about accounts of the organization. Such an account has a name
+and a picture, and it signs in with an API key or an OAuth client. Grant it access
 exactly like a person, through Space membership, Notebook access, or any other
-resource grant. A new agent starts with nothing.
+resource grant. A new account starts with nothing.
 
-Every agent shows a picture, never a bare icon: a robot drawn from its account
-ID, or a photo. Administrators change it on the agent's page under
-**Accounts → Agents** or with `cld admin agents avatar`; see
-[Profile pictures](/en/docs/identity/profile-pictures). People recognize the
-agent by name and picture in assignee lists, activity, and audit trails.
-
-A service account is the account that Code of a resource or an app runs as. It
-has no sign-in and no API key; see [Code accounts](#code-accounts).
+An account of the organization always shows a picture, never a bare icon: a robot
+drawn from its ID, or a photo. Administrators change it on the record of the account
+under **Accounts → Users** or with `cld admin service-accounts avatar`; see
+[Profile pictures](/en/docs/identity/profile-pictures). People recognize the account
+by name and picture in assignee lists, activity, and audit trails.
 
 ## Technical names
 
-The API and the CLI keep one technical name, `service_account`, for every
-account without a person; in prose, "service account" means only the account
-of Code. An agent authenticates as a `service_account` actor
-with `delegatedUser: null`, and its `accessSubject` is
-`{ type: "service_account", serviceAccountId }`. The `serviceAccount.kind` field
-tells the cases apart:
+The API and the CLI have one technical name, `service_account`, for every
+account of a program. An account of the organization authenticates as a
+`service_account` actor with `delegatedUser: null`, and its `accessSubject` is
+`{ type: "service_account", serviceAccountId }`. Ask for the owner of an account with
+`serviceAccount.owner`. The older field `serviceAccount.kind` says less:
 
-- `agent` is an agent; accounts created before agents existed carry
-  `standalone` and behave the same. Interfaces show both as "Agent".
+- `agent` and `standalone` are accounts of the organization. Both behave the same.
 - `user_delegated` carries one API key of a person, has the name of that key and
   acts with the person's current access. A person has one such account for each
   key.
@@ -50,10 +56,10 @@ tells the cases apart:
 - `null` is an account of a person with rights of its own. None of the other
   cases fits it, so ask for `owner` and `access` instead of the kind.
 
-A third-party app shows `agent` and `standalone` the same way, as "Agent" with
-the robot icon: use `isAgentServiceAccountKind(kind)` from
-`@k2b/cloud/contracts` in the browser, or `STANDALONE_SERVICE_ACCOUNT_KINDS`
-from `@k2b/cloud/services` to filter both on the server.
+A third-party app shows `agent` and `standalone` the same way, as "Service account"
+with the robot icon: use `isAgentServiceAccountKind(kind)` from
+`@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
+`@k2b/cloud/services` on the server.
 
 Application code that treats "not user-delegated" as "an API key at a
 resource" is wrong: check `serviceAccount.kind === "resource_bound"` before
@@ -70,7 +76,7 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | --- | --- | --- | --- | --- |
 | Uses the rights of its owner (`access: "owner"`), such as a personal API key | Shares of the person count instead | Yes, as the person | Yes, as the person | Yes |
 | Owned by a person, with rights of its own (`access: "own"`) | Yes, View or Edit, while its [basis](#an-account-of-a-person-with-rights-of-its-own) counts | No | No | Yes, but only for reading |
-| Owned by the organization, such as an agent | Yes | Yes | No | Yes |
+| Owned by the organization | Yes | Yes | No | Yes |
 | Owned by an object or an app, such as an API key at a Space | Yes | No | No | Yes |
 | Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
 
@@ -87,7 +93,7 @@ Core or another application manages, and for an account that a person owns.
 explains what such an account is for. In an application it is a service account
 with `owner.kind === "person"`, `access === "own"`, and `kind === null`.
 `delegatedUser` is `null` and `accessSubject` is the account itself. So code that
-loads something personal finds no person and must refuse, as for an agent.
+loads something personal finds no person and must refuse, as for an account of the organization.
 `auth.requireUser()` does that for you. The name of the owner is in
 `account.ownerName` of the [caller](/en/docs/identity/authentication); the ID of
 the owner is not.
@@ -225,7 +231,7 @@ Studio machine execution is retired. See [Studio retirement](/en/docs/operations
 
 An API key proves which account calls. What the account may do stands in the
 access of the objects, and not a second time in the key. The key of a person or of
-an agent therefore has no scopes: `scopes` is `null` in the credential that the
+the organization therefore has no scopes: `scopes` is `null` in the credential that the
 server reads and in [`auth.getCaller(c)`](/en/docs/identity/authentication).
 `null` means that the key sets no limit. An empty list is something else: it
 allows nothing, whoever owns the key.
@@ -233,12 +239,13 @@ allows nothing, whoever owns the key.
 These rules hold for every new API key:
 
 - An account that a person created for themselves or for an object has one valid
-  key. To change the key, replace it. An agent can have several keys.
+  key. To change the key, replace it. An account of the organization can have several
+  keys.
 - An account that an application manages gets no API key. The one exception is
   the account with which an application itself signs in, `cloud.app/<appId>`. Its
   keys keep their scopes, and a new one can overlap with the old one. The
   database refuses a key at any other managed account too.
-- A key only for AI models keeps the scope `ai:inference`.
+- A personal key only for AI models keeps the scope `ai:inference`.
 
 Two functions of `serviceAccountCredentials` in `@k2b/cloud/services` create and
 replace keys. [Resource API keys](/en/docs/identity/resource-api-keys) shows them
@@ -270,8 +277,8 @@ rights of its person, so all personal keys of this person share what one of them
 made, also after that key has ended. This covers saved SQL queries and runs in
 Grids, comments and Undo in Mail, comments on notes, claimed tasks in Spaces, and
 repeated requests with the same idempotency key. The history still names the key
-that acted. An account with rights of its own, such as an agent, keeps its things
-to itself.
+that acted. An account with rights of its own, such as one of the organization, keeps
+its things to itself.
 
 Two things stay with the single key. Only the key that confirmed a permanent
 removal in Grids can retry it, and only the key that began a file upload in Grids
@@ -317,8 +324,8 @@ and can list all keys that end beforehand.
 | --- | --- |
 | Valid personal key without scopes | Works as before, with an account of its own that carries the name of the key |
 | Personal key with any scope, also one only for AI models | Ended |
-| Valid key of an agent with the scope `admin` | Works as before and has no limit any more |
-| Any other key of an agent, also one only for AI models | Ended |
+| Valid key of an account of the organization with the scope `admin` | Works as before and has no limit any more |
+| Any other key of an account of the organization, also one only for AI models | Ended |
 | Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
 | OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key |
 | Key of an application | Works as before |
@@ -330,8 +337,8 @@ was used. For monitoring and data collection, see
 For a program with an OAuth client, an administrator can
 [link the client to another account](/en/docs/operations/deployment-upgrades#link-oauth-clients-of-objects-to-another-account).
 
-A key of an agent with `admin` but without `read` could already do everything that
-the access of the agent allows. One thing is new: it may search the
+A key of the organization with `admin` but without `read` could already do everything
+that the access of its account allows. One thing is new: it may search the
 [shared directory](/en/docs/identity/directory-shares), and finds only what an
 administrator shared with exactly this account.
 
@@ -442,7 +449,7 @@ A history says who did something and with what:
 | --- | --- |
 | A person in the browser or in an app | **Anna** |
 | An API key of a person, or an account of a person with rights of its own | **Anna** · via Backup script |
-| An API key of an object, or an agent | Invoices |
+| An API key of an object, or an account of the organization | Invoices |
 | Code of an object | Code of a mailbox |
 
 An account of an object or of the organization stands alone, also when a person
@@ -535,27 +542,29 @@ With separate database roles, each application role needs
 
 ## Create the account
 
-Administrators create agents through Core's administrator API:
+Administrators create accounts of the organization with
+[`cld admin service-accounts create`](#use-a-service-account-from-the-cli) or
+through Core's administrator API:
 
 ```http
 POST /api/admin/identity/service-accounts
 Content-Type: application/json
 
-{"name":"Release agent","kind":"agent"}
+{"name":"Release bot"}
 ```
 
-Send `kind: "agent"`. Without it the API stores the older `standalone` kind,
-which Cloud also shows as an agent. `name` is unique among agents,
-case-insensitively. `GET /api/admin/identity/service-accounts` lists them with
-`kind`, `status`, `search`, `page`, and `perPage` filters, and
-`GET /api/admin/identity/service-accounts/<id>` reads one. Personal API keys
-and API keys at a resource are not part of this list; they stay with their
-person or resource.
+`name` is unique among the accounts of the organization, case-insensitively. The API
+refuses a `kind` with `400`. `GET /api/admin/identity/service-accounts` lists these
+accounts with the filters `status`, `search`, `page`, and `perPage`.
+`GET /api/admin/identity/service-accounts/<id>` reads one account, also one of a person or
+an object. The answer names the `owner` and says with `waitsForApp` whether the account
+[waits for its application](#accounts-that-wait-for-their-application).
 
 ## Choose the credential
 
-An agent can hold both credential forms at once. The
-agent CLI creates an OAuth client; administrators can also issue an API key.
+An account of the organization can hold both credential forms at once.
+`cld admin service-accounts create` creates an OAuth client; administrators can also
+issue API keys.
 
 | Credential | Lifetime | Revocation | Create with |
 | --- | --- | --- | --- |
@@ -563,7 +572,7 @@ agent CLI creates an OAuth client; administrators can also issue an API key.
 | API key | Static bearer until revoked or expired | Revoke the key or disable the account | `POST /api/admin/identity/service-accounts/<id>/api-keys` |
 
 The OAuth client must be confidential (`isPublic: false`). Its allowed scopes
-cap every token. New agent clients created by `cld admin agents create` receive
+cap every token. New clients created by `cld admin service-accounts create` receive
 `openid profile email offline_access read write admin`. The `admin` scope does
 not grant an administrator role; the account's grants still decide access.
 Existing clients keep their scopes. Because the client has no
@@ -576,34 +585,40 @@ The access token carries `principal_type: "service_account"`,
 `service_account_id`, and `service_account_kind` (`standalone` or `agent`); the
 `app_id`, `resource_type`, and `resource_id` claims are `null`.
 
-API keys are minted once; the raw token appears only in the creation response.
-Their metadata is listed and revoked like every other service-account key in the
-Accounts app and through `cld accounts service-accounts`. For one account,
-`GET /api/admin/identity/service-accounts/<id>/api-keys` lists them and
-`DELETE /api/admin/identity/service-accounts/<id>/api-keys/<key-id>` revokes
-one; a key of another account answers `404`. Both routes require an
-administrator.
-The Accounts key list hides automatic app runtime keys by default; **Show**
-includes them, while CLI and administrator API lists always include them.
+A new API key takes a `name` and, if you want, an `expiresAt`. The raw token appears
+only in the creation response. The key has no scopes, so only the grants of its account
+count. It can also enter applications that are open to every signed-in account, and create
+resources where the account is eligible. The API refuses `access` and `scopes` with `400`.
+A new key never changes an existing one.
 
-New **Full access** keys act as their account. Send `access: "full"` and omit
-`scopes`. The key then has no scopes of its own, and only the account's grants
-count. The answer still lists `read`, `write`, and `admin`, because older
-versions of `cld` expect a list. A key can also enter applications open to every
-signed-in account and create resources where the account is eligible.
+A key of the organization does not work with the
+[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which so far accepts only keys
+that are limited to AI models. The administration no longer creates such keys for an account
+of the organization.
 
-The API still accepts explicit `scopes` and stores them unchanged; an empty
-list is refused with `400`. This input is deprecated for new keys: omit it. Issuing a key never
-changes an existing key. In the Accounts key list, **Replace** on a key marked
-"Legacy, limited" creates a key that acts as the agent, shows it once, and
-revokes the old key only when you choose to; until then both keys work.
+## See every key and its owner
 
-For an external model client, choose **AI models only** when creating a key
-in **Accounts → API keys → Create API key**. Grant model access to the
-machine in AI settings. See the [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-machine-account)
-for purpose, model grants, usage limits, and revocation.
+Administrators find every API key under **Accounts → API keys** and with
+`cld admin service-accounts keys list`. Each key names its account and the owner of the
+account:
 
-## Revoke centrally
+- a person, with a link to the record of that person,
+- an object, with its type and ID, because only its application knows the title,
+- or the organization.
+
+The record of an account under **Accounts → Users** shows only its own keys. The API has
+the same two lists: `GET /api/admin/identity/service-accounts/<id>/api-keys` for one
+account and `GET /api/accounts/service-accounts` for all, with the filters
+`serviceAccountId`, `owner` (`person`, `object`, or `organization`), `status`, and `search`.
+Ended keys stay in the lists. Keys with which an application signs in are hidden in Accounts
+until you choose **Show**; the CLI and the API always list them.
+
+`DELETE /api/admin/identity/service-accounts/<id>/api-keys/<key-id>` revokes one key. A key
+of another account answers `404`. Every route here requires an administrator.
+
+## Disable and enable
+
+An administrator can stop one key, or an account with everything that signs in with it:
 
 ```http
 PATCH /api/admin/identity/service-accounts/<id>
@@ -615,10 +630,21 @@ Content-Type: application/json
 A disabled account rejects every credential immediately: the token endpoint
 answers `invalid_client`, access tokens that were already issued stop resolving
 to an actor, and API keys fail authentication. Setting `status` back to
-`active` restores them. An account that
-[waits for its application](#accounts-that-wait-for-their-application) cannot be made
-active. Rotating an OAuth client secret invalidates the previous
-secret at once but leaves already issued access tokens valid until they expire.
+`active` restores them, except what has ended: a revoked or expired key stays ended,
+and an account goes with its person or object. Rotating an OAuth client secret invalidates
+the previous secret at once but leaves already issued access tokens valid until they expire.
+
+| Account | Where an administrator stops it |
+| --- | --- |
+| Of the organization | On its record in Accounts, or with `cld admin service-accounts disable` and its name or ID |
+| Of an object | On its record in Accounts, or with the same command and its ID |
+| Of a person | On the record of the person, under **API keys**, for each key, or with the same command and the ID of the account |
+| Of an application itself | Under **Administration → Apps**, or with `PATCH /api/admin/identity/workloads/<app>`. The account route answers `409` with `SERVICE_ACCOUNT_OF_APP` |
+| Of Code | Where the Code is stopped, under **Administration → Code**. The account route answers `409` with `SERVICE_ACCOUNT_OF_CODE` |
+
+An account that [waits for its application](#accounts-that-wait-for-their-application) cannot
+be made active; the answer is `409` with `SERVICE_ACCOUNT_WAITING`. One that was disabled while
+it waited waits again.
 
 Creation, status changes, API-key creation, and OAuth client operations are
 recorded as audit events with the administrator as actor and the service
@@ -626,27 +652,27 @@ account as target.
 
 ## Grant access
 
-Grant an agent access like a person, with the CLI or
+Grant an account of the organization access like a person, with the CLI or
 the REST API:
 
 ```bash
-cld spaces access grant "Roadmap" --service-account "Release agent" --permission write
-cld notebooks access grant "Product Notes" --service-account "Release agent" --permission read
-cld contacts access grant "Customers" --service-account "Release agent" --permission read
-cld pulse access grant "Ops telemetry" --service-account "Release agent" --permission read
-cld venue access grant "Cafe Counter" --service-account "Release agent" --permission read
-cld spaces access search-principals "Release agent" --kind service_account
+cld spaces access grant "Roadmap" --service-account "Release bot" --permission write
+cld notebooks access grant "Product Notes" --service-account "Release bot" --permission read
+cld contacts access grant "Customers" --service-account "Release bot" --permission read
+cld pulse access grant "Ops telemetry" --service-account "Release bot" --permission read
+cld venue access grant "Cafe Counter" --service-account "Release bot" --permission read
+cld spaces access search-principals "Release bot" --kind service_account
 ```
 
 The REST API takes the same principal:
 `{"principal":{"type":"service_account","serviceAccountId":"<id>"},"permission":"write"}`.
 The account's access entries carry `serviceAccountKind`, which the permission
 editor shows next to the name, and `cld spaces access list "Roadmap"` shows its
-grant with type `agent` or `service account`; see
+grant with type `service account`; see
 [Application CLI modules](/en/docs/platform/cli-modules#add-access-commands).
 
 A human group manager or installation administrator can also add an active
-agent to a local Cloud group through Accounts, its API,
+account of the organization to a local Cloud group through Accounts, its API,
 or `cld accounts groups members add <group> --service-account <id-or-name> --yes`.
 The account inherits resource grants through the group and its local ancestors;
 removing membership or disabling the account ends that inherited access.
@@ -666,7 +692,7 @@ Two limits apply to every request, and the lower one wins:
 Scopes never add access to an existing resource, and there is no resource
 binding to widen or narrow. [Choose the credential](#choose-the-credential) lists
 the actions that need no grant.
-In Spaces an agent lists the Spaces it was granted, reads and changes items,
+In Spaces an account of the organization lists the Spaces it was granted, reads and changes items,
 claims tasks, reports progress, and comments under its own name. In Notebooks
 it lists its notebooks, reads notes, and writes notes with a `write` grant. In
 Contacts it lists, searches, and resolves its contact books and contacts, and
@@ -677,12 +703,12 @@ with a `read`-only token only reads. In Pulse it lists its bases, checks source
 health, and runs read-only SQL through `sql.run` with a `read` grant. The API,
 CLI, and capability use the same base access check. A query sees only its own
 base. Querying two bases requires two calls. Changing base settings needs
-base admin access. By default, agents
+base admin access. By default, service accounts
 with write or admin credential scope can also create a Pulse base and receive
-its admin grant. A delegated account can create a base for its person, who
+its admin grant. A personal API key creates a base for its person, who
 receives the admin grant. Cloud admins can restrict creation under
-Administration → Pulse → Bases; under "people only", every account without a
-person counts as an agent, personal API keys included. API keys at a resource
+Administration → Pulse → Bases; "people only" excludes every service account,
+personal API keys included. API keys at a resource
 cannot create bases. In Venue it lists its venues and reads
 their dashboards.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
@@ -690,7 +716,7 @@ person stay user-only: creating a Space, Notebook, contact book, or venue, creat
 views such as favorites and the Spaces work overview, editing or deleting
 comments (and, in Notebooks, writing comments), writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant
-and credential scope, including for agents. Listing
+and credential scope, also for service accounts. Listing
 API keys stays user-only in those applications.
 Managing the resource itself follows the grant: deleting a Space, Notebook, or
 contact book, renaming, importing, or exporting a contact book, administering a
@@ -698,51 +724,52 @@ mailbox (its settings, access, sender identities, automations, and restoring it
 after deletion), deleting or clearing a Pulse base, changing a venue's
 settings, hours, shift templates, and page sections, listing a venue's API
 keys, and managing access in Pulse and Venue need an `admin` grant and a token
-with the `admin` scope. New clients from `cld admin agents create` include
+with the `admin` scope. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
 An API key at a resource keeps its binding to that resource. In another
 application it cannot create a resource at the top level and has no personal
 views.
 
-## Use an agent from the CLI
+## Use a service account from the CLI
 
-Clients can read the server-verified account kind with
+Clients can read the server-verified account with
 [`GET /api/identity`](/en/docs/identity/authentication#read-your-current-identity).
 The profile name and its stored authentication method are not proof that the
-current request acts as an agent.
+current request acts as this account.
 
-`cld admin agents` provisions an agent end to end:
+`cld admin service-accounts` does everything that an administrator does with accounts and
+keys:
 
 ```bash
-cld admin agents create "Release agent" --profile release-agent --yes
-cld admin agents ls --json
-cld admin agents rotate-secret "Release agent" --profile release-agent --yes
-cld admin agents keys create "Release agent" --name automation
-cld admin agents keys create "Release agent" --name models --models --expires 2027-01-01T00:00:00Z
-cld admin agents keys list "Release agent"
-cld admin agents keys revoke "Release agent" <key-id> --yes
-cld admin agents revoke "Release agent" --yes
+cld admin service-accounts create "Release bot" --profile release-bot --yes
+cld admin service-accounts list --json
+cld admin service-accounts show "Release bot"
+cld admin service-accounts rotate-secret "Release bot" --profile release-bot --yes
+cld admin service-accounts keys create "Release bot" --name automation --expires 2027-01-01T00:00:00Z
+cld admin service-accounts keys list "Release bot"
+cld admin service-accounts keys list --owner object
+cld admin service-accounts keys revoke "Release bot" <key-id> --yes
+cld admin service-accounts disable "Release bot" --yes
+cld admin service-accounts enable "Release bot" --yes
 ```
 
-`create` creates the account with `kind: "agent"`, creates its confidential
-OAuth client under the administrator's authority, and writes a local `cld`
+`create` creates the account and its confidential OAuth client under the
+administrator's authority, and writes a local `cld`
 profile that holds the client ID and the client secret. The secret is never
 printed and never logged; it is stored like a refresh token, in the config file
 with owner-only permissions or, with `--fd0`, in fd0. Pass `--server` when the
-profile should point at another origin than the administrator's own profile.
+profile should point at another origin than the administrator's own profile. If a later step
+fails, the new account is disabled.
 
-`keys create` prints the raw API key once; store stdout securely. Omit
-`--models` for a key that acts as the account. There are no scope flags.
-`keys list` shows metadata and access: `full`, `models`, or `legacy, limited`
-when the key does not cover all of `read`, `write`, and `admin`. Use `--page`
-and `--per-page` to page through keys. `keys revoke` revokes the key only when
-it belongs to the named agent. These commands accept an account ID or
-an exact name.
+`keys create` prints the raw API key once; store stdout securely. `keys list` without an
+account shows the keys of all accounts with their owners. `keys revoke` revokes the key only
+when it belongs to the named account. The commands accept the ID of an account, or the exact
+name of an account of the organization.
 
 A profile with client credentials obtains an access token through the
 client-credentials grant on first use, caches it in the profile until shortly
 before it expires, and obtains a new one after a `401`. Nothing else changes:
-the agent runs the same `cld` commands as a person, under its own identity, and
+the program runs the same `cld` commands as a person, under its own identity, and
 only sees what it was granted. Read the CLI's `cld admin reference` for the
 complete command list.
 
@@ -751,16 +778,16 @@ complete command list.
 For independently owned file storage and explicit path grants, see
 [Files machine storage](/en/docs/identity/files-machine-storage).
 
-## Local group management by agents
+## Local group management
 
-Agents can receive a direct, revocable local group
+An account of the organization can receive a direct, revocable local group
 management grant, separate from membership. A matching token scope is also
 required. See [Machine group management](./machine-group-management.md).
 
 ## Find names through a directory share
 
-An administrator can share exact people, groups, or accounts under **Accounts →
-API keys → Directory access**. A key without scopes, or another machine
+An administrator can share exact people, groups, or accounts on the record of an account of
+the organization, under **Directory access**. A key without scopes, or another machine
 credential with `read`, can then resolve those entries through `/api/accounts/entities`. Sharing a name
 does not grant resource access or disclose group relationships. See
 [Directory shares](/en/docs/identity/directory-shares).

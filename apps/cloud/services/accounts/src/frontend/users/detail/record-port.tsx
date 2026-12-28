@@ -10,7 +10,7 @@ export type PortFact = { label: string; value: JSX.Element };
 export type PortTab = { label: string; icon: string; count?: string; href: string; current: boolean };
 
 export const RecordPortHead = (props: {
-  /** The face: a v2 `Avatar` for a person or agent, a v2 `Mark` for a thing. */
+  /** The face: a v2 `Avatar` for a person or a service account, a v2 `Mark` for a thing. */
   face: JSX.Element;
   name: string;
   meta: JSX.Element;

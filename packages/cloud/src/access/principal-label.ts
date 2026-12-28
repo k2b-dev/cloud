@@ -1,10 +1,10 @@
-import type { Principal, ServiceAccountKind } from "../contracts/shared";
+import type { Principal } from "../contracts/shared";
 import { groupDisplayName } from "../shared/account-display";
 import { accessMessages } from "./messages";
 
 /** A human label, never an identity. Resolve names only after authorizing the resource operation. */
 export const principalLabel = (
-  entry: { principal: Principal; displayName?: string | null; groupLabel?: string; serviceAccountKind?: ServiceAccountKind },
+  entry: { principal: Principal; displayName?: string | null; groupLabel?: string },
   locale: string | null | undefined,
 ): string => {
   const { t } = accessMessages.resolve([locale ?? "en"]);
@@ -15,5 +15,5 @@ export const principalLabel = (
   if (displayName) return principal.type === "group" ? groupDisplayName(displayName, locale) : displayName;
   if (principal.type === "user") return t.unknownPerson;
   if (principal.type === "group") return t.deletedGroup;
-  return entry.serviceAccountKind === "agent" ? t.unknownAgent : t.unknownServiceAccount;
+  return t.unknownServiceAccount;
 };

@@ -261,7 +261,7 @@ Attachment URLs require item read access. See the [user guide](/en/apps/spaces/g
 for limits and [attachment operations](/en/apps/spaces/api?op=GET+%2F%7Bid%7D%2Fitems%2F%7BitemId%7D%2Fattachments)
 for access and content handling.
 
-## Share a Space with an integration or agent
+## Share a Space with a service account
 
 A manager can grant View/Edit to a person, group, or service account under
 **Space settings → Access → Edit access**. Manage access and an `admin`

@@ -16,23 +16,26 @@ export type PortContext = { t: PeopleMessages; clock: Clock; number: (value: num
 const GROUP_COLORS = ["#1d4ed8", "#7c3aed", "#0f766e", "#b45309", "#be185d", "#15803d", "#0e7490", "#9a3412", "#4d7c0f", "#4338ca"];
 export const groupColor = (name: string) =>
   GROUP_COLORS[[...name].reduce((sum, sign) => sum + sign.charCodeAt(0), 0) % GROUP_COLORS.length]!;
-export const AGENT_COLOR = "#7c3aed";
+export const SERVICE_ACCOUNT_COLOR = "#7c3aed";
 
 /** An account's own picture, where it has one. */
 export const avatarOf = (entry: Pick<PeopleEntry, "id" | "avatarHash">) =>
   entry.avatarHash ? `/api/accounts/users/${encodeURIComponent(entry.id)}/avatar?rev=${encodeURIComponent(entry.avatarHash)}` : undefined;
 
-/** The picture of an account: a person's face, or an agent's robot with its own picture over it. */
+/** The picture of an account: a person's face, or a service account's robot with its own picture over it. */
 export const Sign = (props: { entry: Pick<PeopleEntry, "id" | "kind" | "name" | "avatarHash"> }) => {
   return (
-    <Show when={props.entry.kind === "agent"} fallback={<Avatar name={props.entry.name} image={avatarOf(props.entry)} decorative />}>
-      <Mark icon="robot" color={AGENT_COLOR} image={avatarOf(props.entry)} />
+    <Show
+      when={props.entry.kind === "service_account"}
+      fallback={<Avatar name={props.entry.name} image={avatarOf(props.entry)} decorative />}
+    >
+      <Mark icon="robot" color={SERVICE_ACCOUNT_COLOR} image={avatarOf(props.entry)} />
     </Show>
   );
 };
 
 export const kindWord = (entry: Pick<PeopleEntry, "kind">, t: PeopleMessages) =>
-  ({ person: t.person, guest: t.guest, agent: t.agent })[entry.kind];
+  ({ person: t.person, guest: t.guest, service_account: t.serviceAccount })[entry.kind];
 const extraWords = (entry: PeopleEntry, t: PeopleMessages) =>
   [entry.admin ? t.admin : "", entry.source === "freeipa" ? "FreeIPA" : ""].filter(Boolean);
 const groupWords = (entry: PeopleEntry, ctx: PortContext) =>

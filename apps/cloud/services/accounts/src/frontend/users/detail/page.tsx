@@ -7,6 +7,8 @@ import {
   appApproval,
   audit,
   coreSettings,
+  isCodeAccount,
+  isOrganizationAccount,
   linuxIdentities,
   pwaDevices,
   readAccountCategoryPolicy,
@@ -19,15 +21,15 @@ import type { BaseGroup } from "@/contracts";
 import { ssr } from "../../../config";
 import AccountsNavigation from "../../AccountsNavigation.island";
 import { accountsNavigationItems } from "../../accounts-nav";
-import { isAgentRecordKind, renderAgentRecord } from "../../agents/agent-record";
 import { auditActors } from "../../audit/actors";
 import { auditMessages } from "../../audit/messages";
 import { auditRows } from "../../audit/rows";
 import { getSupplementalRoles } from "../../lib/account-badges";
 import { accountsMessages } from "../../messages";
+import { renderOrganizationAccountRecord } from "../../organization-accounts/account-record";
 import { firstKeyPage } from "../../service-accounts/account-keys.server";
 import { usersListContext, usersListHref, usersQuery } from "../query";
-import { isResourceRecordKind, renderResourceRecord } from "./resource-record";
+import { renderResourceRecord } from "./resource-record";
 import UserScreen from "./UserScreen.island";
 import type { UserFact, UserGroupView, UserRecordView } from "./user-view";
 import { GROUPS_PAGE, groupsPageFrom, userTabFrom } from "./user-view";
@@ -53,7 +55,7 @@ const formatAddress = (a: {
 };
 
 /**
- * The account record of every kind: a person here, an agent or standalone service account through the agent kind.
+ * The account record of every kind: a person here, a service account of the organization or of an object in its own.
  * A person's record. The address names the list it came from (`?list=`), the open tab (`?tab=`) and whether the
  * memberships include inherited groups (`?recursive=true`), so reload, back and forward show the same page. The
  * server reads the head and the open tab only, in two rounds (who the id is, then everything else at once); a tab is
@@ -74,12 +76,12 @@ export default ssr<AuthContext>(async (c) => {
   // Round 1: who the id is, and the badge every kind shows.
   const [user, pendingRequests] = await Promise.all([accountsService.user.get({ id }), accountsService.accountRequest.countPending()]);
   if (!user) {
-    // Not a person: the record opens an agent (as the agent page did) or an app's API key account (as the API key page
-    // did), both through the same service read on this administrators' route; any other kind (code, a person's own
-    // keys) and an unknown id stay the 404 of before.
+    // Not a person: a service account of the organization or of an object. An account of Code stands with its Code, and
+    // one of a person among the keys on the record of that person; both and an unknown id are a 404.
     const account = await serviceAccounts.get({ id });
-    if (account && isAgentRecordKind(account)) return renderAgentRecord(c, account, pendingRequests);
-    if (account && isResourceRecordKind(account)) return renderResourceRecord(c, account, pendingRequests);
+    if (account && isOrganizationAccount(account)) return renderOrganizationAccountRecord(c, account, pendingRequests);
+    const ofObject = account?.owner?.kind === "resource" && !isCodeAccount(account) ? await serviceAccounts.getForAdmin({ id }) : null;
+    if (ofObject) return renderResourceRecord(c, ofObject, pendingRequests);
     return ssr.error(c, 404, { action: { label: t.backToUsers, href: listHref } });
   }
 

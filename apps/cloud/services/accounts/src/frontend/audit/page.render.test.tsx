@@ -38,12 +38,12 @@ const withAudit = async (
             : entry.principal.type === "user"
               ? "Ada Renz"
               : entry.principal.type === "service_account"
-                ? "Backup-Agent"
+                ? "Backup-Skript"
                 : undefined,
       })),
     ),
     spyOn(server, "resolveHistoryActors").mockImplementation(async (entries) =>
-      entries.map(({ account }) => (account ? { person: null, account: { id: account.id, name: "Backup-Agent" } } : null)),
+      entries.map(({ account }) => (account ? { person: null, account: { id: account.id, name: "Backup-Skript" } } : null)),
     ),
     spyOn(services.accountsAppService.accountRequest, "countPending").mockResolvedValue(0),
   ];
@@ -87,7 +87,7 @@ test("the address filters the log on the server and the statements name what it 
       "Ausgeführt von",
       "Ada Renz",
       "Milan Horvat",
-      "Backup-Agent",
+      "Backup-Skript",
       "Benutzer erstellen",
       "Abgelehnt",
     ])

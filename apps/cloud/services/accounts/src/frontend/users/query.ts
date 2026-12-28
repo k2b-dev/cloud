@@ -1,7 +1,7 @@
 /**
  * The account list's one declaration: its filters, sorts, grouping and address. The SSR page, the accounts and users
  * APIs and the browser read and write the address only through it, so reload, back and a shared link show the same
- * accounts. The list holds people, agents and API key accounts; the filters only a person has narrow it to people.
+ * accounts. The list holds people and service accounts; the filters only a person has narrow it to people.
  *
  * Accounts filters on the server (`accountsAppService.account.directory`); the declaration only names fields, values
  * and bounds. There are no saved views: the views live in code (`USER_VIEWS`), as the approved filter concept says.
@@ -34,7 +34,7 @@ export const LOGIN_DAY_MAX = "9999-12-30";
 
 const ROLES = ["admin", "member", "guest"] as const satisfies readonly UserDirectoryRole[];
 const STATUSES = ["active", "invited", "expired", "disabled", "waiting"] as const satisfies readonly AccountDirectoryStatus[];
-const KINDS = ["person", "agent", "api-key"] as const satisfies readonly AccountDirectoryKind[];
+const KINDS = ["person", "organization", "object"] as const satisfies readonly AccountDirectoryKind[];
 export type LoginPreset = "last-7d" | "last-30d" | "older-90d" | "never";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -56,8 +56,8 @@ export const usersQuery = (locale: string, groups?: GroupLookup) => {
         common: true,
         options: [
           { value: "person", label: t.person },
-          { value: "agent", label: t.agent },
-          { value: "api-key", label: t.apiKey },
+          { value: "organization", label: t.organizationAccount },
+          { value: "object", label: t.objectAccount },
         ] satisfies { value: (typeof KINDS)[number]; label: string }[],
       }),
       role: field.choice({
@@ -132,7 +132,7 @@ export const USER_VIEWS = {
   expired: (query: UsersQuery): UsersState => view(query, "expired", { status: ["expired"] }),
   "inactive-admins": (query: UsersQuery): UsersState =>
     view(query, "inactive-admins", { role: ["admin"], login: { kind: "preset", preset: "older-90d" } }),
-  agents: (query: UsersQuery): UsersState => view(query, "agents", { kind: ["agent"] }),
+  "service-accounts": (query: UsersQuery): UsersState => view(query, "service-accounts", { kind: ["organization"] }),
   // accounts that share an address stand together, as the duplicate address page showed them
   duplicates: (query: UsersQuery): UsersState => ({
     ...view(query, "duplicates", { duplicate: true }),
@@ -233,14 +233,28 @@ export const usersHref = (query: UsersQuery, state: UsersState, page = 1): strin
 // As the list's own addresses (`serialize`): `,` `:` `/` and `@` stay readable, every other sign stays encoded.
 const readable = (params: URLSearchParams) => params.toString().replace(/%(?:2C|3A|2F|40)/gi, (escape) => decodeURIComponent(escape));
 
+/** What the list called service accounts before they were named by their owner. */
+const FORMER_KINDS: Readonly<Record<string, string>> = { agent: "organization", "api-key": "object" };
+const currentValue = (name: string, value: string): string =>
+  name === "view" && value === "agents"
+    ? "service-accounts"
+    : name === "kind"
+      ? value
+          .split(",")
+          .map((kind) => FORMER_KINDS[kind] ?? kind)
+          .join(",")
+      : value;
+
 /**
- * The v2 parameters for pre-v2 ones, or null when there are none: `search` became `q`, and `profile` (full or guest
- * account) became the role. Every other parameter is carried over; a v2 name that is already there wins.
+ * The parameters for those of an older version, or null when there are none: `search` became `q`, `profile` (full or
+ * guest account) became the role, and the kinds of service accounts got new names. Every other parameter is carried over;
+ * a new name that is already there wins.
  */
 export const legacyUsersParams = (params: URLSearchParams): URLSearchParams | null => {
-  if (!params.has("search") && !params.has("profile")) return null;
+  if (!params.has("search") && !params.has("profile") && [...params].every(([name, value]) => currentValue(name, value) === value))
+    return null;
   const next = new URLSearchParams();
-  for (const [name, value] of params) if (name !== "search" && name !== "profile") next.append(name, value);
+  for (const [name, value] of params) if (name !== "search" && name !== "profile") next.append(name, currentValue(name, value));
   const search = params.get("search")?.trim();
   if (search && !params.has("q")) next.set("q", search);
   const profile = params.get("profile");
@@ -277,14 +291,14 @@ export const usersListHref = (context: string): string => (context ? `${USERS_PA
 export const userDetailHref = (id: string, context: string): string =>
   context ? `${USERS_PAGE_PATH}/${id}?${new URLSearchParams({ list: context })}` : `${USERS_PAGE_PATH}/${id}`;
 
-/** The address of a view in its whole state, for links from other pages (an agent's page leads to the agents view). */
+/** The address of a view in its whole state, for links from other pages (such as the overview). */
 export const usersViewHref = (view: UserView): string => {
   const query = usersQuery("en");
   return usersHref(query, USER_VIEWS[view](query));
 };
 
 /** The list for an address of a page the account list replaced: the view in its whole state, every old parameter kept. */
-const legacyViewHref = (view: "agents" | "duplicates", params: URLSearchParams): string => {
+const legacyViewHref = (view: "service-accounts" | "duplicates", params: URLSearchParams): string => {
   const query = usersQuery("en");
   const next = query.serialize(USER_VIEWS[view](query));
   // the old pages read only `page`; anything else passes on, and the list says what did not apply
@@ -292,8 +306,8 @@ const legacyViewHref = (view: "agents" | "duplicates", params: URLSearchParams):
   return `${USERS_PAGE_PATH}?${readable(next)}`;
 };
 
-/** The account list for an address of the former agent list (`/app/accounts/agents`): the agents view, same page. */
-export const legacyAgentsHref = (params: URLSearchParams): string => legacyViewHref("agents", params);
+/** The account list for an address of the former list at `/app/accounts/agents`: the view of service accounts, same page. */
+export const legacyServiceAccountsHref = (params: URLSearchParams): string => legacyViewHref("service-accounts", params);
 
 /** The account list for an address of the former duplicate address page: the view of shared addresses, same page. */
 export const legacyDuplicateEmailsHref = (params: URLSearchParams): string => legacyViewHref("duplicates", params);

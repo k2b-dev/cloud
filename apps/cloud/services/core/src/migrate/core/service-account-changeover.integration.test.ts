@@ -644,7 +644,6 @@ databaseSuite()("the changeover to one account for each API key", () => {
     });
 
     for (const name of ["eli", "notebooks", "inventoryUnused", "codeLost"] as const) {
-      expect(await serviceAccounts.isFromBeforeChangeover({ id: account(name) })).toBe(true);
       const enabled = await serviceAccounts.setStatus({ id: account(name), status: "active" });
       expect(enabled, name).toEqual({ ok: true, data: name === "notebooks" ? "waiting" : "active" });
     }

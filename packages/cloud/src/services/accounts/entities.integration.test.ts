@@ -361,6 +361,11 @@ suite("service-account directory eligibility filters", () => {
         2,
       );
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, serviceAccountIds: [disabledId] })).items).toEqual([]);
+      // Asking for the owner finds both former kinds, and no account of an object.
+      const owned = await accountsAppService.entity.list({ ...query, serviceAccountOwner: "organization" });
+      expect(owned.total).toBe(4);
+      const kinds = owned.items.map((item) => item.kind === "service_account" && item.serviceAccount.kind);
+      expect(kinds.sort()).toEqual(["agent", "agent", "standalone", "standalone"]);
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, serviceAccountIds: eligibleIds })).total).toBe(2);
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, excludeServiceAccountIds: eligibleIds })).items).toEqual([]);
       expect((await accountsAppService.entity.list({ ...query, serviceAccountStatus: "disabled" })).total).toBe(3);

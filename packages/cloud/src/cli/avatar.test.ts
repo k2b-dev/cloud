@@ -35,7 +35,7 @@ const robot: RobotAvatar = {
   color: "teal",
   bg: "sand",
 };
-const AGENT_ID = "0b2f5c7e-0000-4000-8000-000000000001";
+const ACCOUNT_ID = "0b2f5c7e-0000-4000-8000-000000000001";
 
 const context = (args: string[], responses: unknown[], flags: CloudCliFlags = {}) => {
   const calls: { path: string; method: string; body: unknown }[] = [];
@@ -119,21 +119,23 @@ describe("cld account avatar", () => {
   });
 });
 
-describe("cld admin agents avatar", () => {
-  test("set changes the agent's robot through the administration API", async () => {
-    const agent = {
-      id: AGENT_ID,
+describe("cld admin service-accounts avatar", () => {
+  test("set changes the robot of the account through the administration API", async () => {
+    const account = {
+      id: ACCOUNT_ID,
       name: "Festplaner",
-      kind: "agent",
       status: "active",
+      waitsForApp: false,
+      owner: { kind: "organization" },
+      managedBy: null,
       createdBy: null,
       createdAt: "2026-10-23T00:00:00.000Z",
     };
     const state = { kind: "built", built: robot, hasPhoto: false, avatarHash: "h" };
-    const f = context(["agents", "avatar", "set", AGENT_ID, "head=round", "color=coral"], [agent, state, state]);
+    const f = context(["service-accounts", "avatar", "set", ACCOUNT_ID, "head=round", "color=coral"], [account, state, state]);
     await adminCli.run(f.ctx);
     expect(f.calls[2]).toEqual({
-      path: `/api/admin/identity/service-accounts/${AGENT_ID}/avatar`,
+      path: `/api/admin/identity/service-accounts/${ACCOUNT_ID}/avatar`,
       method: "PUT",
       body: { built: { ...robot, head: "round", color: "coral" } },
     });

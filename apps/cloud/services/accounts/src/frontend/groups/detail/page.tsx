@@ -70,7 +70,7 @@ const ACTIVITY_ACTIONS: Record<string, GroupActivity["action"]> = {
 const ACTIVITY_SIZE = 5;
 
 type AuditEvents = Awaited<ReturnType<typeof audit.latest>>;
-type Named = GroupPerson & { kind: "user" | "group" | "agent" };
+type Named = GroupPerson & { kind: "user" | "group" | "service_account" };
 type Wanted = { user: Set<string>; group: Set<string>; service_account: Set<string> };
 
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
@@ -91,7 +91,7 @@ const named = (item: EntityListItem, locale: string): [string, Named] =>
       : [
           item.serviceAccount.id,
           {
-            kind: "agent",
+            kind: "service_account",
             name: item.serviceAccount.name,
             image: cloudAvatarImage({ kind: "service_account", userId: item.serviceAccount.id }),
           },
@@ -138,20 +138,20 @@ const nameAll = async (
   const missing = (type: keyof Wanted) => [...wanted[type]].filter((id) => !known.has(id));
   const users = missing("user");
   const groups = missing("group");
-  const agents = missing("service_account");
+  const serviceAccounts = missing("service_account");
   const kinds = [
     ...(users.length ? (["user"] as const) : []),
     ...(groups.length ? (["group"] as const) : []),
-    ...(agents.length ? (["service_account"] as const) : []),
+    ...(serviceAccounts.length ? (["service_account"] as const) : []),
   ];
   if (kinds.length === 0) return known;
   const read = await accountsService.entity
     .list({
       actor,
-      pagination: { page: 1, perPage: users.length + groups.length + agents.length },
+      pagination: { page: 1, perPage: users.length + groups.length + serviceAccounts.length },
       userIds: users.length ? users : undefined,
       groupIds: groups.length ? groups : undefined,
-      serviceAccountIds: agents.length ? agents : undefined,
+      serviceAccountIds: serviceAccounts.length ? serviceAccounts : undefined,
       kinds: [...kinds],
     })
     .catch(() => ({ items: [] as EntityListItem[] }));
@@ -230,7 +230,7 @@ export default ssr<AuthContext>(async (c) => {
     accountsService.entity
       .list({ actor: accountsActor, pagination: { page: 1, perPage: 1 }, recursive: false, ...filter })
       .then((read) => read.total);
-  const [pendingRequests, managedGroupIdsPage, entries, people, agents, subGroups, parents, managersRead, relations, events] =
+  const [pendingRequests, managedGroupIdsPage, entries, people, serviceAccounts, subGroups, parents, managersRead, relations, events] =
     await Promise.all([
       isAdmin ? accountsService.accountRequest.countPending() : Promise.resolve(0),
       // the managed groups feed the facts, which the relations tab does not show
@@ -248,7 +248,7 @@ export default ssr<AuthContext>(async (c) => {
                 ? { managerOfGroupId: groupId, kinds }
                 : { parentGroupId: groupId, kinds: ["group" as const] }),
           }),
-      // the key figures: one count each of the direct people, agents and sub-groups, and of the parent groups
+      // the key figures: one count each of the direct people, service accounts and sub-groups, and of the parent groups
       summary ? counted({ memberOfGroupId: groupId, kinds: ["user"] }) : Promise.resolve(0),
       summary ? counted({ memberOfGroupId: groupId, kinds: ["service_account"] }) : Promise.resolve(0),
       summary ? counted({ memberOfGroupId: groupId, kinds: ["group"] }) : Promise.resolve(0),
@@ -276,7 +276,7 @@ export default ssr<AuthContext>(async (c) => {
   const activity = events
     ? sentences(events, ...(await Promise.all([nameAll(accountsActor, known, wanted, locale), accountActors(events, locale)])), locale)
     : null;
-  const figures = { members: people + agents, mix: { people, agents }, subGroups };
+  const figures = { members: people + serviceAccounts, mix: { people, serviceAccounts }, subGroups };
   const parentCount = tab === "member-of" ? entries.total : parents;
 
   // A page past the end, from an old link or after the last entries of a page were removed, opens the last page instead
@@ -322,26 +322,24 @@ export default ssr<AuthContext>(async (c) => {
         href: buildDetailHref(item.group.id),
       };
     const account = item.serviceAccount;
-    const agent = account.kind === "agent" || account.kind === "standalone";
     return {
       key: `service_account:${account.id}`,
-      kind: agent ? "agent" : account.kind === "user_delegated" ? "user-bound" : "resource-bound",
+      kind: "service_account",
       id: account.id,
       name: account.name,
-      line: agent ? null : account.appId,
+      line: null,
       direct: isDirect,
-      // every kind of account has its record at the same address
       href: isAdmin ? `/app/accounts/users/${account.id}` : null,
       image: cloudAvatarImage({ kind: "service_account", userId: account.id }),
     };
   });
 
-  const toggle = (change: { indirect?: boolean; agents?: boolean }) =>
+  const toggle = (change: { indirect?: boolean; serviceAccounts?: boolean }) =>
     buildDetailHref(groupId, {
       tab,
       search: search || null,
       indirect: (change.indirect ?? indirect) ? "true" : null,
-      service_accounts: (change.agents ?? showServiceAccounts) ? "true" : null,
+      service_accounts: (change.serviceAccounts ?? showServiceAccounts) ? "true" : null,
       page: null,
     });
   const pageBase = buildGroupDetailPageBaseUrl(buildDetailHref, groupId, {
@@ -392,7 +390,7 @@ export default ssr<AuthContext>(async (c) => {
         total={entries.total}
         search={search}
         indirect={indirect}
-        agents={showServiceAccounts}
+        serviceAccounts={showServiceAccounts}
         links={{
           search: toggle({}),
           clearSearch: buildDetailHref(groupId, {
@@ -403,14 +401,14 @@ export default ssr<AuthContext>(async (c) => {
             service_accounts: showServiceAccounts ? "true" : null,
           }),
           indirect: toggle({ indirect: !indirect }),
-          agents: toggle({ agents: !showServiceAccounts }),
+          serviceAccounts: toggle({ serviceAccounts: !showServiceAccounts }),
           previous: page > 1 ? (page === 2 ? toggle({}) : `${pageBase}${page - 1}`) : null,
           next: page < pages ? `${pageBase}${page + 1}` : null,
           list: groupsListHref,
         }}
         page={page}
         pages={pages}
-        exclude={{ users: directIds("user"), groups: directIds("group"), agents: directIds("service_account") }}
+        exclude={{ users: directIds("user"), groups: directIds("group"), serviceAccounts: directIds("service_account") }}
         isAdmin={isAdmin}
         canManage={canManageMutations}
         canMutate={canMutateGroup}

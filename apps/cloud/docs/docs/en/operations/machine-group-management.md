@@ -5,7 +5,7 @@ description: Provision and revoke independent local group managers.
 section: Operations
 order: 656
 tags: [identity, service-accounts, authorization]
-updated: 2026-10-29
+updated: 2026-12-28
 ---
 
 # Operate machine group management
@@ -14,7 +14,7 @@ The Core migration adds a separate machine-manager relation. Existing membership
 and human management assignments keep their behavior; migration grants no machine
 new management rights.
 
-Create an active standalone or agent account, issue a key with `write` scope, and
+Create an account with `cld admin service-accounts create`, issue an API key, and
 add that account to a local group's **Managers** in Accounts. Keep the key in the
 consumer's secret store. For name resolution, configure only the directory shares
 that consumer needs. Granting management authorizes membership changes, including

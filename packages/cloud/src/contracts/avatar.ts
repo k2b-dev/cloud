@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The shape set of built avatars: a person's comic avatar and an agent's robot. A stored config names one option per
+ * The shape set of built avatars: a person's comic avatar and the robot of a service account. A stored config names one option per
  * part by a stable id. Ids are never removed or renamed once released, so every stored config keeps rendering; new
  * options only add ids. `v` changes only when the schema itself breaks, and each version keeps its own schema and
  * drawing.
@@ -164,7 +164,7 @@ export const seededRandom = (seed: string): Random => {
 
 /**
  * The parts a seed draws from, frozen at shape set 1. New robot options join the builder, never this list, so an
- * agent's robot never changes when the shape set grows.
+ * robot of a service account never changes when the shape set grows.
  */
 const ROBOT_SEED_PARTS_V1 = {
   head: ["square", "round", "capsule", "tv"],
@@ -176,7 +176,7 @@ const ROBOT_SEED_PARTS_V1 = {
   bg: ["sky", "mint", "sand", "rose", "lilac", "stone", "peach", "teal"],
 } as const satisfies { [Part in Exclude<keyof RobotAvatar, "v" | "kind">]: readonly RobotAvatar[Part][] };
 
-/** The robot an agent shows until someone changes it: drawn from its account id, so it never changes by itself. */
+/** The robot a service account shows until someone changes it: drawn from its account id, so it never changes by itself. */
 export const robotAvatarFromSeed = (seed: string): RobotAvatar => {
   const random = seededRandom(seed);
   return {

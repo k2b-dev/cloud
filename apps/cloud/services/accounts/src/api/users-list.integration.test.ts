@@ -116,7 +116,7 @@ suite("the account list's statement budget on its real paths (integration)", () 
     }
   }, 60_000);
 
-  test("GET /api/accounts/accounts and the SSR list read people and agents in one count and one page", async () => {
+  test("GET /api/accounts/accounts and the SSR list read people and service accounts in one count and one page", async () => {
     // a mark of its own, so the user list test beside it never sees these accounts
     const mark = `${tag}-acc`;
     const adminId = await person("Ida", true, mark);
@@ -137,8 +137,8 @@ suite("the account list's statement budget on its real paths (integration)", () 
         expect(response.status).toBe(200);
         body = (await response.json()) as typeof body;
       });
-      // the standalone account is an agent, the resource-bound one an API key account; the code account never appears
-      expect(body?.accounts.map((entry) => entry.kind).sort()).toEqual(["agent", "agent", "api-key", "person", "person"]);
+      // both former kinds belong to the organization, the third to its object; the account of Code never appears
+      expect(body?.accounts.map((entry) => entry.kind).sort()).toEqual(["object", "organization", "organization", "person", "person"]);
       expect(listStatements(statements)).toHaveLength(2);
       const others = statements.filter((statement) => !listStatements([statement]).length);
       expect(others.map(kind)).toEqual(["session person"]);

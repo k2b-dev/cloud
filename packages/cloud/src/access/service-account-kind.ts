@@ -14,10 +14,10 @@ export const serviceAccountKindDisplay = (
   t: ReturnType<typeof accessMessages.resolve>["t"],
 ): { icon: string; label?: string } => {
   switch (kind) {
-    // Both standalone kinds are agents in the model; one word, one icon.
+    // Both stored kinds of an account of the organization; one word, one icon.
     case "agent":
     case "standalone":
-      return { icon: "ti-robot", label: t.agentServiceAccount };
+      return { icon: "ti-robot", label: t.organizationServiceAccount };
     case "user_delegated":
       return { icon: "ti-user-key", label: t.userBoundServiceAccount };
     case "resource_bound":

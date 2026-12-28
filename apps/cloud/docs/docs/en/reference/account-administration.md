@@ -5,7 +5,7 @@ section: Reference
 order: 1276
 description: Display account categories, manage Linux identities, and pair or remove a person's Cloud app devices through supported APIs.
 tags: [accounts, api, linux]
-updated: 2026-12-03
+updated: 2026-12-28
 ---
 
 # Account administration API
@@ -32,7 +32,7 @@ settings cache; invalid stored policy fails closed.
 ## Administrator authority and account sources
 
 Core stores administrator authority on each person account. Guests keep the
-stored field but do not receive the administrator role. Agents, service accounts
+stored field but do not receive the administrator role. Service accounts
 and applications cannot become administrators. A person's API key continues to
 act with that person's current role and its credential scopes.
 
@@ -59,7 +59,7 @@ Turning a switch on requires the exact preview in `confirmed`. If that list
 changed, `409 ADMIN_PREVIEW_CHANGED` requires a new preview and confirmation.
 The change is atomic: `409 LAST_ADMIN` preserves both the switch and all account
 fields. Both switch directions require a direct human browser sign-in from the
-last ten minutes. App sessions, API keys, agents and service accounts cannot
+last ten minutes. App sessions, API keys and service accounts cannot
 change source ownership. `403 REAUTHENTICATE` asks for a fresh sign-in;
 `409 ADMIN_UPGRADE_PENDING` asks the person to wait until six minutes after the
 upgrade. Core itself has no source-ownership switch.
@@ -312,20 +312,19 @@ name requirements and CLI examples.
 
 ## List accounts
 
-The account list of Accounts (`/app/accounts/users`) holds people, agents
-(service accounts of the kind `agent`, and `standalone` ones from before
-agents existed) and API key accounts (service accounts bound to an app
-resource, `resource_bound`). Personal keys (`user_delegated`) belong to their
-person and code accounts never appear. An agent row opens the agent's page; an
-API key account has no page of its own and opens its keys on the API key page.
+The account list of Accounts (`/app/accounts/users`) holds people, service
+accounts of the organization, and service accounts of objects. The row of a service
+account says who owns it. The accounts of people appear on the record of their person,
+and accounts of applications and of Code never appear here. Each row opens the record of
+its account, where an administrator can disable it.
 The list page, `GET /api/accounts/accounts` and
 `accountsAppService.account.directory(config)` read the same address and run
 the same query: one count and one page. Each entry carries its `kind`
-(`person`, `agent` or `api-key`).
+(`person`, `organization` or `object`).
 
 | Parameter | Values |
 | --- | --- |
-| `kind` | `person`, `agent` (`agent` and `standalone`), `api-key` (`resource_bound`); absent means all three |
+| `kind` | `person`, `organization` (service accounts of the organization), `object` (service accounts of an object); absent means all three |
 | `status` | `active`, `invited`, `expired` (people), `disabled` (service accounts) |
 | `duplicate` | `yes` or `no`: people whose email address, trimmed and in any case, another account shares |
 | `role`, `member-of`, `login`, `passkey`, `provider` | as on `GET /api/accounts/users`; each narrows the list to people |
@@ -338,8 +337,9 @@ checks it itself and answers `403` otherwise. A value the list cannot hold is
 refused with `400`.
 
 The former addresses `/app/accounts/agents` and `/app/accounts/duplicate-emails`
-redirect permanently to the views **Agents** and **Duplicate email** of the
-list, with their page kept.
+redirect permanently to the views **Service accounts** and **Duplicate email** of the
+list, with their page kept. The former values `view=agents`, `kind=agent`, and
+`kind=api-key` lead to the same list.
 
 ## Remove devices from the Cloud app
 

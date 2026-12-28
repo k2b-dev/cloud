@@ -11,7 +11,7 @@ export type AvatarSize = "xs" | "sm" | "md" | "lg" | "xl";
  */
 export type AvatarRing = "success" | { color: string };
 
-/** `square` marks an agent or service account; people stay round. */
+/** `square` marks a service account; people stay round. */
 export type AvatarShape = "circle" | "square";
 
 /** `person` tints initials and icons by name; `neutral` keeps them gray, such as for someone outside the team. */

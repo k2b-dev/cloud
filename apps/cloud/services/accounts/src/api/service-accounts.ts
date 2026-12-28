@@ -1,4 +1,4 @@
-import { apiKeyAnswer, ServiceAccountStatusSchema } from "@k2b/cloud/contracts";
+import { AdminApiKeySchema, AdminServiceAccountOwnerKindSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, expectUserBackedActor, getLocale, jsonResponse, requiresAdmin, respond, v } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
@@ -15,71 +15,25 @@ import {
 } from "@/contracts";
 import { accountsApiMessages } from "./messages";
 
-const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_bound", "standalone", "agent"]);
 const CredentialStatusSchema = z.enum(["active", "revoked"]);
 const CredentialIdParamSchema = z.object({ id: z.uuid() });
 
-const ServiceAccountCredentialOverviewSchema = z.object({
-  id: z.string(),
-  serviceAccountId: z.string(),
-  name: z.string(),
-  kind: z.literal("api_token"),
-  status: CredentialStatusSchema,
-  tokenPrefix: z.string(),
-  scopes: z.array(z.string()),
-  expiresAt: z.string().nullable(),
-  lastUsedAt: z.string().nullable(),
-  createdBy: z.string().nullable(),
-  createdAt: z.string(),
-  revokedAt: z.string().nullable(),
-  revokedBy: z.string().nullable(),
-  serviceAccount: z.object({
-    id: z.string(),
-    name: z.string(),
-    kind: ServiceAccountKindSchema,
-    status: ServiceAccountStatusSchema,
-    delegatedUserId: z.string().nullable(),
-    appId: z.string().nullable(),
-    resourceType: z.string().nullable(),
-    resourceId: z.string().nullable(),
-    createdBy: z.string().nullable(),
-    createdAt: z.string(),
-  }),
-  owner: z.discriminatedUnion("type", [
-    z.object({
-      type: z.literal("user"),
-      userId: z.string(),
-      uid: z.string(),
-      displayName: z.string(),
-      mail: z.string().nullable(),
-    }),
-    z.object({
-      type: z.literal("resource"),
-      appId: z.string(),
-      resourceType: z.string(),
-      resourceId: z.string(),
-    }),
-    z.object({
-      type: z.literal("standalone"),
-      serviceAccountId: z.string(),
-      name: z.string(),
-      kind: z.enum(["standalone", "agent"]),
-    }),
-  ]),
-});
-
 const ServiceAccountCredentialsListResponseSchema = z.object({
-  credentials: z.array(ServiceAccountCredentialOverviewSchema),
+  credentials: z.array(AdminApiKeySchema),
   pagination: PaginationResponseSchema,
 });
 
-const QuerySchema = z.object({
-  ...PaginationQuerySchema.shape,
-  search: z.string().trim().max(200).optional(),
-  kind: ServiceAccountKindSchema.optional(),
-  status: CredentialStatusSchema.optional(),
-  userId: z.uuid().optional(),
-});
+const QuerySchema = z
+  .object({
+    ...PaginationQuerySchema.shape,
+    search: z.string().trim().max(200).optional(),
+    owner: AdminServiceAccountOwnerKindSchema.optional(),
+    status: CredentialStatusSchema.optional(),
+    userId: z.uuid().optional(),
+    serviceAccountId: z.uuid().optional(),
+  })
+  // An older filter such as `kind` must fail. Ignored, it would answer with the keys of all accounts.
+  .strict();
 
 const app = new Hono<AuthContext>()
   .use(auth.requireRole("admin"))
@@ -88,7 +42,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Service Accounts"],
       summary: "List service account API keys",
-      description: "List user-bound, resource-bound, and standalone service-account API keys with admin filters.",
+      description:
+        "The keys of all accounts of people, objects, apps and the organization, each with its account and the owner of the account.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(ServiceAccountCredentialsListResponseSchema, "Paginated service account credentials"),
@@ -104,16 +59,17 @@ const app = new Hono<AuthContext>()
         pagination: { page: pagination.page, perPage: pagination.perPage },
         filter: {
           search: query.search,
-          serviceAccountKind: query.kind,
+          owner: query.owner,
           credentialStatus: query.status,
           userId: query.userId,
+          serviceAccountId: query.serviceAccountId,
         },
       });
 
       return respond(
         c,
         ok({
-          credentials: credentialsPage.items.map((key) => apiKeyAnswer(key, key.serviceAccount.access)),
+          credentials: credentialsPage.items.map(serviceAccountCredentials.adminApiKey),
           pagination: createPagination(pagination, credentialsPage.total),
         }),
       );

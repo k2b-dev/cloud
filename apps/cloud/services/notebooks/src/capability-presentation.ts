@@ -183,7 +183,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
           input: {
             noteId: "Öffentliche notebooks.note-ID aus note.read, note.search oder dem Notizbuchbaum.",
             state: "Genauer Threadstatus; all umfasst jeden nicht gelöschten Thread.",
-            author: "UUID des Hauptautors (Benutzer, Agent oder Dienstkonto) oder me für den angemeldeten Akteur.",
+            author: "UUID des Hauptautors (Benutzer oder Dienstkonto) oder me für den angemeldeten Akteur.",
             cursor: "Undurchsichtiger nextCursor oder repliesNextCursor der vorherigen Seite.",
             limit: "Höchstzahl der Kommentare oder Antworten pro Seite, 1 bis 30; Bytegrenzen können die Seite kürzen.",
           },
@@ -447,7 +447,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
         "annotation.reply": {
           title: "Auf einen Kommentar antworten",
           description:
-            "Mit Schreibzugriff als Benutzer, Agent oder Dienstkonto auf fremde Kommentare antworten, mit Text und/oder Änderungsvorschlag. Agents dürfen eigene Vorschläge nur auf ausdrücklichen Wunsch übernehmen. Idempotency-Key ist erforderlich.",
+            "Mit Schreibzugriff als Benutzer oder Dienstkonto auf fremde Kommentare antworten, mit Text und/oder Änderungsvorschlag. Agents dürfen eigene Vorschläge nur auf ausdrücklichen Wunsch übernehmen. Idempotency-Key ist erforderlich.",
           input: {
             noteId: "Öffentliche notebooks.note-ID aus note.read, note.search oder dem Notizbuchbaum.",
             annotationId: "Kommentar-ID aus annotation.list oder annotation.create.",

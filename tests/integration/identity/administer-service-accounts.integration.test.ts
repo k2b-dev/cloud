@@ -1,0 +1,282 @@
+// An administrator stops keys and accounts, and only the intended requests stop. Every step is a real request: the
+// administrator uses the routes of Core with a browser session, and each program uses its own API key or OAuth token.
+
+import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { Hono } from "hono";
+import { z } from "zod";
+import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
+import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
+import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
+import { sql } from "../../../packages/cloud/src/runtime/clients";
+import { type AuthContext, auth } from "../../../packages/cloud/src/server";
+import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
+import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
+import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
+import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
+import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+
+if (testInfra.database && testInfra.valkey && testInfra.nats) {
+  const database = await useMigratedDatabase("administer_accounts");
+  afterAll(() => database.drop());
+}
+await import("../../../scripts/fixtures/authorization-preload");
+
+const HOUR = 3_600_000;
+type Sort = "agent" | "standalone" | "person" | "object";
+const SORTS: readonly Sort[] = ["agent", "standalone", "person", "object"];
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("an administrator stops keys and accounts", () => {
+  let number = 0;
+  let adminId = "";
+  const person = async (admin = false) => {
+    const [row] = await sql<{ id: string }[]>`
+      INSERT INTO auth.users (uid, provider, profile, display_name, admin)
+      VALUES (${`stop-${++number}`}, 'local', 'user', ${`Stop ${number}`}, ${admin}) RETURNING id`;
+    return row!.id;
+  };
+  const userOf = async (userId: string) => {
+    const user = await loadCurrentUser({ userId });
+    if (!user) throw new Error("Missing person");
+    return user;
+  };
+
+  const admin = createAdminIdentityRoutes();
+  const asked = async (userId: string, path: string, init: { method?: string; body?: unknown } = {}) =>
+    admin.request(path, {
+      method: init.method ?? "GET",
+      headers: {
+        cookie: `session_token=${await createTestSession(userId)}`,
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/json",
+        "x-forwarded-for": uniqueCallerAddress(),
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    });
+  const asAdmin = (path: string, init?: { method?: string; body?: unknown }) => asked(adminId, path, init);
+  const setStatus = (id: string, status: "active" | "disabled") =>
+    asAdmin(`/service-accounts/${id}`, { method: "PATCH", body: { status } });
+
+  /** What the programs call: any page of an application that asks for a sign-in. */
+  const application = new Hono<AuthContext>().get("/", auth.requireRole("authenticated"), (c) => c.body(null, 204));
+  const statusFor = async (token: string) =>
+    (await application.request("/", { headers: { authorization: `Bearer ${token}`, "x-forwarded-for": uniqueCallerAddress() } })).status;
+  const statuses = (tokens: readonly string[]) => Promise.all(tokens.map(statusFor));
+
+  /** An account of the sort with two keys. A person and an object have several keys only from before the changeover. */
+  const account = async (sort: Sort, userId = adminId) => {
+    const name = `Export ${++number}`;
+    const [row] =
+      sort === "person"
+        ? await sql<{ id: string }[]>`
+            INSERT INTO auth.service_accounts (name, kind, delegated_user_id) VALUES (${name}, 'user_delegated', ${userId}::uuid) RETURNING id`
+        : sort === "object"
+          ? await sql<{ id: string }[]>`
+              INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+              VALUES (${name}, 'resource_bound', 'boxes', 'box', ${crypto.randomUUID()}) RETURNING id`
+          : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES (${name}, ${sort}) RETURNING id`;
+    return row!.id;
+  };
+  const key = async (serviceAccountId: string, expiresAt?: string) => {
+    const created = await serviceAccountCredentials.createApiToken({
+      serviceAccountId,
+      name: `Key ${++number}`,
+      scopes: ["read"],
+      ...(expiresAt ? { expiresAt } : {}),
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    return { id: created.data.credential.id, token: created.data.token };
+  };
+  /** An access token as a program gets it with the client secret of the account. */
+  const oauthToken = async (serviceAccountId: string) => {
+    const client = await clients.create({
+      actor: await userOf(adminId),
+      data: {
+        name: `Client ${++number}`,
+        redirectUris: [],
+        scopes: ["read"],
+        audiences: ["cloud"],
+        serviceAccountId,
+        allowedProfiles: ["user"],
+        accessMode: "profiles",
+        allowedUserIds: [],
+        allowedGroupIds: [],
+        isPublic: false,
+      },
+    });
+    if (!client.ok) throw new Error(client.error);
+    const { clientId, clientSecret } = client.data;
+    const issue = () =>
+      oauthRoutes.request("/oauth/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": uniqueCallerAddress() },
+        body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret ?? "" }),
+      });
+    const answer = await issue();
+    expect(answer.status).toBe(200);
+    return { token: z.object({ access_token: z.string() }).parse(await answer.json()).access_token, issue };
+  };
+  /** An object whose app has not taken its accounts over yet, as the changeover leaves them. */
+  const waiting = async () => {
+    const id = await account("object");
+    const own = await key(id);
+    await sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id = ${id}::uuid`;
+    return { id, token: own.token };
+  };
+
+  beforeAll(async () => {
+    adminId = await person(true);
+  });
+  beforeEach(async () => {
+    const [clock] = await sql<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    setSystemTime(clock!.now);
+  });
+  afterEach(() => setSystemTime());
+
+  for (const sort of SORTS)
+    test(`${sort}: one of two keys, then the account, then the account again`, async () => {
+      const owner = sort === "person" ? await person() : adminId;
+      const id = await account(sort, owner);
+      const [first, second] = [await key(id), await key(id)];
+      const other = await key(await account(sort, sort === "person" ? await person() : adminId));
+      // OAuth signs in with an account of the organization or of an object, never with one of a person
+      const oauth = sort === "person" ? null : await oauthToken(id);
+      const own = [first.token, second.token, ...(oauth ? [oauth.token] : [])];
+      expect(await statuses([...own, other.token])).toEqual([...own.map(() => 204), 204]);
+
+      expect((await asAdmin(`/service-accounts/${id}/api-keys/${first.id}`, { method: "DELETE" })).status).toBe(200);
+      expect(await statuses([...own, other.token])).toEqual([401, ...own.slice(1).map(() => 204), 204]);
+
+      const disabled = await setStatus(id, "disabled");
+      expect(disabled.status).toBe(200);
+      expect(await disabled.json()).toMatchObject({ id, status: "disabled", waitsForApp: false });
+      expect(await statuses([...own, other.token])).toEqual([...own.map(() => 401), 204]);
+      if (oauth) expect((await oauth.issue()).status).toBeGreaterThanOrEqual(400);
+
+      // The revoked key stays ended; what was only stopped works again.
+      const enabled = await setStatus(id, "active");
+      expect(enabled.status).toBe(200);
+      expect(await enabled.json()).toMatchObject({ id, status: "active", waitsForApp: false });
+      expect(await statuses([...own, other.token])).toEqual([401, ...own.slice(1).map(() => 204), 204]);
+    });
+
+  test("the list of keys names the account and its owner for each key, and no kind and no scopes", async () => {
+    const mia = await person();
+    const owners = {
+      agent: { kind: "organization" },
+      standalone: { kind: "organization" },
+      person: { kind: "person", userId: mia },
+      object: { kind: "resource", ref: { type: "boxes.box" } },
+    } as const;
+    for (const sort of SORTS) {
+      const id = await account(sort, mia);
+      const { id: keyId } = await key(id);
+      const listed = z
+        .object({ items: z.array(z.looseObject({ id: z.string(), serviceAccount: z.looseObject({ id: z.string() }) })) })
+        .parse(await (await asAdmin(`/service-accounts/${id}/api-keys`)).json());
+      expect(listed.items).toHaveLength(1);
+      expect(listed.items[0]).toMatchObject({
+        id: keyId,
+        serviceAccount: { id, status: "active", waitsForApp: false },
+        owner: owners[sort],
+      });
+      expect(listed.items[0]).not.toHaveProperty("scopes");
+      expect(listed.items[0]!.serviceAccount).not.toHaveProperty("kind");
+    }
+  });
+
+  test("an account that waits for its app cannot be enabled past the wait, whichever way it came there", async () => {
+    // It waits.
+    const direct = await waiting();
+    const refused = await setStatus(direct.id, "active");
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "SERVICE_ACCOUNT_WAITING" });
+    expect(await statusFor(direct.token)).toBe(401);
+
+    // It was disabled while it waited: enabled again, it waits again.
+    const stopped = await waiting();
+    expect(await (await setStatus(stopped.id, "disabled")).json()).toMatchObject({ status: "disabled", waitsForApp: true });
+    expect(await (await setStatus(stopped.id, "active")).json()).toMatchObject({ status: "waiting", waitsForApp: true });
+    expect(await statusFor(stopped.token)).toBe(401);
+    expect((await setStatus(stopped.id, "active")).status).toBe(409);
+
+    // It was disabled before the wait began, as the changeover finds accounts that an administrator had stopped.
+    const before = await account("object");
+    const { token } = await key(before);
+    expect((await setStatus(before, "disabled")).status).toBe(200);
+    await sql`UPDATE auth.service_accounts SET awaits_app = true WHERE id = ${before}::uuid`;
+    expect(await (await setStatus(before, "active")).json()).toMatchObject({ status: "waiting", waitsForApp: true });
+    expect(await statusFor(token)).toBe(401);
+  });
+
+  test("enabling brings back nothing that has ended", async () => {
+    for (const sort of SORTS) {
+      const id = await account(sort, sort === "person" ? await person() : adminId);
+      const revoked = await key(id);
+      const short = await key(id, new Date(Date.now() + HOUR).toISOString());
+      expect(await statuses([revoked.token, short.token]), sort).toEqual([204, 204]);
+      expect((await asAdmin(`/service-accounts/${id}/api-keys/${revoked.id}`, { method: "DELETE" })).status).toBe(200);
+      await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 minute' WHERE id = ${short.id}::uuid`;
+      expect((await setStatus(id, "disabled")).status).toBe(200);
+      expect((await setStatus(id, "active")).status).toBe(200);
+      expect(await statuses([revoked.token, short.token]), sort).toEqual([401, 401]);
+    }
+  });
+
+  test("an account whose object or person is gone cannot be enabled any more", async () => {
+    const mia = await person();
+    const ofPerson = await account("person", mia);
+    const personal = await key(ofPerson);
+    await setStatus(ofPerson, "disabled");
+    await sql`DELETE FROM auth.users WHERE id = ${mia}::uuid`;
+    expect((await setStatus(ofPerson, "active")).status).toBe(404);
+    expect(await statusFor(personal.token)).toBe(401);
+
+    const boxId = crypto.randomUUID();
+    const bound = await serviceAccounts.createResourceBound({ name: "Box", appId: "boxes", resourceType: "box", resourceId: boxId });
+    if (!bound.ok) throw new Error(bound.error.message);
+    const ofObject = await key(bound.data.id);
+    await setStatus(bound.data.id, "disabled");
+    expect(await serviceAccounts.deleteForResource({ appId: "boxes", resourceType: "box", resourceId: boxId })).toBe(1);
+    expect((await setStatus(bound.data.id, "active")).status).toBe(404);
+    expect(await statusFor(ofObject.token)).toBe(401);
+  });
+
+  test("an application's own account and an account of Code are stopped elsewhere, and nobody else reaches any of it", async () => {
+    const [app] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+      VALUES (${`app-${++number}`}, 'resource_bound', ${`shelf${number}`}, 'cloud.app', ${`shelf${number}`}) RETURNING id`;
+    const [code] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind, status) VALUES (${`code:demo:${++number}`}, 'code', 'disabled') RETURNING id`;
+    for (const [id, reason] of [
+      [app!.id, "SERVICE_ACCOUNT_OF_APP"],
+      [code!.id, "SERVICE_ACCOUNT_OF_CODE"],
+    ] as const)
+      for (const status of ["active", "disabled"] as const) {
+        const refused = await setStatus(id, status);
+        expect(refused.status, `${reason} ${status}`).toBe(409);
+        expect(await refused.json()).toMatchObject({ code: reason });
+      }
+    expect((await serviceAccounts.get({ id: app!.id }))?.status).toBe("active");
+    expect((await serviceAccounts.get({ id: code!.id }))?.status).toBe("disabled");
+
+    const stranger = await person();
+    const id = await account("agent");
+    const own = await key(id);
+    for (const [path, init] of [
+      ["/service-accounts", {}],
+      [`/service-accounts/${id}`, {}],
+      [`/service-accounts/${id}`, { method: "PATCH", body: { status: "disabled" } }],
+      [`/service-accounts/${id}/api-keys`, {}],
+      [`/service-accounts/${id}/api-keys`, { method: "POST", body: { name: "Mine" } }],
+      [`/service-accounts/${id}/api-keys/${own.id}`, { method: "DELETE" }],
+    ] as const)
+      expect((await asked(stranger, path, init)).status, path).toBe(403);
+    expect(await statusFor(own.token)).toBe(204);
+  });
+});

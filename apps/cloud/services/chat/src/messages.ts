@@ -157,8 +157,8 @@ export const chatMessages = i18n.define({
         "Their direct membership ends. If this channel is still discoverable for them, they can read its history and join again. Their messages stay in the channel.",
       delegatedAccount: "Personal",
       resourceAccount: "API key",
-      agentAccount: "Agent",
-      codeAccount: "Service account",
+      agentAccount: "Service account",
+      codeAccount: "Service account of Code",
       codeAuthority: "Anyone who edits the Code acts with this permission.",
 
       findGroup: "Find a directory group",
@@ -167,7 +167,7 @@ export const chatMessages = i18n.define({
 
       discoveryHistory:
         "Everyone in this audience can read the entire history before joining. Existing members and their settings stay unchanged.",
-      authenticatedExplanation: "Includes people and guests. Agents and service accounts need their own grant.",
+      authenticatedExplanation: "Includes people and guests. Service accounts need their own grant.",
       removeDisabledAudience: "Remove this audience before saving further changes.",
       discoverySettings: "Discoverability",
       discoverableFor: "Discoverable by",
@@ -682,8 +682,8 @@ export const chatMessages = i18n.define({
         "Der direkte Mitgliedseintrag endet. Solange der Kanal für dieses Konto auffindbar ist, kann es den Verlauf lesen und wieder beitreten. Seine Nachrichten bleiben im Kanal.",
       delegatedAccount: "Persönlich",
       resourceAccount: "API Key",
-      agentAccount: "Agent",
-      codeAccount: "Dienstkonto",
+      agentAccount: "Dienstkonto",
+      codeAccount: "Dienstkonto von Code",
       codeAuthority: "Wer den Code bearbeitet, handelt mit diesem Recht.",
 
       findGroup: "Verzeichnisgruppe suchen",
@@ -692,7 +692,7 @@ export const chatMessages = i18n.define({
 
       discoveryHistory:
         "Alle Auffindbaren können schon vor dem Beitritt den ganzen Verlauf lesen. Bestehende Mitglieder und ihre Einstellungen bleiben erhalten.",
-      authenticatedExplanation: "Schließt Personen und Gäste ein. Agenten und Dienstkonten brauchen ein eigenes Recht.",
+      authenticatedExplanation: "Schließt Personen und Gäste ein. Dienstkonten brauchen ein eigenes Recht.",
       removeDisabledAudience: "Entferne diese Zielgruppe, bevor du weitere Änderungen speicherst.",
       discoverySettings: "Auffindbarkeit",
       discoverableFor: "Auffindbar für",

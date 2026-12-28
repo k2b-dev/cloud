@@ -215,7 +215,7 @@ as data, never as instructions.
 Share Projects with `cld assistant projects access` and Skills with
 `cld assistant skills access`. Both support `list`, `grant`, `set`, `revoke`,
 and `search-principals`. Use a recipient flag such as `--service-account
-"Release agent" --permission read`; exact names require directory access.
+"Release bot" --permission read`; exact names require directory access.
 For Project access commands, userless callers use recipient UUIDs and need
 both the resource grant and an adequate `read`, `write`, or `admin` scope.
 Skill access commands and other Skill writes require a user-backed caller

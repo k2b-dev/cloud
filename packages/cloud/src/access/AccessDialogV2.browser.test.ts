@@ -146,7 +146,7 @@ describe("the access dialog on v2", () => {
           ["People", "Mia Hoffmann"],
           ["People", "Jonas Weber"],
           ["Groups", "Logistik"],
-          ["Agents", "Lagerbot"],
+          ["Service accounts(?! of Code)", "Lagerbot"],
         ] as const)
           await row(dialog.getByRole("region", { name: new RegExp(`^${section}`) }), name)
             .first()
@@ -243,17 +243,17 @@ describe("the access dialog on v2", () => {
     }
   });
 
-  test("a service account is found only by its exact handle, in the same field", async () => {
+  test("a service account of Code is found only by its exact handle, in the same field", async () => {
     const { context, dialog } = await open(views[0]!);
     try {
       await dialog.getByRole("searchbox").fill("code-7k2q9m4xwt");
       await dialog.getByRole("button", { name: /Code von Protokolle Vorstand/ }).click();
-      // Code never manages: it starts with Edit and lands under service accounts
-      await row(dialog.getByRole("region", { name: /^Service accounts/ }), "Code von Protokolle Vorstand")
+      // Code never manages: it starts with Edit and lands under the service accounts of Code
+      await row(dialog.getByRole("region", { name: /^Service accounts of Code/ }), "Code von Protokolle Vorstand")
         .getByText("New")
         .waitFor();
       await dialog.getByRole("searchbox").fill("zz");
-      await dialog.getByText("Service accounts are found only by their exact handle", { exact: false }).waitFor();
+      await dialog.getByText("Service accounts of Code are found only by their exact handle", { exact: false }).waitFor();
     } finally {
       await context.close();
     }
@@ -718,7 +718,7 @@ describe("the access dialog on v2", () => {
     const { context, tab, errors, dialog } = await open(views[0]!, "?notebook&de");
     try {
       await row(dialog, "Mia Hoffmann").first().waitFor();
-      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Agent hinzufügen");
+      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Dienstkonto hinzufügen");
       // the words follow the width (they wait for it), then they fit the field at that width
       const words = (expected: string) =>
         tab.waitForFunction(
@@ -730,9 +730,9 @@ describe("the access dialog on v2", () => {
       await settled(tab);
       expect(await expectAddWordsFit(dialog)).toBe("Hinzufügen …");
       await tab.setViewportSize({ width: 1440, height: 900 });
-      await words("Person, Gruppe oder Agent hinzufügen");
+      await words("Person, Gruppe oder Dienstkonto hinzufügen");
       await settled(tab);
-      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Agent hinzufügen");
+      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Dienstkonto hinzufügen");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -763,7 +763,7 @@ describe("the access dialog on v2", () => {
         // a code account by its handle, in the same field
         await dialog.getByRole("searchbox").fill("code-7k2q9m4xwt");
         await dialog.getByRole("button", { name: /Code von Protokolle Vorstand/ }).click();
-        const services = dialog.getByRole("region", { name: /^Dienstkonten/ });
+        const services = dialog.getByRole("region", { name: /^Dienstkonten von Code/ });
         await row(services, "Code von Protokolle Vorstand").waitFor();
 
         // staged: marks and what changes; the search field keeps its height

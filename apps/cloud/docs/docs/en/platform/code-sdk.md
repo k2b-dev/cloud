@@ -5,7 +5,7 @@ section: Platform services
 order: 680
 description: Build checked TSX pages, serve routes and call application operations through a generated typed Code SDK.
 tags: [code, capabilities, sdk, handles]
-updated: 2026-12-12
+updated: 2026-12-28
 ---
 
 # Code SDK
@@ -885,7 +885,7 @@ type CodeUser = {
 `groupNames` are the effective groups' IDs and names respectively. `kind` is
 the account profile, always `"user"` on a page that is not public, and `name`
 is the display name.
-Agents and other service accounts cannot visit private pages and are never
+Service accounts cannot visit private pages and are never
 projected into `c.user`.
 
 Public routes never see who is signed in. To recognise visitors, leave out

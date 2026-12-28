@@ -34,14 +34,14 @@ const installPopoverApi = (dom: DomTestHarness) => {
 
 const labels = {
   en: {
-    agent: "Agent",
-    standalone: "Agent",
+    agent: "Service account",
+    standalone: "Service account",
     resource_bound: "API key",
     user_delegated: "Personal",
   },
   de: {
-    agent: "Agent",
-    standalone: "Agent",
+    agent: "Dienstkonto",
+    standalone: "Dienstkonto",
     resource_bound: "API Key",
     user_delegated: "Persönlich",
   },
@@ -256,12 +256,12 @@ describe("PermissionEditor expanded interactions", () => {
     );
     try {
       const row = dom.root.querySelector<HTMLElement>(".group\\/access-row")!;
-      expect(row.children[1]?.textContent).toContain("Agent · you");
-      expect(row.textContent).not.toContain("(Agent)");
+      expect(row.children[1]?.textContent).toContain("Service account · you");
+      expect(row.textContent).not.toContain("(Service account)");
       expect(row.children[1]?.firstElementChild?.textContent).toBe("Granted agent");
       setExpanded(false);
       expect(row.textContent).not.toContain(" · you");
-      expect(row.textContent).toContain("(Agent)");
+      expect(row.textContent).toContain("(Service account)");
     } finally {
       dispose();
       dom.cleanup();
@@ -1034,7 +1034,7 @@ describe("PermissionEditor group coverage", () => {
         await waitFor(() => view.panel().querySelectorAll("li").length === 1, "machine member");
         view.toggle().click();
         expect(view.panel().textContent).toContain("Research helper");
-        expect(view.panel().textContent).toContain("Agent");
+        expect(view.panel().textContent).toContain("Service account");
         expect(view.panel().textContent).toContain("1 account receives access");
         expect(view.panel().textContent).not.toContain("machine-member");
         expect(view.panel().querySelector(".ti-robot")).not.toBeNull();
@@ -1883,8 +1883,15 @@ describe("PermissionEditor principal names", () => {
       try {
         assertNoIds(dom.root);
         for (const label of locale === "en"
-          ? ["Unknown person", "Deleted group", "Unknown agent", "All signed-in people", "Public", "finance-team"]
-          : ["Unbekannte Person", "Gelöschte Gruppe", "Unbekannter Agent", "Alle angemeldeten Personen", "Öffentlich", "Finance-Team"])
+          ? ["Unknown person", "Deleted group", "Unknown service account", "All signed-in people", "Public", "finance-team"]
+          : [
+              "Unbekannte Person",
+              "Gelöschte Gruppe",
+              "Unbekanntes Dienstkonto",
+              "Alle angemeldeten Personen",
+              "Öffentlich",
+              "Finance-Team",
+            ])
           expect(dom.root.textContent).toContain(label);
         const row = Array.from(dom.root.querySelectorAll<HTMLElement>(".group\\/access-row")).find((row) =>
           row.textContent?.includes("Ada Example"),

@@ -74,11 +74,10 @@ export const UserDirectoryEntrySchema = BaseUserSchema.extend({
 export type UserDirectoryEntry = z.infer<typeof UserDirectoryEntrySchema>;
 
 /**
- * The kinds of the administration's account list: people, agents (service accounts of the kind `agent`, and
- * `standalone` ones from before agents existed), and API key accounts (service accounts bound to an app resource,
- * `resource_bound`). Personal keys (`user_delegated`) belong to their person, and code accounts are not listed.
+ * The kinds of the administration's account list: people, service accounts of the organization, and service accounts of
+ * an object of an application. The accounts of a person belong to that person, and accounts of Code are not listed.
  */
-export const AccountDirectoryKindSchema = z.enum(["person", "agent", "api-key"]);
+export const AccountDirectoryKindSchema = z.enum(["person", "organization", "object"]);
 export type AccountDirectoryKind = z.infer<typeof AccountDirectoryKindSchema>;
 
 /**
@@ -99,14 +98,16 @@ export const AccountDirectoryPersonSchema = UserDirectoryEntrySchema.extend({
 });
 export type AccountDirectoryPerson = z.infer<typeof AccountDirectoryPersonSchema>;
 
-/** An agent or an API key account on the account list. */
+/** A service account of the organization or of an object on the account list. */
 export const AccountDirectoryServiceAccountSchema = z.object({
-  kind: z.enum(["agent", "api-key"]),
+  kind: z.enum(["organization", "object"]),
   id: z.string(),
   name: z.string(),
-  /** The app resource an API key account belongs to; null for an agent. */
-  resource: z.object({ appId: z.string(), type: z.string(), id: z.string() }).nullable(),
+  /** The kind and ID of the object it belongs to; null for one of the organization. */
+  object: z.object({ type: z.string(), id: z.string() }).nullable(),
   status: ServiceAccountStatusSchema,
+  /** Its app has not taken it over yet, also while an administrator has disabled it. */
+  waitsForApp: z.boolean(),
   avatarHash: z.string().nullable(),
   /** When one of its API keys was used last, or null when none was used. */
   lastUsed: z.string().nullable(),
@@ -352,7 +353,6 @@ export const GroupMemberSchema = z.object({
   type: z.enum(["user", "group", "service_account"]),
   id: z.string(),
   displayName: z.string().nullable(),
-  serviceAccountKind: ServiceAccountKindSchema.optional(),
 });
 export type GroupMember = z.infer<typeof GroupMemberSchema>;
 
@@ -440,6 +440,42 @@ export type ServiceAccountAccess = z.infer<typeof ServiceAccountAccessSchema>;
 export const ServiceAccountManagerSchema = z.object({ appId: z.string(), for: ServiceAccountThingSchema.nullable() });
 export type ServiceAccountManager = z.infer<typeof ServiceAccountManagerSchema>;
 
+/**
+ * The owner of an account as an administrator sees it: a person with their name, the kind and ID of an object, or the
+ * organization. Only the app of an object knows its title.
+ */
+export const AdminServiceAccountOwnerSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("person"),
+    userId: z.uuid(),
+    uid: z.string(),
+    name: z.string(),
+    mail: z.string().nullable(),
+  }),
+  z.object({ kind: z.literal("resource"), ref: ServiceAccountThingSchema }),
+  z.object({ kind: z.literal("organization") }),
+]);
+export type AdminServiceAccountOwner = z.infer<typeof AdminServiceAccountOwnerSchema>;
+
+/** Whose accounts and keys a list of the administration shows. */
+export const AdminServiceAccountOwnerKindSchema = z.enum(["person", "object", "organization"]);
+export type AdminServiceAccountOwnerKind = z.infer<typeof AdminServiceAccountOwnerKindSchema>;
+
+/** A service account as the administration answers it. Its owner says what sort of account it is. */
+export const AdminServiceAccountSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  status: ServiceAccountStatusSchema,
+  /** Its app has not taken it over yet. Also true while an administrator has disabled it: enabled again, it waits. */
+  waitsForApp: z.boolean(),
+  owner: AdminServiceAccountOwnerSchema,
+  /** `null` for an account created by hand. */
+  managedBy: ServiceAccountManagerSchema.nullable(),
+  createdBy: z.uuid().nullable(),
+  createdAt: z.string(),
+});
+export type AdminServiceAccount = z.infer<typeof AdminServiceAccountSchema>;
+
 export const ServiceAccountSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -485,6 +521,13 @@ export const ServiceAccountCredentialSchema = z.object({
 });
 export type ServiceAccountCredential = z.infer<typeof ServiceAccountCredentialSchema>;
 
+/** An API key as the administration answers it: with its account and the owner of that account, and without scopes. */
+export const AdminApiKeySchema = ServiceAccountCredentialSchema.omit({ scopes: true }).extend({
+  serviceAccount: AdminServiceAccountSchema.pick({ id: true, name: true, status: true, waitsForApp: true }),
+  owner: AdminServiceAccountOwnerSchema,
+});
+export type AdminApiKey = z.infer<typeof AdminApiKeySchema>;
+
 export const AI_INFERENCE_SCOPE = "ai:inference" as const;
 
 /** `scopes: null` is a key without scopes of its own. Only the access of its account limits it. */
@@ -492,7 +535,7 @@ export const isModelsOnlyApiKey = (credential: { scopes: readonly string[] | nul
   credential.scopes?.includes(AI_INFERENCE_SCOPE) ?? false;
 
 /**
- * An agent's or standalone account's key from before keys acted as their account: its scopes leave out part of
+ * A key of an account of the organization from before keys acted as their account: its scopes leave out part of
  * `read write admin`. It keeps that limit; replacing it means issuing a new key and revoking this one.
  */
 export const isLegacyLimitedApiKey = ({ scopes }: { scopes: readonly string[] | null }): boolean =>

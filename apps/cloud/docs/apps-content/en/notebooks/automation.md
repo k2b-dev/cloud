@@ -81,10 +81,10 @@ Moving notes between notebooks is unsupported; copying and deleting are
 separate operations. Run `cld --profile work notebooks help` and the command's
 `--help` for the full options and bundled Markdown references.
 
-## Share a notebook with an integration or agent
+## Share a notebook with a service account
 
 A manager grants the account access under **Settings → Sharing → Access**.
-Use View for reads and Edit for writes. Standalone agents use the same resource
+Use View for reads and Edit for writes. Accounts of the organization use the same resource
 grants as people; credential scopes can only lower those grants.
 
 Managing access requires Manage and an `admin` credential scope. Grant another

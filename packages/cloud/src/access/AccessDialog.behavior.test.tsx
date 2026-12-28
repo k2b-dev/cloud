@@ -688,8 +688,8 @@ describe("AccessDialog", () => {
       try {
         const section = (title: string) =>
           Array.from(ui.dom.root.querySelectorAll("section")).find((item) => item.querySelector("h3")?.textContent?.startsWith(title));
-        expect(section("Service accounts")?.textContent).toContain("Code von einkauf@beispiel.de");
-        expect(section("Service accounts")?.textContent).not.toContain("Shop-Import");
+        expect(section("Service accounts of Code")?.textContent).toContain("Code von einkauf@beispiel.de");
+        expect(section("Service accounts of Code")?.textContent).not.toContain("Shop-Import");
         expect(section("API keys")?.textContent).toContain("Shop-Import");
         const row = ui.row("Shop-Import");
         expect(row.textContent).toContain("API key");
@@ -761,7 +761,7 @@ describe("AccessDialog", () => {
         };
       };
 
-      test("asks the same targeted lookup, marks the hit, and adds it under Service accounts", async () => {
+      test("asks the same targeted lookup, marks the hit, and adds it under Service accounts of Code", async () => {
         const ui = await search(async () => found, handle);
         try {
           await waitFor(() => ui.options().length === 1, "the service account in the results");
@@ -769,15 +769,18 @@ describe("AccessDialog", () => {
           expect(ui.lookups).toEqual([handle]);
           expect(ui.directory).toEqual([]);
           expect(option.querySelector("strong")?.textContent).toBe("Code von info@beispiel.de");
-          expect(option.querySelector("small")?.textContent).toBe("Service account of a mailbox · goes to Service accounts");
+          expect(option.querySelector("small")?.textContent).toBe("Service account of a mailbox · goes to Service accounts of Code");
           expect(option.querySelector(".k2b-choice-option__badge")?.textContent).toBe("Service account");
           expect(option.querySelector(".ti-code")).not.toBeNull();
           option.click();
-          await waitFor(() => ui.section("Service accounts")?.textContent?.includes("Code von info@beispiel.de") === true, "the new row");
+          await waitFor(
+            () => ui.section("Service accounts of Code")?.textContent?.includes("Code von info@beispiel.de") === true,
+            "the new row",
+          );
           expect(ui.section("People")?.textContent).not.toContain("Code von info@beispiel.de");
-          expect(ui.section("Service accounts")?.textContent).toContain("New");
+          expect(ui.section("Service accounts of Code")?.textContent).toContain("New");
           expect(ui.dom.root.textContent).toContain("Code von info@beispiel.de gets Edit");
-          // The row keeps the server's line, not the search's "goes to Service accounts".
+          // The row keeps the server's line, not the search's "goes to Service accounts of Code".
           expect(ui.row("Code von info@beispiel.de").textContent).toContain("Service account of a mailbox · may edit");
           ui.button("Save").click();
           await waitFor(() => ui.close.mock.calls.length === 1, "the saved account");
@@ -851,7 +854,7 @@ describe("AccessDialog", () => {
     };
     const heading = (ui: Awaited<ReturnType<typeof setup>>) =>
       Array.from(ui.dom.root.querySelectorAll("section"))
-        .find((item) => item.querySelector("h3")?.textContent?.startsWith("Service accounts"))
+        .find((item) => item.querySelector("h3")?.textContent?.startsWith("Service accounts of Code"))
         ?.querySelector("header");
     const found: import("./AccessDialog").FoundServiceAccount = {
       principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000014" },
@@ -862,7 +865,7 @@ describe("AccessDialog", () => {
     test("each row: code icon, the server's line with its level, a level menu and a remove button", async () => {
       const ui = await setup({ entries: [mia, mailboxCode, appCode], findServiceAccount: async () => null });
       try {
-        expect(heading(ui)?.querySelector("h3")?.textContent).toBe("Service accounts 2");
+        expect(heading(ui)?.querySelector("h3")?.textContent).toBe("Service accounts of Code 2");
         // Its visible label is its name, at every width.
         const add = Array.from(heading(ui)!.querySelectorAll("button")).find((item) => item.textContent?.trim() === "Add service account");
         expect(add?.hasAttribute("aria-label")).toBe(false);
@@ -916,7 +919,7 @@ describe("AccessDialog", () => {
     test("the count is 0 without rows, the button stands beside the title, and the empty text follows without a gap", async () => {
       const ui = await setup({ entries: [mia], findServiceAccount: async () => null });
       try {
-        expect(heading(ui)?.querySelector("h3")?.textContent).toBe("Service accounts 0");
+        expect(heading(ui)?.querySelector("h3")?.textContent).toBe("Service accounts of Code 0");
         expect(heading(ui)?.textContent).toContain("Add service account");
         const body = heading(ui)!.parentElement!.querySelector(".k2b-panel-dialog__section-body")!;
         // No empty list before the text, so nothing stands between title and text.
@@ -951,7 +954,7 @@ describe("AccessDialog", () => {
         expect(hit.textContent).toContain("Service account of a mailbox");
         expect(hit.querySelector(".k2b-status-badge")?.textContent).toContain("Service account");
         hit.click();
-        expect(heading(ui)?.querySelector("h3")?.textContent).toBe("Service accounts 2");
+        expect(heading(ui)?.querySelector("h3")?.textContent).toBe("Service accounts of Code 2");
         expect(heading(ui)?.textContent).toContain("Add service account");
       } finally {
         ui.cleanup();
@@ -1020,7 +1023,7 @@ describe("AccessDialog", () => {
         const row = ui.row("Code von info@beispiel.de");
         expect(row.textContent).toContain("New");
         expect(row.textContent).toContain("Service account of a mailbox · may edit");
-        expect(heading(ui)?.querySelector("h3")?.textContent).toBe("Service accounts 2");
+        expect(heading(ui)?.querySelector("h3")?.textContent).toBe("Service accounts of Code 2");
         const text = ui.dom.root.textContent ?? "";
         expect(text).toContain("Code von info@beispiel.de gets Edit");
         expect(text).toContain("The code may do everything Edit allows, not only what it calls today.");
@@ -1324,12 +1327,12 @@ describe("AccessDialog", () => {
       }
     });
 
-    test("all signed-in people says agents and service accounts need their own access", async () => {
+    test("all signed-in people says service accounts need their own access", async () => {
       const ui = await renderDialog();
       try {
         ui.dom.root.querySelector<HTMLInputElement>('input[aria-label="All signed-in people"]')!.click();
         await waitFor(() => ui.text().includes("1 change"), "the change");
-        expect(ui.row("All signed-in people").textContent).toContain("Agents and service accounts need their own access.");
+        expect(ui.row("All signed-in people").textContent).toContain("Service accounts need their own access.");
       } finally {
         ui.cleanup();
       }

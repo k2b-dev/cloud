@@ -355,7 +355,7 @@ const GroupBody = (props: {
   const address = (over: { member?: string; details?: boolean }) =>
     groupsHref(props.listSearch, props.record.id, { member: over.member ?? search(), details: over.details ?? details() });
   const kind = (entry: { kind: GroupMemberEntry["kind"] | "group" }) =>
-    ({ person: t().person, guest: t().guest, agent: t().agent, group: t().group })[entry.kind];
+    ({ person: t().person, guest: t().guest, service_account: t().serviceAccount, group: t().group })[entry.kind];
   const person = (id: string) => (props.admin ? `/admin/people/${id}` : undefined);
   const counts = () => {
     const found = totals();
@@ -376,7 +376,7 @@ const GroupBody = (props: {
   const refused = (text: string) => toast(text, { status: "bad" });
   const name = () => groupDisplayName(props.record, locale());
   const kindOf = (entry: { kind: string }): Entry["type"] =>
-    entry.kind === "group" ? "group" : entry.kind === "agent" ? "service_account" : "user";
+    entry.kind === "group" || entry.kind === "service_account" ? entry.kind : "user";
   const removeButton = (label: string, run: () => void) => (
     <Button danger variant="ghost" icon="x" label={t().removeLabel({ name: label })} onClick={run} />
   );

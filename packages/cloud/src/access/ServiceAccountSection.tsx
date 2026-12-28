@@ -61,7 +61,7 @@ export function ServiceAccountSection(props: {
     <PanelDialog.Section
       title={
         <>
-          {t().serviceAccounts} <span class="font-normal text-dimmed">{props.count}</span>
+          {t().codeAccounts} <span class="font-normal text-dimmed">{props.count}</span>
         </>
       }
       actions={

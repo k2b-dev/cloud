@@ -76,7 +76,7 @@ export const createAdminPeopleRoutes = (
       "/",
       describeRoute({
         tags: ["People"],
-        summary: "List people, guests and agents",
+        summary: "List people, guests and service accounts of the organization",
         description: "Whoever needs an administrator comes first, then everyone by name; a filtered list is by name alone.",
         ...requiresAdmin,
         responses: { 200: jsonResponse(PeoplePageSchema, "One page of the list") },
@@ -85,7 +85,7 @@ export const createAdminPeopleRoutes = (
       v(
         "query",
         z.object({
-          kind: z.enum(["person", "guest", "agent"]).optional(),
+          kind: z.enum(["person", "guest", "service_account"]).optional(),
           q: z.string().max(PEOPLE_SEARCH_MAX).optional(),
           group: list(z.uuid(), PEOPLE_GROUPS_MAX),
           admin: yesNo,
@@ -112,7 +112,7 @@ export const createAdminPeopleRoutes = (
       "/:id",
       describeRoute({
         tags: ["People"],
-        summary: "Show a person, guest or agent",
+        summary: "Show a person, guest or service account",
         description: "The account with the groups it stands in, directly and through others, and its passkeys.",
         ...requiresAdmin,
         responses: { 200: jsonResponse(PersonRecordSchema, "The account") },

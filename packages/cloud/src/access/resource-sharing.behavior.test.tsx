@@ -221,7 +221,7 @@ if (!isServer)
           node.textContent?.includes("Code von info@beispiel.de"),
         );
       try {
-        expect(dom.root.textContent).toContain("Dienstkonten");
+        expect(dom.root.textContent).toContain("Dienstkonten von Code");
         button("Dienstkonto hinzufügen")!.click();
         const field = dom.root.querySelector<HTMLInputElement>('input[aria-label="Kennung des Dienstkontos"]')!;
         field.value = "Code von info@beispiel.de";

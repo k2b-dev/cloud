@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # API surface
@@ -154,7 +154,7 @@ see [Answer slow requests](/en/docs/server/http#answer-slow-requests).
 
 `getEffectiveGroups` and `getEffectiveGroupIds` accept either `{ userId }` or
 `{ serviceAccountId }` and an optional database transaction. The machine form
-resolves active standalone/agent membership in local Cloud groups.
+resolves the membership of active accounts of the organization in local Cloud groups.
 `recursiveServiceAccountGroupIdsSubquery` exposes that same authoritative SQL
 for bounded machine-recipient queries; it accepts an ID or Bun SQL fragment.
 See [Resource authorization](/en/docs/identity/authorization#resolve-the-callers-group-ids)

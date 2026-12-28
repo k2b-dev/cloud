@@ -193,7 +193,7 @@ for recurring filing.
 
 ## Assign conversations and limit access to them
 
-A conversation supports up to 20 assignees: people, agents, or service accounts.
+A conversation supports up to 20 assignees: people or service accounts.
 Mailbox-wide editors and managers can assign accounts with direct or local-group
 access. Each newly added person receives a notification; machine accounts do not.
 Assignments survive merges and splits. An account whose access ended stays

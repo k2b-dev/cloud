@@ -58,7 +58,7 @@ export const loadGroupRecord = async (scope: GroupDirectoryScope, id: string): P
           FROM auth.group_manager_groups_v2 gm JOIN auth.groups mg ON mg.id = gm.manager_group_id
           WHERE gm.group_id = t.id AND t.source = 'core'
           UNION ALL
-          SELECT s.id, 'agent', s.name, NULL, s.avatar_hash
+          SELECT s.id, 'service_account', s.name, NULL, s.avatar_hash
           FROM auth.group_manager_service_accounts gm JOIN auth.service_accounts s ON s.id = gm.service_account_id
           WHERE gm.group_id = t.id AND t.source = 'core'
         ) m

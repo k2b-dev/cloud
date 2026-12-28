@@ -14,9 +14,9 @@ Use this skill for installed commands. Use `cloud-dev` to implement a module. Ea
 - Use the intended profile explicitly. The examples below abbreviate `cld --profile NAME` to `cld` for module commands. Put the caller's flag before the module. A later `--profile` can name a destination.
 - Start with `cld profile list` and `cld --profile NAME auth status --json`. Check the server, credential kind and expiry. This reads local configuration only.
 - Check for unintended `CLD_CONFIG`, `CLD_SERVER` or `CLD_TOKEN` overrides without printing secrets. A token override can change the caller even with an explicit profile.
-- For a person, `cld account whoami --json` reads the user account. To verify the actual actor, including an agent, use an authenticated client for `GET /api/identity`. Check `kind`, `id` and, for service accounts, `serviceAccountKind`.
+- For a person, `cld account whoami --json` reads the user account. To verify the actual actor, including a service account, use an authenticated client for `GET /api/identity`. Check `kind`, `id` and, for service accounts, `serviceAccountKind`.
 - Never infer authority from a profile name or a decoded token. If identity matters and cannot be verified, stop before writing. Ask for missing access on the intended account. Never switch profiles to bypass a denial.
-- For a missing personal login, follow [Sign-in and profiles](references/sign-in.md). Use `cld login NAME --server URL --no-plugins` with the appropriate sign-in option. Never replace an agent credential with a personal login.
+- For a missing personal login, follow [Sign-in and profiles](references/sign-in.md). Use `cld login NAME --server URL --no-plugins` with the appropriate sign-in option. Never replace the credential of a service account with a personal login.
 
 ## 3. Find the command
 

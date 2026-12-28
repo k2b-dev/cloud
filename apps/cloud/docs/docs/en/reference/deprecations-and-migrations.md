@@ -10,18 +10,57 @@ updated: 2026-12-28
 
 # Deprecations and migrations
 
+## One kind of service account in the administration
+
+**Breaking:** The accounts of the kinds `agent` and `standalone` are one sort now: service
+accounts of the organization. No command, page, or administrator route asks for the kind any
+more.
+
+| Before | Now |
+| --- | --- |
+| `cld admin agents create <name>` | `cld admin service-accounts create <name>` |
+| `cld admin agents ls` | `cld admin service-accounts list` |
+| `cld admin agents revoke <account>` | `cld admin service-accounts disable <account>` |
+| `cld admin agents rotate-secret <account>` | `cld admin service-accounts rotate-secret <account>` |
+| `cld admin agents keys list`, `create`, `revoke` | `cld admin service-accounts keys list`, `create`, `revoke`; `create` has no `--models` |
+| `cld admin agents avatar …` | `cld admin service-accounts avatar …` |
+| `cld accounts service-accounts list` | `cld admin service-accounts keys list` without an account, with `--search`, `--status`, and `--owner` |
+| `cld accounts service-accounts revoke <key>` | `cld admin service-accounts keys revoke <account> <key>` |
+
+If you call the routes yourself:
+
+- **`POST /api/admin/identity/service-accounts`** takes only `name`. It refuses `kind` with
+  `400`, as `GET` on the same path does.
+- **`POST /api/admin/identity/service-accounts/<id>/api-keys`** takes `name` and `expiresAt`. It
+  refuses `access` and `scopes` with `400`. New keys only for AI models are no longer possible
+  for an account of the organization.
+- **The answers of these routes, and of `GET /api/accounts/service-accounts`,** name the
+  `owner` of the account instead of its `kind`, and keys without `scopes`. The list of keys
+  has the filter `owner` with `person`, `object`, or `organization`.
+- **`GET /api/accounts/accounts`** calls the kinds `person`, `organization`, and `object`.
+  Before, the last two were `agent` and `api-key`.
+- **`GET /api/accounts/entities`** also takes `service_account_owner=organization`. The
+  filter `service_account_kinds` stays.
+
+Links to `/app/accounts/agents/<id>`, to the view `agents`, and with `?kind=agent` or
+`?kind=api-key` still lead to the same account or list. Your accounts, keys, groups, and shares
+stay as they are. In your own application, `openProfilePictureDialog()` takes the subject
+`"service_account"` instead of `"agent"`.
+
+See [Service accounts](/en/docs/identity/service-accounts#use-a-service-account-from-the-cli).
+
 ## Core converts the accounts and API keys from before
 
 The new Core gives every valid personal key an account of its own and takes the
-limit from the keys of people and agents that had every right. Other keys of people
-and agents end. [Change over to one account for each API
+limit from the keys of people and of the organization that had every right. Their other
+keys end. [Change over to one account for each API
 key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
 says what an administrator does.
 
 - **An empty list of scopes allows nothing now, also for the key of a person.** A key
   without a limit has `null`. If your application stored callers of personal keys with
   an empty list, it refuses that work. Show the failure and let the person start again.
-- **Your application asks for a scope by its name.** A key of an agent that had `admin`
+- **Your application asks for a scope by its name.** A key of the organization that had `admin`
   without `read` has no limit now, so it can do more in your application if you
   compared names. Ask the platform instead: `hasCredentialScope(authority, appId,
   "read")` or `actorCredentialScopeCeiling(actor, appId)` from `@k2b/cloud/server`. See
@@ -60,8 +99,8 @@ such an account in after it lost its right. Use the shared condition instead. Se
 
 ## New API keys have no scopes
 
-A key that a person creates for themselves, and a new **Full access** key of an
-agent, has no scopes of its own. Only the access of its account limits it.
+A key that a person creates for themselves, and a new key of an account of the
+organization, has no scopes of its own. Only the access of its account limits it.
 
 - **Your application compares scopes by name.** It refuses such a key, because
   `actor.scopes` is an empty list. Use a
@@ -96,7 +135,7 @@ agent, has no scopes of its own. Only the access of its account limits it.
   two exceptions in Grids: only the key that confirmed a permanent removal can
   retry it, and only the key that began a file upload can finish it.
 
-See [Agents](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
+See [Service accounts](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
 
 ## Service accounts name their owner
 
@@ -270,24 +309,21 @@ See [AI providers use their OpenAI-compatible endpoints](/en/docs/reference/migr
 ## Authenticated grants apply only to people
 
 **Breaking:** “All signed-in people” (`authenticated`) now includes people
-and guests, with their delegated credentials, and excludes agents and other
-service accounts. Public grants keep their behavior. Give affected machines
+and guests, with their delegated credentials, and excludes service
+accounts with rights of their own. Public grants keep their behavior. Give affected machines
 a direct or group grant before upgrading. Third-party apps using an older
 `@k2b/cloud` keep the previous behavior until their dependency is updated and
 they are redeployed. Run the read-only
 [pre-switch inventory](/en/docs/operations/app-access-upgrade#all-signed-in-people)
 and review app-owned copies of the predicate before switching.
 
-## New agent API keys act as their account
+## New API keys of the organization act as their account
 
-For standalone and agent keys, `POST /api/admin/identity/service-accounts/<id>/api-keys`
-with `access: "full"` and no `scopes` now stores `read`, `write`, and `admin`.
-Explicit scopes are deprecated for new keys but remain accepted unchanged.
-Existing keys, including empty-scope keys, keep their limits. No migration
-widens issued keys. New OAuth clients from `cld admin agents create` also
-include `admin`; existing clients are unchanged. Scopes do not grant roles or
-resource permissions. See [Agents](/en/docs/identity/service-accounts)
-for issuance and the `cld admin agents keys` commands.
+A new key of an account of the organization has the rights of its account. New OAuth
+clients from `cld admin service-accounts create` include `admin`; existing clients are
+unchanged. Scopes do not grant roles or resource permissions. See
+[Service accounts](/en/docs/identity/service-accounts) for issuance and the
+`cld admin service-accounts keys` commands.
 
 ## Gustav release: major release operator note
 
@@ -756,7 +792,7 @@ including third-party applications on this release. Add the server check with
 [Keep at least one manager](/en/docs/identity/authorization#keep-at-least-one-manager).
 The editor counts only the entries it shows. If your editor hides every
 service-account entry, as the API-key guide used to recommend, hide only the
-resource-bound ones; otherwise a person who manages next to an agent is locked.
+resource-bound ones; otherwise a person who manages next to an account of the organization is locked.
 The access settings of contact books, Spaces, notebooks, and Venues now show
 every grant except the resource's own API keys, which stay in the API key list.
 
@@ -854,9 +890,9 @@ user with its own grants. OAuth clients may bind a standalone account for the
 client-credentials grant, and its access tokens carry `service_account_kind:
 "standalone"` or `"agent"`. No migration is required: the `auth.service_accounts`
 check constraints widen in place, and existing delegated and resource-bound
-accounts, keys, and clients are unchanged. Operators provision agents with
-`cld admin agents` and revoke them by disabling the account. See
-[Agents](/en/docs/identity/service-accounts).
+accounts, keys, and clients are unchanged. Operators create accounts with
+`cld admin service-accounts` and stop them by disabling the account. See
+[Service accounts](/en/docs/identity/service-accounts).
 
 ## The cloud-cli skill comes from cld
 
@@ -1136,7 +1172,7 @@ represent a machine credential. Keep the resolved `RequestAuthority` argument
 or list option on Skill calls so app-entry checks retain the credential's scope
 and effective roles. Anonymous read paths may pass `null`.
 
-Standalone and agent credentials use their own grants within their credential
+Credentials of the organization use their own grants within their credential
 scopes. Resource-bound credentials are unsupported for Projects and Skills.
 See [Projects and Skills](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
 

@@ -26,12 +26,12 @@ The API stores every account without a person under the technical name
 | --- | --- | --- |
 | `user_delegated` | A person's API key | The person's live grants |
 | `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and public grants |
-| `agent`, `standalone` | An agent; `standalone` for accounts created before agents existed | Explicit grants to the agent |
+| `agent`, `standalone` | An account of the organization | Explicit grants to that account |
 | `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
 
 Personal API keys use the `user_delegated` kind and resource API keys the
-`resource_bound` kind. Agents are created by an administrator; see
-[Agents](/en/docs/identity/service-accounts).
+`resource_bound` kind. Accounts of the organization are created by an administrator; see
+[Service accounts](/en/docs/identity/service-accounts).
 
 Do not combine the person's grants with the key's own grants.
 See [Resource authorization](/en/docs/identity/authorization#limit-resource-bound-credentials)
@@ -335,7 +335,7 @@ only the resource-bound entries that `ResourceApiKeys` manages:
 />
 ```
 
-Agents stay visible with their kind, because
+Accounts of the organization stay visible, because
 they can manage the resource; see
 [Show the last manager](/en/docs/identity/authorization#show-the-last-manager).
 

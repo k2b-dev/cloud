@@ -47,7 +47,7 @@ assignees.
 
 Give another account **Manage** before removing the last manager. Spaces refuses
 a change that would leave it without a manager. For integration credentials,
-see [share with an integration or agent](/en/apps/spaces/automation#share-a-space-with-an-integration-or-agent).
+see [share with a service account](/en/apps/spaces/automation#share-a-space-with-a-service-account).
 
 ## Use Spaces
 

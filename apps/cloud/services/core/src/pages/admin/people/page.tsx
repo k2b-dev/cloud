@@ -1,4 +1,3 @@
-import { isModelsOnlyApiKey } from "@k2b/cloud/contracts";
 import { type AuthContext, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { accountsAppService, appApproval, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
 import { groupDisplayName } from "@k2b/cloud/shared";
@@ -29,11 +28,11 @@ const openPerson = async (
       .catch(() => ({ found: null, failed: true })),
     appApproval.listUserDevices(admin, id).catch(() => null),
     pwaDevices.listUserDevices(admin, id).catch(() => null),
-    // the keys a person made for themselves, or an agent's own
+    // the keys of a person's accounts, or of the service account itself
     Promise.all([
       serviceAccountCredentials.listOverview({
         pagination: { page: 1, perPage: KEYS },
-        filter: { userId: id, serviceAccountKind: "user_delegated", credentialStatus: "active" },
+        filter: { userId: id, owner: "person", credentialStatus: "active" },
       }),
       serviceAccountCredentials.listOverview({
         pagination: { page: 1, perPage: KEYS },
@@ -42,7 +41,7 @@ const openPerson = async (
     ]).catch(() => null),
   ]);
   if (!record.found) return { ...none, failed: record.failed };
-  const own = keys?.[record.found.kind === "agent" ? 1 : 0] ?? null;
+  const own = keys?.[record.found.kind === "service_account" ? 1 : 0] ?? null;
   const device = (entry: { id: string; name: string; createdAt: string; lastUsedAt: string | null }) => ({
     id: entry.id,
     name: entry.name,
@@ -61,7 +60,6 @@ const openPerson = async (
         id: key.id,
         name: key.name,
         prefix: `cld_${key.tokenPrefix}…`,
-        modelsOnly: isModelsOnlyApiKey(key),
         lastUsedAt: key.lastUsedAt ? new Date(key.lastUsedAt).toISOString() : null,
         expiresAt: key.expiresAt ? new Date(key.expiresAt).toISOString() : null,
       })),

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   directoryQueryOf,
-  legacyAgentsHref,
   legacyDuplicateEmailsHref,
+  legacyServiceAccountsHref,
   legacyUsersHref,
   loginWindow,
   parseUsersAddress,
@@ -102,11 +102,11 @@ describe("what the service is asked for", () => {
 
 describe("the kinds of the account list", () => {
   test("kind, the disabled status and a shared address are list state like any filter", () => {
-    const address = parse("kind=agent,api-key&status=active,disabled,waiting&duplicate=yes&sort=mail.desc&group=mail");
+    const address = parse("kind=organization,object&status=active,disabled,waiting&duplicate=yes&sort=mail.desc&group=mail");
     expect(address.issues).toEqual([]);
-    expect(address.state.filters).toEqual({ kind: ["agent", "api-key"], status: ["active", "disabled", "waiting"], duplicate: true });
+    expect(address.state.filters).toEqual({ kind: ["organization", "object"], status: ["active", "disabled", "waiting"], duplicate: true });
     expect(directoryQueryOf(address.state, "UTC", NOW)).toMatchObject({
-      kinds: ["agent", "api-key"],
+      kinds: ["organization", "object"],
       statuses: ["active", "disabled", "waiting"],
       duplicateMail: true,
       sort: { field: "mail", direction: "desc" },
@@ -114,7 +114,7 @@ describe("the kinds of the account list", () => {
     expect(address.state.group).toBe("mail");
   });
 
-  test("the address names the list's kinds (person, agent, api-key), never a stored service account kind", () => {
+  test("the address names the list's kinds (person, organization, object), never a stored service account kind", () => {
     for (const kind of ["user_delegated", "resource_bound", "code", "standalone"]) {
       const address = parse("kind=" + kind);
       expect(address.state.filters.kind).toBeUndefined();
@@ -122,16 +122,18 @@ describe("the kinds of the account list", () => {
     }
   });
 
-  test("the agents and shared-address views hold their whole state", () => {
-    expect(usersViewHref("agents")).toBe("/app/accounts/users?view=agents&kind=agent");
+  test("the service account and shared-address views hold their whole state", () => {
+    expect(usersViewHref("service-accounts")).toBe("/app/accounts/users?view=service-accounts&kind=organization");
     expect(usersViewHref("duplicates")).toBe("/app/accounts/users?view=duplicates&duplicate=yes&sort=mail.asc&group=mail");
   });
 });
 
 describe("pages the account list replaced", () => {
-  test("the agent list opens the agents view, on the same page", () => {
-    expect(legacyAgentsHref(new URLSearchParams())).toBe("/app/accounts/users?view=agents&kind=agent");
-    expect(legacyAgentsHref(new URLSearchParams("page=4"))).toBe("/app/accounts/users?view=agents&kind=agent&page=4");
+  test("the former agent list opens the view of service accounts, on the same page", () => {
+    expect(legacyServiceAccountsHref(new URLSearchParams())).toBe("/app/accounts/users?view=service-accounts&kind=organization");
+    expect(legacyServiceAccountsHref(new URLSearchParams("page=4"))).toBe(
+      "/app/accounts/users?view=service-accounts&kind=organization&page=4",
+    );
   });
 
   test("the duplicate address page opens the shared-address view, on the same page", () => {
@@ -141,7 +143,9 @@ describe("pages the account list replaced", () => {
   });
 
   test("any other parameter passes on, so the list can say it did not apply", () => {
-    expect(legacyAgentsHref(new URLSearchParams("page=2&foo=bar"))).toBe("/app/accounts/users?view=agents&kind=agent&page=2&foo=bar");
+    expect(legacyServiceAccountsHref(new URLSearchParams("page=2&foo=bar"))).toBe(
+      "/app/accounts/users?view=service-accounts&kind=organization&page=2&foo=bar",
+    );
   });
 });
 
@@ -152,6 +156,14 @@ describe("addresses from before v2", () => {
     );
     expect(legacyUsersHref(new URLSearchParams("profile=guest"))).toBe("/app/accounts/users?role=guest");
     expect(legacyUsersHref(new URLSearchParams("q=ada&role=admin"))).toBeNull();
+  });
+
+  test("the former words for service accounts lead to the same list", () => {
+    expect(legacyUsersHref(new URLSearchParams("view=agents&kind=agent&page=2"))).toBe(
+      "/app/accounts/users?view=service-accounts&kind=organization&page=2",
+    );
+    expect(legacyUsersHref(new URLSearchParams("kind=api-key"))).toBe("/app/accounts/users?kind=object");
+    expect(legacyUsersHref(new URLSearchParams("view=service-accounts&kind=organization"))).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import type { User } from "@/contracts";
-import { agentKeys, worstKeys } from "../../service-accounts/keys-and-new-user.fixture";
+import { organizationKeys, worstKeys } from "../../service-accounts/keys-and-new-user.fixture";
 import {
   GROUPS_PAGE,
   type GroupsArea,
@@ -143,7 +143,7 @@ const sample = (): Full => {
     allCount: 9,
     managed: [group(4, "Aushilfen", "Wochenendkräfte im Laden"), group(11, "Praktikum", "Praktikantinnen und Praktikanten")],
     memberGroupIds: memberships.map((entry) => entry.id),
-    keys: { keys: agentKeys, total: agentKeys.length, page: 1 },
+    keys: { keys: organizationKeys, total: organizationKeys.length, page: 1 },
     modelsAvailable: true,
     timeZone: "Europe/Berlin",
     signInDevices: [

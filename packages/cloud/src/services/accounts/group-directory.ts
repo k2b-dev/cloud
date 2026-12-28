@@ -40,7 +40,7 @@ const firstOf = (rows: SQLQuery): SQLQuery =>
 
 /**
  * One page of groups in one statement: Core's first, then FreeIPA's, each by name, personal Linux groups left out.
- * Members are counted through the groups a group contains, of the same source, each person or agent once; the count
+ * Members are counted through the groups a group contains, of the same source, each person or service account once; the count
  * walks only from the page's own groups.
  */
 export const listGroupDirectory = async (scope: GroupDirectoryScope, search?: string, after?: string): Promise<GroupDirectoryPage> => {

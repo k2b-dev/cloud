@@ -276,7 +276,7 @@ Mailbox access uses the same direct permission model as the Mail settings UI:
 - `admin` can configure the mailbox, providers, access, and references.
 
 A grant's scope is `mailbox` (the default) or `assigned`. Assigned grants are
-available to people, groups, agents, and standalone service accounts with `read` or `write`; `ls` and `access list`
+available to people, groups, and service accounts of the organization with `read` or `write`; `ls` and `access list`
 show the scope. With assigned `write`, a principal can act on its currently
 assigned conversations, reply or forward, manage those drafts and attachments,
 and send or schedule them. Assigned `read` permits comments, personal reminders,
@@ -636,7 +636,7 @@ cld --json mail conversation update \
 cld --json mail conversation activity <conversation-id>
 ```
 
-`conversation users` lists active people, standalone accounts, and agents with mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
+`conversation users` lists active people and service accounts of the organization with mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
 
 `conversation update --assignee` replaces the whole set. Repeat the flag or separate usernames, IDs, or `me` with commas; `--unassign` clears the set. Collaboration returns `assignees` in assignment-time order, with user ID breaking ties. Lists and search return `assigneeUserIds` arrays. “Mine” means the current user is in that set.
 
