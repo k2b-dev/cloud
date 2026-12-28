@@ -105,6 +105,13 @@ type Gesture = {
  */
 export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
   let gesture: Gesture | undefined;
+  /** A step that the gesture itself opens does not end it. */
+  let opening = false;
+  const open = (step: ScaleStep, at: Point) => {
+    opening = true;
+    options.open(step, at);
+    opening = false;
+  };
 
   /** Goes on to the step beside the ends of this view. */
   const leave = (g: Gesture, by: 1 | -1): boolean => {
@@ -113,7 +120,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
     const next = from && stepBeside(from, options.offered(), by);
     if (!next) return false;
     g.done = true;
-    options.open(next, g.at);
+    open(next, g.at);
     return true;
   };
 
@@ -146,7 +153,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
       if (g.factor === 1 || !now) return;
       const step = restingStep(steps, options.offered(), { room, rowHeight: stretch.size(), factor: g.factor, step: now });
       if (steps.some((other) => other.step === step)) options.rest(step);
-      else options.open(step, g.at);
+      else open(step, g.at);
       return;
     }
     const { least, most } = stretch.limits();
@@ -157,7 +164,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
 
   const end = () => {
     const g = gesture;
-    if (!g) return;
+    if (!g || opening) return;
     g.cancelEnd();
     if (g.cancelFrame) draw(g);
     gesture = undefined;
@@ -196,7 +203,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
           const now = options.step();
           const next = now && stepBeside(now, options.offered(), factor > 1 ? -1 : 1);
           if (!next) return;
-          options.open(next, at);
+          open(next, at);
           if (options.picture()?.id !== g.id) g.done = true;
           return;
         }

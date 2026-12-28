@@ -1,6 +1,7 @@
-import { createSignal, onMount } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
+import { SegmentedControl } from "../src/v2/segmented";
 import type { Calendar } from "../src/v2/time-calendar/calendar";
 import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
@@ -33,24 +34,46 @@ export type CalendarScene = {
   weekStart?: 0 | 1;
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
+  omitted?: Record<string, number>;
+  /** The entry that the page has open. */
+  open?: string;
+  /** `false`: a click opens at once. */
+  card?: boolean;
+  /** The page has a way of its own to open and to check off. Without them only addresses are followed. */
+  opens?: boolean;
+  checks?: boolean;
   /** Answers every request after so many ms, and says until then that the days are loading. */
   answers?: number;
   /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
   manual?: boolean;
+  /** Shows a `SegmentedControl` above the calendar, to compare the slider with. */
+  segmented?: boolean;
 };
 
 /** What the page heard from the calendar, and how a test changes what it gives. */
 export type CalendarPage = {
   places: [TimeCalendarPlace, string][];
+  /** Where it takes the calendar to be: the place it gave or heard last. */
+  known: TimeCalendarPlace;
   ranges: string[];
   needs: { range: string; aborted: () => boolean }[];
+  /** Ids of what was opened, and the days and checks that wait for an answer of the test. */
+  opened: string[];
+  days: { date: string; aborted: () => boolean; answer: (events: TimeCalendarEvent[]) => void; refuse: () => void }[];
+  checks: { id: string; done: boolean; answer: (value?: unknown) => void; refuse: (message: string) => void }[];
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
   clock?: ManualClock;
+  /** The application wants to go there, so the page adds the next `go`. */
   setPlace: (place: TimeCalendarPlace) => void;
+  /** Only gives a place back, as an address or a store does. */
+  giveBack: (place: TimeCalendarPlace) => void;
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
+  setOmitted: (omitted: Record<string, number> | undefined) => void;
+  setOpen: (id: string | undefined) => void;
   setWeekStart: (day: 0 | 1) => void;
+  setSteps: (steps: TimeCalendarProps["steps"]) => void;
 };
 
 declare global {
@@ -74,6 +97,12 @@ const spied = (entry: ViewEntry): ViewEntry => ({
 const trial = trialViews.map(spied);
 const real = views.map(spied);
 
+const segments = [
+  { value: "rows", label: "Zeilen" },
+  { value: "cards", label: "Karten" },
+  { value: "board", label: "Tafel" },
+];
+
 export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const { scene } = props;
   const [place, setPlace] = createSignal<TimeCalendarPlace>({
@@ -84,9 +113,33 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
+  const [omitted, setOmitted] = createSignal(scene.omitted);
   const [weekStart, setWeekStart] = createSignal(scene.weekStart);
+  const [steps, setSteps] = createSignal(scene.steps);
   const clock = scene.manual ? manualClock() : undefined;
-  const page: CalendarPage = { places: [], ranges: [], needs: [], clock, setPlace, setLoad, setEvents, setWeekStart };
+  const [open, setOpen] = createSignal(scene.open);
+  let go = 0;
+  const page: CalendarPage = {
+    places: [],
+    known: place(),
+    ranges: [],
+    needs: [],
+    clock,
+    opened: [],
+    days: [],
+    checks: [],
+    setPlace: (next) => page.giveBack({ ...next, go: ++go }),
+    giveBack: (next) => {
+      page.known = next;
+      setPlace(next);
+    },
+    setLoad,
+    setEvents,
+    setOmitted,
+    setOpen,
+    setWeekStart,
+    setSteps,
+  };
   if (!isServer) window.calendarPage = page;
   const need = ({ from, to }: TimeCalendarRange, signal: AbortSignal) => {
     page.needs.push({ range: `${from} ${to}`, aborted: () => signal.aborted });
@@ -97,25 +150,49 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     signal.addEventListener("abort", () => setLoad(without));
     setTimeout(() => signal.aborted || setLoad((load) => [...without(load), { from, to, state: "loaded" }]), scene.answers);
   };
+  const loadDay: TimeCalendarProps["loadDay"] = (date, signal) =>
+    new Promise((answer, refuse) =>
+      page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),
+    );
+  const check: TimeCalendarProps["onCheck"] = (event, done) =>
+    new Promise((answer, refuse) => page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }));
+  // Every prop is a condition with a call in it, as applications write them: Solid makes a memo on each read of one, and
+  // the guard of the test browser fails a test in which the calendar reads one outside any owner.
+  const given = () => true;
+  const own = <T,>(value: T) => value;
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
+      <Show when={scene.segmented}>
+        <SegmentedControl label="Ansicht" value="cards" options={segments} />
+      </Show>
       <TimeCalendarFrame
         clock={clock}
         views={scene.views === "real" ? real : trial}
-        events={events()}
-        timeZone="Europe/Berlin"
-        now="2027-03-10T09:24:00Z"
-        weekStart={weekStart()}
-        steps={scene.steps}
-        times={scene.times}
-        place={place()}
-        load={load()}
-        onPlaceChange={(next, { history }) => {
-          page.places.push([next, history]);
-          if (scene.remembers) setPlace({ ...next, ...scene.remembers });
-        }}
-        onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
-        onNeed={need}
+        events={given() ? events() : []}
+        timeZone={given() ? own("Europe/Berlin") : ""}
+        now={given() ? own("2027-03-10T09:24:00Z") : ""}
+        weekStart={given() ? weekStart() : undefined}
+        steps={given() ? steps() : undefined}
+        times={given() ? own(scene.times) : undefined}
+        place={given() ? place() : own(page.known)}
+        load={given() ? load() : undefined}
+        omitted={given() ? omitted() : undefined}
+        loadDay={given() ? own(loadDay) : undefined}
+        open={given() ? open() : undefined}
+        card={given() ? own(scene.card) : undefined}
+        onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
+        onCheck={scene.checks ? own(check) : undefined}
+        onPlaceChange={
+          given()
+            ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
+                page.known = next;
+                page.places.push([next, history]);
+                if (scene.remembers) page.giveBack({ ...next, ...scene.remembers });
+              })
+            : undefined
+        }
+        onVisibleChange={given() ? own(({ from, to }: TimeCalendarRange) => page.ranges.push(`${from} ${to}`)) : undefined}
+        onNeed={given() ? own(need) : undefined}
       />
     </LocaleProvider>
   );

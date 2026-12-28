@@ -12,15 +12,7 @@ description: >
 
 # Build a Cloud screen
 
-Use `cloud-dev` for server contracts, terms and documentation sources.
-Use `@k2b/ui/v2` for every new or rebuilt screen. Use the `ssr` and
-`stdlib` skills for the underlying framework and state APIs. Use
-the UI files shipped with your version of `@k2b/ui`.
-This edition needs the version it ships with. Read it from the package’s
-`package.json`. Find `k2b-ui/` at
-`packages/ui/skills/k2b-ui/` in Cloud or `node_modules/@k2b/ui/skills/k2b-ui/`
-elsewhere. If `skills/k2b-ui/references/rules.md` is missing, report the
-required upgrade. Check public types before using a prop.
+Use `cloud-dev` for server contracts, terms and documentation sources. Use `@k2b/ui/v2` for every new or rebuilt screen. Use the `ssr` and `stdlib` skills for the underlying framework and state APIs. Use the UI files shipped with your version of `@k2b/ui`. This edition needs the version it ships with. Read it from the package’s `package.json`. Find `k2b-ui/` at `packages/ui/skills/k2b-ui/` in Cloud or `node_modules/@k2b/ui/skills/k2b-ui/` elsewhere. If `skills/k2b-ui/references/rules.md` is missing, report the required upgrade. Check public types before using a prop.
 
 ## Required reading
 
@@ -33,9 +25,7 @@ Read only these sections in order. Paths start at `k2b-ui/references/`.
 5. `seeing.md` → **Before handoff**
 6. `recipes.md` → **Choose a pattern**. Read the matching entry.
 
-Use the closest recipe for a draft. Replace sample transport with the typed
-client. If a part falls short, follow the gap rule in `rules.md` and agree
-on changes with the application author.
+Use the closest recipe for a draft. Replace sample transport with the typed client. If a part falls short, follow the gap rule in `rules.md` and agree on changes with the application author.
 
 ## Cloud essentials
 
@@ -135,6 +125,19 @@ on changes with the application author.
 - Server field errors MUST map to their inputs.
 - A `503` with code `maintenance` or `app_unavailable` is a failed action. The input of the Cloud user MUST stay.
 - Documentation: `/en/docs/frontend/browser-clients-and-mutations`, `/en/docs/frontend/forms-prompts-and-feedback`.
+
+### Choices in a dialog
+
+- Two to four options that change what happens next are `Choice` with `cards`: a title and one short sentence (`meta`) about the effect. No explanation below them changes with the choice. Short values, such as a number of days, stay a `Select`. A question like "Delete?" stays short.
+- Give the options a `picture` only when people must understand the difference before they choose and it can be drawn: who sees something, which way data goes, what is included, where something appears. Otherwise plain cards are right. Every option of a question has a picture, or none has.
+- All pictures of a question show the same scene, and only the difference changes: at most three things, one color for what changes, no words, no decoration. They show only what the feature does today. A dialog has at most one group of cards with pictures.
+- `Choice` is confirmed by the button of the dialog. `TileButton` answers with one click, and only "Cancel" stands below. Use it only if "Undo" follows or nothing has happened yet.
+- Leave out options that mean the same. Nothing moves while a person chooses, types or gets an error: fields that depend on the choice share one place (`Field.Swap`), and an error takes the room of its hint. Such a dialog may be `wide` (720 px). What belongs to no field stands in its `status`, at most two lines.
+- Draw a picture only from the shapes of `Picture` (`/en/ui/v2/forms-and-input/picture`), one after the other, without CSS. The robot stands for agents only. This arrow leaves the side that takes the first step:
+
+```tsx
+{ value: "send", label: "Your system sends", meta: "It reports as soon as there is something.", picture: <><Picture.Sign icon="server-2" /><Picture.Arrow from="left" /><Picture.Sign icon="chart-bar" color="var(--k2-app)" /></> }
+```
 
 ### URL and navigation
 

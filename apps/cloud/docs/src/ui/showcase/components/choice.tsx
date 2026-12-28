@@ -1,4 +1,4 @@
-import { Choice, Field } from "@k2b/ui/v2";
+import { Choice, Field, Picture } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -14,6 +14,32 @@ const templates = [
   { value: "blank", label: "Blank", meta: "No tasks" },
   { value: "shop", label: "Shop", meta: "18 tasks" },
 ];
+const directions = [
+  {
+    value: "send",
+    label: "Your system sends",
+    meta: "A program reports as soon as there is something.",
+    picture: () => (
+      <>
+        <Picture.Sign icon="server-2" />
+        <Picture.Arrow from="left" />
+        <Picture.Sign icon="chart-bar" color="var(--k2-app)" />
+      </>
+    ),
+  },
+  {
+    value: "fetch",
+    label: "The app fetches",
+    meta: "It asks an address at regular intervals.",
+    picture: () => (
+      <>
+        <Picture.Sign icon="server-2" />
+        <Picture.Arrow from="right" />
+        <Picture.Sign icon="chart-bar" color="var(--k2-app)" corner={<Picture.Seal icon="clock" />} />
+      </>
+    ),
+  },
+];
 
 export default showcase(Choice, {
   lead: "A few options that are all visible, to choose one or several.",
@@ -21,7 +47,15 @@ export default showcase(Choice, {
   options: [
     {
       name: "kind",
-      values: { one: "One", people: "People", cards: "Cards", several: "Several", chip: "One of a few chips", chips: "Chips" },
+      values: {
+        one: "One",
+        people: "People",
+        cards: "Cards",
+        pictures: "Cards with a picture",
+        several: "Several",
+        chip: "One of a few chips",
+        chips: "Chips",
+      },
     },
     "label",
     "hint",
@@ -34,16 +68,18 @@ export default showcase(Choice, {
     Chips: { kind: "chips", label: "Working days" },
     "One chip": { kind: "chip", label: "Template" },
     Cards: { kind: "cards", label: "Template" },
+    "With a picture": { kind: "pictures", label: "How does the data arrive?" },
     People: { kind: "people", label: "Assigned to" },
     Error: { error: true },
     Disabled: { disabled: true },
   },
   place: "field",
-  height: 260,
+  height: 420,
   example: (p) => {
     const [delivery, setDelivery] = createSignal(p.error ? "" : "Home delivery");
     const [person, setPerson] = createSignal("Lea Brandt");
     const [template, setTemplate] = createSignal("shop");
+    const [direction, setDirection] = createSignal("send");
     const [start, setStart] = createSignal("Review");
     const [content, setContent] = createSignal<string[]>(["Invoices"]);
     const [days, setDays] = createSignal<string[]>(["Monday", "Tuesday", "Thursday"]);
@@ -59,6 +95,16 @@ export default showcase(Choice, {
         {p.kind === "people" && <Choice name="person" options={people} value={person()} onChange={setPerson} disabled={p.disabled} />}
         {p.kind === "cards" && (
           <Choice name="template" cards options={templates} value={template()} onChange={setTemplate} disabled={p.disabled} />
+        )}
+        {p.kind === "pictures" && (
+          <Choice
+            name="direction"
+            cards
+            options={directions.map((option) => ({ ...option, picture: option.picture() }))}
+            value={direction()}
+            onChange={setDirection}
+            disabled={p.disabled}
+          />
         )}
         {p.kind === "several" && (
           <Choice name="content" multiple options={contents} value={content()} onChange={setContent} disabled={p.disabled} />

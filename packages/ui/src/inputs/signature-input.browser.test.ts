@@ -456,6 +456,7 @@ describe(`SignatureInput in ${browserName}`, () => {
     await drawWithMouse(page, wave);
     const firstPath = () => page.locator(".k2b-signature-input__canvas path").first().boundingBox();
     await page.setViewportSize({ width: 844, height: 390 });
+    await settled(page);
     const pad = await box(page, ".k2b-signature-input__canvas");
     const before = await firstPath();
     // The rotated pad is wider than the drawing, so this stroke lies in the margin beside it.

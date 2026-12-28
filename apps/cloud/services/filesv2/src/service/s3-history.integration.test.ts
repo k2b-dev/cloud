@@ -98,10 +98,7 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
     expect(versions[0]).toMatchObject({ fileId: first.id, size: 3, pinned: false });
     expect(Date.now() - Date.parse(versions[0]!.created)).toBeLessThan(60_000);
     expect(await queued(secondKey)).toBe(true);
-    expect(await (await root.info()).versioning).toEqual({
-      enabled: true,
-      keep: { last: 10, hourly: 0, daily: 30, weekly: 0, monthly: 12 },
-    });
+    expect((await root.info()).versioning).toEqual({ enabled: true });
 
     const commented = await root.updateVersion("docs/plan.txt", first.revision!, { pinned: true, metadata: { comment: "Kickoff" } });
     expect(commented).toMatchObject({ id: first.revision, pinned: true, metadata: { comment: "Kickoff" } });
@@ -315,9 +312,9 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
       expect(await root.versions(path)).toHaveLength(size === 3 ? 4 : 10);
     }
     // Both: the storage settings, the deletion queued before the bytes, begin, target, object lock, update, new revision,
-    // the cooldown check. Kept: retire, read versions, commit; a prune adds one delete and one queue insert, whether it
+    // the cooldown check. Kept: retire, the lock and the read of the numbers, read versions, commit; a prune adds one delete and one queue insert, whether it
     // drops one version or twenty-one. Cooldown: drop, queue, commit.
-    expect(statements).toEqual({ 3: [11, 11], 30: [13, 11] });
+    expect(statements).toEqual({ 3: [13, 11], 30: [15, 11] });
   });
 
   test("conflicts and errors answer like Filegate, also for concurrent writers", async () => {

@@ -221,7 +221,8 @@ async function open(
     if (url.pathname === "/api/filesv2/bases") return json({ items: [historyBase], issues: [], editor: null });
     if (inspector || activity !== historyActivity) {
       if (url.pathname.endsWith("/entries")) return json({ ...directory, items: [inspectedFile] });
-      if (url.pathname.endsWith("/entry")) return json({ base: historyBase, entry: inspectedFile });
+      if (url.pathname.endsWith("/entry"))
+        return json({ base: historyBase, entry: inspectedFile, versionRule: { last: 10, days: 30, weeks: 0, months: 12 } });
       if (url.pathname.endsWith("/versions")) return json(versions);
       if (url.pathname.endsWith("/versions/restore-as")) {
         const { name } = route.request().postDataJSON();
@@ -731,6 +732,28 @@ for (const touch of [false, true])
       await context.close();
     }
   }, 30_000);
+test("a line above the versions says which of them stay, and for a file server that the server decides", async () => {
+  const { context, tab, errors } = await open(390, "light", "", "en", true, true);
+  try {
+    const history = tab.getByRole("region", { name: "History", exact: true });
+    for (const [versionRule, line] of [
+      [{ last: 10, days: 30, weeks: 0, months: 12 }, "The last 10 versions stay, plus one each from 30 days and 12 months."],
+      [{ last: 1, days: 0, weeks: 0, months: 0 }, "The last version stays."],
+      ["paused", "At the moment, no version is removed."],
+      ["server", "The file server decides which versions stay."],
+    ] as const) {
+      await tab.route("**/api/filesv2/bases/*/entry?*", (route) =>
+        route.fulfill({ json: { base: historyBase, entry: historyFile, versionRule } }),
+      );
+      await tab.reload();
+      await history.getByText(line, { exact: true }).waitFor();
+      if (versionRule === "server") expect(await history.textContent()).not.toMatch(/last \d|\d+ days/);
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
 for (const access of ["write", "create", "read", "both"] as const) {
   test(`version history offers only permitted actions with ${access} access`, async () => {
     const { context, tab, errors } = await open(390, "light", "", "en", true, true, true, 6, historyActivity, access);

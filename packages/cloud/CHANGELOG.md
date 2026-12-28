@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.91.0
+
+### Minor Changes
+
+- 8cfac9f: Notebooks: formulas in tables can name cells as in a spreadsheet, for example `B4`, `D2:D5`, `E` or `E:E`, beside the titles of columns. The addresses follow their cells when you insert, delete or move rows and columns, and a renamed column keeps its formulas. `=` and `<>` compare, `^` is a power, and a decimal comma works outside the parentheses of a function. New functions: PRODUCT, IFS, ROUNDUP, ROUNDDOWN, DATEADD, YEAR, MONTH, DAY, WEEKDAY and WEEK. Existing formulas calculate as before. Undo and redo of table changes lead back to exactly the text from before, in notes and in mail drafts.
+- 2c7ea47: A document that is made again while people look at it no longer sends them back to its first page. An application gives every version of a file the same `stateOf`, a new optional property of `LightboxItem`. The `Lightbox` and the small viewer then keep the shown version, with its page, place, scale and rotation, until the newer one is drawn. The Markdown to PDF tool uses it: people can read, zoom and keep the large preview open while they create the PDF again. If that fails, the preview shows the error with **Try again** in place of the old PDF. A new optional callback of the `Lightbox`, `onShown`, tells which item it shows now.
+
+### Patch Changes
+
+- 7e75f24: OAuth programs need the scope `read` or `admin` to read administration. This covers every administration page and API, also for people who manage a group, and for WebSockets and event streams. Without one of these scopes, the administrator role has no effect on other pages and APIs either; for example, `GET /api/me` then omits the role `admin`. A program with `write` alone still changes administration. The browser, the mobile app, API keys, `cld`, and programs that already have `read` or `admin` work as before. The ID token, `/oauth/userinfo`, and `groups` do not change.
+- 7e75f24: Cloud keeps the content of its own mail that gives access to an account only until that mail is sent. This covers email sign-in links and codes, password resets, and the welcome mail with a temporary FreeIPA password. The send log, `cld admin outgoing-mail log show --content`, and the admin API show the entry and the reason, and never the text, also while the mail waits. The content is removed when the mail is sent, fails for good, or is cancelled. Of the mail server's answers, the entry of such a mail keeps the status codes. The update also removes the text, HTML, and headers of such mail from the send log, logs how many entries it found, and keeps the entries. Upgrade Core before the other applications. All other mail keeps its content until content retention, as before.
+- Updated dependencies [5f6076d]
+- Updated dependencies [28844dd]
+- Updated dependencies [8cfac9f]
+- Updated dependencies [2bee526]
+- Updated dependencies [bbfa32a]
+- Updated dependencies [9a83476]
+- Updated dependencies [3826391]
+- Updated dependencies [b790e64]
+- Updated dependencies [b790e64]
+- Updated dependencies [e0d5e5a]
+- Updated dependencies [63599a4]
+- Updated dependencies [01fdb45]
+- Updated dependencies [2c7ea47]
+- Updated dependencies [ed82091]
+- Updated dependencies [ae804f9]
+- Updated dependencies [52e274c]
+- Updated dependencies [041b3f8]
+- Updated dependencies [5b2e77c]
+  - @k2b/ui@0.83.0
+  - @k2b/editor@0.23.0
+  - @k2b/stdlib@0.44.0
+  - @k2b/ssr@0.26.3
+
 ## 0.90.4
 
 ### Patch Changes
