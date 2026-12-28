@@ -108,3 +108,11 @@ test("a question that takes more than three turns of the model is answered", asy
   expect(text).not.toContain("max_turns");
   expect(text).toContain('"type":"done"');
 });
+
+test("the styles of the assistant are ASCII, so the production build keeps the dots that show it is waiting", async () => {
+  // Bun writes other characters of a `String.raw` as \u escapes, which CSS shows as letters.
+  const styles = await (await app.fetch(new Request("http://localhost/_fibel/assistant.css"))).text();
+
+  expect(styles).toContain(String.raw`content: "\2022\2022\2022"`);
+  expect(styles).toMatch(/^[\x00-\x7F]*$/);
+});
