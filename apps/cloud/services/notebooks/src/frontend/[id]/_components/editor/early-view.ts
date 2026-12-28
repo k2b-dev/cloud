@@ -22,7 +22,7 @@ import { pageNoteBlocks } from "../../../lib/editor/note-blocks";
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
-import { earlyText } from "./early-text";
+import { beforeBrackets, earlyText } from "./early-text";
 import { earlyViewClasses } from "./early-view-styles";
 import { type EarlyView, editorAnnotations, editorText } from "./note-preview";
 import { titleLineExtension } from "./title-line";
