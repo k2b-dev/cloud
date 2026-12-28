@@ -7,6 +7,7 @@
  */
 import type { ChangeSet, EditorSelection, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { onCleanup } from "solid-js";
 import { plainLines, sameLine } from "./same-line";
 
@@ -91,7 +92,7 @@ declare global {
  * Listens from the first paint on, so it runs as a script beside the early view and may use nothing outside itself.
  * The listeners stay on the document: the view is drawn anew when the page starts, and gone when the editor comes.
  */
-export const watchEarlyInput = (viewId: string, changed: string) => {
+export const watchEarlyInput = (viewId: string, changed: string, composes: typeof isComposingKey) => {
   if (window.notebookEarlyInput) return;
   const tell = () => window.dispatchEvent(new Event(changed));
 
@@ -115,7 +116,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     field.onkeydown = (event) => {
       const { key } = event;
       typing.busy = composing || key === "Dead";
-      if (event.isComposing || event.keyCode === 229) return;
+      if (composes(event)) return;
       const at = typing.near();
       // The browser goes on from the clicked place.
       if (key === "Tab" && at) {
@@ -332,7 +333,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     const box = row?.getBoundingClientRect();
     if (!row || !box || (!row.contains(target) && event.clientY < box.bottom)) return null;
     const { node, offset } = pointAt(event.clientX, event.clientY);
-    const path = node instanceof Text && row.contains(node) ? pathTo(row, node) : [];
+    const path = node?.nodeType === document.TEXT_NODE && row.contains(node) ? pathTo(row, node) : [];
     const click: EarlyClick = { ...placeOf(row), path, offset, x: event.clientX - box.left, y: event.clientY - box.top, cell };
     return () => {
       if (document.getSelection()?.isCollapsed !== false) input.write(noteOf(), { click }, event, rowAt(click.line));
@@ -522,9 +523,9 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
 };
 
 /** The script beside the early view. Both names are this file's own, so nothing of a note stands in it. */
-export const earlyInputScript = (viewId: string) => `(${watchEarlyInput})("${viewId}","${EARLY_INPUT}")`;
+export const earlyInputScript = (viewId: string) => `(${watchEarlyInput})("${viewId}","${EARLY_INPUT}",${isComposingKey})`;
 /** The same after a page swap, which runs no script of the page it brings. */
-export const startEarlyInput = (viewId: string) => watchEarlyInput(viewId, EARLY_INPUT);
+export const startEarlyInput = (viewId: string) => watchEarlyInput(viewId, EARLY_INPUT, isComposingKey);
 
 /** Runs `then` once no pointer is held down in the early view, so a press ends where it began. */
 export const afterEarlyPress = (then: () => void) => {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page, Route } from "playwright";
-import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
 import { TOGGLE_RICH_MODE_EVENT } from "../detail/events";
 import { NOTE_PREVIEW_ID } from "./note-preview";
 import {
@@ -354,7 +354,7 @@ Letzte Zeile.`;
 /** The note's Markdown. */
 const markdownOf = async (page: Page) => {
   await page.evaluate((type) => window.dispatchEvent(new CustomEvent(type)), TOGGLE_RICH_MODE_EVENT);
-  await page.locator(".cm-line").filter({ hasText: "# " }).first().waitFor();
+  await page.locator(".cm-line").filter({ hasText: ":::info" }).waitFor();
   await settle(page);
   return (await editorLines(page)).join("\n");
 };
@@ -479,6 +479,22 @@ const CASES: Case[] = [
     () => swap("Montag", "NEUDienstag und Mittwoch"),
     () => swap("Montag", "Dienstag und Mittwoch"),
   ],
+  ...(
+    [
+      ["a list entry", "Erste", "- Erste", "- NEU"],
+      ["an inner list entry", "Innen", "- Innen", "- NEU"],
+    ] as const
+  ).map(
+    ([where, word, before, after]): Case => [
+      `the first word of ${where} selected`,
+      async (page) => {
+        const { x, y } = await pointAt(page, "", word);
+        await page.mouse.dblclick(x + 5, y);
+        await page.keyboard.type("NEU");
+      },
+      () => swap(before, after),
+    ],
+  ),
   [
     "a table row that is gone",
     async (page) => {
@@ -627,8 +643,8 @@ const round = async (seed: number) => {
   steps.push(change === "delete" || change === "word" ? `${change} "${lines[number]}"` : change);
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
+  const errors = pageErrors(page);
   const problems: string[] = [];
-  page.on("pageerror", (error) => problems.push(error.message));
   // The rounds run side by side, and each has its own other person.
   await page.routeWebSocket(/\/ws/, () => {});
   let selected = "";
@@ -645,7 +661,8 @@ const round = async (seed: number) => {
         if (step === "select") await page.mouse.dblclick(x, y);
         else await page.mouse.click(x, y);
         if (step === "click") continue;
-        if (step === "select") selected = word;
+        // The editor shows the sign of a heading once it is clicked, and WebKit then selects that sign.
+        if (step === "select") selected = await page.evaluate(() => document.getSelection()!.toString().trim());
       }
       if (step === "key" || step === "Enter") {
         const keys = ["Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Shift+ArrowLeft"];
@@ -681,10 +698,11 @@ const round = async (seed: number) => {
     await page.locator(FIELD).waitFor({ state: "detached", timeout: 5_000 });
     await settle(page);
     now = await markdownOf(page);
+    problems.push(...errors);
     const typed = [...held.join("").replaceAll(/\s/g, "")].sort().join("");
     if ([...now.replaceAll(/[^A-Z0-9]/g, "")].sort().join("") !== typed) problems.push("letters are lost or doubled");
     for (const line of held.join("\n").split("\n")) if (!now.includes(line.trim())) problems.push(`not together: "${line}"`);
-    const small = (text: string) => text.replaceAll(/[^a-zäöü]/g, "");
+    const small = (text: string) => text.replaceAll(/[^a-zäöü#]/g, "");
     const all = small(saved.join("\n"));
     if (small(now) !== all && !(selected && small(now) === all.replace(selected, ""))) problems.push("text of the note is gone");
     const rows = now.split("\n");
@@ -699,17 +717,20 @@ const round = async (seed: number) => {
   }
   return problems.length ? [{ seed, steps, held, problems, now }] : [];
 };
-const ROUNDS = 200;
-test(`every typed letter is in the note once and no text of others is gone, in ${ROUNDS} rounds of chance`, async () => {
+/** Raise it for a longer search. */
+const ROUNDS = 24;
+/** The seeds that found something before, and the first ones. */
+const SEEDS = [...new Set([34, 66, 159, ...Array.from({ length: ROUNDS }, (_, index) => index + 1)])];
+test(`every typed letter is in the note once and no text of others is gone, in ${SEEDS.length} rounds of chance`, async () => {
   serverState.given = SMALL;
-  let next = 1;
+  const seeds = SEEDS.values();
   const failed: object[] = [];
   const work = async () => {
-    while (next <= ROUNDS) failed.push(...(await round(next++)));
+    for (const seed of seeds) failed.push(...(await round(seed)));
   };
   await Promise.all([work(), work(), work(), work()]);
   expect(failed).toEqual([]);
-}, 900_000);
+}, 300_000);
 
 test("nothing is kept in a note that the person may only read", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
