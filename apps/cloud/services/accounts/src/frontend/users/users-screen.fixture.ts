@@ -243,6 +243,7 @@ const worstAccounts: AccountDirectoryEntry[] = [
     type: "space-calendar-subscription-export",
     id: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
   }),
+  service(13, "api-key", "Terminübersicht", "waiting", 2, { appId: "spaces", type: "calendar", id: "werkstatt" }),
 ];
 export const FIXTURE_WORST_ACCOUNTS: AccountDirectoryEntry[] = withSharedAddresses(worstAccounts);
 /** The worst case in a Cloud of 1,284 accounts (break-ui "huge"): the first page holds 100 of them. */

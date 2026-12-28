@@ -562,7 +562,8 @@ export default function UsersScreen(props: UsersScreenProps) {
               ...(withPeople()
                 ? [{ title: t().groups, width: { min: 140, default: 200 }, cell: (row: UserRow) => groupCell(row.entry), drop: true }]
                 : []),
-              { title: t().status, width: { min: 110, default: 116 }, cell: (row: UserRow) => statusChip(t(), row.entry) },
+              // wide enough for the longest state, that an account waits for its app
+              { title: t().status, width: { min: 168, default: 168 }, cell: (row: UserRow) => statusChip(t(), row.entry) },
               ...(withPeople()
                 ? [
                     {
