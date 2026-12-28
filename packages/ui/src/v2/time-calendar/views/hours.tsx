@@ -283,6 +283,8 @@ const Hours = (props: ViewProps) => {
     };
     root.addEventListener("mousedown", onPress);
 
+    const unwatch = [calendar.moves(endPull), calendar.moves(engine.brake)];
+
     const edge = createEdgeSteps(PAGE_PACE);
     props.ready({
       // Before it was ever seen it has no place yet, and finds the one of the calendar then.
@@ -328,8 +330,7 @@ const Hours = (props: ViewProps) => {
         engine.revealHour(Math.floor(minute / 60) * 60);
       },
       finish: (there) => engine.finish(there),
-      endPull,
-      wheel: { pages: { axis: "x", swipe: engine.swipe } },
+      wheel: { pages: { axis: "x", swipe: engine.swipe }, rolls: engine.rolls },
       stretch: {
         hold: (at) => engine.hold("day" in at ? undefined : at),
         size: engine.hour,
@@ -342,6 +343,7 @@ const Hours = (props: ViewProps) => {
       },
     });
     onCleanup(() => {
+      for (const stop of unwatch) stop();
       endPull();
       cancelFill?.();
       engine.dispose();

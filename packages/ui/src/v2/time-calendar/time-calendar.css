@@ -620,6 +620,11 @@
 .k2-ui .k2-tcal-band[data-free] {
   scroll-snap-type: none;
 }
+/* A jump holds what the browser still scrolls or snaps (`brake.ts`). Neither place shows a scrollbar that could go with it. */
+.k2-ui :is(.k2-tcal-band, .k2-tcal-hours-scroll)[data-held] {
+  overflow: hidden;
+  scroll-snap-type: none;
+}
 .k2-ui .k2-tcal-snaps {
   display: contents;
 }

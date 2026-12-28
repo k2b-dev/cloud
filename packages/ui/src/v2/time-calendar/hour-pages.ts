@@ -1,3 +1,4 @@
+import { createBrake } from "./brake";
 import type { Calendar } from "./calendar";
 import { clamp, DAY_MINUTES, type Day } from "./days";
 import { createGlide, GLIDE } from "./glide";
@@ -60,7 +61,6 @@ export const createHourPages = (options: HourPagesOptions) => {
   /** Where the scroller stands, as it was last set or heard. */
   let left = 0;
   let top = 0;
-  let finger = false;
   /** The way the browser rolls sideways. */
   let heading = 0;
   /**
@@ -131,7 +131,7 @@ export const createHourPages = (options: HourPagesOptions) => {
   const rest = () => {
     cancelStill();
     moving = false;
-    if (finger || held || across.running() || stretching.running() || swipe.holding()) return;
+    if (brake.finger() || held || across.running() || stretching.running() || swipe.holding()) return;
     const page = nearest();
     // What the browser still rolls of a swipe that has its page leads nowhere else.
     if (reach) reach = { least: page, most: page };
@@ -152,6 +152,8 @@ export const createHourPages = (options: HourPagesOptions) => {
     cancelStill();
     cancelStill = clock.after(STILL, rest);
   };
+
+  const brake = createBrake(clock, scroller, { place: () => ({ left, top }), onLetGo: waitForRest });
 
   const turnTo = (to: number, minute?: Minute) => {
     reach = undefined;
@@ -258,7 +260,8 @@ export const createHourPages = (options: HourPagesOptions) => {
       const page = nearest();
       calendar.arrive(first(page));
       // The browser rolls on beyond the page that this swipe leads to.
-      if (reach && !finger && !across.running() && (left - page * width) * heading > 1 && page !== Math.round(left / width)) glideTo(page);
+      if (reach && !brake.finger() && !across.running() && (left - page * width) * heading > 1 && page !== Math.round(left / width))
+        glideTo(page);
     }
     moved();
   };
@@ -266,12 +269,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     cancelFrame ??= clock.frame(scrolled);
     waitForRest();
   };
-  // Someone takes over in the middle of a glide.
-  const onWheel = (event: WheelEvent) => {
-    if (!event.ctrlKey && event.deltaY) goal = undefined;
-  };
   const onTouch = ({ touches }: TouchEvent) => {
-    finger = true;
     // A second finger is no new swipe. One that begins while the last still rolls counts from the page that one leads to.
     if (touches.length < 2) {
       const at = left / width;
@@ -287,15 +285,8 @@ export const createHourPages = (options: HourPagesOptions) => {
     calendar.take();
     delete scroller.dataset.free;
   };
-  const onLetGo = ({ touches }: TouchEvent) => {
-    finger = touches.length > 0;
-    waitForRest();
-  };
   scroller.addEventListener("scroll", onScroll, { passive: true });
-  scroller.addEventListener("wheel", onWheel, { passive: true });
   scroller.addEventListener("touchstart", onTouch, { passive: true });
-  scroller.addEventListener("touchend", onLetGo, { passive: true });
-  scroller.addEventListener("touchcancel", onLetGo, { passive: true });
 
   /* ---- The height of an hour ---- */
   const stretchTo = (size: number) => {
@@ -360,6 +351,22 @@ export const createHourPages = (options: HourPagesOptions) => {
       stretching.finish();
       if (there) across.finish();
     },
+    /** A jump begins, and what the browser still scrolls ends here. A page that it leaves halfway glides to its place. */
+    brake() {
+      if (brake.pull()) waitForRest();
+    },
+    /** The wheel goes up or down: someone takes over in the middle of a glide. True when the hours have rolled with it already. */
+    rolls(by: number): boolean {
+      goal = undefined;
+      if (!brake.pulled()) {
+        brake.wheeled();
+        return false;
+      }
+      setTop(top + by);
+      moved();
+      waitForRest();
+      return true;
+    },
     hold,
     /** The pointer that holds a time goes on with it. */
     moveHeld(y: number) {
@@ -406,11 +413,9 @@ export const createHourPages = (options: HourPagesOptions) => {
       across.stop();
       stretching.stop();
       swipe.drop();
+      brake.dispose();
       scroller.removeEventListener("scroll", onScroll);
-      scroller.removeEventListener("wheel", onWheel);
       scroller.removeEventListener("touchstart", onTouch);
-      scroller.removeEventListener("touchend", onLetGo);
-      scroller.removeEventListener("touchcancel", onLetGo);
     },
   };
 };

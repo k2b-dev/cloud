@@ -244,11 +244,10 @@ const Weeks = (props: ViewProps) => {
       }),
     );
     // Someone takes over in the middle of a glide: from here on it counts where they take it.
-    const takeOver = (event: Event) => {
-      if (event instanceof WheelEvent && (event.ctrlKey || !event.deltaY)) return;
+    const takeOver = () => {
       if (band?.take()) calendar.take();
     };
-    scroller.addEventListener("wheel", takeOver, { passive: true });
+    const unwatch = calendar.moves(() => band?.brake());
     scroller.addEventListener("touchstart", takeOver, { passive: true });
 
     const reveal = (day: Day) => {
@@ -306,7 +305,13 @@ const Weeks = (props: ViewProps) => {
         reveal(day);
       },
       finish: (there) => band?.finish(there),
-      wheel: { tallRows: () => (band?.rowHeight() ?? 0) >= 170 },
+      wheel: {
+        tallRows: () => (band?.rowHeight() ?? 0) >= 170,
+        rolls(by) {
+          takeOver();
+          return band?.rolls(by) ?? false;
+        },
+      },
       stretch: {
         hold(at) {
           calendar.take();
@@ -328,6 +333,7 @@ const Weeks = (props: ViewProps) => {
     });
     onCleanup(() => {
       nextFrame?.();
+      unwatch();
       band?.dispose();
       document.fonts?.removeEventListener("loadingdone", arrived);
     });

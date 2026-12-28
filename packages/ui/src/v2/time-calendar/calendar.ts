@@ -120,14 +120,18 @@ export type Calendar = CalendarWindows & {
   openAt: (minute: number) => void;
 
   /**
-   * Every jump begins with it: what still stretches comes to rest first, so that it does not bring back the old place
-   * afterwards. With `there` a glide to another page ends as well.
+   * Every jump begins with it, of a person as well as of the application: whatever moves the calendar right now ends, and
+   * what is left of that movement counts for nothing, so what was asked for stands until a new one begins. With `there` a
+   * glide to another page ends as well.
    */
   begin: (there?: boolean) => void;
+  /**
+   * Whatever a hand moves the calendar with says here how it ends, and `begin` calls that. A glide of its own ends in the
+   * `finish` of its view. Answers with how to take it back.
+   */
+  moves: (end: () => void) => () => void;
   /** Ends zooming that nobody has let go of yet. The frame holds it and sets this. */
   endZoom: () => void;
-  /** A pull of the slider ends as if it was let go, and what the pointer still does counts for nothing. The slider sets this. */
-  endPull: () => void;
   /** One page on or back. Quick clicks add up. */
   turn: (by: number) => void;
   /** Some weeks on or back in the band, without choosing another day. */
@@ -387,6 +391,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
 
   /* ---- Reporting and loading, once the picture rests ---- */
   let holds = 0;
+  const movements = new Set<() => void>();
   let cancelRest = () => {};
   /** The place that opened the calendar or moved it last, and what the application knows of where it stands. */
   let given = first;
@@ -521,13 +526,15 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     },
     begin: (there) =>
       untrack(() => {
-        calendar.endZoom();
+        for (const end of movements) end();
         handle()?.finish(there);
       }),
+    moves: (end) => {
+      movements.add(end);
+      return () => movements.delete(end);
+    },
     // The frame holds the gestures and sets this.
     endZoom: () => {},
-    // The slider sets this.
-    endPull: () => {},
     turn: (by) =>
       untrack(() => {
         if (keeps() > 0 && view() !== "hours") return;
@@ -726,13 +733,10 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
         const go = place.go ?? Number.NEGATIVE_INFINITY;
         const moves = go > highest;
         if (!moves && sameShape(nextShape, shape())) return;
-        // An open zoom comes to rest in the picture it began in. A place also ends a pull, or letting go would lead away from it.
-        if (moves) {
-          calendar.endPull();
-          handle()?.endPull?.();
-        }
-        calendar.begin();
         if (!moves) {
+          // An open zoom comes to rest in the picture it began in.
+          calendar.endZoom();
+          handle()?.finish();
           const old = lens();
           batch(() => {
             setShape(nextShape);
@@ -743,6 +747,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
           target = undefined;
           return touch();
         }
+        calendar.begin();
         highest = go;
         given = place;
         batch(() => {
