@@ -347,9 +347,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   const chosenDrawn = () => (chosen() === "list" && !draws("list") ? "month" : chosen());
   const step = createMemo(() => shownStep(chosenDrawn(), offered()));
   const view = createMemo(() => viewOf(step(), { phone: phone(), times: times() }));
-  const picture = createMemo(
-    () => `${view()}${view() === "hours" ? ` ${step()}` : ""}${phone() ? " phone" : ""}${weekStart() === 0 ? " sunday" : ""}`,
-  );
+  // A view that also draws a narrow calendar stands on when the width changes, with everything it has.
+  const picture = createMemo(() => `${view()}${view() === "hours" ? ` ${step()}` : ""}${weekStart() === 0 ? " sunday" : ""}`);
   const bandRoom = createMemo(() => {
     const { height, head } = sizeNow();
     return Math.max(1, height - head - (phone() ? PHONE_WEEKDAYS_HEIGHT : WEEKDAYS_HEIGHT));

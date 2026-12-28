@@ -134,7 +134,7 @@ const THINGS = {
 } as const;
 const setPlace = (page: Page, step: "2weeks" | "month") =>
   page.evaluate((step) => window.calendarPage.setPlace({ step, date: "2027-03-10" }), step);
-/** The page can hear of its new size later. Weeks without room for them then make way for the month, which closes a window. */
+/** The page can hear of its new size later. Weeks without room for them then make way for the month, and a window stays open. */
 const resize = async (page: Page, size: { width: number; height: number }) => {
   await page.setViewportSize(size);
   await page.waitForFunction(({ width, height }) => {

@@ -184,13 +184,15 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
           const { inwards, at } = calendar.entrance();
           const box = area.getBoundingClientRect();
           area.style.transformOrigin = at ? `${at.x - box.left}px ${at.y - box.top}px` : "50% 30%";
-          area.animate(
+          const comes = area.animate(
             [
               { opacity: 0, transform: `scale(${1 + inwards * 0.025})` },
               { opacity: 1, transform: "none" },
             ],
             { duration: GLIDE.view, easing: EASE_CSS },
           );
+          // What a small window belongs to stands in its place only now.
+          comes.onfinish = calendar.placeWindow;
         },
         { defer: true },
       ),

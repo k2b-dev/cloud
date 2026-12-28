@@ -73,27 +73,33 @@ export const watchClicks = (
       calendar.openWindow({ kind: "card", entry, anchor: list.anchor, x: left + 24 });
       return true;
     }
-    const beside = element.dataset.look === "block";
     const now = () => (element.isConnected ? element : find(id));
-    // New events can push it behind "+n more" between pressing and letting go. Its card then stands at its day.
-    const day = keyOfDay(clamp(calendar.from(), entry.first, entry.until));
+    // New events can push it behind "+n more" between pressing and letting go, and a small month has only a dot for it. Its
+    // card then stands at its day.
+    const day = () => keyOfDay(clamp(calendar.from(), entry.first, entry.until));
     calendar.openWindow(
       {
         kind: "card",
         entry,
-        anchor: () => (now() ?? dayCell(day))?.getBoundingClientRect(),
+        anchor: () => (now() ?? dayCell(day()))?.getBoundingClientRect(),
         pressed,
-        beside,
+        // Another width can draw it as a line instead.
+        get beside() {
+          return now()?.dataset.look === "block";
+        },
         ...(x !== undefined && { x }),
       },
-      () => now() ?? nearest(undefined, day),
+      () => now() ?? nearest(undefined, day()),
     );
     return true;
   };
-  /** The window stands at the cell that was pressed. A button outside of a cell, as in the list, is its own place. */
+  /** The window stands at the cell of the day. "+n more" outside of a cell, as in the list, is its own place. */
   const listDay = (key: string, back?: HTMLElement, pressed?: DOMRect) => {
-    const free = back && !back.closest("[data-day]");
-    const place = () => (free ? root.querySelector<HTMLElement>(`.k2-tcal-area [data-more="${key}"]`) : dayCell(key));
+    // Asked every time, because another width can draw the day in the other way.
+    const place = () => {
+      const more = root.querySelector<HTMLElement>(`.k2-tcal-area [data-more="${key}"]`);
+      return more && !more.closest("[data-day]") ? more : dayCell(key);
+    };
     calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => place()?.getBoundingClientRect(), pressed }, () =>
       back?.isConnected ? back : nearest(undefined, key),
     );

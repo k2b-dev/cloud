@@ -92,13 +92,16 @@ const List = (props: ViewProps) => {
     /** For the time that the brake is on, because the browser then finishes its own way before it glides anywhere else. */
     const glide = createGlide(calendar.clock, isStill);
     let cancel: (() => void) | undefined;
+    let sized = calendar.size();
     const scrolled = () => {
       cancel ??= calendar.clock.frame(() => {
         cancel = undefined;
         if (calendar.isHidden()) return;
         if (scroller.scrollTop <= 0) toFirst = false;
         calendar.setListAway(scroller.scrollTop >= AWAY);
-        calendar.rolled();
+        // With another size the browser moves the list so that the same day stays, and nobody has rolled.
+        if (sized === calendar.size()) calendar.rolled();
+        sized = calendar.size();
         calendar.placeWindow();
         more();
       });

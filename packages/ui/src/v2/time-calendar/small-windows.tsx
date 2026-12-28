@@ -89,10 +89,15 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     let placed = false;
     const place = () => {
       const anchor = props.shown.anchor() ?? (placed ? undefined : props.shown.pressed);
-      // What it belongs to rolled so far away that it is not drawn any more: the window stays where it was.
-      if (!anchor) return placed ? undefined : calendar.closeWindow();
+      if (!anchor && !placed) return calendar.closeWindow();
       placed = true;
-      const at = placeOf(props.shown, anchor, { width: root.offsetWidth, height: root.offsetHeight });
+      const own = { width: root.offsetWidth, height: root.offsetHeight };
+      const { left, top } = root.style;
+      // What it belongs to is not drawn any more, because it rolled away or new data took it: the window stays where it was,
+      // but still inside of a page that got smaller.
+      const at = anchor
+        ? placeOf(props.shown, anchor, own)
+        : insidePage({ left: Number.parseFloat(left), top: Number.parseFloat(top) }, own);
       root.style.left = `${at.left}px`;
       root.style.top = `${at.top}px`;
     };
@@ -339,8 +344,25 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
 export const SmallWindows = () => {
   const calendar = useCalendar();
   const close = () => calendar.closeWindow();
-  // Another picture or another step: what it belonged to is gone.
-  createEffect(on([calendar.picture, calendar.step], close, { defer: true }));
+  // Someone chose another step: what it belonged to is gone. Another size, other hours or another first day of the week can
+  // lead to another picture as well, but its event and its day are still there, so it stays and finds them in that one.
+  createEffect(on(calendar.chosen, close, { defer: true }));
+  let cancel = () => {};
+  createEffect(
+    on(
+      [calendar.handle, calendar.picture, calendar.from, calendar.size],
+      () => {
+        calendar.placeWindow();
+        cancel();
+        // The view may draw what comes into the picture a frame later.
+        cancel = calendar.clock.frame(() => {
+          cancel = calendar.clock.frame(calendar.placeWindow);
+        });
+      },
+      { defer: true },
+    ),
+  );
+  onCleanup(() => cancel());
   // One that opened while the picture still rolls goes along; a new movement closes it.
   createEffect(() => {
     if (calendar.window()) onCleanup(calendar.closeOnRoll(close));

@@ -417,3 +417,101 @@ test("the phone passes axe, light and dark", async () => {
     }
   });
 }, 40_000);
+
+const DAY = "2027-03-10";
+/** The open small window, whether it has the focus, whether it is inside of the page, and how far it is from what it belongs to. */
+const standing = (page: Page, belongs: string) =>
+  page.evaluate((belongs) => {
+    const open = document.querySelector<HTMLElement>(".k2-tcal-window");
+    if (!open) return "closed";
+    const box = open.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    // The first that shows: the event or "+n more", else the day.
+    const anchor = belongs
+      .split(", ")
+      .flatMap((one) => [...document.querySelectorAll<HTMLElement>(`.k2-tcal-area ${one}`)])
+      .map((one) => one.getBoundingClientRect())
+      .find(({ width, right, left }) => width > 0 && right > 0 && left < clientWidth);
+    if (!anchor) return "nothing that it belongs to";
+    const way = Math.hypot(
+      Math.max(0, anchor.left - box.right, box.left - anchor.right),
+      Math.max(0, anchor.top - box.bottom, box.top - anchor.bottom),
+    );
+    return {
+      focus: open.contains(document.activeElement),
+      inside: box.left >= 0 && box.top >= 0 && box.right <= clientWidth && box.bottom <= clientHeight,
+      near: way <= 8 || way,
+    };
+  }, belongs);
+const inCalendar = (page: Page) => page.evaluate(() => !!document.activeElement?.closest(".k2-tcal-area"));
+const widen = async (page: Page, width: number) => {
+  await page.setViewportSize({ width, height: 820 });
+  await page.waitForFunction((width) => window.calendarPage.calendar!.size().width === width, width);
+  // the picture comes in, and what it draws a frame later is there
+  await page.waitForTimeout(300);
+  await settled(page);
+};
+const THINGS = {
+  card: { opens: '[data-entry="costs"]', belongs: `[data-entry="costs"], [data-day="${DAY}"]` },
+  "list of a day": { opens: `[data-more="${DAY}"]`, belongs: `[data-more="${DAY}"]:not([data-day] *), [data-day="${DAY}"]` },
+};
+for (const step of ["month", "2weeks", "week", "day", "list"] as const) {
+  test(`a card and the list of a day stay open at their place when the calendar gets narrow or wide: ${step}`, async () => {
+    const wrong: string[] = [];
+    for (const [thing, { opens, belongs }] of Object.entries(THINGS)) {
+      for (const widths of [
+        [1126, 500, 1126],
+        [540, 600, 540],
+      ]) {
+        await pages.open(scene({ step, opens: true, omitted: { [DAY]: 3 } }), { width: widths[0]!, height: 820 }, async (page) => {
+          await page.locator(`.k2-tcal-area ${opens}`).first().click();
+          // later than what a movement that is still under way would take along
+          await page.waitForTimeout(300);
+          for (const [at, width] of widths.entries()) {
+            if (at > 0) await widen(page, width);
+            const seen = JSON.stringify(await standing(page, belongs));
+            if (seen !== '{"focus":true,"inside":true,"near":true}') wrong.push(`${thing} ${widths.slice(0, at + 1).join("→")}: ${seen}`);
+          }
+          await page.keyboard.press("Escape");
+          if ((await page.locator(".k2-tcal-window").count()) || !(await inCalendar(page))) wrong.push(`${thing} ${widths}: Escape`);
+        });
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
+}
+
+test("a list that someone scrolled down keeps its place and its card when the calendar gets narrow or wide", async () => {
+  await pages.open(scene({ step: "list", opens: true, events: manyEvents(600) }), { width: 1126, height: 820 }, async (page) => {
+    await page.locator(".k2-tcal-list").evaluate((list) => list.scrollTo(0, 900));
+    await page.waitForTimeout(400);
+    const id = await page.locator(".k2-tcal-list").evaluate((list) => {
+      const { top } = list.getBoundingClientRect();
+      const shows = [...list.querySelectorAll<HTMLElement>("[data-entry]")].filter((one) => one.getBoundingClientRect().top > top + 40);
+      shows[0]!.click();
+      return shows[0]!.dataset.entry!;
+    });
+    await page.waitForTimeout(300);
+    for (const width of [500, 1126, 540]) {
+      await widen(page, width);
+      expect([width, await standing(page, `[data-entry="${id}"]`)]).toEqual([width, { focus: true, inside: true, near: true }]);
+      expect(await page.locator(".k2-tcal-list").evaluate((list) => list.scrollTop)).toBeGreaterThan(300);
+    }
+  });
+}, 30_000);
+
+test("the list of a day whose button is gone stays inside of a page that gets narrow, and gives the focus back", async () => {
+  await pages.open(scene({ step: "list", opens: true, omitted: { [DAY]: 3 } }), { width: 1126, height: 820 }, async (page) => {
+    const button = page.locator(`.k2-tcal-list [data-more="${DAY}"]`);
+    await button.click();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.calendarPage.setOmitted(undefined));
+    await button.waitFor({ state: "detached" });
+    await widen(page, 320);
+    const box = (await page.locator(".k2-tcal-window").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    await page.keyboard.press("Escape");
+    expect(await inCalendar(page)).toBe(true);
+  });
+}, 20_000);
