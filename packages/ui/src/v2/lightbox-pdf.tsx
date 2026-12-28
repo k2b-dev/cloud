@@ -1,14 +1,37 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { batch, createEffect, createRenderEffect, createSignal, Index, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createRenderEffect,
+  createSignal,
+  Index,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 import { PDF_POINT, PDF_TOO_LARGE, type PdfDocumentHandle, type PdfPageSize, pageImageWidth } from "../content/pdf-limits";
 import { usePdfMessages } from "../content/pdf-messages";
 import { Button } from "./button";
 import { useLightboxMessages } from "./lightbox-frame-messages";
 import { type Drawn, type Opened, openPages, release, sheetOf } from "./lightbox-pdf-document";
 import { PdfPages, SMALL_WIDTH } from "./lightbox-pdf-pages";
-import { heightOf, type PagesView, placeAt, viewAt } from "./lightbox-pdf-place";
+import { heightOf, type PagePlace, type PagesView, partAt, placeAt, viewAt } from "./lightbox-pdf-place";
 import { printDocument } from "./lightbox-print";
-import { clampZoom, type FitMode, fitAcross, followsStart, type ReadingPlace } from "./lightbox-zoom";
+import {
+  clampZoom,
+  createGround,
+  type FitMode,
+  fitAcross,
+  followsStart,
+  type Grab,
+  type LightboxGesture,
+  type LightboxPoint,
+  type ReadingPlace,
+} from "./lightbox-zoom";
 
 /** Why a PDF is not drawn: too large for the page, protected with a password, or broken. */
 export type PdfFailure = "too-large" | "protected" | "failed";
@@ -43,6 +66,8 @@ export type LightboxPdfProps = {
   title: string;
   /** The Lightbox's zoom, relative to 96 CSS pixels per inch. */
   scale: number;
+  gesture: LightboxGesture;
+  onGrab: (grab: Grab) => void;
   /** The first page is drawn, or a newer state took the place of the shown one. */
   onReady: (document: PdfFacts) => void;
   /** The page in the middle of the view changed (zero-based). */
@@ -128,8 +153,9 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   const [ready, setReady] = createSignal(false);
   let area: HTMLDivElement | undefined;
   let stack: HTMLDivElement | undefined;
+  let ground: ReturnType<typeof createGround> | undefined;
   /** The room around the pages; the stylesheet owns it. */
-  const inset = () => (stack ? Number.parseFloat(getComputedStyle(stack).paddingInlineStart) : 0);
+  const inset = () => ground?.inset() ?? 0;
   let nearPages: IntersectionObserver | undefined;
   let drawRun: AbortController | undefined;
   let drawTimer: ReturnType<typeof setTimeout> | undefined;
@@ -139,6 +165,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
 
   const rotated = () => props.angle % 180 !== 0;
   const scale = () => props.scale * PDF_POINT;
+  /** The scale the pages are laid out and drawn for; while two fingers hold them, they only grow and shrink. */
+  const settled = createMemo<number>((before) => (before && props.gesture.running() ? before : scale()));
   /** The page somebody went to and where the view stood then: a short page can lie above the middle of the view. */
   let went: { page: number; top: number } | undefined;
   const jump = (n: number) => {
@@ -171,6 +199,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     );
   };
   const fit = (mode: FitMode) => {
+    ground?.reset();
     const value = fitted(mode, pages(), current());
     if (value === undefined) return;
     props.place.start = mode === "start" ? value : undefined;
@@ -337,7 +366,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       if (!page) continue;
       const wanted = target(page, scale());
       const existing = images().get(index);
-      if (fits(existing, wanted)) continue;
+      // two fingers hold on to the page they touched, so it is drawn again once they let go
+      if (fits(existing, wanted) || (existing && props.gesture.running())) continue;
       let image: Drawn | null;
       try {
         image = await sheetOf(shown.handle.draw, index, wanted, run.signal, shown.stop.signal);
@@ -349,6 +379,10 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         return report(error);
       }
       if (!image || gone) return;
+      if (existing && props.gesture.running()) {
+        release(image.picture);
+        continue;
+      }
       if (existing) release(existing.picture);
       setImages((previous) => {
         const next = new Map(previous);
@@ -373,7 +407,17 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     clearTimeout(drawTimer);
     drawTimer = setTimeout(() => void redraw(), delay);
   };
-  createEffect(on(scale, () => scheduleRedraw(200), { defer: true }));
+  createEffect(
+    on(
+      () => [settled(), props.gesture.running()] as const,
+      ([, running], before) => {
+        if (running) return;
+        if (before?.[1]) locate();
+        scheduleRedraw(before?.[1] ? 0 : 200);
+      },
+      { defer: true },
+    ),
+  );
   createEffect(on(near, () => scheduleRedraw(0), { defer: true }));
 
   /*
@@ -382,14 +426,16 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
    */
   let place: { x: number; y: number } | undefined;
   const remember = () => {
-    if (!area?.scrollWidth || !area.scrollHeight) return;
-    place = { x: area.scrollLeft / area.scrollWidth, y: (area.scrollTop + area.clientHeight / 2) / area.scrollHeight };
+    if (!area || !ground) return;
+    const { left, top, width, height } = ground.plain();
+    if (width && height) place = { x: left / width, y: (top + area.clientHeight / 2) / height };
   };
   createEffect(
     on(
       () => [props.scale, props.angle],
       () => {
-        if (!area) return;
+        if (!area || props.gesture.running()) return;
+        ground?.reset();
         const at = place ?? { x: 0, y: area.clientHeight / 2 / Math.max(1, area.scrollHeight) };
         area.scrollLeft = at.x * area.scrollWidth;
         area.scrollTop = at.y * area.scrollHeight - area.clientHeight / 2;
@@ -412,10 +458,28 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   });
   /** Keeps the page and the point of it at the upper edge, for a newer state and for coming back to the file. */
   const mark = () => {
-    if (area?.clientHeight && doc())
-      props.place.at = placeAt(sizes(pages(), props.scale), view(area), { left: area.scrollLeft, top: area.scrollTop });
+    if (area?.clientHeight && ground && doc()) props.place.at = placeAt(sizes(pages(), props.scale), view(area), ground.plain());
+  };
+  /** Takes the pages at one of their parts. The answer puts it at a place on the screen, also where no scrolling reaches. */
+  const hold = (part: PagePlace) => {
+    const put = ground?.measure();
+    const gap = area ? view(area).gap : 0;
+    return ({ x, y }: LightboxPoint) => {
+      const { left, top, ...size } = partAt(sizes(pages(), props.scale), gap, part);
+      put?.(size, { x: x - left, y: y - top });
+      went = undefined;
+      remember();
+      mark();
+    };
+  };
+  const grab: Grab = (at) => {
+    if (!area || !ground) return () => {};
+    const edge = area.getBoundingClientRect();
+    const { left, top } = ground.plain();
+    return hold(placeAt(sizes(pages(), props.scale), view(area), { left: left + at.x - edge.left, top: top + at.y - edge.top }));
   };
   const show = (scroller: HTMLDivElement, to: { left: number; top: number }) => {
+    ground?.reset();
     // a scroll that is under way goes on where nothing has moved
     if (Math.abs(scroller.scrollTop - to.top) >= 1) scroller.scrollTop = to.top;
     if (Math.abs(scroller.scrollLeft - to.left) >= 1) scroller.scrollLeft = to.left;
@@ -464,6 +528,11 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     const drawn = new Map<number, Drawn>();
     const count = handle.pages.length;
     while (!signal.aborted) {
+      // two fingers hold the shown pages
+      if (props.gesture.running()) {
+        await props.gesture.still();
+        continue;
+      }
       mark();
       // a scale the person never chose is fitted again, as at the opening
       const zoom = (followsStart(props.place, props.scale) && fitted("start", handle.pages, current())) || props.scale;
@@ -524,7 +593,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       props.onReady(factsOf(opened.handle.pages));
     });
     // the newer pages stand with their own scroll bars now
-    show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), made.at));
+    if (ground?.moved() && made.at.page < count) hold(made.at)(scroller.getBoundingClientRect());
+    else show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), made.at));
     locate();
     if (query().trim() && searched() === query()) {
       clearTimeout(timer);
@@ -579,6 +649,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   onMount(() => {
     if (!area) return;
     const scroller = area;
+    if (stack) ground = createGround(scroller, stack);
+    props.onGrab(grab);
     // Expanded, restored, turned, or beside the panel: the pages keep the fit they opened with until the person chooses
     // a scale, and the page and the point of it at the upper edge stay there.
     const measure = () => {
@@ -695,6 +767,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
                 if (shown) shown.alt = `${props.title}: ${messages().pdfPage({ number: index + 1, total: pages().length })}`;
               });
               const size = () => sizes([page()], props.scale)[0]!;
+              /** The scale its text is laid out for: a page far from the view takes a new one as it comes near. */
+              const laid = createMemo<number>((before) => (before && !near().has(index) ? before : settled()));
               return (
                 <div
                   ref={(element) => {
@@ -707,15 +781,15 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
                     width: `${size().width}px`,
                     height: `${size().height}px`,
                     "aspect-ratio": `${page().width} / ${page().height}`,
-                    "--total-scale-factor": String(scale()),
+                    "--total-scale-factor": String(laid()),
                   }}
                 >
                   <div
                     class="k2-lightbox-pdf-turn"
                     style={{
-                      width: `${page().width * scale()}px`,
-                      height: `${page().height * scale()}px`,
-                      transform: `translate(-50%, -50%) rotate(${props.angle}deg)`,
+                      width: `${page().width * laid()}px`,
+                      height: `${page().height * laid()}px`,
+                      transform: `translate(-50%, -50%) rotate(${props.angle}deg) scale(${scale() / laid()})`,
                     }}
                   >
                     {picture()}
