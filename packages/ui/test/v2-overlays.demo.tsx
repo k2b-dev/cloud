@@ -113,7 +113,7 @@ function Order() {
         wide={document.documentElement.dataset.wide !== undefined}
         // `<html data-stage>`: a whole task in columns (choosing files), with a status line in its foot
         stage={document.documentElement.dataset.stage !== undefined}
-        status={document.documentElement.dataset.stage !== undefined ? "3 Dateien · 1,5 von 25 MB" : undefined}
+        {...(document.documentElement.dataset.stage !== undefined && { status: "3 Dateien · 1,5 von 25 MB" })}
         open={open()}
         onOpenChange={setOpen}
         foot={

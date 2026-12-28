@@ -2,6 +2,7 @@ import { expect, spyOn } from "bun:test";
 import { startProcessSync } from "@k2b/cloud";
 import type { CloudLifecycleContext } from "@k2b/cloud/contracts";
 import { logger, previews } from "@k2b/cloud/services";
+import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { getProcessNats } from "../../../../../scripts/fixtures/platform";
 import { initializeTestPlatform, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
 import { withRootLock, withUploadLock } from "./data/operations";
@@ -76,6 +77,9 @@ integration("Files startup provisions the mutex before the first root or upload 
   });
   try {
     await filesLifecycle.start?.(f.context);
+    // An index build that startup leaves running opens a lock of its own beside the first requests. It belongs to the
+    // migration; ended here, it always shows in the count, not only when it is slow.
+    expect(await settleBackgroundIndexBuilds()).toBe(true);
     const startupCreates = [...creates];
     creates.length = 0;
     expect(await withRootLock("first-root", async () => "root")).toBe("root");

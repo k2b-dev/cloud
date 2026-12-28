@@ -32,6 +32,9 @@ const allowed: Record<string, number> = {
   "inputs/qr-messages.ts": 884, // 707 B shared with the original scanner.
   "motion.ts": 263, // 210 B for the shared reduced-motion preference.
   "inputs/signature.ts": 5_335, // 4,268 B for the shared signature format, parser and PNG export.
+  // How a tile of `Pending` stays the same one, with its focus, when the list is made again.
+  "internal/focus-return.ts": 728, // 582 B: whether a control that gets the focus back shows its ring, measured 27.12.2026
+  "internal/keyed-for.tsx": 787, // 629 B: a list that keeps the element of an equal item, measured 27.12.2026
   // Both entry points draw the same illustrations and inline actions without importing one another's surfaces.
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
@@ -547,6 +550,7 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
   expect(sum(frame)).toBeLessThanOrEqual(lightboxFrameBudget);
   for (const modules of [shell, frame]) {
     expect(modules["v2/lightbox-table.tsx"]).toBeUndefined();
+    expect(modules["v2/lightbox-text.tsx"]).toBeUndefined();
     expect(modules["v2/lightbox-print.ts"]).toBeUndefined();
     const outside = Object.keys(modules).filter((module) => !module.startsWith("v2/") && !module.startsWith("intl/"));
     expect(outside.filter((module) => !frameHelpers.includes(module))).toEqual([]);
@@ -556,9 +560,10 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
 }, 60_000);
 
 // The PDF chunk includes search, rotation, thumbnails and print layouts for mixed page sizes. Measured 23.12.2026 with
-// the page column in the head and the scale menu: 23,252 B.
+// the page column in the head and the scale menu: 23,252 B. Measured 27.12.2026 with a newer state of the shown document,
+// which loads behind the pages and takes their place (#7018): 26,856 B.
 // The host serves pdf.js as a separate file.
-const lightboxPdfBudget = Math.ceil(23_252 * 1.05);
+const lightboxPdfBudget = Math.ceil(26_856 * 1.05);
 test("a PDF in the Lightbox brings its pages without a v1 viewer, within their measure", async () => {
   const pages = await islandModules(lightbox, "v2/lightbox-pdf.tsx");
   const sum = Object.values(pages).reduce((total, bytes) => total + bytes, 0);

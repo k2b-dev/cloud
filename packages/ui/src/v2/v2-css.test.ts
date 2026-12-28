@@ -260,8 +260,6 @@ const foreignVariables = new Set([
   "--k2-cell-height", // watchCell writes the row height, text inset and measured draft height on the editor layer.
   "--k2-cell-inset",
   "--k2-edit-height",
-  "--k2-pending-rows", // Pending sets both on the grid from its items, including after a list change.
-  "--k2-pending-count",
   "--slider-indicator-size",
   "--k2-slider-zero",
   "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)

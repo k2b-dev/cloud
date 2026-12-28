@@ -1,4 +1,5 @@
 import { onCleanup, onMount } from "solid-js";
+import { whileAsking } from "./page-keys";
 
 /** What the open tool asks before its page is left. It resolves to false when the person stays. */
 type Ask = () => Promise<boolean>;
@@ -10,9 +11,13 @@ let open: { holds: () => boolean; ask: Ask } | undefined;
  */
 export const leavePage = async (href: string) => {
   if (open?.holds()) {
-    // A moment later: a question that opens while Enter is still being pressed would take that press as its answer.
-    await new Promise((resolve) => setTimeout(resolve));
-    if (!(await open.ask())) return;
+    const { ask } = open;
+    const leaves = await whileAsking(async () => {
+      // A moment later: a question that opens while Enter is still being pressed would take that press as its answer.
+      await new Promise((resolve) => setTimeout(resolve));
+      return ask();
+    });
+    if (!leaves) return;
   }
   location.assign(href);
 };
