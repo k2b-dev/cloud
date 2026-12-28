@@ -13,6 +13,7 @@ import {
   type ProgressValue,
   parseProgressValue,
 } from "../formula";
+import { escapeHtml } from "./_lib/escape-html";
 import { parseNoteLink } from "./lib/heading-anchors";
 import { prettyTableMessages } from "./pretty-table-messages";
 
@@ -42,8 +43,8 @@ const NOTE_LINK_RE = /\[([^\]]+)\]\((note:\/\/[0-9a-zA-Z]{6}(?:#[^)\s]*)?)\)/g;
 const MARKDOWN_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+|tel:[^)\s]+|(?![a-zA-Z][a-zA-Z\d+.-]*:|\/\/)[^)\s]+)\)/g;
 const INLINE_CODE_RE = /`([^`\n]+)`/g;
 const ISO_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-export const escapeHtml = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export { escapeHtml };
 
 const alignClass = (align: PrettyTableAlign): string => {
   if (align === "right") return " md-align-right";
