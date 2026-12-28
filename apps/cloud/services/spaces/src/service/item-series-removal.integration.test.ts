@@ -5,7 +5,7 @@ import { coreSettings, serviceAccountCredentials } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
 import { type DateContext, dates } from "@k2b/stdlib";
 import ICAL from "ical.js";
-import { testAuthority } from "@/permissions.test-fixture";
+import { testAuthority, testRequest } from "@/permissions.test-fixture";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { bindTransactionPoolGuard, expectNoSecondPoolConnection } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import "../../../../../../scripts/fixtures/authorization-preload";
@@ -14,10 +14,12 @@ import { spacesCapabilities } from "../capabilities";
 import { type RepeatDraft, repeatDraft, savedRepeat } from "../frontend/[id]/_components/shared/item-form/repeat";
 import { newShortId } from "../lib/short-id";
 import { readEvents } from "./calendar-file.test-fixture";
+import { createEventInvitationDraft, getEventInvitationContext } from "./calendar-invitations";
 import * as comments from "./comments";
 import { generate } from "./ical";
 import * as links from "./item-links";
 import * as items from "./items";
+import * as mail from "./mail-integration";
 import { spacesApiErrorMessage } from "./messages";
 import { expandRecurringEvents } from "./recurrence";
 import * as tags from "./tags";
@@ -2291,8 +2293,7 @@ suite("Spaces series removal", () => {
     const { space, id } = await prepared();
     expect(await remove(space, id, week(1), "this")).toEqual(done());
 
-    // A form sends the times it opened with, which are the series' own.
-    await stopRepeating(space, id, { startsAt: week(1), endsAt: new Date(Date.parse(week(1)) + 30 * 60_000).toISOString() });
+    await stopRepeating(space, id);
 
     // The next date was changed, so its changed version is the series' item now.
     expect(await calendar(space)).toEqual([`Changed ${week(2, 11)}`, `Changed ${week(4, 11)}`]);
@@ -2406,5 +2407,315 @@ suite("Spaces series removal", () => {
       await capabilityContext(assistant.space),
     );
     expect(result.ok && result.data.summary).toContain("2 changed events stay as single events.");
+  });
+
+  test.each([
+    { installation: "Europe/Berlin", zone: "Australia/Sydney", days: "MO,TU,WE,TH,FR", day: "2027-03-08", time: "09:00" },
+    { installation: "UTC", zone: "Australia/Sydney", days: "MO,WE", day: "2027-03-08", time: "09:00" },
+    { installation: "Europe/Berlin", zone: "America/New_York", days: "MO,WE", day: "2027-03-01", time: "19:00" },
+  ])("$zone with $days in $installation: the first date stays on its day, changed or not", async (given) => {
+    installationZone = given.installation;
+    const dateConfig = { timeZone: given.zone };
+    const start = local(given.zone, given.day, given.time).toISOString();
+    for (const changed of [false, true]) {
+      const space = await board();
+      const id = await series(space, { startsAt: start, rrule: `FREQ=WEEKLY;BYDAY=${given.days};COUNT=10`, dateConfig });
+      const moved = local(given.zone, given.day, "12:00").toISOString();
+      if (changed) await change(space, id, start, moved, dateConfig);
+      expect(await calendar(space, dateConfig)).toHaveLength(10);
+
+      const result = await items.update({ id, data: { recurrence: null }, dateConfig });
+      expect(result.ok).toBe(true);
+
+      expect(await calendar(space, dateConfig)).toEqual([changed ? `Changed ${moved}` : `Standup ${start}`]);
+      await sql`DELETE FROM spaces.items WHERE space_id = ${space.id}::uuid`;
+    }
+  });
+
+  test("with only changed events left, the first of them is the item and no deleted date comes back", async () => {
+    const space = await board();
+    const id = await series(space);
+    await change(space, id, week(4), week(4, 11));
+    const shortened = await items.update({ id, data: { recurrence: { rrule: "FREQ=WEEKLY;COUNT=2", dtstart: week(1) } } });
+    expect(shortened.ok).toBe(true);
+    await remove(space, id, week(1), "this");
+    await remove(space, id, week(2), "this");
+    expect(await calendar(space)).toEqual([`Changed ${week(4, 11)}`]);
+
+    await stopRepeating(space, id);
+
+    expect(await calendar(space)).toEqual([`Changed ${week(4, 11)}`]);
+    expect(await rows(space)).toEqual(["Changed"]);
+  });
+
+  test.each(["in a row", "at once"])("the same save twice %s changes nothing the second time", async (kind) => {
+    for (const given of [
+      { first: "moved", data: {}, expected: [`Changed ${week(1, 14)}`, `Changed ${week(2, 11)}`, `Changed ${week(4, 11)}`] },
+      { first: "deleted", data: {}, expected: [`Changed ${week(2, 11)}`, `Changed ${week(4, 11)}`] },
+      {
+        first: "moved",
+        data: { startsAt: week(1, 16), endsAt: week(1, 17), allDay: false },
+        expected: [`Changed ${week(1, 16)}`, `Changed ${week(2, 11)}`, `Changed ${week(4, 11)}`],
+      },
+    ]) {
+      const { space, id } = await prepared();
+      if (given.first === "moved") await change(space, id, week(1), week(1, 14));
+      else await remove(space, id, week(1), "this");
+      expect(await calendar(space)).toHaveLength(given.first === "moved" ? 5 : 4);
+
+      const save = () => stopRepeating(space, id, given.data);
+      if (kind === "at once") await Promise.all([save(), save()]);
+      else {
+        await save();
+        await save();
+      }
+
+      expect(await calendar(space)).toEqual(given.expected);
+    }
+  });
+
+  const mailboxId = "Box001";
+  const identity = { id: "Sender", from: { name: "Organizer", address: "organizer@example.test" } };
+
+  /** Sends an invitation as the event's details do, with Mail answering in place of the Mail app. */
+  const invite = async (space: Board, itemId: string, method: "request" | "cancel" = "request") => {
+    const listed = spyOn(mail, "listInvitationMailboxes").mockResolvedValue({
+      ok: true,
+      data: [{ id: mailboxId, name: "Post", identities: [identity] }],
+    } as Awaited<ReturnType<typeof mail.listInvitationMailboxes>>);
+    const calendars: string[] = [];
+    const drafted = spyOn(mail, "createInvitationDraft").mockImplementation(async (input) => {
+      calendars.push(input.calendar);
+      return { ok: true, data: { mailboxId, draftId: newShortId() } };
+    });
+    try {
+      const result = await createEventInvitationDraft({
+        spaceId: space.id,
+        itemId,
+        requestAccess: testRequest(space.user.id),
+        input: {
+          idempotencyKey: crypto.randomUUID(),
+          mailboxId,
+          senderIdentityId: identity.id,
+          method,
+          attendees: [{ name: "Guest", address: "guest@example.test" }],
+        },
+        request: {},
+      });
+      if (!result.ok) throw new Error(result.error.message);
+      return /\r\nUID:(.+)\r\n/u.exec(calendars[0]!)![1]!;
+    } finally {
+      listed.mockRestore();
+      drafted.mockRestore();
+    }
+  };
+
+  const invitations = async (space: Board) =>
+    (
+      await sql<{ item_id: string; method: string; calendar_uid: string }[]>`
+        SELECT source.item_id, source.method, source.calendar_uid FROM spaces.calendar_invitation_sources source
+        JOIN spaces.items item ON item.id = source.item_id
+        WHERE item.space_id = ${space.id}::uuid ORDER BY source.calendar_uid
+      `
+    ).map((row) => [row.item_id, row.method, row.calendar_uid]);
+
+  test("the invitation of the changed first date goes along and is cancelled under the ID the guests know", async () => {
+    const { space, id } = await prepared();
+    const own = await change(space, id, week(1), week(1, 14));
+    const uid = await invite(space, own);
+    expect(await calendar(space)).toHaveLength(5);
+
+    await stopRepeating(space, id);
+
+    expect(await calendar(space)).toHaveLength(3);
+    expect(await invitations(space)).toEqual([[id, "request", uid]]);
+    const listed = spyOn(mail, "listInvitationMailboxes").mockResolvedValue({ ok: true, data: [] });
+    try {
+      const context = await getEventInvitationContext({
+        spaceId: space.id,
+        itemId: id,
+        requestAccess: testRequest(space.user.id),
+        request: {},
+      });
+      expect(context.ok && context.data.canCancel).toBe(true);
+    } finally {
+      listed.mockRestore();
+    }
+    expect(await invite(space, id, "cancel")).toBe(uid);
+    expect(await invitations(space)).toEqual([[id, "cancel", uid]]);
+  });
+
+  test("with an invitation for the series and one for its first date, nothing changes until the date's is cancelled", async () => {
+    const { space, id } = await prepared();
+    const own = await change(space, id, week(1), week(1, 14));
+    const seriesUid = await invite(space, id);
+    await invite(space, own);
+    const before = await invitations(space);
+
+    const refused = await items.update({ id, data: { recurrence: null } });
+    expect(refused).toMatchObject({
+      ok: false,
+      status: 409,
+      error: "Cancel the invitation of the changed first date, then turn the repetition off.",
+    });
+    const update = await sql.begin((tx) =>
+      items.persistCalendarEvent({
+        db: tx,
+        spaceId: space.id,
+        itemId: id,
+        createdBy: space.user.id,
+        completed: false,
+        shortId: newShortId(),
+        data: {
+          title: "Agreed",
+          description: null,
+          location: null,
+          url: null,
+          startsAt: week(1, 8),
+          endsAt: week(1, 9),
+          allDay: false,
+          recurrenceRule: null,
+        },
+      }),
+    );
+    expect(update).toMatchObject({ ok: false, status: 409 });
+    expect(await calendar(space)).toHaveLength(5);
+    expect(await rows(space)).toEqual(["Changed", "Changed", "Changed", "Standup"]);
+    expect(await invitations(space)).toEqual(before);
+
+    await invite(space, own, "cancel");
+    await stopRepeating(space, id);
+
+    expect(await calendar(space)).toHaveLength(3);
+    expect(await invitations(space)).toEqual([[id, "request", seriesUid]]);
+  });
+
+  test("a cancelled invitation of the series gives way to the one of its first date", async () => {
+    const { space, id } = await prepared();
+    const own = await change(space, id, week(1), week(1, 14));
+    await invite(space, id);
+    await invite(space, id, "cancel");
+    const uid = await invite(space, own);
+
+    await stopRepeating(space, id);
+
+    expect(await invitations(space)).toEqual([[id, "request", uid]]);
+  });
+
+  test("everything that refers to the changed first date goes along, or has a reason to go", async () => {
+    // Every foreign key to an item. A new one has to say here what happens to it when two rows become one.
+    const references = await sql<{ reference: string }[]>`
+      SELECT key.conrelid::regclass::text || '.' || attribute.attname AS reference
+      FROM pg_constraint key
+      JOIN pg_attribute attribute ON attribute.attrelid = key.conrelid AND attribute.attnum = ANY(key.conkey)
+      WHERE key.contype = 'f' AND key.confrelid = 'spaces.items'::regclass
+      ORDER BY 1
+    `;
+    const goesAlong = [
+      "spaces.activity_events.item_id",
+      "spaces.calendar_invitation_deliveries.item_id",
+      "spaces.calendar_invitation_sources.item_id",
+      "spaces.comments.item_id",
+      "spaces.item_assignees.item_id",
+      "spaces.item_attachments.item_id",
+      "spaces.item_checklist_entries.item_id",
+      "spaces.item_links.item_id",
+      "spaces.item_reactions.item_id",
+      "spaces.item_resource_refs.item_id",
+      "spaces.item_tags.item_id",
+    ];
+    // Claims, due times and dependencies belong to tasks; a create request only repeats the answer for the row it made;
+    // the changed events leave the series.
+    const stays = [
+      "spaces.item_create_requests.item_id",
+      "spaces.item_dependencies.blocker_item_id",
+      "spaces.item_dependencies.item_id",
+      "spaces.item_due_events.item_id",
+      "spaces.items.recurring_event_id",
+      "spaces.task_work.item_id",
+    ];
+    expect(references.map((row) => row.reference)).toEqual([...goesAlong, ...stays].toSorted());
+
+    const { space, id } = await prepared();
+    const own = await change(space, id, week(1), week(1, 14));
+    await annotate(space, own, "all");
+    await invite(space, own);
+    await links.add({ itemId: own, spaceId: space.id, link: { url: "https://example.test/more" } });
+    await sql`
+      INSERT INTO spaces.item_resource_refs (item_id, resource_type, resource_id, label)
+      VALUES (${own}::uuid, 'notebooks.note', 'Note01', 'Agenda')
+    `;
+    await sql`INSERT INTO spaces.item_reactions (item_id, emoji, user_id) VALUES (${own}::uuid, '👍', ${space.user.id}::uuid)`;
+    await sql`
+      INSERT INTO spaces.item_checklist_entries (short_id, item_id, label, rank) VALUES (${newShortId()}, ${own}::uuid, 'Room', 1024)
+    `;
+    await sql`
+      INSERT INTO spaces.item_attachments (short_id, item_id, filename, mime_type, size_bytes, kind, content)
+      VALUES (${newShortId()}, ${own}::uuid, 'plan.txt', 'text/plain', 4, 'file', ${Buffer.from("plan")})
+    `;
+    const counts = () =>
+      Promise.all(
+        goesAlong.map(async (reference) => {
+          const table = reference.slice(0, reference.lastIndexOf("."));
+          // Two activity entries of one person in one hour may be one.
+          const [row] = await sql.unsafe<{ own: number; series: number }[]>(
+            `SELECT COUNT(*) FILTER (WHERE item_id = $1)::int AS own, COUNT(*) FILTER (WHERE item_id = $2)::int AS series FROM ${table}`,
+            [own, id],
+          );
+          return { reference, ...row! };
+        }),
+      );
+    const before = await counts();
+    for (const row of before) expect({ reference: row.reference, seeded: row.own > 0 }).toEqual({ reference: row.reference, seeded: true });
+    expect(await calendar(space)).toHaveLength(5);
+
+    await stopRepeating(space, id);
+
+    expect(await calendar(space)).toHaveLength(3);
+    for (const [index, after] of (await counts()).entries()) {
+      const was = before[index]!;
+      // The series' people and tags give way to those of the changed date, and its comments on other dates leave with
+      // their events.
+      const replaced = ["spaces.item_assignees", "spaces.item_tags", "spaces.comments"].includes(
+        was.reference.slice(0, was.reference.lastIndexOf(".")),
+      );
+      expect({ reference: after.reference, own: after.own }).toEqual({ reference: was.reference, own: 0 });
+      expect(after.series).toBeGreaterThanOrEqual(replaced ? was.own : was.own + was.series);
+    }
+  });
+
+  test("notes too long for one description with the organizer's become a comment, whole", async () => {
+    const { space, id } = await prepared();
+    const own = await change(space, id, week(1), week(1, 14));
+    const notes = "n".repeat(3_000);
+    const text = "o".repeat(3_000);
+    expect((await items.update({ id: own, data: { description: notes } })).ok).toBe(true);
+    expect(await calendar(space)).toHaveLength(5);
+
+    const persisted = await sql.begin((tx) =>
+      items.persistCalendarEvent({
+        db: tx,
+        spaceId: space.id,
+        itemId: id,
+        createdBy: space.user.id,
+        completed: false,
+        shortId: newShortId(),
+        data: {
+          title: "Agreed",
+          description: text,
+          location: null,
+          url: null,
+          startsAt: week(1, 8),
+          endsAt: week(1, 9),
+          allDay: false,
+          recurrenceRule: null,
+        },
+      }),
+    );
+    expect(persisted.ok).toBe(true);
+
+    expect(await calendar(space)).toHaveLength(3);
+    expect(await stored(id)).toMatchObject({ description: text, comments: [notes] });
+    expect((await items.update({ id, data: { description: `${text}!` } })).ok).toBe(true);
   });
 });

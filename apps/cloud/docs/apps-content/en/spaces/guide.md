@@ -140,13 +140,18 @@ If you changed the first date, only the changed version stays, so no two events
 lie on that day. Deleted events stay deleted. When changed events stay, Spaces
 says how many.
 
+An invitation that you sent from the changed first date goes along with it, so
+you can still update or cancel it. If you sent one for the series and one for
+that date, cancel the invitation of the date first. Spaces does not save before.
+
 Saving cannot be undone. Comments on other events that you did not change can no
 longer be opened.
 
 An updated calendar invitation that no longer repeats does the same. The
 organizer's title, time, description, location and link apply to the event that
 stays. Notes that you wrote on the first date are added below the organizer's
-description. If the organizer cancels the series, the single events count as
+description. If both do not fit into one description, your notes become a
+comment on the event. If the organizer cancels the series, the single events count as
 done, like the cancelled event.
 
 ### Work together without taking the same task

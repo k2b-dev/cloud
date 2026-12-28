@@ -2650,7 +2650,7 @@ const app = new Hono<AuthContext>()
       tags: ["Spaces"],
       summary: "Update item",
       description:
-        "Update item properties. recurrence null turns the repetition off: each changed event of the series stays as a single event, and keptEvents counts them. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. A stale expectedTitle or expectedDescription returns TITLE_CONFLICT or DESCRIPTION_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
+        "Update item properties. recurrence null turns the repetition off: each changed event of the series stays as a single event, and keptEvents counts them. The item becomes the first date of the series; fields you leave out come from it. It answers 409 while both the series and its changed first date have an invitation. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. A stale expectedTitle or expectedDescription returns TITLE_CONFLICT or DESCRIPTION_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(UpdatedSpaceItemSchema, "Updated item"),

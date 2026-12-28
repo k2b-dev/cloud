@@ -78,7 +78,7 @@ const isTaken = async (db: SqlExecutor, table: ShortIdTable, shortId: string): P
   return rows[0]?.exists ?? false;
 };
 
-const generateAvailableShortId = async (db: SqlExecutor, table: ShortIdTable): Promise<string> => {
+export const generateAvailableShortId = async (db: SqlExecutor, table: ShortIdTable): Promise<string> => {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const shortId = newShortId();
     if (!(await isTaken(db, table, shortId))) return shortId;

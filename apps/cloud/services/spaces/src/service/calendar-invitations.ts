@@ -306,6 +306,18 @@ const findExisting = async (mailboxId: string, uid: string, db: SqlExecutor = sq
   };
 };
 
+/**
+ * The calendar ID the guests of an event know. It is built from the event's own ID, unless an invitation of Spaces went
+ * out under another one: a changed first date keeps its ID when it becomes the item of the series.
+ */
+const invitationUid = async (db: SqlExecutor, itemId: string, publicId: string): Promise<string> => {
+  const [source] = await db<{ calendar_uid: string }[]>`
+    SELECT calendar_uid FROM spaces.calendar_invitation_sources
+    WHERE item_id = ${itemId}::uuid AND calendar_uid LIKE ${`%${buildSpaceCalendarUid("")}`}
+  `;
+  return source?.calendar_uid ?? buildSpaceCalendarUid(publicId);
+};
+
 // Deletion cascades from the parent item into sources and deliveries. Take their locks in the same order.
 const lockCalendarItem = async (tx: SqlExecutor, itemId: string) => {
   const [item] = await tx<{ space_id: string; starts_at: Date | null; ends_at: Date | null }[]>`
@@ -724,7 +736,7 @@ export const prepareEventInvitationAttachment = async (params: {
   const contentType = "text/calendar; method=REQUEST; charset=utf-8";
   const publicRef = await publicEventRef(item.data.id);
   if (!publicRef) return fail(err.notFound("Event"));
-  const uid = buildSpaceCalendarUid(publicRef.itemId);
+  const uid = await invitationUid(sql, item.data.id, publicRef.itemId);
   const timeZone = await installationTimeZone();
 
   const preparation = sql.begin(async (tx) => {
@@ -734,7 +746,8 @@ export const prepareEventInvitationAttachment = async (params: {
       )
     `;
     const locked = await lockCalendarSourceForItem(tx, item.data.id, { mailboxId: params.mailboxId, calendarUid: uid });
-    if (!locked) return fail(err.conflict("Calendar invitation linkage changed concurrently"));
+    if (!locked || (await invitationUid(tx, item.data.id, publicRef.itemId)) !== uid)
+      return fail(err.conflict("Calendar invitation linkage changed concurrently"));
     const [existing] = await tx<
       {
         item_id: string;
@@ -978,12 +991,13 @@ export const createEventInvitationDraft = async (params: {
   const attendees = normalizeAttendees(params.input.attendees, identity.from.address);
   const publicRef = await publicEventRef(item.data.id);
   if (!publicRef) return fail(err.notFound("Event"));
-  const uid = buildSpaceCalendarUid(publicRef.itemId);
+  const uid = await invitationUid(sql, item.data.id, publicRef.itemId);
   const timeZone = await installationTimeZone();
 
   const prepared = await sql.begin(async (tx) => {
     const locked = await lockCalendarSourceForItem(tx, item.data.id, { mailboxId: mailbox.id, calendarUid: uid });
-    if (!locked) return fail(err.conflict("Calendar invitation linkage changed concurrently"));
+    if (!locked || (await invitationUid(tx, item.data.id, publicRef.itemId)) !== uid)
+      return fail(err.conflict("Calendar invitation linkage changed concurrently"));
     const [delivery] = await tx<
       {
         item_id: string;

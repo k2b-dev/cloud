@@ -36,7 +36,7 @@ import type {
 } from "@/contracts";
 import { INACTIVE_ITEM_DAYS, ItemRequestKeySchema, validAssigneeDelta } from "@/contracts";
 import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-events";
-import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
+import { generateAvailableShortId, newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
 import { spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
 import type { RecurrenceRemoval, RemoveRecurrence } from "../recurrence-contracts";
@@ -271,14 +271,24 @@ export const persistCalendarEvent = async (params: {
     : [];
   const first = stops ? (current.recurrence_dtstart ?? current.starts_at!).toISOString() : "";
   const own = changed.find((event) => event.date === first);
+  if (own && (await invitedTwice(params.db, params.itemId, own.id))) return { ok: false, error: TWO_INVITATIONS, status: 409 };
   const [ownText] = own
-    ? await params.db<{ description: string | null }[]>`SELECT description FROM spaces.items WHERE id = ${own.id}::uuid`
+    ? await params.db<{ description: string | null; created_by: string | null }[]>`
+        SELECT description, created_by FROM spaces.items WHERE id = ${own.id}::uuid
+      `
     : [];
   const note = ownText?.description;
-  const description =
-    note && note !== current.description && note !== params.data.description
-      ? [params.data.description, note].filter(Boolean).join("\n\n")
-      : params.data.description;
+  let description = params.data.description;
+  if (note && note !== current.description && note !== params.data.description) {
+    const both = [params.data.description, note].filter(Boolean).join("\n\n");
+    if (both.length <= MAX_DESCRIPTION_LENGTH) description = both;
+    // A longer text could not be edited any more, so the notes become a comment, whole.
+    else
+      await params.db`
+        INSERT INTO spaces.comments (short_id, item_id, user_id, content)
+        VALUES (${await generateAvailableShortId(params.db, "comment")}, ${params.itemId}::uuid, ${ownText.created_by}::uuid, ${note})
+      `;
+  }
   const seriesShiftMilliseconds =
     current.recurrence_rrule && params.data.recurrenceRule && !current.recurring_event_id && current.starts_at
       ? new Date(params.data.startsAt).getTime() - current.starts_at.getTime()
@@ -505,6 +515,19 @@ const endSeries = async (
   if (!own) return events.length;
 
   await tx`UPDATE spaces.comments SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
+  // The guests of the changed event keep their invitation: it can still be updated and cancelled under its calendar ID.
+  // Of two records only one is not cancelled (see `invitedTwice`), and that one stays.
+  await tx`
+    DELETE FROM spaces.calendar_invitation_sources AS series
+    USING spaces.calendar_invitation_sources AS own
+    WHERE series.item_id = ${seriesId}::uuid AND own.item_id = ${own.id}::uuid AND series.method = 'cancel'
+  `;
+  await tx`
+    UPDATE spaces.calendar_invitation_sources SET item_id = ${seriesId}::uuid
+    WHERE item_id = ${own.id}::uuid
+      AND NOT EXISTS (SELECT 1 FROM spaces.calendar_invitation_sources WHERE item_id = ${seriesId}::uuid)
+  `;
+  await tx`UPDATE spaces.calendar_invitation_deliveries SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
   if (!params.keepAssignees) {
     await tx`DELETE FROM spaces.item_assignees WHERE item_id = ${seriesId}::uuid`;
     await tx`UPDATE spaces.item_assignees SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
@@ -539,68 +562,81 @@ const endSeries = async (
 };
 
 /**
- * The first date a series still has: its place in the series and its time. Turning the repetition off leaves the series'
- * item there, so a date that was deleted on its own does not come back.
+ * The place in the series that the item of a series takes when it stops repeating: the first date people still see. That
+ * is the start of the series unless it was deleted; then the next date of the rule in the person's zone, or the first
+ * changed event when that comes earlier or the rule has no date left. A deleted date never comes back.
  */
-const firstDate = (event: RecurringEvent, dateConfig: DateContext) =>
-  expandRecurringEvents({
-    events: [event],
-    rangeStart: event.recurrence!.dtstart ?? event.start,
-    rangeEnd: new Date(8_640_000_000_000_000),
-    expansionLimit: 1,
-    generationLimit: MAX_OCCURRENCE_LOOKUP_STEPS,
-    dateConfig,
-  })[0];
+const firstDate = (series: SpaceItem, events: Array<{ date: string }>, zones: SeriesZones): string => {
+  const start = new Date(series.recurrence!.dtstart ?? series.startsAt!).toISOString();
+  if (!series.recurrence!.exdate.some((date) => Date.parse(date) === Date.parse(start))) return start;
+  const event: RecurringEvent = {
+    id: series.id,
+    title: series.title,
+    start,
+    end: new Date(Date.parse(start) + Date.parse(series.endsAt!) - Date.parse(series.startsAt!)).toISOString(),
+    allDay: series.allDay,
+    recurrence: { ...series.recurrence!, dtstart: start },
+  };
+  const [ruled] = [...zones].reverse().flatMap((dateConfig) =>
+    expandRecurringEvents({
+      events: [event],
+      rangeStart: start,
+      rangeEnd: new Date(8_640_000_000_000_000),
+      expansionLimit: 1,
+      generationLimit: MAX_OCCURRENCE_LOOKUP_STEPS,
+      dateConfig,
+    }),
+  );
+  const dates = [...(ruled ? [new Date(ruled.start).toISOString()] : []), ...events.slice(0, 1).map((changed) => changed.date)];
+  return dates.toSorted()[0] ?? start;
+};
+
+/** Said when both the series and its changed first date have guests: one event can keep only one guest list. */
+const TWO_INVITATIONS = "Cancel the invitation of the changed first date, then turn the repetition off.";
+
+const invitedTwice = async (tx: SqlExecutor, seriesId: string, ownId: string): Promise<boolean> => {
+  const [row] = await tx<{ count: number }[]>`
+    SELECT COUNT(*)::int AS count FROM spaces.calendar_invitation_sources
+    WHERE item_id IN (${seriesId}::uuid, ${ownId}::uuid) AND method <> 'cancel'
+  `;
+  return row!.count > 1;
+};
 
 /**
  * What the item of a series that stops repeating becomes: the event of its first date, as it was changed on its own, if
- * it was. A field the person changes in the same save stays theirs.
+ * it was. A field the person sends in the same save is theirs.
  */
 const asFirstDate = async (
   tx: SqlExecutor,
-  params: { series: SpaceItem; data: UpdateItem; dateConfig: DateContext },
-): Promise<{ data: UpdateItem; events: Array<{ id: string; date: string }>; first: string }> => {
+  params: { series: SpaceItem; data: UpdateItem; zones: SeriesZones },
+): Promise<MutationResult<{ data: UpdateItem; events: Array<{ id: string; date: string }>; first: string }>> => {
   const { series, data } = params;
-  const excluded = series.recurrence!.exdate;
-  const events = await lockChangedEvents(tx, series.id, excluded);
-  const start = series.startsAt!;
-  const date = firstDate(
-    {
-      id: series.id,
-      title: series.title,
-      start,
-      end: series.endsAt!,
-      allDay: series.allDay,
-      recurrence: { ...series.recurrence!, dtstart: series.recurrence!.dtstart ?? start },
-    },
-    params.dateConfig,
-  );
-  const first = date ? new Date(date.start).toISOString() : new Date(series.recurrence!.dtstart ?? start).toISOString();
+  const events = await lockChangedEvents(tx, series.id, series.recurrence!.exdate);
+  const first = firstDate(series, events, params.zones);
   const own = events.find((event) => event.date === first);
-  const changed = own ? await get({ id: own.id }, tx) : null;
-  const shown = changed ?? {
+  if (own && (await invitedTwice(tx, series.id, own.id))) return { ok: false, error: TWO_INVITATIONS, status: 409 };
+  const shown = (own ? await get({ id: own.id }, tx) : null) ?? {
     ...series,
     startsAt: first,
-    endsAt: date ? new Date(date.end).toISOString() : series.endsAt,
+    endsAt: new Date(Date.parse(first) + Date.parse(series.endsAt!) - Date.parse(series.startsAt!)).toISOString(),
   };
-  const kept = <Field extends "title" | "description" | "location" | "url" | "priority" | "columnId">(field: Field) =>
-    data[field] === undefined || data[field] === series[field] ? shown[field] : data[field];
-  const sameTime = (sent: string | null | undefined, stored: string | null) =>
-    sent === undefined || (sent !== null && stored !== null && Date.parse(sent) === Date.parse(stored));
-  const timeKept =
-    sameTime(data.startsAt, start) && sameTime(data.endsAt, series.endsAt) && (data.allDay ?? series.allDay) === series.allDay;
   return {
-    events,
-    first,
+    ok: true,
     data: {
-      ...data,
-      title: kept("title")!,
-      description: kept("description"),
-      location: kept("location"),
-      url: kept("url"),
-      priority: kept("priority"),
-      columnId: kept("columnId"),
-      ...(timeKept ? { startsAt: shown.startsAt, endsAt: shown.endsAt, allDay: shown.allDay } : {}),
+      events,
+      first,
+      data: {
+        ...data,
+        title: data.title ?? shown.title,
+        description: data.description === undefined ? shown.description : data.description,
+        location: data.location === undefined ? shown.location : data.location,
+        url: data.url === undefined ? shown.url : data.url,
+        priority: data.priority === undefined ? shown.priority : data.priority,
+        columnId: data.columnId ?? shown.columnId,
+        startsAt: data.startsAt ?? shown.startsAt,
+        endsAt: data.endsAt ?? shown.endsAt,
+        allDay: data.allDay ?? shown.allDay,
+      },
     },
   };
 };
@@ -2537,11 +2573,13 @@ export const update = async (params: {
     }
 
     const current = mapToItem(locked);
-    const ending =
-      data.recurrence === null && current.recurrence && !current.recurringEventId
-        ? await asFirstDate(tx, { series: current, data, dateConfig: zones[0] })
-        : null;
-    if (ending) data = ending.data;
+    let ending: { events: Array<{ id: string; date: string }>; first: string } | null = null;
+    if (data.recurrence === null && current.recurrence && !current.recurringEventId) {
+      const stopped = await asFirstDate(tx, { series: current, data, zones });
+      if (!stopped.ok) return stopped;
+      ending = stopped.data;
+      data = stopped.data.data;
+    }
     const columnId = data.columnId ?? current.columnId;
     const title = data.title ?? current.title;
     const description = data.description === undefined ? current.description : data.description;
@@ -3039,6 +3077,9 @@ const seriesDateConfig = async (): Promise<DateContext> => ({
 
 /** As many as an API shows. One more would be lost when a client writes the series back. */
 const MAX_SERIES_EXCLUSIONS = 1000;
+
+/** As long as an edit takes a description, see `UpdateItemSchema`. */
+const MAX_DESCRIPTION_LENGTH = 5000;
 
 /** The excluded dates of a series with one more, null when it has that date already, or the refusal. */
 const exclusionsWith = (series: SeriesRow, recurrenceId: string): MutationResult<string[] | null> => {

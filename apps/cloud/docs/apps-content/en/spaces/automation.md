@@ -299,7 +299,13 @@ Set `recurrence` to `null` on the series, over HTTP with `PATCH` or with
 `spaces.event.update`. Each event that was changed on its own becomes a single
 event and keeps its ID. The series item stays on its first date that is not
 deleted. A changed version of that date goes into the series item, with its
-comments, links and files, and its own ID is gone. Deleted dates stay deleted.
+comments, links, files and invitation, and its own ID is gone. Deleted dates
+stay deleted.
+
+Send only what should differ from that first date. A field you leave out comes
+from it, so sending the same request again changes nothing. The request answers
+`409` and changes nothing while the series and its changed first date both have
+an invitation that is not cancelled.
 
 The HTTP answer counts the changed events that stay in `keptEvents`, and the
 summary of `spaces.event.update` says the number. Without changed events, both

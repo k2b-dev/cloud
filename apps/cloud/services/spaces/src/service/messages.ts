@@ -525,6 +525,8 @@ export const spacesApiErrorMessage = (status: number, locale?: string | null, ba
       "Eine Serie kann höchstens 1000 Termine auslassen. Lösche diesen und die folgenden Termine oder die ganze Serie.",
     "Pass either a date or no date, not both": "Gib entweder ein Datum oder kein Datum an, nicht beides.",
     "Title changed; reload and review the current title": "Der Titel wurde geändert. Lade die Aufgabe neu und prüfe den aktuellen Titel.",
+    "Cancel the invitation of the changed first date, then turn the repetition off.":
+      "Sag zuerst die Einladung zum geänderten ersten Termin ab und schalte dann die Wiederholung aus.",
     "Request key was already used with different input": "Die Anfrage-Kennung gehört schon zu anderen Eingaben.",
     "The created item no longer exists": "Der angelegte Eintrag ist nicht mehr vorhanden.",
     "The created item is no longer in this Space": "Der angelegte Eintrag ist nicht mehr in diesem Space.",

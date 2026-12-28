@@ -575,7 +575,9 @@ const EventFieldsInputShape = {
   allDay: z.boolean().optional().describe("Whether the event uses all-day presentation."),
   recurrence: RecurrenceUpdateSchema.nullable()
     .optional()
-    .describe("Optional recurrence series; null removes recurrence, and each date changed on its own stays as a single event."),
+    .describe(
+      "Optional recurrence series; null removes recurrence, and each date changed on its own stays as a single event. The event that stays is the first date; send with null only what should differ from it.",
+    ),
 };
 
 const validTimeRange = (value: { startsAt?: string; endsAt?: string }) =>
