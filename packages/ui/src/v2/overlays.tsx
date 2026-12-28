@@ -220,6 +220,12 @@ const DialogRoot = (incoming: DialogProps) => {
       return { content: content.offsetTop + content.scrollHeight, buttons, field, typed: field?.offsetHeight ?? 0 };
     };
     let seen: ReturnType<typeof look> | undefined;
+    // Where content that changed its size left the scroll, until it is scrolled. WebKit makes up for a part that grew above
+    // the field only at a later layout, which is the one of the next words in the foot: it would move the field with them.
+    let grew: { from: number; by: number } | undefined;
+    const scrolled = () => {
+      grew = undefined;
+    };
     // how much the content's height changed, and whether more changed than what a person typed into the field in use
     const change = (body: HTMLElement) => {
       if (!seen) return { by: 0, other: true };
@@ -286,17 +292,16 @@ const DialogRoot = (incoming: DialogProps) => {
       const grown = footGrown();
       const footChanged = Math.abs(grown) >= 0.5;
       const { by, other } = change(content);
+      if (other) grew = { from: content.scrollTop, by };
+      else if (footChanged && grew?.by && content.scrollTop === grew.from + grew.by) content.scrollTop = grew.from;
       if (other || footChanged || (by && limited(dialog))) {
         const field = fieldIn(content);
         const hidden = field ? below(content, field) : 0;
-        const scrolled = content.scrollTop;
         // a field the person has scrolled out of sight is not brought back
         const inUse = footChanged && field && hidden < field.offsetHeight && hidden + content.clientHeight > 0 ? field : undefined;
         if (other) free(dialog, content);
         else hold(dialog, content, inUse, grown, by);
         slot.style.height = getComputedStyle(line).height;
-        // WebKit moves the scrolled content only now for a part that grew above it before
-        if (!other) content.scrollTop = scrolled;
         // The content scrolls as little as shows the whole field over the grown foot; of a field taller than the room,
         // its end stays in sight if it was.
         const covered = inUse ? below(content, inUse) : 0;
@@ -355,6 +360,7 @@ const DialogRoot = (incoming: DialogProps) => {
     watching?.sizes.observe(line);
     const content = body;
     content?.addEventListener("focusin", focus);
+    content?.addEventListener("scroll", scrolled);
     said.observe(line, { childList: true, subtree: true, characterData: true });
     window.addEventListener("resize", turned);
     window.visualViewport?.addEventListener("resize", turned);
@@ -365,6 +371,7 @@ const DialogRoot = (incoming: DialogProps) => {
       bar = undefined;
       resized = undefined;
       content?.removeEventListener("focusin", focus);
+      content?.removeEventListener("scroll", scrolled);
       document.removeEventListener("pointerdown", engage, true);
       document.removeEventListener("keydown", engage, true);
       window.removeEventListener("resize", turned);
