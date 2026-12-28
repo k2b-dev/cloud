@@ -121,7 +121,7 @@ test.each([1, 2, 3, 4])(
         window.noteHarness.undo().then(
           () => true,
           (error: Error) => {
-            if (!error.message.includes("history target is unavailable")) throw error;
+            if (!/input history (target|frame) is unavailable/.test(error.message)) throw error;
             return false;
           },
         ),

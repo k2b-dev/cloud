@@ -166,8 +166,6 @@ const mayFocus = (element: HTMLElement, view: EditorView): (() => boolean) => {
 };
 
 class BlockWidget extends HtmlWidget {
-  private end?: () => void;
-
   constructor(
     readonly block: SourceBlock,
     private readonly marked: boolean,
@@ -231,11 +229,7 @@ class BlockWidget extends HtmlWidget {
       view.dispatch({ selection: { anchor: block.from }, effects: openSource.of(block), scrollIntoView: true });
       focusAfterToggle(view, block);
     });
-    this.end = this.block.drawing.connect?.(element, view, from);
-  }
-
-  protected override disconnect() {
-    this.end?.();
+    return this.block.drawing.connect?.(element, view, from);
   }
   override ignoreEvent() {
     return true;

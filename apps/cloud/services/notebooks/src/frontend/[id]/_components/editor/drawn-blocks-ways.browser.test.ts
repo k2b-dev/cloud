@@ -437,9 +437,10 @@ const runWays = async (page: Page, { note, starts, reach, folded }: State, ways:
       );
       await way.act(tools);
       if (name === "letters" || name === "text without a key") await tools.settle();
-      // On a computer the browser itself deletes nothing behind the dots of a folded section, nor forward from a block to
-      // a table.
-      const idle = folded ? way.native && !phone : note === TABLE_BELOW && name === "the browser deletes forward";
+      // On a computer the browser itself deletes nothing behind the dots of a folded section, and Chromium nothing forward
+      // from a block to a table.
+      const toTable = browserName === "chromium" && note === TABLE_BELOW && name === "the browser deletes forward";
+      const idle = folded ? way.native && !phone : toTable;
       await check(tools, before, name, idle ? { ...way, afterwards: null } : way);
       const copy = await page.evaluate(() => [window.noteHarness.copyAll(), window.noteHarness.editorText()]);
       expect(copy[0], "a copy of all of it").toBe(copy[1]!);

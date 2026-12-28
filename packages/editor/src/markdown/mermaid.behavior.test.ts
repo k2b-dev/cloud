@@ -57,6 +57,33 @@ describe("Mermaid editor widget", () => {
     return { dom, view };
   };
 
+  test("a diagram stays when its widget is drawn a second time before the first element is dropped", async () => {
+    const { dom, view } = await mount();
+    try {
+      await waitForDiagram(dom.root);
+      const { EditorView, WidgetType } = await import("@codemirror/view");
+      const widgets = view.state.facet(EditorView.decorations).flatMap((set) => {
+        const found: InstanceType<typeof WidgetType>[] = [];
+        if (typeof set !== "function")
+          for (let cursor = set.iter(); cursor.value; cursor.next()) {
+            const { widget } = cursor.value.spec;
+            if (widget instanceof WidgetType) found.push(widget);
+          }
+        return found;
+      });
+      expect(widgets).toHaveLength(1);
+      const [first, second] = [widgets[0]!.toDOM(view), widgets[0]!.toDOM(view)];
+      expect(second.querySelector(".k2b-zoom-pan svg")).not.toBeNull();
+      widgets[0]!.destroy(first);
+      expect(first.querySelector(".k2b-zoom-pan svg")).toBeNull();
+      expect(second.querySelector(".k2b-zoom-pan svg")).not.toBeNull();
+      widgets[0]!.destroy(second);
+    } finally {
+      view.destroy();
+      dom.cleanup();
+    }
+  });
+
   test("renders a zoomable diagram with hover controls and disposes it with the widget", async () => {
     const { dom, view } = await mount("flowchart LR\n  C-->D");
     try {
