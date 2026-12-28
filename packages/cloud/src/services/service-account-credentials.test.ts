@@ -111,13 +111,13 @@ suite("serviceAccountCredentials", () => {
       });
       expect(overview.items.map((key) => key.id)).toContain(created.data.credential.id);
       expect(overview.items.find((key) => key.id === created.data.credential.id)?.owner).toMatchObject({
-        type: "user",
+        kind: "person",
         userId: user.id,
       });
       expect(await serviceAccountCredentials.getOverview({ id: created.data.credential.id })).toMatchObject({
         id: created.data.credential.id,
         serviceAccount: { kind: "user_delegated", delegatedUserId: user.id },
-        owner: { type: "user", userId: user.id },
+        owner: { kind: "person", userId: user.id },
       });
       expect(await serviceAccountCredentials.getOverview({ id: "not-a-uuid" })).toBeNull();
 

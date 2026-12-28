@@ -430,7 +430,7 @@ export const adminServiceAccountOwner = (owner: ServiceAccountOwner, person: Adm
     : owner;
 
 const adminAccountSql = () =>
-  sql`${accountSql()}, sa.awaits_app, du.uid AS delegated_uid, du.display_name AS delegated_display_name, du.mail AS delegated_mail`;
+  sql`sa.awaits_app, du.uid AS delegated_uid, du.display_name AS delegated_display_name, du.mail AS delegated_mail, ${accountSql()}`;
 
 const mapAdminAccount = (row: DbAdminAccount): AdminServiceAccount => {
   const { owner, managedBy } = serviceAccountFacts(row);

@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CloudRuntime, User } from "@k2b/cloud/contracts";
+import type { AdminServiceAccount, CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
@@ -51,7 +51,29 @@ const account = (resourceType: string, status: Account["status"] = "active"): Ac
   resourceId: resourceType === "cloud.app" ? "mail" : "einkauf",
   createdBy: null,
   createdAt: "2026-10-01T00:00:00.000Z",
+  owner: {
+    kind: "resource",
+    ref: resourceType === "cloud.app" ? { type: "cloud.app", id: "mail" } : { type: `mail.${resourceType}`, id: "einkauf" },
+  },
+  access: "own",
+  managedBy: resourceType === "cloud.app" ? { appId: "mail", for: null } : null,
 });
+
+/** The same account as an administrator reads it. */
+const forAdmin = (stored: Account): AdminServiceAccount => ({
+  id: stored.id,
+  name: stored.name,
+  status: stored.status,
+  waitsForApp: stored.status === "waiting",
+  owner: ownerOf(stored),
+  managedBy: stored.managedBy ?? null,
+  createdBy: stored.createdBy,
+  createdAt: stored.createdAt,
+});
+const ownerOf = ({ owner }: Account): AdminServiceAccount["owner"] => {
+  if (owner?.kind !== "resource") throw new Error("Every account of this test belongs to an object");
+  return owner;
+};
 
 const key = (owner: Account, id: string, name: string): Overview => ({
   id,
@@ -69,16 +91,17 @@ const key = (owner: Account, id: string, name: string): Overview => ({
   revokedBy: null,
   serviceAccount: owner,
   waitsForApp: false,
-  owner: { kind: "resource", ref: { type: `${owner.appId}.${owner.resourceType}`, id: owner.resourceId ?? "" } },
+  owner: ownerOf(owner),
 });
 
-/** The record of one resource-bound account, its keys read through the stubbed service; returns the page's markup. */
+/** The record of one account of an object, its keys read through the stubbed service; returns the page's markup. */
 const render = async (owner: Account, address = "") => {
   const lookups: string[] = [];
   const spies = [
     stubRailSnapshot(),
     spyOn(services.accountsAppService.user, "get").mockResolvedValue(null),
     spyOn(services.serviceAccounts, "get").mockResolvedValue(owner),
+    spyOn(services.serviceAccounts, "getForAdmin").mockResolvedValue(forAdmin(owner)),
     spyOn(services.serviceAccountCredentials, "listOverview").mockResolvedValue({
       items: [key(owner, KEY_ID, "Schlüssel 1")],
       page: 1,
@@ -117,15 +140,17 @@ test("an app's own account shows its rotating keys read-only, with the way to wh
   expect(html).toContain('href="/admin/apps?app=mail&view=keys"');
   // no deeds on its keys: revoking one would switch the whole app off
   expect(html).not.toContain("Aktionen für Schlüssel 1");
+  expect(html).not.toContain("Konto deaktivieren");
 });
 
-test("any other API key account keeps revoke on its keys", async () => {
+test("the account of any other object keeps revoke on its keys", async () => {
   const { html } = await render(account("mailbox"));
   expect(html).toContain("Aktionen für Schlüssel 1");
+  expect(html).toContain("Konto deaktivieren");
   expect(html).not.toContain("Automatischer App-Schlüssel");
 });
 
-test("a disabled API key account says its keys do not work", async () => {
+test("a disabled account of an object says its keys do not work", async () => {
   expect((await render(account("mailbox", "disabled"))).html).toContain("Das Konto ist deaktiviert");
   expect((await render(account("mailbox"))).html).not.toContain("Das Konto ist deaktiviert");
 });
@@ -137,7 +162,7 @@ test("an account that waits for its app says so in words, and offers no way to e
   expect(html).not.toContain("Das Konto ist deaktiviert");
 });
 
-test("`?key=` on an API key account looks the key up by its id, wherever it stands", async () => {
+test("`?key=` on an account of an object looks the key up by its id, wherever it stands", async () => {
   expect((await render(account("mailbox"), `?key=${DEEP_KEY_ID}`)).lookups).toEqual([DEEP_KEY_ID]);
   expect((await render(account("mailbox"))).lookups).toEqual([]);
 });

@@ -56,7 +56,7 @@ const purpose = (statement: string): string => {
     [/^SELECT c\.id, c\.service_account_id/, "API keys: first page"],
     [/audit\.events/, "activity: newest five, no count"],
     [/^SELECT sa\.id, sa\.name, sa\.kind, sa\.status, sa\.delegated_user_id/, "a service account by id"],
-    [/^SELECT sa\.id, sa\.name, sa\.status, sa\.awaits_app/, "a service account with its owner"],
+    [/^SELECT sa\.awaits_app, du\.uid/, "a service account with its owner"],
     [/^SELECT ug\.group_id FROM auth\.user_groups_v2/, "groups: direct group ids"],
     [/avatar_kind, avatar_config/, "the picture of the account"],
     [/^SELECT sa\.id FROM auth\.service_accounts sa WHERE sa\.id=/, "directory access: the owner check"],

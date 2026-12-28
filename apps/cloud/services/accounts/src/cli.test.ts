@@ -627,7 +627,7 @@ describe("local group machine recipients", () => {
   });
 });
 
-test("group member tables preserve named machine account kinds and directness", async () => {
+test("group member tables call every account of the organization a service account and keep directness", async () => {
   for (const kind of ["standalone", "agent"] as const) {
     const { ctx, calls, tables } = createContext(["groups", "members", "list", "team"], { type: "service_account", recursive: true }, [
       jsonResponse({ groups: [group({})], pagination }),
@@ -644,6 +644,8 @@ test("group member tables preserve named machine account kinds and directness", 
     ]);
     await accountsCli.run(ctx);
     expect(calls[1]?.path).toContain("kinds=service_account&member_of_group_id=g1&recursive=true");
-    expect(tables[0]).toEqual([{ kind, name: "Named worker", provider: "", profile: "active", direct: "no", id: "machine" }]);
+    expect(tables[0]).toEqual([
+      { kind: "service_account", name: "Named worker", provider: "", profile: "active", direct: "no", id: "machine" },
+    ]);
   }
 });

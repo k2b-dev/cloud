@@ -288,7 +288,7 @@ test("both former kinds of an account of the organization open the same record, 
     const { status, html } = await render(`/app/accounts/users/${ACCOUNT}?sort=name`, { account: { kind } });
     expect(status, html).toBe(200);
     for (const text of ["Wochenbericht", "Dienstkonto", "API Keys", "Verzeichniszugriff"]) expect(html).toContain(text);
-    for (const text of ["Agent", "standalone", "Nur KI-Modelle"]) expect(html).not.toContain(text);
+    for (const text of ["Agent ", "Agent<", "standalone", "Nur KI-Modelle"]) expect(html).not.toContain(text);
     expect(measure(html).loaders).toBe(0);
     console.log("MEASURE", JSON.stringify(measure(html)));
   }

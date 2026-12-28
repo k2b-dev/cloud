@@ -6,7 +6,7 @@ export const accessDialogMessages = i18n.define({
     en: {
       title: ({ name }: { name: string }) => `Access to ${name}`,
       add: "Add",
-      search: "Add a person, group or service account",
+      search: "Person, group or service account",
       people: "People, groups and service accounts",
       general: "General",
       signedInLabel: "All signed-in people",
@@ -140,7 +140,7 @@ export const accessDialogMessages = i18n.define({
     de: {
       title: ({ name }) => `Zugriff auf ${name}`,
       add: "Hinzufügen",
-      search: "Person, Gruppe oder Dienstkonto hinzufügen",
+      search: "Person, Gruppe oder Dienstkonto",
       people: "Personen, Gruppen und Dienstkonten",
       general: "Allgemein",
       signedInLabel: "Alle angemeldeten Personen",

@@ -792,7 +792,7 @@ and the audiences show a mark in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Service accounts**,
 **Code accounts**, **API keys**, **General**, and inherited access. One add
-field (a person with a plus, "Add a person, group or service account", "Add …" on the
+field (a person with a plus, "Person, group or service account", "Add …" on the
 phone) adds a person, group or service account by name or an account of Code by its exact
 handle; the level for new entries stands beside the field as "as View" and is
 chosen there before adding, and a level the principal may not have (Manage for

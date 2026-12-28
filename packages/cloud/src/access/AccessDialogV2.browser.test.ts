@@ -718,7 +718,7 @@ describe("the access dialog on v2", () => {
     const { context, tab, errors, dialog } = await open(views[0]!, "?notebook&de");
     try {
       await row(dialog, "Mia Hoffmann").first().waitFor();
-      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Dienstkonto hinzufügen");
+      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Dienstkonto");
       // the words follow the width (they wait for it), then they fit the field at that width
       const words = (expected: string) =>
         tab.waitForFunction(
@@ -730,9 +730,9 @@ describe("the access dialog on v2", () => {
       await settled(tab);
       expect(await expectAddWordsFit(dialog)).toBe("Hinzufügen …");
       await tab.setViewportSize({ width: 1440, height: 900 });
-      await words("Person, Gruppe oder Dienstkonto hinzufügen");
+      await words("Person, Gruppe oder Dienstkonto");
       await settled(tab);
-      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Dienstkonto hinzufügen");
+      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Dienstkonto");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

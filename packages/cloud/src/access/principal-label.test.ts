@@ -31,8 +31,8 @@ describe("principalLabel", () => {
       }
     });
     test(`${locale}: audiences ignore names and groups use the locale's display form`, () => {
-      expect(principalLabel({ principal: { type: "public" }, displayName: "Public" }, locale)).toBe(cases[5]![locale]);
-      expect(principalLabel({ principal: { type: "authenticated" }, displayName: "Old English label" }, locale)).toBe(cases[4]![locale]);
+      expect(principalLabel({ principal: { type: "public" }, displayName: "Public" }, locale)).toBe(cases[4]![locale]);
+      expect(principalLabel({ principal: { type: "authenticated" }, displayName: "Old English label" }, locale)).toBe(cases[3]![locale]);
       expect(principalLabel({ principal: { type: "group", groupId: id }, displayName: "finance-team" }, locale)).toBe(
         locale === "de" ? "Finance-Team" : "finance-team",
       );
