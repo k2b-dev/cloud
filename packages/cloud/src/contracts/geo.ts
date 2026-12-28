@@ -5,7 +5,9 @@ export const GeoPointSchema = z
     lat: z.number().min(-90).max(90).describe("Latitude in degrees, -90 to 90."),
     lon: z.number().min(-180).max(180).describe("Longitude in degrees, -180 to 180."),
   })
-  .strict();
+  .strict()
+  // Every address and stop carries a point; projections publish it once under `$defs`.
+  .meta({ id: "GeoPoint" });
 export const GeoProvenanceSchema = z
   .object({
     provider: z.literal("geoapify").describe("Source provider."),
