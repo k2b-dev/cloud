@@ -119,7 +119,8 @@ describe("Notebook attachment preview", () => {
         await toggleMenu();
         const labels = [...dom.document.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent?.trim());
         await toggleMenu();
-        return labels.slice(0, labels.indexOf("Download"));
+        // a wide viewer has Download beside the menu instead of in it
+        return labels.includes("Download") ? labels.slice(0, labels.indexOf("Download")) : labels;
       };
       tile(0).click();
       await settle();
