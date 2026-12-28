@@ -31,7 +31,10 @@ class MarkWidget extends WidgetType {
 }
 
 const open = StateEffect.define<number>();
-const inserted = StateEffect.define<{ from: number; to: number; mark: number }>();
+const inserted = StateEffect.define<{ from: number; to: number; mark: number }>({
+  // A filter can put the words into a line of their own.
+  map: ({ from, to, mark }, changes) => ({ from: changes.mapPos(from, 1), to: changes.mapPos(to), mark: changes.mapPos(mark) }),
+});
 /** Removes the tint of words older than the given time. */
 const settle = StateEffect.define<number>();
 const close = StateEffect.define<null>();

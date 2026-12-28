@@ -3,6 +3,7 @@ import { history, undo } from "@codemirror/commands";
 import { codeFolding, foldEffect, foldedRanges, forceParsing } from "@codemirror/language";
 import { EditorSelection, EditorState, type Extension, Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
+import { codeMirrorDictationTarget, dictationExtension } from "@k2b/ui/text-editor";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import { markdownExtension } from "../markdown";
@@ -407,8 +408,8 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
       const { main } = note.view.state.selection;
       expect(note.marked()).toBe(note.drawn().length);
       expect(main.empty).toBe(note.drawn().length === 0);
-      note.type("k");
-      expect(note.text().replace(/\n?k/, "")).toBe(changed);
+      note.type("+");
+      expect(note.text().replace(/\n?\+/, "")).toBe(changed);
       note.view.destroy();
     }
   });
@@ -453,6 +454,34 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     // Moving the line below up through the block would leave half of it.
     expect(change(from + 4, from + 4, "Below\n", "move.line")).toBe(doc);
     expect(change(from - 1, from, " ", "input.type")).toBe(`Above \n${source}\nBelow`);
+  });
+
+  test("dictated words get a line of their own and can be discarded", async () => {
+    const note = await open(`${doc}\nEnd`, [await extension(), dictationExtension()]);
+    const dictation = codeMirrorDictationTarget(() => note.view);
+    const place = { marked: from, above: from - 1 };
+    for (const [caret, expected] of [
+      [place.marked, `Above\n${source}\nOne two\nBelow\nEnd`],
+      [place.above, `AboveOne two\n${source}\nBelow\nEnd`],
+    ] as const) {
+      note.caret(caret);
+      dictation.begin();
+      dictation.insert("One");
+      dictation.insert(" two");
+      expect(note.text().replace("Above One", "AboveOne")).toBe(expected);
+      dictation.discard();
+      expect(note.text().replace("\n\n", "\n")).toBe(`${doc}\nEnd`);
+      note.view.dispatch({ changes: { from: 0, to: note.view.state.doc.length, insert: `${doc}\nEnd` } });
+    }
+  });
+
+  test("an edit in a cell of a table leaves the marked block alone", async () => {
+    const table = "\n\n| A | B |\n| - | - |\n| 1 | 2 |";
+    const note = await open(`${doc}${table}`, await extension());
+    note.caret(from);
+    const cell = note.text().indexOf("| 2") + 2;
+    note.view.dispatch({ changes: { from: cell, to: cell + 1 }, userEvent: "input.type.table" });
+    expect(note.text()).toBe(`${doc}${table.replace("| 2 |", "|  |")}`);
   });
 
   test("a key that is held stops at the marked block, and a new press removes it", async () => {

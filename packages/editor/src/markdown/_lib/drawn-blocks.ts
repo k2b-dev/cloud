@@ -103,6 +103,8 @@ type BlocksState = {
   marks: readonly OldMark[];
   /** The note has no line of text. An empty one of no height stands at both ends then, for the browser to write in. */
   alone: boolean;
+  /** A table is right below the marked block. Such a line stands between them, for the end of the browser's selection. */
+  atTable: boolean;
   widgets: DecorationSet;
   sources: DecorationSet;
 };
@@ -302,6 +304,7 @@ const draw = (
   }
   const mark = markOf(drawn);
   const marked = markedOf(state, drawn, mark);
+  const atTable = !!marked && tablesIn(state).some(({ from }) => from === marked.to + 1);
   const last = drawn.length - 1;
   const alone = drawn[last]?.to === state.doc.length && drawn.every(({ from }, index) => from === (drawn[index - 1]?.to ?? -1) + 1);
   return {
@@ -312,13 +315,14 @@ const draw = (
     marked,
     marks,
     alone,
+    atTable,
     widgets: Decoration.set(
       drawn.map((block, index) =>
         Decoration.replace({
           widget: new BlockWidget(block, block === marked),
           block: true,
           inclusiveStart: !alone || index > 0,
-          inclusiveEnd: !alone || index < last,
+          inclusiveEnd: !(alone && index === last) && !(atTable && block === marked),
         }).range(block.from, block.to),
       ),
     ),
@@ -490,8 +494,9 @@ export const blocksField = StateField.define<BlocksState>({
     EditorView.decorations.from(field, (value) => value.sources),
     EditorView.atomicRanges.of((view) => view.state.field(field).widgets),
     EditorView.editorAttributes.compute([field, markdownEditorFocused, "selection", EditorState.readOnly], (state) => {
-      const { alone, marked } = state.field(field);
+      const { alone, atTable, marked } = state.field(field);
       const names = alone ? ["cm-blocks-alone"] : [];
+      if (atTable) names.push("cm-block-at-table");
       if (blockBelowCaret(state)) names.push("cm-block-above");
       if (marked) names.push("cm-block-marked");
       // A tap marks a block without the focus, and its frame shows all the same.
@@ -678,10 +683,12 @@ const guardBlocks = (tr: Transaction): Transaction | TransactionSpec | readonly 
   }
   const marked = markedBlock(state);
   const wrote = edits.some(({ text }) => text.length > 0);
-  // The browser's own deletion arrives as input without text, and it can miss what is selected. So does a clipboard that
-  // has no text.
-  if (marked && !wrote && tr.isUserEvent("input")) return tr.isUserEvent("input.paste") ? {} : removal(marked);
-  if (first && !wrote) return marking(state, first);
+  // The browser's own deletion arrives as typing without text, and it can miss a block that it cannot write in. Cells of
+  // a table and input methods name their edits in more detail.
+  if (!wrote && tr.annotation(Transaction.userEvent) === "input.type") {
+    if (marked) return removal(marked);
+    if (first) return marking(state, first);
+  }
   const block = marked ?? foldedBeforeCaret(state);
   if (block && edits.length === 1) {
     const { from, to, source } = block;
@@ -696,9 +703,13 @@ const guardBlocks = (tr: Transaction): Transaction | TransactionSpec | readonly 
       const { main } = tr.newSelection;
       return {
         changes: { from: to, insert: gap + text.toString() },
-        selection: EditorSelection.range(below(main.anchor), below(main.head)),
-        // An edit in place of the block names positions as if the block were gone.
-        effects: instead ? StateEffect.mapEffects(tr.effects, ChangeSet.of({ from, insert: source + gap }, tr.newDoc.length)) : [],
+        // Dictated words name no place for the caret, which goes behind them.
+        selection: tr.selection ? EditorSelection.range(below(main.anchor), below(main.head)) : { anchor: below(at + text.length) },
+        // The effects name positions as if the text stood right behind the block, or in its place.
+        effects:
+          instead || edit.from === to
+            ? StateEffect.mapEffects(tr.effects, ChangeSet.of({ from: at, insert: instead ? source + gap : gap }, tr.newDoc.length))
+            : [],
         userEvent: tr.annotation(Transaction.userEvent),
         annotations: isolateHistory.of("full"),
         scrollIntoView: tr.scrollIntoView,
@@ -707,8 +718,10 @@ const guardBlocks = (tr: Transaction): Transaction | TransactionSpec | readonly 
   }
   const { main, ranges } = state.selection;
   const covered = (block: Span) => ranges.some((range) => !range.empty && range.from <= block.from && range.to >= block.to);
-  // Such as a format around it.
-  if (marked && ["changed", "joined"].includes(effectOn(tr, marked))) return {};
+  // Such as a format around it, or a clipboard without text.
+  const effect = marked && effectOn(tr, marked);
+  const removes = effect === "gone" && (wrote ? tr.isUserEvent("move.drop") : !tr.isUserEvent("input"));
+  if (effect && effect !== "none" && !removes) return {};
   // A caret deletes. With an empty line beside the block, too, the first press goes to the block.
   const reaches = main.empty && ranges.length === 1 && !wrote;
   const takesLine = tr.isUserEvent("delete.cut") || tr.isUserEvent("delete.line");
@@ -720,9 +733,7 @@ const guardBlocks = (tr: Transaction): Transaction | TransactionSpec | readonly 
   });
   if (hurt.length === 0) return tr;
   if (reaches) return marking(state, hurt[0]!.block);
-  const places = ["input.type", "input.paste", "input.drop", "input.complete", "delete", "move.drop"].some((event) =>
-    tr.isUserEvent(event),
-  );
+  const places = (tr.isUserEvent("input") && !tr.isUserEvent("input.format")) || tr.isUserEvent("delete") || tr.isUserEvent("move.drop");
   return places && hurt.every(({ effect }) => effect === "joined")
     ? [
         tr,
@@ -958,25 +969,38 @@ const writeOverBlocks = (view: EditorView, text: string) => {
 };
 
 /** Makes the place that an input method writes in. It has to be there before the browser begins with the first letter. */
-const makeRoom = (view: EditorView) => writeOnBlock(view, "") || writeOverBlocks(view, "");
+const makeRoom = (view: EditorView) => {
+  if (!writeOnBlock(view, "") && !writeOverBlocks(view, "")) return;
+  // To the editor the place beside the new line is the same one, so it leaves the browser's caret there.
+  const { node, offset } = view.domAtPos(view.state.selection.main.head);
+  view.dom.ownerDocument.getSelection()?.collapse(node, offset);
+};
 
 /**
- * On Android, CodeMirror gives the browser a text of its own to write in, so an input method is heard there and not in
- * the page.
+ * What the editor does not pass on from the browser on Android. An input method is heard at a text of its own there, not
+ * in the page. And a key arrives a moment later, without saying that it is held down.
  */
-const compositionOnAndroid = ViewPlugin.define((view) => {
-  const start = () => void makeRoom(view);
-  let context: unknown;
-  // The editor makes it after its plugins.
-  queueMicrotask(() => {
-    context = Reflect.get(view.contentDOM, "editContext");
-    if (context instanceof EventTarget) context.addEventListener("compositionstart", start);
-  });
-  return {
+const browserInput = ViewPlugin.define((view) => {
+  const { contentDOM } = view;
+  const input = {
+    held: false,
     destroy() {
+      contentDOM.removeEventListener("keydown", keydown, true);
       if (context instanceof EventTarget) context.removeEventListener("compositionstart", start);
     },
   };
+  const keydown = (event: KeyboardEvent) => {
+    if (!("synthetic" in event)) input.held = event.repeat;
+  };
+  const start = () => makeRoom(view);
+  let context: unknown;
+  contentDOM.addEventListener("keydown", keydown, true);
+  // The editor makes it after its plugins.
+  queueMicrotask(() => {
+    context = Reflect.get(contentDOM, "editContext");
+    if (context instanceof EventTarget) context.addEventListener("compositionstart", start);
+  });
+  return input;
 });
 
 const onMac = () => /Mac|iP/.test(navigator.platform);
@@ -1044,11 +1068,11 @@ const blockRules: Extension = [
     ]),
     EditorView.inputHandler.of((view, _from, _to, text) => text !== "" && writeOnBlock(view, text)),
     // Before the editor itself hears of it: the line has to be drawn as in any other edit.
-    EditorView.domEventObservers({ compositionstart: (_event, view) => void makeRoom(view) }),
+    EditorView.domEventObservers({ compositionstart: (_event, view) => makeRoom(view) }),
     EditorView.domEventHandlers({
       keydown: (event, view) => {
         // A key that is held down is one press. It stops at the block that it has marked.
-        if (event.repeat && deletes(event) && markedBlock(view.state)) return true;
+        if (view.plugin(browserInput)?.held && deletes(event) && markedBlock(view.state)) return true;
         // A note with nothing but blocks has no line that the browser could write in, so it would not even ask.
         const text = writtenBy(event);
         if (text === "") makeRoom(view);
@@ -1073,7 +1097,7 @@ const blockRules: Extension = [
   ]),
   // After the menus of suggestions, which close first.
   Prec.high(keymap.of([{ key: "Escape", run: escape }])),
-  compositionOnAndroid,
+  browserInput,
   // Last, so that nobody hears of the new selection before the edit that led to it.
   Prec.lowest(followMark),
 ];

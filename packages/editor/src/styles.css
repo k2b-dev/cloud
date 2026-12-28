@@ -403,8 +403,9 @@
   border-top: 2px solid var(--k2b-action);
   pointer-events: none;
 }
-/* A note with nothing but blocks: an empty line stands before and after them, so that the browser has a place to write. */
-.cm-blocks-alone .cm-content > .cm-line {
+/* The browser needs a line to write and to select in. Where a note has none beside a block, an empty one takes no room. */
+.cm-blocks-alone .cm-content > .cm-line,
+.cm-block-at-table .cm-content > .cm-drawn-block--marked + .cm-line {
   height: 0;
   padding-block: 0;
 }

@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { browserName, launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { directives, drawingsOf, KIND_SAMPLES } from "./every-kind.fixture";
 import { openNote } from "./long-note.browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
@@ -121,6 +121,7 @@ test.each([1, 2, 3, 4])(
     /** At a block or at a line of text, whichever is there. */
     const drop = async (text: string) => {
       const target = next() < 0.6 ? block() : page.locator(".cm-line").nth(Math.floor(next() * 5));
+      await settled(page);
       const box = (await target.isVisible()) ? await target.boundingBox() : null;
       await page.evaluate(
         ([text, x, y]) => {
@@ -201,7 +202,13 @@ test.each([1, 2, 3, 4])(
         }, clipboard);
       },
       undo: () => page.evaluate(() => window.noteHarness.undo()),
-      redo: () => page.evaluate(() => window.noteHarness.redo()),
+      // The shared history refuses a step that it cannot make any more after an edit of the other person.
+      redo: () =>
+        page.evaluate(() =>
+          window.noteHarness.redo().catch((error: Error) => {
+            if (!error.message.includes("unavailable")) throw error;
+          }),
+        ),
       peer: async () => {
         if (changedHere.has("title")) return;
         const after = `# Two people${title}`;

@@ -71,8 +71,17 @@ const editor = (page: Page) => {
     caret: (at: number) => page.evaluate((at) => window.noteHarness.placeCaret(window.noteHarness.editorText(), at), at),
     theirs: (from: number, to: number, insert = "") =>
       page.evaluate(([from, to, insert]) => window.noteHarness.edit(from, to, insert, "peer"), [from, to, insert] as const),
-    undo: () => page.evaluate(() => window.noteHarness.undo()),
-    redo: () => page.evaluate(() => window.noteHarness.redo()),
+    /** Takes steps back, or makes them again, until the note is `wanted`. */
+    history: (step: "undo" | "redo", wanted: string) =>
+      page.evaluate(
+        async ([step, wanted]) => {
+          const { editorText, settle } = window.noteHarness;
+          for (let count = 0; count < 8 && editorText() !== wanted; count++) await window.noteHarness[step]();
+          await settle();
+          return editorText();
+        },
+        [step, wanted] as const,
+      ),
   };
 };
 type Editor = ReturnType<typeof editor>;
@@ -87,18 +96,20 @@ type Note = {
   folded: boolean;
 };
 const read = async ({ page }: Editor) => {
-  const { text, places, marked, selected, caret, open, cell } = await page.evaluate(() => {
+  const { text, places, marked, selected, caret, open, cell, shown, framed } = await page.evaluate(() => {
     const cell = document.activeElement?.closest<HTMLElement>(".k2b-ste-cell");
     return {
       text: window.noteHarness.editorText(),
       ...window.noteHarness.blocks(),
       cell: cell ? `${cell.dataset.r}/${cell.dataset.c}` : null,
+      shown: document.querySelectorAll(".cm-drawn-block").length,
+      framed: document.querySelectorAll(".cm-drawn-block--marked").length,
     };
   });
   const index = places.findIndex(([, to]) => marked !== null && to === caret);
-  const folded = places.length > 0 && (await page.locator(".cm-drawn-block").count()) === 0;
+  const folded = places.length > 0 && shown === 0;
   const note: Note = { text, at: caret, blocks: places, marked: index < 0 ? null : index, folded };
-  return { note, selected, open, cell };
+  return { note, selected, open, cell, framed };
 };
 
 const isAbove = ({ at, blocks, marked }: Note) => marked === null && at === 0 && blocks[0]?.[0] === 0;
@@ -118,7 +129,10 @@ const write = (note: Note, text: string): Note => {
 const erase = (note: Note, forward: boolean): Note => {
   const { at, blocks, marked, text } = note;
   if (marked !== null) return replace(note, ...blocks[marked]!);
-  const next = isAbove(note) && forward ? 0 : blocks.findIndex(([from, to]) => (forward ? at === from - 1 : at === to + 1) || at === to);
+  const next =
+    isAbove(note) && forward
+      ? 0
+      : blocks.findIndex(([from, to]) => (forward ? at === from - 1 : at === to + 1) || (at === to && (!forward || at < text.length)));
   if (next >= 0) return { ...note, at: blocks[next]![1], marked: next, folded: false };
   const from = forward ? at : at - 1;
   return from < 0 || from >= text.length ? note : replace(note, from, from + 1);
@@ -144,7 +158,12 @@ const cut = (note: Note): Note => {
   return next < 0 ? rest : { ...rest, marked: next, at: rest.blocks[next]![1] };
 };
 
-type State = { note: string; starts: "marked" | "above" | "caret"; reach: (editor: Editor, note: string) => Promise<unknown> };
+type State = {
+  note: string;
+  folded?: true;
+  starts: "marked" | "above" | "caret";
+  reach: (editor: Editor, note: string) => Promise<unknown>;
+};
 const place = (note: string, at: number, ...keys: string[]): Omit<State, "starts"> => ({
   note,
   reach: async ({ caret, press }) => {
@@ -161,20 +180,16 @@ const undone = (source: string, edit: (from: number, to: number) => readonly [fr
   return {
     note,
     starts: "marked",
-    reach: async ({ caret, press, page, theirs, settle, undo }) => {
+    reach: async ({ caret, press, page, theirs, history }) => {
       const from = note.indexOf(source);
       const to = from + source.length;
       await caret(to + 1);
       await press("Backspace");
       await page.keyboard.type(WORD);
       await theirs(...edit(from, to));
-      await settle();
-      const text = () => page.evaluate(() => window.noteHarness.editorText());
       const [at, end, insert = ""] = edit(from, to);
       const edited = note.slice(0, at) + insert + note.slice(end);
-      for (let step = 0; step < 8 && (await text()) !== edited; step++) await undo();
-      await settle();
-      expect(await text()).toBe(edited);
+      expect(await history("undo", edited)).toBe(edited);
     },
   };
 };
@@ -191,6 +206,7 @@ const STATES: Record<string, State> = {
   "in a quote": { ...place(QUOTE, 3, "ArrowDown"), starts: "marked" },
   "above a table": { ...place(`Above\n${formula}\n${TABLE}\n\nEnd`, 5, "ArrowDown"), starts: "marked" },
   "behind a folded section": {
+    folded: true,
     note: `Above\n\n## Folded\n\nInside\n\n${diagram}`,
     starts: "caret",
     reach: async ({ page, caret, press, settle }, note) => {
@@ -207,8 +223,9 @@ const STATES: Record<string, State> = {
   "undone, a word in front of it": undone(map, (from) => [from, from, "Hi"]),
 };
 
+let emptyLineCut = false;
 /** `null`: only the text is known to stay, as with keys that move. */
-type Way = { act: (editor: Editor) => Promise<unknown>; afterwards: ((note: Note) => Note) | null; only?: "chromium" };
+type Way = { act: (editor: Editor) => Promise<unknown>; afterwards: ((note: Note) => Note) | null; only?: "chromium"; command?: true };
 const compose = async ({ page, settle }: Editor, ...steps: string[]) => {
   const input = await inputOf(page);
   for (const text of steps) {
@@ -236,7 +253,6 @@ const namelessKey = async ({ page, settle }: Editor, command: string, presses: n
 };
 const back = (note: Note) => erase(note, false);
 const forward = (note: Note) => erase(note, true);
-const same = (note: Note) => note;
 const written = (note: Note) => write(note, WORD);
 const WRITING: Record<string, Way> = {
   letters: { act: ({ page }) => page.keyboard.type(WORD), afterwards: written },
@@ -260,9 +276,9 @@ const DELETING: Record<string, Way> = {
   Delete: { act: ({ press }) => press("Delete"), afterwards: forward },
   "Delete twice": { act: ({ press }) => press("Delete", "Delete"), afterwards: times(2, forward) },
   "Delete held": { act: ({ hold }) => hold("Delete"), afterwards: held(true) },
-  "the browser deletes": { act: ({ command }) => command("delete"), afterwards: back },
-  "the browser deletes twice": { act: ({ command }) => command("delete", 2), afterwards: times(2, back) },
-  "the browser deletes forward": { act: ({ command }) => command("forwardDelete"), afterwards: forward },
+  "the browser deletes": { act: ({ command }) => command("delete"), afterwards: back, command: true },
+  "the browser deletes twice": { act: ({ command }) => command("delete", 2), afterwards: times(2, back), command: true },
+  "the browser deletes forward": { act: ({ command }) => command("forwardDelete"), afterwards: forward, command: true },
   "a key without a name": { act: (editor) => namelessKey(editor, "deleteBackward", 1), afterwards: back, only: "chromium" },
   "a key without a name twice": { act: (editor) => namelessKey(editor, "deleteBackward", 2), afterwards: times(2, back), only: "chromium" },
 };
@@ -271,20 +287,21 @@ const WAYS: Record<string, Way> = {
   ...DELETING,
   cut: { act: ({ press }) => press("ControlOrMeta+x"), afterwards: cut },
   paste: { act: ({ clipboard }) => clipboard("paste", WORD), afterwards: written },
-  "paste without text": { act: ({ clipboard }) => clipboard("paste", ""), afterwards: same },
+  "paste without text": {
+    act: ({ clipboard }) => clipboard("paste", ""),
+    // An empty line that was cut before comes back as a line.
+    afterwards: (note) => (emptyLineCut && note.marked === null ? enter(note) : note),
+  },
   drop: { act: ({ clipboard }) => clipboard("drop", WORD), afterwards: null },
   "undo and redo": {
-    act: async ({ page, settle, undo, redo }) => {
-      const before = await page.evaluate(() => window.noteHarness.editorText());
-      const marked = await page.locator(".cm-drawn-block--marked").count();
-      await page.keyboard.type(WORD);
-      for (let step = 0; step < 8 && (await page.evaluate(() => window.noteHarness.editorText())) !== before; step++) await undo();
-      await settle();
-      expect([await page.evaluate(() => window.noteHarness.editorText()), await page.locator(".cm-drawn-block--marked").count()]).toEqual([
-        before,
-        marked,
-      ]);
-      for (let step = 0; step < 8 && !(await page.evaluate(() => window.noteHarness.editorText())).includes(WORD); step++) await redo();
+    act: async (editor) => {
+      const { note: before } = await read(editor);
+      await editor.page.keyboard.type(WORD);
+      const text = await editor.page.evaluate(() => window.noteHarness.editorText());
+      expect(await editor.history("undo", before.text)).toBe(before.text);
+      const { note } = await read(editor);
+      expect([note.marked, note.at]).toEqual([before.marked, before.at]);
+      expect(await editor.history("redo", text)).toBe(text);
     },
     afterwards: written,
   },
@@ -302,15 +319,16 @@ const plain = ({ text, at, marked }: Note) =>
 const sourceOf = (note: Note, [from, to]: readonly [number, number]) => note.text.slice(from, to);
 
 const check = async (editor: Editor, before: Note, name: string, { afterwards }: Way) => {
-  const { note, selected, open, cell } = await read(editor);
+  const { note, selected, open, cell, framed } = await read(editor);
   // What shows a frame is marked and selected whole, and no caret is at a hidden source.
-  expect(await editor.page.locator(".cm-drawn-block--marked").count()).toBe(note.marked === null ? 0 : 1);
+  expect(framed).toBe(note.marked === null ? 0 : 1);
   if (note.marked !== null) expect(selected).toBe(sourceOf(note, note.blocks[note.marked]!));
   else {
     expect(selected).toBe(name === "drop" ? WORD : "");
     if (!isAbove(note) && !note.folded) expect(note.blocks.filter(([from, to]) => from <= note.at && note.at <= to)).toEqual([]);
   }
-  expect(open).toEqual([]);
+  // What a person writes on until it is a block stays source, so only a block that was there can be opened by mistake.
+  if (before.blocks.length > 0) expect(open).toEqual([]);
   if (afterwards) expect(cell).toBeNull();
   const wanted = afterwards?.(before);
   const exact = wanted && (plain(before) || wanted === before) && plain(wanted);
@@ -356,25 +374,29 @@ const checkMove = async (editor: Editor, key: string, start: Note) => {
   }
 };
 
-const runWays = async (page: Page, { note, starts, reach }: State, ways: Record<string, Way>) => {
+const runWays = async (page: Page, { note, starts, reach, folded }: State, ways: Record<string, Way>) => {
   const tools = editor(page);
   const failures: string[] = [];
   for (const [name, way] of Object.entries(ways)) {
     if (way.only && way.only !== browserName) continue;
     try {
-      await page.evaluate((note) => window.noteHarness.reset(note), note);
-      await tools.settle();
+      await page.evaluate((note) => {
+        window.noteHarness.reset(note);
+        return window.noteHarness.settle();
+      }, note);
       await reach(tools, note);
       const { note: before } = await read(tools);
       expect(isAbove(before) ? "above" : before.marked !== null ? "marked" : "caret").toBe(
         starts === "marked" && before.blocks.length === 0 ? "caret" : starts,
       );
       await way.act(tools);
-      await tools.settle();
-      await check(tools, before, name, way);
-      const text = () => page.evaluate(() => window.noteHarness.editorText());
-      for (let step = 0; step < 8 && (await text()) !== before.text; step++) await tools.undo();
-      expect(await text(), "undo leads back").toBe(before.text);
+      if (name === "cut" && !isAbove(before))
+        emptyLineCut =
+          before.marked === null && /(^|\n)$/.test(before.text.slice(0, before.at)) && /^(\n|$)/.test(before.text.slice(before.at));
+      if (name === "letters" || name === "text without a key") await tools.settle();
+      // The command of the browser does nothing behind the dots of a folded section.
+      await check(tools, before, name, folded && way.command ? { ...way, afterwards: null } : way);
+      expect(await tools.history("undo", before.text), "undo leads back").toBe(before.text);
       // What the browser has done on its own is gone from the page, too.
       const { open, built } = await page.evaluate(() => window.noteHarness.besideNew());
       const lines = (entries: string[]) => entries.filter((entry) => !entry.includes("Loading") && !entry.includes("cm-lintRange"));
@@ -415,7 +437,11 @@ describe.each(Object.entries(VIEWS))("%s", (view, open) => {
     errors = pageErrors(page);
   }, 60_000);
   afterAll(() => page?.close());
-  const ways = view === "on Android" ? { ...WRITING, ...DELETING } : WAYS;
+  const ways =
+    view === "on Android"
+      ? // There the text is not in the page for the browser, so its command finds nothing to delete.
+        Object.fromEntries(Object.entries({ ...WRITING, ...DELETING }).filter(([, way]) => !way.command))
+      : WAYS;
   test.each(Object.entries(STATES))(
     "every way to write, delete and move, %s",
     async (_name, state) => {
