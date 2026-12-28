@@ -1,8 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { ChangeSet } from "@codemirror/state";
+import { ChangeSet, EditorState } from "@codemirror/state";
 import { GFM, MarkdownParser, parser } from "@lezer/markdown";
 import * as Y from "yjs";
 import * as T from "./markdown-table";
+import { tableCheck, tableIssuesIn } from "./table";
+import { parseLine } from "./table-scan";
 
 const table = (doc: string): T.Table => {
   const result = T.findTables(doc);
@@ -39,6 +41,75 @@ describe("table review state", () => {
       expect(T.inspectTableStructure(`${before}${damaged}\n\nAfter`)).toEqual({ extraCells: false, missingSeparator: true });
     }
   });
+  /** What the whole Markdown parser makes of a text, written down once more as the measure for everybody who asks. */
+  const whole = parser.configure(GFM);
+  const expected = (source: string) => {
+    const text = source.replace(/\r\n?/g, "\n");
+    const lines = text.split("\n").map((line) => parseLine(line, 0, ""));
+    const lineAt = (pos: number) => text.slice(0, pos).split("\n").length - 1;
+    const issues = { extraCells: false, missingSeparator: false };
+    for (let node = whole.parse(text).topNode.firstChild; node; node = node.nextSibling) {
+      const own = lines.slice(lineAt(node.from), lineAt(node.to) + 1);
+      if (node.name === "Table" && own.some((line) => line.cells.length > own[0]!.cells.length)) issues.extraCells = true;
+      const framed = own.map((line) => line.leadingPipe && line.trailingPipe);
+      if (node.name === "Paragraph" && framed.some((is, at) => is && framed[at + 1])) issues.missingSeparator = true;
+    }
+    return issues;
+  };
+  /** The answer that the first view, the open editor, the start of a text field and Mail give; it has to be one. */
+  const answer = (source: string) => {
+    const issues = expected(source);
+    expect({ source, ...T.inspectTableStructure(source) }).toEqual({ source, ...issues });
+    expect({ source, ...tableIssuesIn(EditorState.create({ doc: source })) }).toEqual({ source, ...issues });
+    expect({ source, bar: tableCheck(source, "en") !== null }).toEqual({ source, bar: issues.extraCells || issues.missingSeparator });
+    return issues;
+  };
+  test("a header indented like code leaves rows without a table, and a table indented like code is code", () => {
+    const table = ["| Item | Price |", "| --- | --- |", "| Desk | 12 |", "| Lamp | 3 |"];
+    const note = (lines: string[]) => `# Costs\n\nWords above\n\n${lines.join("\n")}\n\nWords below`;
+    for (const indent of ["    ", "     ", "\t", "  \t"]) {
+      expect(answer(note([indent + table[0], ...table.slice(1)]))).toEqual({ extraCells: false, missingSeparator: true });
+      expect(answer(note(table.map((line) => indent + line)))).toEqual({ extraCells: false, missingSeparator: false });
+    }
+    for (const indent of ["", " ", "   "])
+      expect(answer(note([indent + table[0], ...table.slice(1)]))).toEqual({ extraCells: false, missingSeparator: false });
+  });
+  test("everybody who asks gets the same answer, for many texts put together at random", () => {
+    const starts = ["", "", "", "", "", " ", "  ", "   ", "    ", "     ", "\t", "\u00a0", "> ", ">     ", "- ", "1. ", "  - "];
+    const rows = ["| A | B |", "| A | B |", "| --- | --- |", "| --- | --- |", "| --- | --- |", "| 1 | 2 |", "| 1 | 2 | 3 |", "A | B"];
+    const others = ["--- | ---", ":-: | -", "1 | 2 | 3", "| - |", "|", "| A \\| B |", "Words", "# Title", "---", "```", "[a]: b"];
+    const inline = [
+      "| `A | B` |",
+      "| [A | B](c) |",
+      "| **A | B** |",
+      "<!--",
+      "| A --> | B |",
+      "<pre>",
+      "| 1 </pre> | 2 |",
+      "<b>",
+      "| <i | b> |",
+    ];
+    const ends = ["", "", "", "", "", "", " ", "\t", "\u00a0", "\\"];
+    let seed = 6961;
+    const pick = <Part>(list: readonly Part[]): Part => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return list[Math.floor((seed / 2 ** 32) * list.length)]!;
+    };
+    const count = { extraCells: 0, missingSeparator: 0, sound: 0 };
+    for (let text = 0; text < 20_000; text++) {
+      const lines = Array.from({ length: 3 + (text % 8) }, () => {
+        const kind = pick([rows, rows, rows, rows, others, inline, null, null]);
+        return kind ? pick(starts) + pick(kind) + pick(ends) : pick(["", "", "", " ", "\t", "\u00a0"]);
+      });
+      const source = lines.join(pick(["\n", "\n", "\n", "\r\n", "\r"]));
+      const issues = answer(source);
+      if (issues.extraCells) count.extraCells++;
+      if (issues.missingSeparator) count.missingSeparator++;
+      if (!issues.extraCells && !issues.missingSeparator && T.findTables(source).length) count.sound++;
+    }
+    // Each answer has to come up often, or the comparison says little.
+    for (const times of Object.values(count)) expect(times).toBeGreaterThan(100);
+  }, 60_000);
   test("leaves code, quotations, lists, ordinary prose and a single pipe row alone", () => {
     const excluded = [
       `\`\`\`md\n${damaged}\n\`\`\``,
@@ -508,6 +579,31 @@ describe("approved table menu transformations", () => {
     expect(deleted).toBe(`Before\n\n\n\nBetween\n\n${second}\n\nAfter`);
   });
 });
+
+test("many small tables are all found, and take no longer to read than one table of the same length", () => {
+  const head = "| A | B |\n| --- | --- |\n";
+  const small = `${head}| 1 | 2 |`;
+  // A table is the first and the last thing in the text.
+  const many = Array.from({ length: 20_000 }, () => small).join("\n\n");
+  for (const lineBreak of ["\n", "\r\n", "\r"]) {
+    const source = small.replaceAll("\n", lineBreak);
+    const found = T.findTables(many.replaceAll("\n", lineBreak));
+    expect(found.map(({ from, to }) => [from, to])).toEqual(
+      Array.from({ length: 20_000 }, (_, at) => at * (source.length + 2 * lineBreak.length)).map((from) => [from, from + source.length]),
+    );
+  }
+  const one = head + "| 1 | 2 |\n".repeat(many.length / 10);
+  const time = (text: string) => {
+    let best = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 3; run++) {
+      const start = performance.now();
+      T.inspectTableStructure(text);
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
+  };
+  expect(time(many)).toBeLessThan(5 * time(one) + 50);
+}, 60_000);
 
 test("plain prose does not enter the table parser and narrow GFM tables still do", () => {
   const parse = spyOn(MarkdownParser.prototype, "parse");
