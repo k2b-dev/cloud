@@ -26,7 +26,7 @@ import {
 } from "./sync-planning";
 
 type DbRow = Record<string, unknown>;
-type LocalIpaRow = DbRow & { id: string; uid: string; mail: string | null; entryId: string | null };
+type LocalIpaRow = DbRow & { id: string; uid: string; mail: string | null; entryId: string | null; handledEnd: Date | null };
 
 const log = logger("auth:ipa:sync");
 
@@ -409,7 +409,9 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
 
   const localIpaRows = (
     await sql<DbRow[]>`
-      SELECT u.id, u.uid, u.mail, u.display_name, u.profile, ui.ipa_entry_id
+      SELECT u.id, u.uid, u.mail, u.display_name, u.profile, ui.ipa_entry_id,
+        -- read again after it was over: an earlier run or a sign-in already ended the access of this account
+        CASE WHEN u.account_expires <= u.account_expires_observed_at THEN u.account_expires END AS handled_end
       FROM auth.users u
       LEFT JOIN auth.user_ipa_data ui ON ui.user_id = u.id
       WHERE u.provider = 'ipa'
@@ -422,6 +424,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       uid: row.uid as string,
       mail: (row.mail as string | null) ?? null,
       entryId: (row.ipa_entry_id as string | null) ?? null,
+      handledEnd: (row.handled_end as Date | null) ?? null,
     }),
   );
   const localIpaGroupRows = await sql<DbRow[]>`
@@ -482,7 +485,13 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     return false;
   });
   const newlyLocked = new Set<string>();
-  const affectedUserIds = new Set(staleLocalUsers.map((row) => row.id));
+  // With "delete", an ended account counts once, in the run that ends its access, and not again while Cloud keeps it for
+  // the rest of its day or when it goes after that. Otherwise the ends of one day add up and stop every run.
+  const counted = staleLocalUsers.filter((row) => {
+    const end = expiredRemoteEnds.get(row.id);
+    return transitionPolicy !== "delete" || !end || row.handledEnd?.getTime() !== end.getTime();
+  });
+  const affectedUserIds = new Set(counted.map((row) => row.id));
   for (const user of activeUsers) {
     const previousRow = currentRowForRemoteUser(user);
     const previousProfile = previousRow?.profile as "user" | "guest" | undefined;
@@ -494,7 +503,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   const deletedGroupNames = localIpaGroupRows.map((row) => row.name as string).filter((name) => !groupCns.has(name));
   const guard = assessIpaDestructionGuard({
     affectedUserIds,
-    localUsers: localIpaUsers,
+    localUsers: localIpaUsers - (staleLocalUsers.length - counted.length),
     deletedGroupNames,
     localGroups,
     limits: config.syncGuard,

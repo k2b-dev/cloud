@@ -269,6 +269,10 @@ full users being demoted to guests. Group changes count mirrored IPA groups
 that would be deleted. Percentages use the local IPA user or group count before
 the run.
 
+With **Delete account**, an expired account counts in the run that ends its
+access. It does not count again while Cloud keeps it until its last day is over,
+or when Cloud deletes it after that.
+
 A plan is rejected when either its absolute or percentage limit is exceeded.
 Equality is allowed. Zero means no destructive changes; it never means
 unlimited.

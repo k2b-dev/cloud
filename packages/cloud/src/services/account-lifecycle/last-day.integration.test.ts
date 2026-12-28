@@ -1,6 +1,7 @@
-import { afterAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Hono } from "hono";
-import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { quoteTestDatabase } from "../../../../../scripts/fixtures/test-infra-env";
 import { sql } from "../../runtime/clients";
 import { type AuthContext, auth } from "../../server/middleware/auth";
 import { freeipa } from "../../server/services";
@@ -20,6 +21,15 @@ import { accountLifecycle } from "./index";
 if (testInfra.database && testInfra.valkey && testInfra.nats) {
   const database = await useMigratedDatabase("account_last_day");
   afterAll(() => database.drop());
+  // The real clock until a test freezes it.
+  await sql`CREATE SCHEMA last_day_clock`;
+  await sql`CREATE TABLE last_day_clock.frozen AS SELECT NULL::timestamptz AS at`;
+  for (const name of ["now", "clock_timestamp"])
+    await sql.unsafe(`CREATE FUNCTION last_day_clock.${name}() RETURNS timestamptz LANGUAGE sql VOLATILE AS $$
+      SELECT coalesce(at, pg_catalog.${name}()) FROM last_day_clock.frozen
+    $$`);
+  await sql.unsafe(`ALTER DATABASE ${quoteTestDatabase(database.name)} SET search_path TO last_day_clock, public, pg_catalog`);
+  await initializeTestPlatform();
 }
 await import("../../../../../scripts/fixtures/authorization-preload");
 
@@ -135,21 +145,25 @@ suiteFor(
   });
 
   describe("with FreeIPA", () => {
-    /** Runs against a directory that holds one account, and returns the ends that were sent to it. */
-    const withDirectory = async (entry: { uid: string; expires?: string; absent?: true }, run: () => Promise<void>) => {
-      const record = {
-        uid: [entry.uid],
+    type Entry = { uid: string; expires?: string; absent?: true; locked?: true };
+    /** Runs against a directory that holds one account and maybe others, and returns the ends that were sent to it. */
+    const withDirectory = async (entry: Entry, run: () => Promise<void>, others: Entry[] = []) => {
+      const recordOf = ({ uid, expires, locked }: Entry) => ({
+        uid: [uid],
         givenname: ["Ada"],
         sn: ["Lovelace"],
-        mail: [`${entry.uid}@example.test`],
-        ...(entry.expires ? { krbprincipalexpiration: [entry.expires] } : {}),
-      };
+        mail: [`${uid}@example.test`],
+        ...(expires ? { krbprincipalexpiration: [expires] } : {}),
+        ...(locked ? { nsaccountlock: ["TRUE"] } : {}),
+      });
+      const record = recordOf(entry);
       const sent: { method: string; expires: unknown }[] = [];
       const login = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fixture-session");
       const rpc = spyOn(freeipa.client, "call").mockImplementation(async ({ method, options }) => {
         const list = (result: unknown) => ({ id: 0, error: null, result: { truncated: false, result } });
-        if (method === "user_find") return list([record]);
-        if (method === "group_find") return list([{ cn: ["cloud"], member_user: [entry.uid] }]);
+        if (method === "user_find") return list([entry, ...others].map(recordOf));
+        if (method === "group_find")
+          return list(["cloud", "people"].map((cn) => ({ cn: [cn], member_user: [entry, ...others].map(({ uid }) => uid) })));
         if (method === "user_show" && entry.absent)
           return { id: 0, error: { kind: "rpc", code: 4001, name: "NotFound", message: "user not found" }, result: null };
         if (method === "user_show") return { id: 0, error: null, result: { result: record } };
@@ -274,6 +288,131 @@ suiteFor(
         await sql`UPDATE auth.users SET account_expires_observed_at = now() + interval '1 hour' WHERE id = ${id}::uuid`;
         await sync(uid, "20251227110000Z");
         expect(await end(id)).toBe(far);
+      });
+    });
+
+    describe("with the default limits for a synchronization", () => {
+      const far = "2099-07-16T23:59:59.000Z";
+      /** Freezes the clock of the database too: it stamps when a run read the end of an account. */
+      const bothAt = async (moment: string) => {
+        at(moment);
+        await sql`UPDATE last_day_clock.frozen SET at = ${moment}::timestamptz`;
+      };
+      beforeEach(() => settings.set("freeipa.sync_guard.max_user_change_percent", 20));
+      afterEach(() => sql`UPDATE last_day_clock.frozen SET at = NULL`);
+
+      /** Accounts that end far away, the directory that holds them, and the scheduled job. */
+      const people = async (count: number) => {
+        await bothAt("2025-12-27T00:10:00Z");
+        const accounts: { id: string; uid: string }[] = [];
+        for (let index = 0; index < count; index += 1) accounts.push(await account({ source: "freeipa", profile: "user", expires: far }));
+        const directory: Entry[] = accounts.map(({ uid }) => ({ uid }));
+        const setEnd = (index: number, moment: string) => {
+          directory[index]!.expires = freeipa.util.toGeneralizedTime(new Date(moment));
+        };
+        for (const index of accounts.keys()) setEnd(index, far);
+        // the expiry job follows the synchronization only when that one succeeded
+        const job = async (moment: string) => {
+          await bothAt(moment);
+          const [first, ...others] = directory;
+          await withDirectory(
+            first!,
+            async () => {
+              await syncFromIpa();
+              await accountLifecycle.demoteExpiredIpaUsers();
+            },
+            others,
+          );
+        };
+        const ends = async () => {
+          const stored: (string | null | undefined)[] = [];
+          for (const { id } of accounts) stored.push(await end(id));
+          return stored;
+        };
+        return { accounts, directory, setEnd, job, ends };
+      };
+
+      test("ends and locks of one day arrive although Cloud keeps the accounts that ended before", async () => {
+        const { accounts, directory, setEnd, job, ends } = await people(9);
+        const keys: string[] = [];
+        for (const { id } of accounts.slice(0, 3)) {
+          const user = await users.get({ id });
+          if (!user) throw new Error("Missing fixture account");
+          const browserSignIn = await createTestBrowserSignIn(id);
+          const key = await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name: "Fixture key" });
+          if (!key.ok) throw new Error(key.error.message);
+          keys.push(key.data.token);
+        }
+        const app = new Hono<AuthContext>().get("/", auth.requireRole("authenticated"), (c) => c.text("in"));
+        const withKeys = async () => {
+          const answers: number[] = [];
+          for (const key of keys) answers.push((await app.request("/", { headers: { Authorization: `Bearer ${key}` } })).status);
+          return answers;
+        };
+        await job("2025-12-27T09:55:00Z");
+        expect(await withKeys()).toEqual([200, 200, 200]);
+
+        setEnd(0, "2025-12-27T10:00:00Z");
+        await job("2025-12-27T10:05:00Z");
+        expect(await withKeys()).toEqual([401, 200, 200]);
+        setEnd(1, "2025-12-27T15:00:00Z");
+        await job("2025-12-27T15:05:00Z");
+        expect(await withKeys()).toEqual([401, 401, 200]);
+        directory[2]!.locked = true;
+        await job("2025-12-27T15:10:00Z");
+        expect(await withKeys()).toEqual([401, 401, 401]);
+        expect((await ends()).slice(0, 3)).toEqual(["2025-12-27T10:00:00.000Z", "2025-12-27T15:00:00.000Z", far]);
+
+        await job("2025-12-28T00:05:00Z");
+        expect((await ends()).slice(0, 3)).toEqual([undefined, undefined, far]);
+      });
+
+      test("more accounts than one run may remove end during one day and go together after midnight", async () => {
+        const { accounts, setEnd, job, ends } = await people(60);
+        // three each at four times of the day, twelve in all
+        const ended = ["01", "02", "15", "23"].flatMap((hour) => Array.from({ length: 3 }, () => `2025-12-27T${hour}:00:00.000Z`));
+        for (const [index, moment] of ended.entries()) setEnd(index, moment);
+        const others = accounts.slice(ended.length).map(() => far);
+        for (const hour of ["00", "01", "02", "15", "23"]) await job(`2025-12-27T${hour}:30:00Z`);
+        expect(await ends()).toEqual([...ended, ...others]);
+        await job("2025-12-28T00:05:00Z");
+        expect(await ends()).toEqual([...ended.map(() => undefined), ...others]);
+      });
+
+      test.each([
+        ["an end that Cloud knew before", "2025-12-27T10:00:00.000Z", "2025-12-27T10:00:00Z"],
+        ["an end of today that FreeIPA brings forward", far, "2025-12-27T10:00:00Z"],
+        ["an old end that FreeIPA names suddenly", far, "2025-11-02T10:00:00Z"],
+      ])("too many accounts that end at once stay refused, and nothing changes: %s", async (_, before, after) => {
+        const { accounts, setEnd, job, ends } = await people(9);
+        for (const index of [0, 1, 2]) setEnd(index, before);
+        await job("2025-12-27T09:55:00Z");
+        for (const index of [0, 1, 2]) setEnd(index, after);
+        const unchanged = accounts.map((_, index) => (index < 3 ? before : far));
+        for (const moment of ["2025-12-27T10:05:00Z", "2025-12-27T10:10:00Z", "2025-12-28T00:05:00Z"]) {
+          await expect(job(moment)).rejects.toThrow("(users 3/9 = 33.33%");
+          expect(await ends()).toEqual(unchanged);
+        }
+      });
+
+      test("an account whose end FreeIPA moves back into the future stays, and counts again when it ends", async () => {
+        const { setEnd, job, ends } = await people(9);
+        setEnd(0, "2025-12-27T10:00:00Z");
+        await job("2025-12-27T10:05:00Z");
+        setEnd(0, "2025-12-27T14:00:00Z");
+        setEnd(1, "2025-12-27T12:00:00Z");
+        await job("2025-12-27T12:05:00Z");
+        const [moved, kept] = ["2025-12-27T14:00:00.000Z", "2025-12-27T12:00:00.000Z"];
+        expect((await ends()).slice(0, 3)).toEqual([moved, kept, far]);
+
+        // of the eight accounts that have not ended, two end at once
+        setEnd(2, "2025-12-27T14:00:00Z");
+        await expect(job("2025-12-27T14:05:00Z")).rejects.toThrow("(users 2/8 = 25.00%");
+        setEnd(2, far);
+        await job("2025-12-27T14:10:00Z");
+        expect((await ends()).slice(0, 3)).toEqual([moved, kept, far]);
+        await job("2025-12-28T00:05:00Z");
+        expect((await ends()).slice(0, 3)).toEqual([undefined, undefined, far]);
       });
     });
 
