@@ -93,6 +93,8 @@ Action. Read the `core` SDK declarations for the current inputs:
 | `core.file.text.fromText.v1({ name, mediaType, text })` | UTF-8 file from valid Unicode text, CSV, Markdown, XML or JSON. |
 | `pdf.render({ name, html, title?, headerHtml?, footerHtml?, page?, tagged? })` | PDF from offline HTML; scripts and remote resources are disabled. |
 | `sheet.toCsv({ name, rows, delimiter?, bom? })` | UTF-8 CSV. Semicolon is the default separator; comma-separated files use dot decimals, other separators use the request locale. Text cells cannot become formulas. |
+| `core.file.text.fromPieces.v1({ name, mediaType, pieces })` | The same text file as `fromText`, written piece by piece. See [Write a large file in pieces](#write-a-large-file-in-pieces). |
+| `core.file.sheet.rowsToCsv.v1({ name, rows, columns?, delimiter?, bom? })` | The same CSV as `sheet.toCsv`, written row by row. See [Write a large file in pieces](#write-a-large-file-in-pieces). |
 | `sheet.toOds({ name, sheets })` | OpenDocument spreadsheet of plain cells. Worksheet names are unique, at most 31 characters. |
 | `finance.datev({ name, batch })` | DATEV CSV using stdlib's validation and exact amount strings. |
 | `finance.sepa({ name, batch })` | SEPA SCT XML using stdlib's validation and exact amount strings. |
@@ -112,9 +114,9 @@ as UTF-8 without adding a BOM or changing line endings. It does not validate
 XML or JSON or escape CSV cells. Use `sheet.toCsv` for spreadsheet-safe CSV.
 Other media types raise `CodeError` with `code_file_media_type` (415). Filenames
 follow the other generators: no paths, control characters, `.` or `..`.
-The optional shorthand `files.fromText` is available only when no app owns the
+The optional shorthands `files.fromText` and `files.fromPieces` are available only when no app owns the
 `files` export in the checking person's SDK. Use the Core path in shared projects:
-app access can differ between people, so the shorthand can disappear when
+app access can differ between people, so the shorthands can disappear when
 another person checks the same source.
 
 The text is retained in the run's call log like any Query input. The encrypted
@@ -158,14 +160,101 @@ Generation input, including UTF-8 text, JSON escaping and metadata, fits the
 ordinary 256 KiB capability request budget. In lasting Code,
 `core.code.payload_bytes` also limits each complete normalized call to at most
 32 KiB, including JSON formatting and operation metadata. Oversized input is
-refused before generating a file. A run can attempt at most 64 files of up to
-50 MiB each within a combined 250 MiB output budget. In-progress and failed generation reserve budget too. Calls outside a
-Code run share the same limits per principal for ten minutes. The generated-file
+refused before generating a file. For more content, use
+[Write a large file in pieces](#write-a-large-file-in-pieces).
+
+A run can attempt at most 64 files of up to 50 MiB each within a combined
+250 MiB output budget. In-progress and failed generation reserve budget too. If
+a run starts again after a failure, files that its earlier attempt wrote in
+pieces no longer count.
+Calls outside a Code run share the same limits per principal for ten minutes. The generated-file
 cache is encrypted, single-use and expires after ten minutes; its run-bound FileRef
 expires earlier when the run-token deadline does. Cancellation stops new work
 and propagates to PDF rendering. PDF generation needs the operator's existing
 Gotenberg configuration. Finance generation neither submits payments nor
 claims bank acceptance or XSD validation.
+
+### Write a large file in pieces
+
+A single call can only carry a small file. For a larger one, such as a CSV with
+20,000 rows, give the rows one by one. Both calls take a generator, an async
+generator or a list, in lasting Code and in `code_run`:
+
+| Call | Pieces |
+| --- | --- |
+| `core.file.sheet.rowsToCsv.v1({ name, rows, columns?, delimiter?, bom? })` | One row of plain cells at a time. |
+| `core.file.text.fromPieces.v1({ name, mediaType, pieces })` | Text, in pieces of any length. |
+
+Each returns an ordinary FileRef once the file is complete. This one-off script
+saves 20,000 rows in Files:
+
+<!-- csv-rows-example -->
+```ts
+import { core, files } from "@sdk";
+
+async function* stockRows() {
+  for (let number = 1; number <= 20_000; number++) {
+    yield { article: `A-${String(number).padStart(5, "0")}`, stock: number % 120, price: 4.5 };
+  }
+}
+
+export default async () => {
+  const file = await core.file.sheet.rowsToCsv.v1({ name: "stock.csv", rows: stockRows() });
+  return files.entry("Root001").file.save.v1({
+    path: "Reports/stock.csv", file,
+    idempotencyKey: "save-stock:2030-01-02",
+  });
+};
+```
+
+Lasting Code uses the same call. `imports` is again a fictional receiving app:
+
+<!-- csv-rows-schedule-example -->
+```ts
+import { app, core, imports } from "@sdk";
+
+async function* stockRows() {
+  for (let number = 1; number <= 20_000; number++) {
+    yield { article: `A-${String(number).padStart(5, "0")}`, stock: number % 120, price: 4.5 };
+  }
+}
+
+app.schedule({ cron: "0 8 * * 1", timeZone: "Europe/Berlin", name: "stock-file", title: "Stock file" }, async c => {
+  const file = await core.file.sheet.rowsToCsv.v1({ name: "stock.csv", rows: stockRows() });
+  await imports.import({ file, idempotencyKey: `stock-file:${c.scheduledAt ?? c.runId}` });
+});
+export default app;
+```
+
+Cloud never holds all rows in memory. The generator waits when Cloud is slower
+at storing them. It can also read page after page from an app between two rows.
+
+- **Header.** The header must be known before the first row is written. From a
+  generator it comes from the first row, so name all columns in `columns` when
+  later rows have more. A list is read once for its columns, as in
+  `sheet.toCsv`. A row with an unknown column ends the call.
+- **Format.** Separator, byte-order mark, decimals, quoting and the protection
+  against formulas are those of `sheet.toCsv`. The same rows give the same file.
+- **Limits.** A file holds at most 50 MiB, and a run creates at most 64 files
+  with 250 MiB together. Cloud counts what is written. `CodeError` names the
+  limit: `code_file_size_limit` for the file, `code_file_limit` for the run.
+  A generator without an end stops there, or at the time limit of the run.
+- **Memory.** What the script itself holds counts towards the 128 MiB that its
+  process has by default, together with other runs in that process. Pass rows on
+  as you read them, one by one or page by page, instead of collecting all of
+  them first. A script that holds very many rows can still end with
+  `memory_limit`.
+- **Calls.** Pieces do not count as calls of the run and are not part of its
+  input. The finished file counts as one call. The run shows its name and size,
+  not its content.
+- **Failure.** There is no FileRef until the file is complete. If the generator
+  throws, or the run fails, is cancelled or reaches its time limit, Cloud
+  removes the pieces. A run that starts again begins with a new file and the
+  full limits.
+
+A piece that is not text, or a cell that is not plain, raises
+`code_file_pieces_invalid` with the number of the piece or row. PDF files and
+office documents cannot be written in pieces.
 
 ## Pass a Gustav chat attachment to an app
 

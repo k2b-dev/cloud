@@ -20,7 +20,21 @@ function fixture() {
   const calls: { command: string; args: string[] }[] = [];
   const sealed = new Map<string, unknown>();
   let admission = 1;
+  const pieces = { generation: 1 as number | null, files: new Map<string, Uint8Array>(), claims: [] as unknown[] };
   const store = createGeneratedFileCache({
+    piecesGeneration: async () => pieces.generation,
+    pieces: {
+      claim: async (owner, generation, file) => {
+        pieces.claims.push([owner, generation, file]);
+        const bytes = pieces.files.get(file);
+        return bytes ? { bytes: bytes.byteLength, deadlineAt: NOW.getTime() + 60_000 } : null;
+      },
+      read: async (_owner, file) => {
+        const bytes = pieces.files.get(file);
+        pieces.files.delete(file);
+        return bytes ? { bytes: bytes.byteLength, body: new Blob([new Uint8Array(bytes)]).stream() } : null;
+      },
+    },
     send: async (command, args) => {
       calls.push({ command, args });
       if (command === "EVAL") return admission;
@@ -46,6 +60,7 @@ function fixture() {
     context,
     store,
     calls,
+    pieces,
     refuse: () => {
       admission = 0;
     },
@@ -121,4 +136,34 @@ test("refused budgets and oversized output fail before caching; cancellation sto
   expect(f.calls.some((call) => call.command === "SET")).toBe(false);
   f.context.signal = AbortSignal.abort();
   await expect(f.store.reserve(f.context)).rejects.toBeDefined();
+});
+
+const OWNER = "11111111-1111-4111-8111-111111111111";
+const FILE = "22222222-2222-4222-8222-222222222222";
+test("a file in pieces becomes one reference of its person, ends with its run and is read once", async () => {
+  const f = fixture();
+  f.pieces.files.set(FILE, new Uint8Array([1, 2, 3]));
+  const ref = await f.store.claim(`${OWNER}.${FILE}`, "rows.csv", "text/csv", f.context);
+  expect(ref).toMatchObject({ name: "rows.csv", mediaType: "text/csv", size: 3, direction: "read" });
+  // The run ends in a minute, before the usual ten minutes of a generated file.
+  expect(ref.expiresAt).toBe("2026-11-11T10:01:00.000Z");
+  expect(f.pieces.claims).toEqual([[OWNER, 1, FILE]]);
+  const other = { ...f.context, accessSubject: { type: "user" as const, userId: "another-person" } };
+  expect((await f.store.read(ref, other)).status).toBe(403);
+  const result = await f.store.read(ref, f.context);
+  expect(result.headers.get("content-length")).toBe("3");
+  expect(new Uint8Array(await result.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+  expect((await f.store.read(ref, f.context)).status).toBe(410);
+});
+test("a ticket without a running attempt of this caller, or without a file, makes no reference", async () => {
+  const f = fixture();
+  f.pieces.files.set(FILE, new Uint8Array([1]));
+  f.pieces.generation = null;
+  for (const ticket of [`${OWNER}.${FILE}`, `${OWNER}.not-a-file`, "x"])
+    await expect(f.store.claim(ticket, "a.txt", "text/plain", f.context)).rejects.toMatchObject({ code: "CODE_FILE_PIECES_CLOSED" });
+  expect(f.pieces.claims).toEqual([]);
+  f.pieces.generation = 1;
+  await expect(f.store.claim(`${OWNER}.${OWNER}`, "a.txt", "text/plain", f.context)).rejects.toMatchObject({
+    code: "CODE_FILE_PIECES_CLOSED",
+  });
 });

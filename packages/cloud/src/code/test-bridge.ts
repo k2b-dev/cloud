@@ -2,6 +2,8 @@ import { z } from "zod";
 import { capabilityCallDigest, capabilityValueDigest } from "../capabilities/calls";
 import { CapabilityIdempotencyKeySchema, NormalizedCapabilityCallSchema } from "../contracts/capabilities";
 import { CodeDatabaseRequestSchema } from "./database-contract";
+import { CODE_FILE_LIMITS } from "./file-generation-contract";
+import { CODE_FILE_PIECES_OPERATION, type CodeFileOpened, CodeFilePiecesSchema } from "./file-pieces";
 import { CodeFileRefSchema } from "./file-ref";
 import { RunnerCallError, type RunnerJsonValue } from "./runner-protocol";
 import { type CodeTestCall, type CodeTestFixtureDetail, type CodeTestMock, codeTestFixtureDetail } from "./test-contract";
@@ -14,6 +16,15 @@ const InvocationSchema = z
   })
   .strict();
 const equal = (a: unknown, b: unknown) => capabilityValueDigest(a) === capabilityValueDigest(b);
+/** Stable, so a fixture can name the file that a run writes first, second and so on. */
+const testFileId = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+const testFileMessages: CodeFileOpened["messages"] = {
+  source: "The pieces or rows must be a list or a generator.",
+  piece: "Piece {number} is not text.",
+  row: "Row {number} is not a row of plain cells.",
+  column: "Row {number} has a column that is missing in the header.",
+  columns: "columns must be a list of column names.",
+};
 /** Fake-only bridge. One instance per case preserves production-style keyed receipts across repeated runs.
  * Exact normalized targets/refs and manifest schemas are checked on every call, including a replay.
  * Successful replies are retained; errors are not. Keys are scoped by operation (one fictional Code principal).
@@ -23,15 +34,39 @@ export function createCodeTestBridge(manifest: CodeSdkManifest, mocks: CodeTestM
   const cursors = new Map<CodeTestMock, number>();
   let calls: CodeTestCall[] = [];
   let failure: string | null = null;
+  let files: number[] = [];
+  /** Files in pieces run their generator against the real limits; the bytes themselves are not kept. */
+  const writePieces = (raw: RunnerJsonValue): RunnerJsonValue => {
+    const parsed = CodeFilePiecesSchema.safeParse(raw);
+    if (!parsed.success) throw new RunnerCallError("code_test_invalid_call");
+    const step = parsed.data;
+    if (step.op === "open") {
+      if (files.length >= CODE_FILE_LIMITS.files) throw new RunnerCallError("code_file_limit", undefined, 429);
+      files.push(0);
+      const opened: CodeFileOpened = { id: testFileId(files.length), decimal: ".", messages: testFileMessages };
+      return opened;
+    }
+    const index = files.findIndex((_, index) => testFileId(index + 1) === step.id);
+    if (step.op === "append") {
+      const size = Buffer.from(step.chunk, "base64").byteLength;
+      if ((files[index] ?? 0) + size > CODE_FILE_LIMITS.fileBytes) throw new RunnerCallError("code_file_size_limit", undefined, 413);
+      if (files.reduce((sum, bytes) => sum + bytes, size) > CODE_FILE_LIMITS.totalBytes)
+        throw new RunnerCallError("code_file_limit", undefined, 429);
+      files[index] = (files[index] ?? 0) + size;
+    }
+    return step.op === "finish" ? { ticket: `test.${step.id}` } : null;
+  };
   return {
     /** Start a fresh attempt's call list while retaining only this case's fake receipts. */
     begin() {
       calls = [];
+      files = [];
       failure = null;
     },
     calls: () => structuredClone(calls),
     failure: () => failure,
     async call(operation: string, raw: RunnerJsonValue): Promise<RunnerJsonValue> {
+      if (operation === CODE_FILE_PIECES_OPERATION) return writePieces(raw);
       const database = ["db.query", "db.exec", "db.batch"].includes(operation);
       if (
         database &&
