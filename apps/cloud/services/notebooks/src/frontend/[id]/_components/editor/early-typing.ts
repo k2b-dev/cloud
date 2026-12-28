@@ -53,6 +53,15 @@ const besideBlock = (view: EditorView, pos: number, front = false): EarlyPos => 
   return { pos: front ? from : to, cell: false, apart: true };
 };
 
+/** Where the editor puts the caret for a click at a point, beside the text as well. */
+const placeAt = (view: EditorView, x: number, y: number): EarlyPos => {
+  const pos = view.posAtCoords({ x, y }, false);
+  if (!view.lineBlockAt(pos).widget) return { pos, cell: false };
+  // Beside two blocks in a row, the letter next to the point can belong to the other one.
+  const { widget, from } = view.elementAtHeight(y - view.documentTop);
+  return besideBlock(view, widget ? from : pos, x < view.contentDOM.firstElementChild!.getBoundingClientRect().left);
+};
+
 /** Where a point in the drawn text stands in the note. */
 const posOf = (view: EditorView, node: Node, offset: number): EarlyPos => {
   const element = node instanceof Element ? node : node.parentElement;
@@ -90,7 +99,7 @@ const clickedAt = (view: EditorView, click: EarlyClick): EarlyPos => {
   const drawn = end?.node.parentElement?.closest('[contenteditable="false"]');
   if (end && !(drawn && row?.contains(drawn))) return posOf(view, end.node, end.offset);
   const box = row?.getBoundingClientRect();
-  return { pos: box ? view.posAtCoords({ x: box.left + click.x, y: box.top + click.y }, false) : line.to, cell: false };
+  return box ? placeAt(view, box.left + click.x, box.top + click.y) : { pos: line.to, cell: false };
 };
 
 /** Words at once, and every other sign alone: brackets, lists and tasks watch single signs. */
@@ -407,17 +416,15 @@ export const followEarlyTyping = (options: {
       return { pos: inCell(view, line, cell) ?? view.posAtDOM(target), cell: true };
     }
     if (row && !row.classList.contains("cm-line")) return besideBlock(view, view.posAtDOM(row));
-    const { clientX: x, clientY: y } = event;
+    if (!missed) return placeAt(view, event.clientX, event.clientY);
     const end = view.state.doc.length;
-    const { widget, from } = missed ? view.lineBlockAt(end) : view.elementAtHeight(y - view.documentTop);
-    if (widget) return besideBlock(view, from, !missed && x < view.contentDOM.firstElementChild!.getBoundingClientRect().left);
-    return { pos: missed ? end : view.posAtCoords({ x, y }, false), cell: false };
+    return view.lineBlockAt(end).widget ? besideBlock(view, end) : { pos: end, cell: false };
   };
   /** Where the last press went down while the editor took no input. The line may show its source before the button is up. */
-  let down: { place: EarlyPos; doc: Text } | null = null;
+  let down: { place: EarlyPos; doc: Text; target: Element } | null = null;
   const onMouseDown = (event: MouseEvent) => {
     const at = options.settling() ? pressed(event) : undefined;
-    down = at ? { place: placeOf(at, event), doc: at.view.state.doc } : null;
+    down = at ? { place: placeOf(at, event), doc: at.view.state.doc, target: at.target } : null;
     if (!at || at.row?.classList.contains("cm-line")) return;
     // Any press ends the old selection. In a line the editor does that itself.
     const { main } = at.view.state.selection;
@@ -439,6 +446,10 @@ export const followEarlyTyping = (options: {
     input.write(options.noteId, down.doc === view.state.doc ? down.place : placeOf(at, event), event, () => dom);
     told();
   };
+  /** The browser sends no click if the press took its element away, such as the mark on a word that is also selected. */
+  const onMouseUp = (event: MouseEvent) => {
+    if (down?.target.isConnected === false) onClick(event);
+  };
   /** The same for text selected there, by the first key that replaces it. */
   const onKeyDown = (event: KeyboardEvent) => {
     const input = window.notebookEarlyInput;
@@ -459,6 +470,8 @@ export const followEarlyTyping = (options: {
     if (!view) {
       options.port()?.addEventListener("mousedown", onMouseDown, { signal, capture: true });
       options.port()?.addEventListener("click", onClick, { signal });
+      // The editor ends its own selection on the document first.
+      window.addEventListener("mouseup", onMouseUp, { signal });
       window.addEventListener("keydown", onKeyDown, { signal, capture: true });
     }
     view = current;

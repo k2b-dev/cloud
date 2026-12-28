@@ -438,6 +438,8 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     "mousedown",
     (event) => {
       const { target } = event;
+      // Any press into the text ends the old selection. The browser keeps it at some places, such as beside a task.
+      if (!event.shiftKey && document.getSelection()?.isCollapsed === false && clickOf(event)) document.getSelection()?.removeAllRanges();
       if (document.activeElement !== input.typing?.field || !(target instanceof Element)) return;
       if (!(rowOf(target) || target.closest(".cm-content")) || target.closest(".cm-tag-add, .k2b-ste-table-add button")) return;
       if (!rowOf(target) && target.closest("input[type=checkbox]")) return;
