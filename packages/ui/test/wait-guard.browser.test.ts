@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, waitInPage, waitInPageAsync } from "./browser";
+import { launchBrowser, launchHookMs, waitInPage, waitInPageAsync } from "../test/browser";
 
 // `waitForFunction` calls its condition once per try and takes a promise for a yes, so the browser of the tests refuses
 // one, in whatever form the condition is written (#6799).
@@ -101,7 +101,7 @@ const asynchronous: Record<string, (page: Page) => Promise<unknown>> = {
       if ((window as Window & { never?: boolean }).never) return true;
       return Promise.resolve(false);
     }),
-  "promise behind a condition": (page) => page.waitForFunction(() => (window as unknown as Harness).ready && fetch("/ready")),
+  "promise behind a condition": (page) => page.waitForFunction<unknown>(() => (window as unknown as Harness).ready && fetch("/ready")),
   "call of an inner async function": (page) =>
     page.waitForFunction(() => {
       const inner = async () => false;
@@ -130,7 +130,8 @@ const asynchronous: Record<string, (page: Page) => Promise<unknown>> = {
       return request;
     }),
   "function chosen when the test runs": (page) => page.waitForFunction(server ? async () => false : () => true),
-  "object with a then of its own": (page) => page.waitForFunction(() => ({ then: (resolve: (value: boolean) => void) => resolve(false) })),
+  "object with a then of its own": (page) =>
+    page.waitForFunction<unknown>(() => ({ then: (resolve: (value: boolean) => void) => resolve(false) })),
   frame: (page) => page.mainFrame().waitForFunction(async () => false),
   locator: (page) => page.locator("main").waitForFunction(async () => false),
   waitForURL: (page) => page.waitForURL((async (url: URL) => url.pathname === "/never") as unknown as (url: URL) => boolean),

@@ -1250,9 +1250,9 @@ export const waitInPage = async (
 /**
  * `waitInPage` for a condition that returns a promise, such as one that reads a service worker, IndexedDB or the
  * server. `waitForFunction` calls its condition once per try and takes a promise for a yes, also when it resolves to
- * `false`, so the pages of `launchBrowser()` refuse one (`wait-guard.ts`). This asks again until the answer is truthy. `arg` goes to the condition, `polling` is the pause between two
- * answers. The wait ends after Playwright's own 30 s at the latest, earlier when the test's time limit closes the
- * browser. It does not survive a navigation.
+ * `false`, so the pages of `launchBrowser()` refuse one (`wait-guard.ts`). This asks again until the answer is truthy.
+ * `arg` goes to the condition, `polling` is the pause between two answers. The wait ends after Playwright's own 30 s at
+ * the latest, earlier when the test's time limit closes the browser. It does not survive a navigation.
  */
 export const waitInPageAsync = async <Arg = void>(
   page: Page,
