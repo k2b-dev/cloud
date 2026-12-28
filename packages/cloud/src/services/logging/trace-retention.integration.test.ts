@@ -227,8 +227,8 @@ suite("trace retention after upgrading a large success history", () => {
   test("a check that is stopped between batches keeps what is within the limit, and the next one goes on", async () => {
     const source = "stopped";
     await sql`INSERT INTO logging.trace_spans (trace_id, span_id, name, source, status, started_at, ended_at, duration_ms)
-      SELECT md5('stopped-' || i), 'span', 'routine', ${source}, 'ok', now(), now() - (30_000 - i) * INTERVAL '1 second', 1
-      FROM generate_series(1, 25_000) i`;
+      SELECT md5('stopped-' || i), 'span', 'routine', ${source}, 'ok', now(), now() - (30000 - i) * INTERVAL '1 second', 1
+      FROM generate_series(1, 25000) i`;
     const open = await trace.start({ source, name: "open", startedAt: at });
     const newest = await sql<Array<{ trace_id: string }>>`SELECT trace_id FROM logging.trace_spans
       WHERE source = ${source} AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 100`;

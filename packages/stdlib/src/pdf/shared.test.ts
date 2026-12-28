@@ -11,7 +11,7 @@ setDefaultTimeout(60_000);
  * The test counts the looks and does not read the clock.
  */
 const [PLACES, PARTS] = [4000, 50_000];
-/** `source.ts` allows 20 million looks for reading, as many for writing, and 32 million values in the result. */
+/** `source.ts` allows 3 million looks and a few more for each byte of the file, and 32 million values in the result. */
 const MOST = 80_000_000;
 
 let looks = 0;

@@ -41,7 +41,7 @@ describe("the words of the PDF tool", () => {
   });
 
   test("speak of an attached file or a signature without a name", () => {
-    const files: PdfNotice = { code: "attachments_removed", files: ["note.txt", ""] };
+    const files: PdfNotice = { code: "attachments_removed", count: 2, files: ["note.txt", ""] };
     expect(noticeText("en", files, "a.pdf")).toBe("Attached files from a.pdf are missing: note.txt, a file without a name.");
     const signature: PdfNotice = { code: "signature_invalidated", field: "" };
     expect(noticeText("de", signature, "a.pdf")).toStartWith("Eine Unterschrift in a.pdf wird ungültig.");
