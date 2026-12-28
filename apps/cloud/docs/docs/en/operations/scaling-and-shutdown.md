@@ -287,7 +287,7 @@ grow with the replica count.
 | Gateway operations (`gateway-ops`) | Yes | NATS scheduler and slot-keyed jobs; one durable NATS consumer for telemetry | Metrics collected by every replica |
 | Grids (`grids`) | Yes | Per-base change cursors and transfer claims in Postgres, a NATS job queue for transfers and a NATS scheduler for the file sweep | SQL console queries admitted per process (`grids.query_concurrency`, at most `grids.query_pool_size`, default 12) |
 | Hosts (`ipa-hosts`) | Yes | NATS scheduler and slot-keyed sync job | None |
-| Mail (`mail`) | Yes | NATS lease for IMAP IDLE, NATS draft leases, NATS jobs and Postgres claims | 4 provider jobs per kind, 2 workflow slots |
+| Mail (`mail`) | Yes | NATS lease for IMAP IDLE, NATS draft leases, NATS jobs and Postgres claims | 16 folder checks, 4 provider jobs of every other kind, 4 folders imported at once, 2 workflow slots |
 | Notebooks (`notebooks`) | Yes | Shared NATS document log; snapshot job partitioned by note | 2 PDF conversions |
 | OAuth (`oauth`) | Yes | Valkey consent state; Postgres consumes codes and refresh tokens atomically | None |
 | Proxy Auth (`proxy-auth`) | Yes | Postgres reads per verification; Valkey return state | None |
@@ -331,9 +331,12 @@ The other limits in the table deliberately remain per process:
 - Files' four upload places reject overload before reading request bodies and
   bound process memory and query-pool use. They are not a Filegate capacity
   setting; size Filegate for concurrent transfers across all replicas.
-- Mail's four provider jobs per kind bound local worker occupancy. Distributed
-  mailbox leases serialize work on each remote mailbox, while separate
-  mailboxes can progress on different replicas.
+- Mail runs up to 16 folder checks (`mail:check-folders`), one per mailbox, and
+  four provider jobs of every other kind. This bounds local worker occupancy, so
+  one process can ask 16 mail servers at once. Folder checks and folder jobs
+  share four places to import mail, which bounds the database connections they
+  keep busy. Distributed mailbox leases serialize work on each remote mailbox,
+  while separate mailboxes can progress on different replicas.
 - Mail's JMAP account job (`mail:sync-jmap-account`) is one of these kinds. No
   mailbox uses JMAP yet, and nothing queues the job outside tests. It shares the
   mailbox's provider lease with IMAP work and runs one bounded pass per turn: a

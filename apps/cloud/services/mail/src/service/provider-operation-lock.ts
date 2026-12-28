@@ -10,7 +10,8 @@ const log = logger("mail:provider-lease");
 export const MAIL_PROVIDER_OPERATION_LEASE_MS = 5 * 60_000;
 
 /**
- * Jobs of one kind, such as folder syncs or sends, that one Mail process runs at once. Only the
+ * Jobs of one kind, such as folder syncs or sends, that one Mail process runs at once; for checks of
+ * whole mailboxes see `FOLDER_CHECK_CONCURRENCY`. Only the
  * job holding a remote mailbox's provider lease works on it; the others resubmit or, for folder
  * syncs, park until a release wakes them, so each place serves another mailbox: an unreachable mailbox holds one place while it waits for its
  * provider, not the queue. The provider breaker below keeps mailboxes whose provider timed out
@@ -366,7 +367,9 @@ export const onParkedProviderWaiterWake = (
 // priority or empty, place TTL, keep place. Record an acquired turn and leave the line together,
 // unless the caller needs to keep its place while taking another lock. Leaving later does not
 // change the turn. A waiter that leaves is no longer parked. ARGV[5] names the turn's holder.
+// Returns 1 when that holder had the last turn too.
 const leaveLeaseLineScript = `
+  local last = redis.call("HGET", KEYS[4], "waiter")
   if ARGV[2] ~= "" then
     redis.call("HSET", KEYS[4], "waiter", ARGV[5], "priority", ARGV[2])
     redis.call("PEXPIRE", KEYS[4], ARGV[3])
@@ -379,15 +382,17 @@ const leaveLeaseLineScript = `
     redis.call("HDEL", KEYS[3], ARGV[1])
     redis.call("HDEL", KEYS[5], ARGV[1])
   end
+  return last == ARGV[5] and 1 or 0
 `;
 
+/** Returns whether the waiter had the last turn too. */
 const leaveLeaseLine = async (
   resource: string,
   waiter: string,
   acquired?: { priority: ProviderLeasePriority; keepPlace?: boolean },
-): Promise<void> => {
+): Promise<boolean> => {
   const [places, present, , priorities, turn, entered, parked, woken] = leaseLineKeys(resource);
-  await redis.send("EVAL", [
+  const again = await redis.send("EVAL", [
     leaveLeaseLineScript,
     "7",
     places,
@@ -403,18 +408,20 @@ const leaveLeaseLine = async (
     acquired?.keepPlace ? "1" : "0",
     // The last holder's continuation keeps its natural place. A folder check goes on with another
     // folder, though, so its next turn ranks as another waiter's: a command goes before it.
-    waiter.startsWith(FOLDER_CHECK_WAITER_PREFIX) ? "" : waiter,
+    waiter.startsWith(FOLDER_CHECK_WAITER_PREFIX) ? `${waiter}:last` : waiter,
   ]);
+  return Number(again) === 1;
 };
 
 /**
  * A turn, or when to ask again. `unreachableForMs` is set while the mailbox's provider breaker is
  * open, that is while its provider did not answer a connection attempt and is not asked again
  * yet. `left` is what the waiter left when it last parked, so a new job of the same waiter can
- * take it over. A parked waiter has `parked` and asks again only when woken.
+ * take it over. A parked waiter has `parked` and asks again only when woken. `uninterrupted` tells
+ * that this waiter had the mailbox's last turn too, so no other work ran there in between.
  */
 export type ProviderLeaseTurn =
-  | { lock: Lock; place: number; retryAfterMs: null; left: string | null }
+  | { lock: Lock; place: number; retryAfterMs: null; left: string | null; uninterrupted: boolean }
   | { lock: null; retryAfterMs: number; unreachableForMs: number | null; left: string | null; parked: boolean };
 
 // The lease with which this process probes a provider that timed out, or "taking" while it asks
@@ -473,6 +480,7 @@ export const acquireProviderLease = async (params: {
   if (breaker === BREAKER_OPEN) return busy;
   const probe = breaker === BREAKER_PROBE;
   if (probe && probeLease !== null && performance.now() < probeLeaseUntil) return busy;
+  let uninterrupted = false;
   const take = async (): Promise<Lock | null> => {
     if (probe) {
       probeLease = "taking";
@@ -483,7 +491,11 @@ export const acquireProviderLease = async (params: {
       lock = await mailProviderOperationMutex().acquire({ resource: params.resource, ttlMs: params.ttlMs });
       // The turn counts with the priority the waiter ranked with, so an aged waiter's turn is a
       // command turn and the other work goes next.
-      if (lock) await leaveLeaseLine(params.resource, params.waiter, { ...params, priority: leasePriority(reply[4], params.priority) });
+      if (lock)
+        uninterrupted = await leaveLeaseLine(params.resource, params.waiter, {
+          ...params,
+          priority: leasePriority(reply[4], params.priority),
+        });
     } catch (error) {
       if (lock) await releaseProviderLease(lock);
       lock = null;
@@ -494,7 +506,7 @@ export const acquireProviderLease = async (params: {
     return lock;
   };
   let lock = Number(reply[0]) === 0 ? await take() : null;
-  if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left };
+  if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left, uninterrupted };
   // A probe ends with the release of whichever mailbox holds this process's probe, which wakes
   // nobody here, so a waiter of a mailbox that may probe asks again instead of parking. Taking
   // the lease after parking would also act on the breaker state the waiter saw before it parked.
@@ -505,7 +517,7 @@ export const acquireProviderLease = async (params: {
   const position = await parkInLeaseLine(params.resource, params.waiter, leaves);
   if (position < 0) return busy;
   if (position === 0) lock = await take();
-  if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left: leaves };
+  if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left: leaves, uninterrupted };
   return { ...busy, parked: true };
 };
 
@@ -654,11 +666,6 @@ export const recordProviderFailure = async (resource: string, error: unknown): P
 
 /** Whether `lock` probes a provider that timed out before. */
 export const probesProvider = (lock: Lock): boolean => probeLease === lock;
-
-/** The provider answered all that the holder of `lock` asked: the next mailbox can probe its own. */
-export const endProviderProbe = (lock: Lock): void => {
-  if (probesProvider(lock)) probeLease = null;
-};
 
 /**
  * Records that the provider of `resource` answered: a sync, body download, or rediscovery under

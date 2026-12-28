@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
-import { type LeaveImportPlace, takeImportPlace } from "./import-places";
+import { type LeaveImportPlace, takeImportPlace, tryTakeImportPlace } from "./import-places";
 import { MAIL_PROVIDER_JOB_CONCURRENCY } from "./provider-operation-lock";
 
 const never = new AbortController().signal;
-const take = (options: { signal?: AbortSignal; urgent?: () => Promise<boolean> } = {}) =>
-  takeImportPlace({ signal: options.signal ?? never, urgent: options.urgent ?? (async () => false) });
+const take = (signal = never) => takeImportPlace({ signal });
 const takeAll = (): Promise<LeaveImportPlace[]> => Promise.all(Array.from({ length: MAIL_PROVIDER_JOB_CONCURRENCY }, () => take()));
 /** Every place is free: all can be taken, and one more has to wait. */
 const expectAllFree = async (): Promise<void> => {
@@ -41,38 +40,23 @@ test("a place that becomes free goes to whoever waited longest", async () => {
   await expectAllFree();
 });
 
-test("a batch that a person's action waits for goes before all others", async () => {
+test("a place is taken without waiting only when one is free", async () => {
   const places = await takeAll();
-  const got: string[] = [];
-  const looked = Promise.withResolvers<void>();
-  const patient = take().then((leave) => {
-    got.push("patient");
-    leave();
-  });
-  const urgent = take({
-    urgent: async () => {
-      looked.resolve();
-      return true;
-    },
-  }).then((leave) => {
-    got.push("urgent");
-    leave();
-  });
-  await looked.promise;
-  await Bun.sleep(1);
+  expect(tryTakeImportPlace()).toBeNull();
   places[0]!();
-  await Promise.all([patient, urgent]);
-  expect(got).toEqual(["urgent", "patient"]);
-  for (const leave of places) leave();
+  const leave = tryTakeImportPlace();
+  expect(leave).not.toBeNull();
+  leave!();
+  for (const leaveOther of places) leaveOther();
   await expectAllFree();
 });
 
-test("a batch that lost its lease while it waits leaves the line", async () => {
+test("a job that lost its delivery while it waits leaves the line", async () => {
   const places = await takeAll();
   const lost = new AbortController();
-  const waiting = take({ signal: lost.signal });
-  lost.abort(new Error("The lease was lost"));
-  await expect(waiting).rejects.toThrow("The lease was lost");
+  const waiting = take(lost.signal);
+  lost.abort(new Error("The delivery was lost"));
+  await expect(waiting).rejects.toThrow("The delivery was lost");
   for (const leave of places) leave();
   await expectAllFree();
 });
