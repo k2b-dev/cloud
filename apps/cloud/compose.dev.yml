@@ -305,6 +305,27 @@ services:
       - ./services/grids/src:/app/apps/cloud/services/grids/src
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/grids/src/index.ts
 
+  app-files:
+    secrets:
+      - source: files-app-key
+        target: files.key
+    depends_on:
+      app-core:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      APP_ID: files
+      CLOUD_APP_KEY_FILE: /run/secrets/files.key
+      CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
+    <<: *app
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-files
+    profiles: [extra]
+    volumes:
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/files/src:/app/apps/cloud/services/files/src
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/files/src/index.ts
+
   app-filesv2:
     secrets:
       - source: filesv2-app-key
@@ -574,6 +595,8 @@ secrets:
     file: ../../.local/dev-app-keys/contacts.key
   dashboard-app-key:
     file: ../../.local/dev-app-keys/dashboard.key
+  files-app-key:
+    file: ../../.local/dev-app-keys/files.key
   filesv2-app-key:
     file: ../../.local/dev-app-keys/filesv2.key
   gateway-ops-app-key:

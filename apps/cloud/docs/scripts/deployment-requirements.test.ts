@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { releasedAppIds, appIds as workspaceAppIds } from "../../../../scripts/workspace";
 
 const root = new URL("../../../../", import.meta.url);
 const requirementPages = [
@@ -19,7 +20,12 @@ const unreleasedAppIds = (source: string): string[] =>
   [...source.matchAll(/^  (app-[a-z0-9-]+):\n((?: {4}.*\n)*)/gm)]
     .filter((match) => /^ {4}profiles: \["unreleased"\]$/m.test(match[2]!))
     .map((match) => match[1]!.replace(/^app-/, ""));
-const unreleased = unreleasedAppIds(await Bun.file(new URL("apps/cloud/deploy/compose.prod.yml", root)).text());
+const released = releasedAppIds();
+const unreleased = [
+  ...unreleasedAppIds(await Bun.file(new URL("apps/cloud/deploy/compose.prod.yml", root)).text()),
+  // Part of no release at all, so the production file does not name them either.
+  ...workspaceAppIds().filter((id) => !released.includes(id)),
+];
 
 const composeAppIds = async (file: string): Promise<string[]> => {
   const source = await Bun.file(new URL(file, root)).text();

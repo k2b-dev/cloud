@@ -83,7 +83,7 @@ const view = new EditorView({
       editor.mermaidExtension(notebookMermaidOptions),
       editor.katexExtension(),
       editor.codeFontExtension(),
-      editor.tagPillExtension("n1"),
+      editor.tagPillExtension("n1", "en"),
     ],
   }),
 });

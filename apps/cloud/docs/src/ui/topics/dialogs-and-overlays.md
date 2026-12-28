@@ -160,7 +160,7 @@ Use a dialog for one short task that belongs to the page behind it, such as invi
 
 #### Details
 
-- **Focus.** It starts on the first field, or on the first button in `foot` when there is none. On a phone it skips text fields, so the keyboard does not cover the dialog. When the dialog closes, the focus returns to what opened it.
+- **Focus.** It starts on the first field, or on the first button in `foot` when there is none. `firstFocus` names another field, such as the name below a question that is answered already. On a phone it skips text fields, so the keyboard does not cover the dialog. When the dialog closes, the focus returns to what opened it.
 - **Closing.** Escape, the close button, a press outside and a swipe down on a phone all call `onOpenChange(false)`. With `dismissible={false}` a press outside and a swipe do nothing; use it when something would be lost, such as a secret shown once.
 - **While `busy`.** The close button is disabled for you. Disable your own Cancel button yourself.
 - **Width.** The default fits a form. Take `wide` for a list or a table, and `stage` for a task in several columns, such as choosing files. A stage keeps one size, and its columns scroll on their own.
