@@ -30,9 +30,38 @@ const clock = (seconds: number) => {
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
 };
 
+type Place = NonNullable<LightboxFact["place"]>;
+/** The fact that stands at a place: the first that asks for it, also while it has no value yet. */
+const placed = (item: LightboxItem, place: Place) => item.facts?.find((fact) => fact.place === place);
+const shownValue = (value: NonNullable<LightboxFact["value"]>) => (typeof value === "function" ? value() : value);
+
+/** The places that more than one fact of a file asks for; the viewer says so in development. */
+export const crowdedPlaces = (item: LightboxItem): Place[] =>
+  (["heading", "foot"] as const).filter((place) => (item.facts?.filter((fact) => fact.place === place).length ?? 0) > 1);
+
+/** The fact at the lower edge of the panel, outside what scrolls. It has no line until its value is there. */
+export const LightboxFoot = (props: { item: LightboxItem }): JSX.Element => (
+  <Show when={placed(props.item, "foot")}>
+    {(fact) => (
+      <Show when={fact().value}>
+        {(shown) => (
+          <dl class="k2-lightbox-facts" data-foot="">
+            <div>
+              <Show when={fact().icon}>{(icon) => <Icon name={tabler(icon()) ?? "info-circle"} />}</Show>
+              <dt>{fact().label}</dt>
+              <dd>{shownValue(shown())}</dd>
+            </div>
+          </dl>
+        )}
+      </Show>
+    )}
+  </Show>
+);
+
 /**
- * The details of a file: first the facts of the application, then what the file is. Its measure comes in with the file
- * and has its line from the start (`awaited`), so nothing moves.
+ * The details of a file: the heading, then the facts of the application, then what the file is. Its measure comes in
+ * with the file and has its line from the start (`awaited`), and a heading keeps its lines while its value is on the way,
+ * so nothing moves.
  */
 export const LightboxFacts = (props: {
   item: LightboxItem;
@@ -80,17 +109,38 @@ export const LightboxFacts = (props: {
     ]
       .filter(Boolean)
       .join(" · ");
-  const value = (shown: NonNullable<LightboxFact["value"]>) => (typeof shown === "function" ? shown() : shown);
+  const rows = () => props.item.facts?.filter((fact) => fact !== placed(props.item, "heading") && fact !== placed(props.item, "foot"));
   return (
     <dl class="k2-lightbox-facts">
-      <For each={props.item.facts}>
+      <Show when={placed(props.item, "heading")}>
+        {(fact) => (
+          <Show
+            when={fact().value}
+            fallback={
+              // only its height: nothing to see or to hear
+              <div data-heading="" data-awaited="" aria-hidden="true">
+                <dt>{fact().label}</dt>
+                <dd>{"\u00a0"}</dd>
+              </div>
+            }
+          >
+            {(shown) => (
+              <div data-heading="">
+                <dt>{fact().label}</dt>
+                <dd>{shownValue(shown())}</dd>
+              </div>
+            )}
+          </Show>
+        )}
+      </Show>
+      <For each={rows()}>
         {(fact) => (
           <Show when={fact.value}>
             {(shown) => (
               <div>
                 <Show when={fact.icon}>{(icon) => <Icon name={tabler(icon()) ?? "info-circle"} />}</Show>
                 <dt>{fact.label}</dt>
-                <dd>{value(shown())}</dd>
+                <dd>{shownValue(shown())}</dd>
               </div>
             )}
           </Show>
