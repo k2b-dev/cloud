@@ -1,6 +1,6 @@
 import { type EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
-import { HtmlWidget } from "@k2b/editor/markdown";
+import { drawnByPage, HtmlWidget } from "@k2b/editor/markdown";
 import { titleLines } from "../../../../lib/note-insights";
 import { patchHead } from "../head/patch-head";
 
@@ -118,4 +118,5 @@ export const titleLineExtension = (head: string | null, options: { rich: boolean
 ];
 
 /** Brings the line and the contents up to date without a new extension, so nothing else of the note is drawn anew. */
-export const showNoteHead = (view: EditorView, head: string | null): void => view.dispatch({ effects: setNoteHead.of(head) });
+export const showNoteHead = (view: EditorView, head: string | null): void =>
+  view.dispatch({ effects: setNoteHead.of(head), annotations: drawnByPage.of(true) });

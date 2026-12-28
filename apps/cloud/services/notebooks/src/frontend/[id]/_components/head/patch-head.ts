@@ -1,4 +1,5 @@
 import { elementFrom } from "@k2b/editor/markdown";
+import { pageMoves } from "@k2b/editor/markdown/lib/page-moves";
 
 /** Attributes a panel writes onto the button that opened it; the new markup must not take them back. */
 const KEPT = new Set(["id", "aria-expanded", "aria-controls", "data-open", "data-state"]);
@@ -46,4 +47,21 @@ export const patchHead = (head: Element, html: string): void => {
   const next = elementFrom(head.ownerDocument, html);
   patchAttributes(head, next);
   patchChildren(head, next);
+};
+
+/**
+ * `patchHead` in a page that shows the note and scrolls. Once the head is out of view above, the text under it stays where
+ * it is, before the next paint. A browser that anchors scrolling has moved the page already; this adds only the rest.
+ */
+export const patchHeadInPage = (head: Element, html: string, scroller: HTMLElement): void => {
+  // The last row: the gap below the head changes with the contents, too.
+  const text = (head.closest(".nb-title-meta-block") ?? head).parentElement!.lastElementChild!;
+  const top = () => text.getBoundingClientRect().top;
+  const before = top();
+  const seen = head.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top;
+  patchHead(head, html);
+  if (seen || pageMoves(scroller).moving()) return;
+  const moved = Math.round(top() - before);
+  if (moved) scroller.scrollTop += moved;
+  pageMoves(scroller).placed();
 };

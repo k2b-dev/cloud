@@ -21,7 +21,7 @@ import { followNoteLinks } from "../../../lib/editor/link-preview";
 import { stayOnNotebookPage } from "../../../lib/soft-navigation";
 import { headState, noteHeadHtml, withNoteHead } from "../head/note-head";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { followBookReadingPosition, restoreBookPosition } from "./book-reading-position";
+import { followBookReadingPosition, keepBookRow, restoreBookPosition } from "./book-reading-position";
 import {
   answerBookState,
   BOOK_CONTENT_EVENT,
@@ -84,6 +84,8 @@ export default function BookController(props: Props) {
   let mounted = false;
   /** What the islands were last told, for one that mounts after it. */
   let shown: BookMetadata | undefined;
+  /** Ends what keeps the text in place after the last live change. */
+  let stopKeeping = () => {};
 
   const workspace = query.create({
     source,
@@ -142,6 +144,8 @@ export default function BookController(props: Props) {
     const navigating = pending;
     const scrollTop = scrollContainer?.scrollTop ?? 0;
     const scrollLeft = scrollContainer?.scrollLeft ?? 0;
+    stopKeeping();
+    const putBack = !navigating && scrollContainer ? keepBookRow(article, scrollContainer) : null;
     const focused = document.activeElement;
     const searchInput = !navigating && focused instanceof HTMLInputElement && article.contains(focused) ? focused : null;
     const draft = searchInput
@@ -201,7 +205,8 @@ export default function BookController(props: Props) {
     setShownNote(metadata.selectedNoteId);
     window.dispatchEvent(new CustomEvent<BookMetadata>(BOOK_SNAPSHOT_EVENT, { detail: metadata }));
     window.dispatchEvent(new CustomEvent(BOOK_CONTENT_EVENT));
-    if (!navigating) scrollContainer?.scrollTo(scrollLeft, scrollTop);
+    if (putBack) stopKeeping = putBack();
+    else if (!navigating) scrollContainer?.scrollTo(scrollLeft, scrollTop);
     if (navigating) {
       article.focus({ preventScroll: true });
       if (navigating.kind === "pop" && navigating.scroll) {
@@ -438,6 +443,7 @@ export default function BookController(props: Props) {
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("submit", onSubmit);
       stopHistory();
+      stopKeeping();
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
       stopFollowing();
       window.clearTimeout(saving);

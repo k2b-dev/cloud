@@ -4,7 +4,7 @@ import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { Button, prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
-import { patchHead } from "../head/patch-head";
+import { patchHeadInPage } from "../head/patch-head";
 import { earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
@@ -57,8 +57,9 @@ export default function NotePreview(props: Props) {
   // The rows are the server's string, so what the page learns while they stand is written into them.
   createEffect(() => {
     const html = props.noteHead;
-    const head = html && view?.querySelector(".nb-head");
-    if (head) patchHead(head, html);
+    const head = view?.querySelector(".nb-head");
+    const scroller = head?.closest<HTMLElement>(".k2b-scroll-area");
+    if (html && head && scroller) patchHeadInPage(head, html, scroller);
   });
   return (
     <div

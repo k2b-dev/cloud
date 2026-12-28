@@ -134,7 +134,6 @@ import { participantCursors, presenceLocations } from "./presence-locations";
 import {
   drawFirstScreen,
   drawnAt,
-  keepCaretRow,
   keepReadingPosition,
   previewReadingPosition,
   type ReadingPosition,
@@ -907,10 +906,8 @@ function EditorInstance(
     const head = noteHead();
     const view = editorView();
     if (!view) return;
-    const show = () => showNoteHead(view, head);
-    // A third heading brings the contents in above the row the person writes in.
-    if (view.hasFocus && scrollPort) untrack(() => keepCaretRow(view, scrollPort!, show));
-    else show();
+    // A third heading brings the contents in above the text; the row that is written or read stays (`noteScroller`).
+    showNoteHead(view, head);
   });
 
   // Markdown shows formula results beside the raw table cells; the formatted grid renders them in the cells.

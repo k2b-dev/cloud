@@ -26,6 +26,7 @@ import {
 } from "./lib/chart-blocks";
 import { renderedHeadingLine } from "./lib/heading-anchors";
 import { extractNotebookDirectiveRanges } from "./lib/query-blocks";
+import { drawnByPage } from "./note-scroller";
 import { enhanceNotebookCharts } from "./notebook-charts";
 
 export type BlockPreviewResult = {
@@ -588,7 +589,7 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
           ),
         );
       }
-      if (specs.length > 0) view.dispatch(...specs);
+      if (specs.length > 0) view.dispatch(...specs, { annotations: drawnByPage.of(true) });
     };
     queueMicrotask(draw);
   };

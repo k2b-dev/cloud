@@ -114,8 +114,10 @@ A locked page or a link to a comment can open the editor with the text
 protected. You can read the page and its comments there.
 
 Book search, tags, query pagination, Back, and Forward keep your reading route.
-Saved changes refresh Book content automatically. Without JavaScript, ordinary
-links still work and queries show their first page.
+Book shows what others write as soon as Notebooks has saved it, usually about
+ten seconds later. The text you are reading stays where it is, in Book and
+while you write. Without JavaScript, ordinary links still work and queries show
+their first page.
 
 At the end of a page in Book, the forward link opens its first subpage or the
 next page in the reading order. The back link follows the same order in

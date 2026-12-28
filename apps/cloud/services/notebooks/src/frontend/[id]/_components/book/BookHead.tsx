@@ -6,7 +6,7 @@ import { TOC_SCROLL_EVENT } from "../detail/events";
 import { HeadPanels } from "../head/HeadPanels";
 import { HeadStrokes } from "../head/HeadStrokes";
 import { createNoteHead } from "../head/head-store";
-import { patchHead } from "../head/patch-head";
+import { patchHeadInPage } from "../head/patch-head";
 import { BOOK_CONTENT_EVENT } from "./book-state";
 
 /** A heading this close to the top of the page is the one the reader is at, also right after a press on it. */
@@ -44,7 +44,8 @@ export function BookHead(props: Props) {
     drawn();
     const html = head.html();
     const element = article()?.querySelector(".nb-head");
-    if (element) patchHead(element, html);
+    const page = scroller();
+    if (element && page) patchHeadInPage(element, html, page);
   });
 
   const place = (id: string) => {

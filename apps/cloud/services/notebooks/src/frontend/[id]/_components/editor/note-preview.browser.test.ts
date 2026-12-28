@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { headState, noteHeadHtml } from "../head/note-head";
+import { noteHeadOf } from "../head/note-head.fixture";
+import { atRest, READ_NOTE, readRowPlaces, watchReadRow } from "../head/read-row.fixture";
 import { EARLY_VIEW_BUDGET } from "./early-view";
 import { NOTE_PREVIEW_ID } from "./note-preview";
 import {
@@ -526,6 +529,43 @@ for (const width of [1440, 390])
         await book.close();
       }
     }, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width}: the row being read stays while the early view gets a longer list of headings, and the one below the title grows downwards`, async () => {
+    serverState.given = READ_NOTE;
+    const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390 });
+    const scrollBy = (top: number) =>
+      page.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port, top) => port.scrollBy(0, top), top);
+    const show = async (headings: string[]) => {
+      const text = `# Plan\n\n${headings.map((heading) => `## ${heading}`).join("\n\n")}`;
+      const head = noteHeadHtml(headState(noteHeadOf(text)), { now: "2026-11-20T12:00:00.000Z", timeZone: "UTC", locale: "en" });
+      await page.evaluate((head) => window.dispatchEvent(new CustomEvent("new-head", { detail: head })), head);
+      await settle(page);
+      return page.locator(`#${NOTE_PREVIEW_ID} .nb-contents li`).count();
+    };
+    try {
+      await page.goto(`${server.url}?given&head&mode=rich&anew=alone`);
+      await page.locator(`#${NOTE_PREVIEW_ID} .nb-contents`).waitFor({ state: "attached" });
+      await settle(page);
+      await watchReadRow(page, `#${NOTE_PREVIEW_ID} [data-line]`);
+      await settle(page);
+      await scrollBy((await readRowPlaces(page)).at(-1)! - 450);
+      await atRest(page);
+      const place = (await readRowPlaces(page)).at(-1)!;
+      expect(place).toBeWithin(0, 900);
+      expect(await show(["One", "Two", "Three", "Four", "Five"])).toBe(5);
+      expect(await show(["One", "Two"])).toBe(0);
+      expect((await readRowPlaces(page)).filter((top) => !(Math.abs(top - place) <= 1))).toEqual([]);
+
+      // the line under the title is in view: it stays where it is
+      await scrollBy(-10_000);
+      await atRest(page);
+      expect(await show(["One", "Two", "Three"])).toBe(3);
+      expect(await page.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port) => port.scrollTop)).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 test("a note longer than the preview keeps the editor's gutter and lines: source, 1280px", async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

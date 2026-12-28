@@ -145,6 +145,28 @@ const harness = {
     }
     return moved;
   },
+  /**
+   * Somebody else writes above the text, twice before the editor has measured. In the same turn the page goes to another
+   * place, or the caret does, as with an undo, when `jump` says so. Returns how far the row in the middle and the page have
+   * moved.
+   */
+  writeAbove: async (text: string, focused: boolean, jump: "page" | "caret" | null) => {
+    const from = view.state.doc.toString().indexOf(text);
+    if (focused) view.focus();
+    else view.contentDOM.blur();
+    view.dispatch({ selection: { anchor: focused ? from : 0 } });
+    for (let step = 0; step < 3; step++) {
+      port.scrollTop += view.documentTop + view.lineBlockAt(from).top - port.getBoundingClientRect().top - port.clientHeight / 2;
+      for (let index = 0; index < 4; index++) await frame();
+    }
+    const top = () => [...view.contentDOM.children].find((line) => line.textContent?.startsWith(text))?.getBoundingClientRect().top;
+    const before = { row: top()!, page: port.scrollTop };
+    if (jump === "page") port.scrollTop = 300;
+    for (const words of ["Above. ", "Above that. "]) view.dispatch({ changes: { from: 0, insert: `${words.repeat(60)}\n\n` } });
+    if (jump === "caret") view.dispatch({ selection: { anchor: 0 }, scrollIntoView: true });
+    for (let index = 0; index < 4; index++) await frame();
+    return { row: Math.round((top() ?? 0) - before.row), page: port.scrollTop - before.page, at: port.scrollTop };
+  },
   /** Deletes the start of the note while the focused editor sits at the bottom, as a collaborator's edit arrives. */
   deleteAboveAtBottom: async (length: number) => {
     view.focus();

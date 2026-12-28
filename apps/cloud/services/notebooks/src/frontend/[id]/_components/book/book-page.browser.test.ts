@@ -13,7 +13,9 @@ import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
 import { headState, noteHeadHtml } from "../head/note-head";
 import { noteHeadOf } from "../head/note-head.fixture";
+import { atRest, READ_NOTE, readRowPlaces, WRITTEN_BY_OTHERS, watchReadRow } from "../head/read-row.fixture";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
+import { WORKSPACE_EVENT } from "../sidebar/workspace-events";
 import { bookNote } from "./book-head.fixture";
 import "../detail/ssr-test-plugin";
 
@@ -213,6 +215,24 @@ const SAMPLES: Record<string, Sample> = {
     noteTitle: "Fest",
     currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=example",
   },
+  // somebody reads in the middle while others write
+  read: {
+    ...bookNote(READ_NOTE, lastChange),
+    noteTitle: "Plan",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=read",
+  },
+  // names that differ only in the number at their end
+  days: {
+    ...bookNote(
+      [
+        "# Woche",
+        ...["Tag", "Tag", "Tag 1", "Abend"].map((name, index) => `## ${name}\n\nTeil ${index + 1}.\n\n${sentence.repeat(60)}`),
+      ].join("\n\n"),
+      lastChange,
+    ),
+    noteTitle: "Woche",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=days",
+  },
   // a notebook without notes
   empty: {
     notebookName: "Leer",
@@ -336,6 +356,8 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
  * takes a connection and the page's script needs one too.
  */
 let fontsHeld: Promise<void> | undefined;
+/** The text of the open note as others have written it since the page was opened. */
+let written = "";
 let server: ReturnType<typeof Bun.serve>;
 let browser: Browser;
 beforeAll(async () => {
@@ -398,6 +420,14 @@ beforeAll(async () => {
       // the next note arrives as a snapshot, without a new page
       if (url.pathname === "/api/notebooks/book01/book" && url.searchParams.get("href")?.includes("/notes/note02"))
         return Response.json(second);
+      if (url.pathname === "/api/notebooks/book01/book" && written)
+        return Response.json({
+          ...second,
+          href: url.searchParams.get("href"),
+          title: "Plan",
+          selectedNoteId: "note01",
+          ...bookNote(written, lastChange),
+        });
       if (url.pathname.endsWith("/attachments/Att001/content"))
         return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="220"/>', {
           headers: { "Content-Type": "image/svg+xml" },
@@ -1319,3 +1349,101 @@ test("the reading order in the sidebar opens a note in place", async () => {
     await close(page);
   }
 }, 60_000);
+
+/** Book draws the open note with the text that others have written meanwhile. */
+const drawWritten = async (page: Page, text: string) => {
+  written = text;
+  await page.evaluate(async (type) => {
+    const covers: Promise<unknown>[] = [];
+    const event = { type: "note.updated", notebookId: "book01", note: { id: "note01" } };
+    window.dispatchEvent(
+      new CustomEvent(type, { detail: { cursor: null, event, cover: (cover: Promise<unknown>) => covers.push(cover) } }),
+    );
+    // The list of notes beside the note reads itself anew, too, and this server has none.
+    await Promise.allSettled(covers);
+  }, WORKSPACE_EVENT);
+  await settled(page);
+};
+for (const width of [1440, 390])
+  test(`${width}: the row being read in Book stays while somebody else writes headings`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=read");
+    try {
+      const row = page.locator("#notebook-book-content > p", { hasText: "Here is what I read." });
+      await row.evaluate((element, port) => {
+        const scroller = document.querySelector(port)!;
+        scroller.scrollTop += element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 2;
+      }, main);
+      await atRest(page);
+      await watchReadRow(page, "#notebook-book-content > p");
+      await settled(page);
+      const [place] = await readRowPlaces(page);
+      const places: Record<string, number[]> = {};
+      let text = READ_NOTE;
+      for (const { does, old, now, shows } of WRITTEN_BY_OTHERS) {
+        text = text.replace(old, () => now);
+        await drawWritten(page, text);
+        if (shows) await page.locator(".nb-contents li", { hasText: shows }).waitFor({ state: "attached" });
+        places[does] = await readRowPlaces(page);
+        expect(places[does]!.length).toBeGreaterThan(0);
+      }
+      // a drawing above gets its height a moment later
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>("#notebook-book-content > h2")!.style.paddingBottom = "120px";
+      });
+      await settled(page);
+      places["a drawing above"] = await readRowPlaces(page);
+      const moved = Object.entries(places).filter(([, tops]) => tops.some((top) => !(Math.abs(top - place!) <= 1)));
+      expect({ place, moved }).toEqual({ place, moved: [] });
+      // the person goes somewhere else: nothing brings them back
+      await page.locator(main).evaluate((port) => port.scrollTo(0, 0));
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>("#notebook-book-content > h2")!.style.paddingBottom = "0";
+      });
+      await settled(page);
+      expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(0);
+    } finally {
+      written = "";
+      await close(page);
+    }
+  }, 60_000);
+
+test("of headings with nearly the same words, every list in Book leads to the right one", async () => {
+  for (const [width, list] of [
+    [1440, "#notebook-book-content .nb-contents"],
+    [1440, ".nb-strokes"],
+    [390, ".nb-panel-contents"],
+  ] as const) {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=days");
+    try {
+      for (const part of [1, 2, 3, 4]) {
+        // a link that comes under a resting pointer opens its preview
+        await page.mouse.move(0, 0);
+        if (list === ".nb-strokes") {
+          await page.locator(main).evaluate((port) => port.scrollTo(0, 900));
+          await page.locator(".nb-strokes-lines").focus();
+          await page.keyboard.press("ArrowDown");
+        } else if (width === 390) await page.locator(".nb-bar-contents button").first().click();
+        else await page.locator(main).evaluate((port) => port.scrollTo(0, 0));
+        await settled(page);
+        await page
+          .locator(`${list} li`)
+          .nth(part - 1)
+          .locator("a, button")
+          .first()
+          .click();
+        await page.waitForFunction(
+          ({ port, part }) => {
+            const row = [...document.querySelectorAll("#notebook-book-content > p")].find((block) => block.textContent === `Teil ${part}.`);
+            const { top, bottom } = document.querySelector(port)!.getBoundingClientRect();
+            const place = row!.getBoundingClientRect().top;
+            // the last part is too short to reach the top
+            return place > top && place < (part === 4 ? bottom : top + 160);
+          },
+          { port: main, part },
+        );
+      }
+    } finally {
+      await close(page);
+    }
+  }
+}, 90_000);
