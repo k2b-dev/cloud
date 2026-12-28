@@ -141,6 +141,43 @@ export const ODD: Record<string, () => Odd> = {
       withTags(tagOf, ({ first }, parts) => ({ catalog: bookmark(parts, `/SE ${first}`) })),
       { has: [`${SECRET} title`], lacks: [KEPT, "/SE"] },
     ),
+  "a bookmark for a tag with another one behind two references": () =>
+    one(
+      [1],
+      [removed("StructTreeRoot")],
+      write((parts) => {
+        const { add, pages } = parts;
+        const second = add(add(tagOf(pages[1])));
+        const first = add(`<< /Type /StructElem /S /P /Pg ${pages[0]} /K [${second}] /ActualText (${KEPT}) >>`);
+        return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K ${first} >> ${bookmark(parts, `/SE ${first}`)}` };
+      }),
+      { has: [`${SECRET} title`], lacks: [KEPT, "/SE"] },
+    ),
+  // Nobody writes this. The notice names the bookmark, and no browser runs out of room for so many levels.
+  "a bookmark for a tag whose page stands 2,000 levels below": () =>
+    one(
+      [1],
+      [{ code: "bookmarks_removed", count: 1 }, removed("StructTreeRoot")],
+      write((parts) => {
+        const last = parts.add(`<< /S /P /Pg ${parts.pages[0]} /K 0 /ActualText (${KEPT}) >>`);
+        const top = Array.from({ length: 2000 }).reduce<string>((inner) => parts.add(`<< /S /P /K ${inner} >>`), last);
+        return { catalog: `/StructTreeRoot << /Type /StructTreeRoot /K ${top} >> ${bookmark(parts, `/SE ${top}`)}` };
+      }),
+      untagged,
+    ),
+  "a tag in the place of the action of a link": () =>
+    one(
+      [1],
+      [removed("Annot.A"), removed("StructTreeRoot")],
+      write(({ add, pages }) => {
+        const tag = add(`<< /S /P /Pg ${pages[0]} /ActualText (${KEPT}) >>`);
+        return {
+          annotations: [[`<< /Type /Annot /Subtype /Link /Rect [9 9 20 20] /A ${tag} >>`], []],
+          catalog: `/StructTreeRoot << /Type /StructTreeRoot /K ${tag} >>`,
+        };
+      }),
+      untagged,
+    ),
   "an answer to a comment without a kind and a place": () =>
     refused(
       write(({ add }) => {
