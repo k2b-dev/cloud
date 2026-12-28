@@ -245,7 +245,10 @@ suiteFor(
     try {
       for (const [outcome, reason] of [
         ["wall_clock_limit", "Zeitlimit erreicht"],
-        ["memory_limit", "Speicherlimit des Runners erreicht"],
+        [
+          "memory_limit",
+          "Das Skript brauchte mehr Speicher, als ein Lauf hat (standardmäßig 128 MiB). Halte weniger Daten gleichzeitig, gib zum Beispiel Zeilen einzeln weiter.",
+        ],
         ["stalled", "Runner antwortet nicht mehr"],
         ["lease_lost", "Runner-Verbindung verloren. Prüfe die gespeicherten Aufrufe vor der erneuten Ausführung."],
         ["failed", null],
