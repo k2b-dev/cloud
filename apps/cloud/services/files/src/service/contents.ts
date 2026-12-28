@@ -10,11 +10,18 @@ const DELETION_BATCHES_PER_RUN = 125;
 const RETRY_MINUTES = [1, 5, 30, 120, 720];
 
 /**
- * How long object storage may be silent before a request to it counts as failed: until the first byte of a content, and
- * until the answer to a question or a deletion. Well below the 240 seconds a request may take (`patiently`), so the person
- * gets a message. It says nothing about how long the bytes of a content may flow.
+ * How long object storage may take for one request that brings a piece of a content, or an answer to a question or a
+ * deletion. Well below the 240 seconds a request may take (`patiently`), so the person gets a message. It says nothing about
+ * how long a person may take for what they get.
  */
 export const ANSWER_MS = 30_000;
+/**
+ * How much of a content one request brings, and how many of these pieces come while the reader takes the one before. A
+ * download asks for no more than that ahead of its reader, because it holds it in memory. With one piece ahead, a fast
+ * reader waits for object storage; more than three were no faster.
+ */
+export const PIECE_BYTES = 1024 ** 2;
+export const PIECES_AHEAD = 3;
 export const noAnswer = () => new DOMException("Object storage did not answer in time.", "TimeoutError");
 
 type StoreOf<Operation extends keyof ObjectStoreFile> = { file(key: string): Pick<ObjectStoreFile, Operation>; answerMs?: number };
@@ -45,8 +52,8 @@ export const claimContent = (contentId: string) =>
 
 /**
  * Gives every content that lost a version since the last run its date. The operator's delay counts from the moment the
- * version went, so a database restored from a backup of that age still finds its contents. Later changes of the setting
- * leave the date as it is.
+ * version went, so a database restored from a backup of that age still finds its contents. The setting is never less than
+ * a day, so a download that began before the version went still gets the rest. Later changes of it leave the date as it is.
  */
 const setDates = async (): Promise<void> => {
   const days = await coreSettings.get<number>("storage.deleted_object_retention_days");

@@ -240,6 +240,12 @@ A reader who takes nothing for about 240 seconds is still disconnected. The
 gateway does the same on its side for every answer with
 `Content-Disposition: attachment`.
 
+A read from `storage` with a `range` also has a limit for its whole time: one
+minute, and one more second for each 64 KiB. If you pass such a stream on to the
+person, a slow line reaches this limit and the file arrives cut off. For a large
+file, read a small range completely, pass it on, and read the next one while the
+person takes it. Then no connection to S3 waits for a person.
+
 ## Export the final router type
 
 Compose all subrouters before exporting the type:

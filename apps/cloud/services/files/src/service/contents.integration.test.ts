@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { storage as objectStorage, sql } from "@k2b/cloud";
+import { coreSettings } from "@k2b/cloud/services";
 import { measureSingleConnectionSql } from "../../../../../../scripts/fixtures/single-connection-sql";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { bytesOf, copyEntry, createFile, createFolder, namesIn, replaceFile, useObjectStorage } from "../api/entries.test-fixture";
@@ -10,11 +11,12 @@ import {
   createPerson,
   createStorageOf,
   identify,
+  listen,
   request,
   send,
 } from "../api/storages.test-fixture";
 import type { StorageCaller } from "../permissions";
-import { ANSWER_MS, type ContentStore, contentKey, contentStore, sweepContents } from "./contents";
+import { ANSWER_MS, type ContentStore, contentKey, contentStore, PIECE_BYTES, PIECES_AHEAD, sweepContents } from "./contents";
 import { contentsOf, incomingOf, memoryStore, queued, wait } from "./contents.test-fixture";
 import { createFile as createFileIn, openFile, replaceFile as replaceFileIn } from "./files";
 import { createFingerprint } from "./fingerprint";
@@ -69,6 +71,18 @@ const interrupted = (between: () => Promise<unknown>, end: "completes" | "breaks
       },
     }),
   };
+};
+/** A file whose content the object storage of a test only pretends to have. */
+const versionOf = async (storage: string, size: number) => {
+  const [id, version] = [crypto.randomUUID(), crypto.randomUUID()];
+  await sql`
+    WITH entry AS (
+      INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
+      VALUES (${id}::uuid, ${storage}::uuid, ${storage}::uuid, 'a.txt', ${version}::uuid)
+    )
+    INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
+    VALUES (${id}::uuid, ${version}::uuid, gen_random_uuid(), ${size}::bigint, sha256(''))`;
+  return { id, version };
 };
 /** Runs the fixture of the same name until it dies. */
 const killed = async (work: Record<string, unknown>) => {
@@ -581,6 +595,10 @@ suite("Contents that nobody needs", () => {
   });
   const drop = (id: string) => sql`DELETE FROM files.entries WHERE id = ${id}::uuid`;
 
+  test("that delay is never less than a day, which a download that has begun relies on", async () => {
+    await expect(coreSettings.set("storage.deleted_object_retention_days", 0)).rejects.toThrow("at least 1");
+  });
+
   test("a content goes after the delay of the operator, and only when no version uses it", async () => {
     const { owner, storage } = await setUp();
     const file = await createFile(owner, storage, "a.txt", "one");
@@ -742,13 +760,7 @@ suite("An object storage that takes long to answer", () => {
 
   test("no request that waits for it is cut off, and each gets its answer", async () => {
     const { owner, storage } = await setUp();
-    const [id, version] = [crypto.randomUUID(), crypto.randomUUID()];
-    await sql`
-      WITH entry AS (
-        INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-        VALUES (${id}::uuid, ${storage}::uuid, ${storage}::uuid, 'a.txt', ${version}::uuid)
-      )
-      INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint) VALUES (${id}::uuid, ${version}::uuid, gen_random_uuid(), 3, sha256(''))`;
+    const { id, version } = await versionOf(storage, 3);
     for (const [path, method, code] of [
       [`/entries/${id}/content`, "GET", "CONTENT_UNAVAILABLE"],
       [`/entries/${storage}/files?name=b.txt`, "POST", "STORE_UNAVAILABLE"],
@@ -775,26 +787,12 @@ suite("An object storage that takes long to answer", () => {
 suite("An object storage that never answers", () => {
   // It accepts every connection. With an upload it goes along, so that the question after it is the first to wait.
   const asked: string[] = [];
-  let sends = "";
   const silent = Bun.serve({
     port: 0,
     idleTimeout: 0,
     async fetch(request) {
       asked.push(request.method);
       if (request.method === "PUT") return new Response(null, { headers: { etag: '"1"' } });
-      if (request.method === "GET" && sends) {
-        const [first, ...rest] = sends;
-        const range = { "content-range": `bytes 0-${sends.length - 1}/${sends.length}`, "content-length": String(sends.length) };
-        const body = new ReadableStream<Uint8Array>({
-          async start(controller) {
-            controller.enqueue(bytesOf(first!));
-            await Bun.sleep(4 * answerMs);
-            controller.enqueue(bytesOf(rest.join("")));
-            controller.close();
-          },
-        });
-        return new Response(body, { status: 206, headers: range });
-      }
       return new Promise<Response>(() => {});
     },
   });
@@ -803,22 +801,10 @@ suite("An object storage that never answers", () => {
   useObjectStorage({ "storage.endpoint": `http://127.0.0.1:${silent.port}` });
   beforeEach(async () => {
     asked.length = 0;
-    sends = "";
     await sql`DELETE FROM files.content_deletions`;
   });
   const answerMs = 250;
   const impatient: ContentStore = { file: (key) => contentStore.file(key), answerMs };
-  const existing = async (storage: string, size: number) => {
-    const [id, version] = [crypto.randomUUID(), crypto.randomUUID()];
-    await sql`
-      WITH entry AS (
-        INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-        VALUES (${id}::uuid, ${storage}::uuid, ${storage}::uuid, 'a.txt', ${version}::uuid)
-      )
-      INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
-      VALUES (${id}::uuid, ${version}::uuid, gen_random_uuid(), ${size}::bigint, sha256(''))`;
-    return { id, version };
-  };
 
   test("the limit lies between a slow answer and the end of the request", () => {
     expect(ANSWER_MS).toBeGreaterThan(15_000);
@@ -828,7 +814,7 @@ suite("An object storage that never answers", () => {
 
   test("a download, whole or in part, ends with a message", async () => {
     const { caller, storage } = await setUp();
-    const { id } = await existing(storage, 3);
+    const { id } = await versionOf(storage, 3);
     // Without a signal of the caller too, as for somebody who waits patiently.
     const { signal: _, ...alone } = caller;
     for (const reader of [caller, alone])
@@ -843,19 +829,9 @@ suite("An object storage that never answers", () => {
     expect(asked).toEqual(["GET", "GET", "GET", "GET"]);
   });
 
-  test("a download that has begun is not cut off, however slowly it goes on", async () => {
-    const { caller, storage } = await setUp();
-    sends = "content";
-    const { id } = await existing(storage, sends.length);
-    const opened = await openFile(caller, id, impatient);
-    const content = opened.ok && (await opened.data.read({ start: 0, endExclusive: sends.length }));
-    if (!content || !content.ok) throw new Error("Reading failed");
-    expect(await new Response(content.data).text()).toBe(sends);
-  });
-
   test("an upload and a replacement that arrived completely end with a message, and leave a note", async () => {
     const { owner, caller, storage } = await setUp();
-    const { id, version } = await existing(storage, 3);
+    const { id, version } = await versionOf(storage, 3);
     const refused = { ok: false, error: { code: "STORE_UNAVAILABLE", status: 503 } };
     expect(await createFileIn(caller, storage, { name: "b.txt" }, incomingOf("two"), impatient)).toMatchObject(refused);
     expect(await replaceFileIn(caller, id, { version }, incomingOf("two"), impatient)).toMatchObject(refused);
@@ -869,6 +845,156 @@ suite("An object storage that never answers", () => {
     expect(await sweep(impatient)).toEqual({ deleted: 0, kept: 0, failed: 1 });
     expect(asked).toEqual(["DELETE"]);
     expect(await queued()).toMatchObject([{ attempts: 1, last_error: "TimeoutError" }]);
+  });
+});
+
+suite("A download in pieces", () => {
+  // An object storage with one content, which can fail or fall silent in the middle of a later piece.
+  const content = pattern(5 * PIECE_BYTES + 5);
+  const asked: [number, number][] = [];
+  let later: "comes" | "fails" | "falls silent" = "comes";
+  const source = Bun.serve({
+    port: 0,
+    idleTimeout: 0,
+    fetch(request) {
+      const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "") ?? [];
+      const [start, endExclusive] = [Number(from), Number(to) + 1];
+      asked.push([start, endExclusive]);
+      const first = asked.length === 1;
+      if (!first && later === "fails") return new Response(null, { status: 500 });
+      const bytes = content.slice(start, endExclusive);
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (!first && later === "falls silent") {
+            controller.enqueue(bytes.subarray(0, 1000));
+            await new Promise((resolve) => request.signal.addEventListener("abort", resolve, { once: true }));
+          } else controller.enqueue(bytes);
+          controller.close();
+        },
+      });
+      const headers = { "content-range": `bytes ${from}-${to}/${content.length}`, "content-length": String(bytes.length) };
+      return new Response(body, { status: 206, headers });
+    },
+  });
+  source.unref();
+  afterAll(() => source.stop(true));
+  useObjectStorage({ "storage.endpoint": `http://127.0.0.1:${source.port}` });
+  beforeEach(() => {
+    asked.length = 0;
+    later = "comes";
+  });
+  const stored = async (size = content.length) => {
+    const { owner, caller, storage } = await setUp();
+    return { owner, caller, ...(await versionOf(storage, size)) };
+  };
+  const reading = async (caller: StorageCaller, id: string, contents: ContentStore, range = { start: 0, endExclusive: content.length }) => {
+    const opened = await openFile(caller, id, contents);
+    const read = opened.ok && (await opened.data.read(range));
+    if (!read || !read.ok) throw new Error("Reading failed");
+    return read.data;
+  };
+  const settled = async () => {
+    for (let round = 0; source.pendingRequests > 0 && round < 100; round++) await Bun.sleep(20);
+    return source.pendingRequests;
+  };
+
+  test("asks for every byte once, and for none too much", async () => {
+    const { owner, id } = await stored();
+    const piece = PIECE_BYTES;
+    const cases: [string | undefined, [number, number][]][] = [
+      [undefined, Array.from({ length: 6 }, (_, index) => [index * piece, Math.min((index + 1) * piece, content.length)])],
+      [`bytes=0-${piece - 1}`, [[0, piece]]],
+      [`bytes=7-${piece + 6}`, [[7, piece + 7]]],
+      [
+        `bytes=7-${piece + 7}`,
+        [
+          [7, piece + 7],
+          [piece + 7, piece + 8],
+        ],
+      ],
+      ["bytes=-1", [[content.length - 1, content.length]]],
+    ];
+    for (const [range, expected] of cases) {
+      asked.length = 0;
+      const answer = await download(owner, id, range ? { range } : {});
+      const { status } = answer;
+      const got = await answer.bytes();
+      const [start, end] = [expected[0]![0], expected.at(-1)![1]];
+      expect({
+        range,
+        status,
+        asked: asked.toSorted(([a], [b]) => a - b),
+        same: Bun.hash(got) === Bun.hash(content.subarray(start, end)),
+      }).toEqual({
+        range,
+        status: range ? 206 : 200,
+        asked: expected,
+        same: true,
+      });
+    }
+    asked.length = 0;
+    await request(owner, `/entries/${id}/content`, { method: "HEAD" });
+    const empty = await stored(0);
+    expect(await (await download(empty.owner, empty.id)).text()).toBe("");
+    expect(asked).toEqual([]);
+  });
+
+  test("a person may take longer than every limit, and no request to the object storage waits for them", async () => {
+    const { caller, id } = await stored();
+    // The limits of the platform for a request, which start at a minute, are here as short as the one of Files.
+    const limit = 1_000;
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const minute = spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms >= 60_000 ? limit : ms));
+    try {
+      const reader = (await reading(caller, id, { file: (key) => contentStore.file(key), answerMs: limit })).getReader();
+      const parts: Uint8Array[] = [];
+      for (;;) {
+        expect(await settled()).toBe(0);
+        // Only so many pieces are there before the person wants them.
+        expect(asked.length).toBeLessThanOrEqual(parts.length + PIECES_AHEAD);
+        // fixed wait: the person takes longer for each piece than any request may last.
+        await Bun.sleep(1.2 * limit);
+        const next = await reader.read();
+        if (next.done) break;
+        parts.push(next.value);
+      }
+      expect(Bun.hash(Buffer.concat(parts))).toBe(Bun.hash(content));
+    } finally {
+      minute.mockRestore();
+    }
+  });
+
+  test("a person who goes ends the requests for the next pieces", async () => {
+    const { caller, id } = await stored();
+    later = "falls silent";
+    const reader = (await reading(caller, id, contentStore)).getReader();
+    await reader.read();
+    for (let round = 0; asked.length < 1 + PIECES_AHEAD && round < 100; round++) await Bun.sleep(20);
+    expect(source.pendingRequests).toBe(PIECES_AHEAD);
+    await reader.cancel();
+    expect({ left: await settled(), asked: asked.length }).toEqual({ left: 0, asked: 1 + PIECES_AHEAD });
+  });
+
+  test("an object storage that falls silent in the middle ends the download within the limit", async () => {
+    const { caller, id } = await stored();
+    later = "falls silent";
+    const reader = (await reading(caller, id, { file: (key) => contentStore.file(key), answerMs: 500 })).getReader();
+    expect((await reader.read()).value?.byteLength).toBe(PIECE_BYTES);
+    await expect(reader.read()).rejects.toThrow("Object storage did not answer in time.");
+    expect(await settled()).toBe(0);
+  });
+
+  test("a part of a file never looks like the whole", async () => {
+    const { owner, id } = await stored();
+    later = "fails";
+    const server = listen();
+    try {
+      const answer = await fetch(new URL(`/api/files/entries/${id}/content`, server.url), { headers: owner.headers });
+      expect(answer.status).toBe(200);
+      await expect(answer.bytes()).rejects.toThrow();
+    } finally {
+      await server.stop(true);
+    }
   });
 });
 
