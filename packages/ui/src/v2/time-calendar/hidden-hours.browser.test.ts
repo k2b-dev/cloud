@@ -40,8 +40,8 @@ const tools = () => {
       title: document.querySelector<HTMLElement>(".k2-tcal-heading h2")!.innerText,
       step: document.querySelector<HTMLElement>(".k2-tcal")!.dataset.step,
       day: shown.querySelector<HTMLElement>("[data-day]")!.dataset.day!,
-      // px beside its place
-      off: Math.round(shown.getBoundingClientRect().left - left),
+      // px beside its place. `+ 0`: a hair to the left of it rounds to -0, which is not equal to 0.
+      off: Math.round(shown.getBoundingClientRect().left - left) + 0,
       hour: Math.round(hour * 10) / 10,
       minute: Math.round((scroller.scrollTop / hour) * 60),
       entries: [...shown.querySelectorAll<HTMLElement>("[data-entry]")].map((entry) => {

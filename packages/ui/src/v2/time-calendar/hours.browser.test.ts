@@ -39,7 +39,8 @@ const stand = (page: Page) =>
     const hour = net.getBoundingClientRect().height / 24;
     return {
       day: shown.querySelector<HTMLElement>("[data-day]")!.dataset.day!,
-      off: Math.round((shown.getBoundingClientRect().left - left) * 10) / 10,
+      // `+ 0`: a hair to the left of its place rounds to -0, which is not equal to 0.
+      off: Math.round((shown.getBoundingClientRect().left - left) * 10) / 10 + 0,
       hour,
       minute: Math.round((scroller.scrollTop / hour) * 60),
       head: head.getBoundingClientRect().height,

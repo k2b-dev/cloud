@@ -38,7 +38,9 @@ const top = (page: Page) =>
     const { top, bottom } = band.getBoundingClientRect();
     const rows = [...band.querySelectorAll<HTMLElement>(".k2-tcal-week")].map((row) => ({ row, box: row.getBoundingClientRect() }));
     const inside = rows.filter(({ box }) => box.bottom > top + 1 && box.top < bottom - 1);
-    return { week: inside[0]!.row.dataset.week, off: Math.round((inside[0]!.box.top - top) * 64) / 64, weeks: inside.length };
+    // `+ 0`: a hair above its place rounds to -0, which is not equal to 0.
+    const off = Math.round((inside[0]!.box.top - top) * 64) / 64 + 0;
+    return { week: inside[0]!.row.dataset.week, off, weeks: inside.length };
   });
 /**
  * Waits until the band stands on a whole week, the calendar names the same one, nothing glides any more, and the
