@@ -105,6 +105,31 @@ When you edit a repeating event, choose how far the change applies:
 - **This and future** splits the series from that instance onward.
 - **Entire series** changes the source event and its generated occurrences.
 
+A series that was cut with **This and future**, or by deleting an event and all
+later ones, ends after a number of events rather than on a date. Moving the
+whole series keeps that number.
+
+When a whole series moves, by dragging it or in its form, every event keeps its
+place in the series: the third event becomes the third event of the moved one.
+Deleted events stay deleted, and events you changed on their own, with their
+comments, move along.
+
+If you also change how often it repeats, or drag a series with fixed weekdays to
+another weekday, a deleted or changed event stays with its day instead, moved by
+as many days as the start. If the series has no event on that new day, the
+deleted event can come back.
+
+If the series also gets shorter, changed events behind its
+new end stay in the calendar. Comments on other events behind the end are kept
+and appear again when the series is long enough.
+If you and your Cloud installation are in different time zones, a deleted event
+can come back when the move crosses a clock change, so look over the series
+afterwards.
+
+**Delete item** in the details of a series deletes all its events, also the ones
+that were changed on their own. A changed event has details of its own, and
+deleting it there removes only that date. The question tells you which applies.
+
 ### Work together without taking the same task
 
 Choose **I'm on it** to claim an open, unblocked task and assign yourself.
