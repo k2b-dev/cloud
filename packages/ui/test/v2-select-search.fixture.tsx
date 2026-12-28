@@ -101,8 +101,8 @@ const TopicDialog = () => {
   );
 };
 
-/** `long`: the form with sixty topics to look through; `entered`: fields whose list opens with the focus. */
-export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered" | "dialog";
+/** `long`: the form with sixty topics to look through; `entered`: fields whose list opens with the focus; `line`: `oneLine`. */
+export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered" | "dialog" | "line";
 const sixty: SelectOption[] = Array.from({ length: 60 }, (_, index) => ({ value: `t${index}`, label: `Thema ${index + 1}` }));
 
 const Form = (props: { scene: Scene }) => {
@@ -228,6 +228,34 @@ const Entered = () => {
   );
 };
 
+/** People in a field that stays one line however many are chosen (`oneLine`). */
+const Line = () => {
+  const [open, setOpen] = createSignal(false);
+  const [chosen, setChosen] = createSignal<string[]>([]);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Neuer Chat</Button>
+      <Dialog title="Neuer Chat" open={open()} onOpenChange={setOpen} wide foot={<Button variant="primary">Starten</Button>}>
+        <Field label="Personen" hint="Sie sehen den Chat.">
+          <Select
+            multiple
+            oneLine
+            openOnFocus
+            placeholder="Personen auswählen"
+            noResults="Niemand gefunden"
+            value={chosen()}
+            onChange={setChosen}
+            load={load}
+          />
+        </Field>
+        <Field label="Name">
+          <Input />
+        </Field>
+      </Dialog>
+    </>
+  );
+};
+
 const PeopleDialog = () => {
   const [open, setOpen] = createSignal(false);
   const [chosen, setChosen] = createSignal<string[]>([]);
@@ -273,6 +301,8 @@ export const SelectSearchFixture = (props: { scene: Scene }) => (
           <Pick />
         ) : props.scene === "entered" ? (
           <Entered />
+        ) : props.scene === "line" ? (
+          <Line />
         ) : (
           <>
             <Form scene={props.scene} />

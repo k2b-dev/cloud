@@ -1,13 +1,12 @@
-import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
+import { PrincipalPicker } from "@k2b/cloud/access/v2";
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { Button, Choice, Dialog, Field, Input, List, Menu, type MenuEntry, Notice, Row, Text, useLocale } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
-import { MEMBER_PAGE_SIZE, type MemberPrincipal } from "../../service/contracts";
+import { Button, Choice, Dialog, Field, Input, List, Menu, type MenuEntry, Notice, Row, Text } from "@k2b/ui/v2";
+import { createSignal, For, type JSX, Show } from "solid-js";
+import { MEMBER_PAGE_SIZE } from "../../service/contracts";
 import { type AddPeopleProps, createAddPeople, DISCOVERABLE_FROM, QUIET_FROM } from "../AddPeopleDialog";
 import { createChannelForm, type EditProps } from "../ChannelDialogs";
 import { useChatMessages } from "../chat-dialog";
-import { listTime } from "../chat-format";
 import {
   accountKindLabel,
   type ChosenMember,
@@ -16,14 +15,12 @@ import {
   MemberSearch,
   removeChosen,
 } from "../MemberPicker";
-import { createNewChat, type NewChatProps } from "../NewChatDialog";
-import { chatV2Messages } from "./chat-v2-messages";
 import { type Shown, show } from "./chat-v2-show";
+import { membersOf, pickedOf } from "./picked-members";
 
-// New chat, Add people and a channel's audience on v2, loaded on demand with Chat's other v2 dialogs. Each one's state
+// Add people and a channel's audience on v2, loaded on demand with Chat's other v2 dialogs. Each one's state
 // and requests are v1's (`create…` in the v1 dialog's module), so both frames create and add the same way.
 
-export const openNewChatDialog = (props: NewChatProps) => show(props.locale, NewConversationDialogV2, props);
 export const openAddPeopleDialog = (props: AddPeopleProps) => show(props.locale, AddPeopleDialogV2, props);
 export const openChannelDialog = (props: EditProps) => show(props.locale, ChannelDialogV2, props);
 
@@ -48,21 +45,12 @@ const chosenFace = (member: ChosenMember) =>
         },
       };
 
-/** A principal a chat can take: a person, a group or a service account (no audience such as everyone signed in). */
-const isMember = (principal: PickedPrincipal["principal"]): principal is MemberPrincipal =>
-  principal.type === "user" || principal.type === "group" || principal.type === "service_account";
-
 /**
- * The people and groups of a new chat or an addition. A full account picks them with the platform's v2 picker (chips,
+ * The people and groups of an addition. A full account picks them with the platform's v2 picker (chips,
  * and "Add" that searches the directory); a chat takes one page of new entries per request.
  */
 function MembersV2(props: MemberPickerProps): JSX.Element {
   const t = useChatMessages();
-  const picked = (): PickedPrincipal[] =>
-    props.chosen.map((member) => ({
-      principal: member.principal,
-      display: { displayName: member.displayName, ...(member.serviceAccountKind ? { serviceAccountKind: member.serviceAccountKind } : {}) },
-    }));
   return (
     <Show
       when={props.guest}
@@ -70,24 +58,8 @@ function MembersV2(props: MemberPickerProps): JSX.Element {
         <Field label={t().people}>
           <PrincipalPicker
             label={t().people}
-            value={picked()}
-            onChange={(value) =>
-              props.onChange(
-                value
-                  .flatMap(({ principal, display }) =>
-                    isMember(principal)
-                      ? [
-                          {
-                            principal,
-                            displayName: display.displayName,
-                            ...(display.serviceAccountKind ? { serviceAccountKind: display.serviceAccountKind } : {}),
-                          },
-                        ]
-                      : [],
-                  )
-                  .slice(0, MEMBER_PAGE_SIZE),
-              )
-            }
+            value={pickedOf(props.chosen)}
+            onChange={(picked) => props.onChange(membersOf(picked).slice(0, MEMBER_PAGE_SIZE))}
             existing={[...props.excluded]}
             allowServiceAccounts
             serviceAccountFilter={chatAccountFilter(props.conversationId)}
@@ -136,157 +108,6 @@ function GuestMembersV2(props: MemberPickerProps): JSX.Element {
       </Show>
     </>
   );
-}
-
-/**
- * New chat: a chat with chosen people, or a channel that people find and join. A chat with exactly the same people
- * may exist: then its rows come first, the most recently active on top, and opening one is the main action.
- */
-export function NewConversationDialogV2(props: NewChatProps & Shown<string>): JSX.Element {
-  const t = useChatMessages();
-  const locale = useLocale();
-  const v2t = () => chatV2Messages.resolve([locale()]).t;
-  const [kind, setKind] = createSignal<"chat" | "channel">("chat");
-  // Each form keeps its state while it shows; switching starts the other one fresh, as v1's switch does.
-  const chat = createMemo(() => (kind() === "chat" ? createNewChat(props) : undefined));
-  const channel = createMemo(() => (kind() === "channel" ? createChannelForm({ ...props, close: props.close }) : undefined));
-  const busy = () => chat()?.busy() || channel()?.busy() || false;
-  const now = new Date();
-  return (
-    <Dialog
-      title={t().newChat}
-      open={props.open}
-      onOpenChange={(open) => {
-        if (!open && !busy()) props.close();
-      }}
-      foot={
-        <>
-          <Show when={chat()}>{(form) => <NewChatFoot form={form()} />}</Show>
-          <Show when={channel()}>{(form) => <ChannelFoot form={form()} creating />}</Show>
-        </>
-      }
-    >
-      <Show when={!chat()?.matches()}>
-        <Choice
-          name="kind"
-          label={v2t().newKind}
-          value={kind()}
-          disabled={busy()}
-          options={[
-            { value: "chat", label: t().chatChoice },
-            { value: "channel", label: t().channelChoice },
-          ]}
-          onChange={(value) => {
-            if (value === "chat" || value === "channel") setKind(value);
-          }}
-        />
-      </Show>
-      <Show when={chat()}>
-        {(form) => (
-          <Show
-            when={form().matches()}
-            fallback={
-              <>
-                <MembersV2
-                  guest={props.guest}
-                  chosen={form().chosen()}
-                  excluded={[{ type: "user", userId: props.viewerId }]}
-                  people={props.store.people}
-                  disabled={form().busy() || !!form().intent.pending()}
-                  onChange={form().setChosen}
-                />
-                <Show when={form().chosen().length === 0}>
-                  <Text type="meta">{t().selfChatHint}</Text>
-                </Show>
-                <Field label={t().name} hint={t().optionalName}>
-                  <Input
-                    maxLength={80}
-                    value={form().name()}
-                    disabled={form().busy() || !!form().intent.pending()}
-                    onKeyDown={enterSaves(() => void form().create(false))}
-                    onInput={form().setName}
-                  />
-                </Field>
-              </>
-            }
-          >
-            {(found) => (
-              <>
-                <Text>{found().length === 1 ? t().existingChat : t().existingChats}</Text>
-                <List label={t().existingChatsLabel}>
-                  <For each={found()}>
-                    {(match) => (
-                      <Row
-                        avatar={{ name: match.title }}
-                        lines={[match.title, match.archived ? t().archived : ""]}
-                        time={listTime(match.lastActivityAt, now, { ...props.dateConfig, locale: locale() })}
-                        onOpen={() => {
-                          if (!form().busy() && !form().intent.pending()) props.close(match.id);
-                        }}
-                      />
-                    )}
-                  </For>
-                </List>
-              </>
-            )}
-          </Show>
-        )}
-      </Show>
-      <Show when={channel()}>{(form) => <ChannelFieldsV2 form={form()} guest={props.guest} />}</Show>
-      <Show when={chat()?.contactConflict()}>
-        <Notice tone="bad">{t().createContactConflict}</Notice>
-      </Show>
-      <Show when={chat()?.intent.pending() && !chat()?.busy() && !chat()?.contactConflict()}>
-        <Notice tone="warn">{t().createRecovery}</Notice>
-      </Show>
-      <Show when={chat()?.error()}>
-        <Notice tone="bad">{chat()?.error()}</Notice>
-      </Show>
-    </Dialog>
-  );
-
-  function NewChatFoot(foot: { form: ReturnType<typeof createNewChat> }) {
-    const form = foot.form;
-    return (
-      <Show
-        when={form.matches()}
-        fallback={
-          <>
-            <Button disabled={form.busy()} onClick={form.cancel}>
-              {form.contactConflict() ? t().close : t().cancel}
-            </Button>
-            <Button variant="primary" busy={form.busy()} disabled={form.contactConflict()} onClick={() => void form.create(false)}>
-              {form.intent.pending() && !form.contactConflict() ? t().retry : t().startChat}
-            </Button>
-          </>
-        }
-      >
-        {(found) => (
-          <>
-            <Show
-              when={!form.intent.pending()}
-              fallback={
-                <Button disabled={form.busy()} onClick={form.cancel}>
-                  {t().cancel}
-                </Button>
-              }
-            >
-              <Button disabled={form.busy()} onClick={form.back}>
-                {t().back}
-              </Button>
-            </Show>
-            <Button busy={form.busy()} onClick={() => void form.create(true)}>
-              {form.intent.pending() ? t().retry : t().createAnyway}
-            </Button>
-            {/* The most recently active match is the one the person most likely means. */}
-            <Button variant="primary" disabled={form.busy() || !!form.intent.pending()} onClick={() => props.close(found()[0]?.id)}>
-              {t().openExisting}
-            </Button>
-          </>
-        )}
-      </Show>
-    );
-  }
 }
 
 /**
@@ -390,7 +211,7 @@ export function ChannelDialogV2(props: EditProps & Shown<string>): JSX.Element {
       onOpenChange={(open) => {
         if (!open && !form.busy()) props.close();
       }}
-      foot={<ChannelFoot form={form} creating={!props.conversation} />}
+      foot={<ChannelFoot form={form} />}
     >
       <ChannelFieldsV2 form={form} guest={props.guest} />
     </Dialog>
@@ -399,7 +220,7 @@ export function ChannelDialogV2(props: EditProps & Shown<string>): JSX.Element {
 
 type ChannelForm = ReturnType<typeof createChannelForm>;
 
-function ChannelFoot(props: { form: ChannelForm; creating: boolean }): JSX.Element {
+function ChannelFoot(props: { form: ChannelForm }): JSX.Element {
   const form = props.form;
   const t = form.t;
   return (
@@ -408,7 +229,7 @@ function ChannelFoot(props: { form: ChannelForm; creating: boolean }): JSX.Eleme
         {t().cancel}
       </Button>
       <Button variant="primary" busy={form.busy()} disabled={!form.busy() && !form.canSave()} onClick={() => void form.save()}>
-        {props.creating ? (form.recovering() ? t().retry : t().newChannel) : t().save}
+        {t().save}
       </Button>
     </>
   );

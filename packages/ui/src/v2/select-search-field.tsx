@@ -44,7 +44,7 @@ export const isSearched = (select: SelectSearchProps) => select.load !== undefin
 
 export type FieldParts = { Chips: SlotComponent; Chip: SlotComponent; Input: SlotComponent; Trigger: SlotComponent };
 
-/** The field: chips before the text with `multiple`, the chosen value as the text itself otherwise. */
+/** The field: chips before the text with `multiple`, the chosen value (or the names of `oneLine`) as the text itself otherwise. */
 export const SearchField = (props: {
   model: SearchModel;
   parts: FieldParts;
@@ -78,6 +78,13 @@ export const SearchField = (props: {
   });
   const clearable = () => one() !== undefined && !field?.required && !select.disabled;
   const searched = isSearched(select);
+  /** The chosen names of a field that stays one line. They stand in the empty input, and typing takes their place. */
+  const line = () =>
+    select.oneLine
+      ? values()
+          .map((value) => model.entry(value).label)
+          .join(", ")
+      : "";
   // the words of the empty field: beside chips they would only stand in the way, except where they say that the field
   // searches; a chosen name covers them
   const invites = () => {
@@ -117,7 +124,7 @@ export const SearchField = (props: {
       ref={(element: HTMLElement) => {
         if (element instanceof HTMLInputElement) model.hold(element);
       }}
-      placeholder={invites() ? select.placeholder : undefined}
+      placeholder={line() || (invites() ? select.placeholder : undefined)}
       aria-labelledby={field?.label}
       aria-label={field?.label ? undefined : select.label}
       aria-describedby={
@@ -159,6 +166,13 @@ export const SearchField = (props: {
       </Show>
     </>
   );
+  const Chosen = () => (
+    <Show when={select.multiple && values().length}>
+      <span class="k2-hidden-text" id={chosenId}>
+        {t().chosenCount({ count: values().length })} {line()}
+      </span>
+    </Show>
+  );
   const Lead = () => (
     <Show when={!props.picker && searched && !face() && !waits()}>
       <Icon name={props.failed ? "alert-circle" : "search"} />
@@ -166,7 +180,7 @@ export const SearchField = (props: {
   );
   return (
     <Show
-      when={select.multiple}
+      when={select.multiple && !select.oneLine}
       fallback={
         <span
           ref={wire}
@@ -176,6 +190,7 @@ export const SearchField = (props: {
           data-combobox=""
           data-searched={searched ? "" : undefined}
           data-face={face() ? "" : undefined}
+          data-names={line() ? "" : undefined}
           data-variant={select.variant}
           data-invalid={field?.invalid ? "" : undefined}
           data-disabled={select.disabled ? "" : undefined}
@@ -193,6 +208,7 @@ export const SearchField = (props: {
               <span class="k2-skel" />
             </span>
           </Show>
+          <Chosen />
           <Text />
           <End />
         </span>
@@ -252,11 +268,7 @@ export const SearchField = (props: {
             );
           }}
         </For>
-        <Show when={values().length}>
-          <span class="k2-hidden-text" id={chosenId}>
-            {t().chosenCount({ count: values().length })}
-          </span>
-        </Show>
+        <Chosen />
         <Text />
         <Show
           when={!props.picker}

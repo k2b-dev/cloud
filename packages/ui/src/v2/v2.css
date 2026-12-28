@@ -9303,6 +9303,10 @@
   align-items: baseline;
   text-align: start;
 }
+/* a button that is no menu has its words in the middle */
+.k2-ui .k2-btn:not([data-menu]) > .k2-btn-label[data-reserve] {
+  justify-items: center;
+}
 .k2-ui .k2-btn-label[data-reserve]::after {
   grid-area: 1 / 1;
 }
@@ -11009,7 +11013,8 @@
   align-self: center;
   display: flex;
 }
-.k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
+.k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action),
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version > .k2-field:where(:only-child) > :is(.k2-field-label, .k2-field-action) {
   align-self: end;
 }
 /* its parts stand at its top: a grid that stretches the field (a neighbour with a hint is taller) never moves its
@@ -11056,8 +11061,13 @@
 .k2-ui .k2-fswap-version > .k2-frow {
   padding: 0;
 }
+/* a list has the edge in its rows: it runs to the column's edges here too, as it does beside the fields of a form */
+.k2-ui .k2-fswap-version > .k2-list {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
 /* as a cell of a row, the one field of a version stands on the row's lines: labels, controls and hints. Several fields
-   stand below each other, and the height they need more goes under the controls of the row, not between them. */
+   stand below each other, and the height they need more goes under the controls of the row, not between them. Not in a
+   row with `end`: its fields stand in a row of their own, which these rules do not reach. */
 .k2-ui .k2-frow:where(:has(> .k2-fswap)) {
   grid-template-rows: minmax(20px, auto) auto 1fr;
 }
@@ -11070,6 +11080,15 @@
   grid-row: 1 / -1;
   grid-template-rows: subgrid;
   row-gap: 4px;
+}
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version > .k2-field:where([data-unlabelled]:only-child) {
+  grid-row: 2 / -1;
+}
+/* words that stand there instead of a control, such as what happens without a name, stand in its middle */
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version > .k2-field:where([data-unlabelled]:only-child) > .k2-text {
+  display: block;
+  min-height: var(--k2-h-control);
+  align-content: center;
 }
 /* a form reads down one column of a fixed width: its fields never run across a wide pane (settings stand as rows) */
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside, .k2-fswap) {
@@ -11634,6 +11653,15 @@
   text-overflow: ellipsis;
 }
 .k2-ui .k2-input[data-search-select] > input {
+  text-overflow: ellipsis;
+}
+/* several chosen names in a field that stays one line read as its value, not as its invitation */
+.k2-ui .k2-input[data-names]:not([data-disabled]) > input::placeholder {
+  color: inherit;
+}
+/* cut at their end while the field has the focus too, where a browser stops doing so for the text itself */
+.k2-ui .k2-input[data-names] > input::placeholder {
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 .k2-ui .k2-select-open {
@@ -21975,10 +22003,12 @@
   .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field:where([data-unlabelled]) {
     grid-template-rows: none;
   }
-  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field > .k2-field-label {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field > .k2-field-label,
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > fieldset > .k2-fswap-version > .k2-field > .k2-field-label {
     align-self: center;
   }
-  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field > .k2-field-action {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-field > .k2-field-action,
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > fieldset > .k2-fswap-version > .k2-field > .k2-field-action {
     align-self: auto;
   }
   .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap {
@@ -21988,6 +22018,9 @@
   .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > fieldset > .k2-fswap-version > .k2-field {
     grid-row: auto;
     grid-template-rows: minmax(20px, auto) auto auto;
+  }
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > fieldset > .k2-fswap-version > .k2-field:where([data-unlabelled]) {
+    grid-template-rows: none;
   }
   .k2-ui .k2-frow[data-pair] {
     column-gap: 10px;

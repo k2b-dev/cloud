@@ -71,10 +71,16 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // the text a person types; while there is none the field shows what is chosen
   const [draft, setDraft] = createSignal<string>();
   const text = () => (draft() ?? "").trim();
+  const [begins, setBegins] = createSignal<readonly string[]>([]);
+  const begin = (chosen: readonly string[]) => select.oneLine && setBegins(chosen);
   const searching = () => remote && (found.phase() === "waiting" || found.phase() === "loading");
 
-  const settled = (options: readonly SelectOption[], more: boolean): View =>
-    options.length ? { kind: "list", options: options.slice(0, limit()), more } : { kind: "none" };
+  const settled = (options: readonly SelectOption[], more: boolean): View => {
+    // a field of one line has no chips: its list begins with what was chosen when it opened
+    const first = text() ? [] : begins().map(model.entry);
+    const rest = options.filter((option) => !first.some(({ value }) => value === option.value)).slice(0, limit());
+    return first.length || rest.length ? { kind: "list", options: [...first, ...rest], more } : { kind: "none" };
+  };
   const matches = createMemo(() => (select.options ?? []).map(optionOf).filter((option) => optionMatches(option, text())));
   // The last answer stays while the next search waits and loads, until its placeholders show. A list that opens starts
   // with nothing: what an earlier search found is no answer to this one.
@@ -114,6 +120,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     fresh = true;
     if (listed && remote && !text()) found.run("");
     if (!picker) setSide(sideOf(frame, height()));
+    begin(values());
     setOpen(true);
     // typing takes the place of the chosen value
     const input = model.input();
@@ -149,10 +156,11 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       else if (gone !== undefined) announce(t().valueRemoved({ label: labelOf(gone) }));
     }
     // only a press or Enter on an option takes it, and only Backspace takes a chip; emptied text chooses nothing
-    if (reason === "item-press" || reason === "remove-press") model.choose(next);
+    if (reason === "item-press" || (reason === "remove-press" && !select.oneLine)) model.choose(next);
     // A list that stays open returns to the first page. Other remote searches close with their answer.
     if ((picker || (paged && many)) && reason === "item-press") {
       if (text() && remote) {
+        begin(next);
         found.run("");
         // the list starts over with nothing marked: a second Enter changes nothing
         if (!picker) combo.highlight(null);
@@ -176,7 +184,9 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const marked = (value: string | null) =>
     untrack(() => {
       if (picker || !many || !remote || walking || value === null || !values().includes(value)) return;
-      const next = options().find((option) => !option.disabled && !values().includes(option.value));
+      // where the list begins with the chosen ones, a jump past them would hide them
+      const next =
+        begins().length && !text() ? undefined : options().find((option) => !option.disabled && !values().includes(option.value));
       combo.highlight(next ? { value: next.value } : null);
     });
   const combo = useCombobox(() => {

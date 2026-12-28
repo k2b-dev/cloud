@@ -1,6 +1,6 @@
-import { Chip, Inline, Lookup, Popover, Text, useLocale } from "@k2b/ui/v2";
+import { Chip, Inline, Lookup, Popover, Select, Text, useLocale } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, mergeProps, Show } from "solid-js";
 import type { Principal, ServiceAccountKind } from "../contracts/shared";
 import { accessMessages } from "./messages";
 import { principalFace } from "./principal-face";
@@ -22,6 +22,14 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
   onChange: (value: PickedPrincipal[]) => void;
   /** One principal at a time: a pick replaces the one before. Several by default. */
   single?: boolean;
+  /**
+   * The picker is one field that keeps its height however many are chosen, for a dialog that must not move: their names
+   * stand in one line, and the list opens with the chosen ones and the first entries of the directory. These are the
+   * words of the empty field, such as "Choose people". Not with `single`.
+   */
+  oneLine?: string;
+  /** The one line of the open list when nothing matches; with `oneLine`. */
+  noResults?: string;
   disabled?: boolean;
 };
 
@@ -33,11 +41,16 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
  * search aborts the one before; each match shows its face (a person's avatar, a group's or a Code account's mark) and
  * its kind. A principal already on the list (`existing`) stays in the results with `takenReason`, dimmed, or is left
  * out without one. Service accounts are offered by default (`allowServiceAccounts`); restricting them needs a
- * documented reason (`principal-picker-kinds`).
+ * documented reason (`principal-picker-kinds`). With `oneLine` the same search stands in a `Select` of one line.
  */
 export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const locale = useLocale();
   const t = () => accessMessages.resolve([locale()]).t;
+  const options = mergeProps(props, {
+    get browse() {
+      return props.oneLine !== undefined;
+    },
+  });
   // What the last search found, by key, so a pick knows its principal and face. The chosen ones come from `value`
   // itself, also when the caller set it after mount (a restored draft); a newer search replaces the older results.
   let found = new Map<string, PickedPrincipal>();
@@ -58,7 +71,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
     face: principalFace(picked.principal, picked.display.displayName, picked.display),
   });
   const load = async (query: string, context: { signal: AbortSignal; limit: number }) => {
-    const entries = await searchPrincipals(query, props, context.signal, locale());
+    const entries = await searchPrincipals(query, options, context.signal, locale());
     const existing = new Set(props.existing?.map(principalKey));
     const items: LookupItem[] = [];
     const results = new Map<string, PickedPrincipal>();
@@ -97,7 +110,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   };
   const remove = (picked: PickedPrincipal) =>
     props.onChange(props.value.filter((other) => principalKey(other.principal) !== principalKey(picked.principal)));
-  return (
+  const Chips = () => (
     // the chips and the add button wrap in a narrow field rather than run past its edge
     <Inline wrap>
       <For each={props.value}>
@@ -136,5 +149,24 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
         <Text muted>{t().nobodyChosen}</Text>
       </Show>
     </Inline>
+  );
+  return (
+    <Show when={props.oneLine} fallback={<Chips />}>
+      {(placeholder) => (
+        <Select
+          multiple
+          oneLine
+          openOnFocus
+          label={props.label}
+          placeholder={placeholder()}
+          noResults={props.noResults}
+          value={keys()}
+          onChange={pick}
+          known={props.value.map(pickedItem)}
+          load={load}
+          disabled={props.disabled}
+        />
+      )}
+    </Show>
   );
 }

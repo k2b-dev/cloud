@@ -62,11 +62,12 @@ const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch, bus
     await asleep?.(page);
     await page.addScriptTag({ content: client });
     if (scene === "entered") await page.getByRole("button", { name: "Neue Aufgabe" }).click();
+    if (scene === "line") await page.getByRole("button", { name: "Neuer Chat" }).click();
     // the behaviour takes over once the browser is idle
     if (scene !== "picker" && !busy)
       await page.waitForFunction(
         (count) => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= count,
-        scene === "entered" ? 3 : 7,
+        scene === "line" ? 1 : scene === "entered" ? 3 : 7,
       );
     await settled(page);
     await run(page);
@@ -291,6 +292,60 @@ for (const width of [1440, 390])
       await settled(page);
       expect((await box(page, "Themen").boundingBox())!.height).toBe(height);
       await shot(page, `entered-topics-${width}`);
+    });
+  }, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: a field of one line keeps its height with every choice, and its list begins with the chosen ones`, async () => {
+    await withPage({ scene: "line", width, touch: width === 390 }, async (page) => {
+      const people = field(page, "Personen");
+      const dialog = page.getByRole("dialog", { name: "Neuer Chat" });
+      const places = async () => {
+        await settled(page);
+        return Promise.all([
+          dialog.boundingBox(),
+          box(page, "Personen").boundingBox(),
+          page.getByRole("textbox", { name: "Name" }).boundingBox(),
+        ]);
+      };
+      const names = () => people.getAttribute("placeholder");
+      const before = await places();
+      expect(await names()).toBe("Personen auswählen");
+      await people.click();
+      await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+      const eight = ["Alt", "Brandt", "Conrad", "Dörr", "Engel", "Falk", "Gruber", "Haas"].map((family) => `Ada ${family}`);
+      // the list stays open and nothing changes its place while a person picks
+      for (const name of eight.toReversed()) await page.getByRole("option", { name, exact: true }).click();
+      expect(await rows(page)).toEqual(eight);
+      expect(await names()).toBe(eight.toReversed().join(", "));
+      // typing takes the place of the names, and a choice brings them back
+      await search(page, "Personen", "clara h", "Clara Haas");
+      await page.keyboard.press("Enter");
+      await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+      expect(await people.inputValue()).toBe("");
+      const nine = [...eight.toReversed(), "Clara Haas"];
+      expect((await rows(page)).slice(0, 9)).toEqual(nine);
+      // Backspace shows nothing it could take, so it takes nothing
+      await page.keyboard.press("Backspace");
+      expect(await names()).toBe(nine.join(", "));
+      await shot(page, `line-open-${width}`);
+      // the list is where a chosen one is taken out again, and it stays in its place there
+      await page.getByRole("option", { name: "Ada Haas", exact: true }).click();
+      expect(await names()).toBe(nine.slice(1).join(", "));
+      expect((await rows(page)).slice(0, 9)).toEqual(nine);
+      await page.keyboard.press("Escape");
+      await list(page).waitFor({ state: "detached" });
+      expect(await places()).toEqual(before);
+      const described = await people.evaluate((input) =>
+        (input.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent),
+      );
+      expect(described).toEqual(["Sie sehen den Chat.", `8 ausgewählt ${nine.slice(1).join(", ")}`]);
+      await shot(page, `line-closed-${width}`);
+      // opened again, the chosen ones lead the list, all marked
+      await page.keyboard.press("ArrowDown");
+      await opened(page);
+      expect((await rows(page)).slice(0, 8)).toEqual(nine.slice(1));
+      expect(await list(page).locator('[aria-selected="true"]').count()).toBe(8);
     });
   }, 30_000);
 

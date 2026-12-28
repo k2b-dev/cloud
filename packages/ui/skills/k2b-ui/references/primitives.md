@@ -1597,6 +1597,8 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   is about, such as a row's title: its name is its own words, then those;
   `Row` does this for its `action`), `evenDigits` (words with
   a day or number that changes while the button shows keep their width),
+  `reserve` (the other words the button can show, such as "Try again" on
+  a dialog's "Start chat": it is as wide as the longest from the start),
   `flush` (a `ghost` or `text` button
   with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
@@ -1782,6 +1784,10 @@ For mutation outcomes follow [Changes](data.md#changes).
   for a set people know, such as the people and tags of one space: the list
   opens as soon as someone enters the field, `load` brings its first page
   for the empty text, and the arrow takes the place of the magnifier.
+  `oneLine`, with `multiple`, `load` and `openOnFocus`, keeps the field one
+  line for a dialog that must not move: the chosen names stand in it
+  instead of chips, the open list begins with them and is where one is
+  taken out, and the `Field`'s hint says how many there are.
   `placeholder` is required and says what is searched ("Search people").
   `known` names the chosen values for the first picture, `resolve` finds
   missing names, `limit` (8, with `options` 50, at most 50) and `minChars` (1) shape the

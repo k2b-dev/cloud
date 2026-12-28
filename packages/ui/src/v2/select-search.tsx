@@ -218,7 +218,7 @@ export const SelectSearch = (props: {
       else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         reach();
-      } else if (event.key === "Backspace" && select.multiple && last !== undefined && !input.value) {
+      } else if (event.key === "Backspace" && select.multiple && !select.oneLine && last !== undefined && !input.value) {
         event.preventDefault();
         model.remove(last);
       }

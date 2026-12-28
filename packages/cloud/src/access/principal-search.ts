@@ -38,6 +38,8 @@ export type PrincipalSearchOptions = {
   signedIn?: { label: string; description: string };
   takenReason?: (principal: Principal) => string | undefined;
   findServiceAccount?: (handle: string, signal: AbortSignal) => Promise<FoundServiceAccount | null>;
+  /** Without a search text, the first entries the viewer may see. A search starts at two letters otherwise. */
+  browse?: boolean;
 };
 
 /**
@@ -88,7 +90,7 @@ export async function searchPrincipals(
         badge: t.codeServiceAccount,
       });
     }
-  } else if (search.length >= 2) {
+  } else if (search.length >= 2 || options.browse) {
     const url = new URL("/api/accounts/entities", window.location.origin);
     url.searchParams.set("search", search);
     const kinds = (options.kinds ?? ["user", "group"]).join(",");
