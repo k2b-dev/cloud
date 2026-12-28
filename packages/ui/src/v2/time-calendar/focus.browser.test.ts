@@ -50,7 +50,7 @@ const works = async (page: Page) => {
   return (await from()) > before;
 };
 /**
- * Waits until the picture has not moved for a while, the weeks or the hours that zooming led to. A band that stretches or
+ * Waits until the picture has not moved for a while, the weeks, the hours or the year that zooming led to. A band that stretches or
  * straightens itself is not there yet, and after a gesture it stands still for up to 0.8 seconds before it does. As long as
  * a gesture lasts, the slider leans with it and glides to its step only afterwards. It counts how often it has looked and
  * not the time: a busy machine can hold a page for a second, and nothing has moved then because nothing could.
@@ -60,10 +60,10 @@ const rested = async (page: Page, cause: string) => {
   await page.evaluate(
     async (looks) => {
       const at = () => {
-        const shown = document.querySelector<HTMLElement>(".k2-tcal-band, .k2-tcal-hours-scroll")!;
+        const shown = document.querySelector<HTMLElement>(".k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-year")!;
         const { scrollLeft, scrollTop, scrollHeight, style, dataset } = shown;
         const leans = document.querySelector(".k2-tcal-slider")!.hasAttribute("data-dragging");
-        return `${shown.className} ${scrollLeft} ${scrollTop} ${scrollHeight} ${style.gridAutoRows} ${leans} ${dataset.free}`;
+        return `${shown.className} ${scrollLeft} ${scrollTop} ${scrollHeight} ${style.gridAutoRows} ${style.transform} ${leans} ${dataset.free}`;
       };
       for (let [before, same, tries] = [at(), 0, 0]; tries < 200; tries++) {
         await new Promise((done) => setTimeout(done, 50));

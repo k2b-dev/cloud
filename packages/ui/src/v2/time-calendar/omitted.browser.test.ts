@@ -24,7 +24,7 @@ const CASES = [
   { gives: "only their number", events: [], omitted: { [KEY]: 9 } },
   { gives: "two events and the number of the others", events: all.slice(0, 2), omitted: { [KEY]: 7 } },
 ];
-/** Where each picture shows the entries of a day, and what marks a day in it. Days with hours are not drawn yet. */
+/** Where each picture shows the entries of a day, and what marks a day in it. */
 const DAY = `.k2-tcal-area [data-day="${KEY}"]`;
 const LIST = `[data-list-day="${KEY}"]`;
 const PICTURES: { step: TimeCalendarStep; size: typeof WIDE; entries: string; mark: string }[] = [

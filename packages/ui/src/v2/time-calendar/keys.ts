@@ -165,15 +165,17 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
   /**
    * After every change of the place a focused day is the chosen one, or the one where the Tab key stops when someone only
    * rolled past the chosen day. So the next key counts for what the picture shows, whatever led there. An entry keeps the
-   * focus while someone only rolls and it still shows. `id`: the entry that had it before.
+   * focus while someone only rolls and it still shows, and so does "+n more", which can stand for one. `id` and `key`: the
+   * entry that had it before, and its day.
    */
-  const follow = (chose: boolean, id: string | undefined) => {
-    // Its week, year or view is gone. An entry can stand in the new picture as well.
-    if (!document.activeElement || document.activeElement === document.body) clicks.nearest(id, undefined)?.focus({ preventScroll: true });
+  const follow = (chose: boolean, id: string | undefined, key: string | undefined) => {
+    // Its week, year or view is gone. An entry can stand in the new picture as well, or behind "+n more" of its day.
+    if (!document.activeElement || document.activeElement === document.body) clicks.nearest(id, key)?.focus({ preventScroll: true });
     const focused = document.activeElement;
     const cell = focused instanceof HTMLElement && root.contains(focused) && focused.closest<HTMLElement>(".k2-tcal-area [data-day]");
     if (!cell) return;
     const entry = focused.dataset.entry === undefined ? undefined : clicks.entryOf(focused.dataset.entry);
+    const isDay = !entry && focused.dataset.more === undefined;
     const own = dayOfKey(cell.dataset.day!);
     const [first, last] = [entry?.first ?? own, entry?.last ?? own];
     const [{ from, to }, chosen] = [calendar.visible(), calendar.day()];
@@ -181,7 +183,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     // The hours keep the page that leaves beside the new one, hidden from everyone.
     if (!focused.closest("[aria-hidden]")) {
       if (shows && first <= chosen && last >= chosen) return;
-      if ((!shows || (entry && !chose)) && first < to && last >= from) return;
+      if ((!shows || (!isDay && !chose)) && first < to && last >= from) return;
     }
     (shows ? dayCell(chosen) : clicks.nearest(undefined, undefined))?.focus({ preventScroll: true });
   };
@@ -193,8 +195,9 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
         const chose = before?.[1] !== day;
         const focused = document.activeElement;
         if (!(focused instanceof HTMLElement) || !root.querySelector(".k2-tcal-area")?.contains(focused)) return;
-        const { entry } = focused.dataset;
-        queueMicrotask(() => follow(chose, entry));
+        const { entry, more } = focused.dataset;
+        const key = entry === undefined ? more : focused.closest<HTMLElement>("[data-day]")?.dataset.day;
+        queueMicrotask(() => follow(chose, entry, key));
       },
       { defer: true },
     ),

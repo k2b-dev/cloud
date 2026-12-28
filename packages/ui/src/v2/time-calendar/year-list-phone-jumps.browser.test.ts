@@ -83,8 +83,8 @@ const VIEWS: Record<string, View> = {
   "week on a phone": { step: "week", size: PHONE, near: "2027-03-24", far: "2027-09-15" },
   list: { step: "list", size: PHONE },
 };
-const opened = ({ step, size }: View, run: (page: Page) => Promise<void>) =>
-  pages.open({ views: "real", events: shopEvents(), step, date: TODAY }, { ...size, touch: true }, async (page) => {
+const opened = ({ step, size }: View, run: (page: Page) => Promise<void>, touch = true) =>
+  pages.open({ views: "real", events: shopEvents(), step, date: TODAY }, { ...size, touch }, async (page) => {
     await page.evaluate(`window.look = ${look}; window.play = ${play}`);
     await run(page);
   });
@@ -210,21 +210,26 @@ test.skipIf(browserName === "webkit")(
 
 test("a jump right after a turn of the wheel shows what was asked for", async () => {
   const wrong: string[] = [];
+  // Without touch, because WebKit has no wheel then.
   const lane = ([name, view]: [string, View]) =>
-    opened(view, async (page) => {
-      for (const act of [JUMPS.Today!, ...(view.near ? [{ place: { step: view.step, date: view.near } }] : [])]) {
-        await reset(page, view.step);
-        const wanted = standing(await played(page, act));
-        for (const after of [0, 60, 200]) {
+    opened(
+      view,
+      async (page) => {
+        for (const act of [JUMPS.Today!, ...(view.near ? [{ place: { step: view.step, date: view.near } }] : [])]) {
           await reset(page, view.step);
-          await page.mouse.move(view.size.width / 2, 140);
-          await page.mouse.wheel(0, 240);
-          const now = standing(await played(page, act, after));
-          if (!Bun.deepEquals(now, wanted))
-            wrong.push(`${name}, ${JSON.stringify(act)}, ${after}: ${JSON.stringify(now)} instead of ${JSON.stringify(wanted)}`);
+          const wanted = standing(await played(page, act));
+          for (const after of [0, 60, 200]) {
+            await reset(page, view.step);
+            await page.mouse.move(view.size.width / 2, 140);
+            await page.mouse.wheel(0, 240);
+            const now = standing(await played(page, act, after));
+            if (!Bun.deepEquals(now, wanted))
+              wrong.push(`${name}, ${JSON.stringify(act)}, ${after}: ${JSON.stringify(now)} instead of ${JSON.stringify(wanted)}`);
+          }
         }
-      }
-    });
+      },
+      false,
+    );
   await Promise.all(Object.entries(VIEWS).map(lane));
   expect(wrong).toEqual([]);
 }, 60_000);
