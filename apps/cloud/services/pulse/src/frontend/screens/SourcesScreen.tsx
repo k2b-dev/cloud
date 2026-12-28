@@ -34,7 +34,7 @@ import type { AlertRule } from "../../alert-contracts";
 import type { FetchMinute, PulseBaseRead, PulseSource, SourceAlert, SourceEvent } from "../../contracts";
 import { localizedSourceError } from "../../messages";
 import { jsonFetch } from "../http";
-import { createKeptContent, createKeptEntries, ForEachId } from "../refreshed-lists";
+import { createKeptContent, createKeptEntries, createKeptSlots, ForEachId } from "../refreshed-lists";
 import { usePulseMessages } from "../use-messages";
 import { compactDate, compactDateWithDelta, compactMoment, type PulseDateContext } from "../workspace/date-format";
 import { installPeriodicRefresh } from "../workspace/periodic-refresh";
@@ -161,11 +161,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
     </Text>
   ));
   const todayContent = createKeptContent<{ count: string; quiet: boolean }>((says) => <Text muted={says().quiet}>{says().count}</Text>);
-  const hourlyContent = createKeptContent<{ name: string; label: string; hours: readonly number[] }>((says) => (
-    <Canvas label={says().name}>
-      <HourlyDrawing hours={says().hours} label={says().label} />
-    </Canvas>
-  ));
+  const hourlySlots = createKeptSlots<{ name: string; label: string; hours: readonly number[] }>();
   const phoneContent = createKeptContent<{
     state?: { said: string; tone: "bad" | "warn" | undefined };
     kind: string;
@@ -637,7 +633,11 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                           if (!hours) return "";
                           const name = words().hourlyOf({ name: source.name });
                           const label = words().hourlyLabel({ count: number(hours.reduce((sum, value) => sum + value, 0)) });
-                          return hourlyContent(source.id, { name, label, hours });
+                          return hourlySlots(source.id, { name, label, hours }, (says) => (
+                            <Canvas label={says().name}>
+                              <HourlyDrawing hours={says().hours} label={says().label} />
+                            </Canvas>
+                          ));
                         },
                       },
                     ]),

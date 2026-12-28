@@ -62,12 +62,21 @@ export function createKeptEntries<TData, TEntry>(data: Accessor<readonly TData[]
  * it is `says`, plain data that `draw` reads where it shows it. So `draw` keeps its elements for every value.
  */
 export function createKeptContent<T>(draw: (says: Accessor<T>) => JSX.Element) {
+  const keep = createKeptSlots<T>();
+  return (slot: string, says: T): JSX.Element => keep(slot, says, draw);
+}
+
+/**
+ * `createKeptContent` with `draw` given where a slot is used: for a `Canvas`, which has to be written in the JSX of
+ * the part that places it, such as a `Table` column.
+ */
+export function createKeptSlots<T>() {
   const owner = getOwner();
   const kept = new Map<string, { say: Setter<T>; content: JSX.Element; dispose: () => void }>();
   onCleanup(() => {
     for (const entry of kept.values()) entry.dispose();
   });
-  return (slot: string, says: T): JSX.Element => {
+  return (slot: string, says: T, draw: (says: Accessor<T>) => JSX.Element): JSX.Element => {
     // the server draws once
     if (isServer) return draw(() => says);
     const before = kept.get(slot);
