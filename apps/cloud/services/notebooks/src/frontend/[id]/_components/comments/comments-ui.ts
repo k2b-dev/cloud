@@ -1,8 +1,9 @@
 import { clipboard } from "@k2b/stdlib/browser";
 import { announce, personColor, prompts } from "@k2b/ui";
 import type { ShowToast } from "@k2b/ui/v2";
-import { type Accessor, batch, createMemo, createSignal } from "solid-js";
+import { type Accessor, batch, createMemo, createSignal, untrack } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
+import { reportUnsent } from "../../../lib/unsent-words";
 import { type CommentDraft, type CommentRequest, CommentRequestError, type CommentsStore } from "./comments-store";
 import type { commentMessages } from "./messages";
 
@@ -14,6 +15,10 @@ export const CONTEXT_LENGTH = 32;
 export const MUTATION_WINDOW_MS = 10 * 60 * 1000;
 
 export type CommentsUi = ReturnType<typeof createCommentsUi>;
+
+/** The words in the field of a reply or of a changed comment, until they are saved; `key` lets a second try find the first. */
+type Written = { item: string; body: string; key: string; sending: boolean; failed: boolean };
+type WrittenField = "reply" | "edit";
 
 export const isOpen = (item: Annotation) => item.state === "open";
 
@@ -62,6 +67,25 @@ export const createCommentsUi = (options: {
     });
     return true;
   };
+  /** Replies and changes being written: a card that closes keeps its words. */
+  const [written, setWritten] = createSignal<ReadonlyMap<string, Written>>(new Map());
+  const writtenIn = (field: WrittenField, item: Annotation) => written().get(`${field}:${item.id}`);
+  const write = (field: WrittenField, item: Annotation, patch: Partial<Written> | null) =>
+    setWritten((before) => {
+      const [next, name] = [new Map(before), `${field}:${item.id}`];
+      if (patch)
+        next.set(name, { item: item.id, body: "", key: crypto.randomUUID(), sending: false, failed: false, ...before.get(name), ...patch });
+      else next.delete(name);
+      return next;
+    });
+  /** Words in any of the comments' fields. Those for a comment that is gone, or can no longer change, have no field. */
+  reportUnsent(() => {
+    const fields = [...written()].filter(([name, { item, body }]) => {
+      const there = untrack(() => byId(item));
+      return there && (name.startsWith("reply:") ? !!body.trim() : there.canEdit && body !== there.body);
+    });
+    return unsavedDraft() || fields.length > 0;
+  });
   const [showResolved, setShowResolved] = createSignal(false);
   const [editing, setEditing] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
@@ -293,15 +317,26 @@ export const createCommentsUi = (options: {
       }
     });
 
-  const reply = async (item: Annotation, body: string, key: string) => {
-    await store.reply(item.id, body.trim(), key);
-    await store.reload();
+  /** Saves the words of a field, which keeps them if that fails. */
+  const saveWritten = async (field: WrittenField, item: Annotation, shown: () => boolean) => {
+    const words = writtenIn(field, item);
+    if (!words?.body.trim() || words.sending) return;
+    write(field, item, { sending: true, failed: false });
+    try {
+      if (field === "reply") await store.reply(item.id, words.body.trim(), words.key);
+      else await store.edit(item.id, words.body.trim());
+      await store.reload();
+      // Words typed while these were on their way are new ones.
+      write(field, item, writtenIn(field, item)?.body === words.body ? null : { key: crypto.randomUUID(), sending: false });
+    } catch (error) {
+      write(field, item, { sending: false, failed: true });
+      if (!shown()) failed(error);
+    }
   };
-
-  const edit = async (item: Annotation, body: string) => {
-    await store.edit(item.id, body.trim());
-    await store.reload();
-    setEditing(null);
+  const reply = (item: Annotation) => saveWritten("reply", item, () => active() === item.id);
+  const edit = async (item: Annotation) => {
+    await saveWritten("edit", item, () => editing() === item.id);
+    if (!writtenIn("edit", item) && editing() === item.id) setEditing(null);
   };
 
   const copyLink = async (item: Annotation) => {
@@ -334,11 +369,16 @@ export const createCommentsUi = (options: {
     draft,
     setDraft,
     hideDraft: () => setHidden(true),
-    unsavedDraft,
     showResolved,
     setShowResolved,
+    written: writtenIn,
+    write,
     editing,
     setEditing,
+    cancelEdit: (item: Annotation) => {
+      write("edit", item, null);
+      setEditing(null);
+    },
     busy,
     counts,
     visible,

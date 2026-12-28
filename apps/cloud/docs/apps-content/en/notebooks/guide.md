@@ -132,10 +132,12 @@ If you leave the note before that, Notebooks or your browser asks first.
 
 When you go to another note, the open one stays until the next is complete. If
 that takes longer than a second, the link you pressed slowly fades in and out.
-You can go on reading until then. If you write in the open note or begin a
-comment meanwhile, it stays open. Back, Forward and a reload return to the place
-where you were reading. If the next note cannot load, a message offers
-**Retry**, and the open note stays as it is.
+You can go on reading until then. If you write in the open note meanwhile, also
+in a comment, a reply or another field, it stays open. If you have words in such
+a field and open another note, Notebooks asks first. Back, Forward and a reload
+return to the place where you were reading, also when the address names a
+heading. If the next note cannot load, a message offers **Retry**, and the open
+note stays as it is.
 
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.

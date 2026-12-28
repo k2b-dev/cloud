@@ -39,6 +39,7 @@ type Common = {
 };
 /** What only the running editor has. */
 type EditorContext = Common & {
+  loadedImage?: MarkdownUrlOptions["loadedImage"];
   /** Query, contents, chart and map blocks, kept up to date (`createQueryBlockPreviews`). */
   previews: Extension;
   settling: () => boolean;
@@ -59,7 +60,10 @@ export const NOTE_BLOCKS = {
       staticTables({ editable, locale, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
     ],
   },
-  image: same((context) => imageExtension(urls(context))),
+  image: {
+    editor: ({ loadedImage, ...context }) => imageExtension({ ...urls(context), loadedImage }),
+    page: (context) => imageExtension(urls(context)),
+  },
   list: same(() => listsExtension(notebookListOptions)),
   notice: same(({ notebookId, locale }) => infoBlocksExtension(locale, noticeTags(notebookId, locale))),
   data: same(() => dataBlocksExtension()),

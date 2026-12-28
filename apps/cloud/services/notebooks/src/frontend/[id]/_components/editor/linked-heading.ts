@@ -13,7 +13,8 @@ type BookHeadings = { markdown: string; headings: ReadonlyArray<{ id: string; li
  * Opens one note editor at the heading a link names, at the line Book gives that heading id. Book owns heading ids,
  * so the editor asks it rather than reading headings itself; a heading Book cannot place opens the note at its top.
  * A jump waits for Book's answer. A newer link, an address that no longer names a heading of this note, or the
- * reader moving the caret or typing cancels it, and the view stays where it is.
+ * reader moving the caret or typing cancels it, and the view stays where it is. So does a reader who has scrolled the
+ * note since it opened.
  */
 export const createLinkedHeadingJump = (options: {
   noteId: string;
@@ -23,6 +24,8 @@ export const createLinkedHeadingJump = (options: {
   drawn?: BookHeadings | null;
   /** Book's rendering of the note as this editor shows it. */
   loadHeadings: (abortSignal: AbortSignal) => Promise<BookHeadings>;
+  /** Whether the reader has scrolled the note since it opened. */
+  scrolled: () => boolean;
   focus: boolean;
 }) => {
   let request: AbortController | undefined;
@@ -31,16 +34,17 @@ export const createLinkedHeadingJump = (options: {
     request = undefined;
   };
 
-  const show = (id: string, drawn?: BookHeadings | null) => {
+  const show = (id: string, opening?: { drawn?: BookHeadings | null }) => {
     cancel();
     const current = new AbortController();
     request = current;
-    void (drawn ? Promise.resolve(drawn) : options.loadHeadings(current.signal))
+    void (opening?.drawn ? Promise.resolve(opening.drawn) : options.loadHeadings(current.signal))
       .catch(() => null)
       .then((rendered) => {
         const view = options.view();
         if (current.signal.aborted || !view) return;
         request = undefined;
+        if (opening && options.scrolled()) return;
         const line = rendered ? renderedHeadingLine(rendered, id, view.state.doc.toString()) : null;
         const at = line === null ? 0 : view.state.doc.line(line).from;
         view.dispatch({ selection: { anchor: at } });
@@ -65,7 +69,7 @@ export const createLinkedHeadingJump = (options: {
     open: (): boolean => {
       const linked = options.linkedHeading();
       if (linked?.noteId !== options.noteId) return false;
-      show(linked.id, options.drawn);
+      show(linked.id, { drawn: options.drawn });
       return true;
     },
   };

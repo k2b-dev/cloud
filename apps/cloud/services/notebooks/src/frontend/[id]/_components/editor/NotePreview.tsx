@@ -6,7 +6,7 @@ import { createEffect, type JSX, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
 import { earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
-import { returnToEntryPosition } from "./entry-position";
+import { returnToEntryPlace } from "./entry-position";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
 type Props = {
@@ -42,7 +42,7 @@ export default function NotePreview(props: Props) {
     startEarlyInput(NOTE_PREVIEW_ID);
     if (view) {
       keepEarlyPlace(view);
-      returnToEntryPosition(view, props.noteId);
+      returnToEntryPlace(view, props.noteId);
     }
     holdEarlyPresses(props.noteId);
     protectUnsavedInput({

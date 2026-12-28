@@ -24,6 +24,8 @@ type Scrolled = { note: string; row: number; below: number };
 type EarlyInput = {
   /** Where the reader scrolled the server's rows, until the page draws them anew. */
   scrolled: Scrolled | null;
+  /** The note whose early view the reader has scrolled, also when it stands at its top again. */
+  scrolledNote: string | null;
   drawnAnew: boolean;
   /** What waits for the editor, in the order in which it was pressed. */
   presses: Press[];
@@ -62,6 +64,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     element.getAttribute("data-annotation") ?? element.getAttribute("aria-label") ?? element.getAttribute("href") ?? "";
   const input: NonNullable<Window["notebookEarlyInput"]> = {
     scrolled: null,
+    scrolledNote: null,
     drawnAnew: false,
     presses: [],
     pressable:
@@ -290,8 +293,12 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
   document.addEventListener(
     "scroll",
     (event) => {
-      const port = document.querySelector(`#${viewId} .k2b-scroll-area`);
-      if (input.drawnAnew || !port || event.target !== port) return;
+      const view = document.getElementById(viewId);
+      const port = view?.querySelector(".k2b-scroll-area");
+      if (!view || !port || event.target !== port) return;
+      // `returned`: how far the page itself scrolled the view, back to where the note was read (entry-position.ts).
+      if (Math.abs(port.scrollTop - Number(view.dataset.returned ?? 0)) >= 1) input.scrolledNote = noteOf();
+      if (input.drawnAnew) return;
       const edge = port.getBoundingClientRect().top;
       const rows = [...port.querySelectorAll("[data-line]")];
       const row = rows.findIndex((at) => at.getBoundingClientRect().bottom > edge);
@@ -341,8 +348,14 @@ export const holdEarlyPresses = (noteId: string) => {
   input.guarded = true;
   onCleanup(() => {
     input.presses = input.presses.filter((press) => press.note !== noteId);
+    if (input.scrolledNote === noteId) input.scrolledNote = null;
   });
 };
+
+/** Whether the reader has scrolled this early view. Its scroll event may still be on its way. */
+export const earlyViewScrolled = (view: HTMLElement): boolean =>
+  (!!view.dataset.note && window.notebookEarlyInput?.scrolledNote === view.dataset.note) ||
+  Math.abs((view.querySelector(".k2b-scroll-area")?.scrollTop ?? 0) - Number(view.dataset.returned ?? 0)) >= 1;
 
 const nodeAt = (row: Element | undefined, path: number[]): Node | undefined =>
   path.reduce<Node | undefined>((node, index) => node?.childNodes[index], row);

@@ -277,9 +277,9 @@ const pressMarkdown = [
   "",
   ...Array.from({ length: 60 }, (_, index) => `Absatz ${index + 1} nach der Überschrift.\n`),
 ].join("\n");
-/** The comments of `?press&comments`: one on "Ein Satz", and one whose passage was deleted. */
+/** The comments of `?press&comments`: one on "Ein Satz", which `comments=own` lets the reader change, and one whose passage was deleted. */
 export const comments = { passage: "0b5a3f0e-6f0e-4d0b-9a53-5f1c1f1a0001", dot: "0b5a3f0e-6f0e-4d0b-9a53-5f1c1f1a0002" };
-const commentsIn = (text: string): Annotation[] => {
+const commentsIn = (text: string, own: boolean): Annotation[] => {
   const nobody = { suggestion: null, suggestionState: null, suggestionStateBy: null, suggestionStateAt: null, suggestionStateVia: null };
   const comment = (id: string, from: number, to: number, body: string): Annotation => ({
     ...nobody,
@@ -303,7 +303,7 @@ const commentsIn = (text: string): Annotation[] => {
     via: null,
     createdAt: "2026-10-16T17:00:00.000Z",
     editedAt: null,
-    canEdit: false,
+    canEdit: own,
     canDelete: false,
     replies: [],
     repliesNextCursor: null,
@@ -516,7 +516,7 @@ export const startNoteServer = async () => {
         contentHash: "fixture-hash",
         cursor: null,
         restoreRevision: "0",
-        items: url.searchParams.has("comments") ? commentsIn(note) : [],
+        items: url.searchParams.has("comments") ? commentsIn(note, url.searchParams.get("comments") === "own") : [],
         nextCursor: null,
       };
       if (url.pathname.endsWith("/annotations")) return Response.json(annotations);
@@ -588,7 +588,8 @@ export const startNoteServer = async () => {
       }
       const titleMeta = notePage ? titleMetaHtml(change.lastChange, { ...change, locale: "en" }) : null;
       // With Cloud's fonts and page, as Book has them.
-      const parity = wholePage || url.searchParams.has("parity") || url.searchParams.has("kinds");
+      const parity =
+        wholePage || url.searchParams.has("parity") || url.searchParams.has("kinds") || url.searchParams.get("comments") === "own";
       if (url.searchParams.has("book")) {
         // Book's own markup (BookReader.tsx), as the server sends it, in the same place of the page.
         const { html } = renderNotebookBook({ markdown: note, notebookId: "book01", noteId: "note01", locale: "en" });

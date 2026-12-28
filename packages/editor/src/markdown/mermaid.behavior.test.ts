@@ -12,6 +12,7 @@ mock.module("mermaid", () => ({
     },
     render: async (id: string, code: string) => {
       renders.push({ id, code, htmlLabels });
+      if (code.includes("broken")) throw new Error(`Cannot read ${code}`);
       return {
         svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40" data-render="${renders.length}"><text>${code}</text></svg>`,
       };
@@ -85,6 +86,38 @@ describe("Mermaid editor widget", () => {
       expect(dom.root.querySelector(".cm-mermaid-widget svg[data-render]")?.getAttribute("data-render")).toBe(String(before + 1));
       expect(renders).toHaveLength(before + 1);
       view.destroy();
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  test("a diagram that cannot be drawn says so in the first frame, once it was tried", async () => {
+    const dom = createDomTestHarness();
+    const { drawDiagramsAhead, mermaidExtension } = await import("./mermaid");
+    const { markdownExtension } = await import("./markdown");
+    const { EditorState } = await import("@codemirror/state");
+    const { forceParsing } = await import("@codemirror/language");
+    const { EditorView } = await import("@codemirror/view");
+    try {
+      const configuration = () => ({});
+      const note = "# Ahead\n\n```mermaid\nbroken\n```\n";
+      await drawDiagramsAhead(note, { configuration });
+      for (const visit of ["first", "second"]) {
+        const view = new EditorView({
+          parent: dom.root,
+          state: EditorState.create({ doc: note, extensions: [markdownExtension(), mermaidExtension({ configuration })] }),
+        });
+        if (!forceParsing(view, view.state.doc.length, 5000)) throw new Error("Markdown did not finish parsing");
+        const widget = dom.root.querySelector(".cm-mermaid-widget")!;
+        expect(widget.textContent, visit).toContain("Invalid Mermaid syntax");
+        const details = widget.querySelector("details");
+        const before = renders.length;
+        await Bun.sleep(600);
+        // It is tried again behind the message, which stays as it stands.
+        expect(renders.length, visit).toBe(before + 1);
+        expect(widget.querySelector("details") === details, visit).toBe(true);
+        view.destroy();
+      }
     } finally {
       dom.cleanup();
     }

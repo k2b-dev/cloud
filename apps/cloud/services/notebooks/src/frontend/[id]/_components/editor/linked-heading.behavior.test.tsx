@@ -11,7 +11,7 @@ const markdown = "# Guide\n\nIntro\n\n## Restore\n\nSteps";
 const book = { markdown, headings: [{ id: "heading-restore", line: 5 }] };
 
 /** Mounts an editor the way the note editor wires the jump; each Book request waits until the test answers it. */
-const mount = (initial: LinkedHeading | null = null, drawn?: typeof book) => {
+const mount = (initial: LinkedHeading | null = null, drawn?: typeof book, scrolled = () => false) => {
   const dom = createDomTestHarness();
   // The editor measures before it scrolls to the heading, and that reads this name.
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "Window");
@@ -29,6 +29,7 @@ const mount = (initial: LinkedHeading | null = null, drawn?: typeof book) => {
       view: editorView,
       focus: false,
       drawn,
+      scrolled,
       loadHeadings: (signal) =>
         new Promise((resolve) => {
           requests.push({ signal, answer: () => (resolve(book), new Promise((done) => setTimeout(done, 0))) });
@@ -63,6 +64,17 @@ describe("note editor linked heading", () => {
     using editor = mount({ noteId: "note01", id: "heading-restore" });
     expect(editor.jump.open()).toBe(true);
     await editor.requests[0]!.answer();
+    expect(editor.caret()).toBe(editor.line(5));
+  });
+
+  test("a reader who scrolled before Book answered stays there, and a later link still moves", async () => {
+    using editor = mount({ noteId: "note01", id: "heading-restore" }, undefined, () => true);
+    editor.dispatch({ selection: { anchor: 3 } });
+    expect(editor.jump.open()).toBe(true);
+    await editor.requests[0]!.answer();
+    expect(editor.caret()).toBe(3);
+    editor.setLinkedHeading({ noteId: "note01", id: "heading-restore" });
+    await editor.requests[1]!.answer();
     expect(editor.caret()).toBe(editor.line(5));
   });
 

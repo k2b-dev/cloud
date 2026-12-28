@@ -1,50 +1,52 @@
-import type { ReadingPosition } from "./reading-position";
+import { earlyViewScrolled } from "./early-input";
+import { previewReadingPosition, type ReadingPlace } from "./reading-position";
 
-/** Where a history entry keeps the place its note was read at, so Back, Forward and a reload return there. */
+/**
+ * Where a note was read stands in its history entry, so Back, Forward and a reload return there. This file holds the
+ * rule: a note opens where the person has scrolled its early view, else at the place its entry keeps, else at the
+ * heading its address names, else at its top. Each note writes and reads only its own place, also in an entry that
+ * another note left to it, as after a Back that failed. An entry without a place is one nobody scrolled in: the top is a
+ * place like any other.
+ */
 const KEY = "notebooks.reading";
 
-const entryState = (): Record<string, unknown> => {
-  const state: unknown = window.history.state;
-  return state !== null && typeof state === "object" ? { ...state } : {};
-};
+const recordOf = (value: unknown): Record<string, unknown> => (value !== null && typeof value === "object" ? { ...value } : {});
+const placesOf = () => recordOf(recordOf(window.history.state)[KEY]);
 
-/** The place kept in the current entry; null for another note, for the top, and for an entry nobody read yet. */
-export const entryPosition = (noteId: string): ReadingPosition | null => {
-  const kept = entryState()[KEY];
-  if (kept === null || typeof kept !== "object") return null;
-  if (!("noteId" in kept && "line" in kept && "into" in kept) || kept.noteId !== noteId) return null;
-  const { line, into } = kept;
+/** The place this note keeps in the current entry; null while nobody has scrolled it there. */
+export const entryPlace = (noteId: string): ReadingPlace | null => {
+  const kept = placesOf()[noteId];
+  if (kept === "top") return kept;
+  const { line, into } = recordOf(kept);
   return typeof line === "number" && Number.isInteger(line) && line > 0 && typeof into === "number" ? { line, into } : null;
 };
 
-export const keepEntryPosition = (noteId: string, position: ReadingPosition | null) => {
-  const before = entryPosition(noteId);
-  if (before?.line === position?.line && before?.into === position?.into) return;
+export const keepEntryPlace = (noteId: string, place: ReadingPlace) => {
+  if (JSON.stringify(placesOf()[noteId]) === JSON.stringify(place)) return;
   try {
-    window.history.replaceState({ ...entryState(), [KEY]: position && { noteId, ...position } }, "");
+    window.history.replaceState({ ...recordOf(window.history.state), [KEY]: { ...placesOf(), [noteId]: place } }, "");
   } catch {
     // A browser limits how often a page may write its history. The next scroll keeps the place.
   }
 };
 
-/** How far `returnToEntryPosition` scrolled the early view. */
-const RETURNED = "returned";
+const scrollerOf = (preview: HTMLElement) => preview.querySelector<HTMLElement>(".k2b-scroll-area");
 
-/** Returns the early view to the kept place, unless the reader has scrolled it, its address names a heading, or it ends above that place. */
-export const returnToEntryPosition = (preview: HTMLElement, noteId: string) => {
-  const kept = entryPosition(noteId);
-  const scroller = preview.querySelector<HTMLElement>(".k2b-scroll-area");
-  const row = kept && preview.querySelector(`[data-line="${kept.line}"]`);
-  if (!kept || !scroller || !row || scroller.scrollTop >= 1 || window.location.hash) return;
+/** Returns the early view to the place its entry keeps, unless the reader has scrolled it or it ends above that place. */
+export const returnToEntryPlace = (preview: HTMLElement, noteId: string) => {
+  const kept = entryPlace(noteId);
+  const scroller = scrollerOf(preview);
+  if (!kept || kept === "top" || !scroller || earlyViewScrolled(preview)) return;
+  const row = preview.querySelector(`[data-line="${kept.line}"]`);
+  if (!row) return;
   scroller.scrollTop = row.getBoundingClientRect().top + kept.into - scroller.getBoundingClientRect().top;
-  preview.dataset[RETURNED] = String(scroller.scrollTop);
+  preview.dataset.returned = String(scroller.scrollTop);
 };
 
 /**
- * Whether the reader left the early view where `returnToEntryPosition` put it. Then the kept place counts, not the one it
- * shows: rows above it may have grown since, for example with a font that came late, and WebKit does not make up for that.
+ * Where the note of this page opens; null for the heading of its address or its top. A view the reader left where
+ * `returnToEntryPlace` put it counts as not scrolled, and the kept place decides: rows above it may have grown since, for
+ * example with a font that came late, and WebKit does not make up for that.
  */
-export const staysAtEntryPosition = (preview: HTMLElement): boolean => {
-  const { [RETURNED]: returned } = preview.dataset;
-  return returned !== undefined && Number(returned) === preview.querySelector(".k2b-scroll-area")?.scrollTop;
-};
+export const openingPlace = (preview: HTMLElement | null, noteId: string): ReadingPlace | null =>
+  preview && earlyViewScrolled(preview) ? previewReadingPosition(preview) : entryPlace(noteId);

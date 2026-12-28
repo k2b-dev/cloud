@@ -1,6 +1,9 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { serializeGeoDocument } from "@k2b/cloud/geo/document";
 import type { Browser, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { fictionalMap } from "../../../../lib/map.test-fixture";
+import { TOGGLE_RICH_MODE_EVENT } from "../detail/events";
 import { everyKind } from "./every-kind.fixture";
 import { collectErrors, serverState, startNoteServer } from "./note-preview.browser-fixture";
 
@@ -10,7 +13,34 @@ const lines = (from: number, to: number) =>
     (_, index) => `Line ${from + index}: the team keeps **important** thoughts for everybody in one place.`,
   ).join("\n\n");
 const LONG = `# Long note\n\n${lines(1, 60)}\n\n${everyKind.replace(/^# .*\n/, "")}\n\n## Far down\n\n${lines(60, 140)}`;
-const NOTES = { kinds1: everyKind, short2: "# Short\n\nTwo words.\n", long03: LONG };
+/** Each kind that the editor draws later or not at all: what it cannot draw, a picture that is gone, and a map. */
+const BROKEN = `# Broken
+
+\`\`\`mermaid
+graph LR
+  Draft --> --> Review
+\`\`\`
+
+A formula $\\frac{1$ in a line and one of its own:
+
+$$
+\\unknown{x}
+$$
+
+:::chart
+type: bar
+title: Nothing
+columns: [Month]
+rows: 3
+:::
+
+![Gone](attach://Gone01)
+
+${serializeGeoDocument(fictionalMap())}
+
+The end.
+`;
+const NOTES = { kinds1: everyKind, short2: "# Short\n\nTwo words.\n", long03: LONG, broken: BROKEN };
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNoteServer>>;
@@ -380,6 +410,277 @@ test("a comment begun while the next note loads keeps the note it belongs to", a
     expect(await comment.evaluate((field) => (field instanceof HTMLTextAreaElement ? field.value : field.textContent))).toBe(
       "Is this right?",
     );
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+for (const width of [1440, 390])
+  test(`what cannot be drawn says so in the first picture, on the first visit and on the next (${width}px)`, async () => {
+    const page = await open(width);
+    try {
+      for (const visit of ["first", "second"]) {
+        const seen = await change(page, () => go(page, "broken"), "Broken");
+        expect(wrong(seen[0], seen.at(-1)), visit).toEqual([]);
+        expect(seen, visit).toHaveLength(1);
+        expect(await page.locator(".cm-mermaid-widget").first().textContent(), visit).toContain("Invalid Mermaid syntax");
+        await change(page, () => go(page, "short2"), "Short");
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+/** The line at the top edge of the note, and how far below the edge it begins. */
+const placeIn = (page: Page) =>
+  page.evaluate(() => {
+    const early = document.querySelector("#notebook-note-preview .notebook-note-preview__rows");
+    const root = early ?? document.querySelector(".cm-content")!;
+    const port = root.closest(".k2b-scroll-area")!;
+    if (port.scrollTop < 1) return { line: "the top", below: 0 };
+    const edge = port.getBoundingClientRect().top;
+    const rows = [...root.children].flatMap((row) => (row.matches(".notebook-note-preview__later") ? [...row.children] : [row]));
+    const row = rows.find((row) => row.getBoundingClientRect().bottom > edge)!;
+    return { line: row.textContent!.slice(0, 40), below: row.getBoundingClientRect().top - edge };
+  });
+const expectPlace = async (page: Page, expected: Awaited<ReturnType<typeof placeIn>>, what: string) => {
+  const place = await placeIn(page);
+  expect(place.line, what).toBe(expected.line);
+  expect(Math.abs(place.below - expected.below), what).toBeLessThanOrEqual(1);
+};
+const kept = (page: Page) => page.evaluate(() => JSON.stringify(history.state?.["notebooks.reading"] ?? null));
+/** Scrolls as a person does, and waits until the note has the event and, with `keeps`, until the entry has the place. */
+const scrollTo = async (page: Page, top: (height: number) => number, keeps = true) => {
+  const before = await kept(page);
+  const height = await page.evaluate(
+    () => document.querySelector(".cm-content, .notebook-note-preview__rows")!.closest(".k2b-scroll-area")!.scrollHeight,
+  );
+  await page.evaluate((top) => {
+    document.querySelector(".cm-content, .notebook-note-preview__rows")!.closest(".k2b-scroll-area")!.scrollTop = top;
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, top(height));
+  if (keeps) await page.waitForFunction((before) => JSON.stringify(history.state?.["notebooks.reading"] ?? null) !== before, before);
+};
+/** What a person does before the editor arrives. */
+const meanwhile = {
+  "did not scroll": async () => {},
+  "scrolled a little": (page: Page) => scrollTo(page, (height) => height * 0.2, false),
+  "scrolled to the top": async (page: Page) => {
+    await scrollTo(page, (height) => height * 0.3, false);
+    await scrollTo(page, () => 0, false);
+  },
+};
+
+for (const hash of ["", "#heading-the-next-section"])
+  for (const visit of ["new visit", "reload"] as const)
+    for (const [act, doIt] of Object.entries(meanwhile))
+      test(`the page of a note opens where the person is: ${visit}, ${hash || "no heading"}, ${act}`, async () => {
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        const editor = async () => {
+          await page.evaluate(() => window.dispatchEvent(new Event("start-editor")));
+          await page.locator('.cm-content[contenteditable="true"]').waitFor();
+          await recordFrames(page);
+          await settled(page, "");
+        };
+        try {
+          await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?lastChange&kinds&anew=wait${hash}`);
+          await page.locator("#notebook-note-preview").waitFor();
+          let read: Awaited<ReturnType<typeof placeIn>> | null = null;
+          if (visit === "reload") {
+            await editor();
+            await scrollTo(page, (height) => height * 0.35);
+            read = await placeIn(page);
+            expect(read.line).not.toBe("the top");
+            await page.reload();
+            await page.locator("#notebook-note-preview").waitFor();
+            await page.waitForTimeout(100);
+            await expectPlace(page, read, "early view");
+          }
+          await doIt(page);
+          if (act !== "did not scroll") read = await placeIn(page);
+          await editor();
+          if (read) await expectPlace(page, read, "editor");
+          else if (hash) expect((await placeIn(page)).line).not.toBe("the top");
+          else expect((await placeIn(page)).line).toBe("the top");
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+for (const hash of ["", "#heading-far-down"])
+  for (const way of ["Back", "Forward", "failed Back with Retry", "failed Back with Retry after a return to the open entry"] as const)
+    for (const [act, doIt] of Object.entries(meanwhile))
+      test(`a note opens where it was read: ${way}, ${hash || "no heading"}, ${act}`, async () => {
+        const page = await open(1440);
+        try {
+          // The open note is long as well, so that the person can scroll it meanwhile.
+          const [read, other] = [
+            { id: "long03", title: "Long note" },
+            { id: "kinds1", title: "Every kind" },
+          ];
+          await change(page, () => go(page, "short2"), "Short");
+          if (way === "Forward") await change(page, () => go(page, other.id), other.title);
+          await change(page, () => go(page, read.id, hash), hash ? "Far down" : read.title);
+          await scrollTo(page, (height) => height * 0.6);
+          const place = await placeIn(page);
+          expect(place.line).not.toBe("the top");
+          if (way === "Forward") await change(page, () => page.evaluate(() => history.back()), other.title);
+          else await change(page, () => go(page, other.id), other.title);
+          // The open note has a place of its own.
+          await scrollTo(page, (height) => height * 0.4);
+          const move = () => page.evaluate((forward) => (forward ? history.forward() : history.back()), way === "Forward");
+          if (way === "Back" || way === "Forward") {
+            let release = () => {};
+            serverState.routeStateHeld = new Promise((resolve) => {
+              release = resolve;
+            });
+            await move();
+            await doIt(page);
+            release();
+          } else {
+            await page.route("**/route-state?**", (route) => route.abort("connectionreset"));
+            await move();
+            const retry = page.getByRole("button", { name: "Retry", exact: true });
+            await retry.waitFor();
+            const placeOf = (id: string) => page.evaluate((id) => history.state?.["notebooks.reading"]?.[id], id);
+            const before = await placeOf(read.id);
+            expect(before).toBeDefined();
+            await doIt(page);
+            // Longer than an entry takes to keep a place.
+            await page.waitForTimeout(300);
+            expect(await placeOf(read.id)).toEqual(before);
+            await page.unroute("**/route-state?**");
+            if (way !== "failed Back with Retry") {
+              await page.evaluate(() => history.forward());
+              await page.waitForTimeout(100);
+            }
+            await retry.click();
+          }
+          await page.waitForFunction((id) => location.pathname.endsWith(id), read.id);
+          await settled(page, "");
+          await expectPlace(page, place, way);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+test("Back and Forward between a place and a heading of one note return to where the person read", async () => {
+  const page = await open(1440);
+  try {
+    await change(page, () => go(page, "long03"), "Long note");
+    await scrollTo(page, (height) => height * 0.2);
+    const before = await placeIn(page);
+    await go(page, "long03", "#heading-far-down");
+    await settled(page, "Far down");
+    await scrollTo(page, (height) => height * 0.8);
+    const after = await placeIn(page);
+    await page.evaluate(() => history.back());
+    await settled(page, "");
+    await expectPlace(page, before, "Back");
+    await page.evaluate(() => history.forward());
+    await settled(page, "");
+    await expectPlace(page, after, "Forward");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+/** Every field of a note that holds words nobody has sent, and the dialogs whose answer goes into its text. */
+const fields: Record<string, { query?: string; open: (page: Page) => Promise<unknown>; words: string | null; field: string }> = {
+  "a reply": {
+    open: (page) => page.locator(".cm-annotation").first().click(),
+    field: ".notebook-comment__reply textarea",
+    words: "An answer nobody has sent yet",
+  },
+  "a changed comment": {
+    open: async (page) => {
+      await page.locator(".cm-annotation").first().click();
+      await page.locator("[data-annotation-card][data-active]").getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Edit" }).click();
+    },
+    field: ".notebook-comment__compose textarea",
+    words: "Other words",
+  },
+  "a tag": { open: (page) => page.locator(".cm-tag-add").first().click(), field: ".nb-tag-picker input", words: "drei" },
+  "a link": {
+    open: async (page) => {
+      await page.locator(".cm-line", { hasText: "Dieser Text" }).click();
+      await page.keyboard.press("ControlOrMeta+k");
+    },
+    field: "[role=dialog] input",
+    words: "https://example.test/a",
+  },
+  "a place on a map": {
+    query: "lastChange&given",
+    // The map takes changes once it is drawn in an editor that does.
+    open: async (page) => {
+      for (const field of [0, 1]) {
+        await page.evaluate((name) => window.dispatchEvent(new CustomEvent(name)), TOGGLE_RICH_MODE_EVENT);
+        await page.locator(".notebook-map").waitFor({ state: field ? "visible" : "detached" });
+      }
+    },
+    field: ".notebook-map__search input",
+    words: "Exa",
+  },
+  "the choice of a file": {
+    open: async (page) => {
+      await page.locator(".cm-line", { hasText: "Dieser Text" }).click();
+      await page.getByRole("button", { name: "Insert", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Attach file or image" }).click();
+    },
+    field: "[role=dialog]",
+    words: null,
+  },
+};
+for (const [name, { query = "lastChange&press&comments=own", open: begin, words, field }] of Object.entries(fields))
+  test(`the open note stays with ${name} begun while the next one loads`, async () => {
+    serverState.given = `# Places\n\nA map.\n\n${serializeGeoDocument({ ...fictionalMap(), pins: [] })}\n`;
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?${query}`);
+      await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await page.waitForTimeout(300);
+      let release = () => {};
+      serverState.routeStateHeld = new Promise((resolve) => {
+        release = resolve;
+      });
+      await page.locator('#navigation a[href*="short2"]').click();
+      await begin(page);
+      const input = page.locator(field).last();
+      await input.waitFor();
+      if (words) await input.fill(words);
+      release();
+      // Long enough for the note that was dropped to arrive.
+      await page.waitForTimeout(500);
+      expect(page.url()).toContain("/notes/note01");
+      expect(await page.locator("[data-nav-pending]").count()).toBe(0);
+      expect(await page.locator(".cm-line").first().textContent()).not.toContain("Short");
+      if (words) expect(await input.inputValue()).toBe(words);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("a reply stays with its comment when the card closes, and leaving the note asks first", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?lastChange&press&comments=own`);
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    const reply = page.locator(".notebook-comment__reply textarea");
+    await page.locator(".cm-annotation").first().click();
+    await reply.fill("Half an answer");
+    // The press closes the card before it opens the note.
+    await page.locator('#navigation a[href*="short2"]').click();
+    const question = page.getByRole("dialog").filter({ hasText: "Leave the note?" });
+    await question.waitFor();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await question.waitFor({ state: "detached" });
+    expect(page.url()).toContain("/notes/note01");
+    await page.locator(".cm-annotation").first().click();
+    expect(await reply.inputValue()).toBe("Half an answer");
+    await reply.fill("");
+    await page.locator('#navigation a[href*="short2"]').click();
+    await page.waitForURL("**/notes/short2");
   } finally {
     await page.close();
   }
