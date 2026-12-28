@@ -53,10 +53,10 @@ const measure = async (name: string, work: (run: number) => Promise<unknown>) =>
 };
 
 /** Folders of 1,000 files each in a folder, the folders included in the count. */
-const fill = (storage: string, parent: string, entries: number, perFolder = 1000) => sql`
+const fill = (storage: string, parent: string, entries: number, perFolder = 1000, name = "folder") => sql`
   WITH folder AS (SELECT gen_random_uuid() AS id, number FROM generate_series(1, ceil(${entries}::float8 / ${perFolder + 1})::int) number),
   folders AS (
-    INSERT INTO files.entries (id, storage_id, parent_id, name) SELECT id, ${storage}::uuid, ${parent}::uuid, 'folder ' || number FROM folder
+    INSERT INTO files.entries (id, storage_id, parent_id, name) SELECT id, ${storage}::uuid, ${parent}::uuid, ${`${name} `} || number FROM folder
   ),
   file AS (
     SELECT gen_random_uuid() AS id, gen_random_uuid() AS version_id, folder.id AS parent_id, position FROM folder
@@ -119,7 +119,7 @@ try {
   };
   await measure("Count the files of a storage with 110,000 entries", () => must(storagesService.administration.usage(counted, storage)));
 
-  await fill(storage, large, MAX_COPIED_ENTRIES - 99_001);
+  await fill(storage, large, MAX_COPIED_ENTRIES - 99_001, 1000, "last folder");
   await analyze();
   const copies = await newStorage("Copies");
   await measure(`Copy a folder with ${MAX_COPIED_ENTRIES.toLocaleString("en")} entries`, (run) =>
