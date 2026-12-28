@@ -111,6 +111,27 @@ suite("trace retention after upgrading a large success history", () => {
     expect(await trace.getSpan(diagnostic)).toBeNull();
   });
 
+  test("the events of a span are read through their index, also when nearly all events belong to one span", async () => {
+    const source = "skewed";
+    await trace.complete({ source: "skew-owner", name: "noisy", startedAt: at, endedAt: at });
+    await sql`INSERT INTO logging.trace_events (trace_id, span_id, name)
+      SELECT trace_id, span_id, 'detail' FROM logging.trace_spans, generate_series(1, 2000) WHERE source = 'skew-owner'`;
+    await sql`INSERT INTO logging.trace_spans (trace_id, span_id, name, source, status, started_at, ended_at, duration_ms)
+      SELECT md5('skewed-' || i), 'span', 'routine', ${source}, 'ok', now(), now(), 1 FROM generate_series(1, 500) i`;
+    await sql`ANALYZE logging.trace_spans, logging.trace_events`;
+    const scans = async () => {
+      // Every pooled connection reports what it has read, not only the one that answers below.
+      await Promise.all(Array.from({ length: 40 }, () => sql`SELECT pg_stat_force_next_flush(), pg_sleep(0.05)`));
+      const [row] = await sql<Array<{ count: number }>>`
+        SELECT seq_scan::int AS count FROM pg_stat_all_tables WHERE relid = 'logging.trace_events'::regclass`;
+      return row!.count;
+    };
+    const before = await scans();
+    expect(await trace.cleanup({ source, days: 365_000, maxBytes: 1 })).toBe(500);
+    // Counting the size may read the table a few times, but never once for each span.
+    expect((await scans()) - before).toBeLessThan(50);
+  });
+
   test("invalid byte budgets warn and still remove expired rows", async () => {
     const warning = spyOn(console, "warn").mockImplementation(() => undefined);
     try {

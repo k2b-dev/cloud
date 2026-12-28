@@ -184,33 +184,38 @@ export const cleanupTraceStorage = async (options: TraceRetentionOptions): Promi
       console.warn("[logging:trace] size check took too long; the next one goes on");
       break;
     }
-    const [batch] = await sql<Array<{ deleted: number; bytes: string; until: string | null }>>`WITH oldest_spans AS MATERIALIZED (
-        SELECT 'span' AS kind, s.ctid AS tid, s.ended_at AS at,
-          ${rowBytes("trace_spans", "s")} + COALESCE((SELECT SUM(${rowBytes("trace_events", "e")}) FROM logging.trace_events e
-            WHERE e.trace_id = s.trace_id AND e.span_id = s.span_id), 0) AS bytes
-        FROM logging.trace_spans s WHERE s.ended_at >= ${from}::timestamptz AND (${source}::text IS NULL OR source = ${source})
-          AND (${!routineOnly} OR (status = 'ok' AND duration_ms < ${SYNC_SLOW_AFTER_MS}
-            AND COALESCE(attributes->>'sync.attempt', '1') = '1'
-            AND NOT EXISTS (SELECT 1 FROM logging.trace_events e WHERE e.trace_id = s.trace_id AND e.span_id = s.span_id)))
-        ORDER BY s.ended_at LIMIT ${BATCH_SIZE} FOR UPDATE OF s SKIP LOCKED
-      ), oldest_minutes AS MATERIALIZED (
-        SELECT 'minute' AS kind, r.ctid AS tid, r.bucket AS at, ${rowBytes("run_minutes", "r")} AS bytes
-        FROM logging.run_minutes r WHERE ${!routineOnly} AND r.bucket >= ${from}::timestamptz
-          AND (${source}::text IS NULL OR source = ${source}) ORDER BY r.bucket LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
-      ), candidates AS MATERIALIZED (
-        SELECT * FROM oldest_spans UNION ALL SELECT * FROM oldest_minutes ORDER BY at, kind, tid LIMIT ${BATCH_SIZE}
-      ), selected AS MATERIALIZED (
-        SELECT * FROM (SELECT *, SUM(bytes) OVER (ORDER BY at, kind, tid ROWS UNBOUNDED PRECEDING) - bytes AS before_bytes FROM candidates) ranked
-        WHERE before_bytes < ${excess}
-      ), removed AS (
-        -- An array of row addresses is read directly; a join could read the whole table for each batch.
-        DELETE FROM logging.trace_spans s WHERE s.ctid = ANY(ARRAY(SELECT tid FROM selected WHERE kind = 'span')) AND s.ended_at IS NOT NULL
-        RETURNING 'span' AS kind, s.ctid AS tid
-      ), removed_minutes AS (
-        DELETE FROM logging.run_minutes r WHERE r.ctid = ANY(ARRAY(SELECT tid FROM selected WHERE kind = 'minute'))
-        RETURNING 'minute' AS kind, r.ctid AS tid
-      ) SELECT COUNT(*)::int AS deleted, COALESCE(SUM(bytes), 0)::text AS bytes, MAX(at)::text AS until
-        FROM selected JOIN (SELECT * FROM removed UNION ALL SELECT * FROM removed_minutes) gone USING (kind, tid)`;
+    // The events of each span must come through their index. When nearly all events belong to few spans, the database
+    // expects as many for every span and reads the whole event table once for each of them.
+    const [batch] = await sql.begin(async (tx) => {
+      await tx`SET LOCAL enable_seqscan = off`;
+      return tx<Array<{ deleted: number; bytes: string; until: string | null }>>`WITH oldest_spans AS MATERIALIZED (
+          SELECT 'span' AS kind, s.ctid AS tid, s.ended_at AS at,
+            ${rowBytes("trace_spans", "s")} + COALESCE((SELECT SUM(${rowBytes("trace_events", "e")}) FROM logging.trace_events e
+              WHERE e.trace_id = s.trace_id AND e.span_id = s.span_id), 0) AS bytes
+          FROM logging.trace_spans s WHERE s.ended_at >= ${from}::timestamptz AND (${source}::text IS NULL OR source = ${source})
+            AND (${!routineOnly} OR (status = 'ok' AND duration_ms < ${SYNC_SLOW_AFTER_MS}
+              AND COALESCE(attributes->>'sync.attempt', '1') = '1'
+              AND NOT EXISTS (SELECT 1 FROM logging.trace_events e WHERE e.trace_id = s.trace_id AND e.span_id = s.span_id)))
+          ORDER BY s.ended_at LIMIT ${BATCH_SIZE} FOR UPDATE OF s SKIP LOCKED
+        ), oldest_minutes AS MATERIALIZED (
+          SELECT 'minute' AS kind, r.ctid AS tid, r.bucket AS at, ${rowBytes("run_minutes", "r")} AS bytes
+          FROM logging.run_minutes r WHERE ${!routineOnly} AND r.bucket >= ${from}::timestamptz
+            AND (${source}::text IS NULL OR source = ${source}) ORDER BY r.bucket LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
+        ), candidates AS MATERIALIZED (
+          SELECT * FROM oldest_spans UNION ALL SELECT * FROM oldest_minutes ORDER BY at, kind, tid LIMIT ${BATCH_SIZE}
+        ), selected AS MATERIALIZED (
+          SELECT * FROM (SELECT *, SUM(bytes) OVER (ORDER BY at, kind, tid ROWS UNBOUNDED PRECEDING) - bytes AS before_bytes FROM candidates) ranked
+          WHERE before_bytes < ${excess}
+        ), removed AS (
+          -- An array of row addresses is read directly; a join could read the whole table for each batch.
+          DELETE FROM logging.trace_spans s WHERE s.ctid = ANY(ARRAY(SELECT tid FROM selected WHERE kind = 'span')) AND s.ended_at IS NOT NULL
+          RETURNING 'span' AS kind, s.ctid AS tid
+        ), removed_minutes AS (
+          DELETE FROM logging.run_minutes r WHERE r.ctid = ANY(ARRAY(SELECT tid FROM selected WHERE kind = 'minute'))
+          RETURNING 'minute' AS kind, r.ctid AS tid
+        ) SELECT COUNT(*)::int AS deleted, COALESCE(SUM(bytes), 0)::text AS bytes, MAX(at)::text AS until
+          FROM selected JOIN (SELECT * FROM removed UNION ALL SELECT * FROM removed_minutes) gone USING (kind, tid)`;
+    });
     const deleted = batch?.deleted ?? 0;
     total += deleted;
     if (!deleted) {
