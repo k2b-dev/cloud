@@ -1358,6 +1358,8 @@ const openDuplicates = async (page: Page, width: number) => {
   return page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
 };
 
+/** The message of the page, not the copy of it that a screen reader hears. */
+const mergedMessage = (page: Page) => page.locator('[data-slot="toast-title"]').getByText("Kontakte zusammengeführt", { exact: true });
 /** The pause of a person between two presses, on the clock of the page. */
 const pause = (page: Page, ms: number) => page.clock.fastForward(ms);
 /** A new pair takes an answer after 0.6 seconds, and nothing on the screen says so. */
@@ -1429,7 +1431,7 @@ for (const width of [1440, 390])
       // the last pair stays as it is: the dialog has nothing left to ask, and the page says what was merged
       await dialog.getByRole("button", { name: "Beide behalten" }).click();
       await dialog.waitFor({ state: "detached" });
-      await page.getByText("Kontakte zusammengeführt").waitFor();
+      await mergedMessage(page).waitFor();
       expect(writes).toHaveLength(3);
       expect(errors).toEqual([]);
     } finally {
@@ -1520,24 +1522,25 @@ for (const [button, delay] of [
           left = left.slice(1);
           await route.fulfill({ json: malin });
         });
+        await page.goto(`${server.url.origin}/app/contacts?contact=Cont01&contactBook=Book01`);
+        await settled(page);
+        await page.evaluate(() => {
+          window.addEventListener(
+            "click",
+            (event) => {
+              if (event.target instanceof Element && !event.target.closest('[role="dialog"]')) document.body.dataset.hit = "";
+            },
+            true,
+          );
+        });
         for (let next = cases.shift(); next; next = cases.shift()) {
           const { name, press, last } = next;
           merges = 0;
           left = last ? many.slice(0, 1) : many;
-          await page.goto(`${server.url.origin}/app/contacts?contact=Cont01&contactBook=Book01`);
-          await settled(page);
           const dialog = await openDuplicates(page, 1440);
           const target = dialog.getByRole("button", { name: button });
           await looked(dialog);
-          await page.evaluate(() => {
-            window.addEventListener(
-              "click",
-              (event) => {
-                if (event.target instanceof Element && !event.target.closest('[role="dialog"]')) document.body.dataset.hit = "";
-              },
-              true,
-            );
-          });
+          await page.evaluate(() => delete document.body.dataset.hit);
           const menus = await page.getByRole("menu").count();
           await press(page, target);
           if (last) await dialog.waitFor({ state: "detached" });
@@ -1558,6 +1561,9 @@ for (const [button, delay] of [
             focus:
               last || (await dialog.locator("input:checked").evaluateAll((all) => all.some((input) => input === document.activeElement))),
           });
+          if (last) continue;
+          await dialog.locator('[data-slot="head"]').getByRole("button", { name: "Schließen" }).click();
+          await dialog.waitFor({ state: "detached" });
         }
         expect(errors).toEqual([]);
       } finally {
@@ -1572,7 +1578,8 @@ for (const [button, delay] of [
       menuOpened: false,
       focus: true,
     }));
-    await Promise.all([lane(), lane(), lane()]);
+    // lanes that wait for the server cost nothing
+    await Promise.all(Array.from({ length: delay > 100 ? 6 : 3 }, lane));
     expect(seen).toHaveLength(expected.length);
     for (const one of expected) expect(seen).toContainEqual(one);
   }, 120_000);
@@ -1703,7 +1710,7 @@ for (const { ending, entries, list, width } of [
       left = list.slice(1);
       await looked(dialog);
       await merge.click();
-      const message = page.getByText(says.merged, { exact: true });
+      const message = mergedMessage(page);
       if (ending === "merged" && list.length === 1) {
         // nothing is left to ask, and no error stands below "No duplicates found": the page says what happened
         await dialog.waitFor({ state: "detached" });
@@ -1754,7 +1761,7 @@ test("a merge without an answer is not called done when the dialog closes, and s
     await dialog.waitFor({ state: "detached" });
     await reads;
     await pause(page, 500);
-    expect(await page.getByText("Kontakte zusammengeführt").count()).toBe(0);
+    expect(await mergedMessage(page).count()).toBe(0);
     // the next time the person keeps both after such a try: the count stays right when the pair goes after all
     await openDuplicates(page, 1440);
     await looked(dialog);
