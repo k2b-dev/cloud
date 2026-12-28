@@ -669,7 +669,12 @@ export default function Workspace(props: {
             launch.kind === "markdown" ? (
               <MarkdownDocument
                 launch={launch}
-                leaves={(url) => `${url.pathname}${url.search}` !== workspace.committedSource()}
+                leaves={(url) => {
+                  // The step back arrived. A question about unsaved text holds it from `listenPopState`, and after
+                  // "stay" the close button has to work again.
+                  closing = false;
+                  return `${url.pathname}${url.search}` !== workspace.committedSource();
+                }}
                 onGuard={(guard) => {
                   editorGuard = guard;
                 }}

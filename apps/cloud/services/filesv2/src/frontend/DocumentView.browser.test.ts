@@ -388,7 +388,8 @@ for (const [width, height] of WIDTHS) {
         await page.getByRole("button", { name: /Mehr laden/ }).click();
         // from the list the list stays, with the message
         await openFromList(page, "Gesperrt.odt", phone);
-        await page.getByText("Die Ablage ist nicht erreichbar.").first().waitFor();
+        // the list's notice, or on a phone, where the details hide the list, the toast
+        await page.getByText("Die Ablage ist nicht erreichbar.").filter({ visible: true }).first().waitFor();
         expect(search(page)).not.toContain("view=edit");
         await visit(page, documentAddress("Gesperrt.odt"));
         await page.getByRole("button", { name: "Erneut versuchen" }).waitFor();
