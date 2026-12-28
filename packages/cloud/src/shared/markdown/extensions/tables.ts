@@ -30,6 +30,7 @@ import {
   isTotalRow,
   type ProgressValue,
   parseProgressValue,
+  textOfHtml,
 } from "@k2b/editor/formula";
 import type { MarkedExtension, Tokens } from "marked";
 import { escapeHtml } from "../shared";
@@ -96,11 +97,12 @@ export function tablesExtension(plain = false): MarkedExtension {
           return `<table><thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table>`;
         }
 
-        // Build the EvalContext once per table — formulas reference
-        // raw cell text, not other formulas' results, so a single pass
-        // through the source rows is enough.
+        // One context per table, so that every formula of it is calculated once.
         const headers = token.header.map((h) => cellText(h));
         const rawRows = token.rows.map((row) => row.map((c) => cellText(c)));
+        // Formulas calculate with the source of a cell; `&` and JOIN write what the page shows for it.
+        const tokens = new Map([...token.header, ...token.rows.flat()].map((cell) => [cellText(cell), cell.tokens]));
+        const showCell = (typed: string) => textOfHtml(this.parser.parseInline(tokens.get(typed) ?? []));
 
         const headerCells = token.header
           .map((cell, i) => {
@@ -118,7 +120,7 @@ export function tablesExtension(plain = false): MarkedExtension {
                 const alignCls = alignClass(align[colIdx] ?? null);
                 const original = cellText(cell);
                 const htmlContent = this.parser.parseInline(cell.tokens);
-                const ctx: EvalContext = { headers, rows: rawRows, currentRow: rowIdx, currentCol: colIdx };
+                const ctx: EvalContext = { headers, rows: rawRows, currentRow: rowIdx, currentCol: colIdx, showCell };
                 return renderCell(alignCls, original, ctx, htmlContent);
               })
               .join("");

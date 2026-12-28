@@ -39,23 +39,4 @@ export abstract class HtmlWidget extends WidgetType {
   }
 }
 
-const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
-const VOID = new Set(["br", "hr", "img", "input", "wbr"]);
-
-/**
- * Rewrites the text of HTML this editor wrote itself. `change` gets each run of text as the browser would read it and
- * returns HTML, or `null` to leave it. Text inside an element whose start tag matches `skip` stays as it is.
- */
-export const mapHtmlText = (html: string, skip: RegExp, change: (text: string) => string | null): string => {
-  const open: boolean[] = [];
-  return html.replace(/<(?:"[^"]*"|'[^']*'|[^"'>])*>|[^<]+/g, (token) => {
-    if (token[0] !== "<") {
-      if (open.at(-1)) return token;
-      return change(token.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity]!)) ?? token;
-    }
-    if (token[1] === "/") open.pop();
-    else if (!token.endsWith("/>") && !VOID.has(/^<([a-z\d]*)/i.exec(token)![1]!.toLowerCase()))
-      open.push(open.at(-1) === true || skip.test(token));
-    return token;
-  });
-};
+export { mapHtmlText } from "../../html-text";

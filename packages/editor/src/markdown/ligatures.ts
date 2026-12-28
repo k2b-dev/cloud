@@ -21,10 +21,12 @@ import {
   revealedSelection,
 } from "./_lib/cursor-zone-field";
 import { escapeHtml } from "./_lib/escape-html";
-import { HtmlWidget, mapHtmlText } from "./_lib/html-widget";
+import { HtmlWidget } from "./_lib/html-widget";
 import type { MarkdownRangeOptions } from "./_lib/list-structure";
 import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
 import { findLigatures, frontMatterLength, type LigatureMatch } from "./lib/ligatures";
+
+export { applyLigatures } from "./_lib/apply-ligatures";
 
 type Span = { from: number; to: number };
 
@@ -209,23 +211,3 @@ export const staticLigatures = (options: MarkdownRangeOptions = {}): Extension =
       decorate(null, ligaturesIn(state, [{ from: 0, to: state.doc.length }], options, new WeakMap())),
     ),
   );
-
-const LIGATURE_SKIP = /^<(?:code|pre|a|time)[\s>]|\bclass="[^"]*\b(?:katex|md-formula-ok|md-formula-error)\b/;
-
-/**
- * The same display ligatures in the HTML of a rendered widget (notice cards, table cells), so its prose matches the
- * editor text and the Book.
- */
-export const applyLigatures = (html: string): string =>
-  mapHtmlText(html, LIGATURE_SKIP, (text) => {
-    const matches = findLigatures(text);
-    if (matches.length === 0) return null;
-    let drawn = "";
-    let last = 0;
-    for (const match of matches) {
-      drawn += `${escapeHtml(text.slice(last, match.from))}<span class="cm-ligature" title="${escapeHtml(match.source)}">${match.symbol}</span>`;
-      last = match.to;
-    }
-    // One wrapper keeps the text a single item in flex containers such as table cells.
-    return `<span>${drawn}${escapeHtml(text.slice(last))}</span>`;
-  });

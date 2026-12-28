@@ -29,6 +29,8 @@ export type MarkdownChartOptions = {
   /** The host supplies any input policy beyond portable chart parsing. */
   schema: z.ZodType<ChartInput>;
   drawingIssue?: (input: ChartInput) => string | undefined;
+  /** The language of the page: a text that a formula builds with `&` or JOIN names numbers as the table shows them. */
+  locale?: string;
 };
 export type ChartBlock = { line: number; input: ChartInput };
 /** `height` is the drawing's own height in CSS pixels when it needs more than the kind's frame (app.css). */
@@ -81,7 +83,7 @@ const namedSource = (
         ? valueRows
             .slice(0, options.maxValues + 1)
             .map((row) => row.map((cell) => ({ raw: cell, result: { kind: "ok" as const, value: cell } })))
-        : evaluatePrettyTable(data)
+        : evaluatePrettyTable(data, { locale: options.locale })
             .filter((row) => !row.isTotalRow)
             .map((row) => row.cells);
     return { columns, rows, implicit: false };
