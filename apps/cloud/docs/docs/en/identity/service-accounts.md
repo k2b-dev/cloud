@@ -42,10 +42,13 @@ tells the cases apart:
   acts with the person's current access. A person has one such account for each
   key.
 - `resource_bound` carries an API key at one resource, such as a Space or a
-  Pulse source, and reaches that resource. It can also sign in to other
-  applications, where it gets only what is public or shared with this account;
-  see [Which shares count](#which-shares-count).
+  Pulse source, and reaches that resource. A key without scopes enters only the
+  application that owns the resource. A key with scopes can also sign in to other
+  applications, where it gets only what is public or shared with this account; see
+  [Which shares count](#which-shares-count).
 - `code` is a service account for Code.
+- `null` is an account of a person with rights of its own. None of the other
+  cases fits it, so ask for `owner` and `access` instead of the kind.
 
 A third-party app shows `agent` and `standalone` the same way, as "Agent" with
 the robot icon: use `isAgentServiceAccountKind(kind)` from
@@ -66,6 +69,7 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Account | A share with exactly this account | A share with a group it is in | All signed-in people | Everyone (public) |
 | --- | --- | --- | --- | --- |
 | Uses the rights of its owner (`access: "owner"`), such as a personal API key | Shares of the person count instead | Yes, as the person | Yes, as the person | Yes |
+| Owned by a person, with rights of its own (`access: "own"`) | Yes, View or Edit, while its [basis](#an-account-of-a-person-with-rights-of-its-own) counts | No | No | Yes, but only for reading |
 | Owned by the organization, such as an agent | Yes | Yes | No | Yes |
 | Owned by an object or an app, such as an API key at a Space | Yes | No | No | Yes |
 | Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
@@ -75,7 +79,145 @@ allows Edit or Manage. To let Code write, share the target with its account.
 
 Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
-Core or another application manages.
+Core or another application manages, and for an account that a person owns.
+
+## An account of a person with rights of its own
+
+[Who may do what](/en/docs/identity/access-model#give-a-program-less-than-you-have)
+explains what such an account is for. In an application it is a service account
+with `owner.kind === "person"`, `access === "own"`, and `kind === null`.
+`delegatedUser` is `null` and `accessSubject` is the account itself. So code that
+loads something personal finds no person and must refuse, as for an agent.
+`auth.requireUser()` does that for you. The name of the owner is in
+`account.ownerName` of the [caller](/en/docs/identity/authentication); the ID of
+the owner is not.
+
+### Create one
+
+`serviceAccounts.createOwnOfPerson({ name, userId })` from `@k2b/cloud/services`
+creates the account. It has no permission at first. Give it a key with
+`serviceAccountCredentials.createApiToken()` and pass `scopes: null`, so that only
+the access of the account limits the key. A key with an empty list opens nothing.
+There is no OAuth client for it.
+
+### Add it to an object
+
+`createAccess()` has to know which entries apply to exactly this object. Pass
+their IDs, or a query that selects them, as `resourceAccess`: `own` for the
+entries of the object itself, and `inherited` for those that apply to it only from
+above, such as the entries of its folder. If your objects inherit nothing, pass
+`inherited: null`. Cloud picks the entry through which the owner manages the object
+and stores it as the basis. An entry of the object itself comes first.
+
+```ts
+const created = await createAccess(
+  {
+    principal: { type: "service_account", serviceAccountId },
+    permission: "write",
+    resourceAccess: {
+      own: tx`SELECT access_id FROM inventory.item_access WHERE item_id = ${itemId}::uuid`,
+      inherited: null,
+    },
+  },
+  tx,
+);
+```
+
+- Check first that the caller may manage the object, as for every other recipient.
+- Pass only entries of this object. Entries of another object would let the
+  account in without a reason.
+- Never pass an entry of the folder as `own`. Cloud takes an own entry to move
+  with the object.
+- If the owner does not manage the object through one of these entries, the answer
+  is `403` with the code `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
+- Without `resourceAccess`, `createAccess()` refuses such an account. For
+  every other recipient the option changes nothing.
+
+### Check it
+
+A permission with a basis counts only while the basis is still an `admin` entry,
+still fits the owner, and still applies to the object, and while the owner is
+neither locked nor expired. Cloud checks this in the database with every request.
+So work that you stored for later stops as well, if you ask for the permission
+before you run it.
+"As high as the permission of the account" is not enough, because an application
+can have shares of a part that the entry does not show.
+
+`getEffectivePermission()`, `getEffectivePermissions()`, `grantRule`, and the
+functions that build a condition for SQL know this rule. Your query passes the
+columns `basis_id` and `basis_inherited`; the type requires them. Never compare
+`auth.access.service_account_id` with the caller yourself: that finds permissions
+that no longer count. For a query over accounts instead of one caller, such as
+"who can be assigned here", use `buildAccessServiceAccountCondition()` from
+`@k2b/cloud/server`.
+
+Whether the owner's kind of account is disabled is a setting that the database
+cannot read. A sign-in checks it. For work that you stored for an account and run
+without a sign-in, ask `serviceAccounts.isActive({ id })` from
+`@k2b/cloud/services` too.
+
+### If objects inherit entries
+
+An object can move to a folder that the owner does not manage. The basis from the
+old folder still exists then, but the permission must not count. You do not have to
+change any permission when an object moves:
+
+- `getEffectivePermission()`, `getEffectivePermissions()`, `getMemberPermission()`,
+  and `grantRule` get the entries that apply to the object now, and check that the
+  basis is one of them. Pass all of them, the inherited ones too.
+- A condition for SQL sees one row and does not know the object. Name the entries
+  that apply to it in `columns`:
+
+```ts
+const columns = {
+  // ... the columns of the entry `a`, as above
+  resourceAccessIds: sql`
+    SELECT e.access_id FROM inventory.folder_access e WHERE e.folder_id = item.folder_id
+    UNION ALL
+    SELECT e.access_id FROM inventory.item_access e WHERE e.item_id = item.id
+  `,
+};
+```
+
+If you leave `resourceAccessIds` out, a permission with an inherited basis does not
+count at all. A forgotten column refuses the account, and never lets it in. An
+application whose objects inherit nothing does not need it.
+
+If the object comes back, or inherits the entry again, the permission counts again.
+
+### Show what is at rest
+
+A permission is **at rest** if its basis exists but does not count now. The row
+stays, and `AccessEntry.atRest` is `true`. A list that you read with your own query
+gets the value from `accessAtRest()`, for the table alias `a`:
+
+```ts
+const rows = await sql`
+  SELECT a.id, a.permission, ${accessAtRest()} AS at_rest
+  FROM inventory.item_access r JOIN auth.access a ON a.id = r.access_id
+  WHERE r.item_id = ${itemId}::uuid
+`;
+```
+
+If objects inherit entries, call `accessAtRest({ resourceAccessIds })` with the same
+query as above, and pass `resourceAccessIds` to `getAccess()`. Without it, every
+permission with an inherited basis is shown at rest.
+
+If somebody adds the account again and it has an entry at the object, call
+`renewAccess({ id, permission, resourceAccess })` instead of answering that it
+exists already. An entry at rest gets a new basis and the new level. An entry that
+counts stays as it is, and the answer is `409`.
+
+If the basis is deleted, the database deletes the permission with it. Your own
+link row has to go as well, so its foreign key to `auth.access` needs
+`ON DELETE CASCADE`.
+
+### Who finds it
+
+Only the owner finds the account in a search, by name or by ID. Everyone else gets
+nothing, administrators too, and the number of hits does not tell either. An
+access list that contains the account shows its name to everyone who may see the
+list.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
@@ -104,7 +246,8 @@ in an application:
 
 - `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
   its key and its first access in one transaction. The owner is a person, an
-  object or the organization. If one step fails, nothing remains.
+  object or the organization. If one step fails, nothing remains. For now, the
+  function refuses an account of a person with rights of its own.
 - `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
   new one for the same account. The old key is refused from the next request on
   and its live connections end. The account keeps its access everywhere. Without
@@ -265,7 +408,8 @@ kind predicates:
 
 - `serviceAccountUsesOwnGrants(kind)` accepts `standalone`, `agent`, and `code`.
 - `serviceAccountMayHoldCredentials(kind)` accepts `user_delegated`,
-  `resource_bound`, `standalone`, and `agent`; it refuses `code` and unknown kinds.
+  `resource_bound`, `standalone`, and `agent`; it refuses `code`, `null`, and unknown
+  kinds. An account of a person with rights of its own holds API keys only.
 
 Use the first to distinguish account grants from user delegation or resource
 binding. Use the second before credential work, then check that credential's
@@ -280,7 +424,8 @@ A query that takes the level from the access entry itself also uses
 An application that lets callers create something at its top level asks
 `canBecomeFirstManager(actor)` from `@k2b/cloud/server`. It answers yes for a
 person, for a key that uses the rights of a person, and for an account of the
-organization that was created by hand.
+organization that was created by hand. An account of a person with rights of its
+own gets no.
 
 Deleting the person recorded as creator clears the account's `createdBy` and
 the mandate's `createdByUserId`; it does not delete either record. This is
@@ -293,11 +438,13 @@ A history says who did something and with what:
 | Who acted | The history shows |
 | --- | --- |
 | A person in the browser or in an app | **Anna** |
-| An API key of a person | **Anna** · via Backup script |
+| An API key of a person, or an account of a person with rights of its own | **Anna** · via Backup script |
 | An API key of an object, or an agent | Invoices |
 | Code of an object | Code of a mailbox |
 
-An account with rights of its own stands alone, also when a person created it.
+An account of an object or of the organization stands alone, also when a person
+created it. For an account of a person with rights of its own, `requestCaller` gives
+no person. Store what it gives: Cloud finds the owner when you show the history.
 Two keys of one person may have the same name.
 
 An entry stores ids and never a name: the kind and the id of the account, and the
@@ -381,7 +528,7 @@ matter which code deletes it. Three limits apply:
   leave deleted accounts out.
 
 With separate database roles, each application role needs
-[read access to the kept names](/en/docs/operations/deployment-upgrades#let-applications-read-the-new-tables).
+[read access to the kept names](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 
 ## Create the account
 

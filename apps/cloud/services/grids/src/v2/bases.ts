@@ -1,6 +1,7 @@
 import { codeOwnerDeleted, codeOwnerTitleChanged, sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
+  canBecomeFirstManager,
   createAccess,
   deleteAccess,
   hasPermission,
@@ -270,7 +271,7 @@ const cleanName = (name: string): Result<string> => {
 const creatorPrincipal = (caller: BaseCaller): Principal | null =>
   caller.accessSubject.type === "user"
     ? { type: "user", userId: caller.accessSubject.userId }
-    : caller.accessSubject.type === "service_account" && !boundToOneBase(caller.actor)
+    : caller.accessSubject.type === "service_account" && canBecomeFirstManager(caller.actor)
       ? { type: "service_account", serviceAccountId: caller.accessSubject.serviceAccountId }
       : null;
 

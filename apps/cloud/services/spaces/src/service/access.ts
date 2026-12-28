@@ -103,11 +103,13 @@ const authorizeAccessMutation = async (spaceId: string, caller: SpaceAccessCalle
   return access.ok ? authorizedId(access.data, spaceRule, "admin") : null;
 };
 
-const accessRow = (): Required<AccessPrincipalColumns> => ({
+const accessRow = (): AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> => ({
   userId: sql`a.user_id`,
   groupId: sql`a.group_id`,
   serviceAccountId: sql`a.service_account_id`,
   authenticatedOnly: sql`a.authenticated_only`,
+  basisId: sql`a.basis_id`,
+  basisInherited: sql`a.basis_inherited`,
   permission: sql`a.permission`,
 });
 

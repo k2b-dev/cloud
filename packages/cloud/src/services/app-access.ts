@@ -7,7 +7,7 @@ import {
   resourceAccessSignal,
   resourceAppAccess,
 } from "../_internal/app-access-resources";
-import { isCodeAccount } from "../access/service-account-facts";
+import { isCodeAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import { startBounded } from "../api/fanout";
 import type { AppMeta } from "../contracts/app";
 import { AppAccessRuleSchema, type FixedAppAccessRule } from "../contracts/app-access";
@@ -69,11 +69,15 @@ export const credentialAllows = (authority: RequestAuthority, appId: string): bo
 
 const fixedAllows = (authority: RequestAuthority, rule: FixedAppAccessRule): boolean => {
   const user = userFromActor(authority.actor);
+  // An account of a person with rights of its own enters only where that person may enter, too. Without what the sign-in
+  // knows about the person it stays out.
+  const account = authority.actor.kind === "service_account" ? authority.actor.serviceAccount : null;
+  const guestOwner = account !== null && isOwnAccountOfPerson(account) && account.ownerPerson?.guest !== false;
   switch (rule.kind) {
     case "signedIn":
       return true;
     case "noGuests":
-      return user?.profile !== "guest";
+      return user?.profile !== "guest" && !guestOwner;
     case "roles":
       return !!user && rule.roles.some((role) => (role === "guest" ? user.profile === "guest" : user.roles.includes(role)));
     default:
@@ -174,6 +178,8 @@ export const usableAppIds = async (
         groupId: db`a.group_id`,
         serviceAccountId: db`a.service_account_id`,
         authenticatedOnly: db`a.authenticated_only`,
+        basisId: db`a.basis_id`,
+        basisInherited: db`a.basis_inherited`,
       },
     });
     const states = await db<GrantState[]>`

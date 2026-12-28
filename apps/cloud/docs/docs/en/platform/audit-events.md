@@ -69,7 +69,8 @@ request actor deliberately: a resource-bound service account has no user.
 Cloud adds the acting account to every entry that is written during a request. You
 do not pass it. `actor.account` has the `kind` (`person` or `service_account`) and
 the `id`, and `actor.userId` is the person whose rights applied. An API key of a
-person therefore gives both, and an API key of an object gives only the account. An
+person therefore gives both, and an API key of an object gives only the account. For
+an account of a person with rights of its own, `actor.userId` is the owner. An
 entry stores ids, never the name of an account.
 
 An entry has no `actor.account` when:
@@ -83,13 +84,14 @@ An entry has no `actor.account` when:
 - it was written before Cloud recorded accounts. Cloud does not fill in old entries,
   and they look as before
 
-The log then reads "anna · via Backup script". When an account uses the rights of a
+The log then reads "anna · via Backup script". When an account belongs to a
 person, Cloud stores the sign-in name of that person in `actor.uid`, whatever your
 application passes there. If the person is deleted, the name of the account goes, and
 the entry reads "anna", like an entry that the person made in the browser.
 
 Search finds the entries of an account by its name, also after the account was deleted,
-and by the sign-in name of the person whose rights it used. It does not find the title of an
+and by the sign-in name of the person it belongs to. This is the only place where an
+administrator finds the account of another person that has rights of its own. It does not find the title of an
 object that owns Code, because it would tell somebody who may not see the title whether
 they guessed it. `cld accounts audit list` and the API give the same sentence as
 `actor.label`. To show accounts in a history of your own, see

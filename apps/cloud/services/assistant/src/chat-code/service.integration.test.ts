@@ -11,6 +11,7 @@ import { approvalReviewDigest, approvals, migrateApprovals } from "@k2b/cloud/se
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { z } from "zod";
+import { createEmptyAccessBasis } from "../../../../../../scripts/fixtures/access-basis";
 import { createAssistantPlaceFixture, PLACE_FIXTURE_APP_ID, PLACE_FIXTURE_TYPE } from "../../../../../../scripts/fixtures/assistant-place";
 import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
@@ -61,12 +62,12 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin');
       CREATE TABLE auth.users(id uuid PRIMARY KEY,display_name text DEFAULT 'Test',uid text DEFAULT 'test',avatar_hash text,auth_epoch bigint NOT NULL DEFAULT 0,account_expires timestamptz,provider text DEFAULT 'local',profile text DEFAULT 'user',status text NOT NULL DEFAULT 'active',is_admin boolean DEFAULT false);
       CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text);
-      CREATE TABLE auth.service_accounts(id uuid PRIMARY KEY,kind text,status text,owned_by_user_id uuid,owned_by_type text,managed_by_app text,managed_for_type text);
+      CREATE TABLE auth.service_accounts(id uuid PRIMARY KEY,kind text,status text,owned_by_user_id uuid,owned_by_type text,account_access text,managed_by_app text,managed_for_type text);
       CREATE TABLE auth.service_account_groups(service_account_id uuid,group_id uuid);
       CREATE TABLE auth.user_groups_v2(user_id uuid,group_id uuid);
       CREATE TABLE auth.ipa_user_effective_groups(user_id uuid,group_name text);
       CREATE TABLE auth.group_groups_v2(parent_group_id uuid,child_group_id uuid);
-      CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,group_id uuid,service_account_id uuid,authenticated_only boolean DEFAULT false,permission auth.permission_level,created_at timestamptz DEFAULT now());
+      CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,group_id uuid,service_account_id uuid,basis_id uuid,basis_inherited boolean NOT NULL DEFAULT false,authenticated_only boolean DEFAULT false,permission auth.permission_level,created_at timestamptz DEFAULT now());
       CREATE SCHEMA ai;
       CREATE TABLE ai.conversations(id uuid PRIMARY KEY,created_by_user_id uuid,archived_at timestamptz);
       CREATE TABLE ai.projects(id uuid PRIMARY KEY,short_id text UNIQUE,name text,description text DEFAULT '',icon text DEFAULT '',instructions text DEFAULT '',default_model jsonb,revision integer DEFAULT 1,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
@@ -80,6 +81,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TABLE audit.events(id bigserial PRIMARY KEY,created_at timestamptz DEFAULT now(),action text,outcome text,
         actor_user_id uuid,actor_uid text,actor_provider text,actor_account_kind text,actor_account_id uuid,actor_roles text[],target_type text,target_id text,target_label text,
         target_provider text,reason text,error_code text,error_message text,request_id text,metadata jsonb)`.simple();
+    await createEmptyAccessBasis();
     await migrateGroupLabels();
     await sql`INSERT INTO auth.users(id) VALUES(${owner.user.id}::uuid),(${stranger.user.id}::uuid)`;
     await migrateApprovals();

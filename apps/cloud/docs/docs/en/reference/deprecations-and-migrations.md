@@ -37,6 +37,27 @@ says what an administrator does.
   `serviceAccounts.getByResource()` returns only the managed account of an application,
   and leaves out accounts of objects that wait or that the changeover disabled.
 
+## A shared query names the basis of a grant
+
+`columns` of `buildAccessPrincipalCondition()`, `buildAccessPrincipalPermission()`,
+and `buildAccessPrincipalTierConditions()` now requires `basisId` and
+`basisInherited`. Pass the columns `basis_id` and `basis_inherited` of the same
+`auth.access` row:
+
+```ts
+basisId: sql`a.basis_id`,
+basisInherited: sql`a.basis_inherited`,
+```
+
+`ServiceAccount.kind` can be `null`. This is an account that a person owns and that
+has rights of its own. Code that asks for one of the kinds treats it as none of
+them. Stop all applications and start the new Core before those that use the new
+`@k2b/cloud`, because their queries read the new columns.
+
+A query that compares `auth.access.service_account_id` with the caller itself lets
+such an account in after it lost its right. Use the shared condition instead. See
+[An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
+
 ## New API keys have no scopes
 
 A key that a person creates for themselves, and a new **Full access** key of an

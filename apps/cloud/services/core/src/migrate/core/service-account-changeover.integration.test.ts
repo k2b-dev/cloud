@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
+import { createAccess } from "@k2b/cloud/server";
 import { hasCredentialScope } from "@k2b/cloud/server/credential-scope";
 import { oauthTokens, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { directoryShares } from "@k2b/cloud/services/accounts/directory-shares";
@@ -732,11 +733,71 @@ databaseSuite()("the changeover to one account for each API key", () => {
     expect(await accountRow(id)).toMatchObject({ status: "active", awaits_app: false, name: "New API keys" });
   });
 
+  test("an account of a person with rights of its own keeps everything", async () => {
+    // Apart from what the first conversion recorded, the database is the one of the tests above.
+    await sql`DELETE FROM auth.service_account_changeover`;
+    await sql`DELETE FROM auth.changeover_disabled_accounts`;
+    const [ending, disabled] = ["3. KEYS THAT END WITH THE CHANGEOVER:", "6. ACCOUNTS THAT THE CHANGEOVER DISABLES:"];
+    const without = await count(database.url);
+
+    const own = async (name: string) => {
+      const created = await serviceAccounts.createOwnOfPerson({ name, userId: user("ada"), createdBy: user("ada") });
+      if (!created.ok) throw new Error(created.error.message);
+      return created.data.id;
+    };
+    const [account, unused, gone] = [await own("Backup at night"), await own("Without a key"), await own("Gone script")];
+    for (const [n, scopes] of [null, ["read"], []].entries())
+      await insertKey(
+        { id: uuid("c", 950 + n), name: `Own ${n}`, scopes: scopes ?? [], token: `cld_${String(n).repeat(24)}_x`, hash: "sha256:x" },
+        account,
+        950 + n,
+      );
+    await sql`UPDATE auth.service_account_credentials SET scopes = NULL WHERE id = ${uuid("c", 950)}::uuid`;
+    const [basis] = await sql<{ id: string }[]>`
+      INSERT INTO auth.access(user_id, permission) VALUES (${user("ada")}::uuid, 'admin') RETURNING id`;
+    const granted = await createAccess({
+      principal: { type: "service_account", serviceAccountId: account },
+      permission: "write",
+      resourceAccess: { own: [basis!.id], inherited: null },
+    });
+    if (!granted.ok) throw new Error(granted.error.message);
+    // An entry that names each of them, and the name that is kept of a deleted one.
+    for (const [id, name] of [
+      [account, "Backup at night"],
+      [gone, "Gone script"],
+    ] as const)
+      await sql`INSERT INTO audit.events(action, outcome, target_type, target_id, target_label)
+        VALUES ('test.own-account', 'allowed', 'service_account', ${id}, ${name})`;
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${gone}::uuid`;
+
+    const rows = async () => ({
+      accounts: await sql`SELECT xmin::text AS written, to_jsonb(t) AS row FROM auth.service_accounts t
+        WHERE owned_by_user_id IS NOT NULL AND account_access = 'own' ORDER BY id`.values(),
+      keys: await sql`SELECT xmin::text, to_jsonb(t) FROM auth.service_account_credentials t
+        WHERE service_account_id = ${account}::uuid ORDER BY id`.values(),
+      access: await sql`SELECT xmin::text, to_jsonb(t) FROM auth.access t WHERE id = ${granted.data.id}::uuid`.values(),
+      deleted: await sql`SELECT xmin::text, to_jsonb(t) FROM auth.deleted_service_accounts t WHERE id = ${gone}::uuid`.values(),
+      entries: await sql`SELECT xmin::text, to_jsonb(t) FROM audit.events t WHERE action = 'test.own-account' ORDER BY id`.values(),
+    });
+    const before = await rows();
+    expect(Object.values(before).map((found) => found.length)).toEqual([2, 3, 1, 1, 2]);
+    const forecast = await count(database.url);
+    for (const label of [ending, disabled]) expect(numberOf(forecast, label), label).toBe(numberOf(without, label));
+    expect(numberOf(forecast, "\n  Of a person, with rights of its own")).toBe(2);
+
+    await migrate();
+    expect(await rows()).toEqual(before);
+    expect(
+      await sql`SELECT 1 FROM auth.changeover_disabled_accounts WHERE service_account_id IN (${account}::uuid, ${unused}::uuid)`,
+    ).toHaveLength(0);
+    expect(numberOf(await count(database.url), "\n  Of a person, with rights of its own")).toBe(2);
+  });
+
   test("two starts at the same time convert once, and an empty installation is recorded, too", async () => {
     const reset = async () => {
       await sql`DELETE FROM auth.service_account_changeover`;
       await sql`DELETE FROM auth.changeover_disabled_accounts`;
-      await sql`DELETE FROM auth.service_accounts WHERE kind <> 'code'`;
+      await sql`DELETE FROM auth.service_accounts WHERE kind IS DISTINCT FROM 'code'`;
       await sql`DELETE FROM audit.events`;
     };
     await reset();

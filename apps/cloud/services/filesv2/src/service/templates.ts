@@ -169,6 +169,8 @@ export function createTemplateService(files = filesService) {
           groupId: sql`a.group_id`,
           serviceAccountId: sql`a.service_account_id`,
           authenticatedOnly: sql`a.authenticated_only`,
+          basisId: sql`a.basis_id`,
+          basisInherited: sql`a.basis_inherited`,
         },
       });
       // The administration also reads who may use each template: the first three names and the count, in the same
@@ -278,7 +280,7 @@ export function createTemplateService(files = filesService) {
       if (!["user", "group", "authenticated", "service_account"].includes(principal.type)) throw new FilesError("forbidden", 403);
       if (principal.type === "service_account") {
         const account = await serviceAccounts.get({ id: principal.serviceAccountId });
-        if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind))
+        if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
           throw new FilesError("forbidden", 403);
       }
       const authorityUser = userFromActor(actor);

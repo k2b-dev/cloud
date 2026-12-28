@@ -3,7 +3,9 @@ import type { SQL } from "bun";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
-
+import { decodeAccountCategoryEnabled } from "./account-category-policy";
+import { isAccountExpired } from "./account-model";
+import { hasReservedEmergencyUid } from "./accounts/identity";
 import { isUniqueViolation } from "./postgres";
 
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
@@ -21,14 +23,16 @@ export const STANDALONE_SERVICE_ACCOUNT_KINDS = ["standalone", "agent"] as const
 /** Accounts that resolve their own resource grants instead of a user or resource binding.
  * Code uses its own grant and reads what is public; groups and all signed-in people never include it.
  */
-export const serviceAccountUsesOwnGrants = (kind: ServiceAccountKind): kind is StandaloneServiceAccountKind | "code" =>
+export const serviceAccountUsesOwnGrants = (kind: ServiceAccountKind | null): kind is StandaloneServiceAccountKind | "code" =>
   kind === "standalone" || kind === "agent" || kind === "code";
 
-/** Whether this kind may hold a credential of any kind. Code accounts never do,
+/** Whether this account may hold a credential of any kind. Code accounts never do,
  * including API tokens, OAuth clients and app keys. Each credential also checks
  * its own binding (app keys belong only to resource-bound cloud.app accounts).
+ * An account without a kind is one of a person with rights of its own: it holds API keys only, and only the functions
+ * for API keys accept it.
  */
-export const serviceAccountMayHoldCredentials = (kind: string): kind is Exclude<ServiceAccountKind, "code"> =>
+export const serviceAccountMayHoldCredentials = (kind: string | null): kind is Exclude<ServiceAccountKind, "code"> =>
   kind === "user_delegated" || kind === "resource_bound" || kind === "standalone" || kind === "agent";
 
 /**
@@ -43,7 +47,8 @@ export type ServiceAccount = {
   /** What people see instead of the technical `name` of a Code account. Only a sign-in fills this and `avatarHash`. */
   title?: string | null;
   avatarHash?: string | null;
-  kind: ServiceAccountKind;
+  /** The older description. Null for an account of a person with rights of its own, which fits none of the kinds. */
+  kind: ServiceAccountKind | null;
   status: ServiceAccountStatus;
   delegatedUserId: string | null;
   appId: string | null;
@@ -51,7 +56,22 @@ export type ServiceAccount = {
   resourceId: string | null;
   createdBy: string | null;
   createdAt: string;
+  /** Only a sign-in with an account of a person that has rights of its own fills it. */
+  ownerPerson?: ServiceAccountOwnerPerson;
 } & Partial<ServiceAccountFacts>;
+
+/**
+ * What a request with an account of a person that has rights of its own knows about this person. It is not the person's
+ * identity: nothing of theirs is loaded, and it never says whose rights apply.
+ */
+export type ServiceAccountOwnerPerson = {
+  name: string;
+  /** An app without guests stays closed for the account of a guest. */
+  guest: boolean;
+  expiresAt: string | null;
+  /** Changes when the person signs out everywhere, which ends the live connections of the account, too. */
+  epoch: string;
+};
 
 /**
  * Who owns an account, whose rights it uses, and which app looks after it. Every account that Cloud reads has all three;
@@ -107,6 +127,44 @@ export const managedWithoutApiKeysSql = () =>
 /** Joins as `u` the person whose current rights the account `sa` uses. An account with access of its own has none. */
 export const serviceAccountPersonJoin = () => sql`LEFT JOIN auth.users u ON sa.account_access = 'owner' AND u.id = sa.owned_by_user_id`;
 
+/** Joins as `account_owner` the person behind an account `sa` with rights of its own; `serviceAccountOwnerSql()` reads it. */
+export const serviceAccountOwnerJoin = () =>
+  sql`LEFT JOIN auth.users account_owner ON sa.account_access = 'own' AND account_owner.id = sa.owned_by_user_id`;
+
+/** What {@link currentOwnerPerson} asks, in the query that already loads the account. */
+export const serviceAccountOwnerSql = () => sql`CASE WHEN account_owner.id IS NOT NULL THEN jsonb_build_object(
+    'uid', account_owner.uid, 'name', COALESCE(NULLIF(account_owner.display_name, ''), account_owner.uid),
+    'provider', account_owner.provider, 'profile', account_owner.profile, 'active', account_owner.status = 'active',
+    'expiresAt', to_char(account_owner.account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+    'epoch', account_owner.auth_epoch::text,
+    'category', (SELECT value FROM settings.entries WHERE key = 'user.category.' ||
+      CASE WHEN account_owner.provider = 'ipa' THEN 'freeipa' WHEN account_owner.profile = 'guest' THEN 'guest' ELSE 'login' END || '.enabled')
+  )::text END AS account_owner`;
+
+export type ServiceAccountOwnerRow = { account_owner: string | null };
+type StoredOwnerPerson = {
+  uid: string;
+  name: string;
+  provider: "local" | "ipa";
+  profile: "guest" | "user";
+  active: boolean;
+  expiresAt: string | null;
+  epoch: string;
+  category: string | null;
+};
+
+/**
+ * The person behind an account with rights of its own, or null while that person may not sign in: locked, expired, their
+ * kind of account disabled, or the reserved emergency administrator. The account then does not sign in either.
+ */
+export const currentOwnerPerson = async (row: ServiceAccountOwnerRow): Promise<ServiceAccountOwnerPerson | null> => {
+  if (row.account_owner === null) return null;
+  const person = JSON.parse(row.account_owner) as StoredOwnerPerson;
+  if (!person.active || isAccountExpired(person.expiresAt) || hasReservedEmergencyUid(person)) return null;
+  if (!(await decodeAccountCategoryEnabled(person.category))) return null;
+  return { name: person.name, guest: person.profile === "guest", expiresAt: person.expiresAt, epoch: person.epoch };
+};
+
 type StoredActor = { kind: string; id: string };
 
 /**
@@ -133,7 +191,7 @@ export const ownIds = async (actor: StoredActor, db: SQL = sql): Promise<[string
 type DbServiceAccount = ServiceAccountFactsRow & {
   id: string;
   name: string;
-  kind: ServiceAccountKind;
+  kind: ServiceAccountKind | null;
   status: ServiceAccountStatus;
   delegated_user_id: string | null;
   app_id: string | null;
@@ -204,6 +262,20 @@ export const get = async (params: { id: string }): Promise<ServiceAccount | null
   return row ? mapServiceAccount(row) : null;
 };
 
+/**
+ * Whether the account may still act, for work that was stored before and runs without a sign-in: it is active, and if a
+ * person gave it rights of its own, that person may sign in. For an account that uses the rights of its owner, ask about
+ * that person instead.
+ */
+export const isActive = async (params: { id: string }, db: SQL = sql): Promise<boolean> => {
+  const [row] = await db<(ServiceAccountOwnerRow & { of_person: boolean })[]>`
+    SELECT sa.owned_by_user_id IS NOT NULL AND sa.account_access = 'own' AS of_person, ${serviceAccountOwnerSql()}
+    FROM auth.service_accounts sa ${serviceAccountOwnerJoin()}
+    WHERE sa.id = ${params.id}::uuid AND sa.status = 'active'
+  `;
+  return row !== undefined && (!row.of_person || (await currentOwnerPerson(row)) !== null);
+};
+
 /** An account that acts with all rights of its person. A person can have any number of them, one for each API key. */
 export const createUserDelegated = async (
   params: {
@@ -225,6 +297,31 @@ export const createUserDelegated = async (
     return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
   } catch (error) {
     if (isForeignKeyViolation(error)) return fail(err.notFound("Delegated user"));
+    throw error;
+  }
+};
+
+/**
+ * An account of a person with rights of its own. It starts with nothing but what is public: the person adds it to single
+ * objects, and each of these grants lasts only as long as the person manages the object. Pass the transaction as `db` to
+ * create it together with its key.
+ */
+export const createOwnOfPerson = async (
+  params: { name: string; userId: string; createdBy?: string | null },
+  options: { db?: SQL } = {},
+): Promise<Result<ServiceAccount>> => {
+  const name = trimRequired(params.name);
+  if (!name) return fail(err.badInput("Service account name is required"));
+  if (name.length > MAX_NAME_LENGTH) return fail(err.badInput(`Service account name must be ${MAX_NAME_LENGTH} characters or fewer`));
+  try {
+    const [row] = await (options.db ?? sql)<DbServiceAccount[]>`
+      INSERT INTO auth.service_accounts AS sa (name, kind, owned_by_user_id, account_access, created_by)
+      VALUES (${name}, NULL, ${params.userId}::uuid, 'own', ${params.createdBy ?? null}::uuid)
+      RETURNING ${accountSql()}
+    `;
+    return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
+  } catch (error) {
+    if (isForeignKeyViolation(error)) return fail(err.notFound("Person"));
     throw error;
   }
 };
@@ -415,9 +512,11 @@ export const deleteForResource = async (params: { appId: string; resourceType: s
 
 export const serviceAccounts = {
   get,
+  isActive,
   ownIds,
   ownIdsSql,
   createUserDelegated,
+  createOwnOfPerson,
   createResourceBound,
   createStandalone,
   listStandalone,

@@ -32,7 +32,7 @@ export type AuditEvent = {
   action: string;
   outcome: AuditOutcome;
   actor: {
-    /** The person whose rights applied, also when a key of this person acted. */
+    /** The person whose rights applied, also when a key of this person acted, or who owns the account that acted. */
     userId: string | null;
     uid: string | null;
     provider: string | null;
@@ -242,8 +242,9 @@ const actingAccount = (entry: AuditRecordParams) => {
 
 /**
  * `actor_uid` is the sign-in name of the person, also when a service account uses that person's rights: writers often put
- * the account there, and the entry must still name the person when both are gone. An account with rights of its own has
- * no person; where a writer calls it by its name, the id takes the place, because an entry stores no name of an account.
+ * the account there, and the entry must still name the person when both are gone. An account with rights of its own acts
+ * without a person; where a writer calls it by its name, the id takes the place, because an entry stores no name of an
+ * account. If a person owns it, `recordMany` then puts that person there.
  */
 const actorUid = (entry: AuditRecordParams, account: ReturnType<typeof actingAccount>) => {
   const uid = asString(entry.actor?.uid);
@@ -275,16 +276,28 @@ const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sq
       request_id: asString(entry.requestId),
       metadata: sanitizeAuditMetadata(entry.metadata ?? {}) ?? {},
     }));
+  // Nobody who asks who calls learns the owner of an account with rights of its own, so the application cannot pass them.
+  const hasAccount = rows.some((row) => row.actor_account_kind === "service_account");
+  const columns = hasAccount
+    ? sql`event.action, event.outcome, COALESCE(event.actor_user_id, owner.id), COALESCE(owner.uid, event.actor_uid), event.actor_provider,
+        event.actor_account_kind, event.actor_account_id, event.actor_roles, event.target_type, event.target_id, event.target_label,
+        event.target_provider, event.reason, event.error_code, event.error_message, event.request_id, event.metadata`
+    : sql`*`;
+  const owner = hasAccount
+    ? sql`LEFT JOIN auth.service_accounts acting ON event.actor_account_kind = 'service_account'
+          AND acting.id = event.actor_account_id AND acting.account_access = 'own'
+        LEFT JOIN auth.users owner ON owner.id = acting.owned_by_user_id`
+    : sql``;
   try {
     await db`INSERT INTO audit.events (
       action, outcome, actor_user_id, actor_uid, actor_provider, actor_account_kind, actor_account_id, actor_roles,
       target_type, target_id, target_label, target_provider, reason, error_code, error_message, request_id, metadata
-    ) SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS event(
+    ) SELECT ${columns} FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS event(
       action text, outcome text, actor_user_id uuid, actor_uid text, actor_provider text,
       actor_account_kind text, actor_account_id uuid, actor_roles text[],
       target_type text, target_id text, target_label text, target_provider text, reason text,
       error_code text, error_message text, request_id text, metadata jsonb
-    )`;
+    ) ${owner}`;
   } catch (error) {
     log.error("Audit write failed", {
       actions: params.map((entry) => entry.action),
@@ -369,11 +382,12 @@ const deny = async <T>(params: {
 /**
  * Service accounts by name, also deleted ones. An account of Code is left out: its name is a technical one that no screen
  * shows, and its title must not be searchable, because a match would tell it to somebody who does not manage the object.
+ * An account of a person is found by everybody who reads the log, which shows its name anyway. No other search finds it.
  */
 const accountsNamed = (pattern: string) => sql`
-  SELECT id FROM auth.service_accounts WHERE kind <> 'code' AND name ILIKE ${pattern} ESCAPE '\\'
+  SELECT id FROM auth.service_accounts WHERE kind IS DISTINCT FROM 'code' AND name ILIKE ${pattern} ESCAPE '\\'
   UNION ALL
-  SELECT id FROM auth.deleted_service_accounts WHERE kind <> 'code' AND name ILIKE ${pattern} ESCAPE '\\'`;
+  SELECT id FROM auth.deleted_service_accounts WHERE kind IS DISTINCT FROM 'code' AND name ILIKE ${pattern} ESCAPE '\\'`;
 
 /**
  * Entries that a service account made with the rights of a person whose sign-in name matches. `actor_uid` keeps the name

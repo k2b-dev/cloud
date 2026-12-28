@@ -12,6 +12,7 @@ import {
   type Authorized,
   authorizedId,
   buildAccessPrincipalCondition,
+  buildAccessServiceAccountCondition,
   createAccess,
   createPermissionContext,
   defineFactLoader,
@@ -58,6 +59,8 @@ export const mailboxAccessPrincipalCondition = (subject: AccessSubject | null) =
       groupId: sql`a.group_id`,
       serviceAccountId: sql`a.service_account_id`,
       authenticatedOnly: sql`a.authenticated_only`,
+      basisId: sql`a.basis_id`,
+      basisInherited: sql`a.basis_inherited`,
     },
   });
 
@@ -152,12 +155,12 @@ export const isCurrentActorActive = async (context: MailRequestContext, db: SqlC
       WHERE service_account.id = ${context.actor.serviceAccount.id}::uuid
         AND service_account.status = 'active'
         AND (
-          service_account.delegated_user_id IS NULL
+          service_account.owned_by_user_id IS NULL
           OR EXISTS (
             SELECT 1
-            FROM auth.users delegated_user
-            WHERE delegated_user.id = service_account.delegated_user_id
-              AND (delegated_user.account_expires IS NULL OR delegated_user.account_expires > now())
+            FROM auth.users owner
+            WHERE owner.id = service_account.owned_by_user_id AND owner.status = 'active'
+              AND (owner.account_expires IS NULL OR owner.account_expires > now())
           )
         )
     ) AS active
@@ -771,7 +774,12 @@ const grantHasActiveAccount = () => sql`(
     WHERE person.id = a.user_id AND person.status = 'active'
       AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
   )
-  OR EXISTS (SELECT 1 FROM auth.service_accounts machine WHERE machine.id = a.service_account_id AND machine.status = 'active')
+  OR EXISTS (
+    SELECT 1 FROM auth.service_accounts machine WHERE machine.status = 'active' AND ${buildAccessServiceAccountCondition({
+      serviceAccountId: sql`machine.id`,
+      columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id`, basisInherited: sql`a.basis_inherited` },
+    })}
+  )
   OR EXISTS (
     WITH RECURSIVE granted_groups AS (
       SELECT g.id, g.provider FROM auth.groups g WHERE g.id = a.group_id

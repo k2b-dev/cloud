@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { createPermissionContext, type Principal, type RequestActor } from "@k2b/cloud/server";
+import { createEmptyAccessBasis } from "../../../../../../scripts/fixtures/access-basis";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
@@ -154,16 +155,17 @@ suite("Template administration security audit", () => {
     await migrateGroupLabels();
     // The grant path looks up a named service account; a missing one is refused before any write.
     await sql`CREATE TABLE auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text,delegated_user_id uuid,app_id text,resource_type text,resource_id text,created_by uuid,created_at timestamptz)`.simple();
-    await migrateServiceAccountFacts();
     await migrateCodeAccountHandles();
+    await migrateServiceAccountFacts();
     await migratePosix();
     await sql`CREATE TABLE auth.user_groups_v2(user_id uuid REFERENCES auth.users(id),group_id uuid REFERENCES auth.groups(id))`.simple();
     await sql`CREATE TABLE auth.service_account_groups(service_account_id uuid,group_id uuid)`.simple();
     await sql`CREATE TABLE auth.ipa_user_effective_groups(user_id uuid,group_name text)`.simple();
     await sql`CREATE TABLE auth.group_groups_v2(parent_group_id uuid REFERENCES auth.groups(id),child_group_id uuid REFERENCES auth.groups(id))`.simple();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid REFERENCES auth.users(id),
-      group_id uuid REFERENCES auth.groups(id),service_account_id uuid,authenticated_only boolean NOT NULL DEFAULT false,
+      group_id uuid REFERENCES auth.groups(id),service_account_id uuid,basis_id uuid,basis_inherited boolean NOT NULL DEFAULT false,authenticated_only boolean NOT NULL DEFAULT false,
       permission auth.permission_level NOT NULL,created_at timestamptz NOT NULL DEFAULT now())`.simple();
+    await createEmptyAccessBasis();
     await sql`CREATE SCHEMA settings`.simple();
     await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text)`.simple();
     await migrate();

@@ -5,7 +5,7 @@ section: Platform services
 order: 585
 description: Ship app-owned Assistant Skills as Markdown files that Cloud installs, updates, and shows only to people who may open the app.
 tags: [ai, assistant, skills, markdown, agents]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Ship Assistant Skills
@@ -217,7 +217,8 @@ credential must allow at least `read`; write and administration also require
 the corresponding scope and grant. App-prefixed scopes also permit app Skill
 reads. Resource-bound credentials, such as the API key of a Space, can read the
 Skills of every app they may enter, not only of the app that owns the object. With
-an app-prefixed scope, such as `spaces:read`, a key enters only that app. Each read
+an app-prefixed scope, such as `spaces:read`, a key enters only that app. Without
+scopes, it enters only the app that owns the object. Each read
 requires app access and a Skill grant: one with the account of the key, or the
 audience of an app that is open to every signed-in caller. Broker access allows
 reads only and does not extend to Projects or user-owned Skills. Skill HTTP

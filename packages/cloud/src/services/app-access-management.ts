@@ -226,6 +226,8 @@ export const readAppAccess = async (params: {
       groupId: sql`a.group_id`,
       serviceAccountId: sql`a.service_account_id`,
       authenticatedOnly: sql`a.authenticated_only`,
+      basisId: sql`a.basis_id`,
+      basisInherited: sql`a.basis_inherited`,
     },
   });
   const own = await sql<{ id: string }[]>`SELECT a.id FROM auth.app_access j JOIN auth.access a ON a.id = j.access_id

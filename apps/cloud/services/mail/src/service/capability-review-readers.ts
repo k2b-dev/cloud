@@ -2,6 +2,7 @@
 
 import { sql } from "@k2b/cloud";
 import type { CapabilityPerson } from "@k2b/cloud/contracts";
+import { buildAccessServiceAccountCondition } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { DraftPreviewSource } from "../capability-reviews";
 import type { MailDraft } from "../contracts";
@@ -46,6 +47,13 @@ export const loadSendReviewContent = async (params: {
     draft: { ...snapshot, body: params.edits?.body ?? params.draft.body, attachments },
   });
 };
+
+/** The grant `a` is one of the account `c` and counts now. */
+const accountGrant = () =>
+  buildAccessServiceAccountCondition({
+    serviceAccountId: sql`c.user_id`,
+    columns: { serviceAccountId: sql`a.service_account_id`, basisId: sql`a.basis_id`, basisInherited: sql`a.basis_inherited` },
+  });
 
 export type AssignmentReviewChange = {
   requested: CapabilityPerson[];
@@ -99,12 +107,12 @@ export const assignmentReviewChangeQuery = (params: {
       SELECT c.*, EXISTS (
         SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id = ma.access_id
         WHERE ma.mailbox_id = ${params.mailboxId}::uuid AND a.permission IN ('read','write','admin') AND
-          ((NOT c.is_user AND a.service_account_id = c.user_id) OR (c.is_user AND (a.user_id = c.user_id OR a.group_id = ANY(m.group_ids)
+          ((NOT c.is_user AND ${accountGrant()}) OR (c.is_user AND (a.user_id = c.user_id OR a.group_id = ANY(m.group_ids)
             OR a.authenticated_only OR (a.user_id IS NULL AND a.group_id IS NULL AND a.service_account_id IS NULL))))
       ) AS full_access, EXISTS (
         SELECT 1 FROM mail.mailbox_assigned_access ma JOIN auth.access a ON a.id = ma.access_id
         WHERE ma.mailbox_id = ${params.mailboxId}::uuid AND a.permission IN ('read','write','admin') AND
-          ((NOT c.is_user AND a.service_account_id = c.user_id) OR (c.is_user AND (a.user_id = c.user_id OR a.group_id = ANY(m.group_ids))))
+          ((NOT c.is_user AND ${accountGrant()}) OR (c.is_user AND (a.user_id = c.user_id OR a.group_id = ANY(m.group_ids))))
       ) AS assigned_access FROM changes c LEFT JOIN member_groups m ON m.user_id = c.user_id
     ), added AS (SELECT * FROM grants WHERE added AND is_user ORDER BY user_id),
     granted AS (SELECT * FROM grants WHERE added AND NOT is_user AND assigned_access AND NOT full_access ORDER BY user_id),

@@ -56,7 +56,13 @@ suite("code service-account boundaries", () => {
       ] as const;
       for (const [path, call] of refusals) expect((await call()).ok, path).toBe(false);
       for (const query of [{}, { serviceAccountKinds: ["code" as const] }, { serviceAccountIds: [id] }]) {
-        const result = await entities.list({ visibility: { type: "directory" }, kinds: ["service_account"], search: id, ...query });
+        const result = await entities.list({
+          visibility: { type: "directory" },
+          ownAccountsOf: null,
+          kinds: ["service_account"],
+          search: id,
+          ...query,
+        });
         expect(result.items.some((item) => item.kind === "service_account" && item.serviceAccount.id === id)).toBe(false);
       }
       for (const permission of ["read", "write"] as const) {

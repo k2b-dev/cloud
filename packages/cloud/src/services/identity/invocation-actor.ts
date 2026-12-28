@@ -1,3 +1,4 @@
+import { isOwnAccountOfPerson } from "../../access/service-account-facts";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 
@@ -7,11 +8,15 @@ import { isAccountAllowed } from "../account-category-policy";
 import { isAccountExpired } from "../account-model";
 import { hasReservedEmergencyUid } from "../accounts/identity";
 import {
+  currentOwnerPerson,
   type ServiceAccount,
   type ServiceAccountFacts,
   type ServiceAccountFactsRow,
+  type ServiceAccountOwnerRow,
   serviceAccountFacts,
   serviceAccountFactsSql,
+  serviceAccountOwnerJoin,
+  serviceAccountOwnerSql,
   serviceAccountPersonJoin,
 } from "../service-accounts";
 import {
@@ -26,7 +31,8 @@ import type { CloudInvocationClaims } from "./invocation-token";
 import { isNestedSourceCurrent, nestedInvocationLeases } from "./nested-invocation";
 
 type ServiceAccountRow = Record<string, unknown> &
-  ServiceAccountFactsRow & {
+  ServiceAccountFactsRow &
+  ServiceAccountOwnerRow & {
     service_account_id: string;
     service_account_name: string;
     service_account_title: string | null;
@@ -244,9 +250,11 @@ export const resolveInvocationAuthority = async (
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
       ${serviceAccountFactsSql()},
-      ${userProjectionSql()}
+      ${userProjectionSql()},
+      ${serviceAccountOwnerSql()}
     FROM auth.service_accounts sa
     ${serviceAccountPersonJoin()}
+    ${serviceAccountOwnerJoin()}
     ${userProjectionJoin()}
     WHERE sa.id = ${claims.sub}::uuid
       AND sa.status = 'active' AND ${codeMandateCurrent} AND ${oauthClientCurrent}
@@ -254,7 +262,10 @@ export const resolveInvocationAuthority = async (
   const row = rows[0];
   if (!row) return null;
 
-  const serviceAccount = mapServiceAccount(row);
+  const stored = mapServiceAccount(row);
+  const ownerPerson = isOwnAccountOfPerson(stored) ? await currentOwnerPerson(row) : undefined;
+  if (ownerPerson === null) return null;
+  const serviceAccount = ownerPerson ? { ...stored, ownerPerson } : stored;
   if (serviceAccount.kind === "code") {
     if (
       claims.credential_kind !== "mandate" ||

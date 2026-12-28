@@ -22,6 +22,10 @@ export const isCodeAccount = (account: AccountFacts): boolean =>
 export const usesOwnerRights = (account: AccountFacts): boolean =>
   account.access === undefined ? account.kind === "user_delegated" : account.access === "owner";
 
+/** A person gave this account rights of its own: it reaches only what this person shared with it, and what is public. */
+export const isOwnAccountOfPerson = (account: Pick<AccountFacts, "owner" | "access">): boolean =>
+  account.owner?.kind === "person" && account.access === "own";
+
 /** Created by hand and owned by the organization: it disappears neither with a person nor with an object or an app. */
 export const isOrganizationAccount = (account: AccountFacts): boolean =>
   account.owner === undefined || account.managedBy === undefined

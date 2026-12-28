@@ -134,7 +134,7 @@ export const CHANGEOVER_STEPS: Step[] = [
           ), every_name AS (
             SELECT a.id::text AS id, a.name, COALESCE(${AT_OBJECT}, false) AS at_object, NULL::boolean AS no_object FROM auth.service_accounts a
             UNION ALL
-            SELECT id::text, name, CASE WHEN kind <> 'resource_bound' THEN false END, NULL FROM auth.deleted_service_accounts
+            SELECT id::text, name, CASE WHEN kind IS DISTINCT FROM 'resource_bound' THEN false END, NULL FROM auth.deleted_service_accounts
             UNION ALL
             SELECT id, name, NULL, bool_or(no_object OR COALESCE(name ~ '${CODE_NAME}', false)) FROM said WHERE id IS NOT NULL GROUP BY id, name
           )

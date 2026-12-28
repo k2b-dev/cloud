@@ -457,6 +457,7 @@ suiteFor(
     const handle = (await findCode(codeId))!.serviceAccountHandle!;
     const byHandle = await accounts.entities.list({
       visibility: { type: "directory" },
+      ownAccountsOf: null,
       search: handle,
       codeAccountHandle: handle,
       kinds: ["service_account"],
@@ -466,9 +467,10 @@ suiteFor(
     const found = byHandle.items.find((item) => item.kind === "service_account");
     const foundId = found?.kind === "service_account" ? found.serviceAccount.id : null;
     expect(foundId).toBe(account);
-    expect((await accounts.entities.list({ visibility: { type: "directory" }, search: handle, kinds: ["service_account"] })).items).toEqual(
-      [],
-    );
+    expect(
+      (await accounts.entities.list({ visibility: { type: "directory" }, ownAccountsOf: null, search: handle, kinds: ["service_account"] }))
+        .items,
+    ).toEqual([]);
     expect(
       await spaces.grant({
         spaceId: internalSpaceId,

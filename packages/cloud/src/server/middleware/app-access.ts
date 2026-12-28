@@ -60,15 +60,19 @@ const scopeKey = (authority: RequestAuthority): string => {
 };
 
 /** Resolve afresh rather than reuse the original Context's authentication cache. */
-export const appAccessRevalidator = (c: Context<AuthContext>, app: AccessApp): (() => Promise<boolean>) => {
-  const revalidate = appAccessRevalidation(c, app);
+export const appAccessRevalidator = (c: Context<AuthContext>, app: AccessApp, deadline?: CredentialDeadline): (() => Promise<boolean>) => {
+  const revalidate = appAccessRevalidation(c, app, deadline);
   return async () => (await revalidate()) === "allowed";
 };
 
 /** `signed_out`: the credential no longer authenticates as the same principal; `no_access`: it does, without the app. */
 export type AppAccessRevalidation = "allowed" | "no_access" | "signed_out";
 
-export const appAccessRevalidation = (c: Context<AuthContext>, app: AccessApp): (() => Promise<AppAccessRevalidation>) => {
+export const appAccessRevalidation = (
+  c: Context<AuthContext>,
+  app: AccessApp,
+  deadline?: CredentialDeadline,
+): (() => Promise<AppAccessRevalidation>) => {
   const original = appAccessAuthority(c);
   const sessionToken = c.get("sessionToken");
   const sessionKind = c.get("sessionKind");
@@ -92,6 +96,8 @@ export const appAccessRevalidation = (c: Context<AuthContext>, app: AccessApp): 
       current.actor.kind === "service_account" &&
       original.actor.kind === "service_account" &&
       current.actor.serviceAccount.id === original.actor.serviceAccount.id &&
+      // The person who owns the account signed out everywhere.
+      current.actor.serviceAccount.ownerPerson?.epoch === original.actor.serviceAccount.ownerPerson?.epoch &&
       current.actor.credentialId === original.actor.credentialId
     );
   };
@@ -114,6 +120,7 @@ export const appAccessRevalidation = (c: Context<AuthContext>, app: AccessApp): 
         // A stream retains its initial domain context. Reconnect on changed scopes so
         // neither a narrowed key nor an empty-scope personal key keeps stale authority.
         if (scopeKey(authority) !== scopeKey(original)) return fresh.body(null, 401);
+        deadline?.renew(credentialExpiresAt(fresh));
         allowed = await canUseApp(authority, app);
         return fresh.body(null, 204);
       });
@@ -212,12 +219,13 @@ export const watchCredentialExpiry = (expiresAt: number, expired: () => void): (
   };
 };
 /** Earliest known account or credential deadline; enforced locally without SQL. */
-export const credentialExpiresAt = (c: Context<AuthContext>): number | undefined => {
+export const credentialExpiresAt = <Env extends AuthContext>(c: Context<Env>): number | undefined => {
   const proof = c.get("credentialProof");
   const actor = c.get("actor");
   const deadlines = [
     proof?.kind === "session" ? proof.expiresAt : undefined,
     actor?.kind === "service_account" ? actor.credentialExpiresAt : undefined,
+    actor?.kind === "service_account" ? actor.serviceAccount.ownerPerson?.expiresAt : undefined,
     userFromActor(actor)?.accountExpires,
   ]
     .filter((value): value is string => typeof value === "string")
@@ -225,6 +233,43 @@ export const credentialExpiresAt = (c: Context<AuthContext>): number | undefined
     .concat(proof?.kind === "oauth" && typeof proof.payload.exp === "number" ? [proof.payload.exp * 1_000] : [])
     .filter(Number.isFinite);
   return deadlines.length ? Math.min(...deadlines) : undefined;
+};
+/** The deadline of one open connection. */
+export type CredentialDeadline = {
+  /** Every later check of the sign-in passes what it read, because the date of a person can move meanwhile. */
+  renew(expiresAt: number | undefined): void;
+  /** Calls `expired` once, at the current deadline. The returned function ends the watch. */
+  watch(expired: () => void): () => void;
+};
+export const credentialDeadline = (c: Context<AuthContext>): CredentialDeadline => {
+  let expiresAt = credentialExpiresAt(c);
+  let onExpired: (() => void) | undefined;
+  let stopTimer = () => {};
+  const arm = () => {
+    stopTimer();
+    stopTimer = () => {};
+    if (!onExpired || expiresAt === undefined) return;
+    stopTimer = watchCredentialExpiry(expiresAt, () => {
+      const expired = onExpired;
+      onExpired = undefined;
+      expired?.();
+    });
+  };
+  return {
+    renew: (current) => {
+      if (current === expiresAt) return;
+      expiresAt = current;
+      arm();
+    },
+    watch: (expired) => {
+      onExpired = expired;
+      arm();
+      return () => {
+        onExpired = undefined;
+        stopTimer();
+      };
+    },
+  };
 };
 const identitySubject = (c: Context<AuthContext>) => {
   const proof = c.get("credentialProof");
@@ -275,7 +320,8 @@ export const guardAppAccessSocket = async (
     if (app) recordAppAccessDenied(app.id);
     return { onOpen: (_event, ws) => ws.close(1008, "app_access_denied") };
   }
-  const revalidate = appAccessRevalidation(c, app);
+  const deadline = credentialDeadline(c);
+  const revalidate = appAccessRevalidation(c, app, deadline);
   // The last check's answer picks the close reason: an ended sign-in leads to sign-in, lost access to the app's notice.
   let signedOut = false;
   const check = async () => {
@@ -286,7 +332,6 @@ export const guardAppAccessSocket = async (
   const subscribe = await subscribeApp(appId, identitySubject(c));
   let stop: (() => void) | undefined;
   let stopExpiry = () => {};
-  const expiresAt = credentialExpiresAt(c);
   let denied = false;
   let shutdown = () => {};
   return {
@@ -301,13 +346,12 @@ export const guardAppAccessSocket = async (
       };
       closeOnStop(shutdown);
       if (denied) return;
-      if (expiresAt !== undefined)
-        stopExpiry = watchCredentialExpiry(expiresAt, () => {
-          denied = true;
-          stop?.();
-          connections.delete(shutdown);
-          ws.close(1008, "SESSION_EXPIRED");
-        });
+      stopExpiry = deadline.watch(() => {
+        denied = true;
+        stop?.();
+        connections.delete(shutdown);
+        ws.close(1008, "SESSION_EXPIRED");
+      });
       if (denied) return;
       stop = watchAppAccess({
         check,
@@ -347,7 +391,7 @@ const guardSse = async (c: Context<AuthContext>, app: AccessApp, response: Respo
   let ended = false;
   let stop = () => {};
   let stopExpiry = () => {};
-  const expiresAt = credentialExpiresAt(c);
+  const deadline = credentialDeadline(c);
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
   const abort = () => {
     if (!ended) streamController?.close();
@@ -368,7 +412,7 @@ const guardSse = async (c: Context<AuthContext>, app: AccessApp, response: Respo
       closeOnStop(abort);
       if (ended) return;
       stop = watchAppAccess({
-        check: appAccessRevalidator(c, app),
+        check: appAccessRevalidator(c, app, deadline),
         subscribe,
         denied: () => {
           if (ended) return;
@@ -377,7 +421,7 @@ const guardSse = async (c: Context<AuthContext>, app: AccessApp, response: Respo
           finish();
         },
       });
-      if (expiresAt !== undefined) stopExpiry = watchCredentialExpiry(expiresAt, abort);
+      stopExpiry = deadline.watch(abort);
       if (ended) return;
       c.req.raw.signal.addEventListener("abort", abort, { once: true });
       if (c.req.raw.signal.aborted) {

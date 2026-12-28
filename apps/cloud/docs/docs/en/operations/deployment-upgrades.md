@@ -47,7 +47,7 @@ The output contains names of people, so only administrators may see it.
 2. Back up the database. This backup is the only way back.
 3. Start the new Core and wait until it is ready.
 4. If your applications have separate database roles,
-   [grant them access to the new tables](#let-applications-read-the-new-tables).
+   [grant them access](#grant-access-to-separate-database-roles).
 5. Start the other applications of the same release.
 6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
 
@@ -62,36 +62,39 @@ mail that waits to be sent with such a key, a permanent removal in Grids or a li
 file can be refused afterwards. It then shows as failed, and you start it again with a
 key that works.
 
-### Let applications read the new tables
+### Grant access to separate database roles
 
-If all applications share one database role, there is nothing to do. The other
-applications read two tables that the new Core creates:
-
-- `auth.deleted_service_accounts` keeps the
-  [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
-  for histories.
-- `auth.changeover_disabled_accounts` lists the accounts that the changeover disabled.
-
-With separate database roles, grant each application role read access after the new
-Core has started and before you start the other applications (replace
-`application_role`):
+If all applications share one database role, there is nothing to do. With separate
+database roles, run this for each application role after the new Core has started and
+before you start the other applications (replace `application_role`):
 
 ```sql
 GRANT USAGE ON SCHEMA auth TO application_role;
+GRANT SELECT ON auth.service_accounts TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
 ```
 
-Without the first `SELECT`, Accounts cannot show or search entries of a service account
-in the audit log, and an application cannot show a history that names one. Deleting an
-account or a person needs no grant: the database keeps and removes the names itself.
+Each table is needed for something else:
 
-Without the second `SELECT`, an application cannot find or create the account for the
-keys of an object. Nobody can create a key in Spaces and Notebooks or a source key in
-Pulse, and Gateway cannot list, create or revoke metrics tokens.
+- **`auth.service_accounts`** exists already, so your roles may have this right. When
+  something changes for a person, the database now also tells the open connections of
+  the service accounts that this person owns. Without the grant, it refuses to change a
+  permission of a person or the members of a group, to lock or delete a person, and to
+  change when their account expires.
+- **`auth.deleted_service_accounts`** is new and keeps the
+  [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
+  for histories. Without the grant, Accounts cannot show or search entries of a service
+  account in the audit log, and an application cannot show a history that names one.
+  Deleting an account or a person needs no grant on it: the database keeps and removes
+  the names itself.
+- **`auth.changeover_disabled_accounts`** is new and lists the accounts that the
+  changeover disabled. Without the grant, an application cannot find or create the
+  account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
+  a source key in Pulse, and Gateway cannot list, create or revoke metrics tokens.
 
-Do not grant write access. Only an application from elsewhere that enables accounts
-itself with `serviceAccounts.setStatus()` also needs
+Do not grant write access to the two new tables. Only an application from elsewhere
+that enables accounts itself with `serviceAccounts.setStatus()` also needs
 `GRANT UPDATE (enabled_at) ON auth.changeover_disabled_accounts TO application_role;`.
 
 ### Replace metrics tokens and source keys
@@ -259,9 +262,12 @@ have seen your data in the first one.
 Moving the files changes no data, so you can move them back. In your own copy,
 restore the previous `compose.prod.yml`. In a checkout, check out the previous
 release, move `.env`, `secrets/` and your own Compose files back to the top
-folder, and start there. `COMPOSE_PROJECT_NAME` can stay in `.env`. Whether the
-previous release can run with the database of the new one depends on the release;
-see [Roll back](/en/docs/contributing/release-process#roll-back).
+folder, and start there. `COMPOSE_PROJECT_NAME` can stay in `.env`.
+
+Whether the previous release can run with the database of the new one depends on the
+release; see [Roll back](/en/docs/contributing/release-process#roll-back). After the
+[changeover to one account for each API key](#change-over-to-one-account-for-each-api-key)
+it cannot, so [restore the backup](#go-back) first.
 
 ## Upgrade Assistant Action policies
 

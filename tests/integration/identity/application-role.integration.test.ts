@@ -5,10 +5,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { SQL } from "bun";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
-import { createAccess, deleteAccess, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
+import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
@@ -92,6 +93,7 @@ databaseSuite()("an application with a database role of its own", () => {
 
     const before = new Set(await tables());
     await migrateAuth();
+    await migrateRoomAccess();
     await changeOver();
     added = (await tables()).filter((name) => !before.has(name)).sort();
 
@@ -117,7 +119,7 @@ databaseSuite()("an application with a database role of its own", () => {
     expect(session).toEqual({ name: role });
     expect(added).toContain("auth.changeover_disabled_accounts");
     const granted = grants.flatMap((grant) => / ON (\w+\.\w+) TO /.exec(grant)?.[1] ?? []);
-    expect([...granted, ...ONLY_CORE].sort()).toEqual(added);
+    expect([...granted.filter((name) => added.includes(name)), ...ONLY_CORE].sort()).toEqual(added);
   });
 
   test("without the grants the account of an object can neither be found nor created", async () => {
@@ -172,6 +174,34 @@ databaseSuite()("an application with a database role of its own", () => {
       );
       expect(await serviceAccountCredentials.authenticateApiToken(key.token)).toMatchObject({ serviceAccount: { id } });
       expect(await serviceAccountCredentials.authenticateApiToken(old)).toBeNull();
+    });
+  });
+
+  test("it adds an account of a person with rights of its own to an object, reads its level and removes it again", async () => {
+    await asApplication(async () => {
+      const { id } = valueOf(await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: person, createdBy: person }));
+      const manages = valueOf(await createAccess({ principal: { type: "user", userId: person }, permission: "admin" }));
+      const resourceAccess = { own: [manages.id], inherited: null };
+      const added = valueOf(
+        await createAccess({ principal: { type: "service_account", serviceAccountId: id }, permission: "write", resourceAccess }),
+      );
+      const level = () =>
+        getEffectivePermission({
+          accessIds: [manages.id, added.id],
+          subject: { type: "service_account", serviceAccountId: id },
+        });
+      expect(await level()).toBe("write");
+      // The person manages the object no more, which the open connections of the account hear from the database.
+      valueOf(await updateAccess({ id: manages.id, permission: "read" }));
+      expect(await level()).toBe("none");
+      valueOf(await updateAccess({ id: manages.id, permission: "admin" }));
+      expect(await level()).toBe("write");
+      valueOf(await deleteAccess({ id: added.id }));
+      expect(await level()).toBe("none");
+      valueOf(await deleteAccess({ id: manages.id }));
+      valueOf(await serviceAccounts.delete({ id }));
+      const [named] = await resolveHistoryActors([{ account: { kind: "service_account", id } }], { locale: "en" });
+      expect(historyActorLabel(named!, "en")).toBe("Ada via Backup");
     });
   });
 

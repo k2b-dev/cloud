@@ -13,6 +13,7 @@ import { requireRegisteredAppAccess, resolveIssuanceAuthority } from "../identit
 import { logger } from "../logging";
 import { parsePgJsonValue } from "../postgres";
 import { startRuntimeInterval } from "../runtime-lifecycle";
+import { serviceAccounts } from "../service-accounts";
 import {
   isCodeVersionWorkload,
   isMandatePolicyNarrowing,
@@ -157,7 +158,12 @@ type MandateRow = {
   revoke_reason: string | null;
 };
 
-type MandateCurrentRow = MandateRow & { subject_active: boolean; not_expired: boolean; service_account_kind: string | null };
+type MandateCurrentRow = MandateRow & {
+  subject_active: boolean;
+  subject_of_person: boolean;
+  not_expired: boolean;
+  service_account_kind: string | null;
+};
 
 const UUID = z.string().uuid();
 const WorkloadTypeSchema = z
@@ -231,15 +237,13 @@ const checkSubject = async (subject: MandateSubject, db: SQL): Promise<Result<vo
     if (row && hasReservedEmergencyUid(row)) return reservedSubjectDenied();
     return row && (await isAccountCategoryAllowed(row, db)) ? ok(undefined) : fail(err.forbidden("Mandate subject is not active"));
   }
-  const [row] = await db<{ active: boolean }[]>`
-    SELECT EXISTS (
-      SELECT 1 FROM auth.service_accounts
-      WHERE id = ${subject.id}::uuid
-        AND account_access = 'own'
-        AND status = 'active'
-    ) AS active
+  const [row] = await db<{ of_person: boolean }[]>`
+    SELECT owned_by_user_id IS NOT NULL AS of_person FROM auth.service_accounts
+    WHERE id = ${subject.id}::uuid AND account_access = 'own' AND status = 'active'
   `;
-  return row?.active === true ? ok(undefined) : fail(err.forbidden("Mandate subject is not active"));
+  return row && (!row.of_person || (await serviceAccounts.isActive({ id: subject.id }, db)))
+    ? ok(undefined)
+    : fail(err.forbidden("Mandate subject is not active"));
 };
 
 const subjectAppAccess = async (
@@ -761,7 +765,9 @@ export const validateMandateIssueAuthority = async (
           AND service_account.account_access = 'own'
           AND service_account.status = 'active'
         ELSE false
-      END AS subject_active
+      END AS subject_active,
+      -- The state of a person decides: the subject itself, or the one who owns the account.
+      mandate.subject_kind = 'user' OR service_account.owned_by_user_id IS NOT NULL AS subject_of_person
     FROM auth.mandates mandate
     LEFT JOIN auth.users user_account ON user_account.id = mandate.subject_user_id
     LEFT JOIN auth.service_accounts service_account ON service_account.id = mandate.subject_service_account_id
@@ -771,7 +777,7 @@ export const validateMandateIssueAuthority = async (
   `;
   if (!row || (row.owner_app_id === "core" && row.workload_type === "ai.chat-task"))
     return denyMandateIssue(err.forbidden("Mandate is unavailable"));
-  if (!row.subject_active || (row.subject_kind === "user" && !(await checkSubject(subjectFromRow(row), db)).ok))
+  if (!row.subject_active || (row.subject_of_person && !(await checkSubject(subjectFromRow(row), db)).ok))
     return denyMandateIssue(err.forbidden("Mandate subject is unavailable"));
   if (row.owner_app_id !== owner.data) {
     return denyMandateIssue(err.forbidden("Mandate owner does not match"));

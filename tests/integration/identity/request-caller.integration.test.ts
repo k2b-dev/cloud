@@ -1,6 +1,6 @@
 // Who calls, for every way to sign in: real credentials, Core's own dispatch, and two applications in a row.
 
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { decodeJwt } from "jose";
 import { z } from "zod";
@@ -56,7 +56,7 @@ suiteFor(
   "valkey",
   "nats",
 )("who calls", () => {
-  const seen: { direct?: Seen; first?: Seen; second?: Seen; secondStatus?: number } = {};
+  const seen: { direct?: Seen; first?: Seen; second?: Seen; firstStatus?: number; secondStatus?: number } = {};
   /** Runs in the first application, after it saw the call and before it asks the second one. */
   let beforeSecond: (() => Promise<unknown>) | undefined;
   /** Runs between Core's signature and the first application. */
@@ -99,7 +99,9 @@ suiteFor(
       if (new URL(request.url).hostname !== `${FIRST}.test`) return second.fetch(request);
       firstToken = request.headers.get("authorization") ?? "";
       await beforeFirst?.();
-      return first.fetch(request);
+      const answer = await first.fetch(request);
+      seen.firstStatus = answer.status;
+      return answer;
     },
   };
   const path = "/api/_internal/capabilities/v1/queries/seen";
@@ -313,7 +315,7 @@ suiteFor(
   });
   afterEach(() => {
     beforeFirst = beforeSecond = undefined;
-    for (const key of ["direct", "first", "second", "secondStatus"] as const) delete seen[key];
+    for (const key of ["direct", "first", "second", "firstStatus", "secondStatus"] as const) delete seen[key];
   });
   afterAll(async () => {
     for (const id of ["core", FIRST, SECOND]) await appRegistry().delete({ key: `apps/${id}` });
@@ -395,6 +397,66 @@ suiteFor(
       mandate: null,
     });
     for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
+  });
+
+  test.each<{ key: string; scopes: string[] | null }>([
+    { key: "with scopes", scopes: ["read", "write"] },
+    { key: "without scopes", scopes: null },
+  ])("an account of a person with rights of its own shows whose it is and brings nothing of them, key $key", async ({ scopes }) => {
+    const account = await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: ownerId, createdBy: ownerId });
+    if (!account.ok) throw new Error(account.error.message);
+    const created = await serviceAccountCredentials.createApiToken({
+      serviceAccountId: account.data.id,
+      name: "Backup",
+      scopes,
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    const start = await follow({ bearer: created.data.token });
+    expect(start.caller).toEqual({
+      account: { kind: "service_account", id: account.data.id, name: "Backup", avatarHash: null, ownerName: "Mia Muster" },
+      person: null,
+      credential: { kind: "api_key", id: created.data.credential.id, scopes, expiresAt: null },
+      relayedBy: null,
+      mandate: null,
+    });
+    for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
+  });
+
+  // The sign-in was fine. Only the check of the caller at each application can still stop the call.
+  describe.each<{ whose: string; keyFor: (userId: string) => Promise<string> }>([
+    {
+      whose: "an account with rights of its own",
+      keyFor: async (userId) => {
+        const account = await serviceAccounts.createOwnOfPerson({ name: "Backup", userId, createdBy: userId });
+        if (!account.ok) throw new Error(account.error.message);
+        const created = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: "Backup", scopes: null });
+        if (!created.ok) throw new Error(created.error.message);
+        return created.data.token;
+      },
+    },
+    { whose: "a personal key", keyFor: async (userId) => (await personalKey(userId)).token },
+  ])("the owner of $whose may no longer sign in while the call is on its way", ({ keyFor }) => {
+    test.each([
+      { change: "locked", set: sql`status = 'locked'` },
+      { change: "expired", set: sql`account_expires = now() - interval '1 second'` },
+    ])("$change", async ({ set }) => {
+      const end = (userId: string) => () => sql`UPDATE auth.users SET ${set} WHERE id = ${userId}::uuid`;
+      const call = async (at: "first" | "second") => {
+        const userId = await createOwner();
+        expect((await signIn({ bearer: await keyFor(userId) })).status).toBe(204);
+        if (at === "first") beforeFirst = end(userId);
+        else beforeSecond = end(userId);
+        await dispatch({ authority: seen.direct!.authority });
+      };
+      await call("first");
+      expect(seen.firstStatus).toBe(401);
+      expect(seen.first).toBeUndefined();
+      beforeFirst = undefined;
+      await call("second");
+      expect(seen.first).toBeDefined();
+      expect(seen.secondStatus).toBe(403);
+      expect(seen.second).toBeUndefined();
+    });
   });
 
   test("an API key of the organization", async () => {

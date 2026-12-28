@@ -22,7 +22,7 @@ import {
   respond,
   v,
 } from "../server";
-import { appAccessRevalidator, credentialExpiresAt } from "../server/middleware/app-access";
+import { appAccessRevalidator, credentialDeadline } from "../server/middleware/app-access";
 import { noTransform } from "../server/middleware/no-transform";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "../server/request-timeout";
 import { appAccessAuthority } from "../services/app-access";
@@ -1881,8 +1881,8 @@ export const aiRoutes = (() => {
         if (!conversation) return notFound(c);
         const actor = c.get("actor");
         const proof = c.get("credentialProof");
-        const credentialCurrent = appAccessRevalidator(c, { id: "core" });
-        const expiresAt = credentialExpiresAt(c);
+        const deadline = credentialDeadline(c);
+        const credentialCurrent = appAccessRevalidator(c, { id: "core" }, deadline);
         let initialCheck = true;
         c.set("appAccessGuard", { eventOnly: true });
         return createAiConversationStreamResponse({
@@ -1890,9 +1890,8 @@ export const aiRoutes = (() => {
           viewerUserId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
           conversation,
           signal: c.req.raw.signal,
-          ...(expiresAt !== undefined ? { expiresAt } : {}),
-          subscribeAccess: (changed, failed) =>
-            subscribeAiConversationAccess({
+          subscribeAccess: (changed, close) => {
+            const stopAccess = subscribeAiConversationAccess({
               conversationId: conversation.id,
               after: accessCursor,
               subject: {
@@ -1901,8 +1900,14 @@ export const aiRoutes = (() => {
                 serviceAccountId: actor.kind === "service_account" ? actor.serviceAccount.id : undefined,
               },
               changed,
-              failed,
-            }),
+              failed: close,
+            });
+            const stopExpiry = deadline.watch(close);
+            return () => {
+              stopAccess();
+              stopExpiry();
+            };
+          },
           // Only a signed-in tab shows approvals in the page; other readers, such as `cld`, leave notices and pushes as they are.
           ...(ctx.signedInSession
             ? { watch: await watchAiConversation(conversation.id, () => notifyAiConversationUnwatched(conversation.id)) }

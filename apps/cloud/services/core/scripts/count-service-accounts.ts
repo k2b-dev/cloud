@@ -37,12 +37,13 @@ Options:
 
 The command ends with 0. If something fails, it ends with 1 and says what to do.`;
 
-type Sort = "person" | "object" | "app" | "standalone" | "agent" | "code" | "unknown";
+type Sort = "person" | "own" | "object" | "app" | "standalone" | "agent" | "code" | "unknown";
 
 type AccountRow = {
   id: string;
   name: string;
-  kind: string;
+  /** Null for an account of a person with rights of its own. A version of Cloud from before does not have one. */
+  kind: string | null;
   status: string;
   user_id: string | null;
   uid: string | null;
@@ -180,6 +181,7 @@ function sortOf(account: AccountRow): Sort {
   const object = [account.app_id, account.resource_type, account.resource_id];
   const noObject = object.every((value) => value === null);
   if (!["active", "disabled", "waiting"].includes(account.status)) return "unknown";
+  if (account.kind === null) return account.user_id === null && noObject ? "own" : "unknown";
   if (account.kind === "user_delegated") return account.user_id !== null && noObject ? "person" : "unknown";
   if (account.user_id !== null) return "unknown";
   if (account.kind === "resource_bound") {
@@ -199,6 +201,8 @@ const personGroups = {
   "person.models": `Only AI models (${MODELS})`,
   "person.other": "Any other scopes",
 };
+/** The changeover leaves such an account and its keys alone. */
+const ownLabel = "Of a person, with rights of its own";
 const organizationGroups = {
   "organization.full": "Full access (read, write, and admin)",
   "organization.models": `Only AI models (${MODELS})`,
@@ -227,6 +231,7 @@ function groupOf(key: Omit<Key, "account" | "valid" | "group">, account: Account
   // Cloud accepts a key for AI models only when this is its one scope.
   const onlyModels = key.scopes.length === 1 && has(MODELS);
   if (account.sort === "person") return key.unlimited ? "person.full" : onlyModels ? "person.models" : "person.other";
+  if (account.sort === "own") return "own";
   if (account.sort === "standalone" || account.sort === "agent") {
     if (key.unlimited) return "organization.full";
     if (onlyModels) return "organization.models";
@@ -320,6 +325,7 @@ function report(data: Data): string {
   };
   const accountRows = [
     accountRow("Personal (user_delegated)", ofSort("person")),
+    ...(ofSort("own").length ? [accountRow(ownLabel, ofSort("own"))] : []),
     ...countBy(ofSort("object"), objectOf).map(([object]) =>
       accountRow(
         `At an object (resource_bound): ${object}`,
@@ -362,7 +368,7 @@ function report(data: Data): string {
     keys.filter((key) => key.group.startsWith("object: ")),
     (key) => key.group,
   ).map(([group]) => keyRow(group.slice("object: ".length), inGroup(group)));
-  const personRows = groupRows(personGroups);
+  const personRows = [...groupRows(personGroups), ...(ofSort("own").length ? [keyRow(ownLabel, inGroup("own"))] : [])];
   const organizationRows = groupRows(organizationGroups);
   const appRows = groupRows(
     data.runtimeKeys ? appGroups : { ...appGroups, "app.workload": `With a workload scope (${WORKLOAD}), by hand or of a running app` },
@@ -514,6 +520,7 @@ function report(data: Data): string {
   };
   const clientRows = [
     clientRow("Personal (user_delegated)", "person"),
+    ...(ofSort("own").length ? [clientRow(ownLabel, "own")] : []),
     clientRow("At an object (resource_bound)", "object"),
     clientRow("Of an app (resource_bound at cloud.app)", "app"),
     clientRow("Of the organization (standalone)", "standalone"),

@@ -21,6 +21,9 @@ const refuseNewerTables = async () => {
 /** Takes the columns away that say who owns and manages an account, and puts the older checks back. */
 export const withoutFacts = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS room_own_account_deadline ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS access_basis ON auth.access`.simple();
   await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();
   await sql`CREATE OR REPLACE TRIGGER service_account_credential_transition
     BEFORE UPDATE OF kind, app_id, resource_type, resource_id ON auth.service_accounts
@@ -45,7 +48,7 @@ export const withoutFacts = async () => {
       FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_transition()`.simple();
   await sql`ALTER TABLE auth.service_accounts DROP COLUMN IF EXISTS owned_by_user_id, DROP COLUMN IF EXISTS owned_by_type,
     DROP COLUMN IF EXISTS owned_by_id, DROP COLUMN IF EXISTS account_access, DROP COLUMN IF EXISTS managed_by_app,
-    DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id`.simple();
+    DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id, ALTER COLUMN kind SET NOT NULL`.simple();
   await sql`CREATE OR REPLACE FUNCTION code.guard_account() RETURNS TRIGGER AS $$
     BEGIN
       IF NEW.service_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id
@@ -72,5 +75,18 @@ export const toReleaseSchema = async () => {
       SELECT false
     $$ LANGUAGE sql IMMUTABLE`.simple();
   await withoutFacts();
+  // What an account of a person with rights of its own needs. Core writes it again: the last part with `room-access-events`.
+  await sql`DROP TRIGGER service_account_credential_without_kind ON auth.service_account_credentials;
+    DROP TRIGGER service_account_without_kind_transition ON auth.service_accounts;
+    DROP FUNCTION auth.refuse_app_key_without_kind(), auth.refuse_no_kind_with_app_key();
+    ALTER TABLE auth.access DROP COLUMN basis_id, DROP COLUMN basis_inherited;
+    DROP FUNCTION auth.check_access_basis(), auth.check_access_basis_transition(), auth.access_basis_counts(uuid, uuid);
+    DO $$ DECLARE own record; BEGIN
+      FOR own IN SELECT tgname, tgrelid::regclass AS place FROM pg_trigger WHERE starts_with(tgname, 'room_own_') LOOP
+        EXECUTE format('DROP TRIGGER %I ON %s', own.tgname, own.place);
+      END LOOP;
+    END $$;
+    DROP FUNCTION auth.enqueue_own_accounts_changed(), auth.enqueue_own_account_deadline(),
+      auth.schedule_own_account_deadline(uuid, timestamptz)`.simple();
   await refuseNewerTables();
 };

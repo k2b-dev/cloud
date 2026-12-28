@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { SQL } from "bun";
+import { isOwnAccountOfPerson } from "../access/service-account-facts";
 import { waitWithin } from "../api/fanout";
 import type { AppMeta } from "../contracts/app";
 import { type AppAccessDeclaration, type AppAccessRule, AppAccessRuleSchema, type ResourceAppAccessAdapter } from "../contracts/app-access";
@@ -184,6 +185,9 @@ const resolveResourceAccess = async (
         signal.throwIfAborted();
         const adapter = adapters[name];
         if (!adapter) throw new Error("Resource adapter declaration changed");
+        // An account of a person with rights of its own enters only where that person may enter, too.
+        const owner = account && isOwnAccountOfPerson(account) && account.owner?.kind === "person" ? account.owner.userId : null;
+        if (owner !== null && (await adapter.hasAnyRight({ type: "user", userId: owner }, { authority, db, signal })) !== true) continue;
         if ((await adapter.hasAnyRight(authority.accessSubject, { authority, db, signal })) === true) {
           outcome = "allowed";
           return true;

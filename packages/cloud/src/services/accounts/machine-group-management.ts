@@ -33,7 +33,7 @@ export async function mutateMachineGroupMember(params: {
   const denied = () => fail(err.forbidden("A current management grant for this group and write scope are required"));
   if (
     actor.delegatedUser ||
-    !["standalone", "agent"].includes(actor.serviceAccount.kind) ||
+    !["standalone", "agent"].includes(actor.serviceAccount.kind ?? "") ||
     !(actor.scopes.some((scope) => scope === "write" || scope === "admin") || signedInScopes({ actor, scopes: actor.scopes }) === null) ||
     !unexpired(actor.credentialExpiresAt) ||
     (!actor.credentialId && (!actor.oauthClientId || !actor.credentialExpiresAt))

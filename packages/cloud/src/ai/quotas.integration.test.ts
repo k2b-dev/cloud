@@ -3,6 +3,7 @@ import * as publicAi from "@k2b/cloud/ai";
 import { estimateCost, type Provider } from "@k2b/nessi";
 import { aiGenerationInput, aiGenerationQuery } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
 import { migrateGroupLabels } from "../../../../apps/cloud/services/core/src/migrate/core/group-labels";
+import { createEmptyAccessBasis } from "../../../../scripts/fixtures/access-basis";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { geoTestContext } from "../services/geo/geo.test-fixture";
@@ -94,7 +95,8 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await sql`CREATE TABLE auth.groups(id UUID PRIMARY KEY,name TEXT,provider TEXT)`;
     await migrateGroupLabels();
     await sql`CREATE TABLE auth.service_accounts(id UUID PRIMARY KEY,name TEXT,kind TEXT,title TEXT,handle TEXT,status TEXT NOT NULL DEFAULT 'active',
-      owned_by_user_id UUID,owned_by_type TEXT,managed_by_app TEXT,managed_for_type TEXT)`;
+      owned_by_user_id UUID,owned_by_type TEXT,account_access TEXT,managed_by_app TEXT,managed_for_type TEXT)`;
+    await createEmptyAccessBasis();
     // Match Core's auth/service-account-groups migration for machine quota checks.
     await sql`CREATE TABLE auth.service_account_groups(
       service_account_id UUID NOT NULL REFERENCES auth.service_accounts(id) ON DELETE CASCADE,

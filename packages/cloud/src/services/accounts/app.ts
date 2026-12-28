@@ -1512,6 +1512,7 @@ export const accountsAppService = {
               personalAccounts: isAdminActor(config.actor) && config.serviceAccountKinds?.includes("user_delegated") === true,
             }
           : { type: "self_and_effective_groups", userId: config.actor.userId },
+        ownAccountsOf: config.actor.userId,
         search: config.search,
         codeAccountHandle: config.codeAccountHandle,
         locale: config.locale,

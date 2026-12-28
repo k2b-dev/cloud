@@ -405,11 +405,12 @@ suite("Code handle directory filtering", () => {
       const accessId = access.data.id;
       await sql`UPDATE auth.service_accounts SET status='disabled' WHERE id=${account!.id}::uuid`;
       for (const search of ["Werkstatt", "a2-fixture", "code-7k2", account!.id, handle]) {
-        const result = await list({ visibility: { type: "directory" }, search, kinds: ["service_account"] });
+        const result = await list({ visibility: { type: "directory" }, ownAccountsOf: null, search, kinds: ["service_account"] });
         expect(result.items.some((item) => item.kind === "service_account" && item.serviceAccount.id === account!.id)).toBe(false);
       }
       const result = await list({
         visibility: { type: "directory" },
+        ownAccountsOf: null,
         search: handle,
         codeAccountHandle: handle,
         locale: "de",
@@ -427,25 +428,46 @@ suite("Code handle directory filtering", () => {
         },
       });
       expect(
-        (await list({ visibility: { type: "directory" }, search: handle, codeAccountHandle: handle, serviceAccountStatus: "active" }))
-          .items,
+        (
+          await list({
+            visibility: { type: "directory" },
+            ownAccountsOf: null,
+            search: handle,
+            codeAccountHandle: handle,
+            serviceAccountStatus: "active",
+          })
+        ).items,
       ).toEqual([]);
       expect(
-        (await list({ visibility: { type: "directory" }, search: handle, codeAccountHandle: handle, serviceAccountStatus: "disabled" }))
-          .items,
+        (
+          await list({
+            visibility: { type: "directory" },
+            ownAccountsOf: null,
+            search: handle,
+            codeAccountHandle: handle,
+            serviceAccountStatus: "disabled",
+          })
+        ).items,
       ).toHaveLength(1);
       const [storedGrant] = await sql`SELECT service_account_id FROM auth.access WHERE id=${accessId}::uuid`;
       expect(storedGrant?.service_account_id).toBe(account!.id);
       const guest = await list({
         visibility: { type: "self_and_effective_groups", userId: account!.id },
+        ownAccountsOf: null,
         search: handle,
         codeAccountHandle: handle,
       });
       expect(guest.items.some((item) => item.kind === "service_account" && item.serviceAccount.id === account!.id)).toBe(true);
-      const noAdmission = await list({ visibility: { type: "self_and_effective_groups", userId: account!.id }, search: handle });
+      const noAdmission = await list({
+        visibility: { type: "self_and_effective_groups", userId: account!.id },
+        ownAccountsOf: null,
+        search: handle,
+      });
       expect(noAdmission.items).toEqual([]);
       await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
-      expect((await list({ visibility: { type: "directory" }, search: handle, codeAccountHandle: handle })).items).toEqual([]);
+      expect(
+        (await list({ visibility: { type: "directory" }, ownAccountsOf: null, search: handle, codeAccountHandle: handle })).items,
+      ).toEqual([]);
       expect(await sql`SELECT id FROM auth.access WHERE id=${accessId}::uuid`).toHaveLength(0);
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
@@ -461,12 +483,19 @@ suite("resource Code titles in exact handle lookup", () => {
     const { list } = await import("./entities");
     try {
       for (const search of [handle, "Private resource title", "code-1a2b", account!.id]) {
-        const result = await list({ visibility: { type: "directory" }, search, kinds: ["service_account"], locale: "de" });
+        const result = await list({
+          visibility: { type: "directory" },
+          ownAccountsOf: null,
+          search,
+          kinds: ["service_account"],
+          locale: "de",
+        });
         expect(JSON.stringify(result)).not.toContain("Private resource title");
         expect(result.items.some((item) => item.kind === "service_account" && item.serviceAccount.id === account!.id)).toBe(false);
       }
       const managed = await list({
         visibility: { type: "directory" },
+        ownAccountsOf: null,
         search: handle,
         codeAccountHandle: handle,
         kinds: ["service_account"],

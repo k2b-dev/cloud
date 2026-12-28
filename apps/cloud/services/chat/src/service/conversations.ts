@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import {
+  buildAccessServiceAccountCondition,
   createAccess,
   deleteAccess,
   ensureManagerRemains,
@@ -879,7 +880,7 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
     >`SELECT ca.access_id AS "accessId", a.permission,
       CASE WHEN a.user_id IS NOT NULL THEN u.account_expires IS NULL OR u.account_expires > now() ELSE sa.status = 'active' END AS active
       FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id LEFT JOIN auth.users u ON u.id = a.user_id LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
-      WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member' AND ${subject.type === "user" ? db`a.user_id = ${subject.id}::uuid` : db`a.service_account_id = ${subject.id}::uuid`} LIMIT 1`;
+      WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member' AND ${subject.type === "user" ? db`a.user_id = ${subject.id}::uuid` : buildAccessServiceAccountCondition({ serviceAccountId: subject.id, columns: { serviceAccountId: db`a.service_account_id`, basisId: db`a.basis_id`, basisInherited: db`a.basis_inherited` } })} LIMIT 1`;
     const last = page.at(-1);
     return ok({
       items: page.map((row) => ({

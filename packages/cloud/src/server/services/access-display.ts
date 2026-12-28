@@ -84,11 +84,11 @@ export const resolveDisplayNames = async <
 
   const serviceAccountsById = new Map<
     string,
-    { id: string; name: string; kind: ServiceAccountKind; title: string | null; handle: string | null; status: string }
+    { id: string; name: string; kind: ServiceAccountKind | null; title: string | null; handle: string | null; status: string }
   >();
   if (serviceAccountIds.length > 0) {
     const serviceAccounts = await sql<
-      { id: string; name: string; kind: ServiceAccountKind; title: string | null; handle: string | null; status: string }[]
+      { id: string; name: string; kind: ServiceAccountKind | null; title: string | null; handle: string | null; status: string }[]
     >`
       SELECT id, name, kind, title, handle, status
       FROM auth.service_accounts
@@ -138,7 +138,8 @@ export const resolveDisplayNames = async <
             };
           }
           displayName = serviceAccount?.name;
-          serviceAccountKind = serviceAccount?.kind;
+          // An account of a person with rights of its own has no kind to show.
+          serviceAccountKind = serviceAccount?.kind ?? undefined;
           break;
         }
         case "authenticated":

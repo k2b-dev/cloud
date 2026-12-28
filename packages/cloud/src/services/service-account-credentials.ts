@@ -1,24 +1,31 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { isOwnAccountOfPerson } from "../access/service-account-facts";
 import { AI_INFERENCE_SCOPE, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { type AccessSubject, lockAccessMutationAuthority } from "../server/services/access";
 import { accounts } from "./accounts";
+import { ownAccountOfPersonSql } from "./accounts/group-sql";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
 import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
 import { audit } from "./audit";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
 import {
+  currentOwnerPerson,
   managedWithoutApiKeysSql,
   type ServiceAccount,
   type ServiceAccountFacts,
   type ServiceAccountFactsRow,
+  type ServiceAccountKind,
+  type ServiceAccountOwnerRow,
   type StandaloneServiceAccountKind,
   serviceAccountFacts,
   serviceAccountFactsSql,
   serviceAccountMayHoldCredentials,
+  serviceAccountOwnerJoin,
+  serviceAccountOwnerSql,
   serviceAccounts,
 } from "./service-accounts";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "./session/recent";
@@ -97,7 +104,8 @@ type DbCredentialWithSecretRow = DbCredentialRow & {
   secret_hash: string;
   service_account_title: string | null;
   service_account_avatar_hash: string | null;
-} & DbCredentialServiceAccountFields;
+} & DbCredentialServiceAccountFields &
+  ServiceAccountOwnerRow;
 
 type DbCredentialServiceAccountFields = {
   service_account_id: string;
@@ -154,6 +162,10 @@ const mapCredential = (row: DbCredentialRow): ServiceAccountCredential => ({
   revokedBy: row.revoked_by,
 });
 
+/** Every account that may hold credentials, and one of a person with rights of its own, which has no kind. */
+const mayHoldApiKey = (account: Pick<ServiceAccount, "kind" | "owner" | "access">): boolean =>
+  serviceAccountMayHoldCredentials(account.kind) || isOwnAccountOfPerson(account);
+
 const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccount & ServiceAccountFacts => ({
   id: row.service_account_id,
   name: row.service_account_name,
@@ -169,11 +181,11 @@ const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccoun
 });
 
 const credentialOwner = (row: DbCredentialOverviewRow, serviceAccount: ServiceAccount): ServiceAccountCredentialOwner => {
-  if (serviceAccount.kind === "user_delegated" && serviceAccount.delegatedUserId) {
+  if (serviceAccount.owner?.kind === "person") {
     return {
       type: "user",
-      userId: serviceAccount.delegatedUserId,
-      uid: row.delegated_uid ?? serviceAccount.delegatedUserId,
+      userId: serviceAccount.owner.userId,
+      uid: row.delegated_uid ?? serviceAccount.owner.userId,
       displayName: row.delegated_display_name ?? "",
       mail: row.delegated_mail,
       avatarHash: row.delegated_avatar_hash,
@@ -277,14 +289,14 @@ const insertApiToken = async (
 ): Promise<Result<NewApiKey>> => {
   if (!UUID_PATTERN.test(params.serviceAccountId)) return fail(err.notFound("Service account"));
   const [account] = await db<
-    { kind: string; managed: boolean; owned_by_user_id: string | null; owned_by_type: string | null; reserved_account: boolean | null }[]
+    (ServiceAccountFactsRow & { kind: ServiceAccount["kind"]; managed: boolean; reserved_account: boolean | null })[]
   >`
-    SELECT sa.kind, sa.owned_by_user_id, sa.owned_by_type, ${managedWithoutApiKeysSql()} AS managed,
+    SELECT sa.kind, ${serviceAccountFactsSql()}, ${managedWithoutApiKeysSql()} AS managed,
       ${reservedEmergencyIdentitySql("u")} AS reserved_account
     FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id = sa.owned_by_user_id
     WHERE sa.id = ${params.serviceAccountId}::uuid FOR SHARE OF sa
   `;
-  if (!account || !serviceAccountMayHoldCredentials(account.kind)) return fail(err.notFound("Service account"));
+  if (!account || !mayHoldApiKey({ kind: account.kind, ...serviceAccountFacts(account) })) return fail(err.notFound("Service account"));
   if (account.managed) return fail(err.forbidden("An app manages this account, so it cannot have an API key"));
   if (account.reserved_account) return fail(signInMethodUnavailable);
   const name = normalizeName(params.name);
@@ -724,7 +736,7 @@ export const listOverview = async (config?: {
     search?: string;
     automatic?: "hide" | "include";
     /** One kind, or several, such as both standalone kinds an admin sees as "Agent". */
-    serviceAccountKind?: ServiceAccount["kind"] | readonly ServiceAccount["kind"][];
+    serviceAccountKind?: ServiceAccountKind | readonly ServiceAccountKind[];
     credentialStatus?: ServiceAccountCredentialStatus;
     userId?: string;
     appId?: string;
@@ -738,9 +750,10 @@ export const listOverview = async (config?: {
   const offset = (page - 1) * perPage;
   const search = config?.filter?.search?.trim() || null;
   const kindFilter = config?.filter?.serviceAccountKind;
+  // Nobody lists the accounts of a person with rights of their own, also not an administrator.
   const kindMatches =
     kindFilter === undefined
-      ? sql`TRUE`
+      ? sql`NOT ${ownAccountOfPersonSql()}`
       : sql`sa.kind = ANY(${toPgTextArray(typeof kindFilter === "string" ? [kindFilter] : [...kindFilter])}::text[])`;
   const credentialStatus = config?.filter?.credentialStatus ?? null;
   const userId = config?.filter?.userId ?? null;
@@ -761,7 +774,7 @@ export const listOverview = async (config?: {
       ${hideAutomatic ? sql`COUNT(*) FILTER (WHERE ${automatic})` : sql`0`}::text AS automatic_count
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
-    LEFT JOIN auth.users du ON du.id = sa.delegated_user_id
+    LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
     WHERE c.kind = 'api_token' AND ${kindMatches}
       AND (${credentialStatus}::text IS NULL OR c.status = ${credentialStatus})
       AND (${userId}::uuid IS NULL OR sa.delegated_user_id = ${userId}::uuid)
@@ -814,7 +827,7 @@ export const listOverview = async (config?: {
       du.avatar_hash AS delegated_avatar_hash
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
-    LEFT JOIN auth.users du ON du.id = sa.delegated_user_id
+    LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
     WHERE c.kind = 'api_token' AND ${kindMatches}
       AND (${credentialStatus}::text IS NULL OR c.status = ${credentialStatus})
       AND (${userId}::uuid IS NULL OR sa.delegated_user_id = ${userId}::uuid)
@@ -885,7 +898,7 @@ export const getOverview = async (params: { id: string }): Promise<ServiceAccoun
       du.avatar_hash AS delegated_avatar_hash
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
-    LEFT JOIN auth.users du ON du.id = sa.delegated_user_id
+    LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
     WHERE c.kind = 'api_token' AND c.id = ${params.id}::uuid
     LIMIT 1
   `;
@@ -1081,9 +1094,11 @@ const findActiveByTokenPrefix = async (tokenPrefix: string): Promise<DbCredentia
       sa.resource_id,
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
-      ${serviceAccountFactsSql()}
+      ${serviceAccountFactsSql()},
+      ${serviceAccountOwnerSql()}
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
+    ${serviceAccountOwnerJoin()}
     WHERE c.token_prefix = ${tokenPrefix}
       AND c.status = 'active'
       AND sa.status = 'active'
@@ -1224,12 +1239,22 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
   }
   row = current;
 
+  const stored = mapServiceAccount(row);
+  if (!mayHoldApiKey(stored)) return null;
+  const ownerPerson = isOwnAccountOfPerson(stored) ? await currentOwnerPerson(row) : undefined;
+  if (ownerPerson === null) {
+    return recordDeniedAuthentication({
+      reason: "The person who owns the account may not sign in",
+      tokenPrefix: parsed.tokenPrefix,
+      row,
+    });
+  }
   const serviceAccount = {
-    ...mapServiceAccount(row),
+    ...stored,
     title: row.service_account_title,
     avatarHash: row.service_account_avatar_hash,
+    ...(ownerPerson ? { ownerPerson } : {}),
   };
-  if (!serviceAccountMayHoldCredentials(serviceAccount.kind)) return null;
   // Only an account with access `owner` acts with the rights of a person; everything else has its own.
   const { owner, access } = serviceAccount;
   const delegatedUser = access === "owner" && owner.kind === "person" ? await accounts.users.get({ id: owner.userId }) : null;

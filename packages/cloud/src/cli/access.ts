@@ -337,7 +337,7 @@ const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse)
       kind: "service_account",
       id: item.serviceAccount.id,
       name: item.serviceAccount.name,
-      handle: item.serviceAccount.kind,
+      handle: item.serviceAccount.kind ?? "",
       detail: item.serviceAccount.appId ?? "",
     };
   });
