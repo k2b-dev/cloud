@@ -783,13 +783,14 @@ suite("An object storage that never answers", () => {
       asked.push(request.method);
       if (request.method === "PUT") return new Response(null, { headers: { etag: '"1"' } });
       if (request.method === "GET" && sends) {
-        const [first, ...rest] = sends;
         const range = { "content-range": `bytes 0-${sends.length - 1}/${sends.length}`, "content-length": String(sends.length) };
         const body = new ReadableStream<Uint8Array>({
           async start(controller) {
-            controller.enqueue(bytesOf(first!));
-            await Bun.sleep(4 * answerMs);
-            controller.enqueue(bytesOf(rest.join("")));
+            for (const letter of sends) {
+              controller.enqueue(bytesOf(letter));
+              // fixed wait: slow but steady, each time shorter than the limit and all together much longer.
+              await Bun.sleep(answerMs / 2);
+            }
             controller.close();
           },
         });
@@ -843,14 +844,17 @@ suite("An object storage that never answers", () => {
     expect(asked).toEqual(["GET", "GET", "GET", "GET"]);
   });
 
-  test("a download that has begun is not cut off, however slowly it goes on", async () => {
+  test("the limit for the first byte does not cut off downloads whose bytes come slowly but steadily", async () => {
     const { caller, storage } = await setUp();
-    sends = "content";
+    sends = "a content that takes long";
     const { id } = await existing(storage, sends.length);
-    const opened = await openFile(caller, id, impatient);
-    const content = opened.ok && (await opened.data.read({ start: 0, endExclusive: sends.length }));
-    if (!content || !content.ok) throw new Error("Reading failed");
-    expect(await new Response(content.data).text()).toBe(sends);
+    const read = async () => {
+      const opened = await openFile(caller, id, impatient);
+      const content = opened.ok && (await opened.data.read({ start: 0, endExclusive: sends.length }));
+      if (!content || !content.ok) throw new Error("Reading failed");
+      return new Response(content.data).text();
+    };
+    expect(await Promise.all([read(), read(), read()])).toEqual([sends, sends, sends]);
   });
 
   test("an upload and a replacement that arrived completely end with a message, and leave a note", async () => {

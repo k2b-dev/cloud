@@ -234,7 +234,7 @@ export const openFile = async (caller: StorageCaller, id: string, contents = con
     versionId,
     size,
     async read(range) {
-      // Ends the wait for the first byte only. After it, the bytes may take as long as the reader needs.
+      // Ends the wait for the first byte only. After it, the platform still limits the whole read, by the size of the range.
       const silent = new AbortController();
       const timer = setTimeout(() => silent.abort(noAnswer()), contents.answerMs ?? ANSWER_MS);
       const signal = caller.signal ? AbortSignal.any([caller.signal, silent.signal]) : silent.signal;

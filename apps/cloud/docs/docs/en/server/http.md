@@ -240,6 +240,11 @@ A reader who takes nothing for about 240 seconds is still disconnected. The
 gateway does the same on its side for every answer with
 `Content-Disposition: attachment`.
 
+A read from `storage` with a `range` also has a limit for its whole time: one
+minute, and one more second for each 64 KiB. If you pass such a stream on to a
+person whose line is slower than that, or who pauses several times, the file can
+arrive cut off.
+
 ## Export the final router type
 
 Compose all subrouters before exporting the type:
