@@ -198,6 +198,10 @@ test("while the gateway starts, no app is called unknown", async () => {
   const open = () => f.request("/app/files", { headers: page });
   // No registry snapshot yet.
   expect((await open()).status).toBe(502);
+  // The gateway starts before Core: an empty registry for longer than the wait does not use it up.
+  f.register();
+  f.tick(APPS_SETTLE_MS * 3);
+  expect(await (await open()).text()).toBe(BARE);
   // Core is there first; the other apps still register.
   f.register(f.registered.core);
   f.tick(APPS_SETTLE_MS - 1);
@@ -205,6 +209,20 @@ test("while the gateway starts, no app is called unknown", async () => {
   expect(f.core).toEqual([]);
   f.register(f.registered.core, f.registered.files);
   expect(await (await open()).text()).toBe("app");
+});
+
+test("when Core comes back after a long outage, the apps get their time to register again", async () => {
+  const f = fixture();
+  f.running();
+  // Everything leaves, long enough that the gateway forgets it.
+  f.register();
+  f.tick(VANISHED_APP_MS);
+  f.register(f.registered.core);
+  f.tick(APPS_SETTLE_MS - 1);
+  expect(await (await f.request("/app/files", { headers: page })).text()).toBe(BARE);
+  expect(f.core).toEqual([]);
+  f.tick(1);
+  expect((await f.request("/app/files", { headers: page })).status).toBe(404);
 });
 
 test("an app that just left keeps its own page until it counts as gone", async () => {

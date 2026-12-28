@@ -240,10 +240,10 @@ One case differs: a browser that opens a page below `/app/<id>` for an app
 that is neither registered nor recently gone gets Core's page for a missing
 address, with status 404. For this, the gateway asks Core for a fixed address
 that no app has and passes nothing of the requested address on. Telemetry
-keeps `unmatched_route`. During the first 60 seconds after the gateway has
-read the app registry, it answers 502 instead, because apps can still be
-registering. Data, script and socket requests and other methods always get
-502.
+keeps `unmatched_route`. For 60 seconds after Core appears in the registry,
+at a start or after it was gone, the gateway still answers 502, because other
+apps can still be registering. Data, script and socket requests and other
+methods always get 502.
 
 While the app remains registered, peer closes, gateway wait expiry and local
 resource exhaustion return a static HTML page for navigations or

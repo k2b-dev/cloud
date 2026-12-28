@@ -112,7 +112,7 @@ export type ProxyAvailability = {
   vanishedOwner: (pathname: string, matchedPrefix: string | null) => { appId: string; reason: AppUnavailableReason } | null;
   answer: (req: Request, appId: string, reason?: AppUnavailableReason) => Response;
   isLive: (appId: string) => boolean;
-  /** Neither registered nor just gone, once the gateway knows its apps. */
+  /** Neither registered nor just gone, once the apps had time to register. */
   isUnknownApp: (appId: string) => boolean;
   requestFailed: (req: Request, appId: string, status: 503 | 504, code: RequestFailureCode) => Response;
   /** Upstream outcome per app, so the status endpoint does not call a crashed app available. */
