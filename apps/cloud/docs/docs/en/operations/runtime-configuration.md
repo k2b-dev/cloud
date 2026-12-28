@@ -730,10 +730,9 @@ supported fields and errors.
 
 ### Machine model clients
 
-Administrators create machine keys in **Accounts → Service accounts** after
-enabling the API. Grant each account access to its models in AI settings and
-configure its chat allowance in Usage rules. Existing broad grants remain
-intentional grants; creating a key adds no model access. See
+A program without a person needs a personal key for AI models too. Administrators cannot
+create such a key for a service account of the organization. The key uses the models that
+its person may use, and the chat allowance of this person. See
 [Connect a machine account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
 
 `ai.openai_api_max_concurrent_requests` applies per account across keys and

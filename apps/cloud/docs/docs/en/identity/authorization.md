@@ -26,8 +26,8 @@ out to many recipients filters them in one batched query.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
-For machine inference, [models-only API keys](/en/docs/ai/openai-compatible-api#connect-a-machine-account)
-use the service account's explicit model grants and shared account allowance.
+The OpenAI-compatible API accepts only personal keys for AI models. A program without a
+person needs [such a key](/en/docs/ai/openai-compatible-api#connect-a-machine-account) too.
 
 ## Permission levels
 
