@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { coreSettings, serviceAccountCredentials } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
 import { type DateContext, dates } from "@k2b/stdlib";
 import ICAL from "ical.js";
@@ -13,6 +13,7 @@ import spacesApi from "../api";
 import { spacesCapabilities } from "../capabilities";
 import { type RepeatDraft, repeatDraft, savedRepeat } from "../frontend/[id]/_components/shared/item-form/repeat";
 import { newShortId } from "../lib/short-id";
+import { readEvents } from "./calendar-file.test-fixture";
 import * as comments from "./comments";
 import { generate } from "./ical";
 import * as items from "./items";
@@ -38,7 +39,16 @@ const settingsSpy = spyOn(settings, "get").mockImplementation(async <T>(key: str
   if (key === "security.rate_limit_per_second") return 1 as T;
   return readSetting<T>(key);
 });
-afterAll(() => settingsSpy.mockRestore());
+// The feed reads the same zone through `coreSettings`.
+const readCoreSetting = coreSettings.get;
+const coreSettingsSpy = spyOn(coreSettings, "get").mockImplementation(
+  async <T>(key: string, source?: Parameters<typeof coreSettings.get>[1]): Promise<T> =>
+    key === "app.timezone" ? (installationZone as T) : readCoreSetting<T>(key, source),
+);
+afterAll(() => {
+  settingsSpy.mockRestore();
+  coreSettingsSpy.mockRestore();
+});
 
 beforeEach(() => {
   installationZone = "UTC";
@@ -461,7 +471,7 @@ suite("Spaces series removal", () => {
     const { space, id } = await prepared();
     await remove(space, id, week(4), "this");
 
-    const feed = await generate({ spaceId: space.id, baseUrl: "https://cloud.example.test", dateConfig: { timeZone: "UTC" } });
+    const feed = await generate({ spaceId: space.id, baseUrl: "https://cloud.example.test" });
 
     expect(feed).toContain("EXDATE:20270323T090000Z");
     expect(feed).not.toContain("20270323T110000");
@@ -707,7 +717,7 @@ suite("Spaces series removal", () => {
         [split, 5],
       ] as const) {
         expect(await calendar(space, dateConfig), zone).toHaveLength(count);
-        const feed = await generate({ spaceId: space.id, baseUrl: "https://cloud.example.test", dateConfig });
+        const feed = await generate({ spaceId: space.id, baseUrl: "https://cloud.example.test" });
         const events = new ICAL.Component(ICAL.parse(feed)).getAllSubcomponents("vevent").map((entry) => new ICAL.Event(entry));
         let days = 0;
         for (const event of events) {
@@ -718,6 +728,65 @@ suite("Spaces series removal", () => {
       }
     }
   });
+
+  // A calendar program shows a removed event again when its left-out date has another form or zone than the start.
+  test.each(["Europe/Berlin", "UTC"].flatMap((zone) => [false, true].map((allDay) => ({ zone, allDay }))))(
+    "the feed leaves out removed events across the clock change in $zone, all day: $allDay",
+    async ({ zone, allDay }) => {
+      installationZone = zone;
+      const dateConfig: DateContext = { timeZone: zone };
+      const at = (day: string, time = allDay ? "00:00" : "09:00") =>
+        new Date(dates.zonedDateTimeToInstant(`${day}T${time}:00`, zone)).toISOString();
+      const space = await board();
+      const id = await series(space, {
+        startsAt: at("2027-03-15"),
+        endsAt: allDay ? at("2027-03-16") : at("2027-03-15", "09:30"),
+        allDay,
+        rrule: "FREQ=WEEKLY;COUNT=6",
+        dateConfig,
+      });
+      await change(space, id, at("2027-03-22"), at("2027-03-23", "11:00"), dateConfig);
+      const own = await change(space, id, at("2027-04-05"), at("2027-04-06", "11:00"), dateConfig);
+      const sameAsCalendar = async (expected: string[]) => {
+        const feed = await generate({ spaceId: space.id, baseUrl: "https://cloud.example.test" });
+        const events = new ICAL.Component(ICAL.parse(feed)).getAllSubcomponents("vevent");
+        const start = events.find((event) => event.hasProperty("rrule"))!.getFirstProperty("dtstart")!;
+        const form = (property: ICAL.Property) => [property.type, property.getFirstParameter("tzid") ?? null];
+        const named = events.flatMap((event) => [...event.getAllProperties("exdate"), ...event.getAllProperties("recurrence-id")]);
+        expect(named.length).toBeGreaterThan(0);
+        for (const property of named) expect(form(property)).toEqual(form(start));
+        const shown = await items.listCalendar({
+          subject: { type: "user", userId: space.user.id },
+          spaceId: space.id,
+          from: "2027-01-01T00:00:00.000Z",
+          to: "2027-12-01T00:00:00.000Z",
+          dateConfig,
+        });
+        const inCalendar = shown.map((event) => (event.allDay ? dates.formatDateKey(event.startsAt!, dateConfig) : event.startsAt!)).sort();
+        expect(inCalendar).toEqual(expected);
+        expect(readEvents(feed, "2027", "2028").map((event) => event.split("/")[0]!)).toEqual(expected);
+      };
+      const day = (key: string) => (allDay ? key : at(key));
+
+      await remove(space, id, at("2027-03-29"), "this");
+      await deleteItem(space, own);
+      await sameAsCalendar([day("2027-03-15"), at("2027-03-23", "11:00"), day("2027-04-12"), day("2027-04-19")]);
+
+      await remove(space, id, at("2027-04-19"), "following");
+      await sameAsCalendar([day("2027-03-15"), at("2027-03-23", "11:00"), day("2027-04-12")]);
+
+      // 15 days later, so that every date before the clock change lies behind it. The changed event goes along.
+      const moved = await items.update({
+        id,
+        data: { startsAt: at("2027-03-30"), endsAt: allDay ? at("2027-03-31") : at("2027-03-30", "09:30") },
+        dateConfig,
+        expectedSpaceId: space.id,
+        access: space.user.authority,
+      });
+      expect(moved.ok).toBe(true);
+      await sameAsCalendar([day("2027-03-30"), at("2027-04-07", "11:00"), day("2027-04-27")]);
+    },
+  );
 
   const movedTo = [
     ["Europe/Berlin", "+02:00"],
