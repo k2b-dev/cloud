@@ -152,6 +152,9 @@ describe("editor display ligatures", () => {
         ["→", "->"],
       ]);
       expect(dom.root.querySelector("code")?.textContent).toBe("c -> d");
+      // A text with a symbol is written anew, and every named character in it stays what it was.
+      dom.root.innerHTML = applyLigatures("<p>Caf&eacute; &Omega; -&gt; &amp;eacute; &unknown;</p>");
+      expect(dom.root.textContent).toBe("Café Ω → &eacute; &unknown;");
     } finally {
       dom.cleanup();
     }
