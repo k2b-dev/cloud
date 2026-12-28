@@ -181,7 +181,7 @@ for (const [mode, works] of [
     },
   );
 
-domTest("what was typed into a note survives a failed editor, its retry and the fresh page", async () => {
+domTest("what was typed into a note survives a failed editor and its retry, and the browser asks before a fresh page", async () => {
   const dom = createDomTestHarness();
   const restoreStorage = bindSessionStorage(dom);
   delegateEvents(["click"], dom.document);
@@ -218,16 +218,9 @@ domTest("what was typed into a note survives a failed editor, its retry and the 
     expect(leaves()).toBe(false);
     notice()!.click();
     expect(reload).toHaveBeenCalledTimes(1);
-    // The fresh page gets the letters, so the browser asks nothing.
-    expect(leaves()).toBe(true);
-
-    // The fresh page runs its scripts anew, and another person has put a line above the clicked one.
-    dispose();
-    expect(typing()).toBeNull();
-    delete window.notebookEarlyInput;
-    dispose = open(noteId, ["Tour", "Bring the keys", "Monday north"]);
-    await failed("Retry");
-    expect(typing()?.steps).toEqual([{ click: { line: 3, block: false, x: 7, y: 0 } }, { text: "early " }]);
+    // The browser asks before the fresh page, and nothing of the text stays in this browser.
+    expect(leaves()).toBe(false);
+    expect(JSON.stringify({ ...dom.window.sessionStorage })).not.toContain("early ");
 
     // Another note gets nothing of it.
     typing()!.field.value = "late";

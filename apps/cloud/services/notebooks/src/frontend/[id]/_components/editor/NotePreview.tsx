@@ -4,16 +4,7 @@ import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { Button, prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
-import {
-  dropEarlyTyping,
-  earlyChangeWaits,
-  earlyInputScript,
-  holdEarlyPresses,
-  keepEarlyPlace,
-  keepEarlyTyping,
-  startEarlyInput,
-  takeKeptTyping,
-} from "./early-input";
+import { dropEarlyTyping, earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
@@ -49,10 +40,7 @@ export default function NotePreview(props: Props) {
   onMount(() => {
     startEarlyInput(NOTE_PREVIEW_ID);
     const { noteId } = props;
-    if (view) {
-      keepEarlyPlace(view);
-      takeKeptTyping(view, noteId);
-    }
+    if (view) keepEarlyPlace(view);
     onCleanup(() => dropEarlyTyping(noteId));
     holdEarlyPresses(noteId);
     protectUnsavedInput({
@@ -125,10 +113,7 @@ export default function NotePreview(props: Props) {
                     type="button"
                     aria-disabled={props.retrying}
                     aria-busy={props.retrying}
-                    onClick={() => {
-                      if (props.onReload && view) keepEarlyTyping(view);
-                      (props.onReload ?? props.onRetry)?.();
-                    }}
+                    onClick={() => (props.onReload ?? props.onRetry)?.()}
                   >
                     {props.onReload ? t().reload : t().retry}
                   </button>

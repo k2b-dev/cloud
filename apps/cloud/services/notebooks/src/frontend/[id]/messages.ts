@@ -14,6 +14,7 @@ export const notebookWorkspaceMessages = i18n.define({
       deviceFailed: "This device could not save your changes. Keep the note open and retry, or copy your text.",
       deviceRecovery: "This copy stays on this device. Copy the text, then discard this copy to edit the current note.",
       deviceKept: "Pending text kept on this device. This copy remains read-only until you discard it.",
+      typedLost: "The text you typed before could not be added.",
       deviceTabRetryFailed: "The connection could not be restored. Your text is still in this tab. Try again when the server is available.",
       deviceEditInTab: "Edit in this tab only",
       deviceTabOnly: "Editing in this tab only. Closing this tab loses changes that have not reached the server.",
@@ -624,6 +625,7 @@ export const notebookWorkspaceMessages = i18n.define({
         "Dieses Gerät konnte deine Änderungen nicht speichern. Lass die Notiz geöffnet und versuche es erneut oder kopiere deinen Text.",
       deviceRecovery: "Diese Kopie bleibt auf diesem Gerät. Kopiere den Text und verwirf diese Kopie, um die aktuelle Notiz zu bearbeiten.",
       deviceKept: "Ausstehender Text bleibt auf diesem Gerät. Diese Kopie bleibt bis zum Verwerfen schreibgeschützt.",
+      typedLost: "Der Text, den du vorher getippt hast, konnte nicht eingefügt werden.",
       deviceTabRetryFailed:
         "Die Verbindung konnte nicht wiederhergestellt werden. Dein Text ist weiterhin in diesem Tab. Versuche es erneut, wenn der Server wieder erreichbar ist.",
       deviceEditInTab: "Nur in diesem Tab bearbeiten",

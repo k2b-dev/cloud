@@ -884,6 +884,10 @@ function EditorInstance(
         settling: () => settling() && deviceOpenError() !== "access",
         writable: () => deviceReady() && !syncEnded.ended(),
       });
+  const [typedLost, setTypedLost] = createSignal(false);
+  createEffect(() => {
+    if ((syncEnded.ended() || deviceOpenError() === "access") && earlyTyping?.giveUp()) setTypedLost(true);
+  });
   // Tab indents unless the person prefers focus movement; Esc, then Tab always leaves the editor.
   addExtension(tabKeys.extension);
   let earlyPresses: ReturnType<typeof followEarlyPresses> | undefined;
@@ -1819,7 +1823,13 @@ function EditorInstance(
                         ? t().deviceKept
                         : t().deviceRecovery
               }
-              note={tabOnly() && device().failed && deviceOpenError() !== "access" ? t().deviceTabRetryFailed : undefined}
+              note={
+                typedLost()
+                  ? t().typedLost
+                  : tabOnly() && device().failed && deviceOpenError() !== "access"
+                    ? t().deviceTabRetryFailed
+                    : undefined
+              }
               deeds={[
                 ...(device().failed
                   ? [
@@ -1887,6 +1897,7 @@ function EditorInstance(
           {(ended) => (
             <SyncEndedBar
               ended={ended()}
+              typedLost={typedLost()}
               sync={syncEnded}
               // a note that is only shown keeps the workspace's own bar below this one (NoteWorkspace)
               page={props.readOnly ? undefined : props.pagePill?.(pageComments)}

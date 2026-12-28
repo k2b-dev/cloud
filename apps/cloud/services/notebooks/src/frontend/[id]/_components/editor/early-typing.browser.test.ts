@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Browser, Page } from "playwright";
+import type { Browser, Page, Route } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { TOGGLE_RICH_MODE_EVENT } from "../detail/events";
 import { NOTE_PREVIEW_ID } from "./note-preview";
 import {
   collectErrors,
@@ -9,6 +10,7 @@ import {
   openEarly,
   parityMarkdown,
   rowsOnScreen,
+  serverState,
   settle,
   snapshot,
   startNoteServer,
@@ -28,17 +30,14 @@ afterAll(async () => {
 const FIELD = 'textarea[aria-label="Note editor surface"]';
 const WRITABLE = '.cm-content[contenteditable="true"]';
 /** Holds the note's document too: without it the editor stands there and takes no input. */
-const openHeld = async (page: Page, query: string, saved?: string) => {
+const openHeld = async (page: Page, query: string, answer = (route: Route) => route.continue()) => {
   let read = () => {};
   const held = new Promise<void>((resolve) => {
     read = resolve;
   });
   await page.route("**/notes/note01/document*", async (route) => {
     await held;
-    if (saved === undefined) return route.continue();
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: { ...body, durable: { ...body.durable, state: snapshot(saved) } } });
+    await answer(route);
   });
   return { ...(await openEarly(page, query)), read };
 };
@@ -274,24 +273,18 @@ const press = async (page: Page, ...keys: string[]) => {
   for (const key of keys) await page.keyboard.press(key);
 };
 
-test("Enter, Backspace and signs do in a list what they do in the editor, and Undo takes them back", async () => {
+test("letters, signs and Enter make a new list entry as in the editor, and Undo takes them back", async () => {
   const { early, late } = await typedEarlyAndLate(
     async (page) => {
       await clickBefore(page, "Erster ", "Punkt");
-      await press(page, "Backspace", "Backspace", "End");
-      await page.keyboard.type(" (neu) und [so");
+      await page.keyboard.type("(neu) und [so");
       await press(page, "Enter");
-      await page.keyboard.type("Zwei  ");
-      await press(page, "Backspace", "Backspace", "Backspace", "Enter");
-      await page.keyboard.type("Weg");
-      // An empty entry gives up its sign, then its line. Escape and F keys write nothing.
-      await press(page, "Enter", "Backspace", "Escape", "F9", "ArrowUp");
-      await page.keyboard.type("!");
+      await page.keyboard.type("Zwei ");
     },
     async (page) => ({ caret: await atCaret(page), lines: await editorLines(page) }),
   );
   expect(early).toEqual(late);
-  expect(JSON.stringify(early)).toContain("ErstePunkt (neu) und [so");
+  expect(JSON.stringify(early)).toContain("Erster (neu) und [so");
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
   try {
@@ -320,7 +313,6 @@ test("Enter in a table cell goes to the cell below, and after the last row into 
       // The finished editor puts the caret at the end of a cell, wherever the click was.
       const { x, y } = await pointAt(page, "Monta", "g");
       await page.mouse.click(x + 12, y);
-      await press(page, "Backspace");
       await page.keyboard.type("|x ");
       await press(page, "Enter");
       await page.keyboard.type(" früh");
@@ -332,6 +324,392 @@ test("Enter in a table cell goes to the cell below, and after the last row into 
   expect(early).toEqual(late);
   expect(early).toMatchObject({ caret: { text: "Neu", before: "Neu" } });
 }, 60_000);
+
+const MOMENTS = ["the early view", "an editor that takes no input yet"] as const;
+const WARE = `# Kopf Wort
+
+Eingang der Ware am Montag.
+
+| Artikel | Lager | Preis |
+| --- | --- | --- |
+| Schraube | 12 | 20 |
+| Mutter | 12 | 1 |
+| Dübel | 7 | 3 |
+
+Zweite Zeile hier.
+
+- Erste Arbeit
+- Zweite Arbeit
+    - Innen zwei
+
+:::info
+Im Kasten steht etwas.
+:::
+
+:::data
+budget: 5000
+:::
+
+Letzte Zeile.`;
+/** The note's Markdown. */
+const markdownOf = async (page: Page) => {
+  await page.evaluate((type) => window.dispatchEvent(new CustomEvent(type)), TOGGLE_RICH_MODE_EVENT);
+  await page.locator(".cm-line").filter({ hasText: "# " }).first().waitFor();
+  await settle(page);
+  return (await editorLines(page)).join("\n");
+};
+/** What the note says after a person did something in it before it took input, while another person saved `saved`. */
+const written = async (moment: (typeof MOMENTS)[number], act: (page: Page) => Promise<void>, saved = WARE) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  const errors = collectErrors(page);
+  try {
+    serverState.given = WARE;
+    const { takeOver, read } = await openHeld(page, "given&parity");
+    serverState.snapshot = snapshot(saved);
+    if (moment !== MOMENTS[0]) await takeOver();
+    await settle(page);
+    await act(page);
+    if (moment === MOMENTS[0]) await takeOver();
+    read();
+    await page.locator(WRITABLE).waitFor();
+    await page.locator(FIELD).waitFor({ state: "detached" });
+    await settle(page);
+    expect(errors).toEqual([]);
+    return await markdownOf(page);
+  } finally {
+    await page.close();
+  }
+};
+const clickBehind = async (page: Page, before: string, last: string) => {
+  const { x, y } = await pointAt(page, before, last);
+  await page.mouse.click(x + 40, y);
+};
+const times = (count: number, key: string) => Array<string>(count).fill(key);
+const swap = (from: string, to: string) => {
+  expect(WARE).toContain(from);
+  return WARE.replace(from, to);
+};
+
+type Case = [what: string, act: (page: Page) => Promise<void>, expected: () => string, saved?: () => string];
+const inWare =
+  (...keys: string[]) =>
+  async (page: Page) => {
+    await clickBefore(page, "Eingang der Ware am ", "Montag.");
+    await press(page, ...keys);
+  };
+const MONDAY = "Eingang der Ware am Montag.\n\n";
+const SCREW = "| Schraube | 12 | 20 |\n";
+const TABLE = WARE.slice(WARE.indexOf("| Artikel"), WARE.indexOf("Zweite Zeile"));
+const CASES: Case[] = [
+  [
+    "arrow keys down stay within the typed text",
+    async (page) => {
+      await inWare("ArrowDown", "ArrowDown")(page);
+      await page.keyboard.type("Hallo du ");
+    },
+    () => swap("am Montag", "am Hallo du Montag"),
+  ],
+  [
+    "arrow keys up stay within the typed text",
+    async (page) => {
+      await clickBefore(page, "Zweite ", "Zeile hier");
+      await press(page, "ArrowUp", "ArrowUp");
+      await page.keyboard.type("Hallo du ");
+    },
+    () => swap("Zweite Zeile", "Zweite Hallo du Zeile"),
+  ],
+  [
+    "Delete in a line that is gone",
+    async (page) => {
+      await inWare(...times(4, "Delete"))(page);
+      await page.keyboard.type("Post");
+    },
+    () => swap(MONDAY, "Post\n\n"),
+    () => swap(MONDAY, ""),
+  ],
+  [
+    "Backspace in a line that is gone",
+    async (page) => {
+      await inWare(...times(7, "Backspace"))(page);
+      await page.keyboard.type("Freitag.");
+    },
+    () => swap(MONDAY, "Freitag.\n\n"),
+    () => swap(MONDAY, ""),
+  ],
+  [
+    "Backspace in a list entry that is gone",
+    async (page) => {
+      await clickBefore(page, "Zweite ", "Arbeit");
+      await press(page, ...times(6, "Backspace"));
+      await page.keyboard.type("Post");
+    },
+    () => swap("- Zweite Arbeit\n    - Innen zwei\n\n", "    - Innen zwei\n\nPost\n\n"),
+    () => swap("- Zweite Arbeit\n", ""),
+  ],
+  [
+    "Control and A stays within the typed text, and there is a new paragraph since",
+    async (page) => {
+      await inWare("x", "ControlOrMeta+a")(page);
+      await page.keyboard.type("NEU");
+    },
+    () => swap(MONDAY, "Eingang der Ware am NEUMontag.\n\nWichtiger Satz eines anderen.\n\n"),
+    () => swap(MONDAY, `${MONDAY}Wichtiger Satz eines anderen.\n\n`),
+  ],
+  [
+    "lines selected, and a new paragraph between them since",
+    async (page) => {
+      const from = await pointAt(page, "Zweite ", "Zeile hier");
+      const to = await pointAt(page, "Zweite ", "Arbeit");
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.type("NEU");
+    },
+    () => swap("Zweite Zeile hier.\n\n", "Zweite NEUZeile hier.\n\nWichtiger Satz.\n\n"),
+    () => swap("Zweite Zeile hier.\n\n", "Zweite Zeile hier.\n\nWichtiger Satz.\n\n"),
+  ],
+  [
+    "a selected word that says something else since",
+    async (page) => {
+      const { x, y } = await pointAt(page, "Eingang der Ware am ", "Montag");
+      await page.mouse.dblclick(x + 5, y);
+      await page.keyboard.type("NEU");
+    },
+    () => swap("Montag", "NEUDienstag und Mittwoch"),
+    () => swap("Montag", "Dienstag und Mittwoch"),
+  ],
+  [
+    "a table row that is gone",
+    async (page) => {
+      await clickBehind(page, "2", "0");
+      await page.keyboard.type("5");
+    },
+    () => swap(SCREW, "").replace("Zweite Zeile", "5\n\nZweite Zeile"),
+    () => swap(SCREW, ""),
+  ],
+  [
+    "Enter in a table row that is gone",
+    async (page) => {
+      await clickBehind(page, "Schraub", "e");
+      await page.keyboard.type("NEU");
+      await press(page, "Enter");
+      await page.keyboard.type("ZWEI");
+    },
+    () => swap(SCREW, "").replace("Zweite Zeile", "NEU\nZWEI\n\nZweite Zeile"),
+    () => swap(SCREW, ""),
+  ],
+  [
+    "a table that is gone",
+    async (page) => {
+      await clickBehind(page, "Schraub", "e");
+      await page.keyboard.type("NEU");
+    },
+    () => swap(TABLE, "NEU\n\n"),
+    () => swap(TABLE, ""),
+  ],
+  [
+    "a notice",
+    async (page) => {
+      await clickBefore(page, "Im Kasten ", "steht");
+      await page.keyboard.type("Hallo du");
+    },
+    () => swap("etwas.\n:::\n\n", "etwas.\n:::\n\nHallo du\n\n"),
+  ],
+  [
+    "a data block",
+    async (page) => {
+      await clickBefore(page, "B", "udget");
+      await page.keyboard.type("Hallo du");
+    },
+    () => swap("Letzte Zeile.", "Hallo du\n\nLetzte Zeile."),
+  ],
+  ...(
+    [
+      ["Shift and Enter", "abc", ["Shift+Enter"], "def", "abcdef"],
+      ["letters selected with Shift and an arrow key", "abc", ["Shift+ArrowLeft", "Shift+ArrowLeft"], "Z", "aZ"],
+      ["Shift and Home", "abc", ["Shift+Home"], "Z", "Z"],
+      ["Control and Backspace", "abc", ["Control+Backspace"], "Z", "Z"],
+      ["a blank at the end", "ab ", ["ArrowRight", "Backspace"], "c", "abc"],
+      ["blanks and arrow keys", "1. ä. ", ["Shift+ArrowLeft", "Backspace", "ArrowRight", "Backspace", "Backspace"], "Rest", "1. Rest"],
+    ] as const
+  ).map(
+    ([what, first, keys, then, left]): Case => [
+      `${what}, in a table cell`,
+      async (page) => {
+        await clickBehind(page, "Dübe", "l");
+        await page.keyboard.type(first);
+        await press(page, ...keys);
+        await page.keyboard.type(then);
+      },
+      () => swap("Dübel", `Dübel${left}`),
+    ],
+  ),
+  [
+    "Home in an indented list entry",
+    async (page) => {
+      await clickBefore(page, "Innen ", "zwei");
+      await press(page, "Home");
+      await page.keyboard.type("A");
+    },
+    () => swap("Innen zwei", "Innen Azwei"),
+  ],
+];
+for (const [what, act, expected, saved] of CASES)
+  test(`what a person typed is there once, and nothing else changed: ${what}`, async () => {
+    const [early, editor] = await Promise.all(MOMENTS.map((moment) => written(moment, act, saved?.())));
+    expect(early).toBe(expected());
+    expect(editor).toBe(expected());
+  }, 30_000);
+
+for (const [from, to] of [
+  [844, 390],
+  [390, 844],
+] as const)
+  test(`letters stay at the clicked word when the width changes: ${from} to ${to} px`, async () => {
+    const text = await written("the early view", async (page) => {
+      await page.setViewportSize({ width: from, height: 1600 });
+      await clickBefore(page, "Eingang der Ware am ", "Montag");
+      await page.keyboard.type("NEU ");
+      await page.setViewportSize({ width: to, height: 1600 });
+    });
+    expect(text).toBe(swap("Montag", "NEU Montag"));
+  }, 30_000);
+
+for (const moment of MOMENTS)
+  test(`the page says so when access ended before the typed text could be added: ${moment}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+    try {
+      const { takeOver, read } = await openHeld(page, "parity", (route) => route.fulfill({ status: 403, json: { message: "Forbidden" } }));
+      if (moment !== MOMENTS[0]) await takeOver();
+      await clickBefore(page, "Nachher ", "steht");
+      await page.keyboard.type("immer ");
+      if (moment === MOMENTS[0]) await takeOver();
+      read();
+      await page.getByText("The text you typed before could not be added.").first().waitFor();
+      expect(await page.locator(FIELD).count()).toBe(0);
+      expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+      await clickBefore(page, "Nachher ", "steht");
+      await page.keyboard.type("mehr");
+      expect(await page.locator(FIELD).count()).toBe(0);
+      expect(await page.locator(".cm-content").textContent()).toContain("Nachher steht");
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+/** The same numbers in every run. */
+const chance = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+  return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+};
+// The note has only small letters, so every typed sign can be found again.
+const SMALL = WARE.toLowerCase().replaceAll(/[0-9]/g, "z");
+const WORDS = [...new Set(SMALL.match(/[a-zäöü]{4,}/g))].filter(
+  (word) => SMALL.split(word).length === 2 && !["info", "data", "budget"].includes(word),
+);
+/** One person clicks, types and presses keys before the editor is ready, and another one changes the note. */
+const round = async (seed: number) => {
+  const random = chance(seed);
+  const one = <T>(all: readonly T[]) => all[Math.floor(random() * all.length)]!;
+  const lines = SMALL.split("\n");
+  const signs = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
+  const steps: string[] = [];
+  let saved = [...lines];
+  const number = one([2, 6, 7, 8, 10, 12, 13, 14]);
+  const change = one(["nothing", "add", "delete", "word", "table"]);
+  if (change === "add") saved.splice(one([4, 10, 12, 16]), 0, "ganz neuer satz.", "");
+  if (change === "delete") saved.splice(number, 1);
+  if (change === "word") saved[number] = lines[number]!.replace(/[a-zäöü]{4,}/, "anderes");
+  if (change === "table") saved = saved.filter((line) => !line.startsWith("|"));
+  steps.push(change === "delete" || change === "word" ? `${change} "${lines[number]}"` : change);
+
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  // The rounds run side by side, and each has its own other person.
+  await page.routeWebSocket(/\/ws/, () => {});
+  let selected = "";
+  const act = async () => {
+    for (let left = 2 + Math.floor(random() * 6); left > 0; left--) {
+      let step = one(["click", "type", "type", "type", "key", "key", "Enter", "select"]);
+      if (step === "select" && selected) step = "click";
+      const focused = await page.evaluate((field) => !!document.activeElement?.matches(field), FIELD);
+      if (step === "select" || step === "click" || !focused) {
+        const word = one(WORDS);
+        const inside = Math.floor(random() * word.length);
+        const { x, y } = await pointAt(page, word.slice(0, inside), word.slice(inside));
+        steps.push(`${step === "select" ? step : "click"} "${word}" at ${inside}`);
+        if (step === "select") await page.mouse.dblclick(x, y);
+        else await page.mouse.click(x, y);
+        if (step === "click") continue;
+        if (step === "select") selected = word;
+      }
+      if (step === "key" || step === "Enter") {
+        const keys = ["Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Shift+ArrowLeft"];
+        const key = step === "Enter" ? step : one(keys);
+        steps.push(key);
+        await page.keyboard.press(key);
+      } else {
+        const text = signs.splice(0, 1 + Math.floor(random() * 4)).join("") + one(["", " "]);
+        steps.push(`type "${text}"`);
+        await page.keyboard.type(text);
+      }
+    }
+  };
+  let held: string[] = [];
+  let now = "";
+  try {
+    const { takeOver, read } = await openHeld(page, "given&parity", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, durable: { ...body.durable, state: snapshot(saved.join("\n")) } } });
+    });
+    if (random() < 0.7) await act();
+    await takeOver();
+    await settle(page);
+    steps.push("the editor stands there");
+    if (random() < 0.6) await act();
+    held = await page.evaluate(() => {
+      const typing = window.notebookEarlyInput?.typing;
+      return typing ? [...typing.places.map(({ text }) => text), typing.field.value] : [];
+    });
+    read();
+    await page.locator(WRITABLE).waitFor();
+    await page.locator(FIELD).waitFor({ state: "detached", timeout: 5_000 });
+    await settle(page);
+    now = await markdownOf(page);
+    const typed = [...held.join("").replaceAll(/\s/g, "")].sort().join("");
+    if ([...now.replaceAll(/[^A-Z0-9]/g, "")].sort().join("") !== typed) problems.push("letters are lost or doubled");
+    for (const line of held.join("\n").split("\n")) if (!now.includes(line.trim())) problems.push(`not together: "${line}"`);
+    const small = (text: string) => text.replaceAll(/[^a-zäöü]/g, "");
+    const all = small(saved.join("\n"));
+    if (small(now) !== all && !(selected && small(now) === all.replace(selected, ""))) problems.push("text of the note is gone");
+    const rows = now.split("\n");
+    const changed = saved.filter((line) => line.trim() && !rows.includes(line));
+    // An Enter goes on in the next line, or in the cell below.
+    const typedLines = held.filter((text) => text).flatMap((text) => text.split("\n"));
+    if (changed.length > typedLines.length) problems.push(`too many lines changed: ${changed.join(" / ")}`);
+  } catch (error) {
+    problems.push(String(error));
+  } finally {
+    await page.close();
+  }
+  return problems.length ? [{ seed, steps, held, problems, now }] : [];
+};
+const ROUNDS = 200;
+test(`every typed letter is in the note once and no text of others is gone, in ${ROUNDS} rounds of chance`, async () => {
+  serverState.given = SMALL;
+  let next = 1;
+  const failed: object[] = [];
+  const work = async () => {
+    while (next <= ROUNDS) failed.push(...(await round(next++)));
+  };
+  await Promise.all([work(), work(), work(), work()]);
+  expect(failed).toEqual([]);
+}, 900_000);
 
 test("nothing is kept in a note that the person may only read", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
@@ -485,22 +863,6 @@ const SELECTIONS: Record<string, [select: (page: Page) => Promise<void>, expecte
     },
     "Erster neu",
   ],
-  "a click with Shift": [
-    async (page) => {
-      await clickBefore(page, "Nachher ", "steht");
-      await page.keyboard.down("Shift");
-      await clickBefore(page, "Text ", "unter der Tabelle");
-      await page.keyboard.up("Shift");
-    },
-    "Nachher neuunter der Tabelle.",
-  ],
-  "select all": [
-    async (page) => {
-      await clickBefore(page, "Nachher ", "steht");
-      await press(page, "ControlOrMeta+a");
-    },
-    "neu",
-  ],
 };
 for (const [how, [select, expected]] of Object.entries(SELECTIONS))
   test(`typing replaces what was selected, as in the finished editor: ${how}`, async () => {
@@ -598,7 +960,8 @@ for (const [change, saved, expected] of [
   test(`letters keep their place when another person changed the note since: ${change}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
     try {
-      const { takeOver, read } = await openHeld(page, "parity", saved);
+      const { takeOver, read } = await openHeld(page, "parity");
+      serverState.snapshot = snapshot(saved);
       await clickBefore(page, "Nachher steht ", "der Text");
       await page.keyboard.type("im");
       await takeOver();

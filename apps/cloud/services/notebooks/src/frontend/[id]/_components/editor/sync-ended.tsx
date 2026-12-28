@@ -89,6 +89,8 @@ const iconFor = (code: SyncEnded["code"]) => {
 export function SyncEndedBar(props: {
   ended: SyncEnded;
   sync: ReturnType<typeof createSyncEnded>;
+  /** Text typed before the editor was ready could not be added. */
+  typedLost?: boolean;
   markdown: () => string;
   noteHref: () => string;
   recovery?: DeviceRecovery;
@@ -151,9 +153,9 @@ export function SyncEndedBar(props: {
     <div ref={row} class="notebooks-editor-toolbar text-base" data-sync-ended={props.ended.code}>
       <Toolbar label={t().syncStopped} variant="floating" tone="danger" class="k2-floatbar k2-floatbar-plain">
         {/* The save state leads; a narrow phone row drops the reason, never whether text is lost. */}
-        <Toolbar.Label detail={`. ${title()}`}>
+        <Toolbar.Label detail={`. ${title()}${props.typedLost ? `. ${t().typedLost}` : ""}`}>
           <i class={iconFor(props.ended.code)} aria-hidden="true" />
-          {props.ended.unsent ? t().changesNotSaved : t().allChangesSaved}
+          {props.ended.unsent || props.typedLost ? t().changesNotSaved : t().allChangesSaved}
         </Toolbar.Label>
         <Toolbar.Spacer />
         <Toolbar.Action
