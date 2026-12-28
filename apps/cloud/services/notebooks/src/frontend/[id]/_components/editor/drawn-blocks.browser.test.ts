@@ -31,6 +31,8 @@ const BLOCKS = {
   diagram: KIND_SAMPLES.mermaid,
 };
 
+/** Every kind of the fixture, and the two blocks of this rule that it has only as part of another kind or not at all. */
+const SAMPLES: Record<string, string> = { ...KIND_SAMPLES, map: BLOCKS.map, formula: BLOCKS.formula };
 /** Kinds that hold still. */
 const STILL: readonly NoteBlockKind[] = ["preview", "data", "mermaid"];
 /** Kinds that still follow the caret, and by how many pixels a click moves them today, at 1440 and at 390 px. */
@@ -57,7 +59,7 @@ const ends = (kind: string) => `Kind ${kind} ends.`;
 const kindsNote = [
   "# Every kind",
   paragraphs(20, "Before"),
-  ...Object.entries(KIND_SAMPLES).map(([kind, sample]) => {
+  ...Object.entries(SAMPLES).map(([kind, sample]) => {
     const text = kind === "anchor" ? `${sample}\n- One\n- Two` : sample;
     return `${begins(kind)}\n\n${text}\n\n${ends(kind)}`;
   }),
@@ -86,9 +88,9 @@ for (const [index, width] of [1440, 390].entries())
   test(`a click into or beside a block of every kind moves nothing at ${width} px`, async () => {
     expect([...STILL, ...Object.keys(MOVES)].sort(), "every kind stands in one of the two lists").toEqual(Object.keys(KIND_SAMPLES).sort());
     const drawings = drawingsOf(kindsNote);
-    const kinds = Object.keys(KIND_SAMPLES) as NoteBlockKind[];
-    const moved: Partial<Record<NoteBlockKind, number>> = {};
-    const walk = async (mine: NoteBlockKind[]) => {
+    const kinds = Object.keys(SAMPLES);
+    const moved: Record<string, number> = {};
+    const walk = async (mine: string[]) => {
       const page = await openNote(browser, server.url, kindsNote, "Before 1.", { width, height: 1000 }, { drawings });
       const errors = pageErrors(page);
       // The buttons of a diagram fade in and out under the pointer.
@@ -140,7 +142,8 @@ for (const [index, width] of [1440, 390].entries())
     };
     await Promise.all([0, 1, 2, 3].map((part) => walk(kinds.filter((_, at) => at % 4 === part))));
     console.info(`moved at ${width} px in ${browserName}: ${JSON.stringify(moved)}`);
-    for (const kind of kinds) expect(moved[kind], `${kind} moved`).toBeLessThanOrEqual(MOVES[kind]?.[index] ?? 1);
+    const allowed = new Map(Object.entries(MOVES));
+    for (const kind of kinds) expect(moved[kind], `${kind} moved`).toBeLessThanOrEqual(allowed.get(kind)?.[index] ?? 1);
   }, 120_000);
 
 const editor = (page: Page) => ({

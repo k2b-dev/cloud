@@ -1003,8 +1003,9 @@ older editor stays within them. For a new limit, measure both editors in the sam
 a quiet and on a busy machine, and set it between all values of the two if they do not
 overlap. The gate holds the work of a key: `typing-work.browser.test.ts`
 counts its changes to the editor, whole reads, and redrawn blocks. A key changes the
-editor once and draws no table again. The other blocks are still drawn again when they
-move, and each kind of block still reads the note.
+editor once. It draws no table again, and no block that is drawn from a directive or a
+fence. Notices and anchor lines are still drawn again when they move, and most kinds of
+block still read the note.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact

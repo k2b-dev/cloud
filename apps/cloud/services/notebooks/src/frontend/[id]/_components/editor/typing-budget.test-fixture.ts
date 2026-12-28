@@ -16,8 +16,8 @@ const RUNS = 3;
 const LONG_TASK = 50;
 
 /**
- * What #6943 has reached so far in a long note, with a margin. A key still draws every block below it again, except the
- * tables, and reads the note for each kind of block; until that ends, these limits only notice when a key gets slower.
+ * What #6943 has reached so far in a long note, with a margin. A key still draws the notices and anchor lines below it
+ * again, and reads the note for each kind of block; until that ends, these limits only notice when a key gets slower.
  * The steps also notice the editor from before #6943. The goals of #6942 are lower: 16 ms and twice bare CodeMirror for
  * a key, 50 ms for everything else, and no task over 50 ms. Whoever makes a value smaller lowers it here.
  */

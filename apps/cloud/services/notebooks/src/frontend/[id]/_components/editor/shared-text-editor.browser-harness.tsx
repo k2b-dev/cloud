@@ -392,7 +392,13 @@ function Harness() {
         current.contentDOM.blur();
         while (current.state.field(markdownEditorFocused)) await told();
       },
-      besideNew: () => drawnBesideNew(view()!),
+      besideNew() {
+        // The second editor shares the undo history, and takes its own edits, which are these ones, out of it as it closes.
+        const undone = [...undoManager.trackedOrigins];
+        const drawn = drawnBesideNew(view()!);
+        for (const origin of undone) undoManager.addTrackedOrigin(origin);
+        return drawn;
+      },
       peerReplace(find, insert) {
         const text = peer.getText("codemirror");
         const at = text.toString().indexOf(find);

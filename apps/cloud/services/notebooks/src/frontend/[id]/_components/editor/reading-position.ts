@@ -22,8 +22,12 @@ const lineBox = (view: EditorView, from: number) => {
 export const keepReadingPosition = (
   view: EditorView,
   scroller: HTMLElement,
-  /** A view switch keeps a visible selection where it is: the edge line may be a grid that changes height. */
-  options: { selection?: boolean } = {},
+  /**
+   * `selection`: a view switch keeps a visible selection where it is, because the edge line may be a grid that changes
+   * height. `exact`: the place is not rounded. Rounding brings a switch that goes on and off back to the same pixel, but
+   * it adds up when several edits above the place follow each other.
+   */
+  options: { selection?: boolean; exact?: boolean } = {},
 ): ((moved?: (from: number) => number) => void) => {
   // The editor learns about scrolling from scroll events, which arrive with
   // the next frame and are ignored until it knows it is visible. Until it
@@ -44,8 +48,7 @@ export const keepReadingPosition = (
   // The first visual line stays at the same offset when a paragraph rewraps.
   // Scaling even this small distance by the paragraph height loses whole pixels
   // on a round trip in WebKit. Scale only the part below that first line.
-  // Not rounded: the correction below rounds, and what is rounded twice adds up when several places are kept in a row.
-  const above = portTop - before.top;
+  const above = options.exact ? portTop - before.top : Math.round(portTop - before.top);
   const first = Math.min(before.height, view.defaultLineHeight);
   const within = above > first && before.height > first ? (above - first) / (before.height - first) : 0;
   const offset = Math.min(above, first);
@@ -114,7 +117,7 @@ export const drawFirstScreen = (view: EditorView) => {
  * it. A section that the person has folded around it is folded again. All of it happens before the next paint, and the person reads on where they were, also when `act` changes that row.
  */
 export const drawnAt = <T>(view: EditorView, scroller: HTMLElement, pos: number, act: () => T): T => {
-  const back = keepReadingPosition(view, scroller);
+  const back = keepReadingPosition(view, scroller, { exact: true });
   const { scrollTop } = scroller;
   const before = view.state.doc;
   const { length } = before;
