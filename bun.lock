@@ -1045,6 +1045,7 @@
   },
   "trustedDependencies": [],
   "patchedDependencies": {
+    "@k2b/fibel@0.12.1": "patches/@k2b%2Ffibel@0.12.1.patch",
     "hucre@1.1.0": "patches/hucre@1.1.0.patch",
     "domutils@4.1.2": "patches/domutils@4.1.2.patch",
     "zod@4.6.7": "patches/zod@4.6.7.patch",
