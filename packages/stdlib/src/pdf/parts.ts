@@ -48,13 +48,13 @@ const CONFIGS = name("Configs");
 const SE = name("SE");
 
 /** Adds to the list of a key. */
-export const push = <Key, Value>(map: Map<Key, Value[]>, key: Key, value: Value) => {
+const push = <Key, Value>(map: Map<Key, Value[]>, key: Key, value: Value) => {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
 };
 
-export const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
+const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
   const out = PDFArray.withContext(context);
   for (const value of values) out.push(value);
   return out;
@@ -625,7 +625,7 @@ const compare = (a: Uint8Array, b: Uint8Array) => {
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
   return a.length - b.length;
 };
-export const nameTree = (pairs: readonly [PDFString | PDFHexString, PDFObject][], out: PDFContext) => {
+const nameTree = (pairs: readonly [PDFString | PDFHexString, PDFObject][], out: PDFContext) => {
   const tree = PDFDict.withContext(out);
   const sorted = pairs.map(([key, value]) => ({ key, value, bytes: key.asBytes() })).sort((a, b) => compare(a.bytes, b.bytes));
   tree.set(

@@ -141,7 +141,7 @@ export const ROWS: Rows = {
   file: { to: { Thumb: "xobject" } },
 };
 
-export type Way = { role: string; many: boolean };
+type Way = { role: string; many: boolean };
 const wayOf = (text: string): Way => (text.startsWith("[") ? { role: text.slice(1, -1), many: true } : { role: text, many: false });
 type Role = { to: ReadonlyMap<PDFName, Way>; away: ReadonlySet<PDFName>; each?: Way; stream?: Row["stream"] };
 /** The roles of one table. `list role` and the trees need no row in it. */

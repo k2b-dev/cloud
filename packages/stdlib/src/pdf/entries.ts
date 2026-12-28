@@ -14,7 +14,7 @@ export type Decision = "kept" | "anew" | "gone";
  * in this table is `gone`: nobody knows whether it names pages by their old position.
  *
  * `leftOut` says what happens when the result does not have all pages, if that is something else. An entry that can hold
- * something of any page goes then. What is `anew` keeps only what belongs to the other pages.
+ * something of any page goes then. What is `anew` loses only what belongs to the pages that are left out.
  */
 const ROWS: [entry: string, decision: Decision, leftOut?: Decision][] = [
   ["Type", "anew"],

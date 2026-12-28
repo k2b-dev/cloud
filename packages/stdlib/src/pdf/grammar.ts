@@ -157,7 +157,7 @@ const shownName = (role: string | undefined): string => {
 };
 
 /** What becomes of an entry. `less`: something in it belongs to what is left out. `unknown`: nobody knows what it leads to. */
-export type Fit = "whole" | "less" | "unknown";
+type Fit = "whole" | "less" | "unknown";
 /**
  * Decides by what it knows, not by a list of what could be lost. An entry stays if it holds only numbers, names and texts, or if
  * the table knows where it leads and an object of that kind is there. Everything else is `unknown`.

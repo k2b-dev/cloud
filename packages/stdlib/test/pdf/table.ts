@@ -82,7 +82,6 @@ export const fileFor = (table: Table, { role, key, way, route }: Place, form: Fo
     const [kind, rest] = [way.split(" ")[0], way.slice(way.indexOf(" ") + 1)];
     if (kind === "list" && way !== "list") return `<< /Mine ${placed(rest, value)} >>`;
     if (kind === "names" && way !== "names") return `<< /Names [(Mine) ${value}] >>`;
-    if (kind === "numbers") return `<< /Nums [0 ${value}] >>`;
     return value;
   };
   /** The document lists each layer once more. */
