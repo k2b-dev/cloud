@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { missedByFinger, offLook, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { marksOnceOver, missedByFinger, offLook, pageErrors, recordMarks, settled } from "../../../../../../packages/ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
@@ -1129,14 +1129,18 @@ describe("Mail on the v2", () => {
       expect(await letters.last().locator(".mail-team").innerText()).toBe("Team");
       expect(await page.locator(".mail-day").last().innerText()).toBe("Heute");
       expect(await letters.last().locator(".body iframe[sandbox]").count()).toBe(1);
+      // The highlight ends by itself, so it is recorded from before each jump.
+      const highlight = { selector: "article[data-highlight]", name: "data-letter" };
+      await page.evaluate(recordMarks, highlight);
       await letters.last().locator(".mail-reference").click();
-      expect(await page.locator("article[data-highlight]").getAttribute("data-letter")).toBe("DemoMsg1");
+      expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual(["DemoMsg1"]);
       await page.getByRole("button", { name: "Klassische Ansicht" }).first().click();
       await page.locator(".mail-history summary").click();
       const jumps = page.locator(".mail-history button");
       expect(await jumps.count()).toBe(3);
+      await page.evaluate(recordMarks, highlight);
       await jumps.nth(1).click();
-      expect(await page.locator("article[data-highlight]").getAttribute("data-letter")).toBe("DemoMsg2");
+      expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual(["DemoMsg2"]);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
