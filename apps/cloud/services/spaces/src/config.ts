@@ -5,7 +5,8 @@ export const app = defineApp({
   id: "spaces",
   // Resource-bound and roleless service accounts remain eligible.
   access: appAccess.noGuests({
-    publicRoutes: ["/api/spaces/openapi.json"],
+    // The calendar address carries a secret of one person; `calendar-address.ts` checks that person on every request.
+    publicRoutes: ["/api/spaces/openapi.json", "/api/spaces/calendar/ical/:filename"],
   }),
   cli: { spaces: { module: "src/cli.ts", references: "src/cli-references" } },
   name: "Spaces",

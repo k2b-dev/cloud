@@ -15,6 +15,7 @@ import {
 import { openSpace, type SpaceRequest } from "@/permissions";
 import { spacesService } from "@/service";
 import { authorizedSpace } from "@/service/authorized-space";
+import { withOwnAddresses } from "@/service/calendar-address";
 import { spacesLive } from "@/service/live";
 import type { MailIntegrationRequest } from "@/service/mail-integration";
 import { spacesPublicResources } from "@/service/public-resources";
@@ -1031,19 +1032,20 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     authorizationHeader: params.authorizationHeader,
     authority: params.authority,
   });
-  const [publicItemsResult, publicKanbanBuckets, publicCalendarItems, publicCalendarTray, publicWormholes] = await Promise.all([
+  const [publicItemsResult, publicKanbanBuckets, publicCalendarItems, publicCalendarTray, publicWormholes, [own]] = await Promise.all([
     spacesPublicResources.projectItemListResult(itemsResult, route.filter.groupBy),
     projectKanbanBuckets(kanbanBuckets, columnIds),
     spacesPublicResources.projectCalendarItems(calendarState.calendarItems),
     projectCalendarTray(calendarState.calendarTray),
     spacesPublicResources.projectWormholes(wormholes),
+    withOwnAddresses(params.request.authority, [space]),
   ]);
 
   return {
     kind: "ok",
     title: buildWorkspaceTitle(publicSpace, params.dateConfig?.locale),
     currentUserId: params.user.id,
-    space: publicSpace,
+    space: { ...publicSpace, icalToken: own?.icalToken ?? null },
     settings: route.settings,
     currentView: route.currentView,
     hasOverride: route.hasOverride,

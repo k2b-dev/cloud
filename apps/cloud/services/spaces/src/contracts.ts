@@ -12,7 +12,7 @@ export const SpaceSchema = z.object({
   name: z.string().describe("Space name"),
   description: z.string().nullable().describe("Space description"),
   color: z.string().describe("Space color (hex)"),
-  icalToken: z.string().nullable().describe("iCal export token"),
+  icalToken: z.string().nullable().describe("Secret of the calendar address of the person who asks, or null when there is none"),
   createdAt: z.string().describe("Creation timestamp (ISO)"),
   updatedAt: z.string().describe("Last update timestamp (ISO)"),
 });

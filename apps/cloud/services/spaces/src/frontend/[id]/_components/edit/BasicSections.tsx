@@ -159,12 +159,12 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
   );
 }
 
-/** The Space's calendar as an iCal address to copy, a new address for admins, and how calendar apps add it. */
-export function CalendarSection(props: { spaceId: string; icalToken: string | null; baseUrl: string; isAdmin: boolean }) {
+/** The person's own iCal address of the Space: made on request, copied, renewed, and how calendar apps add it. */
+export function CalendarSection(props: { spaceId: string; icalToken: string | null; baseUrl: string }) {
   const m = useSpaceMessages();
   const toast = useToast();
   const [token, setToken] = createSignal(props.icalToken);
-  // A new address made elsewhere (another admin, another tab) replaces the old one, which no longer works.
+  // A new address the person made elsewhere (another tab, another device) replaces the old one, which no longer works.
   createEffect(
     on(
       () => props.icalToken,
@@ -172,6 +172,18 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
       { defer: true },
     ),
   );
+  const create = mutations.create<{ icalToken: string }, void>({
+    mutation: async () => {
+      const res = await apiClient[":id"]["ical-token"].$post({ param: { id: props.spaceId } });
+      if (!res.ok) throw new Error(await readErrorMessage(res, m.createCalendarUrlFailed));
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setToken(data.icalToken);
+      toast(m.calendarUrlCreated, { status: "ok" });
+    },
+    onError: (error) => toast(error.message, { status: "bad" }),
+  });
   const regenerate = mutations.create<{ icalToken: string }, void>({
     mutation: async () => {
       const res = await apiClient[":id"]["regenerate-ical-token"].$post({ param: { id: props.spaceId } });
@@ -196,12 +208,19 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
       title={m.calendarFeed}
       description={m.calendarFeedDescription}
       action={
-        props.isAdmin && icalUrl()
-          ? { label: m.regenerateUrl, icon: "refresh", disabled: regenerate.loading(), onClick: () => void ask() }
-          : undefined
+        icalUrl() ? { label: m.regenerateUrl, icon: "refresh", disabled: regenerate.loading(), onClick: () => void ask() } : undefined
       }
     >
-      <Show when={icalUrl()} fallback={<Empty illustration={<Illustration name="missing" />} text={m.noCalendarUrl} />}>
+      <Show
+        when={icalUrl()}
+        fallback={
+          <Empty
+            illustration={<Illustration name="missing" />}
+            text={m.noCalendarUrl}
+            action={{ label: m.createCalendarUrl, icon: "plus", disabled: create.loading(), onClick: () => void create.mutate() }}
+          />
+        }
+      >
         {(url) => <Facts items={[{ label: m.icalAddress, value: url(), mono: true, copy: url() }]} />}
       </Show>
       <Disclosure title={m.calendarApps}>

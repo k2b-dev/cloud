@@ -4,6 +4,7 @@ import type { User } from "@/contracts";
 import { openSpace, type SpaceRequest, spaceRule } from "@/permissions";
 import { spacesService } from "@/service";
 import { authorizedSpace } from "@/service/authorized-space";
+import { withOwnAddresses } from "@/service/calendar-address";
 import { spacesPublicResources } from "@/service/public-resources";
 import type { SpaceSettingsContext, SpaceUserSettings } from "@/settings-context";
 
@@ -23,7 +24,8 @@ export const loadSpaceSettingsContext = async (params: {
   const { permission } = access;
   const detail = await authorizedSpace.detail(access.proof);
   if (!detail) return fail(err.notFound("Space"));
-  const publicDetail = await spacesPublicResources.projectSpaceDetail(detail);
+  const [ownDetail] = await withOwnAddresses(params.request.authority, [detail]);
+  const publicDetail = await spacesPublicResources.projectSpaceDetail(ownDetail!);
 
   const admin = await params.request.permissions.require(spaceRule, access.spaceId, "admin");
   if (!admin.ok) {

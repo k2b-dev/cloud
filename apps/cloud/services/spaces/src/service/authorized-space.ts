@@ -2,15 +2,19 @@ import { type Authorized, authorizedId } from "@k2b/cloud/server";
 import { spaceMember, spaceRule } from "../permissions";
 import { spacesService } from "./index";
 
+type Read = Authorized<typeof spaceRule, "read">;
 type Write = Authorized<typeof spaceRule, "write">;
 type Admin = Authorized<typeof spaceRule, "admin">;
 
 export const authorizedSpace = {
-  detail: (proof: Authorized<typeof spaceRule, "read">) => spacesService.space.getDetail({ id: authorizedId(proof, spaceRule, "read") }),
+  detail: (proof: Read) => spacesService.space.getDetail({ id: authorizedId(proof, spaceRule, "read") }),
   update: (proof: Write, input: Omit<Parameters<typeof spacesService.space.update>[0], "id">) =>
     spacesService.space.update({ ...input, id: authorizedId(proof, spaceRule, "write") }),
   remove: (proof: Admin) => spacesService.space.remove({ id: authorizedId(proof, spaceRule, "admin") }),
-  regenerateICalToken: (proof: Admin) => spacesService.space.regenerateICalToken({ id: authorizedId(proof, spaceRule, "admin") }),
+  createCalendarAddress: (proof: Read, userId: string) =>
+    spacesService.calendarAddress.create({ userId, spaceId: authorizedId(proof, spaceRule, "read") }),
+  renewCalendarAddress: (proof: Read, userId: string) =>
+    spacesService.calendarAddress.renew({ userId, spaceId: authorizedId(proof, spaceRule, "read") }),
   setGitHubToken: (proof: Admin, token: string | null) =>
     spacesService.space.githubToken.set({ id: authorizedId(proof, spaceRule, "admin"), token }),
   createItem: (proof: Write, input: Omit<Parameters<typeof spacesService.item.create>[0], "spaceId">) =>

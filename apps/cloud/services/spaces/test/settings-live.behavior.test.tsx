@@ -187,7 +187,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     server.icalToken = "tokenbefore";
     const socket = await mount("integrations");
     expect(dom.root.textContent).toContain("/api/spaces/calendar/ical/tokenbefore.ics");
-    // Another admin makes a new address: the old one is dead, so the page must not keep showing it.
+    // The person renews the address on another device: the old one is dead, so the page must not keep showing it.
     server.icalToken = "tokenafter";
     socket.message({ t: "event", id: "1", cursor: "s6t.spaces.2", data: { type: "space.updated" } });
     await settle();

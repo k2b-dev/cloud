@@ -258,6 +258,51 @@ describe("a Space's settings on v2", () => {
       }
     }, 60_000);
 
+  // Each person makes and renews their own calendar address, so reading the Space is enough; nothing makes one unasked.
+  for (const view of [wide, phone])
+    test(`${view.name}: someone who only reads the Space makes their calendar address, and renews it after a question`, async () => {
+      const asked: string[] = [];
+      const { context, tab } = await open(view, "reader", "/app/spaces/Space1/settings?tab=integrations", (url, route) => {
+        if (route.request().method() !== "POST") return undefined;
+        asked.push(url.pathname);
+        if (asked.length === 1) return Response.json({}, { status: 503 });
+        return { icalToken: url.pathname.endsWith("/regenerate-ical-token") ? "address-after" : "address-before" };
+      });
+      try {
+        const section = tab.locator("#calendar");
+        await section.getByText("You have no address for the calendar subscription yet.", { exact: true }).waitFor();
+        await section.getByText(/The address is personal: .* do not pass it on\./).waitFor();
+        expect(asked).toEqual([]);
+        expect(await layoutProblems(tab)).toEqual([]);
+        const create = section.getByRole("button", { name: "Create address", exact: true });
+        // A failure says so and leaves the way to try again.
+        await create.click();
+        await tab.getByText("Creating the calendar address failed. Try again.", { exact: true }).waitFor();
+        await create.click();
+        await section.getByText("https://cloud.example.test/api/spaces/calendar/ical/address-before.ics").first().waitFor();
+        expect(await create.count()).toBe(0);
+        const renew = section.getByRole("button", { name: "Renew address", exact: true });
+        const question = tab.getByRole("alertdialog");
+        await renew.click();
+        await question.getByText(/Your current address stops working at once/).waitFor();
+        await question.getByRole("button", { name: "Cancel", exact: true }).click();
+        await question.waitFor({ state: "detached" });
+        expect(asked).toHaveLength(2);
+        await renew.click();
+        await question.getByRole("button", { name: "Renew address", exact: true }).click();
+        await section.getByText("https://cloud.example.test/api/spaces/calendar/ical/address-after.ics").first().waitFor();
+        expect(await section.getByText(/address-before/).count()).toBe(0);
+        expect(asked).toEqual([
+          "/api/spaces/Space1/ical-token",
+          "/api/spaces/Space1/ical-token",
+          "/api/spaces/Space1/regenerate-ical-token",
+        ]);
+        expect(await layoutProblems(tab)).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // Unsaved changes of General float in the settings' one UnsavedBar (#4654, the frame's "1 change not saved"): it
   // comes with the first change, Discard brings the stored values back, Save stores them and the bar goes. Leaving the
   // page asks once. A tab change preserves the draft.

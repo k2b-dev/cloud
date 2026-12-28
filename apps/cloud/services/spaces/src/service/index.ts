@@ -5,6 +5,7 @@ import type { AccessEntry, Space, SpaceColumn, SpaceComment, SpaceItem, SpaceIte
 import * as access from "./access";
 import * as activity from "./activity";
 import * as apiKeys from "./api-keys";
+import * as calendarAddress from "./calendar-address";
 import * as calendarInvitations from "./calendar-invitations";
 import * as columns from "./columns";
 import * as comments from "./comments";
@@ -83,8 +84,6 @@ export const spacesService = {
     create: spaces.create,
     update: spaces.update,
     remove: spaces.remove,
-    regenerateICalToken: spaces.regenerateICalToken,
-    getByICalToken: spaces.getByICalToken,
     githubToken: {
       set: spaces.setGitHubToken,
       has: spaces.hasGitHubToken,
@@ -322,9 +321,10 @@ export const spacesService = {
       revoke: apiKeys.revoke,
     },
   },
-  ical: {
-    getByToken: ical.getByToken,
-    generate: ical.generate,
+  calendarAddress: {
+    create: calendarAddress.create,
+    renew: calendarAddress.renew,
+    open: calendarAddress.open,
   },
 };
 

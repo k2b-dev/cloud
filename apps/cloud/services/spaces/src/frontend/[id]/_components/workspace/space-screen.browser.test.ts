@@ -1129,6 +1129,25 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // The calendar address belongs to the person who reads the page: the menu says so where it is copied, and leads to the
+  // settings where it is made while there is none.
+  test("the Space menu copies the personal calendar address or leads to where it is made", async () => {
+    for (const state of ["usual", "empty"] as const) {
+      const { context, tab } = await open(wide, "/app/spaces/Space1?view=list", state);
+      try {
+        await tab.getByRole("button", { name: "Space menu" }).first().click();
+        const copy = tab.getByRole("menuitem", { name: /Copy iCal URL/ });
+        const make = tab.getByRole("menuitem", { name: /Create iCal URL/ });
+        await (state === "usual" ? copy : make).waitFor();
+        expect([await copy.count(), await make.count()]).toEqual(state === "usual" ? [1, 0] : [0, 1]);
+        if (state === "usual") expect(await copy.textContent()).toContain("Yours alone, do not pass it on");
+        else expect(await make.getAttribute("href")).toBe("/app/spaces/Space1/settings?tab=integrations#calendar");
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   // Head rule (maintainer, 29.11.): a head stands only for real value. A Space's head holds its views, the list's
   // filters and order, its people and its menu; the search in the filter bar and no New task. New task stands at the top of the
   // Spaces sidebar and opens the form; the Space's menu keeps the ways to create from a template and the search in the Space.

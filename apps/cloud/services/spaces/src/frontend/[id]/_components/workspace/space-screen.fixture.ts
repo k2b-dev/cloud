@@ -498,7 +498,8 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     name: state === "worst" ? longSpaceName : "Planning",
     description: state === "worst" ? `${longTitle}. ${longTitle}.` : "Team work",
     color: "#6366f1",
-    icalToken: "calendar-token",
+    // nobody asked for a calendar address of a Space that has just been made
+    icalToken: state === "empty" ? null : "calendar-token",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     columns,

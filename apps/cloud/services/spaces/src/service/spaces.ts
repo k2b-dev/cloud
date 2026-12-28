@@ -33,7 +33,6 @@ type DbSpace = {
   name: string;
   description: string | null;
   color: string;
-  ical_token: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -78,7 +77,8 @@ const mapToSpace = (row: DbSpace): Space => ({
   name: row.name,
   description: row.description,
   color: row.color,
-  icalToken: row.ical_token,
+  // A calendar address belongs to one person; only an answer to that person carries it (see `calendar-address.ts`).
+  icalToken: null,
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
 });
@@ -144,7 +144,7 @@ export const list = async (params: {
   const requested = params.shortIds ? sql`s.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const rows = await sql<DbSpace[]>`
-    SELECT DISTINCT s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
+    SELECT DISTINCT s.id, s.name, s.description, s.color, s.created_at, s.updated_at
     FROM spaces.spaces s
     LEFT JOIN spaces.space_access sa ON s.id = sa.space_id
     LEFT JOIN auth.access a ON sa.access_id = a.id
@@ -202,7 +202,6 @@ export const listPage = async (params: {
       s.name,
       s.description,
       s.color,
-      s.ical_token,
       s.created_at,
       s.updated_at,
       MAX(CASE a.permission
@@ -218,7 +217,7 @@ export const listPage = async (params: {
       AND ${bindingMatch}
       AND ${requested}
       AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
-    GROUP BY s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
+    GROUP BY s.id, s.name, s.description, s.color, s.created_at, s.updated_at
     ORDER BY lower(s.name), s.id
     LIMIT ${perPage}
     OFFSET ${offset}
@@ -274,7 +273,6 @@ export const listAdmin = async (params: {
       s.name,
       s.description,
       s.color,
-      s.ical_token,
       s.created_at,
       s.updated_at,
       -- Counted per row of the page, so the page walks idx_spaces_name_lower in order and stops at its limit.
@@ -486,7 +484,7 @@ export const adminWriters = async (params: { spaceId: string; now?: Date }): Pro
  */
 export const get = async (params: { id: string }): Promise<Space | null> => {
   const [row] = await sql<DbSpace[]>`
-    SELECT id, name, description, color, ical_token, created_at, updated_at
+    SELECT id, name, description, color, created_at, updated_at
     FROM spaces.spaces
     WHERE id = ${params.id}
   `;
@@ -518,7 +516,7 @@ export const getDeletionScope = async (params: { id: string }): Promise<SpaceDel
  */
 export const getDetail = async (params: { id: string }): Promise<SpaceDetail | null> => {
   const [spaceRow] = await sql<DbSpace[]>`
-    SELECT id, name, description, color, ical_token, created_at, updated_at
+    SELECT id, name, description, color, created_at, updated_at
     FROM spaces.spaces
     WHERE id = ${params.id}
   `;
@@ -582,7 +580,7 @@ export const create = async (params: {
       const [created] = await tx<DbSpace[]>`
       INSERT INTO spaces.spaces (short_id, name, description, color)
       VALUES (${newShortId()}, ${data.name}, ${data.description ?? null}, ${data.color})
-      RETURNING id, name, description, color, ical_token, created_at, updated_at
+      RETURNING id, name, description, color, created_at, updated_at
     `;
 
       if (!created) return null;
@@ -651,7 +649,7 @@ export const update = async (params: { id: string; data: UpdateSpace; actor?: Sp
       UPDATE spaces.spaces
       SET name = ${name}, description = ${description}, color = ${color}, updated_at = now()
       WHERE id = ${id}
-      RETURNING id, name, description, color, ical_token, created_at, updated_at
+      RETURNING id, name, description, color, created_at, updated_at
     `;
     if (!updated) return null;
     await activity.record(
@@ -705,24 +703,6 @@ export const remove = async (params: { id: string; actorId?: string }): Promise<
   return { ok: true, data: undefined };
 };
 
-/**
- * Regenerate the iCal token for a space
- */
-export const regenerateICalToken = async (params: { id: string }): Promise<MutationResult<{ icalToken: string }>> => {
-  const [row] = await sql<{ ical_token: string }[]>`
-    UPDATE spaces.spaces
-    SET ical_token = encode(gen_random_bytes(24), 'hex'), updated_at = now()
-    WHERE id = ${params.id}
-    RETURNING ical_token
-  `;
-
-  if (!row) {
-    return { ok: false, error: "Space not found", status: 404 };
-  }
-
-  return { ok: true, data: { icalToken: row.ical_token } };
-};
-
 // ==========================
 // GitHub token (link previews)
 // ==========================
@@ -760,16 +740,4 @@ export const getGitHubToken = async (params: { id: string }): Promise<string | n
     log.warn("Could not decrypt GitHub token", { spaceId: params.id, error });
     return null;
   }
-};
-
-/**
- * Get a space by its iCal token (for public iCal feed)
- */
-export const getByICalToken = async (params: { token: string }): Promise<Space | null> => {
-  const [row] = await sql<DbSpace[]>`
-    SELECT id, name, description, color, ical_token, created_at, updated_at
-    FROM spaces.spaces
-    WHERE ical_token = ${params.token}
-  `;
-  return row ? mapToSpace(row) : null;
 };

@@ -213,9 +213,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       />
     ),
     defaults: () => <DefaultsSection spaceId={space().id} initialSettings={current().settings} />,
-    calendar: () => (
-      <CalendarSection spaceId={space().id} icalToken={space().icalToken} baseUrl={props.baseUrl} isAdmin={permission() === "admin"} />
-    ),
+    calendar: () => <CalendarSection spaceId={space().id} icalToken={space().icalToken} baseUrl={props.baseUrl} />,
     wormholes: () => (
       <WormholesSection
         spaceId={space().id}

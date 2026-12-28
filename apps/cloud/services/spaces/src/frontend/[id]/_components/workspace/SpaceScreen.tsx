@@ -253,6 +253,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
             {
               label: ical.copied() ? t.copiedIcalUrl : t.copyIcalUrl,
               icon: ical.copied() ? "check" : "calendar-share",
+              description: t.copyIcalUrlPersonal,
               onClick: async () => {
                 try {
                   await ical.handleCopy();
@@ -263,7 +264,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               },
             },
           ]
-        : []),
+        : [{ label: t.createIcalUrl, icon: "calendar-share", href: `${spaceHref}/settings?tab=integrations#calendar` }]),
       ...(cloudId.available()
         ? [
             {
