@@ -3681,12 +3681,9 @@ export const runFolderCheckJob = async (
           }
         }
         if (ended === "done") await leaveProviderLeaseLine(resource, waiter, { wake: false });
-        if (ended === "turn") await stepOutOfProviderLeaseLine(resource, waiter);
-        // While the check waits for a place, an action by a person may go first, but no other
-        // background work: that would come between any two folders whenever the places are busy.
-        if (ended === "place" && !reserved) await recordProviderTurn(resource, waiter, "sync");
+        if (ended === "turn" || (ended === "place" && !reserved)) await stepOutOfProviderLeaseLine(resource, waiter);
       } finally {
-        const next = ended === "again" || ended === "place";
+        const next = ended === "again" || (ended === "place" && reserved);
         await releaseProviderLease(turn.lock, next ? { waiter, priority: "sync" } : undefined);
       }
       if (ended === "place") place = await waitForFolderPlace(() => ctx.heartbeat(), reserved);

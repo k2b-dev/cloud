@@ -1126,15 +1126,15 @@ suite("mail folder checks", () => {
       expect(server.checked(mailbox)).toEqual(["INBOX", "Folder-1"]);
     });
 
-    test("only a person's action goes first while a check waits for a place", async () => {
+    test("one action after the other gets the mailbox at once while a check waits for a place", async () => {
       const mailbox = await server.connect("waits-in-turn", { folders: 2 });
       const taken = Array.from({ length: providerLeases.MAIL_PROVIDER_JOB_CONCURRENCY }, () => places.tryFolderPlace()!);
       const waiting = spyOn(places, "waitForFolderPlace");
       try {
         const run = turn(mailbox, await addDue(mailbox));
         await waitFor(() => waiting.mock.calls.length === 1, "the check to wait for a place");
-        expect((await askInBackground(mailbox)).lock).toBeNull();
-        await providerLeases.releaseProviderLease(await holdLease(mailbox));
+        await providerLeases.releaseProviderLease(await holdLease(mailbox, "command:first"));
+        await providerLeases.releaseProviderLease(await holdLease(mailbox, "command:second"));
         taken.pop()!.leave();
         expect((await run).next).toBeNull();
       } finally {
