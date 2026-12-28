@@ -95,6 +95,9 @@ const meet = (a: Omit<Part, "entry" | "lane">, b: Omit<Part, "entry" | "lane">):
 /** The line of the hour in which a time lies, which a short entry must not cover. */
 const hourEnd = (minute: number) => Math.max(1, Math.ceil(minute / 60)) * 60;
 
+/** Whether the words of a task stand above its line, because the day ends before there is room for them below. */
+export const isAbove = (from: number, hourHeight: number): boolean => from + (ROW_HEIGHT / hourHeight) * 60 > DAY_MINUTES;
+
 /** Below this height an entry has one row for everything, in its middle. */
 const isFlat = (height: number) => height < 36;
 
@@ -121,34 +124,86 @@ const edgesOf = ({ from, to }: { from: number; to: number }, hourHeight: number)
   return { top, bottom: Math.max(top + least, to - gap) };
 };
 
-/** Gives those that overlap one after the other their columns, and counts what has no room in the last one. */
-const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: number): HourDay => {
-  const lanes: Part[][] = [];
-  for (const part of group) {
-    const free = lanes.findIndex((lane) => !lane.some((other) => meet(other, part)));
-    part.lane = free < 0 ? lanes.length : free;
-    if (free < 0) lanes.push([part]);
-    else lanes[free]!.push(part);
+type Covered = HourMore & { readonly top: number; readonly bottom: number };
+
+/** Counts what has no room, together where it meets. Each count takes the last column for its time only. */
+const countHidden = (hidden: readonly Part[], columns: number, hourHeight: number): Covered[] => {
+  const counts: Covered[] = [];
+  for (const part of hidden) {
+    // A task has no length, but it is as high as its line of text.
+    const own = {
+      from: part.entry.task ? part.top : part.from,
+      to: Math.min(DAY_MINUTES, part.entry.task ? part.bottom : part.to),
+      count: 1,
+    };
+    let next = { ...own, ...edgesOf(own, hourHeight) };
+    for (let at = 0; at < counts.length; ) {
+      const other = counts[at]!;
+      if (!meet(other, next)) {
+        at++;
+        continue;
+      }
+      counts.splice(at, 1);
+      const [from, to] = [Math.min(next.from, other.from), Math.max(next.to, other.to)];
+      next = { from, to, count: next.count + other.count, ...edgesOf({ from, to }, hourHeight) };
+      at = 0;
+    }
+    counts.push({ ...next, flat: isFlat(heightOf(next, hourHeight)), column: columns - 1, span: 1, columns });
   }
-  const crowded = lanes.length > room ? group.filter((part) => part.lane >= room - 1) : [];
-  const columns = Math.min(lanes.length, room);
-  // A task has no length, but it is as high as its line of text.
-  const from = Math.min(...crowded.map((part) => (part.entry.task ? part.top : part.from)));
-  const to = Math.min(DAY_MINUTES, Math.max(...crowded.map((part) => (part.entry.task ? part.bottom : part.to))));
-  const more = crowded.length > 0 && {
-    count: crowded.length,
-    flat: isFlat(heightOf({ from, to }, hourHeight)),
-    from,
-    to,
-    column: room - 1,
-    span: 1,
-    columns,
+  return counts;
+};
+
+/**
+ * Gives those that overlap one after the other their columns. Where more of them meet than there is room for, the shortest
+ * ones are counted in the last column, and never `keep`. So a count stands only at the times that are too full.
+ */
+const layGroup = (group: readonly Part[], most: number, day: Day, hourHeight: number, keep: string | undefined): HourDay => {
+  // Beside a count there has to be a column for the one that stays.
+  const room = keep !== undefined && group.some((part) => part.entry.id === keep) ? Math.max(2, most) : most;
+  const hidden = new Set<Part>();
+  let lanes: Part[][] = [];
+  let counts: Covered[] = [];
+  /** Finds a column for each, or names one that has to go. */
+  const place = (): Part | undefined => {
+    lanes = [];
+    counts = countHidden([...hidden], room, hourHeight);
+    const isFree = (part: Part, lane: number) =>
+      !lanes[lane]?.some((other) => meet(other, part)) && !(lane === room - 1 && counts.some((count) => meet(count, part)));
+    const put = (part: Part, lane: number) => {
+      part.lane = lane;
+      while (lanes.length <= lane) lanes.push([]);
+      lanes[lane]!.push(part);
+    };
+    const all = Array.from({ length: room }, (_, lane) => lane);
+    for (const part of group) {
+      if (hidden.has(part)) continue;
+      let lane = all.find((lane) => isFree(part, lane));
+      // A count further down can close the last column. What stands in another one may have room there before it.
+      for (const from of lane === undefined ? all : []) {
+        const inTheWay = lanes[from]?.filter((other) => meet(other, part)) ?? [];
+        const to = all.find((to) => to !== from && inTheWay.every((other) => isFree(other, to)));
+        if (to === undefined || (from === room - 1 && counts.some((count) => meet(count, part)))) continue;
+        lanes[from] = lanes[from]!.filter((other) => !inTheWay.includes(other));
+        for (const other of inTheWay) put(other, to);
+        lane = from;
+        break;
+      }
+      if (lane === undefined) {
+        const length = ({ top, bottom }: Part) => bottom - top;
+        const meeting = [...lanes.flat().filter((other) => meet(other, part)), part].filter((other) => other.entry.id !== keep);
+        meeting.sort((a, b) => length(a) - length(b) || group.indexOf(b) - group.indexOf(a));
+        return meeting[0] ?? part;
+      }
+      put(part, lane);
+    }
+    return undefined;
   };
-  const covered = more && { ...more, ...edgesOf(more, hourHeight) };
+  for (let crowded = place(); crowded; crowded = place()) hidden.add(crowded);
+  const columns = counts.length > 0 ? room : lanes.length;
   const items = group.flatMap((part): HourItem[] => {
-    if (more && part.lane >= more.column) return [];
+    if (hidden.has(part)) return [];
     const taken = (column: number) =>
-      (covered && column === covered.column && meet(covered, part)) || !!lanes[column]?.some((other) => meet(other, part));
+      (column === room - 1 && counts.some((count) => meet(count, part))) || !!lanes[column]?.some((other) => meet(other, part));
     let span = 1;
     while (part.lane + span < columns && !taken(part.lane + span)) span++;
     const { entry, from, to } = part;
@@ -162,27 +217,27 @@ const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: nu
         columns,
         before: entry.from < day * DAY_MINUTES,
         after: entry.to > (day + 1) * DAY_MINUTES,
-        above: entry.task && part.top < from,
+        above: entry.task && isAbove(from, hourHeight),
         ...contentOf(entry, heightOf(part, hourHeight)),
       },
     ];
   });
-  return { items, more: more ? [more] : [] };
+  return { items, more: counts.map(({ top: _, bottom: __, ...count }) => count) };
 };
 
 /**
  * The entries of one day beside each other. `room` is how many have room there (`besideIn`); what goes beyond that is
- * counted in the last column, so shown and counted together are always all of them.
+ * counted in the last column, so shown and counted together are always all of them. `keep` is one that is never counted.
  */
-export const planHours = (entries: readonly Entry[], day: Day, form: { hourHeight: number; room: number }): HourDay => {
-  const { hourHeight, room } = form;
+export const planHours = (entries: readonly Entry[], day: Day, form: { hourHeight: number; room: number; keep?: string }): HourDay => {
+  const { hourHeight, room, keep } = form;
   const [line, px] = [(ROW_HEIGHT / hourHeight) * 60, 60 / hourHeight];
   const parts = entries.flatMap((entry): Part[] => {
     if (entry.bar || entry.first > day || entry.until < day) return [];
     const { from, to: end } = partOnDay(entry, day);
     // The clock went back in between, and it ends before it begins. Its real length would cover times at which it is over.
     const to = entry.clockEnd !== undefined && entry.clockEnd < entry.from ? Math.min(end, from + STEP_MINUTES) : end;
-    const top = from + line <= DAY_MINUTES ? from : Math.min(from + px, DAY_MINUTES) - line;
+    const top = isAbove(from, hourHeight) ? Math.min(from + px, DAY_MINUTES) - line : from;
     return [{ entry, from, to, ...(entry.task ? { top, bottom: top + line } : edgesOf({ from, to }, hourHeight)), lane: 0 }];
   });
   const begin = (part: Part) => Math.min(part.from, part.top);
@@ -191,7 +246,7 @@ export const planHours = (entries: readonly Entry[], day: Day, form: { hourHeigh
   let group: Part[] = [];
   let until = -1;
   const close = () => {
-    if (group.length > 0) days.push(layGroup(group, room, day, hourHeight));
+    if (group.length > 0) days.push(layGroup(group, room, day, hourHeight, keep));
     group = [];
     until = -1;
   };
