@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { Browser, Page, Route } from "playwright";
+import type { Browser, Locator, Page, Route } from "playwright";
 import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
@@ -338,6 +338,264 @@ test("every refusal of an event and of its invitation says the server's reason",
     await close();
   }
 }, 60_000);
+
+/** The server's side of an event request and of an invitation request: what one ID or key does, whatever comes with it. */
+const refusals = {
+  timeout: { status: 504, json: { code: "upstream_timeout" } },
+  draftChanged: { status: 409, json: { code: "CONFLICT", message: "Der aktuelle Stand hat sich geändert." } },
+  otherInput: { status: 409, json: { code: "IDEMPOTENCY_CONFLICT", message: "Idempotency-Key" } },
+  running: { status: 409, json: { code: "IDEMPOTENCY_IN_PROGRESS", message: "Idempotency-Key" } },
+  open: { status: 409, json: { code: "IDEMPOTENCY_UNCERTAIN", message: "Idempotency-Key" } },
+  failed: { status: 500, json: { code: "INTERNAL", message: "Spaces konnte es nicht vermerken" } },
+} as const;
+const attachAgain = "Versuche es noch einmal, sie entsteht nur einmal.";
+
+for (const source of ["existing", "create"] as const)
+  test(`an invitation keeps its key until it is certain, and nothing else can be chosen until then (${source})`, async () => {
+    const answers: (keyof typeof refusals)[] = ["timeout", "draftChanged", "running", "failed"];
+    const { dialog, calls, errors, close } = await open(views[0]!, {
+      answer: async (route, path) => {
+        const refusal = path.endsWith("/calendar-invitation") ? answers.shift() : undefined;
+        if (refusal) await route.fulfill(refusals[refusal]);
+        return refusal !== undefined;
+      },
+    });
+    try {
+      await dialog.getByText("Abstimmung Messestand").first().waitFor();
+      if (source === "create") {
+        await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+        await dialog.getByRole("textbox", { name: "Titel" }).fill("Aufbau");
+      }
+      const places = await dialogPlaces(dialog);
+      const attach = dialog.getByRole("button", { name: "An die Mail hängen" });
+      for (const says of [
+        "Es ist nicht sicher, ob die Einladung angehängt wurde.",
+        "Der aktuelle Stand hat sich geändert.",
+        "Es ist nicht sicher, ob die Einladung angehängt wurde.",
+        "Spaces konnte es nicht vermerken.",
+      ]) {
+        await attach.click();
+        await dialog.getByRole("status").getByText(`${says} ${attachAgain}`, { exact: true }).waitFor();
+        expect((await dialogPlaces(dialog)).parts[0]).toEqual(places.parts[0]!);
+        for (const control of [
+          dialog.getByRole("radio", { name: "Neuer Termin" }),
+          dialog.getByRole("combobox", { name: "Space" }),
+          ...(source === "existing" ? [dialog.getByRole("combobox", { name: "Termin" })] : []),
+        ])
+          expect(await control.isDisabled()).toBe(true);
+      }
+      await attach.click();
+      await dialog.waitFor({ state: "detached" });
+      const tries = calls.filter((call) => call.path.endsWith("/calendar-invitation"));
+      expect(tries).toHaveLength(5);
+      expect(new Set(tries.map((call) => JSON.stringify(call.body))).size).toBe(1);
+      expect(calls.filter((call) => call.path === "/calendar-events")).toHaveLength(source === "create" ? 1 : 0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+test("a draft that changed on the first try leaves the choice open and the key as it is", async () => {
+  const answers: (keyof typeof refusals)[] = ["draftChanged"];
+  const { page, dialog, calls, errors, close } = await open(views[0]!, {
+    answer: async (route, path) => {
+      const refusal = path.endsWith("/calendar-invitation") ? answers.shift() : undefined;
+      if (refusal) await route.fulfill(refusals[refusal]);
+      return refusal !== undefined;
+    },
+  });
+  try {
+    await dialog.getByText("Abstimmung Messestand").first().waitFor();
+    const attach = dialog.getByRole("button", { name: "An die Mail hängen" });
+    await attach.click();
+    await dialog.getByRole("status").getByText("Der aktuelle Stand hat sich geändert.", { exact: true }).waitFor();
+    // nothing is attached, so another event is a choice, and it has a key of its own
+    await dialog.getByRole("combobox", { name: "Termin" }).click();
+    await page.getByRole("option", { name: /^Abnahme Ladenbau/ }).click();
+    await attach.click();
+    await dialog.waitFor({ state: "detached" });
+    const [first, second] = calls.map((call) => call.body as { itemId: string; idempotencyKey: string });
+    expect([first!.itemId, second!.itemId]).toEqual(["Item01", "Item02"]);
+    expect(second!.idempotencyKey).not.toBe(first!.idempotencyKey);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a key the server takes no more is replaced at once, but not silently where an invitation may be attached", async () => {
+  for (const [answers, sends] of [
+    // the recipients changed after a try that attached nothing
+    [
+      ["draftChanged", "otherInput"],
+      [0, 0, 1],
+    ],
+    // Spaces gave no answer to the first try, so nothing was attached under its key
+    [
+      ["failed", "open"],
+      [0, 0, 1],
+    ],
+    // the first try may have attached one for other recipients: the person hears of it before a second one goes out
+    [
+      ["timeout", "otherInput", "stop"],
+      [0, 0, 1],
+    ],
+  ] as const) {
+    const left: string[] = [...answers];
+    const { dialog, calls, errors, close } = await open(views[0]!, {
+      answer: async (route, path) => {
+        const refusal = path.endsWith("/calendar-invitation") ? left[0] : undefined;
+        if (!refusal || refusal === "stop") return false;
+        left.shift();
+        await route.fulfill(refusals[refusal as keyof typeof refusals]);
+        return true;
+      },
+    });
+    try {
+      await dialog.getByText("Abstimmung Messestand").first().waitFor();
+      const attach = dialog.getByRole("button", { name: "An die Mail hängen" });
+      await attach.click();
+      await dialog.getByRole("status").getByText(/\S/).first().waitFor();
+      await attach.click();
+      if ((answers as readonly string[]).includes("stop")) {
+        await dialog.getByRole("status").getByText("Empfänger oder Absender der Mail haben sich geändert.").waitFor();
+        expect(await dialog.getByText(attachAgain).count()).toBe(0);
+        expect(calls).toHaveLength(2);
+        await attach.click();
+      }
+      await dialog.waitFor({ state: "detached" });
+      const keys = calls.map((call) => (call.body as { idempotencyKey: string }).idempotencyKey);
+      const order = [...new Set(keys)];
+      expect(keys.map((key) => order.indexOf(key))).toEqual([...sends]);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }
+}, 60_000);
+
+// One dialog makes one event, also when the person corrects it after an answer that got lost. This stands in for Mail and
+// Spaces: one ID makes one event, repeats its answer for the same words, and refuses other words.
+type Sent = { spaceId: string; title: string; location?: string; startsAt: string; endsAt: string };
+const calendar = (first: { arrives: boolean; frozen?: boolean; running?: number }) => {
+  const made: (Sent & { id: string })[] = [];
+  const under = new Map<string, { sent: string; answer?: ReturnType<typeof event> }>();
+  let requests = 0;
+  let running = first.running ?? 0;
+  const answer: Answer = async (route, path) => {
+    if (path !== "/calendar-events") return false;
+    const request = route.request();
+    const item = (entry: Sent & { id: string }) => ({
+      ...event(entry.id, entry.spaceId, entry.title, entry.startsAt, entry.location ?? null),
+      endsAt: entry.endsAt,
+    });
+    if (request.method() === "GET") {
+      const spaceId = new URL(request.url()).searchParams.get("spaceId")!;
+      await route.fulfill({ json: [...made.filter((entry) => entry.spaceId === spaceId).map(item), ...events[spaceId]!] });
+      return true;
+    }
+    requests += 1;
+    const id = request.headers()["x-request-id"]!;
+    const input: Sent = request.postDataJSON();
+    const sent = JSON.stringify(input);
+    const known = under.get(id);
+    const lost = requests === 1;
+    if (known && known.sent !== sent) {
+      await route.fulfill(refusals.otherInput);
+      return true;
+    }
+    // the ID of a request that nobody knows the end of is of no use any more
+    if (known && !known.answer) {
+      await route.fulfill(refusals.open);
+      return true;
+    }
+    if (known && running > 0) {
+      running -= 1;
+      await route.fulfill(refusals.running);
+      return true;
+    }
+    if (!known && (!lost || first.arrives)) {
+      const entry = { ...input, id: `New0${made.length + 1}` };
+      made.push(entry);
+      under.set(id, { sent, answer: lost && first.frozen ? undefined : item(entry) });
+    }
+    if (lost && first.frozen && !under.has(id)) under.set(id, { sent });
+    if (lost) await route.fulfill(refusals.timeout);
+    else await route.fulfill({ json: under.get(id)!.answer });
+    return true;
+  };
+  return { made, answer };
+};
+const corrections: Record<string, (page: Page, dialog: Locator) => Promise<void>> = {
+  "nothing changed": async () => {},
+  "another title": (_, dialog) => dialog.getByRole("textbox", { name: "Titel" }).fill("Aufbau Messe"),
+  "another place": (_, dialog) => dialog.getByRole("textbox", { name: "Ort" }).fill("Halle 4"),
+  "another end": (_, dialog) => dialog.getByRole("group", { name: "Endet" }).getByRole("textbox", { name: "Uhrzeit" }).fill("12:30"),
+  "another Space": async (page, dialog) => {
+    await dialog.getByRole("combobox", { name: "Space" }).click();
+    await page.getByRole("option", { name: "Messe Leipzig" }).click();
+  },
+};
+for (const [name, correct, view] of Object.entries(corrections).flatMap(([name, correct]) =>
+  views.map((view) => [name, correct, view] as const),
+))
+  for (const first of [
+    { arrives: true },
+    { arrives: false },
+    // the first request is still being worked on when the next one comes
+    { arrives: true, running: 1 },
+    // the server never learned how the first one ended and takes its ID no more
+    { arrives: true, frozen: true },
+    { arrives: false, frozen: true },
+  ])
+    test(`at ${view.width} px one event after an answer that got lost, ${name}: ${JSON.stringify(first)}`, async () => {
+      const { made, answer } = calendar(first);
+      const { page, dialog, calls, errors, close } = await open(view, { answer });
+      try {
+        await dialog.getByText("Abstimmung Messestand").first().waitFor();
+        const places = await dialogPlaces(dialog);
+        await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+        await dialog.getByRole("textbox", { name: "Titel" }).fill("Aufbau");
+        await dialog.getByRole("textbox", { name: "Ort" }).fill("Halle 3");
+        const attach = dialog.getByRole("button", { name: "An die Mail hängen" });
+        const status = dialog.getByRole("status");
+        const unclear = status.getByText(
+          "Es ist nicht sicher, ob der Termin angelegt wurde. Versuche es noch einmal, er entsteht nur einmal.",
+        );
+        await attach.click();
+        await unclear.waitFor();
+        await correct(page, dialog);
+        await attach.click();
+        if (first.running) {
+          await unclear.waitFor();
+          await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+          await attach.click();
+        }
+        const corrected = name !== "nothing changed";
+        if (first.arrives && corrected) {
+          // the event is there with its first words: the person sees them before its invitation goes out
+          await status.getByText("Der Termin steht so im Space, wie du ihn zuerst abgeschickt hast.").waitFor();
+          for (const words of ["Aufbau", "Halle 3"])
+            await dialog.getByText(words, { exact: true }).filter({ visible: true }).first().waitFor();
+          expect(await dialog.getByRole("combobox", { name: "Space" }).innerText()).toContain("Werkstatt");
+          expect(calls.some((call) => call.path.endsWith("/calendar-invitation"))).toBe(false);
+          expect((await dialogPlaces(dialog)).parts[0]).toEqual(places.parts[0]!);
+          await shoot(page, `event-first-words-${name.replaceAll(" ", "-")}-${view.width}`);
+          await attach.click();
+        }
+        await dialog.waitFor({ state: "detached" });
+        expect(made).toHaveLength(1);
+        const invitations = calls.filter((call) => call.path.endsWith("/calendar-invitation"));
+        expect(invitations.map((call) => call.body)).toEqual([{ itemId: made[0]!.id, idempotencyKey: expect.any(String) }]);
+        // without an event from the first try the corrected words count
+        const words = { "another title": made[0]!.title === "Aufbau Messe", "another place": made[0]!.location === "Halle 4" };
+        if (name in words) expect(words[name as keyof typeof words]).toBe(!first.arrives);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
 
 test("the way back keeps a new event's words, a Space without events says so, and a small window keeps the buttons", async () => {
   const { page, dialog, calls, errors, close } = await open(views[1]!);

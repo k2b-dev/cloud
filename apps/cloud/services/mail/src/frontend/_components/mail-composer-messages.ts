@@ -177,7 +177,12 @@ export const mailComposerMessages = i18n.define({
       eventCreateFailed: "Event could not be created",
       invitationAttachFailed: "Invitation could not be attached",
       eventCreateUnclear: "It is not certain that the event was created. Try again: there will be only one.",
-      invitationAttachUnclear: "It is not certain that the invitation was attached. Try again: there will be only one.",
+      eventMadeAsFirstSent:
+        "The event is in the Space as you sent it first. Attach its invitation like this, or change the event in the Space before.",
+      invitationAttachUnclear: "It is not certain that the invitation was attached.",
+      invitationOnlyOne: "Try again: there will be only one.",
+      invitationPeopleChanged:
+        "The recipients or the sender of the mail have changed. Check its attachments: the invitation for those before may be there. Trying again attaches a new one.",
       event: "Event",
       attendeesDescription: "To and Cc recipients become attendees. Bcc recipients stay private.",
       calendarSource: "Which event?",
@@ -533,7 +538,12 @@ export const mailComposerMessages = i18n.define({
       eventCreateFailed: "Der Termin konnte nicht erstellt werden",
       invitationAttachFailed: "Die Einladung konnte nicht angehängt werden",
       eventCreateUnclear: "Es ist nicht sicher, ob der Termin angelegt wurde. Versuche es noch einmal, er entsteht nur einmal.",
-      invitationAttachUnclear: "Es ist nicht sicher, ob die Einladung angehängt wurde. Versuche es noch einmal, sie entsteht nur einmal.",
+      eventMadeAsFirstSent:
+        "Der Termin steht so im Space, wie du ihn zuerst abgeschickt hast. Häng seine Einladung so an oder ändere ihn vorher im Space.",
+      invitationAttachUnclear: "Es ist nicht sicher, ob die Einladung angehängt wurde.",
+      invitationOnlyOne: "Versuche es noch einmal, sie entsteht nur einmal.",
+      invitationPeopleChanged:
+        "Empfänger oder Absender der Mail haben sich geändert. Prüfe ihre Anhänge: Die Einladung für die bisherigen kann schon dabei sein. Ein neuer Versuch hängt eine neue an.",
       event: "Termin",
       attendeesDescription: "Adressen unter An und Cc werden eingeladen. Bcc-Adressen bleiben verborgen.",
       calendarSource: "Welcher Termin?",

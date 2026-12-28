@@ -9,7 +9,7 @@ export const readApiError = async (response: Pick<Response, "json">, fallback: s
 };
 
 /** Gateway answers to a request it never passed on: nothing happened in Mail. */
-const NEVER_SENT: unknown[] = ["maintenance", "gateway_resource_exhausted"];
+export const NEVER_SENT: unknown[] = ["maintenance", "gateway_resource_exhausted"];
 
 /**
  * Whether nobody knows if Mail did what `response` was asked for. Mail's own answers carry a `message`; the gateway
