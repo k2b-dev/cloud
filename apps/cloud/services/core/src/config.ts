@@ -1,4 +1,5 @@
 import { appAccess, defineApp } from "@k2b/cloud";
+import { decideMailAccess } from "@k2b/cloud/services/notifications/mail-access";
 import { CORE_SETTINGS } from "./_settings";
 import { AI_NOTIFICATIONS } from "./ai-notifications";
 import { NOTIFICATIONS } from "./notifications";
@@ -149,7 +150,31 @@ export const app = defineApp({
   appearance: { accent: "#0284c7", background: { from: "#3b82f6", to: "#60a5fa", angle: 135 } },
   baseUrl: "http://app-core:3000",
   settings: CORE_SETTINGS,
-  notifications: { ...NOTIFICATIONS, ...AI_NOTIFICATIONS },
+  notifications: decideMailAccess(
+    { ...NOTIFICATIONS, ...AI_NOTIFICATIONS },
+    {
+      magicLink: true,
+      loginLink: true,
+      passwordReset: true,
+      freeIpaWelcome: true,
+      localWelcome: false,
+      ipaLoginHint: false,
+      accountExpiryReminder: false,
+      deviceEnrollment: false,
+      appDevicePaired: false,
+      deviceRevoked: false,
+      newBrowserSignIn: false,
+      oauthNewAccess: false,
+      codeReview: false,
+      codePageReported: false,
+      codePageReportResolved: false,
+      codeDatabaseExpiry: false,
+      modelChanged: false,
+      approvalWaiting: false,
+      backgroundCosts: false,
+      turnCompleted: false,
+    },
+  ),
   legalLinks: [
     { label: "Imprint", href: "/impressum", icon: "ti ti-info-circle" },
     { label: "Privacy", href: "/legal/privacy", icon: "ti ti-shield-lock" },

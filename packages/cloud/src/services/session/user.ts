@@ -50,8 +50,21 @@ const stringArray = (value: unknown): string[] => {
   return [];
 };
 
-/** The user as the mobile app's session sees it: never an installation administrator. */
+/** The user without the administrator role: for the mobile app's session, and for a program that may not use the role. */
 export const withoutAdminRole = (user: User): User => ({ ...user, roles: user.roles.filter((role) => role !== "admin") });
+
+const ADMINISTRATION_SCOPES = { read: ["read", "admin"], write: ["read", "write", "admin"] } as const;
+
+/**
+ * Whether an OAuth program's scopes open administration at all: `read` or `admin` for a request that reads, also `write`
+ * for one that may change something. Which of them a change needs is checked where the change is made.
+ */
+export const oauthOpensAdministration = (scopes: readonly string[], access: keyof typeof ADMINISTRATION_SCOPES): boolean =>
+  ADMINISTRATION_SCOPES[access].some((scope) => scopes.includes(scope));
+
+/** The user as an OAuth program acts for them: without a scope that opens administration, the administrator role has no effect. */
+export const oauthActingUser = (user: User, scopes: readonly string[], access: keyof typeof ADMINISTRATION_SCOPES): User =>
+  oauthOpensAdministration(scopes, access) ? user : withoutAdminRole(user);
 
 export const buildProjectedUser = (row: DbRow): User => {
   const { provider, profile } = resolveProviderProfile(row);
