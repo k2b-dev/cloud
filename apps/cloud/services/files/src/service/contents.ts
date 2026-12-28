@@ -121,7 +121,9 @@ export const sweepContents = async (
     await Promise.all(
       [...Map.groupBy(begun, (note) => note.content_id)].map(async ([id, notes]) => {
         try {
-          await withNetworkDeadline(contents.answerMs ?? ANSWER_MS, undefined, noAnswer(), () => contents.file(contentKey(id)).delete());
+          await withNetworkDeadline(contents.answerMs ?? ANSWER_MS, undefined, noAnswer(), (signal) =>
+            contents.file(contentKey(id)).delete({ signal }),
+          );
           gone.push(...notes);
           deleted++;
         } catch (error) {

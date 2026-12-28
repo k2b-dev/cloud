@@ -63,7 +63,7 @@ const receive = async (
   let stored: number;
   try {
     await file.write(source, { type: "application/octet-stream", maxBytes: limit, signal: caller.signal });
-    stored = (await withNetworkDeadline(contents.answerMs ?? ANSWER_MS, caller.signal, noAnswer(), () => file.stat())).size;
+    stored = (await withNetworkDeadline(contents.answerMs ?? ANSWER_MS, caller.signal, noAnswer(), (signal) => file.stat({ signal }))).size;
   } catch (error) {
     if (error instanceof ObjectWriteError && error.code === "storage_write_too_large")
       return refuse(caller.locale, "TOO_LARGE", { bytes: limit });

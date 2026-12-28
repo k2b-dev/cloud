@@ -5,7 +5,7 @@ section: Platform services
 order: 536
 description: Store application documents and public images in the installation's S3 buckets.
 tags: [storage, s3, files, services]
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 # Object store
@@ -348,6 +348,9 @@ parts (see [Object store operations](/en/docs/operations/object-store)).
 reader cancels. If the operator lowers the limit below existing object sizes,
 check `stat()` before serving a stream to avoid a truncated response. Use
 `stat()` or `await file.size` to inspect metadata without downloading data.
+`stat({ signal })` and `delete({ signal })` end their request to S3 when the
+signal aborts, so a store that never answers does not keep the connection. S3
+may still carry out a delete that was sent before.
 For a preview or a resumable download, request an exact interval. The start
 is zero-based and the end is exclusive. For example, this reads 512 bytes
 in a single S3 request after the app has checked access.

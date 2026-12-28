@@ -212,7 +212,16 @@ export const headObject = async (connection: S3Connection, path: string, signal:
   if (!response.ok) throw new S3RequestFailure("lookup", response.status, undefined);
   const etag = response.headers.get("etag");
   if (!etag) throw new S3RequestFailure("lookup", response.status, "MissingETag");
-  return { size: Number(response.headers.get("content-length")), type: response.headers.get("content-type") ?? undefined, etag };
+  return {
+    size: Number(response.headers.get("content-length")),
+    type: response.headers.get("content-type") ?? undefined,
+    etag,
+    lastModified: new Date(response.headers.get("last-modified") ?? Number.NaN),
+  };
+};
+
+export const deleteObject = async (connection: S3Connection, path: string, signal: AbortSignal) => {
+  await send(connection, "delete", { method: "DELETE", key: path, signal: within(signal) });
 };
 
 /** A partial read must not silently turn into a full download or a shorter interval. */

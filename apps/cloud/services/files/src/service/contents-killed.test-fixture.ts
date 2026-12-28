@@ -33,7 +33,7 @@ if (import.meta.main) {
       return {
         write: (data, options) => file.write(data, options),
         stream: (options) => file.stream(options),
-        delete: () => file.delete(),
+        delete: (options) => file.delete(options),
         async stat() {
           die();
           return file.stat();

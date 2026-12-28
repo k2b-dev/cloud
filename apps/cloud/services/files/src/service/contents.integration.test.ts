@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { storage as objectStorage, sql } from "@k2b/cloud";
 import { measureSingleConnectionSql } from "../../../../../../scripts/fixtures/single-connection-sql";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
@@ -13,6 +13,7 @@ import {
   request,
   send,
 } from "../api/storages.test-fixture";
+import type { StorageCaller } from "../permissions";
 import { ANSWER_MS, type ContentStore, contentKey, contentStore, sweepContents } from "./contents";
 import { contentsOf, incomingOf, memoryStore, queued, wait } from "./contents.test-fixture";
 import { createFile as createFileIn, openFile, replaceFile as replaceFileIn } from "./files";
@@ -42,9 +43,9 @@ const storeWith = (change: (file: ReturnType<ContentStore["file"]>) => Partial<R
     const file = contentStore.file(key);
     return {
       write: (data, options) => file.write(data, options),
-      stat: () => file.stat(),
+      stat: (options) => file.stat(options),
       stream: (options) => file.stream(options),
-      delete: () => file.delete(),
+      delete: (options) => file.delete(options),
       ...change(file),
     };
   },
@@ -868,5 +869,103 @@ suite("An object storage that never answers", () => {
     expect(await sweep(impatient)).toEqual({ deleted: 0, kept: 0, failed: 1 });
     expect(asked).toEqual(["DELETE"]);
     expect(await queued()).toMatchObject([{ attempts: 1, last_error: "TimeoutError" }]);
+  });
+});
+
+suite("Connections to an object storage that never answers", () => {
+  // It accepts every connection and says nothing, except for the methods in `answered`.
+  const open = new Set<unknown>();
+  const answered = new Set<string>();
+  const asked: string[] = [];
+  let heard = () => {};
+  const silent = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open: (socket) => void open.add(socket),
+      close: (socket) => void open.delete(socket),
+      data(socket, data) {
+        const method = /^([A-Z]+) \//.exec(data.toString("latin1"))?.[1];
+        if (!method) return;
+        asked.push(method);
+        if (answered.has(method)) socket.end('HTTP/1.1 200 OK\r\nETag: "1"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+        else heard();
+      },
+    },
+  });
+  silent.unref();
+  afterAll(() => silent.stop(true));
+  useObjectStorage({ "storage.endpoint": `http://127.0.0.1:${silent.port}` });
+  const closed = async () => {
+    for (let round = 0; open.size > 0 && round < 100; round++) await Bun.sleep(20);
+    return open.size;
+  };
+
+  test("none is left when the wait ends, after the limit and after the sender has gone", async () => {
+    const { caller, storage } = await setUp();
+    const [id, version] = [crypto.randomUUID(), crypto.randomUUID()];
+    await sql`
+      WITH entry AS (
+        INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
+        VALUES (${id}::uuid, ${storage}::uuid, ${storage}::uuid, 'a.txt', ${version}::uuid)
+      )
+      INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint) VALUES (${id}::uuid, ${version}::uuid, gen_random_uuid(), 3, sha256(''))`;
+    type Run = (as: StorageCaller, contents: ContentStore) => Promise<unknown>;
+    const read =
+      (range: { start: number; endExclusive: number }): Run =>
+      async (as, contents) => {
+        const opened = await openFile(as, id, contents);
+        return opened.ok ? opened.data.read(range) : opened;
+      };
+    const create: Run = (as, contents) => createFileIn(as, storage, { name: "b.txt" }, incomingOf("two"), contents);
+    const replace: Run = (as, contents) => replaceFileIn(as, id, { version }, incomingOf("two"), contents);
+    const requests: { name: string; method: string; run: Run }[] = [
+      { name: "a download", method: "GET", run: read({ start: 0, endExclusive: 3 }) },
+      { name: "a part of a file", method: "GET", run: read({ start: 1, endExclusive: 2 }) },
+      { name: "the bytes of an upload", method: "PUT", run: create },
+      { name: "the bytes of a replacement", method: "PUT", run: replace },
+      { name: "the size after an upload", method: "HEAD", run: create },
+      { name: "the size after a replacement", method: "HEAD", run: replace },
+    ];
+    // The platform limits the sending of bytes itself, with a minute. Here that minute is as short as the limit of Files.
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const minute = spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms >= 60_000 ? ms / 240 : ms));
+    try {
+      for (const { name, method, run } of requests)
+        for (const end of ["the limit", "the sender"]) {
+          answered.clear();
+          if (method === "HEAD") answered.add("PUT");
+          asked.length = 0;
+          const abort = new AbortController();
+          let during = 0;
+          heard = () => {
+            during = open.size;
+            if (end === "the sender") abort.abort();
+          };
+          const result = await run(
+            { ...caller, signal: abort.signal },
+            { file: (key) => contentStore.file(key), answerMs: end === "the limit" ? 250 : 60_000 },
+          );
+          expect({ name, end, result, method: asked.at(-1), during: during > 0, left: await closed() }).toMatchObject({
+            name,
+            end,
+            result: { ok: false },
+            method,
+            during: true,
+            left: 0,
+          });
+        }
+      // More than the 256 requests that one process can have open: with those left over, nothing else would get out.
+      asked.length = 0;
+      heard = () => {};
+      await sql`DELETE FROM files.content_deletions`;
+      await sql`INSERT INTO files.content_deletions (content_id, due_at) SELECT gen_random_uuid(), now() FROM generate_series(1, 300)`;
+      const contents = { file: (key: string) => contentStore.file(key), answerMs: 100 };
+      expect(await sweep(contents)).toEqual({ deleted: 0, kept: 0, failed: 300 });
+      expect(asked).toEqual(Array(300).fill("DELETE"));
+      expect(await closed()).toBe(0);
+    } finally {
+      minute.mockRestore();
+    }
   });
 });

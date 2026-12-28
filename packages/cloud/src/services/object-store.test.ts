@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { createServer, type Socket } from "node:net";
 import { S3Client } from "bun";
 import { objectStoreBackend, testObjectStoreConnection } from "../_internal/object-store-config";
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../_internal/process-identity";
@@ -387,6 +388,53 @@ describe("object-store transport boundary", () => {
 });
 
 describe("object-store call budgets and cancellation", () => {
+  test("a signal ends the request of stat and delete, and not only the wait for it", async () => {
+    // Accepts every connection and never answers.
+    const open = new Map<Socket, string>();
+    const asked: (() => void)[] = [];
+    const silent = createServer((socket) => {
+      open.set(socket, "");
+      socket.on("error", () => {});
+      socket.on("close", () => open.delete(socket));
+      socket.once("data", (data) => {
+        open.set(socket, data.toString("latin1").split(" ", 1)[0]!);
+        asked.shift()?.();
+      });
+    });
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const address = silent.address();
+    if (!address || typeof address === "string") throw new Error("Missing port");
+    config["storage.endpoint"] = `http://127.0.0.1:${address.port}`;
+    const file = storage.file("silent.txt");
+    try {
+      for (const [method, run] of [
+        ["HEAD", (signal: AbortSignal) => file.stat({ signal })],
+        ["DELETE", (signal: AbortSignal) => file.delete({ signal })],
+      ] as const) {
+        const abort = new AbortController();
+        const arrived = new Promise<void>((resolve) => asked.push(resolve));
+        const outcome = run(abort.signal).then(
+          () => "answered",
+          (error: unknown) => error,
+        );
+        await arrived;
+        expect([...open.values()]).toEqual([method]);
+        const closed = new Promise<void>((resolve) => [...open.keys()][0]!.once("close", () => resolve()));
+        const reason = new Error("too long");
+        abort.abort(reason);
+        expect(await outcome).toBe(reason);
+        await closed;
+        expect(open.size).toBe(0);
+        // A signal that is over already sends nothing.
+        await expect(run(abort.signal)).rejects.toBe(reason);
+        expect(open.size).toBe(0);
+      }
+    } finally {
+      for (const socket of open.keys()) socket.destroy();
+      await new Promise<void>((resolve) => silent.close(() => resolve()));
+    }
+  });
+
   test("a call may lower the operator budget and never raise it", async () => {
     const bodies: number[] = [];
     const server = Bun.serve({
