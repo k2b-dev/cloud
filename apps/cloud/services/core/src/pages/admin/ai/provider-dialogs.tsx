@@ -245,7 +245,7 @@ export function AddProviderDialog(props: {
   const t = useT();
   let nameField: HTMLInputElement | HTMLTextAreaElement | undefined;
   const [created, setCreated] = createSignal<AiProvider | null>(null);
-  /** The created provider is another one now than the person entered: the key and the headers wait for its own page. */
+  /** The server answered that the created provider is another one now: the key and the headers wait for its own page. */
   const [moved, setMoved] = createSignal(false);
   const [type, setType] = createSignal<AiProviderType | null>(null);
   const [name, setName] = createSignal("");
@@ -409,8 +409,9 @@ export function AddProviderDialog(props: {
         if (abortSignal.aborted) throw failure;
         const said = failure instanceof AiAdminError ? failure.message : "";
         const reason = failureReason(t(), failure);
-        // someone changed the new provider meanwhile: the next try goes on with it, but no key and no header ever follows
-        // to an address, a type or a provider the person did not enter
+        // the server says the new provider has another revision: the next try goes on with it, but no key and no header
+        // follows once the address, the type or the creation time is another one. A provider that was deleted and created
+        // again with the same revision gets no such answer (#7143).
         const before = created();
         const current = asAiConflict(failure, AiProviderDetailSchema)?.current;
         if (before && current) {

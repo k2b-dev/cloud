@@ -343,7 +343,7 @@ for (const [size, lang] of [
     expect(errors).toEqual([]);
   });
 
-  test(`at ${size.width} px, ${lang}: no typed key or header goes to a provider that someone else changed`, async () => {
+  test(`at ${size.width} px, ${lang}: no typed key or header follows once the server says that someone else changed the provider`, async () => {
     const [mine, theirs, third] = ["https://ki.example.org/v1", "https://elsewhere.example.net/v1", "https://third.example.com/v1"];
     const stored = { ...catalog.providers[0]!, id: "house-server", label: "House server", models: [], revision: 1, baseUrl: mine };
     await page.route("**/api/admin/core/ai/providers", (route) => route.fulfill({ json: stored }));
@@ -365,7 +365,7 @@ for (const [size, lang] of [
       expect(await press.count()).toBe(0);
       return lead;
     };
-    // the address, the type, or another provider with the same ID
+    // the address, the type, or another provider with the same ID and another revision
     for (const change of [{ baseUrl: theirs }, { type: "vllm" }, { createdAt: "2026-10-28T09:00:00.000Z" }]) {
       await open();
       const places = await dialogPlaces(dialog);

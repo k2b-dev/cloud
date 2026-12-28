@@ -272,7 +272,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
             onMerge={(merged) => {
               const theirs = current().current;
               const known = base().requestHeaderNames;
-              // no typed key or header goes to an address or a type someone else entered before the person has seen it; an
+              // after this conflict no typed key or header goes to their address or type before the person has seen it; an
               // address that both changed is a choice above
               const unseen =
                 theirs.type !== base().type || (theirs.baseUrl !== base().baseUrl && draft().baseUrl === draftOf(base()).baseUrl);
