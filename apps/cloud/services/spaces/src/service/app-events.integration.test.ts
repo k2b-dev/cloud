@@ -200,6 +200,7 @@ suite("Spaces declared resource event producers", () => {
         createdBy: userIds[0]!,
         completed: false,
         shortId: newShortId(),
+        timeZone: "UTC",
         data: {
           title: "Private meeting",
           description: "hidden",
@@ -225,6 +226,7 @@ suite("Spaces declared resource event producers", () => {
           createdBy: userIds[0]!,
           completed: true,
           shortId: newShortId(),
+          timeZone: "UTC",
           data: {
             title: "Cancelled",
             description: null,

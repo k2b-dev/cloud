@@ -197,6 +197,8 @@ export const persistCalendarEvent = async (params: {
   createdBy: string;
   completed: boolean;
   shortId: string;
+  /** The zone of the installation. */
+  timeZone: string;
   data: CalendarEventPersistence;
 }): Promise<MutationResult<{ id: string; created: boolean }>> => {
   if (new Date(params.data.endsAt).getTime() <= new Date(params.data.startsAt).getTime()) {
@@ -243,6 +245,8 @@ export const persistCalendarEvent = async (params: {
       space_id: string;
       description: string | null;
       starts_at: Date | null;
+      ends_at: Date | null;
+      all_day: boolean;
       recurrence_rrule: string | null;
       recurrence_dtstart: Date | null;
       recurrence_exdate: Date[] | null;
@@ -250,7 +254,7 @@ export const persistCalendarEvent = async (params: {
       completed_at: Date | null;
     }[]
   >`
-    SELECT space_id, description, starts_at, recurrence_rrule, recurrence_dtstart, recurrence_exdate, recurring_event_id, completed_at
+    SELECT space_id, description, starts_at, ends_at, all_day, recurrence_rrule, recurrence_dtstart, recurrence_exdate, recurring_event_id, completed_at
     FROM spaces.items
     WHERE id = ${params.itemId}::uuid
     FOR UPDATE
@@ -269,9 +273,24 @@ export const persistCalendarEvent = async (params: {
         (current.recurrence_exdate ?? []).map((date) => date.toISOString()),
       )
     : [];
-  const first = stops ? (current.recurrence_dtstart ?? current.starts_at!).toISOString() : "";
+  const first = stops
+    ? firstDate(
+        {
+          startsAt: current.starts_at!.toISOString(),
+          endsAt: current.ends_at!.toISOString(),
+          allDay: current.all_day,
+          recurrence: {
+            rrule: current.recurrence_rrule!,
+            dtstart: current.recurrence_dtstart?.toISOString() ?? null,
+            exdate: (current.recurrence_exdate ?? []).map((date) => date.toISOString()),
+          },
+        },
+        changed,
+        [{ timeZone: params.timeZone }],
+      )
+    : "";
   const own = changed.find((event) => event.date === first);
-  if (own && (await invitedTwice(params.db, params.itemId, own.id))) return { ok: false, error: TWO_INVITATIONS, status: 409 };
+  if (own && (await invitedTwice(params.db, params.itemId, own.id))) return { ok: false, error: INVITED_TWICE_ON_UPDATE, status: 409 };
   const [ownText] = own
     ? await params.db<{ description: string | null; created_by: string | null }[]>`
         SELECT description, created_by FROM spaces.items WHERE id = ${own.id}::uuid
@@ -492,12 +511,14 @@ const endSeries = async (
     spaceId: string;
     events: Array<{ id: string; date: string }>;
     first: string;
+    /** False when the item no longer is an event, so the changed first date does not go into it. */
+    merge?: boolean;
     keepAssignees?: boolean;
     keepTags?: boolean;
   },
 ): Promise<number> => {
   const { seriesId, spaceId, events, first } = params;
-  const own = events.find((event) => event.date === first);
+  const own = params.merge === false ? undefined : events.find((event) => event.date === first);
   const singles = toPgUuidArray(events.filter((event) => event !== own).map((event) => event.id));
   await tx`
     UPDATE spaces.comments AS comment
@@ -562,21 +583,25 @@ const endSeries = async (
 };
 
 /**
- * The place in the series that the item of a series takes when it stops repeating: the first date people still see. That
- * is the start of the series unless it was deleted; then the next date of the rule in the person's zone, or the first
- * changed event when that comes earlier or the rule has no date left. A deleted date never comes back.
+ * The place in the series that the item of a series takes when it stops repeating: the first date the calendar shows in
+ * the person's zone, as the rule gives it or as an event was changed on its own. The start of the series is none when
+ * the rule has another weekday or the date was deleted. A deleted date never comes back.
  */
-const firstDate = (series: SpaceItem, events: Array<{ date: string }>, zones: SeriesZones): string => {
+const firstDate = (
+  series: Pick<SpaceItem, "startsAt" | "endsAt" | "allDay" | "recurrence">,
+  events: Array<{ date: string }>,
+  zones: SeriesZones,
+): string => {
   const start = new Date(series.recurrence!.dtstart ?? series.startsAt!).toISOString();
-  if (!series.recurrence!.exdate.some((date) => Date.parse(date) === Date.parse(start))) return start;
   const event: RecurringEvent = {
-    id: series.id,
-    title: series.title,
+    id: "series",
+    title: "",
     start,
     end: new Date(Date.parse(start) + Date.parse(series.endsAt!) - Date.parse(series.startsAt!)).toISOString(),
     allDay: series.allDay,
     recurrence: { ...series.recurrence!, dtstart: start },
   };
+  // The installation's zone only counts for a series that shows no date in the person's.
   const [ruled] = [...zones].reverse().flatMap((dateConfig) =>
     expandRecurringEvents({
       events: [event],
@@ -592,7 +617,9 @@ const firstDate = (series: SpaceItem, events: Array<{ date: string }>, zones: Se
 };
 
 /** Said when both the series and its changed first date have guests: one event can keep only one guest list. */
-const TWO_INVITATIONS = "Cancel the invitation of the changed first date, then turn the repetition off.";
+const BOTH_INVITED = "because the series and its changed first date both have an invitation. Cancel the invitation of the first date, then";
+const INVITED_TWICE_ON_SAVE = `The repetition was not turned off, ${BOTH_INVITED} save again.`;
+const INVITED_TWICE_ON_UPDATE = `The update was not added, ${BOTH_INVITED} add it again.`;
 
 const invitedTwice = async (tx: SqlExecutor, seriesId: string, ownId: string): Promise<boolean> => {
   const [row] = await tx<{ count: number }[]>`
@@ -609,12 +636,14 @@ const invitedTwice = async (tx: SqlExecutor, seriesId: string, ownId: string): P
 const asFirstDate = async (
   tx: SqlExecutor,
   params: { series: SpaceItem; data: UpdateItem; zones: SeriesZones },
-): Promise<MutationResult<{ data: UpdateItem; events: Array<{ id: string; date: string }>; first: string }>> => {
+): Promise<MutationResult<{ data: UpdateItem; events: Array<{ id: string; date: string }>; first: string; merge: boolean }>> => {
   const { series, data } = params;
   const events = await lockChangedEvents(tx, series.id, series.recurrence!.exdate);
   const first = firstDate(series, events, params.zones);
+  // An item that loses its time becomes a task: no date of the series goes into it, each changed event stays.
+  if (data.startsAt === null || data.endsAt === null) return { ok: true, data: { events, first, merge: false, data } };
   const own = events.find((event) => event.date === first);
-  if (own && (await invitedTwice(tx, series.id, own.id))) return { ok: false, error: TWO_INVITATIONS, status: 409 };
+  if (own && (await invitedTwice(tx, series.id, own.id))) return { ok: false, error: INVITED_TWICE_ON_SAVE, status: 409 };
   const shown = (own ? await get({ id: own.id }, tx) : null) ?? {
     ...series,
     startsAt: first,
@@ -625,6 +654,7 @@ const asFirstDate = async (
     data: {
       events,
       first,
+      merge: true,
       data: {
         ...data,
         title: data.title ?? shown.title,
@@ -633,8 +663,8 @@ const asFirstDate = async (
         url: data.url === undefined ? shown.url : data.url,
         priority: data.priority === undefined ? shown.priority : data.priority,
         columnId: data.columnId ?? shown.columnId,
-        startsAt: data.startsAt ?? shown.startsAt,
-        endsAt: data.endsAt ?? shown.endsAt,
+        startsAt: data.startsAt === undefined ? shown.startsAt : data.startsAt,
+        endsAt: data.endsAt === undefined ? shown.endsAt : data.endsAt,
         allDay: data.allDay ?? shown.allDay,
       },
     },
@@ -2573,7 +2603,7 @@ export const update = async (params: {
     }
 
     const current = mapToItem(locked);
-    let ending: { events: Array<{ id: string; date: string }>; first: string } | null = null;
+    let ending: { events: Array<{ id: string; date: string }>; first: string; merge: boolean } | null = null;
     if (data.recurrence === null && current.recurrence && !current.recurringEventId) {
       const stopped = await asFirstDate(tx, { series: current, data, zones });
       if (!stopped.ok) return stopped;
@@ -2798,6 +2828,7 @@ export const update = async (params: {
           spaceId: current.spaceId,
           events: ending.events,
           first: ending.first,
+          merge: ending.merge,
           keepAssignees: Boolean(data.assigneeIds || data.addAssigneeIds?.length || data.removeAssigneeIds?.length),
           keepTags: data.tagIds !== undefined,
         })

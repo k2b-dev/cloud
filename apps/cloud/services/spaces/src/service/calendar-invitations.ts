@@ -307,13 +307,14 @@ const findExisting = async (mailboxId: string, uid: string, db: SqlExecutor = sq
 };
 
 /**
- * The calendar ID the guests of an event know. It is built from the event's own ID, unless an invitation of Spaces went
- * out under another one: a changed first date keeps its ID when it becomes the item of the series.
+ * The calendar ID the guests of an event know: the one its invitation went out under from here, else the event's own. A
+ * record without a message was never imported from Mail, so only sending wrote its ID. That ID differs from the event's
+ * own when a changed first date went into the item of its series. An imported record holds the organizer's ID, which can
+ * look the same and is never taken for ours.
  */
 const invitationUid = async (db: SqlExecutor, itemId: string, publicId: string): Promise<string> => {
   const [source] = await db<{ calendar_uid: string }[]>`
-    SELECT calendar_uid FROM spaces.calendar_invitation_sources
-    WHERE item_id = ${itemId}::uuid AND calendar_uid LIKE ${`%${buildSpaceCalendarUid("")}`}
+    SELECT calendar_uid FROM spaces.calendar_invitation_sources WHERE item_id = ${itemId}::uuid AND message_id IS NULL
   `;
   return source?.calendar_uid ?? buildSpaceCalendarUid(publicId);
 };
@@ -456,6 +457,8 @@ const importParsedCalendarInvitation = async (params: {
   const { invitation } = params;
   const requestedId = params.input.spaceId;
   let result: Result<InternalCalendarInvitationImportResult>;
+  // Before the transaction: on a cold cache the setting would take a second connection.
+  const timeZone = await installationTimeZone();
   try {
     result = await withShortId("item", (shortId) =>
       sql.begin(async (tx): Promise<Result<InternalCalendarInvitationImportResult>> => {
@@ -494,6 +497,7 @@ const importParsedCalendarInvitation = async (params: {
           createdBy: params.user.id,
           completed: cancelled,
           shortId,
+          timeZone,
           data: {
             title: invitation.title,
             description: invitation.description,
