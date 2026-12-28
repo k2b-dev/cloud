@@ -170,6 +170,21 @@ const open = async (
   await settled(page);
   return { page, dialog, calls, errors, close };
 };
+/** Holds the time limits of the reads after a lost answer; calling what it returns lets the open ones run out. */
+const holdReadLimits = (page: Page) =>
+  page.evaluateHandle(() => {
+    const open: AbortController[] = [];
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => {
+      if (ms !== 30_000) return real(ms);
+      const controller = new AbortController();
+      open.push(controller);
+      return controller.signal;
+    };
+    return () => {
+      for (const controller of open.splice(0)) controller.abort(new DOMException("The time ran out", "TimeoutError"));
+    };
+  });
 const shoot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -1045,6 +1060,78 @@ test("a draft that cannot be read again says so, and nothing more is attached be
     await files.waitFor();
     await cancel();
     expect(server.draft().attachments).toHaveLength(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a read of the draft that never gets an answer ends, and the composer is free again", async () => {
+  let holding = false;
+  // settled by each read that is held, which then never gets an answer
+  let asked = Promise.withResolvers<void>();
+  const server = composerServer(["answer lost"], async (route, path) => {
+    if (!holding || path !== "/drafts/Draft1" || route.request().method() !== "GET") return false;
+    asked.resolve();
+    return true;
+  });
+  const { page, dialog, invite, attach, cancel, errors, close } = await openComposer(views[0]!, server.answer);
+  const reading = page.getByRole("status").getByText("Liest den Entwurf neu …");
+  const unread = page.getByText("der Entwurf konnte nicht neu gelesen werden.");
+  try {
+    const runOut = await holdReadLimits(page);
+    await invite();
+    await attach.click();
+    await dialog.getByRole("status").getByText(uncertain).waitFor();
+    holding = true;
+    await cancel();
+    // after "Cancel", and once more when the dialog is asked for
+    for (const read of [1, 2]) {
+      await asked.promise;
+      asked = Promise.withResolvers<void>();
+      await reading.waitFor();
+      await runOut.evaluate((run) => run());
+      await unread.waitFor();
+      await page.getByRole("button", { name: "Schließen" }).last().click();
+      await unread.waitFor({ state: "detached" });
+      await reading.waitFor({ state: "detached" });
+      await page.locator('input[aria-label="Betreff"]:not([readonly])').waitFor();
+      if (read === 1) await page.evaluate(() => window.inviteFromComposer());
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a look into the Space that never gets an answer ends, and the dialog can be closed", async () => {
+  const space = calendar({ arrives: true, frozen: true });
+  let holding = false;
+  const asked = Promise.withResolvers<void>();
+  const { page, dialog, errors, close } = await open(views[0]!, {
+    answer: async (route, path) => {
+      if (!holding || path !== "/calendar-events" || route.request().method() !== "GET") return space.answer(route, path);
+      asked.resolve();
+      return true;
+    },
+  });
+  try {
+    await dialog.getByText("Abstimmung Messestand").first().waitFor();
+    const runOut = await holdReadLimits(page);
+    await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+    await dialog.getByRole("textbox", { name: "Titel" }).fill("Aufbau");
+    const attach = dialog.getByRole("button", { name: "An die Mail hängen" });
+    const unclear = dialog.getByRole("status").getByText("Es ist nicht sicher, ob der Termin angelegt wurde.");
+    await attach.click();
+    await unclear.waitFor();
+    holding = true;
+    await attach.click();
+    await asked.promise;
+    await runOut.evaluate((run) => run());
+    await unclear.waitFor();
+    await dialog.getByRole("button", { name: "Abbrechen" }).click();
+    await dialog.waitFor({ state: "detached" });
+    expect(space.made).toHaveLength(1);
     expect(errors).toEqual([]);
   } finally {
     await close();

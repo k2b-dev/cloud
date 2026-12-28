@@ -55,3 +55,6 @@ export const readApiFailure = async (response: Pick<Response, "json">, fallback:
 
 /** Synchronization or another provider operation holds the account; the same request can simply be retried. */
 export const isProviderBusy = (error: unknown): boolean => error instanceof MailApiError && error.code === "PROVIDER_BUSY";
+
+/** How long a read after a lost answer may take, while the person waits for it and can do nothing else. */
+export const LOST_ANSWER_READ_MS = 30_000;

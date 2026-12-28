@@ -71,6 +71,8 @@ const readFate = async (bookId: string, match: ContactDuplicateMatch, signal: Ab
   return handedOver.length > 0 && handedOver.every((entry) => now.has(entry)) ? "merged" : "unclear";
 };
 
+const LOST_ANSWER_READ_MS = 30_000;
+
 /** What the review did to the book: merged contacts, or perhaps did, where the server gave no answer. */
 type ReviewOutcome = "merged" | "unclear" | undefined;
 
@@ -99,13 +101,16 @@ function DuplicateReviewDialog(props: { bookId: string; close: (outcome: ReviewO
     // the dialog mounts when the person opens it: nothing of it is in the page's first picture
     enabled: () => true,
     load: async (bookId, { abortSignal }) => {
-      const response = await apiClient.books[":bookId"].contacts.duplicates.$get({ param: { bookId } }, { init: { signal: abortSignal } });
+      // The dialog cannot be closed while it reads again after a merge, so such a read ends by itself: "Retry reload".
+      // The first read may take as long as a large book needs.
+      const signal = sent().size > 0 ? AbortSignal.any([abortSignal, AbortSignal.timeout(LOST_ANSWER_READ_MS)]) : abortSignal;
+      const response = await apiClient.books[":bookId"].contacts.duplicates.$get({ param: { bookId } }, { init: { signal } });
       if (!response.ok) throw new Error(await readErrorMessage(response, t().inspectDuplicatesFailed));
       const list = await response.json();
       // what became of the pairs that were sent and are gone comes together with the list that says they are gone
       const still = new Set(list.map(pairKey));
       const gone = [...sent()].filter((key) => !still.has(key) && fates().get(key) !== "merged");
-      const read = await Promise.all(gone.map(async (key) => [key, await readFate(bookId, pairs().get(key)!, abortSignal)] as const));
+      const read = await Promise.all(gone.map(async (key) => [key, await readFate(bookId, pairs().get(key)!, signal)] as const));
       if (read.length > 0 && !abortSignal.aborted) setFates(new Map([...fates(), ...read]));
       return list;
     },

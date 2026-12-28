@@ -229,4 +229,59 @@ describe("The review of duplicates", () => {
           // the page reads its list again, but does not say that they were merged
           expect(closed).toEqual(["unclear"]);
         });
+
+  // the dialog cannot be closed while it reads, so a read that never gets an answer has to end by itself
+  for (const held of ["the list", "an entry"] as const)
+    test(`${held} that is never read again after a merge leaves the dialog free to close`, async () => {
+      const limits: AbortController[] = [];
+      const timeoutSignal = AbortSignal.timeout;
+      AbortSignal.timeout = () => {
+        const controller = new AbortController();
+        limits.push(controller);
+        return controller.signal;
+      };
+      try {
+        let tried = false;
+        const { closed, press, shows } = await review(lists["one pair"], {
+          entries: merged,
+          merge: () => {
+            tried = true;
+            if (held === "an entry") server.left = [];
+            return timeout;
+          },
+        });
+        const answered = globalThis.fetch;
+        globalThis.fetch = Object.assign(
+          async (input: RequestInfo | URL, init?: RequestInit) => {
+            const request = input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"), init);
+            const path = new URL(request.url).pathname;
+            const hangs = held === "the list" ? path.endsWith("/duplicates") : /\/contacts\/(Keep|Gone)01$/.test(path);
+            if (!tried || !hangs) return answered(input, init);
+            return new Promise<Response>((_, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason)));
+          },
+          { preconnect: previousFetch.preconnect },
+        );
+        await press(says.merge);
+        const dialog = () => dom.document.querySelector('[role="dialog"]');
+        const runOut = async () => {
+          await until(() => limits.some((limit) => !limit.signal.aborted));
+          for (const limit of limits) limit.abort(new DOMException("The time ran out", "TimeoutError"));
+          await turns(20);
+        };
+        // the dialog reads twice after a try without an answer
+        await runOut();
+        await runOut();
+        if (held === "the list") await shows("1 of 1", `${says.mergeUnclear}${says.retryReload}`);
+        else await until(() => dialog()!.textContent!.includes(says.mergeUnclear));
+        await until(() => dialog()!.querySelector('[data-slot="foot"] [aria-busy="true"]') === null);
+        jest.advanceTimersByTime(1000);
+        // the pair still stands there with the close button of the head; without a pair the foot has one
+        if (held === "the list") dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+        else await press(says.close);
+        await until(() => closed.length > 0);
+        expect(closed).toEqual(["unclear"]);
+      } finally {
+        AbortSignal.timeout = timeoutSignal;
+      }
+    });
 });
