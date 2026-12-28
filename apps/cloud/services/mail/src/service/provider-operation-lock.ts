@@ -528,20 +528,17 @@ export const acquireProviderLease = async (params: {
 export const providerLeaseWaiterWoken = async (resource: string, waiter: string): Promise<boolean> =>
   Number(await redis.send("HEXISTS", [leaseLineKeys(resource)[7], waiter]).catch(() => 1)) === 1;
 
-// KEYS: places, presence, priorities. ARGV: holder's place, yield to foreground work, and the waiters
-// that may wait a little longer, unless they rank as a command.
+// KEYS: places, presence, priorities. ARGV: holder's place, yield to foreground work.
 // Reports whether a present waiter should end the body batch, without changing the line.
 const providerLeaseWaitedForScript = `
   local time = redis.call("TIME")
   local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
-  local later = {}
-  for index = 3, #ARGV do later[ARGV[index]] = true end
   for _, waiter in ipairs(redis.call("ZRANGE", KEYS[1], 0, -1)) do
     local place = tonumber(redis.call("ZSCORE", KEYS[1], waiter))
     local priority = redis.call("HGET", KEYS[3], waiter)
     local foregroundWaiting = ARGV[2] == "1" and (priority == "sync" or priority == "command")
     local presentUntil = redis.call("ZSCORE", KEYS[2], waiter)
-    if (priority == "command" or not later[waiter]) and (place < tonumber(ARGV[1]) or foregroundWaiting) and presentUntil and tonumber(presentUntil) >= now then return 1 end
+    if (place < tonumber(ARGV[1]) or foregroundWaiting) and presentUntil and tonumber(presentUntil) >= now then return 1 end
   end
   return 0
 `;
@@ -550,13 +547,12 @@ const providerLeaseWaitedForScript = `
  * Answers whether a present waiter goes ahead of this lease's place in line. Work that holds
  * the lease in units, such as body downloads, ends its turn after the current unit. With
  * `yieldToForeground`, a first-attempt body also yields to a later sync or command, so the
- * waiter waits for one unit instead of a whole batch. Waiters in `except` do not count unless they
- * rank as a command. Valkey errors let the turn run on:
+ * waiter waits for one unit instead of a whole batch. Valkey errors let the turn run on:
  * losing the line only loses the order.
  */
 export const providerLeaseWaitedFor = async (
   turn: { lock: Lock; place: number },
-  options: { yieldToForeground?: boolean; except?: readonly string[] } = {},
+  options: { yieldToForeground?: boolean } = {},
 ): Promise<boolean> => {
   const [places, present, , priorities] = leaseLineKeys(turn.lock.resource);
   return redis
@@ -568,7 +564,6 @@ export const providerLeaseWaitedFor = async (
       priorities,
       String(turn.place),
       options.yieldToForeground ? "1" : "0",
-      ...(options.except ?? []),
     ])
     .then((reply) => Number(reply) === 1)
     .catch(() => false);

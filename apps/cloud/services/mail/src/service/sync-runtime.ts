@@ -2791,8 +2791,8 @@ const runFolderBatch = async (
   resource: string,
   folderId: string,
   only: "look" | "import" | null,
-): Promise<{ batch: SyncBatchResult; mailboxId: string | null; answered: boolean; toImport: "inbox" | "folder" | null }> => {
-  const found: { toImport: "inbox" | "folder" | null } = { toImport: null };
+): Promise<{ batch: SyncBatchResult; mailboxId: string | null; answered: boolean; toImport: boolean }> => {
+  const found: { toImport: boolean } = { toImport: false };
   let mailboxId: string | null = null;
   let answered = false;
   let selectedBindingId: string | null = null;
@@ -2865,7 +2865,7 @@ const runFolderBatch = async (
               // A quiet folder whose stored state shows a failure goes on: storing that it is well again
               // imports nothing.
               if (only === "look" && hasMailToImport(beforeCursor, status)) {
-                found.toImport = folder.role === "inbox" ? "inbox" : "folder";
+                found.toImport = true;
                 return emptyBatch();
               }
             }
@@ -2881,7 +2881,7 @@ const runFolderBatch = async (
             if (only === "look" && hasMailToImport(beforeCursor, status)) {
               // Nothing went wrong and this run stores nothing, so its claim leaves no trace.
               await closeSyncClaim(sql, resource, fence);
-              found.toImport = folder.role === "inbox" ? "inbox" : "folder";
+              found.toImport = true;
               return emptyBatch();
             }
             const currentHighUid = Math.max(0, status.uidNext - 1);
@@ -3483,9 +3483,9 @@ const startSyncFolderJob = async (): Promise<void> => {
 
 /**
  * `mail:check-folders`: one job per remote mailbox looks at all its folders that are due
- * (folder-check-queue.ts) while it holds the provider lease once. It only looks: a folder with
- * something to import goes to its own job, so the places for folder jobs limit how many folders
- * Mail imports at once. `inboxOnly` ends its first turn after the Inbox. A job of its own, so a Mail
+ * (folder-check-queue.ts) under one provider lease. It only looks: at a folder with something to
+ * import it gives the lease back, leaves the folder to its own job, and goes on behind that job. So
+ * the places for folder jobs limit how many folders Mail imports at once. `inboxOnly` ends its first turn after the Inbox. A job of its own, so a Mail
  * process on an earlier version never gets one.
  */
 type FolderCheckInput = { remoteResourceId: string; checkId: string; inboxOnly?: boolean };
@@ -3515,9 +3515,6 @@ const FOLDER_CHECK_YIELD_MS = 250;
 // lease is free: with a turn for the check and another one for the import, new mail in a mailbox
 // with much other work would wait longer than it has to.
 const FOLDER_CHECK_LEASE_WAIT_MS = 2_000;
-// The jobs of folders that the check handed over may wait this long for it, so that the two do not
-// pass the mailbox to each other after every folder. An Inbox does not wait.
-const FOLDER_HANDOVER_MS = 2_000;
 const folderCheckWaiter = (remoteResourceId: string): string => `${FOLDER_CHECK_WAITER_PREFIX}${remoteResourceId}`;
 
 type FolderCheckSummary = Pick<SyncBatchResult, "imported" | "flagsUpdated" | "removed" | "draftImportsQueued" | "draftExportsQueued"> & {
@@ -3536,24 +3533,21 @@ type FolderCheckSummary = Pick<SyncBatchResult, "imported" | "flagsUpdated" | "r
  * mailboxes may probe and a later timeout starts with the first pause again. A STATUS alone does
  * not, as in a folder's own job: a mail server may answer it and still time out on every import.
  *
- * Returns whether the check showed that the mail server is well, and what kind of folder it left to
- * its own job to import.
+ * Returns whether the check showed that the mail server is well, and whether the folder has something
+ * to import, which its own job does.
  */
 const checkDueFolder = async (
   lease: HeldSyncLease,
   resource: string,
   folderId: string,
   summary: FolderCheckSummary,
-): Promise<{ answered: boolean; toImport: "inbox" | "folder" | null }> => {
+): Promise<{ answered: boolean; toImport: boolean }> => {
   summary.folders += 1;
-  const unanswered = { answered: false, toImport: null };
+  const unanswered = { answered: false, toImport: false };
   try {
     const { batch, mailboxId, answered, toImport } = await runFolderBatch(lease, resource, folderId, "look");
-    if (toImport) {
-      // Its own job counts the folder's turn.
-      await handFolderOver({ folderId, remoteResourceId: resource, changed: true });
-      return { answered: false, toImport };
-    }
+    // Its own job counts the folder's turn.
+    if (toImport) return { answered: false, toImport };
     await countServedFolderTurn(resource);
     if (answered) await recordProviderReachable(resource);
     countFolderBatch(batch.unchanged ? "unchanged" : "committed");
@@ -3565,7 +3559,7 @@ const checkDueFolder = async (
       await queueFolderJob({ folderId, backfill: !batch.syncPending, remoteResourceId: resource });
     }
     if (mailboxId && batch.imported > 0) await wakeMailboxHydration(mailboxId);
-    return { answered, toImport: null };
+    return { answered, toImport: false };
   } catch (error) {
     const code = normalizeSyncErrorCode(error);
     if (code === "SYNC_LEASE_LOST" || code === "SYNC_JOB_LEASE_LOST") throw error;
@@ -3683,15 +3677,10 @@ export const runFolderCheckJob = async (
   }
   const lease = holdSyncLease(turn.lock, askedAt, () => ctx.heartbeat());
   // A send, a move, or a folder someone asked for goes first, after one folder at most.
-  const handedOver: string[] = [];
-  let handedOverWaitUntil = Number.POSITIVE_INFINITY;
-  const waitedFor = () =>
-    providerLeaseWaitedFor(turn, {
-      yieldToForeground: true,
-      except: performance.now() < handedOverWaitUntil ? handedOver : [],
-    });
+  const waitedFor = () => providerLeaseWaitedFor(turn, { yieldToForeground: true });
   let probing = probesProvider(turn.lock);
   let delayMs = 0;
+  let toHandOver: string | null = null;
   let next: { waiter: string; priority: ProviderLeasePriority } | undefined;
   try {
     for (;;) {
@@ -3702,11 +3691,12 @@ export const runFolderCheckJob = async (
       if (!folderId) break;
       const { answered, toImport } = await checkDueFolder(lease, resource, folderId, summary);
       await lease.confirm("after a folder check");
-      await finishDueFolder(resource, folderId);
       if (toImport) {
-        handedOver.push(folderSyncWaiter(folderId));
-        handedOverWaitUntil = Math.min(handedOverWaitUntil, performance.now() + (toImport === "inbox" ? 0 : FOLDER_HANDOVER_MS));
+        toHandOver = folderId;
+        delayMs = FOLDER_CHECK_YIELD_MS;
+        break;
       }
+      await finishDueFolder(resource, folderId);
       if (summary.failed > 0 && (await providerBreakerOpenForMs(resource)) > 0) break;
       // The folder did not show that the mail server is back. One process probes one mailbox at a
       // time, so the check lines up again behind the other mailboxes that wait to probe.
@@ -3721,9 +3711,16 @@ export const runFolderCheckJob = async (
         break;
       }
     }
-    if ((await dueFolderCount(resource)) > 0) next = { waiter, priority: "sync" };
+    if (!toHandOver && (await dueFolderCount(resource)) > 0) next = { waiter, priority: "sync" };
   } finally {
     await releaseProviderLease(turn.lock, next);
+  }
+  // Only now, and with the check out of the line: a job that found the lease held would park, and the
+  // release would keep the mailbox for it from everybody else until it has one of the places for
+  // folder jobs again. The folder stays taken until its job is queued.
+  if (toHandOver) {
+    await handFolderOver({ folderId: toHandOver, remoteResourceId: resource, changed: true });
+    await finishDueFolder(resource, toHandOver);
   }
   if (!(await closeFolderCheck(resource, checkId))) ctx.resubmit({ delayMs, input });
   return summary;

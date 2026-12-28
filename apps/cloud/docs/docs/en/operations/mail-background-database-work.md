@@ -51,8 +51,8 @@ mailboxes and continues behind them.
 The check only looks and stores the state of quiet folders. A folder gets a
 `mail:sync-folder` job of its own when it has mail or changes to import, when a
 person or the mail server asks for it, or when its check failed and has to run
-again. The check lets the job of an Inbox go first at once, and the jobs of other
-folders after two seconds at most. When other work holds the mailbox for more
+again. The check gives the mailbox back before it queues the job of a changed
+folder and continues behind that job. When other work holds the mailbox for more
 than two seconds, the check leaves all its due folders to jobs of their own. They
 wait in the mailbox's line without writing to NATS. A Mail process checks up to 16
 mailboxes at once and runs four folder jobs, so it imports at most four folders at

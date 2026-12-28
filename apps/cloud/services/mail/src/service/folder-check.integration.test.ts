@@ -261,7 +261,7 @@ suite("mail folder checks", () => {
       await providerLeases.releaseProviderLease(bodies.lock);
     }, 30_000);
 
-    test("the Inbox is imported before the check goes on, and other folders do not interrupt it one by one", async () => {
+    test("the Inbox is imported before the check goes on, and quiet folders do not interrupt the check", async () => {
       const mailbox = await server.connect("handover-order", { folders: 16 });
       await onlyDue(mailbox);
       const changed = ["INBOX", ...Array.from({ length: 8 }, (_, index) => `Folder-${index + 3}`)];
@@ -293,8 +293,55 @@ suite("mail folder checks", () => {
       }
       expect(new Set(server.checked(mailbox)).size).toBe(16);
       expect(lookedAtBeforeInbox).toBeLessThanOrEqual(3);
-      expect(turns).toBeLessThanOrEqual(6);
+      // One for each folder with mail, one for the rest, and one more if a job was slow to start.
+      expect(turns).toBeLessThanOrEqual(changed.length + 2);
     }, 40_000);
+
+    test("a mailbox whose mail waits for a place among the folder jobs stays free for a person's action", async () => {
+      const importing: CheckedMailbox[] = [];
+      for (let index = 0; index < providerLeases.MAIL_PROVIDER_JOB_CONCURRENCY; index += 1)
+        importing.push(await server.connect(`places-taken-${index}`, { folders: 1 }));
+      const mailbox = await server.connect("waits-for-place", { folders: 4 });
+      const accounts = new Set(importing.map((box) => box.account));
+      const goesOn = Promise.withResolvers<void>();
+      const started = new Set<string>();
+      const fetching = spyOn(imapSmtpConnector, "fetchEnvelopeBatch");
+      const answer = fetching.getMockImplementation()!;
+      fetching.mockImplementation(async (config, request) => {
+        if (accounts.has(config.username)) {
+          started.add(config.username);
+          await goesOn.promise;
+        }
+        return answer(config, request);
+      });
+      try {
+        for (const box of importing) server.deliver(box, "INBOX");
+        await onlyDue(...importing);
+        await submitDueFolderSyncs(EVERY_FOLDER);
+        await waitFor(() => started.size === importing.length, "every place to be taken");
+        for (const path of mailbox.folders.keys()) server.deliver(mailbox, path);
+        await onlyDue(mailbox);
+        await submitDueFolderSyncs(EVERY_FOLDER);
+        await waitFor(async () => (await hasOwnJob(mailbox, "Folder-3")) && (await settled(mailbox)), "the check");
+        const { lock } = await providerLeases.acquireProviderLease({
+          resource: mailbox.resourceId,
+          waiter: "command:test",
+          priority: "command",
+          ttlMs: 60_000,
+        });
+        expect(lock).not.toBeNull();
+        await providerLeases.releaseProviderLease(lock!);
+        expect(await server.stored(mailbox, "INBOX")).toEqual([]);
+      } finally {
+        goesOn.resolve();
+        fetching.mockImplementation(answer);
+      }
+      const paths = [...mailbox.folders.keys()];
+      await waitFor(
+        async () => (await Promise.all(paths.map((path) => server.stored(mailbox, path)))).every((stored) => stored.length === 1),
+        "every message",
+      );
+    }, 30_000);
 
     test("a folder the check hands over while that folder's last job is just ending is still imported", async () => {
       const mailbox = await server.connect("handover-at-end", { folders: 1 });
@@ -490,6 +537,18 @@ suite("mail folder checks", () => {
       return { summary, next: asked.next };
     };
 
+    /** Runs turns until the job ends: one that finds something to import gives the mailbox back. */
+    const round = async (mailbox: CheckedMailbox, checkId: string) => {
+      const total = { turns: 0, folders: 0, failed: 0, imported: 0 };
+      for (;;) {
+        const { summary, next } = await turn(mailbox, checkId);
+        total.turns += 1;
+        for (const count of ["folders", "failed", "imported"] as const) total[count] += summary[count];
+        if (!next) return total;
+        if (total.turns > mailbox.folders.size) throw new Error("The check does not end");
+      }
+    };
+
     /** Runs the folder's own job, which the check left it to. */
     const ownJob = async (mailbox: CheckedMailbox, path: string) => {
       expect(await hasOwnJob(mailbox, path)).toBeTrue();
@@ -511,16 +570,14 @@ suite("mail folder checks", () => {
       return held.lock;
     };
 
-    test("one lease covers every due folder, the Inbox first, and a folder with new mail goes to its own job", async () => {
+    test("one lease covers the due folders, the Inbox first, up to one with new mail, which goes to its own job", async () => {
       const mailbox = await server.connect("one-lease", { folders: 5 });
       const message = server.deliver(mailbox, "Folder-3");
       const acquire = spyOn(providerLeases, "acquireProviderLease");
       try {
         const checkId = await addDue(mailbox, ["Folder-1", "Folder-2", "Folder-3", "Folder-4", "INBOX"]);
-        const { summary, next } = await turn(mailbox, checkId);
-        expect(next).toBeNull();
-        expect(summary).toMatchObject({ folders: 5, failed: 0, imported: 0 });
-        expect(acquire.mock.calls.filter(([params]) => params.resource === mailbox.resourceId)).toHaveLength(1);
+        expect(await round(mailbox, checkId)).toEqual({ turns: 2, folders: 5, failed: 0, imported: 0 });
+        expect(acquire.mock.calls.filter(([params]) => params.resource === mailbox.resourceId)).toHaveLength(2);
       } finally {
         acquire.mockRestore();
       }
@@ -635,7 +692,7 @@ suite("mail folder checks", () => {
         // Its lease ran out while it stood still, and the job's next delivery goes to another process.
         await providerLeases.mailProviderOperationMutex().release(locks[0]!);
         server.statuses.length = 0;
-        expect((await turn(mailbox, checkId)).next).toBeNull();
+        await round(mailbox, checkId);
         expect(server.checked(mailbox)).toEqual(["Folder-1", "Folder-2", "Folder-3"]);
         await ownJob(mailbox, "Folder-1");
         expect(await server.stored(mailbox, "Folder-1")).toEqual([message]);
@@ -832,8 +889,7 @@ suite("mail folder checks", () => {
         const mailbox = await server.connect(`history-${kind}`, { folders: 3 });
         const message = server.deliver(mailbox, "INBOX");
         server.deliver(mailbox, "Folder-1");
-        const { next } = await turn(mailbox, await addDue(mailbox));
-        expect(next).toBeNull();
+        await round(mailbox, await addDue(mailbox));
         expect(await runs(mailbox)).toEqual([]);
         // A command only takes a turn, and a folder is taken out of the choice before its job starts.
         await providerLeases.releaseProviderLease(await holdLease(mailbox));
@@ -874,7 +930,7 @@ suite("mail folder checks", () => {
       await redis.set(`mail:sync-awaited:${id("Folder-3")}`, "1");
       // Its last STATUS named no HIGHESTMODSEQ.
       await sql`UPDATE mail.folders SET envelope_cursor = envelope_cursor || '{"highestModseq":null}'::jsonb WHERE id = ${id("Folder-4")}::uuid`;
-      await turn(mailbox, await addDue(mailbox));
+      await round(mailbox, await addDue(mailbox));
       expect(server.checked(mailbox)).toEqual([...mailbox.folders.keys()]);
       expect(takeFolderSyncActivity().batches).toEqual({ unchanged: 2, committed: 3 });
       expect(await hasOwnJob(mailbox, "Folder-4")).toBeTrue();
@@ -884,8 +940,7 @@ suite("mail folder checks", () => {
       server.withoutCondstore = true;
       const mailbox = await server.connect("no-condstore", { folders: 4 });
       const message = server.deliver(mailbox, "INBOX");
-      const { summary } = await turn(mailbox, await addDue(mailbox));
-      expect(summary).toMatchObject({ folders: 4, failed: 0 });
+      expect(await round(mailbox, await addDue(mailbox))).toMatchObject({ folders: 4, failed: 0 });
       expect(server.checked(mailbox)).toEqual(["INBOX", "Folder-1", "Folder-2", "Folder-3"]);
       await ownJob(mailbox, "INBOX");
       expect(await server.stored(mailbox, "INBOX")).toEqual([message]);
