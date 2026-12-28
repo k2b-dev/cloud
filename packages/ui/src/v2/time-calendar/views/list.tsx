@@ -1,9 +1,10 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createBrake } from "../brake";
 import type { Calendar } from "../calendar";
-import { type Day, dayOfKey, keyOfDay, partsOfDay, weekdayOf } from "../days";
+import { clamp, type Day, dayOfKey, keyOfDay, partsOfDay, weekdayOf } from "../days";
 import type { Entry } from "../entries";
 import { EntryRows, timeWidths } from "../entry-rows";
-import { isStill } from "../glide";
+import { createGlide, GLIDE, isStill } from "../glide";
 import { countedDays, LIST_BLOCK, LIST_PATIENCE, listDays } from "../list-days";
 import type { ViewEntry, ViewProps } from "../view";
 import { dayWhen } from "../words";
@@ -78,6 +79,18 @@ const List = (props: ViewProps) => {
         { defer: true },
       ),
     );
+    /** Where it belongs while the brake is on. */
+    let put = 0;
+    const brake = createBrake(calendar.clock, scroller, { place: () => ({ left: 0, top: put }), onLetGo: () => {} });
+    const putTo = (top: number) => {
+      put = top;
+      scroller.scrollTop = top;
+    };
+    const unwatch = calendar.moves(() => {
+      if (brake.pull()) put = scroller.scrollTop;
+    });
+    /** For the time that the brake is on, because the browser then finishes its own way before it glides anywhere else. */
+    const glide = createGlide(calendar.clock, isStill);
     let cancel: (() => void) | undefined;
     const scrolled = () => {
       cancel ??= calendar.clock.frame(() => {
@@ -94,6 +107,7 @@ const List = (props: ViewProps) => {
     // Someone takes over in the middle of the glide.
     const takeOver = () => {
       toFirst = false;
+      glide.stop();
     };
     const takes = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
     for (const type of takes) scroller.addEventListener(type, takeOver, { passive: true });
@@ -106,7 +120,12 @@ const List = (props: ViewProps) => {
           scroller.querySelector<HTMLElement>("[data-open-day]")?.focus({ preventScroll: true });
         }
         toFirst = hidden || scroller.scrollTop > 0;
-        if (!hidden) scroller.scrollTo({ top: 0, behavior: how === "glide" && !isStill() ? "smooth" : "instant" });
+        if (hidden) return;
+        glide.stop();
+        const [glides, from] = [how === "glide" && !isStill(), scroller.scrollTop];
+        if (glides && brake.pulled()) return glide.run(GLIDE.page, (share) => putTo(from * (1 - share)));
+        put = 0;
+        scroller.scrollTo({ top: 0, behavior: glides ? "smooth" : "instant" });
       },
       spotAt(at, exact) {
         const under = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>("[data-list-day]");
@@ -117,9 +136,22 @@ const List = (props: ViewProps) => {
       rollAt: () => false,
       reveal: ({ day }) => sectionOf(day)?.scrollIntoView({ block: "nearest" }),
       finish: () => {},
+      wheel: {
+        rolls(by) {
+          if (!brake.pulled()) {
+            brake.wheeled();
+            return false;
+          }
+          putTo(clamp(scroller.scrollTop + by, 0, scroller.scrollHeight - scroller.clientHeight));
+          return true;
+        },
+      },
     });
     onCleanup(() => {
       cancel?.();
+      unwatch();
+      glide.stop();
+      brake.dispose();
       scroller.removeEventListener("scroll", scrolled);
       for (const type of takes) scroller.removeEventListener(type, takeOver);
       calendar.setListEnd(undefined);

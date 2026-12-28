@@ -622,8 +622,8 @@
 .k2-ui .k2-tcal-band[data-free] {
   scroll-snap-type: none;
 }
-/* A jump holds what the browser still scrolls or snaps (`brake.ts`). Neither place shows a scrollbar that could go with it. */
-.k2-ui :is(.k2-tcal-band, .k2-tcal-hours-scroll)[data-held] {
+/* A jump holds what the browser still scrolls or snaps (`brake.ts`). None of these places shows a scrollbar that could go with it. */
+.k2-ui :is(.k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-year)[data-held] {
   overflow: hidden;
   scroll-snap-type: none;
 }
@@ -1827,7 +1827,7 @@
   scroll-snap-stop: always;
 }
 @media (pointer: coarse) {
-  .k2-ui .k2-tcal-year:not([data-free], [data-loose]) {
+  .k2-ui .k2-tcal-year:not([data-free], [data-held], [data-loose]) {
     scroll-snap-type: y mandatory;
   }
 }
@@ -2057,6 +2057,11 @@
   overscroll-behavior: contain;
   border-top: 1px solid var(--k2-line);
   padding: 0 20px 24px;
+}
+/* A jump holds it as it does the band. A scrollbar that goes with that keeps its room. */
+.k2-ui .k2-tcal-list[data-held] {
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 .k2-ui .k2-tcal-list-day {
   display: grid;

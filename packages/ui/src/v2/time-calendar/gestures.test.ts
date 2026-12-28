@@ -656,7 +656,7 @@ test("a jump ends a roll of the trackpad: the rest of it is held back, and a new
 /**
  * Every jump ends whatever moves the calendar (`Calendar.begin`): a hand says how in `calendar.moves`, and a glide ends in
  * its view. This list names all that can set it in motion. What stands here for the first time has to end with a jump as
- * well, with a case in `hours-jumps.browser.test.ts` that shows it.
+ * well, with a case in `hours-jumps.browser.test.ts` or `year-list-phone-jumps.browser.test.ts` that shows it.
  */
 test("nothing new moves the calendar without a jump that ends it", async () => {
   const moves =
@@ -682,6 +682,10 @@ test("nothing new moves the calendar without a jump that ends it", async () => {
     "press.ts": ["pointermove"],
     "slider.tsx": ["calendar.moves", "onPointerMove"],
     "views/hours.tsx": ["calendar.moves", "calendar.moves", "pointermove"],
+    "views/list.tsx": ["calendar.moves", "createBrake", "createGlide"],
+    "views/phone.tsx": ["calendar.moves", "touchstart"],
     "views/weeks.tsx": ["calendar.moves", "touchstart"],
+    "views/year.tsx": ["calendar.moves"],
+    "year-pages.ts": ["createBrake", "createGlide", "createGlide", "createSwipe", "touchstart"],
   });
 });

@@ -104,6 +104,7 @@ const YearView = (props: ViewProps) => {
         first = false;
       }),
     );
+    const unwatch = calendar.moves(pages.brake);
     props.ready({
       show: pages.show,
       spotAt(at, exact) {
@@ -121,12 +122,13 @@ const YearView = (props: ViewProps) => {
       reveal: ({ day }) => pages.reveal(day),
       finish: pages.finish,
       get wheel() {
-        return size().loose ? undefined : { pages: { axis: "y" as const, swipe: pages.swipe } };
+        return size().loose ? { rolls: pages.rolls } : { pages: { axis: "y" as const, swipe: pages.swipe } };
       },
       stretch: pages.stretch,
     });
     onCleanup(() => {
       cancelStock();
+      unwatch();
       pages.dispose();
     });
   });

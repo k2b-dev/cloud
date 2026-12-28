@@ -1,3 +1,4 @@
+import { createBrake } from "./brake";
 import type { Calendar } from "./calendar";
 import { clamp, type Day, firstOfMonth, monthOfDay, partsOfDay } from "./days";
 import { createGlide, GLIDE } from "./glide";
@@ -46,7 +47,6 @@ export const createYearPages = (options: YearPagesOptions) => {
   let room = 1;
   let top = 0;
   let factor = 1;
-  let finger = false;
   let cancelStill = () => {};
   let cancelFrame: (() => void) | undefined;
 
@@ -83,7 +83,7 @@ export const createYearPages = (options: YearPagesOptions) => {
 
   const rest = () => {
     cancelStill();
-    if (finger || glide.running() || swipe.holding()) return;
+    if (brake.finger() || glide.running() || swipe.holding()) return;
     const page = pageNow();
     if (!size.loose && Math.abs(top - page * size.page) > 1) return turnTo(page);
     delete scroller.dataset.free;
@@ -96,6 +96,7 @@ export const createYearPages = (options: YearPagesOptions) => {
     cancelStill();
     cancelStill = clock.after(STILL, rest);
   };
+  const brake = createBrake(clock, scroller, { place: () => ({ left: 0, top }), onLetGo: waitForRest });
   const turnTo = (to: number) => {
     glide.stop();
     const page = to < TURN_MARGIN || to >= YEAR_PAGES - TURN_MARGIN ? recentre(to) : to;
@@ -162,22 +163,8 @@ export const createYearPages = (options: YearPagesOptions) => {
     calendar.take();
     delete scroller.dataset.free;
   };
-  const onWheel = (event: WheelEvent) => {
-    if (size.loose && !event.ctrlKey && event.deltaY) takeOver();
-  };
-  const onTouch = () => {
-    finger = true;
-    takeOver();
-  };
-  const onLetGo = () => {
-    finger = false;
-    waitForRest();
-  };
   scroller.addEventListener("scroll", onScroll, { passive: true });
-  scroller.addEventListener("wheel", onWheel, { passive: true });
-  scroller.addEventListener("touchstart", onTouch, { passive: true });
-  scroller.addEventListener("touchend", onLetGo, { passive: true });
-  scroller.addEventListener("touchcancel", onLetGo, { passive: true });
+  scroller.addEventListener("touchstart", takeOver, { passive: true });
 
   const leanTo = (next: number) => {
     factor = next;
@@ -235,17 +222,32 @@ export const createYearPages = (options: YearPagesOptions) => {
       spring.finish();
       if (there) glide.finish();
     },
+    /** A jump begins, and what the browser still scrolls ends here. A year that it leaves halfway glides to its place. */
+    brake() {
+      if (brake.pull()) waitForRest();
+    },
+    /** The wheel goes up or down where the years roll freely. True when they have rolled with it already. */
+    rolls(by: number): boolean {
+      takeOver();
+      if (!brake.pulled()) {
+        brake.wheeled();
+        return false;
+      }
+      moveTo(clamp(top + by, 0, YEAR_PAGES * size.page - room));
+      drawFrom(top, top);
+      calendar.arrive(firstOfYear(base + pageNow()));
+      waitForRest();
+      return true;
+    },
     dispose() {
       cancelStill();
       cancelFrame?.();
       glide.stop();
       spring.stop();
       swipe.drop();
+      brake.dispose();
       scroller.removeEventListener("scroll", onScroll);
-      scroller.removeEventListener("wheel", onWheel);
-      scroller.removeEventListener("touchstart", onTouch);
-      scroller.removeEventListener("touchend", onLetGo);
-      scroller.removeEventListener("touchcancel", onLetGo);
+      scroller.removeEventListener("touchstart", takeOver);
     },
   };
 };

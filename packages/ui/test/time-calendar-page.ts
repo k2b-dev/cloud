@@ -243,3 +243,25 @@ export const swingUnevenly = (page: Page, target: string, ways: readonly number[
       { target, ways, gaps },
     ),
   );
+
+/** One finger or two on the glass, given where they are at a share of their way from 0 to 1. Only Chromium lets a test send them. */
+export const fingers = async (page: Page) => {
+  const cdp = await page.context().newCDPSession(page);
+  return async (way: (share: number) => { x: number; y: number }[], ms: number, middle?: () => Promise<unknown>) => {
+    // Each touch says when it was meant to come: on a busy machine a quick swipe would arrive as a slow one.
+    const [begin, moves] = [Date.now(), Math.round(ms / 12)]; // real clock: the browser measures the speed of a touch by these time stamps
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: number) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : way(at / moves).map((point, id) => ({ id, ...point })),
+        ...(!middle && { timestamp: (begin + at * 12) / 1000 }),
+      });
+    await touch("touchStart", 0);
+    for (let at = 1; at <= moves; at++) {
+      await touch("touchMove", at);
+      if (at === Math.round(moves / 2)) await middle?.();
+      await page.waitForTimeout(12);
+    }
+    await touch("touchEnd", moves + 0.5);
+  };
+};

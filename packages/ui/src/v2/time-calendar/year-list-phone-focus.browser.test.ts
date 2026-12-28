@@ -53,8 +53,8 @@ type Way = keyof typeof WAYS;
 const rested = async (page: Page) => {
   await page.evaluate(async () => {
     const at = () =>
-      [...document.querySelectorAll<HTMLElement>(".k2-tcal-year, .k2-tcal-band, .k2-tcal-list")]
-        .map((one) => `${one.scrollTop} ${one.dataset.free}`)
+      [...document.querySelectorAll<HTMLElement>(".k2-tcal-year, .k2-tcal-band, .k2-tcal-list, .k2-tcal-hours-scroll")]
+        .map((one) => `${one.scrollLeft} ${one.scrollTop} ${one.dataset.free}`)
         .join();
     for (let tries = 0, before = ""; tries < 20; tries++) {
       if (before === at()) return;
@@ -76,6 +76,18 @@ const focus = (page: Page) =>
       shows: view !== undefined && box.top >= view.top - 1 && box.bottom <= view.bottom + 1,
       name: cell.ariaLabel,
       stops: [...document.querySelectorAll<HTMLElement>('.k2-tcal-area [data-day][tabindex="0"]')].map((one) => one.dataset.day),
+    };
+  });
+/** In day and week the focus is on the chosen hour, whose day it names. */
+const hourInFocus = (page: Page) =>
+  page.evaluate(() => {
+    const cell = document.activeElement as HTMLElement;
+    const view = document.querySelector(".k2-tcal-hours-scroll")!.getBoundingClientRect();
+    const box = cell.getBoundingClientRect();
+    return {
+      day: cell.matches("[data-hour]") ? cell.dataset.day : cell.className,
+      hidden: cell.closest("[aria-hidden]") !== null,
+      shows: box.left >= view.left - 1 && box.right <= view.right + 1,
     };
   });
 const title = (page: Page) => page.locator(".k2-tcal-heading h2").innerText();
@@ -151,6 +163,84 @@ for (const { view, step, width, start, leads } of VIEWS) {
     });
   }, 90_000);
 }
+
+for (const [step, onwards, back] of [
+  ["week", "2027-06-07", "2027-05-24"],
+  ["day", "2027-06-01", "2027-05-30"],
+] as const) {
+  test(`${step}: whatever leads to another place, the focus is on the hour of the chosen day, and the next key counts there`, async () => {
+    const start = "2027-05-31";
+    const leads = { h: "2027-03-10", j: onwards, k: back, PageDown: onwards, Today: "2027-03-10", next: onwards, previous: back };
+    await pages.open(scene({ step, date: start }), { width: 1126, height: 820 }, async (page) => {
+      for (const from of ["the hour", "an entry"] as const) {
+        for (const way of [...(Object.keys(leads) as (keyof typeof leads)[]), "page", "swipe"] as const) {
+          await page.evaluate(
+            (place) => {
+              window.calendarPage.setPlace({ ...place, date: "2040-01-01" });
+              window.calendarPage.setPlace(place);
+            },
+            { step, date: from === "the hour" ? start : "2027-03-10" },
+          );
+          await rested(page);
+          const element = from === "the hour" ? "[data-hour]" : ".k2-tcal-hour-page[data-front] [data-entry]";
+          await page.locator(`.k2-tcal-area ${element}`).first().focus();
+          if (way === "swipe") {
+            await page.locator(".k2-tcal-hours-scroll").hover();
+            await page.mouse.wheel(700, 0);
+          } else await WAYS[way](page);
+          await rested(page);
+          const chosen = await page.evaluate(() => window.calendarPage.calendar!.day());
+          const wanted = way === "page" ? "2031-08-31" : way === "swipe" ? onwards : leads[way];
+          // From the entry it is enough that it is the chosen day, which "Today" leaves where it is.
+          if (from === "the hour") expect({ way, day: keyOfDay(chosen) }).toEqual({ way, day: wanted });
+          const at = await hourInFocus(page);
+          const stays = from === "an entry" && (way === "h" || way === "Today");
+          if (!stays) expect({ from, way, ...at }).toEqual({ from, way, day: keyOfDay(chosen), hidden: false, shows: true });
+          for (const [name, by] of [
+            ["ArrowRight", 1],
+            ["ArrowLeft", 0],
+          ] as const) {
+            await page.keyboard.press(name);
+            await rested(page);
+            expect({ from, way, name, ...(await hourInFocus(page)) }).toEqual({
+              from,
+              way,
+              name,
+              day: keyOfDay(chosen + by),
+              hidden: false,
+              shows: true,
+            });
+          }
+        }
+      }
+    });
+  }, 60_000);
+}
+
+test("after something new was begun and given up, the focus is on the chosen day, also when the place changed meanwhile", async () => {
+  for (const [step, width] of [
+    ["month", 390],
+    ["week", 390],
+    ["week", 1126],
+    ["month", 1126],
+  ] as const) {
+    await pages.open(scene({ step, date: "2027-05-31", edits: "apply" }), { width, height: 820 }, async (page) => {
+      await page.locator('.k2-tcal-area [data-day="2027-05-31"][tabindex="0"]').focus();
+      for (const way of [undefined, "j", "page"] as const) {
+        if (way === "j") await WAYS.j(page);
+        await rested(page);
+        await page.keyboard.press("n");
+        await page.locator(".k2-tcal-window").waitFor();
+        if (way === "page") await WAYS.page(page);
+        await page.keyboard.press("Escape");
+        await page.locator(".k2-tcal-window").waitFor({ state: "detached" });
+        await rested(page);
+        const chosen = keyOfDay(await page.evaluate(() => window.calendarPage.calendar!.day()));
+        expect({ step, width, way, day: (await focus(page)).day }).toEqual({ step, width, way, day: chosen });
+      }
+    });
+  }
+}, 40_000);
 
 test("list: back at its first day the focus is there too, and it goes along into another step", async () => {
   await pages.open(scene({ step: "list", date: "2027-03-10" }), { width: 1126, height: 420 }, async (page) => {
