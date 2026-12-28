@@ -1743,17 +1743,8 @@ for (const display of ["network", "neighborhood", "timeline"]) {
 
 /** Every note of the list in its order, read by scrolling through it: the table draws only the rows in view. */
 const wholeOrder = async (page: Page) => {
-  const table = page.locator('[data-k2-part="Table"]');
-  const found = new Map<number, string>();
-  await readThroughRows(table, async () => {
-    const rows = await table
-      .locator("tbody tr[aria-rowindex]")
-      .evaluateAll((rows) =>
-        rows.map((row) => [row.getAttribute("aria-rowindex"), row.querySelector("a")!.getAttribute("href")!] as const),
-      );
-    for (const [index, href] of rows) found.set(Number(index), /\/notes\/([^?]+)/.exec(href)![1]!);
-  });
-  return [...found].toSorted(([a], [b]) => a - b).map(([, id]) => id);
+  const hrefs = await readThroughRows(page.locator('[data-k2-part="Table"]'), (row) => row.querySelector("a")!.getAttribute("href")!);
+  return [...hrefs.values()].map((href) => /\/notes\/([^?]+)/.exec(href)![1]!);
 };
 
 test(`${browserName}: the list keeps its place per sort and filter through reload, opening a note and Back`, async () => {

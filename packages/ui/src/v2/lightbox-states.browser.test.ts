@@ -631,7 +631,7 @@ describe("a newer state of the shown file", () => {
       // the page under the focus is gone: the keys go to the document
       await give(page, 3, { pages: 3 });
       await stateShows(page, root, 3);
-      expect(await page.locator(".k2-lightbox-pdf").evaluate((area) => document.activeElement === area)).toBe(true);
+      expect(await page.evaluate(() => document.activeElement?.className)).toBe("k2-lightbox-pdf");
     } finally {
       await page.context().close();
     }
@@ -739,7 +739,7 @@ describe("a newer state of the shown file", () => {
       expect(await rows.evaluate((grid) => grid.scrollTop)).toBe(1200);
 
       await give(page, 1, { kind: "xlsx", stateOf: "workbook" });
-      await viewer.getByRole("button", { name: "Pine" }).click();
+      await viewer.getByRole("button", { name: "Pine", exact: true }).click();
       await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 100" }).waitFor();
       await give(page, 2, { kind: "xlsx", stateOf: "workbook" });
       await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 200" }).waitFor();
