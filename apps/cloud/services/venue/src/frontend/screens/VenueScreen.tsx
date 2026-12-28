@@ -220,7 +220,7 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
     const shown = selection();
     if (shown?.kind === "slot" && selectedShiftId() !== shown.eventId) selectShift(shown.eventId);
     await actions.run([assignmentActionKey(assignment)], async (signal) => {
-      await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, failure);
+      await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, failure, t().changeUnclear);
       await reconcileDashboard(success);
     });
     if (!disposed && shown && !selection()) clearSelection();
