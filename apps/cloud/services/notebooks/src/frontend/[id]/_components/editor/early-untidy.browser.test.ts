@@ -56,6 +56,9 @@ const TABLE = "| Item | Count |\n| --- | --- |\n| Chair | 4 |";
 const FOUND = {
   "a row with more cells than its header": `# Stock\n\n${TABLE}\n| Desk | 2 | oak |\n\nBelow the table.`,
   "a table without the line below its header": "# Stock\n\n| Item | Count |\n| Chair | 4 |\n\nBelow the table.",
+  "a header indented like code": `# Stock\n\nWords above.\n\n    ${TABLE}\n\nWords below.`,
+  "a header indented by a tab": `# Stock\n\nWords above.\n\n\t${TABLE}\n\nWords below.`,
+  "a table indented like code": `# Stock\n\nWords above.\n\n${TABLE.replace(/^/gm, "    ")}\n\nWords below.`,
   "a list as the first line, before a table": `- One\n- Two\n\n${TABLE}\n\nBelow the table.`,
   "a table between two lists and nothing else": `- [ ] One\n\n${TABLE}\n- Two`,
   "Windows line ends": `# Stock\n\nFirst.\nSecond.\n\n- One\n- Two\n\n${TABLE}\n\nLast.`.replaceAll("\n", "\r\n"),
