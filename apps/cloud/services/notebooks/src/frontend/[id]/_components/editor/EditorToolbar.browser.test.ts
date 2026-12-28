@@ -348,7 +348,7 @@ for (const [app, theme] of [
         expect(
           await control.evaluate((element) => [Math.round(element.getBoundingClientRect().height), getComputedStyle(element).borderRadius]),
         ).toEqual([32, "999px"]);
-      expect(await page.locator(".nb-pill").evaluate((pill) => getComputedStyle(pill).borderTopLeftRadius)).toBe("14px");
+      expect(await page.locator(".nb-pill").evaluate((pill) => getComputedStyle(pill).borderTopLeftRadius)).toBe("999px");
     } finally {
       await page.context().close();
     }
