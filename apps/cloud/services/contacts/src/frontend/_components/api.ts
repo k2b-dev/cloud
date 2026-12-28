@@ -18,15 +18,19 @@ export const readErrorMessage = async (response: Pick<Response, "json">, fallbac
 const NEVER_SENT: unknown[] = ["maintenance", "gateway_resource_exhausted"];
 
 /**
- * Whether nobody knows if the app did what `response` was asked for. The app's own answers carry a `message`; the gateway
- * answers without one when it got none from the app (`upstream_timeout`, `upstream_connection_closed`, `app_unavailable`),
- * and by then the app may have done it.
+ * Whether the app may have done what `response` was asked for although it did not work, or no response came, and whether
+ * it said a reason. The app's own answers carry a `message`; the gateway answers without one when it got none from the
+ * app (`upstream_timeout`, `upstream_connection_closed`, `app_unavailable`).
  */
-export const isUnanswered = async (response: { status: number; clone: () => Pick<Response, "json"> }): Promise<boolean> => {
-  if (response.status < 500) return false;
+export const readFailedChange = async (
+  response: { status: number; clone: () => Pick<Response, "json"> } | undefined,
+): Promise<{ maybeDone: boolean; answered: boolean }> => {
+  if (!response) return { maybeDone: true, answered: false };
+  if (response.status < 500) return { maybeDone: false, answered: true };
   const body: { message?: unknown; code?: unknown } | null = await response
     .clone()
     .json()
     .catch(() => null);
-  return typeof body?.message !== "string" && !NEVER_SENT.includes(body?.code);
+  const maybeDone = !NEVER_SENT.includes(body?.code);
+  return { maybeDone, answered: !maybeDone || typeof body?.message === "string" };
 };

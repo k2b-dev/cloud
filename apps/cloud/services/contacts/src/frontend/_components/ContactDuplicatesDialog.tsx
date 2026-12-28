@@ -4,7 +4,7 @@ import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, Show }
 import { apiClient } from "@/api/client";
 import type { Contact, ContactDuplicateMatch } from "../../service";
 import { resolveContactName } from "../../shared";
-import { isUnanswered, readErrorMessage } from "./api";
+import { readErrorMessage, readFailedChange } from "./api";
 import { detailMessages } from "./detail-messages";
 import { createQuestionGate } from "./question-gate";
 
@@ -35,22 +35,27 @@ export const cardFacts = (contact: Contact, other: Contact): string[] => {
 
 const pairKey = (match: ContactDuplicateMatch) => `${match.first.id}:${match.second.id}`;
 
+/** What the review did to the book: merged contacts, or perhaps did, where the server gave no answer. */
+type ReviewOutcome = "merged" | "unclear" | undefined;
+
 /**
  * The possible duplicates of a book, one pair after the other: is this the same person, and which entry stays? What the
  * other one hands over stands below the cards. "Keep both" leaves the pair as it is and shows the next one.
  */
-function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean) => void }): JSX.Element {
+function DuplicateReviewDialog(props: { bookId: string; close: (outcome: ReviewOutcome) => void }): JSX.Element {
   const locale = useLocale();
   const t = () => detailMessages.resolve([locale()]).t;
   const [error, setError] = createSignal<string>();
-  const [merged, setMerged] = createSignal(false);
-  const [changed, setChanged] = createSignal(false);
+  /** The pair the person last wanted to merge: `error` is about it. */
+  const [last, setLast] = createSignal<string>();
+  /** The server said that it merged a pair. */
+  const [certain, setCertain] = createSignal(false);
   /** Pairs the person left as they are; they come back the next time the dialog opens. */
   const [kept, setKept] = createSignal<ReadonlySet<string>>(new Set());
-  const [mergedPairs, setMergedPairs] = createSignal<ReadonlySet<string>>(new Set());
+  /** Pairs the server merged, and those it may have merged without an answer. */
+  const [sent, setSent] = createSignal<ReadonlySet<string>>(new Set());
   /** The entry that stays, by pair, where the person chose another than the first. */
   const [chosen, setChosen] = createSignal<Readonly<Record<string, string>>>({});
-  let disposed = false;
 
   const matches = query.create<string, ContactDuplicateMatch[]>({
     source: () => props.bookId,
@@ -64,11 +69,17 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
   });
   const open = createMemo(() => (matches.data() ?? []).filter((match) => !kept().has(pairKey(match))));
   const pair = () => open()[0];
+  const listed = createMemo(() => new Set((matches.data() ?? []).map(pairKey)));
+  /**
+   * Whether `key` was merged. The list decides it, each time it is read: a pair that was sent and is no longer in it was
+   * merged, however the request itself ended.
+   */
+  const merged = (key: string | undefined) => key !== undefined && sent().has(key) && !listed().has(key);
   /** The pairs decided so far; a merged one counts once the list has been read without it, together with the next pair. */
-  const done = createMemo(() => {
-    const listed = new Set((matches.data() ?? []).map(pairKey));
-    return kept().size + [...mergedPairs()].filter((key) => !listed.has(key)).length;
-  });
+  const done = createMemo(() => new Set([...kept(), ...[...sent()].filter(merged)]).size);
+  /** Why the last merge failed, until a read shows that it did not. */
+  const problem = () => (merged(last()) ? undefined : error());
+  const outcome = (): ReviewOutcome => (certain() || [...sent()].some(merged) ? "merged" : sent().size > 0 ? "unclear" : undefined);
   const stays = (match: ContactDuplicateMatch) => (chosen()[pairKey(match)] === match.second.id ? match.second : match.first);
 
   /** A read after the first one failed: its pairs may be out of date, so nothing is asked until a read works. */
@@ -82,22 +93,22 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
       const response = await apiClient.books[":bookId"].contacts.duplicates.merge
         .$post({ param: { bookId }, json }, { init: { signal: abortSignal } })
         .catch(() => undefined);
-      const unanswered = !response || (await isUnanswered(response));
+      const { maybeDone, answered } = await readFailedChange(response);
       if (abortSignal.aborted) return;
-      if (response?.status === 409) throw new Error(t().contactsChangedMeanwhile);
-      if (response && !response.ok && !unanswered) throw new Error(await readErrorMessage(response, t().mergeContactsFailed));
-      setMergedPairs(new Set([...mergedPairs(), pairKey(match)]));
-      if (!unanswered) return;
-      // nobody knows whether they were merged, so the list says it: a merged pair is no longer in it
-      setChanged(true);
+      const key = pairKey(match);
+      if (!response || maybeDone) {
+        setSent(new Set([...sent(), key]));
+        await matches.refresh();
+        if (merged(key)) return;
+        throw new Error(response && answered ? await readErrorMessage(response, t().mergeContactsFailed) : t().mergeUnclear);
+      }
+      if (response.status === 409) throw new Error(t().contactsChangedMeanwhile);
+      // one of them is gone: after a try that may have worked, that was this merge
+      const before = response.status === 404 && sent().has(key);
+      if (!response.ok && !before) throw new Error(await readErrorMessage(response, t().mergeContactsFailed));
+      setSent(new Set([...sent(), key]));
+      setCertain(true);
       await matches.refresh();
-      const listed = (matches.data() ?? []).some((other) => pairKey(other) === pairKey(match));
-      if (matches.error() || listed) throw new Error(t().mergeUnclear);
-    },
-    onSuccess: async () => {
-      setChanged(true);
-      await matches.refresh();
-      if (!disposed) setMerged(true);
     },
     onError: async (failure) => {
       setError(failure.message);
@@ -105,16 +116,13 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
       await matches.refresh();
     },
   });
-  onCleanup(() => {
-    disposed = true;
-    merge.abort();
-  });
+  onCleanup(() => merge.abort());
   const busy = () => merge.loading() || matches.refreshing();
 
   /** After the last pair there is nothing left to ask. */
-  const finished = () => done() > 0 && !pair() && !busy() && !reloadFailed() && !error();
-  // what stands on the screen: the last pair stays until the dialog closes
-  const shown = createMemo<ContactDuplicateMatch | undefined>((last) => pair() ?? (finished() ? last : undefined));
+  const finished = () => done() > 0 && !pair() && !busy() && !reloadFailed() && !problem();
+  // what stands on the screen: the last pair stays until the dialog closes, also while its merge comes to its end
+  const shown = createMemo<ContactDuplicateMatch | undefined>((last) => pair() ?? (busy() || finished() ? last : undefined));
   // The buttons stay in place from one pair to the next, so a press that began on one must not decide the next. An entry
   // that was read again after a change asks anew, too.
   const question = createMemo(() => {
@@ -138,20 +146,19 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
   // The page says that contacts were merged, as this dialog is gone then. It waits for the gate as well, so a press meant
   // for the last pair does not reach what lies below.
   createEffect(() => {
-    if (finished() && gate.ready()) props.close(changed());
+    if (finished() && gate.ready()) props.close(outcome());
   });
 
-  const start = () => {
-    setError(undefined);
-    setMerged(false);
-  };
   const keepBoth = (match: ContactDuplicateMatch) => {
-    start();
+    setError(undefined);
+    // a merge that is still open says so when it turns out to be done, also below a later pair
+    if (merged(last())) setLast(undefined);
     setKept(new Set([...kept(), pairKey(match)]));
   };
   const mergePair = async (match: ContactDuplicateMatch) => {
     if (busy()) return;
-    start();
+    setError(undefined);
+    setLast(pairKey(match));
     const keep = stays(match);
     const remove = keep === match.first ? match.second : match.first;
     await merge.mutate({
@@ -200,14 +207,14 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
     if (reloadFailed())
       return (
         <Inline>
-          <Text tone="bad">{error() ?? (changed() ? t().mergedReloadFailed : t().inspectDuplicatesFailed)}</Text>
+          <Text tone="bad">{problem() ?? (certain() ? t().mergedReloadFailed : t().inspectDuplicatesFailed)}</Text>
           <Button variant="text" onClick={() => void matches.refresh()}>
             {t().retryReload}
           </Button>
         </Inline>
       );
-    if (error()) return <Text tone="bad">{error()}</Text>;
-    return merged() ? <Text type="meta">{t().contactsMerged}</Text> : undefined;
+    if (problem()) return <Text tone="bad">{problem()}</Text>;
+    return merged(last()) ? <Text type="meta">{t().contactsMerged}</Text> : undefined;
   };
 
   return (
@@ -224,7 +231,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
       dismissible="buttons"
       busy={busy()}
       onOpenChange={(next) => {
-        if (!next) props.close(changed());
+        if (!next) props.close(outcome());
       }}
       status={status()}
       foot={
@@ -234,7 +241,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
             // it can take the place of the buttons, after an error on the last pair
             <Button
               onClick={(event) => {
-                if (error() === undefined || gate.accepts(event)) props.close(changed());
+                if (problem() === undefined || gate.accepts(event)) props.close(outcome());
               }}
             >
               {t().close}
@@ -286,6 +293,6 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
   );
 }
 
-/** Opens the review of a book's duplicates; resolves to whether it merged any, so the page reads its list again. */
+/** Opens the review of a book's duplicates; resolves to what it did, so the page reads its list again. */
 export const openContactDuplicatesDialog = (bookId: string) =>
-  openDialog<boolean>((close) => <DuplicateReviewDialog bookId={bookId} close={close} />);
+  openDialog<ReviewOutcome>((close) => <DuplicateReviewDialog bookId={bookId} close={close} />);

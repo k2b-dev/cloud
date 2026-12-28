@@ -1690,6 +1690,120 @@ for (const { answer, sent } of [
     }
   }, 30_000);
 
+// The merge happened, and only its answer is missing: whichever read or answer says so first settles it, for good.
+const lateMerges = {
+  "the read after it is lost too": { read: "lost", merged: "at once", again: undefined },
+  "it is done after the read, and the next try gets a 404": {
+    read: "works",
+    merged: "after the read",
+    again: { status: 404, json: { code: "NOT_FOUND", message: "Contact not found" } },
+  },
+  "it is done after the read, and the next try gets a 409": {
+    read: "works",
+    merged: "after the read",
+    again: { status: 409, json: { code: "CONFLICT", message: "Contacts changed while merging; review them again" } },
+  },
+} as const;
+for (const [name, { read, merged, again }] of Object.entries(lateMerges))
+  for (const list of [many, pairs.slice(0, 1)])
+    for (const answer of [
+      { status: 504, json: { code: "upstream_timeout" } },
+      // Contacts merged them and failed only afterwards
+      { status: 500, json: { code: "INTERNAL", message: "Failed to load merged contact" } },
+    ])
+      test(`a merge that ends with ${answer.status} although it worked is called one, of ${list.length}: ${name}`, async () => {
+        const { page, errors } = await open(1440);
+        try {
+          let left = list;
+          let lost = 0;
+          let tries = 0;
+          await page.route("**/contacts/duplicates", (route) => (lost-- > 0 ? route.abort() : route.fulfill({ json: left })));
+          await page.route("**/contacts/duplicates/merge", async (route) => {
+            tries += 1;
+            if (tries > 1) return route.fulfill(again!);
+            if (merged === "at once") left = left.slice(1);
+            // the dialog reads twice after a try without an answer
+            if (read === "lost") lost = 2;
+            await route.fulfill(answer);
+          });
+          const dialog = await openDuplicates(page, 1440);
+          const merge = dialog.getByRole("button", { name: "Zusammenführen" });
+          await looked(dialog);
+          await merge.click();
+          const says =
+            answer.status === 504 ? "Es ist nicht sicher, ob die Kontakte zusammengeführt wurden." : "Failed to load merged contact";
+          const status = dialog.getByRole("status");
+          await status.getByText(says).waitFor();
+          await dialog.getByText(`1 von ${list.length}`).waitFor();
+          if (read === "lost") await status.getByRole("button", { name: "Erneut laden" }).click();
+          else {
+            await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+            left = left.slice(1);
+            await looked(dialog);
+            await merge.click();
+          }
+          if (list.length > 1) {
+            await dialog.getByText(`2 von ${list.length}`).waitFor();
+            await status.getByText("Kontakte zusammengeführt", { exact: true }).waitFor();
+            await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+            expect((await status.innerText()).trim()).toBe("Kontakte zusammengeführt");
+          } else {
+            // nothing is left to ask, and no error stands below "No duplicates found": the page says what happened
+            await dialog.waitFor({ state: "detached" });
+            await page.getByText("Kontakte zusammengeführt").waitFor();
+          }
+          expect(tries).toBe(again ? 2 : 1);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
+test("a merge without an answer is not called done when the dialog closes, and says so late when it turns out to be", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    let left = many;
+    const answers = [504, 504, 200];
+    await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: left }));
+    await page.route("**/contacts/duplicates/merge", (route) => {
+      const status = answers.shift()!;
+      return route.fulfill({ status, json: status === 200 ? double : { code: "upstream_timeout" } });
+    });
+    const dialog = await openDuplicates(page, 1440);
+    const unsure = dialog.getByRole("status").getByText("Es ist nicht sicher, ob die Kontakte zusammengeführt wurden.");
+    const merge = dialog.getByRole("button", { name: "Zusammenführen" });
+    await looked(dialog);
+    await merge.click();
+    await unsure.waitFor();
+    await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+    // closed now, the page reads its list again but does not say that they were merged
+    const reads = page.waitForRequest((request) => request.method() === "GET" && request.url().includes("/api/contacts/directory"));
+    await dialog.getByRole("button", { name: "Schließen" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await reads;
+    await page.waitForTimeout(500); // fixed wait: the time a message would need to appear
+    expect(await page.getByText("Kontakte zusammengeführt").count()).toBe(0);
+    // the next time the person keeps both after such a try: the count stays right when the pair goes after all
+    await openDuplicates(page, 1440);
+    await looked(dialog);
+    await merge.click();
+    await unsure.waitFor();
+    await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+    await looked(dialog);
+    await dialog.getByRole("button", { name: "Beide behalten" }).click();
+    await dialog.getByText("2 von 3").waitFor();
+    expect(await unsure.count()).toBe(0);
+    left = many.slice(2);
+    await looked(dialog);
+    await merge.click();
+    await dialog.getByText("3 von 3").waitFor();
+    await dialog.getByRole("status").getByText("Kontakte zusammengeführt").waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 for (const { status, json, says } of [
   { status: 403, json: { code: "FORBIDDEN", message: "Kein Schreibrecht für dieses Buch" }, says: "Kein Schreibrecht für dieses Buch" },
   { status: 404, json: { code: "NOT_FOUND", message: "Contact not found" }, says: "Contact not found" },
