@@ -1176,7 +1176,7 @@ for (const width of [1440, 390])
     test(`${title}, ${width} px: a double click on what a search found takes it once, and nobody else`, async () => {
       const touch = width === 390;
       await withPage({ scene: which.scene, width, touch }, async (page) => {
-        const { input, holds, find, again } = await enter(page, which);
+        const { holds, find, again } = await enter(page, which);
         const expected = await holds();
         let next = 0;
         for (const answer of which.local ? [0] : [0, 40, 400])
@@ -1194,10 +1194,6 @@ for (const width of [1440, 390])
             if (gap === "with the rows") await again(name);
             else if (gap) await page.waitForTimeout(gap);
             await pressAt(page, touch, at);
-            await settled(page);
-            // Without a pause the press can come in the frame before the longer list stands in its place. It lands beside
-            // the list then, which closes, and takes nobody either.
-            if (gap === 0 && which.scene !== "picker" && !(await page.getByRole("listbox").count())) await input.click();
             await again(name);
             await settled(page);
             expected.push(name);
@@ -1205,6 +1201,30 @@ for (const width of [1440, 390])
           }
       });
     }, 60_000);
+
+// A press can come before the next frame. A list that stands elsewhere until then lets it through to what lies below.
+for (const width of [1440, 390])
+  for (const [title, which] of Object.entries(staying))
+    test(`${title}, ${width} px: the open list never leaves its place when a choice empties the text`, async () => {
+      await withPage({ scene: which.scene, width, touch: width === 390 }, async (page) => {
+        const { find } = await enter(page, which);
+        const at = await find(which.local ? "Thema 21" : "Clara Haas");
+        const seen = await page.evaluate(async ({ x, y }) => {
+          window.__k2LoadMs = 40;
+          const covered = () => !!document.elementFromPoint(x, y)?.closest(".k2-menu, .k2-picker");
+          const row = document.elementFromPoint(x, y)?.closest<HTMLElement>('[role="option"]');
+          row?.click();
+          // at once, before the browser draws, and in each frame until the first entries are back
+          const places = [covered()];
+          for (let frame = 0; frame < 12; frame += 1) {
+            await new Promise(requestAnimationFrame);
+            places.push(covered());
+          }
+          return places;
+        }, at);
+        expect(seen).toEqual(seen.map(() => true));
+      });
+    }, 30_000);
 
 for (const width of [1440, 390])
   test(`${width} px: whoever moves to other rows and presses them at once gets each of them`, async () => {
@@ -1260,7 +1280,7 @@ for (const width of [1440, 390])
         });
         expect(told).toBe(true);
         await settled(page);
-        expect(await page.locator('[role="option"][data-highlighted]').count()).toBe(0);
+        expect(await visibleCount(page.locator('[role="option"][data-highlighted]'))).toBe(0);
         await input.press("Enter");
         expect(await holds()).toEqual(expected);
       }
@@ -1309,7 +1329,7 @@ for (const width of [1440, 390])
       return seed % count;
     };
     await withPage({ scene: "line", width, touch }, async (page) => {
-      const { input, holds, find, again } = await enter(page, staying.line);
+      const { holds, find, again } = await enter(page, staying.line);
       const chosen = new Set<string>();
       const toggle = (name: string) => {
         if (!chosen.delete(name)) chosen.add(name);
@@ -1328,9 +1348,6 @@ for (const width of [1440, 390])
           if (twice) {
             if (gap) await page.waitForTimeout(gap);
             await pressAt(page, touch, at);
-            await settled(page);
-            // the press came beside the list, see above
-            if (!(await list(page).count())) await input.click();
           }
           await again(label);
           await settled(page);

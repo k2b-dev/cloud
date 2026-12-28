@@ -893,9 +893,6 @@ const doubleClicks = async (page: Page, view: View, field: Locator, names: reado
     const pause = [0, 80, 150, 300][index % 4]!;
     if (pause) await page.waitForTimeout(pause);
     await press();
-    await settled(page);
-    // without a pause the press can land beside the list, in the frame before it stands in its place: that closes it
-    if (!pause && !(await page.getByRole("listbox").count())) await field.click();
     await option(page, first).waitFor();
     expect(await field.getAttribute("placeholder")).toBe(names.slice(0, index + 1).join(", "));
   }

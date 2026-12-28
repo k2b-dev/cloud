@@ -140,7 +140,9 @@ export const SearchField = (props: {
       disabled={select.disabled}
       autocomplete="off"
       spellcheck={false}
-      style={custom({ "--k2-typed": props.typed ? `${props.typed.length}` : undefined })}
+      // Always a value: a style that goes away takes the whole attribute with it, also the anchor that core wrote there,
+      // and the open list would stand elsewhere on the page until the next frame.
+      style={custom({ "--k2-typed": `${props.typed?.length ?? 0}` })}
     />
   );
   const End = () => (
