@@ -1,4 +1,4 @@
-import { For, Index, type JSX, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import type { FetchMinute, FetchSlot } from "../../contracts";
 import { ForEachId } from "../refreshed-lists";
 
@@ -218,7 +218,7 @@ export function SourceHourDrawing(props: { minutes: readonly FetchMinute[]; star
         />
       </svg>
       <span class="pulse-hour-ticks" aria-hidden="true">
-        <Index each={props.minutes}>{(minute) => <i data-slot={minute().slot} />}</Index>
+        <For each={props.minutes}>{(minute) => <i data-slot={minute.slot} />}</For>
       </span>
       <div class="pulse-hour-axis">
         <span>{props.start}</span>

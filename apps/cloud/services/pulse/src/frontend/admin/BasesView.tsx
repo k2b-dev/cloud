@@ -437,9 +437,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   const [policy, setPolicy] = createSignal(props.initialPolicy);
-  const [rows, setRows] = createSignal<AdminBaseRow[]>(props.initialPage?.items ?? [], {
-    equals: (before, next) => before.length === next.length && before.every((row, index) => row === next[index]),
-  });
+  const [rows, setRows] = createSignal<AdminBaseRow[]>(props.initialPage?.items ?? []);
   const [total, setTotal] = createSignal(props.initialPage?.total ?? 0);
   const [nextOffset, setNextOffset] = createSignal(props.initialPage?.nextOffset ?? null);
   const [disk, setDisk] = createSignal<InstanceDisk | null>(props.initialPage?.disk ?? null);
@@ -494,9 +492,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
   };
   // the next page loads as the table's end comes near (#5064)
   const pages = { hasMore: () => nextOffset() !== null, loadingMore, error: moreFailed, loadMore: more };
-  // a row that says the same stays the same object, so a refresh without news redraws nothing under the pointer
-  const replace = (next: AdminBaseRow) =>
-    setRows(rows().map((row) => (row.id === next.id && JSON.stringify(row) !== JSON.stringify(next) ? next : row)));
+  const replace = (next: AdminBaseRow) => setRows(rows().map((row) => (row.id === next.id ? next : row)));
   // A queued operation finishes or fails in the background: follow every running row to its end. A deleted base
   // keeps its row, marked deleted, until the next reload.
   const [deletedIds, setDeletedIds] = createSignal<ReadonlySet<string>>(new Set());

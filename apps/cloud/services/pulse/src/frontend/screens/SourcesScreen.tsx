@@ -162,23 +162,6 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
   ));
   const todayContent = createKeptContent<{ count: string; quiet: boolean }>((says) => <Text muted={says().quiet}>{says().count}</Text>);
   const hourlySlots = createKeptSlots<{ name: string; label: string; hours: readonly number[] }>();
-  const phoneContent = createKeptContent<{
-    state?: { said: string; tone: "bad" | "warn" | undefined };
-    kind: string;
-    last: string;
-    overdue: boolean;
-  }>((says) => (
-    <>
-      <Show when={says().state}>
-        <Text tone={says().state?.tone} muted={says().state?.tone === undefined}>
-          {says().state?.said}
-        </Text>
-        {" · "}
-      </Show>
-      {`${says().kind} · `}
-      <Text tone={says().overdue ? "bad" : undefined}>{says().last}</Text>
-    </>
-  ));
   const baseId = props.initialBaseId;
   const selectedSourceId = () => props.initialRouteState.sourceId;
   // someone who only reads the base sees no deed they cannot take, and one line that says why (concept v3, image 09)
@@ -197,14 +180,30 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
         : words().lastInputAt({ time: compactMoment(delivery.at, { ...dateContext(), now }) })
       : words().noInputYet;
     const kind = source.kind === "metrics" ? t().metricsEndpoint : t().httpIngest;
+    const rest = `${kind} · ${last}`;
     const status = sourceStatus(source, t());
+    if (status.tone === "ok")
+      return delivery.overdue ? (
+        <>
+          {`${kind} · `}
+          <Text tone="bad">{last}</Text>
+        </>
+      ) : (
+        rest
+      );
+    const tone = status.tone === "error" ? "bad" : status.tone === "warning" ? "warn" : undefined;
     const since =
       status.tone === "error" && source.lastErrorAt
         ? ` ${words().sinceTime({ time: compactDate(source.lastErrorAt, dateContext()) })}`
         : "";
-    const tone = status.tone === "error" ? ("bad" as const) : status.tone === "warning" ? ("warn" as const) : undefined;
-    const problem = status.tone === "ok" ? undefined : { said: `● ${status.label}${since}`, tone };
-    return phoneContent(source.id, { state: problem, kind, last, overdue: !problem && delivery.overdue });
+    return (
+      <>
+        <Text tone={tone} muted={tone === undefined}>
+          {`● ${status.label}${since}`}
+        </Text>
+        {` · ${rest}`}
+      </>
+    );
   };
   const [loading, setLoading] = createSignal(false);
   const [search, setSearch] = createSignal(props.initialSearch ?? "");
@@ -235,7 +234,6 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
     (props.initialOpenSource?.id === selectedSourceId() ? props.initialOpenSource : null);
   // Whether a source is open, which the layout asks: every refresh brings a new object for the same source.
   const opened = createMemo(() => selected() !== null);
-  const sourceCount = createMemo(() => Math.max(props.sourceCount ?? 0, sources().length));
   const paging = queries.baseData;
   const readQueries = () =>
     // the figures belong to the page's reads, so a failed refresh of them shows like any other
@@ -412,7 +410,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
       baseId={baseId}
       baseName={baseName()}
       view="sources"
-      sourceCount={sourceCount()}
+      sourceCount={Math.max(props.sourceCount ?? 0, sources().length)}
       // A detail stands beside the list only while a source is open; without one the list has the whole width.
       detail={opened() ? 420 : undefined}
       more={[{ label: t().sqlAskAssistant, icon: "sparkles", disabled: assistantPending(), onClick: () => void askAssistant() }]}

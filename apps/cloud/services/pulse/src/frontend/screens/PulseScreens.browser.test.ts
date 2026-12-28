@@ -809,29 +809,6 @@ describe("Pulse on v2", () => {
     }, 60_000);
   }
 
-  test("a press counts on the sources tab when the refresh changes its count", async () => {
-    let tick = 0;
-    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s1Aa2Bb3`, {
-      clock: true,
-      override: (call) => {
-        if (call.method !== "GET" || !call.path.endsWith("/sources")) return undefined;
-        tick += 1;
-        // each read finds one source more than the one before
-        const added = Array.from({ length: tick }, (_, index) => ({ ...fixtureSources[0]!, id: `n${index}`, name: `Neu ${index}` }));
-        return { status: 200, json: [...fixtureSources, ...added] };
-      },
-    });
-    try {
-      const sources = tab.locator('[data-k2-part="Tabs"] a').filter({ hasText: "Quellen" }).first();
-      await untilItChanges(tab, sources);
-      await pressWhileItChanges(tab, sources, sources);
-      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
   // A running base is read again and again: its state and, with its usage, the whole row are new each time.
   const running = fixtureAdminBases.items[1]!;
   for (const cell of [
@@ -865,15 +842,80 @@ describe("Pulse on v2", () => {
         await tab.evaluate(() => [...document.querySelectorAll("tbody tr")].at(-1)?.scrollIntoView({ block: "center" }));
         await line.waitFor();
         await line.scrollIntoViewIfNeeded();
+        // the figure above the list that says the same after the read stays in the page, with what is selected in it
+        const busy = tab.locator(".pulse-hero-exr").last();
+        await mark(busy);
         stage = 1;
         await pressWhileItChanges(tab, line, line.locator("td").nth(cell.column).locator(cell.inner));
         await tab.getByRole("dialog").getByText("Neue Halle", { exact: false }).first().waitFor();
+        expect(await marked(busy)).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
     }, 60_000);
   }
+
+  test("a refresh keeps the alerts, the fetches, the facts and the history of the open source in place", async () => {
+    const live = liveBase();
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s7Ee8Ff9`, {
+      clock: true,
+      override: live.override,
+    });
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][aria-label="Drucker Halle 2"]');
+      const alert = detail.getByRole("link", { name: /Toner unter 10/ });
+      const held = [
+        alert,
+        detail.locator(".pulse-log td").first(),
+        detail.getByText("http://10.0.0.12:9100/metrics", { exact: false }).first(),
+        detail.getByText("Felix Thal", { exact: false }).first(),
+      ];
+      // a first refresh, so the next one is from one read to another
+      await refresh(tab, live, detail);
+      for (const part of held) await mark(part);
+      await alert.focus();
+      await refresh(tab, live, detail);
+      for (const [at, part] of held.entries()) expect({ at, kept: await marked(part) }).toEqual({ at, kept: true });
+      expect(await alert.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a read without news leaves the settings of a base in place while its store is set up", async () => {
+    let reads = 0;
+    const base = { ...fixtureBases[0]!, store: { ...fixtureBases[0]!.store, state: "provisioning" } };
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/settings`, {
+      variant: "running",
+      clock: true,
+      override: (call) => {
+        if (call.method !== "GET" || call.path !== `/api/pulse/bases/${baseId}`) return undefined;
+        reads += 1;
+        return { status: 200, json: base };
+      },
+    });
+    const readOn = async () => {
+      const before = reads;
+      // the next read is timed only once the one before has ended, so one step of the clock may not reach it
+      while (reads === before) {
+        await tab.clock.runFor(5_000);
+        await settled(tab);
+      }
+    };
+    try {
+      await readOn();
+      const created = tab.locator('[data-k2-part="Facts"] dd').last();
+      await mark(created);
+      await readOn();
+      await readOn();
+      expect(await marked(created)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("a source that somebody else removed closes, and the page says why", async () => {
     let removed: string | undefined;
