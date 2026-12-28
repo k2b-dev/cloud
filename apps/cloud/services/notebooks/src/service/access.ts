@@ -110,6 +110,20 @@ export const buildNotebookVisibleAccessCondition = (params: { userId?: string | 
   return sql`${principalMatch} AND a.permission <> 'none'`;
 };
 
+/**
+ * The ids of the notebooks a subject may read, for `notebook_id IN (…)` over tables with many rows per notebook. They are
+ * resolved once per statement. An EXISTS per row lets PostgreSQL look up every entry of a notebook for each of its rows.
+ */
+export const readableNotebookIds = (params: { userId?: string | null; serviceAccountId?: string | null }) => sql`(
+  WITH readable AS MATERIALIZED (
+    SELECT na.notebook_id
+    FROM notebooks.notebook_access na
+    JOIN auth.access a ON a.id = na.access_id
+    WHERE ${buildNotebookVisibleAccessCondition(params)}
+  )
+  SELECT notebook_id FROM readable
+)`;
+
 const mapAccessRow = (row: DbNotebookAccess): AccessEntry => {
   const principal: AccessEntry["principal"] = row.user_id
     ? { type: "user", userId: row.user_id }

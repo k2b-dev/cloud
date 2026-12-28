@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
-import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { mayReadAcrossNotebooks, readableNotebookIds } from "./access";
 
 const log = logger("notebooks:links");
 
@@ -185,9 +185,8 @@ export const listBacklinks = async (params: {
   limit: number;
   offset?: number;
 }): Promise<{ items: Backlink[]; total: number }> => {
-  const { noteId, userId, bypassAccess = false } = params;
+  const { noteId, bypassAccess = false } = params;
   if (!(await mayReadAcrossNotebooks(params))) return { items: [], total: 0 };
-  const principalMatch = buildNotebookVisibleAccessCondition({ userId, serviceAccountId: params.serviceAccountId });
   const boundNotebookId = params.boundNotebookId ?? null;
   const offset = params.offset ?? 0;
   const query = params.query?.trim() ?? "";
@@ -195,14 +194,8 @@ export const listBacklinks = async (params: {
   const readable = bypassAccess
     ? sql``
     : sql`
-        AND EXISTS (
-          SELECT 1
-          FROM notebooks.notebook_access na
-          JOIN auth.access a ON a.id = na.access_id
-          WHERE na.notebook_id = src.notebook_id
-            AND ${principalMatch}
-            AND (${boundNotebookId}::text IS NULL OR src.notebook_id::text = ${boundNotebookId})
-        )`;
+        AND src.notebook_id IN ${readableNotebookIds(params)}
+        AND (${boundNotebookId}::text IS NULL OR src.notebook_id::text = ${boundNotebookId})`;
   const sources = sql`
     SELECT DISTINCT src.id, src.short_id, src.title, src.notebook_id, src.updated_at
     FROM notebooks.note_links nl
@@ -317,10 +310,6 @@ export const listNoteRelations = async (params: {
   pagination: { limit: number; offset: number };
 }): Promise<NoteRelation[]> => {
   if (!(await mayReadAcrossNotebooks(params))) return [];
-  const principalMatch = buildNotebookVisibleAccessCondition({
-    userId: params.userId,
-    serviceAccountId: params.serviceAccountId,
-  });
   const boundNotebookId = params.boundNotebookId ?? null;
   const rows = await sql<
     {
@@ -373,13 +362,7 @@ export const listNoteRelations = async (params: {
     FROM related
     JOIN notebooks.notebooks nb ON nb.id = related.notebook_id
     WHERE (${boundNotebookId}::uuid IS NULL OR related.notebook_id = ${boundNotebookId}::uuid)
-      AND EXISTS (
-        SELECT 1
-        FROM notebooks.notebook_access na
-        JOIN auth.access a ON a.id = na.access_id
-        WHERE na.notebook_id = related.notebook_id
-          AND ${principalMatch}
-      )
+      AND related.notebook_id IN ${readableNotebookIds(params)}
     ORDER BY related.direction ASC, related.updated_at DESC, related.note_id ASC
     LIMIT ${params.pagination.limit}
     OFFSET ${params.pagination.offset}

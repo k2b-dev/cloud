@@ -383,9 +383,10 @@ export const resolveNoteQuery = async (params: {
   if (!(await mayReadAcrossNotebooks(params))) return emptyResult(query, { code: "unavailable" });
   if (params.boundNotebookId && params.boundNotebookId !== params.notebookId) return emptyResult(query, { code: "unavailable" });
   const principalMatch = buildNotebookVisibleAccessCondition({ userId: params.userId, serviceAccountId: params.serviceAccountId });
+  // Asks about the notebook of the query and not about each note's, so PostgreSQL answers it once.
   const visible = sql`(${params.bypassAccess === true} OR EXISTS (
         SELECT 1 FROM notebooks.notebook_access na JOIN auth.access a ON a.id = na.access_id
-        WHERE na.notebook_id = n.notebook_id AND ${principalMatch}
+        WHERE na.notebook_id = ${params.notebookId}::uuid AND ${principalMatch}
       ))`;
   const [context] = await sql<{ exists: boolean }[]>`
     SELECT EXISTS(

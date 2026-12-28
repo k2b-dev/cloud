@@ -8,7 +8,7 @@ import {
   type NotebookActivityAction,
   type NotebookActivityActor,
 } from "../lib/activity-actions";
-import { buildNotebookVisibleAccessCondition } from "./access";
+import { readableNotebookIds } from "./access";
 
 export {
   isNotebookActivityAction,
@@ -190,10 +190,6 @@ export const list = async (params: {
   before?: string;
   after?: string;
 }): Promise<NotebookActivityPage> => {
-  const principalMatch = buildNotebookVisibleAccessCondition({
-    userId: params.userId,
-    serviceAccountId: params.serviceAccountId,
-  });
   const cursor = decodeActivityCursor(params.cursor);
   const limit = Math.min(Math.max(params.limit ?? 30, 1), MAX_PAGE_SIZE);
   // Only actions this version can name are listed, filtered before the limit, so every page is full and its
@@ -235,17 +231,7 @@ export const list = async (params: {
     LEFT JOIN auth.users actor_user ON activity.actor_kind = 'user' AND actor_user.id = activity.actor_id
     LEFT JOIN auth.service_accounts actor_service
       ON activity.actor_kind = 'service_account' AND actor_service.id = activity.actor_id
-    WHERE ${
-      params.bypassAccess
-        ? sql`true`
-        : sql`EXISTS (
-            SELECT 1
-            FROM notebooks.notebook_access notebook_access
-            JOIN auth.access a ON a.id = notebook_access.access_id
-            WHERE notebook_access.notebook_id = activity.notebook_id
-              AND ${principalMatch}
-          )`
-    }
+    WHERE ${params.bypassAccess ? sql`true` : sql`activity.notebook_id IN ${readableNotebookIds(params)}`}
       AND (${params.notebookId ?? null}::uuid IS NULL OR activity.notebook_id = ${params.notebookId ?? null}::uuid)
       AND (${params.noteId ?? null}::uuid IS NULL OR activity.note_id = ${params.noteId ?? null}::uuid)
       AND ${

@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import type { PaginationParams } from "@k2b/cloud/contracts";
 import { logger, toPgTextArray, withoutRequestSql } from "@k2b/cloud/services";
 import { coverOf } from "../lib/note-appearance";
-import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { mayReadAcrossNotebooks, readableNotebookIds } from "./access";
 import type { Note } from "./notes";
 
 export type SearchFilters = {
@@ -275,24 +275,14 @@ export const searchAcross = async (params: {
   if (params.boundNotebookId && params.notebookId && params.boundNotebookId !== params.notebookId) {
     return { hits: [], total: 0 };
   }
-  const principalMatch = buildNotebookVisibleAccessCondition({
-    userId: params.userId,
-    serviceAccountId: params.serviceAccountId,
-  });
   const notebookId = params.notebookId ?? params.boundNotebookId ?? undefined;
-  // The reachable notebooks are resolved once and not per note, see "Keep access checks in the query" in postgres-queries.
   return searchWithCondition({
     ...params,
     notebookId,
     condition: sql`
       ${notebookId ? sql`n.notebook_id = ${notebookId}::uuid` : sql`true`}
       AND ${params.shortIds ? sql`n.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
-      AND n.notebook_id IN (
-        WITH reachable AS MATERIALIZED (
-          SELECT na.notebook_id FROM notebooks.notebook_access na JOIN auth.access a ON a.id = na.access_id WHERE ${principalMatch}
-        )
-        SELECT notebook_id FROM reachable
-      )
+      AND n.notebook_id IN ${readableNotebookIds(params)}
     `,
   });
 };
