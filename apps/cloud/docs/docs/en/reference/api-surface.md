@@ -492,7 +492,9 @@ Markdown that can contain math in a reactive scope.
 Import `evaluateTableCell(row, column, context)` and `EvalResult` from
 `@k2b/cloud/shared` when a chart or another derived view must use the same
 values as a Markdown table. Row and column indices are zero-based. The context
-contains `headers`, raw `rows`, `currentRow`, and `currentCol`.
+contains `headers`, raw `rows`, `currentRow`, and `currentCol`. For formulas
+that join text with `&` or `JOIN`, it can also contain `locale` and `showCell`,
+see [formulas and charts](/en/docs/frontend/editor#formulas-and-charts).
 These exports use the formula engine from `@k2b/editor/formula`.
 
 ```ts

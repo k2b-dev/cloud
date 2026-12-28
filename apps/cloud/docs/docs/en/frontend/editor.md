@@ -515,6 +515,18 @@ A formula names columns by title and cells by address, such as `B4`, `D2:D5`,
 row 2. A formula has limits for its length, its depth, the size of a range and
 the amount of reading in one table. Beyond a limit the result is an error.
 
+The operator `&` and the function `JOIN` write what the page shows for a value.
+Pass two fields in the context, so that the text matches your page: `locale`
+is the language of calculated numbers, and `showCell(typed, isTitle)` returns
+the text a person reads in a typed cell or title, such as `Oak` for `**Oak**`.
+`textOfHtml(html)` returns that text from the HTML you draw. Pass one
+`showCell` function per table, because the results are kept for it. Without the
+two fields, numbers have a decimal point and a typed cell counts as typed. Show
+a result with `formatValue(value, locale)`. `evaluatePrettyTable`,
+`renderPrettyTableHtml` and the editor extensions do all of this themselves;
+if your `renderInline` returns HTML with placeholders, also pass `textOf`,
+which returns the text of that HTML.
+
 `@k2b/editor/formula-references` keeps formulas on their cells while a table
 changes. It has no user interface and runs in the browser and on the server.
 `moveTableFormulas(table, step)` takes a parsed table from
@@ -565,4 +577,6 @@ to screen readers. Supply
 uses a host `load` callback for previews; `localChartPreviews` can implement that
 callback for charts over named tables in the same document, including formulas,
 without a server. Pass the chart schema, limits, locale, and diagnostic messages
-from the host. Cross-document queries and subscriptions remain host-owned.
+from the host. If your tables have their own `renderInline` or `textOf`, pass
+them in the chart options too: a chart then shows the text that `&` and `JOIN`
+write in the table. Cross-document queries and subscriptions remain host-owned.

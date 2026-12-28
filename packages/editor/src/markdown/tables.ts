@@ -57,7 +57,7 @@ import { type EditorState, type Extension, Prec, type Range, RangeSet, StateFiel
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { i18n } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
-import { type EvalContext, type EvalResult, evaluateFormula, isFormula } from "../formula";
+import { type EvalResult, isFormula } from "../formula";
 import {
   holdsDecorations,
   markdownEditorFocused,
@@ -72,7 +72,13 @@ import { HtmlWidget } from "./_lib/html-widget";
 import { splitTableLineCells, tableCellText } from "./_lib/table-cell";
 import { isNamedBlockHandle } from "./lib/named-blocks";
 import { applyLigatures } from "./ligatures";
-import { formatFormulaError, formatFormulaValue, type PrettyTableOptions, renderPrettyTableHtml } from "./pretty-table";
+import {
+  evaluatePrettyTable,
+  formatFormulaError,
+  formatFormulaValue,
+  type PrettyTableOptions,
+  renderPrettyTableHtml,
+} from "./pretty-table";
 
 type Align = "left" | "right" | "center" | null;
 
@@ -256,6 +262,8 @@ const buildLivePreviewDecorations = (state: EditorState, tableNode: { from: numb
   const decorations: Range<Decoration>[] = [];
   const startLine = state.doc.lineAt(tableNode.from);
   const endLine = state.doc.lineAt(tableNode.to);
+  const locale = typeof document === "undefined" ? undefined : document.documentElement.lang;
+  const evaluated = evaluatePrettyTable(data, { locale });
   // Lines: [0]=header, [1]=separator, [2..]=body rows
   for (let lineNum = startLine.number + 2; lineNum <= endLine.number; lineNum++) {
     const line = state.doc.line(lineNum);
@@ -266,14 +274,8 @@ const buildLivePreviewDecorations = (state: EditorState, tableNode: { from: numb
       if (colIdx >= data.headers.length) return;
       const trimmed = tableCellText(cell.text);
       if (!isFormula(trimmed)) return;
-      const ctx: EvalContext = {
-        headers: data.headers,
-        rows: data.rows,
-        currentRow: bodyRowIdx,
-        currentCol: colIdx,
-      };
-      const result = evaluateFormula(trimmed, ctx);
-      const locale = typeof document === "undefined" ? undefined : document.documentElement.lang;
+      const result = evaluated[bodyRowIdx]?.cells[colIdx]?.result;
+      if (!result) return;
       decorations.push(
         Decoration.widget({
           widget: formulaPreviewWidget(result, locale),
