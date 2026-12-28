@@ -84,8 +84,6 @@ export const artifactMessages = i18n.define({
       httpTruncated: "The body preview is incomplete. Review the source and inputs before approving.",
       actionChanged: ({ app }: { app: string }) =>
         `${app} changed this action after you were asked, so nothing has run yet. Check the current version and approve it again.`,
-      memoryLimit:
-        "The script needed more memory than a run has (128 MiB by default). Keep less data at once, for example pass on rows one by one.",
       actionChangedAgain:
         "The app changed this action again while you were asked, so nothing has run. Run it again to approve the current version.",
       httpApprove: "Send request",
@@ -315,8 +313,6 @@ export const artifactMessages = i18n.define({
       httpTruncated: "Die Vorschau des Inhalts ist unvollständig. Prüfe Quellcode und Eingaben vor der Freigabe.",
       actionChanged: ({ app }: { app: string }) =>
         `${app} hat diese Aktion geändert, nachdem du gefragt wurdest. Deshalb ist noch nichts passiert. Prüfe die aktuelle Fassung und gib sie erneut frei.`,
-      memoryLimit:
-        "Das Skript brauchte mehr Speicher, als ein Lauf hat (standardmäßig 128 MiB). Halte weniger Daten gleichzeitig, gib zum Beispiel Zeilen einzeln weiter.",
       actionChangedAgain:
         "Die App hat diese Aktion erneut geändert, während du gefragt wurdest. Es ist nichts passiert. Starte den Lauf noch einmal, um die aktuelle Fassung freizugeben.",
       httpApprove: "Request senden",
