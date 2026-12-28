@@ -14,6 +14,7 @@ import { takeFolderSyncActivity } from "./sync-activity";
 import {
   enqueueFolderSync,
   FOLDER_CHECK_CONCURRENCY,
+  onSyncFolderJobError,
   runFolderCheckJob,
   runSyncFolderJob,
   startFolderSyncRuntime,
@@ -711,6 +712,24 @@ suite("mail folder checks", () => {
       expect(await redis.get(`mail:sync-requested:${mailbox.folders.get("Folder-2")}`)).toBe("1");
     });
 
+    test("a folder whose check failed gives up after as many attempts and pauses as a folder job", async () => {
+      const mailbox = await server.connect("gives-up", { folders: 1 });
+      const folderId = mailbox.folders.get("INBOX")!;
+      const error = Object.assign(new Error("Command failed"), { responseStatus: "NO" });
+      const decisions: unknown[] = [];
+      // The check was the first of five attempts, so its folder's own job has four.
+      for (const attempt of [1, 2, 3, 4])
+        decisions.push(await onSyncFolderJobError({ context: { input: { folderId, checkFailed: true }, attempt }, error }));
+      expect(decisions).toEqual([
+        { action: "retry", delayMs: 10_000 },
+        { action: "retry", delayMs: 20_000 },
+        { action: "retry", delayMs: 40_000 },
+        expect.objectContaining({ action: "dead_letter" }),
+      ]);
+      expect(await syncStates(mailbox)).toEqual({ INBOX: "degraded" });
+      expect(await onSyncFolderJobError({ context: { input: { folderId }, attempt: 4 }, error })).toEqual({ action: "retry" });
+    });
+
     test("a server that stops answering is asked once; the folders left show it and are due again after the pause", async () => {
       const mailbox = await server.connect("silent-server", { folders: 5 });
       server.onStatus = (_account, path) => {
@@ -948,6 +967,54 @@ suite("mail folder checks", () => {
       await turn(mailbox, await addDue(mailbox));
       expect(await server.stored(mailbox, "INBOX")).toEqual([first, second]);
     });
+
+    for (const kind of ["with", "without"] as const) {
+      test(`mail and flags that arrive at every step of a check are all there after the next one, on a server ${kind} CONDSTORE`, async () => {
+        server.withoutCondstore = kind === "without";
+        const mailbox = await server.connect(`every-step-${kind}`, { folders: 3 });
+        const paths = [...mailbox.folders.keys()];
+        let steps = 0;
+        const arrives = (): void => {
+          steps += 1;
+          for (const path of paths) server.deliver(mailbox, path);
+        };
+        server.deliver(mailbox, "INBOX");
+        server.onStatus = arrives;
+        const fetching = spyOn(imapSmtpConnector, "fetchEnvelopeBatch");
+        const answer = fetching.getMockImplementation()!;
+        fetching.mockImplementation(async (...request) => {
+          arrives();
+          const answered = await answer(...request);
+          arrives();
+          return answered;
+        });
+        const finish = folderChecks.finishDueFolder;
+        const finished = spyOn(folderChecks, "finishDueFolder").mockImplementation(async (...folder) => {
+          arrives();
+          await finish(...folder);
+        });
+        const release = providerLeases.releaseProviderLease;
+        const released = spyOn(providerLeases, "releaseProviderLease").mockImplementation(async (...lease) => {
+          arrives();
+          await release(...lease);
+        });
+        try {
+          await turn(mailbox, await addDue(mailbox));
+        } finally {
+          server.onStatus = null;
+          fetching.mockImplementation(answer);
+          finished.mockRestore();
+          released.mockRestore();
+        }
+        expect(steps).toBeGreaterThanOrEqual(3 * 4);
+        for (const path of paths) server.markRead(mailbox, path);
+        await turn(mailbox, await addDue(mailbox));
+        for (const path of paths) {
+          expect(await server.stored(mailbox, path), path).toEqual(server.onServer(mailbox, path));
+          expect(await server.storedRead(mailbox, path), path).toBe(server.onServer(mailbox, path).length);
+        }
+      });
+    }
 
     test("a refused sign-in is not tried again for the folders left", async () => {
       const mailbox = await server.connect("refused-sign-in", { folders: 4 });

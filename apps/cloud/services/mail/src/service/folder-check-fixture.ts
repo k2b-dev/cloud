@@ -284,6 +284,9 @@ export const useCheckedMailboxes = () => {
       folder.nextUid += 1;
       return messageId;
     },
+    /** The Message-IDs the server holds in the folder. */
+    onServer: (mailbox: CheckedMailbox, path: string): string[] =>
+      [...folderOf(mailbox.account, path).entries.values()].map((message) => message.messageId),
     /** Marks every message of a folder as read on the server, as another mail program does. */
     markRead: (mailbox: CheckedMailbox, path: string): void => {
       const folder = folderOf(mailbox.account, path);
