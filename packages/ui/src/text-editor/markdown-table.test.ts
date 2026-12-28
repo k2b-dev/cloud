@@ -580,6 +580,31 @@ describe("approved table menu transformations", () => {
   });
 });
 
+test("many small tables are all found, and take no longer to read than one table of the same length", () => {
+  const head = "| A | B |\n| --- | --- |\n";
+  const small = `${head}| 1 | 2 |`;
+  // A table is the first and the last thing in the text.
+  const many = Array.from({ length: 20_000 }, () => small).join("\n\n");
+  for (const lineBreak of ["\n", "\r\n", "\r"]) {
+    const source = small.replaceAll("\n", lineBreak);
+    const found = T.findTables(many.replaceAll("\n", lineBreak));
+    expect(found.map(({ from, to }) => [from, to])).toEqual(
+      Array.from({ length: 20_000 }, (_, at) => at * (source.length + 2 * lineBreak.length)).map((from) => [from, from + source.length]),
+    );
+  }
+  const one = head + "| 1 | 2 |\n".repeat(many.length / 10);
+  const time = (text: string) => {
+    let best = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 3; run++) {
+      const start = performance.now();
+      T.inspectTableStructure(text);
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
+  };
+  expect(time(many)).toBeLessThan(5 * time(one) + 50);
+}, 60_000);
+
 test("plain prose does not enter the table parser and narrow GFM tables still do", () => {
   const parse = spyOn(MarkdownParser.prototype, "parse");
   try {

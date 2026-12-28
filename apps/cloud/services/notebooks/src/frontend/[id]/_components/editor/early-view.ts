@@ -80,7 +80,7 @@ const beforeBrackets = (text: string): string => {
 
 /**
  * The first part of a note's text (`editorText`) that the early view draws, bounded however long the note is. Formatted,
- * it ends between two blocks.
+ * it ends between two blocks. Only the check of the tables reads the whole note, so its time grows with the note.
  */
 export const earlyText = (text: string, mode: "rich" | "source" = "rich"): string => {
   let end = 0;

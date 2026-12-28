@@ -62,7 +62,13 @@ export const scanTables = (doc: string): TableScan => {
     from += match[0].length;
     normalizedFrom += text.length + (lineBreak ? 1 : 0);
   }
-  const lineAt = (pos: number) => lines.findLastIndex((line) => line.normalizedFrom <= pos);
+  // The tables come in the order of the text, so the search goes on where it stopped. A new search for each would take
+  // seconds with many tables.
+  let at = 0;
+  const lineAt = (pos: number) => {
+    while (at + 1 < lines.length && lines[at + 1]!.normalizedFrom <= pos) at++;
+    return at;
+  };
   const text = doc.replace(/\r\n?/g, "\n");
   const tree = blocks.parse(text);
   for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
