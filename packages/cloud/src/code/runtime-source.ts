@@ -9,8 +9,8 @@ class CodeError extends Error {
     this.details = details;
   }
 }
-async function invoke(operation, input) {
-  try { return await bridge.call(operation, input); }
+async function invoke(operation, input, body) {
+  try { return await bridge.call(operation, input, body); }
   catch (error) {
     if (error instanceof CodeError) throw error;
     const code = typeof error?.code === "string" ? error.code : "code_bridge_unavailable";
@@ -92,6 +92,99 @@ const logger = Object.freeze(Object.fromEntries(["info", "warn", "error", "step"
   if (!bridge?.logger) throw new CodeError("code_sdk_bridge_unbound");
   return bridge.logger[method](...args);
 }])));
+// Files in pieces: one step of the run is on its way at a time, and a source continues only after its answer.
+let fileTurn = Promise.resolve();
+const fileStep = (step, body) => {
+  const answer = fileTurn.then(() => invoke(CODE_FILE_PIECES_OPERATION, step, body));
+  fileTurn = answer.catch(() => {});
+  return answer;
+};
+async function* textPieces(source, refuse) {
+  let number = 0;
+  for await (const piece of source) {
+    number++;
+    if (typeof piece !== "string") throw refuse("piece", number);
+    yield piece;
+  }
+}
+async function* csvPieces(source, { columns, delimiter, bom }, decimal, refuse) {
+  // Rows cross the bridge as JSON in sheet.toCsv; the same step here keeps dates, undefined and NaN alike. A row that
+  // JSON would not change is used as it is, because a copy of every row costs more memory than the file.
+  const simple = cell => cell === null || typeof cell === "string" || typeof cell === "boolean" || Number.isFinite(cell);
+  const plain = (row, number) => {
+    const prototype = row && typeof row === "object" ? Object.getPrototypeOf(row) : undefined;
+    if ((prototype === Object.prototype || prototype === null) && typeof row.toJSON !== "function" && Object.values(row).every(simple)) return row;
+    let value;
+    try { value = JSON.parse(JSON.stringify(row)); } catch {}
+    if (!value || typeof value !== "object" || Array.isArray(value) || Object.values(value).some(cell => cell !== null && typeof cell === "object"))
+      throw refuse("row", number);
+    return value;
+  };
+  if (columns !== undefined && (!Array.isArray(columns) || columns.some(name => typeof name !== "string"))) throw refuse("columns");
+  let names = columns && [...new Set(columns)];
+  if (!names && Array.isArray(source)) {
+    const all = new Set();
+    source.forEach((row, index) => { for (const name of Object.keys(plain(row, index + 1))) all.add(name); });
+    names = [...all];
+  }
+  let writer, known;
+  const begin = list => {
+    known = new Set(list);
+    writer = csvWriter({ columns: list, delimiter, bom }, decimal);
+    return writer.header;
+  };
+  // Rows leave together, because a step per row costs many times the memory of its text.
+  let text = names ? begin(names) : "", number = 0;
+  for await (const entry of source) {
+    const row = plain(entry, ++number);
+    const own = Object.keys(row);
+    if (!writer) text = begin(own);
+    if (own.some(name => !known.has(name))) throw refuse("column", number);
+    text += writer.row(row);
+    if (text.length >= 16384) { yield text; text = ""; }
+  }
+  yield writer ? text : begin([]);
+}
+async function writeFile(capability, field, { [field]: given, columns, ...input }) {
+  const file = await fileStep({ op: "open", capability, input });
+  const refuse = (reason, number) => new CodeError("code_file_pieces_invalid", 400, file.messages[reason].replace("{number}", String(number)));
+  try {
+    const source = field === "pieces" && typeof given === "string" ? [given] : given;
+    if (!source || typeof source !== "object" || (typeof source[Symbol.asyncIterator] !== "function" && typeof source[Symbol.iterator] !== "function"))
+      throw refuse("source");
+    // Whole parts of the file leave as one stream each. The part is free again after its answer, so it is used for the
+    // whole file, and every text goes straight into it.
+    const part = new Uint8Array(CODE_FILE_STREAM_CHUNKS * manifest.fileChunkBytes), encoder = new TextEncoder();
+    let pieces = 0, bytes = 0, used = 0, half = "";
+    const send = async () => {
+      const content = part.subarray(0, used);
+      const body = new ReadableStream({ pull(controller) { controller.enqueue(content); controller.close(); } }, { highWaterMark: 0 });
+      ({ pieces } = await fileStep({ op: "stream", id: file.id, piece: pieces }, body));
+      bytes += used; used = 0;
+    };
+    const write = async text => {
+      for (let start = 0; start < text.length;) {
+        const { read, written } = encoder.encodeInto(start ? text.slice(start) : text, part.subarray(used));
+        start += read; used += written;
+        // A character is never divided: a part may end up to three bytes early.
+        if (start < text.length || used === part.length) await send();
+      }
+    };
+    for await (const piece of field === "rows" ? csvPieces(source, { ...input, columns }, file.decimal, refuse) : textPieces(source, refuse)) {
+      // The two halves of a character may lie in two texts: the first one waits for the second.
+      const text = half + piece;
+      half = /[\uD800-\uDBFF]$/.test(text) ? text.at(-1) : "";
+      await write(half ? text.slice(0, -1) : text);
+    }
+    await write(half);
+    if (used) await send();
+    const { ticket } = await fileStep({ op: "finish", id: file.id, pieces, bytes });
+    return await invoke(capability, { call: { capability, target: null, refs: {}, input: { ...input, [field]: ticket } }, metadata: {} });
+  } catch (error) {
+    await fileStep({ op: "abort", id: file.id }).catch(() => {});
+    throw error;
+  }
+}
 const handles = new WeakMap();
 const aiTools = new WeakMap();
 let bridge;
@@ -127,10 +220,12 @@ function handle(appId, type, id) {
   handles.set(result, ref);
   Object.defineProperties(result, { type: { value: ref.type, enumerable: true }, id: { value: ref.id, enumerable: true } });
   for (const op of manifest.operations.filter(op => op.appId === appId && op.target === type)) {
+    const piecesField = manifest.filePieces[op.capability];
     const method = async (args = {}) => {
       if (!bridge) throw new CodeError("code_sdk_bridge_unbound");
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new CodeError("code_sdk_invalid_input");
       const input = { ...args };
+      if (piecesField) return writeFile(op.capability, piecesField, input);
       if (op.capability === "core.ai.decide") {
         if (!Object.hasOwn(input, "state") && Object.hasOwn(input, "input")) input.state = input.input;
         delete input.input;
@@ -169,7 +264,7 @@ function handle(appId, type, id) {
           [key, answer.type === "noul" ? { ...answer, confidence: answer.probability } : answer])) } };
       return response;
     };
-    if (Object.keys(op.refs).length === 0) aiTools.set(method, Object.freeze({ capability: op.capability,
+    if (Object.keys(op.refs).length === 0 && !piecesField) aiTools.set(method, Object.freeze({ capability: op.capability,
       target: type === null ? null : Object.freeze(coordinate(result, type)) }));
     setPath(result, op.methodPath, method);
   }

@@ -30,6 +30,7 @@ through Cloud while Code still holds no bytes. The generate loop offers
 | --- | --- | --- |
 | Read | `mail.attachment.content.read({ id })` | A mail attachment, up to Mail's 100 MiB limit. `mail.attachment.read` stays metadata only; `mail.attachment.text.read` returns extracted text. |
 | Read | `files.content.read({ id })` | A file in Files, up to 50 MiB. |
+| Read | `core.file.text.fromPieces.v1`, `core.file.sheet.rowsToCsv.v1` | Write a large text or CSV file from a generator, up to 50 MiB. |
 | Read | `core.file.text.fromText.v1`, `pdf.render`, `sheet.toCsv`, `sheet.toOds`, `finance.datev`, `finance.sepa`, `chart.render` | Generate a new temporary file. Read the `core` SDK declarations. |
 | Read | `assistant.chat.file.read.v1({ chatId, path })` | One of the person's chat files, with current chat and Project access checked again when redeemed. |
 | Write | `files.entry(root).file.save.v1({ path, file, onConflict?, expectedRevision?, idempotencyKey })` | Save in a writable Files folder; asks for approval. Existing names fail unless replacement is explicitly approved with a current revision. |
@@ -75,7 +76,10 @@ transfer but does not undo a publication the target already committed.
 | Code | Meaning |
 | --- | --- |
 | `code_file_invalid` | The `file` is not a live reference from this run, has expired, or its name, media type or size were changed |
-| `code_file_size_limit` | The file is larger than the target accepts, or its AI read exceeds the declared size (400) |
+| `code_file_size_limit` | The file is larger than the target accepts, a file in pieces passed 50 MiB (413), or its AI read exceeds the declared size (400) |
+| `code_file_limit` | The run has created 64 files or 250 MiB (429) |
+| `code_file_pieces_invalid` | A piece is not text, a row is not plain, or a column is missing in the header (400) |
+| `code_file_pieces_closed` | The file no longer accepts pieces, for example after its run was replaced (409); create it again |
 | `code_file_size_mismatch` | An AI read ended before the declared size (400); obtain a fresh reference before trying again |
 | `code_file_spent` | The reference was already used |
 | `code_stream_forbidden`, `code_stream` | The Action has a write stream without a `file` input |
@@ -166,7 +170,19 @@ formatting and operation metadata. Filenames use the other generators' rules.
 Use the Core path in shared projects. The optional shorthand `files.fromText` is
 absent whenever an app owns the `files` export in the checking person's SDK.
 
-The text is retained in the run's call log like any Query input. The encrypted,
+More than one call can carry goes through `core.file.sheet.rowsToCsv.v1({ name,
+rows, columns?, delimiter?, bom? })` or `core.file.text.fromPieces.v1({ name,
+mediaType, pieces })`. `rows` and `pieces` are a generator, an async generator
+or a list. Call the generator function: `rows: stockRows()`. Pass rows on
+as you read them: a list that the script collects first counts towards its 128 MiB
+of memory. Only the finished file counts as a call. A generator's
+first row makes the header, so name all columns in `columns` when later rows have
+more. The limits above count what is written: `code_file_size_limit` for the file,
+`code_file_limit` for the run. `code_file_pieces_invalid` names the piece or row
+that is not text or not plain. Nothing is left when the generator throws. The
+template shows 20,000 rows.
+
+The text of `fromText` is retained in the run's call log like any Query input. The encrypted,
 expiring generated-file cache does not remove that retained input.
 
 Chat files use the same transfer. Get the exact chat ID and attachment path

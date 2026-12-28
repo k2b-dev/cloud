@@ -447,6 +447,11 @@ type InputBase = {
   multiline?: boolean;
   /** The lines a multi-line field shows at least; 3 (80 px) when not set. */
   rows?: number;
+  /**
+   * With `multiline`: the field keeps its `rows` and scrolls inside instead of growing, so nothing below it moves while
+   * a person writes, such as a short note in a dialog.
+   */
+  still?: boolean;
   /** The smallest number a `number` field takes. */
   min?: number;
   /** The largest number a `number` field takes. */
@@ -711,6 +716,7 @@ export const Input = (incoming: InputProps) => {
       data-invalid={invalid() ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? (props.rows ?? 3) : undefined}
+      data-still={props.multiline && props.still ? "" : undefined}
       data-align={props.amount && !props.multiline ? "end" : props.align}
       data-amount={props.amount && !props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
@@ -2901,6 +2907,11 @@ export type ChoiceOption =
       /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
       meta?: string;
       /**
+       * The other line `meta` can show, such as when an option below changes what the choice does: the card keeps the
+       * height of the longer one, so nothing below it moves. Only the line shown is heard.
+       */
+      reserve?: string;
+      /**
        * A picture above the words in a `cards` choice, drawn from `Picture`: for a difference that people have to
        * understand before they choose, such as who sees something. Screen readers do not hear it, so the words say the
        * same. Every option has one, or none has; it takes the place of `mark`.
@@ -3079,6 +3090,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
               ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
               label: option.label,
               description: "meta" in option ? option.meta : undefined,
+              reserve: "reserve" in option ? option.reserve : undefined,
               get disabled() {
                 return props.disabled;
               },

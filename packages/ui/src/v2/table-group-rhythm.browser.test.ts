@@ -204,3 +204,44 @@ for (const width of [1440, 390])
       expect(head).toEqual({ buttons: 0, text: index % 2 ? "Weitere 2" : "Standard 2", height: folding[index]!.height, indent: 0 });
     for (const head of folding) expect([head.buttons, head.indent > 0]).toEqual([1, true]);
   }, 30_000);
+
+// #6916: a head's words are running text. Figures of equal width left a gap beside each 1 of "arrived Mon, 14 Sep".
+for (const width of [1440, 390])
+  test(`${width} px: a group head's figures stand as in running text, and its total stays at the far edge`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(3000);
+    const errors = pageErrors(page);
+    try {
+      await page.addInitScript(() => {
+        window.__groupWords = true;
+      });
+      await open(page);
+      const found = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".k2-group-row")]
+          .filter((head) => head.getClientRects().length > 0)
+          .flatMap((head) =>
+            [".k2-group-row-count", ".k2-group-row-meta"].map((part) => {
+              const words = head.querySelector<HTMLElement>(part)!;
+              const own = words.textContent;
+              const measure = (text: string) => {
+                words.textContent = text;
+                const box = words.getBoundingClientRect();
+                return { width: box.width, right: box.right };
+              };
+              const [ones, zeros] = [measure("11111111"), measure("00000000")];
+              words.textContent = own;
+              return { part, narrow: ones.width < zeros.width - 4, moved: Math.abs(ones.right - zeros.right) };
+            }),
+          ),
+      );
+      expect(found.length).toBeGreaterThanOrEqual(8);
+      for (const each of found) {
+        expect(each.narrow).toBe(true);
+        // the total ends on its edge whatever its figures are
+        if (each.part === ".k2-group-row-meta") expect(each.moved).toBeLessThan(0.5);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);

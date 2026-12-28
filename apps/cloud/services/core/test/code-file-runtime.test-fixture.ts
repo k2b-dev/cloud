@@ -1,4 +1,10 @@
 import { appRegistry, capabilityRegistry } from "@k2b/cloud";
+import {
+  type CapabilityDefinitions,
+  type CapabilityExecutionContext,
+  CapabilityFileMetadataSchema,
+  type CapabilityStream,
+} from "@k2b/cloud/contracts";
 import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
 import { PlatformPermissionSchema } from "@k2b/cloud/contracts/outgoing-mail";
 import { z } from "zod";
@@ -30,4 +36,62 @@ export async function publishProvider(
       capabilities: { protocolVersion: provider.manifest.protocolVersion, manifestHash: provider.manifest.manifestHash },
     },
   });
+}
+
+/** Fictional app that imports files unattended. It keeps the size and the hash of each file, never its content. */
+export function importsApp() {
+  const imported: { name: string; bytes: number; sha256: string }[] = [];
+  const definitions = {
+    protocolVersion: 2 as const,
+    actions: {
+      import: {
+        title: "Import file",
+        description: "Import a file.",
+        input: z.strictObject({ file: CapabilityFileMetadataSchema }),
+        data: z.strictObject({ imported: z.boolean() }),
+        destructive: false,
+        openWorld: false,
+        idempotency: "required" as const,
+        policy: { silent: "shared" as const },
+        review: () => ({
+          ok: true as const,
+          data: {
+            locale: "en",
+            sentence: { action: "Import file", running: "Importing file", done: "Imported file", confirm: "Import", decline: "Cancel" },
+            slots: {},
+            scope: "import",
+          },
+        }),
+        run: (input: { file: z.infer<typeof CapabilityFileMetadataSchema> }, context: CapabilityExecutionContext) => ({
+          ok: true as const,
+          data: {
+            data: { imported: false },
+            stream: {
+              ...input.file,
+              id: context.idempotencyKey ?? "",
+              direction: "write" as const,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            },
+          },
+        }),
+        stream: {
+          direction: "write" as const,
+          maxBytes: 100 * 1024 * 1024,
+          write: async (stream: CapabilityStream, body: ReadableStream<Uint8Array>) => {
+            const hash = new Bun.CryptoHasher("sha256");
+            let bytes = 0;
+            for await (const chunk of body) {
+              hash.update(chunk);
+              bytes += chunk.byteLength;
+            }
+            imported.push({ name: stream.name ?? "", bytes, sha256: hash.digest("hex") });
+            return { data: { imported: true } };
+          },
+          status: async () => ({ state: "open" as const }),
+          abort: async () => {},
+        },
+      },
+    },
+  } satisfies CapabilityDefinitions;
+  return { imported, definitions };
 }

@@ -378,7 +378,6 @@ test("inspector commands retain their permissions and busy state beside history"
           onCopy={record("copy")}
           onTrash={record("trash")}
           onShare={record("share")}
-          onShareInbox={record("inbox")}
           onChanged={noop}
         />
       ),

@@ -32,6 +32,9 @@ export type CalendarScene = {
   steps?: TimeCalendarProps["steps"];
   times?: boolean;
   weekStart?: 0 | 1;
+  /** `Europe/Berlin`, on 10 March 2027 at 10:24. */
+  timeZone?: string;
+  now?: string;
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
   omitted?: Record<string, number>;
@@ -89,7 +92,8 @@ const spied = (entry: ViewEntry): ViewEntry => ({
   name: entry.name,
   view: (props) => {
     onMount(() => {
-      window.calendarPage.calendar = props.calendar;
+      // The first pictures for other sizes come after the one of the calendar itself, and each has a copy that is never measured.
+      if (props.calendar.measured() || !window.calendarPage.calendar) window.calendarPage.calendar = props.calendar;
     });
     return entry.view(props);
   },
@@ -169,8 +173,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         clock={clock}
         views={scene.views === "real" ? real : trial}
         events={given() ? events() : []}
-        timeZone={given() ? own("Europe/Berlin") : ""}
-        now={given() ? own("2027-03-10T09:24:00Z") : ""}
+        timeZone={given() ? own(scene.timeZone ?? "Europe/Berlin") : ""}
+        now={given() ? own(scene.now ?? "2027-03-10T09:24:00Z") : ""}
         weekStart={given() ? weekStart() : undefined}
         steps={given() ? steps() : undefined}
         times={given() ? own(scene.times) : undefined}
