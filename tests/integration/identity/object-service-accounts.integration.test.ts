@@ -728,6 +728,8 @@ suiteFor(
       const row = await shelf();
       const held = Promise.withResolvers<void>();
       const other = sql.begin(async (tx) => {
+        // Postgres ends the transaction that notices the deadlock first. This one looks much later, so it is always `run`.
+        await tx`SET LOCAL deadlock_timeout = '1min'`.simple();
         await hold(tx);
         held.resolve();
         await untilSomebodyWaits();
@@ -1007,6 +1009,18 @@ suiteFor(
       expect(forPeople.data.id).not.toBe(kept.data.id);
       // The older of the two is the kept one.
       expect(await serviceAccounts.getByResource(at)).toMatchObject({ id: forPeople.data.id });
+    });
+
+    test("of an application itself only the account that it looks after counts, not one made by hand", async () => {
+      const at = { appId: "greenhouse", resourceType: "cloud.app", resourceId: "greenhouse" };
+      const [own, byHand] = [
+        await serviceAccounts.createResourceBound({ ...at, name: "Greenhouse" }),
+        await serviceAccounts.createResourceBound({ ...at, name: "By hand" }),
+      ];
+      if (!own.ok || !byHand.ok) throw new Error("The accounts of the application are missing");
+      expect(await serviceAccounts.getByResource(at)).toMatchObject({ id: own.data.id });
+      expect((await serviceAccounts.delete({ id: own.data.id })).ok).toBe(true);
+      expect(await serviceAccounts.getByResource(at)).toBeNull();
     });
 
     test("an application keeps none for the object of another one", async () => {
