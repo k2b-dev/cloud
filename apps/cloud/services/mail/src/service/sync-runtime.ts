@@ -115,6 +115,7 @@ import {
   providerLeaseWaitedForByOtherWork,
   providerLeaseWaiterCount,
   providerLeaseWaiterWoken,
+  providerProbeFree,
   recordProviderFailure,
   recordProviderReachable,
   recordProviderTurn,
@@ -3154,7 +3155,7 @@ const FOLDER_JOB_END_MS = 5_000;
 const FOLDER_JOB_END_LOOK_MS = 50;
 
 /** Submits a job again until the one that is ending under the same key is gone, or for as long as `submit` returns true. */
-const submitAfterEnd = (submit: () => Promise<boolean>): Promise<void> | undefined =>
+const submitAfterEnd = (submit: () => Promise<boolean>): Promise<void> | null =>
   syncTasks.run(async () => {
     const deadline = performance.now() + FOLDER_JOB_END_MS;
     do await Bun.sleep(FOLDER_JOB_END_LOOK_MS);
@@ -3208,26 +3209,55 @@ const parkedFolderSyncInput = (left: string | null): SyncFolderJobInput | null =
 };
 
 /**
- * Starts the check of a mailbox that parked again. A wake can come while the job that parked still
- * ends, and its key stays taken until the broker confirms that; the check is then submitted again,
- * until a job took up the wake.
+ * Starts the check of a mailbox that ended to wait. The job that ended may still hold its key, until
+ * the broker confirms the end; the check is then submitted again for as long as it `waits`.
  */
-const wakeParkedFolderCheck = async (waiter: string, left: string): Promise<void> => {
-  const parsed = folderCheckInputSchema.safeParse(JSON.parse(left));
-  if (!parsed.success) return;
-  const input = parsed.data;
+const startFolderCheckAgain = async (input: FolderCheckInput, waits: () => Promise<boolean>): Promise<void> => {
   const submitted = syncTasks.run(() => submitFolderCheck(input));
   if (!submitted) throw new Error("Mail is stopping");
   if (!(await submitted).duplicate) return;
-  const again = submitAfterEnd(
-    async () => (await providerLeaseWaiterWoken(input.remoteResourceId, waiter)) && (await submitFolderCheck(input)).duplicate,
-  );
+  const again = submitAfterEnd(async () => (await waits()) && (await submitFolderCheck(input)).duplicate);
   void again?.catch((error) =>
     log.warn("A Mail folder check waits for the next scheduled one", {
       remoteResourceId: input.remoteResourceId,
       code: normalizeSyncErrorCode(error),
     }),
   );
+};
+
+const wakeParkedFolderCheck = async (waiter: string, left: string): Promise<void> => {
+  const parsed = folderCheckInputSchema.safeParse(JSON.parse(left));
+  if (parsed.success) await startFolderCheckAgain(parsed.data, () => providerLeaseWaiterWoken(parsed.data.remoteResourceId, waiter));
+};
+
+// The checks that wait while this process probes the mail server of another mailbox, by remote
+// mailbox. They have no job; the next one starts when the probe has ended. A process that stops
+// starts none of them: their folders stay due, and the scheduler's next run starts their checks.
+const checksBehindProbe = new Map<string, FolderCheckInput>();
+const PROBE_LOOK_MS = 100;
+let probeLook: ReturnType<typeof setInterval> | undefined;
+
+const startNextCheckBehindProbe = (): void => {
+  if (checksBehindProbe.size > 0 && !providerProbeFree()) return;
+  const [input] = checksBehindProbe.values();
+  if (!input) {
+    clearInterval(probeLook);
+    probeLook = undefined;
+    return;
+  }
+  checksBehindProbe.delete(input.remoteResourceId);
+  startFolderCheckAgain(input, async () => !checksBehindProbe.has(input.remoteResourceId)).catch((error) =>
+    log.warn("A Mail folder check waits for the next scheduled one", {
+      remoteResourceId: input.remoteResourceId,
+      code: normalizeSyncErrorCode(error),
+    }),
+  );
+};
+
+const waitBehindProbe = (input: FolderCheckInput): void => {
+  checksBehindProbe.set(input.remoteResourceId, input);
+  // runtime-timer: runs only while a check waits; the callback submits through a task tracker, which quiesce gates.
+  probeLook ??= setInterval(startNextCheckBehindProbe, PROBE_LOOK_MS);
 };
 
 /**
@@ -3512,9 +3542,10 @@ export const FOLDER_CHECK_CONCURRENCY = 16;
 // take turns with the others, and other background work of the mailbox goes first. A mailbox of a
 // hundred quiet folders gets through in one turn.
 const FOLDER_CHECK_TURN_MS = 20_000;
-// A mailbox whose mail server did not answer before, and which waits until another such mailbox had
-// its try, asks again after this long. No release ends that wait, so its check cannot park. Up to as
-// much again is added at random, so mailboxes whose pauses end together do not all ask together.
+// A mailbox whose mail server did not answer before cannot park, because no release may end its wait.
+// While this process tries another such server, the check waits for the end of that try
+// (`waitBehindProbe`). While other work or another process has the mailbox, it asks again after this
+// long, with up to as much again at random.
 const FOLDER_CHECK_ASK_MS = 1_000;
 // After a folder that did not show that the mail server is back, other mailboxes probe theirs first.
 const FOLDER_CHECK_PROBE_DELAY_MS = 250;
@@ -3633,6 +3664,7 @@ export const runFolderCheckJob = async (
   // Other work kept the check from its next folder.
   let kept = false;
   let place: FolderPlace | null = null;
+  checksBehindProbe.delete(resource);
   // The Inboxes of all mailboxes go first. A check that is there for one lets the others go on when it
   // asks the mail server, or when it ends, for example because other work has its mailbox.
   const inboxDone = oneFolder ? startInboxCheck() : null;
@@ -3667,6 +3699,11 @@ export const runFolderCheckJob = async (
           for (const _folderId of folderIds) countFolderBatch("unreachable");
           if (folderIds.length > 0) await markFoldersDegraded(folderIds);
           return await end();
+        }
+        if (turn.behindProbe) {
+          await stepOutOfProviderLeaseLine(resource, waiter);
+          waitBehindProbe(ctx.input);
+          return summary;
         }
         if (!turn.parked) return await end({ delayMs: FOLDER_CHECK_ASK_MS * (1 + Math.random()), oneFolder });
         // A wake that came while this job still ran may have started no new job, so it goes on itself.
@@ -5385,6 +5422,7 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
     stopFolderSyncActivityReport();
     for (const worker of [rediscoveryJobWorker, folderCheckJobWorker, syncFolderJobWorker, hydrationJobWorker]) worker?.stop();
     syncTasks.close();
+    checksBehindProbe.clear();
     try {
       await stopRuntimeResources([
         () =>

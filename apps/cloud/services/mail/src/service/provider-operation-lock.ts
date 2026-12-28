@@ -508,11 +508,13 @@ export const providerLeaseGoesToCommand = async (resource: string, waiter: strin
  * A turn, or when to ask again. `unreachableForMs` is set while the mailbox's provider breaker is
  * open, that is while its provider did not answer a connection attempt and is not asked again
  * yet. `left` is what the waiter left when it last parked, so a new job of the same waiter can
- * take it over. A parked waiter has `parked` and asks again only when woken.
+ * take it over. A parked waiter has `parked` and asks again only when woken. `behindProbe` is set
+ * while the waiter's mailbox may probe its provider, but this process probes another one
+ * (`providerProbeFree`).
  */
 export type ProviderLeaseTurn =
   | { lock: Lock; place: number; retryAfterMs: null; left: string | null }
-  | { lock: null; retryAfterMs: number; unreachableForMs: number | null; left: string | null; parked: boolean };
+  | { lock: null; retryAfterMs: number; unreachableForMs: number | null; left: string | null; parked: boolean; behindProbe: boolean };
 
 // The lease with which this process probes a provider that timed out, or "taking" while it asks
 // for one, and until when it counts: a holder that never released it does not block probes past
@@ -522,6 +524,9 @@ const leasePriority = (value: unknown, fallback: ProviderLeasePriority): Provide
 
 let probeLease: Lock | "taking" | null = null;
 let probeLeaseUntil = 0;
+
+/** Whether this process probes no provider now, so that the next mailbox can probe its own. */
+export const providerProbeFree = (): boolean => probeLease === null || performance.now() >= probeLeaseUntil;
 
 /**
  * Takes the provider lease of a remote mailbox when it is `waiter`'s turn. Waiters line up by
@@ -572,10 +577,11 @@ export const acquireProviderLease = async (params: {
     unreachableForMs: breaker === BREAKER_OPEN ? Number(reply[5]) : null,
     left,
     parked: false,
+    behindProbe: false,
   } as const;
   if (breaker === BREAKER_OPEN) return busy;
   const probe = breaker === BREAKER_PROBE;
-  if (probe && probeLease !== null && performance.now() < probeLeaseUntil) return busy;
+  if (probe && !providerProbeFree()) return { ...busy, behindProbe: true };
   const take = async (): Promise<Lock | null> => {
     if (probe) {
       probeLease = "taking";

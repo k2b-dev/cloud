@@ -58,7 +58,7 @@ others, however many there are.
 
 If a mail server stops answering, its mailboxes are left alone for a while. When
 that pause ends, a Mail process tries one such mailbox at a time. The jobs of the
-others end and ask again every one to two seconds.
+others end, and each starts again when its mailbox is next to be tried.
 
 A folder gets a `mail:sync-folder` job of its own in these cases:
 
