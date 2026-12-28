@@ -1,12 +1,12 @@
 import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
-import { withRequestSql } from "../../../../../../packages/cloud/src/runtime/request-sql";
-import { withAdminOAuth, withPersonalApiKey } from "../../../../../../scripts/fixtures/admin-oauth";
-import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
-import { migrate } from "../migrate";
-import "../../../../../../scripts/fixtures/authorization-preload";
-import routes from "./index";
+import { withRequestSql } from "../../../../../packages/cloud/src/runtime/request-sql";
+import { withAdminOAuth, withPersonalApiKey } from "../../../../../scripts/fixtures/admin-oauth";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { migrate } from "../src/migrate";
+import "../../../../../scripts/fixtures/authorization-preload";
+import routes from "../src/api";
 
 /** As the server does it: inside the request scope, so that the audit log learns which account acts. */
 const send = (method: string, path: string, headers: Record<string, string>, body?: unknown) => {
