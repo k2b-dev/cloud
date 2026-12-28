@@ -90,21 +90,39 @@ let server: ReturnType<typeof Bun.serve> | undefined;
 /** Bun's client accepts headers; the DOM typing of `WebSocket` does not know them. */
 const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
 const open = async (headers: Record<string, string>, key: string, path = "/live") => {
-  const socket = new BunWebSocket(`ws://127.0.0.1:${server?.port}${path}`, { headers });
   const state = { frames: [] as string[], closed: null as { code: number; reason: string; at: number } | null };
-  socket.onmessage = (message) => {
-    const frame = z.object({ t: z.string(), id: z.string().optional() }).parse(JSON.parse(String(message.data)));
-    if (frame.id === "s") state.frames.push(frame.t);
+  let socket: WebSocket;
+  const connect = async () => {
+    const current = new BunWebSocket(`ws://127.0.0.1:${server?.port}${path}`, { headers });
+    socket = current;
+    current.onmessage = (message) => {
+      const frame = z.object({ t: z.string(), id: z.string().optional() }).parse(JSON.parse(String(message.data)));
+      if (frame.id === "s") state.frames.push(frame.t);
+    };
+    current.onclose = (close) => {
+      // Two changes of access while it subscribes: the server asks to connect again, as the client in the browser does.
+      if (close.reason === "access_changing" && state.frames.length === 0)
+        return void Bun.sleep(250)
+          .then(connect)
+          .catch(() => ended(close));
+      ended(close);
+    };
+    await new Promise<void>((resolve, reject) => {
+      current.onopen = () => resolve();
+      current.onerror = () => reject(new Error("The live socket did not open"));
+    });
+    current.send(JSON.stringify({ t: "sub", id: "s", channel: "thing", scope: { key } }));
   };
-  socket.onclose = (close) => {
+  const ended = (close: CloseEvent) => {
     state.closed = { code: close.code, reason: close.reason, at: Date.now() };
   };
-  await new Promise<void>((resolve, reject) => {
-    socket.onopen = () => resolve();
-    socket.onerror = () => reject(new Error("The live socket did not open"));
-  });
-  socket.send(JSON.stringify({ t: "sub", id: "s", channel: "thing", scope: { key } }));
-  return { socket, state };
+  await connect();
+  return { socket: { close: () => socket.close() }, state };
+};
+/** A connection that ended says why, instead of letting the test wait for its time. */
+const isReady = (state: { frames: string[]; closed: { code: number; reason: string } | null }) => {
+  if (state.closed) throw new Error(`Closed before it was ready: ${state.closed.code} ${state.closed.reason}`);
+  return state.frames.includes("ready");
 };
 const until = async (condition: () => boolean, what: string) => {
   const deadline = Date.now() + 8_000;
@@ -290,7 +308,7 @@ suiteFor(
     expect(await get(account.headers, `/things/${key}`)).toEqual({ status: 200, text: JSON.stringify({ level: "write" }) });
     const { socket, state } = await open(account.headers, key);
     try {
-      await until(() => state.frames.length === 1, "the subscription is ready");
+      await until(() => isReady(state), "the subscription is ready");
       expect(state.frames).toEqual(["ready"]);
       await change.end(at);
       wakeIdentityAccessChanged();
@@ -325,7 +343,7 @@ suiteFor(
     await addTo(key, account.id);
     const { socket, state } = await open(account.headers, key);
     try {
-      await until(() => state.frames.length === 1, "the subscription is ready");
+      await until(() => isReady(state), "the subscription is ready");
       await change.end(person);
       wakeIdentityAccessChanged();
       expect((await get(account.headers, `/things/${key}`)).status).toBe(change.signsIn ? 200 : 401);
@@ -367,7 +385,7 @@ suiteFor(
         "personal key": await open(await addPersonalKey(person), key, path),
       };
       const states = Object.entries(opened).map(([name, { state }]) => ({ name, state }));
-      await until(() => states.every(({ state }) => state.frames.includes("ready")), "both subscriptions are ready");
+      await until(() => states.every(({ state }) => isReady(state)), "both subscriptions are ready");
       return { person, key, account, states, close: () => Object.values(opened).forEach(({ socket }) => socket.close()) };
     };
     const events = (state: { frames: string[] }) => state.frames.filter((frame) => frame === "event").length;
@@ -380,7 +398,7 @@ suiteFor(
         // A connection that opens now reads the date itself.
         const later = await open(account.headers, key, path);
         states.push({ name: "opened with the date", state: later.state });
-        await until(() => later.state.frames.includes("ready"), "the third subscription is ready");
+        await until(() => isReady(later.state), "the third subscription is ready");
         await publish(key, 1);
         await until(() => states.every(({ state }) => events(state) === 1), "the event before the end");
         await until(() => states.every(({ state }) => state.closed !== null), "the end of all connections");
@@ -403,7 +421,7 @@ suiteFor(
         const reopened = await open(person.account.headers, person.key, path);
         const states = [...person.states, { name: "opened with the first date", state: reopened.state }];
         try {
-          await until(() => reopened.state.frames.includes("ready"), "the third subscription is ready");
+          await until(() => isReady(reopened.state), "the third subscription is ready");
           await expiresIn(person.person, 3_600);
           await until(() => Date.now() > old + 500, "the old time has passed");
           await publish(person.key, 1);
@@ -508,7 +526,7 @@ suiteFor(
     };
     const events = (of: typeof state) => of.frames.filter((frame) => frame === "event").length;
     try {
-      await until(() => state.frames.includes("ready") && publicState.frames.includes("ready"), "both subscriptions are ready");
+      await until(() => isReady(state) && isReady(publicState), "both subscriptions are ready");
       // A check that finds the same sign-in keeps the connection.
       wakeIdentityAccessChanged();
       await event(shared, 1);
@@ -544,7 +562,7 @@ suiteFor(
     await addTo(key, account.id);
     const { socket, state } = await open(account.headers, key, "/ruled/live");
     try {
-      await until(() => state.frames.includes("ready"), "the subscription is ready");
+      await until(() => isReady(state), "the subscription is ready");
       await sql`UPDATE auth.service_account_credentials SET scopes = '{}' WHERE id = ${account.keyId}::uuid`;
       wakeIdentityAccessChanged();
       await until(() => state.closed !== null, "the key has a limit");
