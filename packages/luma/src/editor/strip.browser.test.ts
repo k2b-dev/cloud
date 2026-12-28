@@ -33,6 +33,7 @@ const open = async (count: number, { query, ...options }: Options = {}) => {
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
 const strip = (page: Page) => page.getByRole("navigation", { name: "Pictures" });
 const list = (page: Page) => page.locator(".luma-tiles");
+const tiles = (page: Page) => page.locator(".luma-tile:not(.luma-tile-add)");
 const tile = (page: Page, number: number) => strip(page).getByRole("button", { name: new RegExp(`^photo-${number}(,|$)`) });
 /** The numbers on the tiles that a screen reader calls open, and those with a sign for unsaved edits. */
 const marks = (page: Page) =>
@@ -75,6 +76,15 @@ const saved = (page: Page) =>
   page.evaluate(() => window.host.savedAs.map((name, at) => `${name} ${window.host.saved[at]!.width} × ${window.host.saved[at]!.height}`));
 const answers = (page: Page, next: Record<string, "take" | "refuse" | "wait">) =>
   page.evaluate((next) => void Object.assign(window.host.answers, next), next);
+
+/** Scrolls until a tile stands just behind the right end of the row. It is in the page then, and not in sight yet. */
+const comeNear = async (page: Page, number: number) => {
+  await list(page).evaluate((list, at) => {
+    const pitch = list.querySelector<HTMLElement>(".luma-tile")!.offsetWidth + 4;
+    list.scrollTo({ left: at * pitch - list.clientWidth });
+  }, number - 1);
+  await tile(page, number).waitFor();
+};
 
 /** Whether the tile that a selector finds stands in the row as a whole, clear of the sides that fade. */
 const inSight = (page: Page, selector: string) =>
@@ -165,12 +175,13 @@ describe(`the strip with several pictures (${browserName})`, () => {
       const { page, errors } = await open(28, place === "phone" ? phone : {});
       const show = async () => {
         if (place === "phone") await button(page, /1?\d of 28|2\d of 28/).click();
-        await tile(page, 1).waitFor();
+        await tiles(page).first().waitFor();
         await settled(page);
       };
       for (const number of [1, 14, 28]) {
         await show();
         expect(await overlaps(page)).toBe(false);
+        if (place === "wide") await comeNear(page, number);
         await tile(page, number).click();
         await ready(page, number);
         if (place === "phone") continue;
@@ -185,6 +196,7 @@ describe(`the strip with several pictures (${browserName})`, () => {
   test("the open picture is in sight at the first, a middle and the last place, and scrolling stays as the person left it", async () => {
     const { page, errors } = await open(28, { query: { add: "yes" } });
     for (const number of [1, 14, 28]) {
+      await comeNear(page, number);
       await tile(page, number).evaluate((tile) => (tile as HTMLElement).click());
       await ready(page, number);
       await settled(page);
@@ -591,7 +603,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
     expect(await page.locator(".luma-facts").innerText()).not.toContain("1/1");
     // More photos can come at any time.
     await page.evaluate(() => {
-      window.host.setPhotos([...window.host.photos(), { source: window.host.photos()[0]!.source.slice(0) }]);
+      window.host.setPhotos([...window.host.photos(), { source: window.host.photos()[0]!.source!.slice(0) }]);
     });
     await strip(page).getByRole("button", { name: "Picture 2", exact: true }).waitFor();
     expect(await marks(page)).toEqual({ open: [1], unsaved: [1] });

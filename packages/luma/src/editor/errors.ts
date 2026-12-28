@@ -1,8 +1,12 @@
-import type { LumaErrorCode } from "../error";
+import { LumaError, type LumaErrorCode } from "../error";
 import type { EditorMessages } from "./messages";
+import { NotLoaded } from "./photos";
 
-/** `unknown` is everything that is no known failure of the package: a mistake in the editor itself. */
-export type FailureCode = LumaErrorCode | "unknown";
+/**
+ * `not-loaded` is a photo that the caller could not load. `unknown` is everything that is no known failure of the package: a
+ * mistake in the editor itself.
+ */
+export type FailureCode = LumaErrorCode | "not-loaded" | "unknown";
 
 const opening = {
   "not-a-picture": "notAPicture",
@@ -13,9 +17,14 @@ const opening = {
   "cannot-encode": "cannotEncode",
   "invalid-state": "invalidState",
   "font-missing": "fontMissing",
+  "not-loaded": "notLoaded",
   unknown: "unknown",
 } as const satisfies Record<FailureCode, keyof EditorMessages>;
 
+export const failureOf = (error: unknown): FailureCode => {
+  if (error instanceof LumaError) return error.code;
+  return error instanceof NotLoaded ? "not-loaded" : "unknown";
+};
 /** What a person reads when a photo cannot be opened. */
 export const openingText = (t: EditorMessages, code: FailureCode): string => t[opening[code]];
 /** What a person reads when the picture cannot be made. */
