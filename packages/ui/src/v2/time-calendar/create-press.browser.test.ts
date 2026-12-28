@@ -479,8 +479,8 @@ test("a press that another way to create has overtaken does nothing when it lets
         for (const [name, { pointers, at: placeOf, twice }] of Object.entries(holds[step])) {
           for (const pointer of pointers) {
             for (const [way, open] of Object.entries(opens)) {
-              // As long as a finger holds free time, no key opens anything.
-              if (name === "a held finger" && way === "n") continue;
+              // As long as a finger holds free time or an event, no key opens anything.
+              if (pointer === "touch" && name !== "+n more" && way === "n") continue;
               const what = [step, name, pointer, way].join(", ");
               const at = await placeOf(page);
               if (twice) await page.mouse.click(at.x, at.y);
@@ -507,7 +507,8 @@ test("a press that another way to create has overtaken does nothing when it lets
                 { text: "Textyz", when: when!, ready: true, typing: true },
               ]);
               await page.keyboard.press("Escape");
-              expect([what, (await standing(page)).shown, await leftovers(page)]).toEqual([what, [], []]);
+              // An event that the finger held glides back to its place.
+              expect([what, (await standing(page)).shown, await soon(() => leftovers(page), [])]).toEqual([what, [], []]);
               // the next press is none of its second ones
               await page.mouse.move(2, 2);
               await page.waitForTimeout(500);
@@ -524,7 +525,11 @@ test("a press that another way to create has overtaken does nothing when it lets
     await page.waitForTimeout(450);
     await page.evaluate(() => window.calendarPage.ask("v2"));
     expect(await soon(async () => (await standing(page)).shown, ["question"])).toEqual(["question"]);
-    await finger(page, "pointerup", at);
+    // The calendar has caught the pointer, so it hears of this and not the question.
+    await page.evaluate(({ x, y }) => {
+      const init = { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true };
+      document.querySelector(".k2-tcal")!.dispatchEvent(new PointerEvent("pointerup", init));
+    }, at);
     await nextFrames(page);
     expect([(await standing(page)).shown, await leftovers(page)]).toEqual([["question"], []]);
   });
