@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-selection-side.client";
 import { measureV2Layout } from "./testing";
@@ -589,7 +589,7 @@ test("1100: while the list's end comes by, every button of the bar takes a press
           const box = element.getBoundingClientRect();
           return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
         });
-    await page.getByRole("button", { name: "Auswahl aufheben" }).hover();
+    await hoverInPlace(page.getByRole("button", { name: "Auswahl aufheben" }));
     await page.locator(".k2-tip").waitFor();
     await rest(page);
     // the tip takes no pointer of its own: it lies in the top layer, above everything the page stacks
