@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
+import { soon } from "../../../test/time-calendar-hand";
 import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
@@ -1917,6 +1918,13 @@ test("a long and random series of input always ends on whole weeks that show and
         await page.waitForTimeout(next(120));
       }
       await rested(page);
+      // A notch of the wheel holds back what the application hears for up to 320 ms, longer than the picture needs to rest.
+      const told = () =>
+        page.evaluate(() => {
+          const { calendar, places } = window.calendarPage;
+          return (places.at(-1)?.[0].step ?? "month") === calendar!.step();
+        });
+      expect(await soon(told, true)).toBe(true);
       const seen = await top(page);
       const found = await page.evaluate(counted);
       const state = await page.evaluate(() => {

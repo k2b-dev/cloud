@@ -3,7 +3,7 @@ import type { SaveChange } from "./changes";
 import { clamp, dayOfKey, keyOfDay } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
-import { watchPress } from "./press";
+import { type Pressed, watchPress } from "./press";
 
 const closest = (target: EventTarget | null, name: string): HTMLElement | undefined =>
   (target instanceof Element && target.closest<HTMLElement>(`[data-${name}]`)) || undefined;
@@ -15,11 +15,16 @@ const closestButton = (target: EventTarget | null) => (target instanceof Element
  * What a click means, for every view and the small windows: an entry shows its card, a ring checks off, "+n more" lists
  * its day, a week opens, "Open" in a card opens, and a free day is chosen. Elements only say in `data-*` what they are.
  */
-export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveChange) => {
-  const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lent.rest().get(id);
+export const watchClicks = (
+  root: HTMLElement,
+  calendar: Calendar,
+  save: SaveChange,
+  editing: { lift: (event: PointerEvent) => Pressed["lift"] },
+) => {
+  const entryOf = (id: string): Entry | undefined => calendar.entry(id) ?? calendar.lent.rest().get(id);
   // An entry over several weeks also stands in the pages beside the one in front.
   const find = (id: string) => {
-    const name = `[data-entry="${CSS.escape(id)}"]`;
+    const name = `[data-entry="${CSS.escape(calendar.entry(id)?.id ?? id)}"]`;
     return (
       root.querySelector<HTMLElement>(`.k2-tcal-area [data-front] ${name}`) ??
       root.querySelector<HTMLElement>(`.k2-tcal-area ${name}`) ??
@@ -49,7 +54,7 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   };
   /** Opens it for good, without a card. True when that is done, and false when the browser has to follow the link. */
   const openNow = ({ event }: Entry): boolean => {
-    if (event.busy) return true;
+    if (event.busy || calendar.isMade(event.id)) return true;
     if (!calendar.props.onOpen) return event.href === undefined;
     calendar.closeWindow();
     calendar.props.onOpen(event);
@@ -100,6 +105,9 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
         return true;
       },
     });
+    // It knows itself what it creates, as every click on it says.
+    const plus = closest(target, "plus");
+    if (plus) return does(plus, () => plus.click());
     const ring = closest(target, "check");
     if (ring) return does(ring, () => check(ring.dataset.check!));
     const entry = closest(target, "entry");
@@ -112,12 +120,12 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     if (link && card?.kind === "card") {
       const { id } = card.entry;
       // Only the list of its day may have it. One that the calendar has can be deleted before the button is let go.
-      const isKnown = calendar.index().get(id) !== undefined;
+      const isKnown = calendar.entry(id) !== undefined;
       return {
         element: link,
         again: () => root.querySelector<HTMLElement>("[data-opens] :is(a, button)"),
         run: () => {
-          const now = calendar.index().get(id) ?? (isKnown ? undefined : card.entry);
+          const now = calendar.entry(id) ?? (isKnown ? undefined : card.entry);
           return !now || openNow(now);
         },
       };
@@ -159,13 +167,15 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
 
   const press = watchPress(root, calendar.clock, (event) => {
     const what = meant(event.target);
+    const lift = editing.lift(event);
     if (!what) {
       const on = buttonAt(event.target);
-      return on && { on };
+      return (lift || on) && { ...(lift && { lift }), ...(on && { on }) };
     }
     const { element, again, run } = what;
     const pressed = element.getBoundingClientRect();
     return {
+      ...(lift && { lift }),
       on: {
         element,
         click: () => {
@@ -201,11 +211,13 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   root.addEventListener("click", click);
   root.addEventListener("pointerover", hover);
   return {
+    press,
     check,
     listDay: (key: string) => listDay(key, focusCell(key)),
     entryOf,
     find,
     nearest,
+    refocus,
     keyOf: keyOfDay,
     dispose() {
       press.dispose();
