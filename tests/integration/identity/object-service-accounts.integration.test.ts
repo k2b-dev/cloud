@@ -996,6 +996,19 @@ suiteFor(
       expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
     });
 
+    test("is never the account for the keys of people that an application looks up", async () => {
+      const id = await shelf();
+      const at = { appId: SHELVES, resourceType: "shelf", resourceId: id };
+      const kept = await as(SHELVES, () => ensureManagedServiceAccount({ ...rule(id), name: "Rule" }));
+      if (!kept.ok) throw new Error(kept.error.message);
+      expect(await serviceAccounts.getByResource(at)).toBeNull();
+      const forPeople = await serviceAccounts.getOrCreateResourceBound({ ...at, name: "Keys" });
+      if (!forPeople.ok) throw new Error(forPeople.error.message);
+      expect(forPeople.data.id).not.toBe(kept.data.id);
+      // The older of the two is the kept one.
+      expect(await serviceAccounts.getByResource(at)).toMatchObject({ id: forPeople.data.id });
+    });
+
     test("an application keeps none for the object of another one", async () => {
       const id = await shelf();
       await expect(as(SENSORS, () => ensureManagedServiceAccount({ ...rule(id), name: "Rule" }))).rejects.toThrow("its own objects");
