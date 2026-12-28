@@ -731,8 +731,8 @@ export const followEarlyPresses = (options: {
     let done: boolean;
     if (!onScreen(view, look(view, press))) done = pressFar(view, press, place.from, act);
     else {
-      // A field beside the text keeps what the person types.
-      done = inNote(view) ? act() : keepFocus(view, act);
+      // Only a new row and the choice of a tag want the caret, and a field beside the text keeps what the person types.
+      done = inNote(view) && (!press.changes || place.addsRow || place.opens) ? act() : keepFocus(view, act);
     }
     return done ? "done" : "late";
   };

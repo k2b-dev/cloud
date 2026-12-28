@@ -89,6 +89,17 @@ test("the headings follow the text of the editor, and each keeps its key", async
       [2, "Three"],
     ]);
     expect(head.html()).toContain("Two and more");
+    // nothing moves away under a press on the contents
+    const contents = document.body.appendChild(document.createElement("div"));
+    contents.className = "nb-contents";
+    contents.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    write(text.replace("## One", "## News\n## One"));
+    expect(shown()).toHaveLength(3);
+    contents.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    expect(shown()).toHaveLength(3);
+    while (shown().length === 3) await Bun.sleep(20);
+    expect(shown().map(([, text]) => text)).toEqual(["News", "One", "Two", "Three"]);
+    contents.remove();
   } finally {
     dispose();
   }

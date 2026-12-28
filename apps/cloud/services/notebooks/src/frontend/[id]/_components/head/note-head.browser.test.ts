@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import type { Annotation } from "../../../../lib/annotation-contracts";
+import { NOTE_HEAD_EVENT } from "./head-events";
 import { NOW, type NotePage, startNotePage } from "./note-page.browser-fixture";
 
 let site: Awaited<ReturnType<typeof startNotePage>>;
@@ -961,20 +962,27 @@ for (const [width, list] of [
         expect([step, await element!.evaluate((entry) => entry === document.activeElement)]).toEqual([step, true]);
       }
       expect(await element!.innerText()).toContain("Rule 6 for all");
-      // the mouse is down on an entry while someone writes; the new line at the end moves nothing
+      // the mouse is down on an entry while someone puts a heading above it: the entry stays under the mouse until it is up
       await settled(tab);
       const place = (await entry.boundingBox())!;
       await tab.mouse.move(place.x + 20, place.y + place.height / 2);
       await settled(tab);
       await tab.mouse.down();
-      site.write((content) => content.insert(content.length, "\n\n### Rule 9\n"));
-      await headingsShown(tab, list, 11, "Rule 9");
+      const told = tab.evaluate(
+        (type) => new Promise<void>((resolve) => window.addEventListener(type, () => resolve(), { once: true })),
+        NOTE_HEAD_EVENT,
+      );
+      site.write((content) => content.insert(content.toString().indexOf("### Rule 1"), "### Rule 0\n\nText.\n\n"));
+      await told;
+      await settled(tab);
+      expect(await entry.boundingBox()).toEqual(place);
       await tab.mouse.up();
       await tab.waitForFunction(() => {
         const port = document.querySelector(".notebook-document-surface .k2b-scroll-area")!.getBoundingClientRect();
         const line = [...document.querySelectorAll(".cm-line")].find((row) => row.textContent?.includes("Rule 6"))?.getBoundingClientRect();
         return line !== undefined && line.top >= port.top && line.top < port.top + 80;
       });
+      await tab.locator(".nb-contents li", { hasText: "Rule 0" }).waitFor({ state: "attached" });
     } finally {
       await close();
     }

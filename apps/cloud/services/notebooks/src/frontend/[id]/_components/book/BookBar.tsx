@@ -1,14 +1,15 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import type { MenuItem } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import { buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 import { TOC_SCROLL_EVENT } from "../detail/events";
 import { ContentsButton } from "../head/ContentsButton";
-import { type HeadHeading, headHeadings, keepKeys } from "../head/note-head";
+import { headHeadings } from "../head/note-head";
+import { steadyHeadings } from "../head/steady-headings";
 import NoteViewMenu, { printEntry } from "../NoteViewMenu";
 import { useCopyNoteLink } from "../note-link";
 import { BookHead } from "./BookHead";
@@ -63,10 +64,13 @@ export default function BookBar(props: BookBarProps) {
       printEntry(t().print),
     ];
   };
-  const headings = createMemo<HeadHeading[]>((before) => {
-    const head = shown().head;
-    return head ? keepKeys(before, headHeadings(head.tocItems, head.yesterday)) : [];
-  }, []);
+  const headings = steadyHeadings(
+    () => shown().selectedNoteId,
+    () => {
+      const { head } = shown();
+      return head ? headHeadings(head.tocItems, head.yesterday) : [];
+    },
+  );
   return (
     <>
       <Show when={shown().head}>

@@ -8,16 +8,8 @@ import { notebookWorkspaceMessages } from "../../messages";
 import { PRESENCE_EVENT, PRESENCE_LOCATIONS_EVENT, type PresenceLocationsEventDetail, TOC_SCROLL_EVENT } from "../detail/events";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { NOTE_HEAD_EVENT, type NoteHeadEventDetail } from "./head-events";
-import {
-  type HeadHeading,
-  headHeadings,
-  headState,
-  keepKeys,
-  type LastChange,
-  type NoteHeadState,
-  noteHeadHtml,
-  type Writer,
-} from "./note-head";
+import { headHeadings, headState, type LastChange, type NoteHeadState, noteHeadHtml, type Writer } from "./note-head";
+import { steadyHeadings } from "./steady-headings";
 
 export type ActivityItem = NoteActivitySnapshot["data"][number];
 /** `noteId` is the note the page was read for: while another note loads, the old note's pages are still shown. */
@@ -185,11 +177,7 @@ export const createNoteHead = (options: Options) => {
       setComparing(false);
     }
   };
-  const kept = createMemo<{ noteId: string; headings: HeadHeading[] }>((before) => {
-    const next = headHeadings(read()?.outline ?? data().tocItems, yesterday(), writers());
-    return { noteId: noteId(), headings: before?.noteId === noteId() ? keepKeys(before.headings, next) : next };
-  });
-  const headings = () => kept().headings;
+  const headings = steadyHeadings(noteId, () => headHeadings(read()?.outline ?? data().tocItems, yesterday(), writers()));
 
   // ── The way into the text ──
   /** The last heading asked for while the editor was still on its way; it goes there once it can. */
