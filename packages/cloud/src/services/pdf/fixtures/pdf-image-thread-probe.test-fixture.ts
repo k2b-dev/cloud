@@ -3,6 +3,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import sharp from "sharp";
 
+// The production image (musl) starts sharp with one thread per core, the machines that run the tests (glibc) with 1.
+// Another number set first means that only the worker's own setting can bring it back to 1, on either.
+sharp.concurrency(8);
 await import("../image-worker.ts");
 // JSC starts its GC helper threads with the first collection, and a small image can finish before one runs.
 Bun.gc(true);
