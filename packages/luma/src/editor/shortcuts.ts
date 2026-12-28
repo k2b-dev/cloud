@@ -45,6 +45,8 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
   };
   const actionFor = (event: KeyboardEvent): (() => void) | undefined => {
     const key = event.key.toLowerCase();
+    // There is no photo yet that a tool could change. The browser must not offer to save its page instead.
+    if (model.standIn) return isSave(event) ? () => {} : key === "escape" ? model.close : undefined;
     const mark = model.area() === "mark" ? markAction(model.marking, event) : undefined;
     if (mark) return mark;
     if (event.ctrlKey || event.metaKey) {
