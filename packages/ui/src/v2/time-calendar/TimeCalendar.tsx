@@ -76,6 +76,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       watch.observe(root);
       return true;
     };
+    calendar.isResizing = () => root.clientWidth !== calendar.size().width || root.clientHeight !== calendar.size().height;
     measure();
     watch.observe(root);
     watch.observe(head);

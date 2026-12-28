@@ -115,7 +115,7 @@ const List = (props: ViewProps) => {
     let cancel: (() => void) | undefined;
     let rolls = false;
     const scrolled = () => {
-      if (!settles) rolls = true;
+      if (!settles && !calendar.isResizing()) rolls = true;
       cancel ??= calendar.clock.frame(() => {
         cancel = undefined;
         const rolled = rolls;

@@ -189,6 +189,12 @@ export type Calendar = CalendarWindows & {
    * frame knows and sets this.
    */
   isHidden: () => boolean;
+  /**
+   * Whether the calendar has got another size already and hears of it later in the same frame. What the browser scrolls until
+   * then is its own doing, such as at the end of a picture that gets higher: WebKit says so before the size, and nobody has
+   * rolled. The frame knows and sets this.
+   */
+  isResizing: () => boolean;
   /** Grows whenever the calendar shows again after it was hidden: a view then finds its place anew. */
   readonly appeared: Accessor<number>;
   /** The frame says with it that the calendar shows again: what it would have told and asked for meanwhile follows now. */
@@ -687,6 +693,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     ...createRolls(clock),
     // The frame holds the element and sets this.
     isHidden: () => false,
+    isResizing: () => false,
     appeared,
     vanished,
     vanish: () => setVanished((count) => count + 1),
