@@ -22,7 +22,7 @@ const rooms = Symbol.for("k2b.ui.v2.barRoom");
 
 /**
  * The number a floating bar is about, on its left: a blue circle, a pill from three digits (v2.css). The bar carries
- * `barsChars` of the same words, from which the stylesheet takes the number's width and keeps the bar's right end.
+ * `barsChars` of the same words, from which the stylesheet takes the number's width and keeps what stands beside it.
  */
 export const BarsCount = (props: { value: string; hidden?: boolean }) => (
   <span class="k2-bars-count" aria-hidden={props.hidden ? "true" : undefined}>

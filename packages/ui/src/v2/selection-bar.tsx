@@ -216,16 +216,11 @@ export const SelectionBar = (props: SelectionBarProps) => {
       const widths = items.map((item) => item.getBoundingClientRect().width + gap);
       const whole = own.getBoundingClientRect().width;
       const more = own.querySelector(":scope > .k2-selbar-more") ? 0 : Number.parseFloat(style.getPropertyValue("--k2-bars-control")) + gap;
-      // what the number may still take up to its longest form, 52 px: the fold never depends on the number. A narrow
-      // pane holds that room beside the circle already (v2.css)
-      const circle = own.querySelector<HTMLElement>(":scope > .k2-selbar-count > .k2-bars-count");
-      const beside = circle?.parentElement ? Number.parseFloat(getComputedStyle(circle.parentElement).marginRight) - 4 : 0;
-      const spare = circle ? Math.max(0, 52 - circle.offsetWidth - beside) : 0;
       own.removeAttribute("data-k2-measuring");
       // 12 px from the pane's edges, as the UnsavedBar
       const room = pane.clientWidth - 24 - (Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-nav-room")) || 0);
       let fits = items.length;
-      let need = whole + spare;
+      let need = whole;
       while (fits > 0 && need > room + 0.5) {
         fits -= 1;
         need -= widths[fits]!;

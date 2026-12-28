@@ -19664,8 +19664,9 @@
    bar really has, `--k2-bars-tall`, which the SelectionBar and the UnsavedBar measure into their pane and workspace;
    before that, and in the server's picture, with `--k2-bars-height`. */
 /* The number of what a bar is about, on its left: a circle to two digits, a pill from three, in digits of one width.
-   Its width follows the number of characters (`--k2-bars-chars`, on the bar). What a wider one takes stands on the
-   bar's left: the bar keeps its right end where it stood (`--k2-bars-extra`), so nothing beside the number moves. */
+   Its width follows the number of characters (`--k2-bars-chars`, on the bar). On the UnsavedBar what a wider one takes
+   stands on the bar's left: the bar keeps its right end where it stood (`--k2-bars-extra`), so nothing beside the number
+   moves. The SelectionBar holds that place inside itself (below). */
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-dialog .k2-unsaved) {
   /* the number's characters, set by the bar itself */
   --k2-bars-chars: 1;
@@ -19912,7 +19913,7 @@
   bottom: 22px;
   /* centred by layout, on whole pixels (see the UnsavedBar) */
   left: 0;
-  right: var(--k2-bars-extra);
+  right: 0;
   width: fit-content;
   margin-inline: auto;
   max-width: calc(100% - 24px);
@@ -19939,10 +19940,13 @@
   max-width: none;
   width: max-content;
 }
+/* The bar holds the place of the number's longest form, 52 px ("9999+"), beside the number: it is as wide with 1 as with
+   12,000, so it stands in the middle, its buttons stand still, and what fits it (selection-bar.tsx measures its width)
+   does not depend on the number. */
 .k2-ui .k2-selbar-count {
   display: flex;
   flex: none;
-  margin-right: 4px;
+  margin-right: calc(4px + 52px - var(--k2-bars-count));
 }
 .k2-ui .k2-selbar-acts {
   display: flex;
@@ -20052,7 +20056,7 @@
   left: auto;
   right: auto;
   align-self: center;
-  margin: auto var(--k2-bars-extra) 22px 0;
+  margin: auto 0 22px;
 }
 /* while entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach */
 .k2-ui [data-k2-resting] :is(.k2-tab, .k2-btn, .k2-chip, .k2-fbar-item) {
@@ -20061,15 +20065,8 @@
 .k2-ui [data-k2-resting] .k2-tab[aria-current] {
   border-bottom-color: var(--k2-n200);
 }
-/* the bar measures its pane: below 600 px the main action keeps its sign alone too; the words stay its name. There the
-   number also has the room of its longest form, 52 px ("9999+"), so the bar is as wide with 1 as with 12,000 */
+/* the bar measures its pane: below 600 px the main action keeps its sign alone too; the words stay its name */
 @container k2-pane (max-width: 599px) {
-  .k2-ui .k2-selbar.k2-selbar {
-    --k2-bars-extra: 0px;
-  }
-  .k2-ui .k2-selbar-count {
-    margin-right: calc(4px + max(0px, 52px - var(--k2-bars-count)));
-  }
   .k2-ui .k2-selbar-acts .k2-btn-label {
     display: none;
   }
@@ -20128,13 +20125,13 @@
     position: sticky;
     left: auto;
     right: auto;
-    margin: auto var(--k2-bars-extra) calc(16px + env(safe-area-inset-bottom, 0px)) 0;
+    margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
   }
   .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
     padding-bottom: 0;
   }
   .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
-    margin: auto var(--k2-bars-extra) calc(16px + env(safe-area-inset-bottom, 0px)) 0;
+    margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -25556,7 +25553,7 @@
   .k2-ui .k2-ws[data-k2-touch] .k2-selbar:not([data-k2-measuring]) {
     bottom: calc(var(--k2-touch-bottom) + 60px);
     left: 12px;
-    right: calc(12px + var(--k2-bars-extra));
+    right: 12px;
   }
   .k2-ui .k2-ws[data-dock] .k2-pane > .k2-scroll:has(> .k2-selbar, > .k2-unsaved) {
     --k2-touch-room: calc(140px + var(--k2-touch-bottom));

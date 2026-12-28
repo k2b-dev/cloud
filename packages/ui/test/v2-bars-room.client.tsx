@@ -14,11 +14,14 @@ declare global {
     __k2Mounted?: boolean;
     __barKind?: "unsaved" | "selection";
     __barFoot?: boolean;
+    /** A main action with long words, so the actions only just fit in a wider pane. */
+    __barLong?: boolean;
     __room: {
       fail: (reason: string) => void;
       report: (reason?: string) => void;
       count: (count: number) => void;
       toast: () => void;
+      locale: (locale: "de" | "en") => void;
     };
   }
 }
@@ -37,7 +40,9 @@ render(() => {
   const [count, setCount] = createSignal(1);
   const [reason, setReason] = createSignal("");
   const [reported, setReported] = createSignal<string>();
-  window.__room = { fail: setReason, report: setReported, count: setCount, toast: () => {} };
+  const [locale, setLocale] = createSignal<"de" | "en">("de");
+  window.__room = { fail: setReason, report: setReported, count: setCount, toast: () => {}, locale: setLocale };
+  const long = () => (locale() === "de" ? "In ein anderes Lager umbuchen" : "Move to a different warehouse");
   const save = async () => {
     if (reported() !== undefined) setReported(reason() || undefined);
     if (reason()) throw new Error(reason());
@@ -48,7 +53,7 @@ render(() => {
     setCount(0);
   };
   return (
-    <LocaleProvider locale="de">
+    <LocaleProvider locale={locale()}>
       <Workspace>
         <Pane
           label="Artikel"
@@ -84,7 +89,12 @@ render(() => {
               count={count()}
               all={{ total: 12345, selected: false, onSelect: () => {} }}
               actions={[
-                { label: "Verschieben", icon: "folder-symlink", primary: true, onClick: () => {} },
+                {
+                  label: window.__barLong ? long() : "Verschieben",
+                  icon: "folder-symlink",
+                  primary: true,
+                  onClick: () => {},
+                },
                 { label: "Drucken", icon: "printer", onClick: () => {} },
                 { label: "Endgültig löschen", icon: "trash", danger: true, onClick: () => {} },
               ]}

@@ -211,3 +211,41 @@ for (const width of [1440, 390])
       expect(await why.count()).toBe(0);
     });
   });
+
+// every width a pane may have, so that the ones where the actions only just fit are among them, in one page
+test("320 to 1100 px, long words: the selection bar keeps 12 px from both edges and nothing moves or folds as it counts", async () => {
+  await open(1100, { bar: "selection" }, async (page) => {
+    await page.evaluate(() => Object.assign(window, { __barLong: true }));
+    const wrong: string[] = [];
+    for (const locale of ["de", "en"] as const) {
+      await page.evaluate((next) => window.__room.locale(next), locale);
+      for (let width = 320; width <= 1100; width += 20) {
+        await page.setViewportSize({ width, height: 800 });
+        let first: string | undefined;
+        for (const count of [9, 999, 1000, 12345]) {
+          await page.evaluate((next) => window.__room.count(next), count);
+          await settled(page);
+          const found = await page.locator(".k2-selbar").evaluate((bar) => {
+            const own = bar.getBoundingClientRect();
+            const pane = bar.closest(".k2-pane")!.getBoundingClientRect();
+            return {
+              left: Math.round((own.left - pane.left) * 10) / 10,
+              right: Math.round((pane.right - own.right) * 10) / 10,
+              buttons: JSON.stringify(
+                [...bar.querySelectorAll("button")]
+                  .filter((button) => button.getClientRects().length > 0)
+                  .map((button) => Math.round(button.getBoundingClientRect().left)),
+              ),
+            };
+          });
+          const at = `${locale} ${width} px, ${count}`;
+          if (found.left < 11.5 || found.right < 11.5 || Math.abs(found.left - found.right) > 1)
+            wrong.push(`${at}: ${found.left} left, ${found.right} right`);
+          first ??= found.buttons;
+          if (found.buttons !== first) wrong.push(`${at}: buttons ${found.buttons}, first ${first}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+}, 90_000);
