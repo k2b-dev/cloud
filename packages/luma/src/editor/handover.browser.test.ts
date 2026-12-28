@@ -43,13 +43,13 @@ describe(`"Save" and "Export" (${browserName})`, () => {
   test("a save and an export at the same time both arrive, each says that it is busy, and only one picture is read at once", async () => {
     const { page, errors } = await open();
     await mirror(page);
-    await page.evaluate(() => {
+    await page.evaluate((size) => {
       const seen = { now: 0, most: 0 };
       Object.assign(window, { seen });
       const read = window.createImageBitmap.bind(window);
       window.createImageBitmap = (async (file: Blob) => {
-        // The page of the caller looks at finished files, which have a type. The photo came without one.
-        if (file.type) return read(file);
+        // The page of the caller looks at finished files as well.
+        if (file.size !== size) return read(file);
         seen.most = Math.max(seen.most, ++seen.now);
         await new Promise((resolve) => setTimeout(resolve, 300));
         const bitmap = await read(file);
@@ -60,7 +60,7 @@ describe(`"Save" and "Export" (${browserName})`, () => {
         };
         return bitmap;
       }) as typeof window.createImageBitmap;
-    });
+    }, photo.length);
     await next(page, { answer: "wait" });
     await tab(page, "Export").click();
     await page.getByRole("combobox", { name: "Format" }).click();
@@ -120,7 +120,8 @@ describe(`"Save" and "Export" (${browserName})`, () => {
     for (const word of ["Export", "Download started"]) {
       const download = page.waitForEvent("download");
       await exportButton(page).getByText(word, { exact: true }).click();
-      expect((await download).suggestedFilename()).toBe("Größe 2.0.jpg");
+      // WebKit on Linux gives the file "_" for a space.
+      expect((await download).suggestedFilename().replace("_", " ")).toBe("Größe 2.0.jpg");
       await exportButton(page).getByText("Download started", { exact: true }).waitFor();
     }
     expect(errors).toEqual([]);
@@ -176,21 +177,30 @@ describe(`"Save" and "Export" (${browserName})`, () => {
     await page.close();
   });
 
+  /** Drags and holds. WebKit answers before the page has the last move, which would be a new edit after the press on "Save". */
+  const drag = async (page: Page, from: [number, number], to: [number, number]) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.evaluate((end) => {
+      const arrived = new Promise<void>((resolve) =>
+        window.addEventListener("pointermove", ({ clientX }) => Math.abs(clientX - end) < 1 && resolve()),
+      );
+      Object.assign(window, { arrived });
+    }, to[0]);
+    await page.mouse.move(...to, { steps: 3 });
+    await page.evaluate(() => (window as unknown as { arrived: Promise<void> }).arrived);
+  };
   const unfinished: Record<string, (page: Page) => Promise<unknown>> = {
     "a crop under the pointer": async (page) => {
       await tab(page, "Crop").click();
       await settled(page);
       const { x, y } = (await page.locator('.luma-crop-handle[data-handle="nw"]').boundingBox())!;
-      await page.mouse.move(x + 22, y + 22);
-      await page.mouse.down();
-      await page.mouse.move(x + 122, y + 102, { steps: 3 });
+      await drag(page, [x + 22, y + 22], [x + 122, y + 102]);
     },
     "a slider under the pointer": async (page) => {
       await tab(page, "Adjust").click();
       const { x, y, width, height } = (await page.getByRole("slider", { name: "Brightness" }).boundingBox())!;
-      await page.mouse.move(x + width / 2, y + height / 2);
-      await page.mouse.down();
-      await page.mouse.move(x + width * 0.8, y + height / 2, { steps: 3 });
+      await drag(page, [x + width / 2, y + height / 2], [x + width * 0.8, y + height / 2]);
     },
     "a text that is being written": async (page) => {
       await page.keyboard.press("3");

@@ -449,7 +449,8 @@ test("a person chooses the name of the file, and the ending follows the format",
     await name.fill("Evening at the harbour");
     await page.getByRole("combobox", { name: "Format" }).click();
     await page.getByRole("option", { name: /^PNG/ }).click();
-    expect((await save(page, () => exportButton(page).click())).name).toBe("Evening at the harbour.png");
+    // WebKit on Linux gives the file "_" for a space.
+    expect((await save(page, () => exportButton(page).click())).name.replaceAll("_", " ")).toBe("Evening at the harbour.png");
   });
 }, 90_000);
 
