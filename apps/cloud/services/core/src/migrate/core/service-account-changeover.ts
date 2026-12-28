@@ -60,9 +60,9 @@ const LIVE = "(c.status = 'active' AND (c.expires_at IS NULL OR c.expires_at > n
 const HAS_LIVE_KEY = `EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = a.id AND ${LIVE})`;
 const HAS_CLIENT = "EXISTS (SELECT 1 FROM changeover_clients client WHERE client.id = a.id)";
 /** An account at an object, whatever app the object belongs to. Accounts of Code and of apps are something else. */
-const AT_OBJECT = "a.kind = 'resource_bound' AND a.owned_by_type <> 'cloud.app'";
+const AT_OBJECT = "a.app_id IS NOT NULL AND a.owned_by_type <> 'cloud.app'";
 /** The account with which an app signs in. */
-const APP_SIGN_IN = "a.kind = 'resource_bound' AND a.resource_type = 'cloud.app' AND a.resource_id = a.app_id";
+const APP_SIGN_IN = "a.resource_type = 'cloud.app' AND a.resource_id = a.app_id";
 
 const auditFrom = (action: string, target: { type: string; id: string; label: string }, metadata: string, from: string) =>
   `INSERT INTO audit.events(action, outcome, target_type, target_id, target_label, reason, metadata)
@@ -92,7 +92,8 @@ export const CHANGEOVER_STEPS: Step[] = [
             c.scopes IS NULL OR CASE WHEN a.account_access = 'owner' THEN cardinality(c.scopes) = 0
               ELSE 'admin' = ANY(c.scopes) AND NOT 'ai:inference' = ANY(c.scopes) END AS stays
           FROM auth.service_account_credentials c JOIN auth.service_accounts a ON a.id = c.service_account_id
-          WHERE c.kind = 'api_token' AND (a.account_access = 'owner' OR a.kind IN ('standalone', 'agent'))`)
+          WHERE c.kind = 'api_token' AND (a.account_access = 'owner'
+            OR (num_nonnulls(a.owned_by_user_id, a.owned_by_type) = 0 AND a.kind <> 'code'))`)
         .simple();
       await tx`CREATE INDEX ON changeover_keys(service_account_id)`.simple();
       await tx`ANALYZE changeover_keys`.simple();
@@ -163,7 +164,7 @@ export const CHANGEOVER_STEPS: Step[] = [
         .unsafe(`UPDATE auth.service_accounts app SET managed_by_app = app.app_id WHERE app.id IN (
           SELECT DISTINCT ON (a.app_id) a.id FROM auth.service_accounts a
           WHERE ${APP_SIGN_IN} AND NOT EXISTS (
-            SELECT 1 FROM auth.service_accounts managed WHERE managed.kind = 'resource_bound' AND managed.managed_by_app = a.app_id
+            SELECT 1 FROM auth.service_accounts managed WHERE managed.managed_by_app = a.app_id AND managed.managed_for_type IS NULL
           ) ORDER BY a.app_id, a.created_at, a.id)`)
         .simple(),
   },
@@ -180,7 +181,7 @@ export const CHANGEOVER_STEPS: Step[] = [
             CASE c.owner_kind WHEN 'app' THEN 'code:app:' || c.owner_app_id ELSE 'code:' || c.owner_type || ':' || c.owner_id END AS name
           FROM code.codes c
         ) owner
-        WHERE owner.service_account_id = a.id AND a.kind = 'code' AND a.owned_by_type IS NULL
+        WHERE owner.service_account_id = a.id AND a.owned_by_type IS NULL
           AND (owner.name ~ '^code:[^:]*[.][^:]*:.+$' OR owner.name LIKE 'code:app:_%')`;
       await tx`INSERT INTO changeover_disabled SELECT id FROM auth.service_accounts
         WHERE kind = 'code' AND owned_by_type IS NULL AND status = 'active'`;
@@ -215,7 +216,7 @@ export const CHANGEOVER_STEPS: Step[] = [
     run: async (tx) => {
       await tx
         .unsafe(`INSERT INTO changeover_disabled SELECT a.id FROM auth.service_accounts a
-          WHERE a.status = 'active' AND (a.account_access = 'owner' OR a.kind = 'resource_bound') AND a.managed_by_app IS NULL
+          WHERE a.status = 'active' AND (a.account_access = 'owner' OR a.app_id IS NOT NULL) AND a.managed_by_app IS NULL
             AND NOT ${HAS_LIVE_KEY} AND NOT ${HAS_CLIENT}`)
         .simple();
       await tx`UPDATE auth.service_accounts a SET status = 'disabled' FROM changeover_disabled d WHERE d.id = a.id`;

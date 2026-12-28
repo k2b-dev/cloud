@@ -82,11 +82,11 @@ Studio machine execution is retired. See [Studio retirement](/en/docs/operations
 ## Keys have no scopes of their own
 
 An API key proves which account calls. What the account may do stands in the
-access of the objects, and not a second time in the key. The key of a person or
-of an agent therefore has no scopes: `scopes` is `null` in the credential that the server reads and in
-[`auth.getCaller(c)`](/en/docs/identity/authentication). `null` means that the
-key sets no limit. An empty list is something else: it allows nothing, whoever
-owns the key.
+access of the objects, and not a second time in the key. The key of a person or of
+an agent therefore has no scopes: `scopes` is `null` in the credential that the
+server reads and in [`auth.getCaller(c)`](/en/docs/identity/authentication).
+`null` means that the key sets no limit. An empty list is something else: it
+allows nothing, whoever owns the key.
 
 These rules hold for every new API key:
 

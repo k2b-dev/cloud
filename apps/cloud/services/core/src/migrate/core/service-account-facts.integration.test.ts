@@ -10,9 +10,9 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { useTestAppRegistry } from "../../../../../../../scripts/fixtures/app-registry";
 import { meterSql } from "../../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { withoutFacts } from "../../../test/service-account-release.test-fixture";
 import { migrate as migrateCode } from "./code";
 import { migrate } from "./service-account-facts";
-import { withoutFacts } from "./service-account-release.test-fixture";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 1, 8, minute));
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

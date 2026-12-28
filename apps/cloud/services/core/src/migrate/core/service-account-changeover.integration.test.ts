@@ -10,9 +10,9 @@ import { mandates } from "@k2b/cloud/services/mandates";
 import type { SQL } from "bun";
 import { useTestAppRegistry } from "../../../../../../../scripts/fixtures/app-registry";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { toReleaseSchema } from "../../../test/service-account-release.test-fixture";
 import { migrate as migrateAuth } from "./auth";
 import { CHANGEOVER_STEPS, migrate } from "./service-account-changeover";
-import { toReleaseSchema } from "./service-account-release.test-fixture";
 
 const script = new URL("../../../scripts/count-service-accounts.ts", import.meta.url).pathname;
 const PAST = "2001-02-03T04:05:00Z";
