@@ -47,10 +47,17 @@ const settled = async (page: Page, words = "") => {
     before = place;
   }
 };
-const expectPlace = async (page: Page, expected: Place, what: string) => {
-  const place = await placeIn(page);
-  expect(place.line, what).toBe(expected.line);
-  expect(Math.abs(place.below - expected.below), what).toBeLessThanOrEqual(1);
+/** The same line stands where it stood. Asking for the first line again would name the next one when it is off by a hair. */
+const expectPlace = async (page: Page, { line, below }: Place, what: string) => {
+  const now = await page.evaluate((line) => {
+    const rows = [...document.querySelectorAll(".cm-content > .cm-line")];
+    const port = rows[0]!.closest(".k2b-scroll-area")!;
+    if (line === "the top") return port.scrollTop;
+    const row = rows.find((row) => row.textContent!.startsWith(line));
+    return row ? row.getBoundingClientRect().top - port.getBoundingClientRect().top : null;
+  }, line);
+  expect(now, `${what}: ${line} is drawn`).not.toBeNull();
+  expect(Math.abs(now! - below), `${what}: ${line} at ${now}, not ${below}`).toBeLessThanOrEqual(1);
 };
 const reload = async (page: Page) => {
   await page.reload();
