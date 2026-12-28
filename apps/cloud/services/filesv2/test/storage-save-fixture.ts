@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { sql } from "@k2b/cloud";
@@ -170,30 +170,6 @@ export async function savedCloud(fileServerOf: () => ReturnType<typeof activityF
     requests,
     /** The two stores themselves, past every check of Files. */
     stores: { filegate: root, unindexed, s3: new S3RootClient(S3_ROOT) },
-    /** Runs a script of the documentation, with the real `cld` for its profile `work`. */
-    async script(source: string, ...args: string[]): Promise<CommandResult> {
-      const bin = await mkdtemp(join(directory, "bin-"));
-      await writeFile(join(bin, "script.sh"), source);
-      const command = `${process.execPath} --no-env-file run apps/cloud/cli/src/index.ts --server ${server.url.origin} --token ${adminKey}`;
-      await writeFile(
-        join(bin, "cld"),
-        `#!/bin/sh\n[ "$1 $2" = "--profile work" ] || exit 9\nshift 2\ncd ${repoRoot} && exec ${command} "$@"\n`,
-      );
-      await chmod(join(bin, "cld"), 0o755);
-      const child = Bun.spawn({
-        cmd: ["bash", join(bin, "script.sh"), ...args],
-        env: { ...environment(), PATH: `${bin}:${process.env.PATH}` },
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ]);
-      return { exitCode, stdout, stderr };
-    },
     server,
     start,
     /** Runs `during` while `handler` sees every request first. */

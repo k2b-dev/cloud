@@ -1,12 +1,10 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { filesService as service } from "../src/service";
-import { pageScript } from "./operations-page";
 import { fillStore, localTree, type SavedCloud, savedCloud, sorted } from "./storage-save-fixture";
 
 suiteFor(
@@ -31,62 +29,6 @@ suiteFor(
     await cloud?.stop();
     setSystemTime();
   }, 30_000);
-
-  test("the scripts of the operations page save every storage, know an archived one, and fail only for a real gap", async () => {
-    const [saveFiles, checkSave] = await Promise.all([pageScript("save-files.sh"), pageScript("check-save.sh")]);
-    const quiet = await cloud.person("quiet");
-    const left = await cloud.person("left");
-    await cloud.person("without-storage");
-    const team = await cloud.group("crew", []);
-    for (const person of [quiet, left]) {
-      await provision("users", person.user.id);
-      const tree = { "Ordner/Überblick 🚀.txt": "Grüße", "a b.txt": "x", leer: null };
-      await fillStore(cloud.stores.filegate, place("users", person.user.uid), tree);
-      await service.archive(cloud.call(), { area: "cloud", kind: "users", name: person.user.uid });
-    }
-    await provision("groups", team.id);
-    await fillStore(cloud.stores.filegate, place("groups", "crew"), { "plan.txt": "Plan", "x/y.txt": "y" });
-    await sql`DELETE FROM auth.users WHERE id=${left.user.id}::uuid`;
-    const target = newFolder("all");
-    const saved = await cloud.script(saveFiles, "work", target);
-    expect(saved.stdout).toEndWith(
-      "== Not saved, or not completely:\nSwitched off: freeipa\n== Storages listed: 3, saved completely: 3\nThe save is complete.\n",
-    );
-    expect(saved.exitCode).toBe(0);
-    const storages = (await readFile(join(target, "storages.txt"), "utf8"))
-      .trimEnd()
-      .split("\n")
-      .map((address) => address.replace(/:\/$/, ""));
-    expect(storages.map((address) => address.replace(/archive\/.*/, "archive"))).toEqual([
-      "cloud/archive",
-      "cloud/archive",
-      "cloud/groups/crew",
-    ]);
-
-    // The later check agrees, until something in the folder is different.
-    const crew = join(target, "cloud/groups/crew");
-    for (const address of storages)
-      expect(await cloud.script(checkSave, join(target, address))).toEqual({
-        exitCode: 0,
-        stdout: "The save is complete and unchanged.\n",
-        stderr: "",
-      });
-    await writeFile(join(crew, "files/plan.txt"), "anders");
-    await writeFile(join(crew, "files/fremd.txt"), "fremd");
-    await rm(join(crew, "files/x/y.txt"));
-    const check = await cloud.script(checkSave, crew);
-    expect(check.exitCode).toBe(1);
-    expect(check.stdout).toEndWith("\nThe save is incomplete, or somebody changed it.\n");
-    for (const path of ["./plan.txt", "./fremd.txt", "./x/y.txt"]) expect(check.stdout).toContain(path);
-
-    // Without its archive, nothing holds what this account kept.
-    await sql`UPDATE filesv2.operations SET state='deleted' WHERE action='archive' AND name='quiet'`;
-    const lost = await cloud.script(saveFiles, "work", newFolder("lost"));
-    expect(lost.stdout).toContain("Cannot be opened: cloud/users/quiet:/ (retired)\n");
-    expect(lost.stdout).toEndWith("\nThe save is incomplete.\n");
-    expect(lost.exitCode).toBe(1);
-    await sql`UPDATE filesv2.operations SET state='complete' WHERE action='archive' AND name='quiet'`;
-  }, 60_000);
 
   test("large folders are saved in one run while others write on the same file server", async () => {
     const [busy, other, plain] = [await cloud.person("busy"), await cloud.person("other"), await cloud.person("plain")];
@@ -139,9 +81,6 @@ suiteFor(
     );
     expect(partial.stderr).not.toContain("it was added while");
     expect(partial.stdout).not.toContain("The save is complete.");
-    const check = await cloud.script(await pageScript("check-save.sh"), never);
-    expect(check.stdout).toContain("/: the file server broke off the listing");
-    expect(check.exitCode).toBe(1);
 
     // Without an index the file server keeps a listing for one minute, so no download may lie between two of its pages.
     await cloud.stores.unindexed.mkdir(cloud.prefix, { ownership: { dirMode: "0700" } });

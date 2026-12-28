@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
@@ -7,8 +7,8 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { filesService as service } from "../src/service";
 import { ownFilegate } from "./activity-filegate";
-import { pageCommands, pageScript } from "./operations-page";
-import { contentHash, fillStore, type SavedCloud, savedCloud } from "./storage-save-fixture";
+import { pageCommands } from "./operations-page";
+import { fillStore, type SavedCloud, savedCloud } from "./storage-save-fixture";
 
 suiteFor(
   "database",
@@ -55,34 +55,80 @@ suiteFor(
     setSystemTime();
   }, 30_000);
 
-  // First, because the script saves every storage that exists by then.
-  test("the script of the page saves storages with spaces around their names, and names one whose name Cloud cannot use", async () => {
+  test("storages with spaces around their names are saved each by itself, and the page names what the lists leave out", async () => {
     await cloud.newStorage("unindexed");
     const person = await cloud.person("named");
     await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
     const homes = `/data/freeipa/${cloud.prefix}/users`;
-    const script = await pageScript("save-files.sh");
-    await onDisk(`cd ${homes}; mkdir $'alt\\344' $'zz\\nThe save is complete.' gut max 'max ' ' max'; printf x > gut/x.txt
+    await onDisk(`cd ${homes}; mkdir max 'max ' ' max' 'back\\slash'; ln -s max link
       printf kurz > max/x.txt; printf hinten > 'max /x.txt'; printf vorn > ' max/x.txt'`);
-    const target = newFolder();
-    const saved = await cloud.script(script, "work", target);
-    expect(saved.exitCode).toBe(1);
-    expect(saved.stdout).toContain("Cannot be opened: cloud/users/alt\uFFFD:/ (missing)\n");
-    expect(saved.stdout).toContain("Cannot be opened: cloud/users/zz\\nThe save is complete.:/ (orphaned)\n");
-    expect(saved.stdout).toEndWith("\nThe save is incomplete.\n");
-    for (const [name, content] of Object.entries({ gut: "x", max: "kurz", "max ": "hinten", " max": "vorn" }))
-      expect(await readFile(join(target, "cloud/users", name, "files/x.txt"), "utf8")).toBe(content);
-    expect(await readFile(join(target, "saved.txt"), "utf8")).toBe(await readFile(join(target, "storages.txt"), "utf8"));
-    // One of two folders really has this name, so Cloud would open the same one twice.
-    await onDisk(`mkdir ${homes}/$'alt\\357\\277\\275'`);
-    const twice = await cloud.script(script, "work", newFolder());
-    expect(twice.stdout).toContain("Several folders have this name: cloud/users/alt\uFFFD:/\n");
-    expect(twice.exitCode).toBe(1);
+    for (const [name, content] of Object.entries({ max: "kurz", "max ": "hinten", " max": "vorn" })) {
+      const folder = newFolder();
+      expect(await get(`cloud/users/${name}:/`, folder)).toMatchObject({ exitCode: 0, stderr: "" });
+      expect(await readFile(join(folder, "files/x.txt"), "utf8")).toBe(content);
+    }
+
+    // The page names the commands that list all storages, and the one that finds storages in none of the lists.
+    const commands = await pageCommands();
+    const lists = commands
+      .find((command) => command.includes("admin inventory"))!
+      .trimEnd()
+      .split("\n");
+    expect(lists).toHaveLength(7);
+    const names: string[] = [];
+    const switchedOff: string[] = [];
+    for (const line of lists) {
+      const args = line.replace("cld --profile work filesv2 ", "").split(" ");
+      // As the page says: on with `--after`, until there is no next page.
+      for (let next: string | null = ""; next !== null; ) {
+        const listed = await cloud.cld([...args, ...(next ? ["--after", next] : [])]);
+        const page = listed.stdout ? JSON.parse(listed.stdout) : null;
+        if (page?.issue === "area_disabled" || (listed.exitCode !== 0 && listed.stderr.includes("This storage area is disabled."))) {
+          switchedOff.push(line);
+          break;
+        }
+        expect(listed.exitCode).toBe(0);
+        expect(page.issue ?? null).toBeNull();
+        names.push(...page.items.map((item: { name: string }) => item.name));
+        next = page.next;
+      }
+    }
+    expect(switchedOff).toEqual(lists.filter((line) => line.includes("--storage freeipa")));
+    for (const name of ["named", "max", "max ", " max"]) expect(names).toContain(name);
+    for (const name of ["back\\slash", "link"]) expect(names).not.toContain(name);
+    const find = commands.find((command) => command.includes("-type l"))!;
+    expect((await onDisk(find.replace("/path/to/storage", homes))).split("\n").sort()).toEqual([`${homes}/back\\slash`, `${homes}/link`]);
+  }, 60_000);
+
+  test("the command of the page for a later check names a changed and a missing file", async () => {
+    const check = (await pageCommands()).find((command) => command.includes("sha256sum"))!;
+    await cloud.newStorage("filegate");
+    const person = await cloud.person("later");
+    await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
+    const tree = { "Ordner/Überblick 🚀.txt": "Grüße", " a  b.txt": "x", "*c.txt": "c", "$(d) 'e'.txt": "d", leer: null };
+    await fillStore(cloud.stores.filegate, `${cloud.prefix}/users/later`, tree);
+    const folder = newFolder();
+    expect(await get("cloud/users/later:/", folder)).toMatchObject({ exitCode: 0 });
+    const later = async () => {
+      const child = Bun.spawn(["bash", "-c", check.replace("/path/to/save", folder)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      return { stdout, stderr, exitCode };
+    };
+    expect(await later()).toEqual({ stdout: "", stderr: "", exitCode: 0 });
+    await writeFile(join(folder, "files/ a  b.txt"), "y");
+    expect(await later()).toMatchObject({ stdout: " a  b.txt: FAILED\n", exitCode: 1 });
+    await rm(join(folder, "files/*c.txt"));
+    const both = await later();
+    expect(both.exitCode).toBe(1);
+    expect(both.stdout.trimEnd().split("\n").sort()).toEqual([" a  b.txt: FAILED", "*c.txt: FAILED open or read"]);
   }, 60_000);
 
   test("names that are not UTF-8 are counted one by one, and the command of the page finds them", async () => {
     const find = (await pageCommands()).find((command) => command.includes("grep -zavx"))!;
-    const check = await pageScript("check-save.sh");
     await onBothRoots("names", async ({ source, place, disk, indexed }) => {
       const store = storeOf(indexed);
       await fillStore(store, place, { "zwei/a.txt": "a", "viele/a.txt": "a", "einer/a.txt": "a" });
@@ -101,7 +147,6 @@ suiteFor(
       expect(first.exitCode).toBe(1);
       expect(await header(two)).toMatchObject({ files: 1, missing: 2, extra: 0 });
       expect(await readdir(join(two, "files"))).toEqual(["a.txt"]);
-      expect((await cloud.script(check, two)).exitCode).toBe(1);
 
       const five = newFolder();
       const second = await get(`${source}viele`, five);
@@ -121,7 +166,6 @@ suiteFor(
   }, 60_000);
 
   test("files that are deleted after their download are named by the same run, as by the next one", async () => {
-    const check = await pageScript("check-save.sh");
     await onBothRoots("gone", async ({ source, place, indexed }) => {
       const store = storeOf(indexed);
       const names = Array.from({ length: 42 }, (_, index) => `${String(index).padStart(2, "0")}.txt`);
@@ -141,7 +185,6 @@ suiteFor(
       expect(saved.stdout).not.toContain("The save is complete.");
       expect(saved.exitCode).toBe(1);
       expect(await header(folder)).toMatchObject({ files: 40, missing: 0, extra: 2 });
-      expect((await cloud.script(check, folder)).exitCode).toBe(1);
       expect(await readFile(join(folder, "files", "04.txt"), "utf8")).toBe("04.txt");
       const next = await get(source, folder);
       expect(next.stderr).toContain(`Not as in the storage (2):\n${gone}`);
@@ -152,7 +195,6 @@ suiteFor(
 
   test("no name changes what the terminal shows, and the page tells how to find and rename those that Cloud refuses", async () => {
     const find = (await pageCommands()).find((command) => command.includes("[[:cntrl:]]"))!;
-    const check = await pageScript("check-save.sh");
     await onBothRoots("control", async ({ source, place, disk, indexed }) => {
       const store = storeOf(indexed);
       await fillStore(store, place, { "a.txt": "a" });
@@ -189,16 +231,6 @@ suiteFor(
       const named = lines(more.map((name) => `${name}: it lies in the folder, but not in the storage`));
       const again = await get(source, folder);
       expect(again.stderr).toBe(output(named));
-      const checked = await cloud.script(check, folder);
-      const shown = checked.stdout.split("\n");
-      expect(shown.slice(0, named.length)).toEqual(named);
-      expect(shown.slice(named.length, -2)).toEqual([
-        `> ${contentHash("x")}  ./${more[0]}`,
-        `> ${contentHash("x")}  ./${more[1]}`,
-        "> folder  ./M\\r",
-      ]);
-      expect(shown.slice(-2)).toEqual(["The save is incomplete, or somebody changed it.", ""]);
-      expect(checked.exitCode).toBe(1);
 
       // The command of the page prints each one as Bash reads it. Renamed, all of them are saved.
       const paths = (await onDisk(find.replace("/path/to/storage", disk))).split("\n");
@@ -207,7 +239,6 @@ suiteFor(
       if (indexed) await store.rebuild();
       const renamed = newFolder();
       expect(await get(source, renamed)).toMatchObject({ exitCode: 0, stderr: "" });
-      expect(await cloud.script(check, renamed)).toMatchObject({ exitCode: 0, stdout: "The save is complete and unchanged.\n" });
     });
   }, 60_000);
 
