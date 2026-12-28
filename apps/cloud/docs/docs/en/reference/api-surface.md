@@ -161,6 +161,10 @@ and [named recipients](/en/docs/identity/authorization#create-and-change-grants)
 for the permission, directory, binding, and audience boundaries.
 `isRequestCredentialCurrent(c, { oauthAudience })` rechecks the credential that
 admitted a continuing request. It does not replace resource authorization.
+A change that takes long asks again before it commits, and passes its
+transaction: `isRequestCredentialCurrent(c, { db: tx })`. The check then uses no
+second connection. Ask `canUseApp(authority, app, { db: tx })` as well, because
+access to the application can end while the credential still works.
 Studio machine API routes have been retired; see [Studio retirement](/en/docs/operations/studio-retirement).
 
 `ipCountry(ip: string): Promise<IpCountryResult>` and `DBIP_ATTRIBUTION` from
