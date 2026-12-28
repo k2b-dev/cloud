@@ -969,6 +969,61 @@ test("other recipients after an answer that got lost: the person hears of the ea
   }
 }, 60_000);
 
+for (const view of views)
+  test(`at ${view.width} px the composer says that it reads the draft again, and is free again after that`, async () => {
+    const held: Route[] = [];
+    let holding = false;
+    const server = composerServer(["answer lost"], async (route, path) => {
+      if (!holding || path !== "/drafts/Draft1" || route.request().method() !== "GET") return false;
+      held.push(route);
+      return true;
+    });
+    const { page, dialog, invite, files, attach, cancel, errors, close } = await openComposer(view, server.answer);
+    const subject = page.locator('input[aria-label="Betreff"]');
+    const reading = page.getByRole("status").getByText("Liest den Entwurf neu …");
+    const busy = page.locator('[aria-busy="true"]').filter({ has: subject });
+    const unread = page.getByText("der Entwurf konnte nicht neu gelesen werden.");
+    try {
+      await invite();
+      await attach.click();
+      await dialog.getByRole("status").getByText(uncertain).waitFor();
+      holding = true;
+      await cancel();
+      // after "Cancel", and once more when the dialog is asked for: the first answer is a failure, the second one the draft
+      for (const answered of [false, true]) {
+        await reading.waitFor();
+        await busy.waitFor();
+        // a live region inside a busy part would stay silent
+        expect(await reading.evaluate((element) => element.closest('[aria-busy="true"]') === null)).toBe(true);
+        expect(await subject.isEditable()).toBe(false);
+        await shoot(page, `composer-reads-again-${view.width}`);
+        const route = held.shift();
+        if (!route) throw new Error("The draft was not read");
+        if (answered) await route.fulfill({ json: server.draft() });
+        else {
+          await route.fulfill({ status: 503, json: { code: "app_unavailable" } });
+          await unread.waitFor();
+          await page.getByRole("button", { name: "Schließen" }).last().click();
+        }
+        await reading.waitFor({ state: "detached" });
+        await busy.waitFor({ state: "detached" });
+        if (answered) break;
+        await page.locator('input[aria-label="Betreff"]:not([readonly])').waitFor();
+        await page.evaluate(() => window.inviteFromComposer());
+      }
+      await dialog.getByRole("combobox", { name: "Termin", disabled: false }).waitFor();
+      await cancel();
+      await files.waitFor();
+      await subject.fill("Messestand Halle 3");
+      expect(await subject.inputValue()).toBe("Messestand Halle 3");
+      expect(held).toEqual([]);
+      expect(server.draft().attachments).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
 test("a draft that cannot be read again says so, and nothing more is attached before it was read", async () => {
   const server = composerServer(["answer lost"]);
   const { page, dialog, invite, files, attach, cancel, errors, close } = await openComposer(views[0]!, server.answer);

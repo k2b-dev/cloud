@@ -183,6 +183,7 @@ export const mailComposerMessages = i18n.define({
       invitationOnlyOne: "Try again: there will be only one.",
       invitationChanged:
         "The event, the recipients or the sender of the mail have changed. Check its attachments: the invitation from before may be there. Trying again attaches a new one.",
+      invitationReading: "Reading the draft again …",
       invitationDraftUnread:
         "It is not certain that the invitation was attached, and the draft could not be read again. Reload the page and check the attachments.",
       event: "Event",
@@ -546,6 +547,7 @@ export const mailComposerMessages = i18n.define({
       invitationOnlyOne: "Versuche es noch einmal, sie entsteht nur einmal.",
       invitationChanged:
         "Termin, Empfänger oder Absender der Mail haben sich geändert. Prüfe ihre Anhänge: Die Einladung von vorher kann schon dabei sein. Ein neuer Versuch hängt eine neue an.",
+      invitationReading: "Liest den Entwurf neu …",
       invitationDraftUnread:
         "Es ist nicht sicher, ob die Einladung angehängt wurde, und der Entwurf konnte nicht neu gelesen werden. Lade die Seite neu und prüfe die Anhänge.",
       event: "Termin",

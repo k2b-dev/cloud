@@ -2733,12 +2733,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A narrow window keeps Send whole: the save state shows its symbol alone and keeps its words for assistive technology. */
+/* A narrow window keeps Send whole: the save state shows its symbol alone and keeps its words for assistive
+   technology. Only a draft that is read again says so, because it takes no input meanwhile. */
 .k2b-ui .mail-compose-frame {
   container: mail-compose-frame / inline-size;
 }
 @container mail-compose-frame (max-width: 599px) {
-  .k2b-ui .mail-compose-frame .mail-compose-window-status-text {
+  .k2b-ui .mail-compose-frame .mail-compose-window-status:not([data-mail-save-status="reading"]) .mail-compose-window-status-text {
     position: absolute;
     width: 1px;
     height: 1px;
