@@ -58,7 +58,26 @@ export const extractHeadingLines = (md: string | null, options: { minDepth?: num
       items.push({ level: heading.level, text: heading.text, id, line: index + 2 - heading.lines });
     }
   }
-  return items;
+  return namedApart(items);
+};
+
+/**
+ * Two headings may get the same name: "Day", "Day" and "Day 1" are day, day-1 and day-1. The first one keeps it, as every
+ * search for the name finds that one, and the other counts on to a name that no heading has.
+ */
+const namedApart = (items: HeadingLine[]): HeadingLine[] => {
+  const names = new Set(items.map(({ id }) => id));
+  if (names.size === items.length) return items;
+  const given = new Set<string>();
+  return items.map((item) => {
+    let { id } = item;
+    if (given.has(id)) {
+      for (let count = 1; names.has(id); count++) id = `${item.id}-${count}`;
+      names.add(id);
+    }
+    given.add(id);
+    return { ...item, id };
+  });
 };
 
 /**

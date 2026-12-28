@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderNotebookBook } from "./book-renderer";
+import { linkExcerpt } from "./link-excerpt";
 import { countWords, extractHeadingLines, extractOutline, extractTocFromMarkdown, hasOwnContents, headingAtLine } from "./note-insights";
 
 describe("note insights", () => {
@@ -115,6 +116,84 @@ test("line-to-heading mapping shares TOC ids and skips literal headings", () => 
   expect(headingAtLine(headings, 10)?.id).toBe("first-1");
   expect(headingAtLine(headings, 99)?.id).toBe("first-1");
   expect(headingAtLine([], 1)).toBeNull();
+});
+
+test("of two headings with the same name the first keeps it, and the other gets one that no heading has", () => {
+  const names = (...titles: string[]) => extractHeadingLines(titles.map((title) => `## ${title}`).join("\n\n")).map(({ id }) => id);
+  expect(names("Day", "Day", "Day 1")).toEqual(["day", "day-1", "day-1-1"]);
+  expect(names("Day 1", "Day", "Day")).toEqual(["day-1", "day", "day-1-1"]);
+  // a name that only one heading has stays with it
+  expect(names("Day", "Day", "Day 1", "Day 1 1")).toEqual(["day", "day-1", "day-1-2", "day-1-1"]);
+  expect(names("Section 1", "日本", "!!!")).toEqual(["section-1", "section", "section-1-1"]);
+});
+
+test("whatever the headings are called, each has a name of its own and leads to the heading that Book draws", () => {
+  // a fixed row of random numbers: a run that fails is the same one the next time
+  let seed = 6947;
+  const random = (below: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % below;
+  };
+  const titles = [
+    "Day",
+    "day",
+    "Day 1",
+    "Day 1 1",
+    "Day 2",
+    "Day-1",
+    "!!!",
+    "??",
+    "Section",
+    "Section 1",
+    "Übung",
+    "Ubung",
+    "bung",
+    "bung 1",
+  ];
+  titles.push(
+    "Größe",
+    "Grosse",
+    "Gre",
+    "日本",
+    "日本 1",
+    "1",
+    "1 1",
+    "- -",
+    "ä",
+    "é 1",
+    "Heading day 2",
+    "x".repeat(80),
+    `${"x".repeat(80)} 1`,
+  );
+  for (let round = 0; round < 400; round++) {
+    const written = Array.from({ length: 2 + random(14) }, () => ({ level: 1 + random(4), title: titles[random(titles.length)]! }));
+    const markdown = written.map(({ level, title }, index) => `${"#".repeat(level)} ${title}\n\nWords of part ${index}.`).join("\n\n");
+    const headings = extractHeadingLines(markdown);
+    expect(headings.map(({ text }) => text)).toEqual(written.map(({ title }) => title));
+    expect(new Set(headings.map(({ id }) => id)).size).toBe(headings.length);
+
+    // the names as they were counted before: the first heading with one still has it
+    const seen = new Map<string, number>();
+    const taken = new Set<string>();
+    for (const { text, id } of headings) {
+      const base = extractHeadingLines(`# ${text}`)[0]!.id;
+      const count = seen.get(base) ?? 0;
+      seen.set(base, count + 1);
+      const before = count === 0 ? base : `${base}-${count}`;
+      if (!taken.has(before)) expect(id).toBe(before);
+      taken.add(before);
+    }
+
+    // each entry of a list has the place of its own heading in Book, which is where a link to it goes, too
+    const { html, headings: drawn } = renderNotebookBook({ markdown, notebookId: "book01", noteId: "note01", locale: "en" });
+    const places = new Map(drawn.map(({ id, line }) => [line, id]));
+    const anchors = headings.map(({ line }) => places.get(line)!);
+    expect([...html.matchAll(/<h\d id="([^"]+)"/g)].map(([, id]) => id)).toEqual(anchors);
+    expect(new Set(anchors).size).toBe(headings.length);
+    expect(anchors.map((anchor) => linkExcerpt("Plan", markdown, anchor)?.text)).toEqual(
+      headings.map((_, index) => `Words of part ${index}.`),
+    );
+  }
 });
 
 test("the length counts words, not marks", () => {
