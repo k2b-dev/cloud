@@ -126,7 +126,7 @@ import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { earlyChangeWaits, followEarlyPresses, holdEarlyPresses, takeEarlySelection } from "./early-input";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
-import { entryPlace, keepEntryPlace, openingPlace } from "./entry-position";
+import { entryPlace, entryVisit, keepEntryPlace, markEntry, openingPlace } from "./entry-position";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { prepareNote, takePicture } from "./next-note";
 import {
@@ -301,11 +301,41 @@ export default function NoteEditor(props: NoteEditorProps) {
 
   let openEditor: OpenEditor | undefined;
   let placeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The mark of the entry that the open note stands on; null until it has marked it. */
+  let visit: string | null = null;
+  /** Another entry than the open note's. Its address tells nothing: two entries may show the same note. */
+  const onOtherEntry = () => {
+    const other = entryVisit();
+    return other !== null && other !== visit;
+  };
+  /** The current entry shows the open note from now on, and holds its place: null for one that nobody scrolled. */
+  const takeEntry = (place: ReadingPlace | null) => {
+    clearTimeout(placeTimer);
+    visit = markEntry();
+    keepEntryPlace(current().noteId, place);
+  };
+  const placeNow = () => openEditor?.place() ?? null;
   /** Back and Forward move the history before the note, so its entry may already belong to the next one. */
   const keepPlace = () => {
     clearTimeout(placeTimer);
-    const place = window.location.href === shownHref ? openEditor?.place() : null;
+    if (window.location.href !== shownHref || (visit && onOtherEntry())) return;
+    visit = markEntry();
+    const place = placeNow();
     if (place) keepEntryPlace(current().noteId, place);
+  };
+  /** Back or Forward led to another entry with the address of the open note. */
+  const showEntry = () => {
+    const { noteId } = current();
+    const place = entryPlace(noteId);
+    const heading = place ? null : headingFromHash(window.location.hash);
+    setLinkedHeading(heading ? { noteId, id: heading } : null);
+    if (!heading) openEditor?.show(place ?? "top");
+    takeEntry(place);
+  };
+  /** An entry that Back or Forward arrived on goes to the open note, which stays. */
+  const keepOnEntry = () => {
+    navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+    takeEntry(placeNow());
   };
   /** The history entry of the open note keeps where the person reads. Returns what to call when they scrolled or the note moved. */
   const followPlace = (editor: OpenEditor) => {
@@ -495,7 +525,7 @@ export default function NoteEditor(props: NoteEditorProps) {
       // Read-only opens another note through the shell; the open note stays, so a link to its heading opens in place.
       if (target.noteShortId !== current().noteId || (mode && mode !== "readonly")) return { kind: "fallback" };
     } else if (mode && mode !== "write") return { kind: "fallback" };
-    if (!traversal) stayOnNotebookPage(shownHref);
+    if (!traversal && stayOnNotebookPage(shownHref)) takeEntry(placeNow());
     const stays = target.noteShortId === current().noteId;
     if (stays && !traversal) keepPlace();
     const returnsTo = traversal ? entryPlace(target.noteShortId) : place;
@@ -510,12 +540,16 @@ export default function NoteEditor(props: NoteEditorProps) {
         write: traversal || write === "replace" ? "replace" : "push",
         place: returnsTo,
       });
-      if (traversal) navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+      if (traversal) keepOnEntry();
       return { kind: "superseded" };
     }
     if (result.kind === "applied") {
       shownHref = new URL(result.href, window.location.href).href;
-      if (stays && traversal && (returnsTo || !headingFromHash(target.hash))) openEditor?.show(returnsTo ?? "top");
+      const heading = headingFromHash(target.hash);
+      if (stays && traversal && (returnsTo || !heading)) openEditor?.show(returnsTo ?? "top");
+      if (window.location.href === shownHref) takeEntry(returnsTo ?? (stays && !heading ? placeNow() : null));
+      // The caller adds the entry in a moment; the note marks it when it first keeps its place.
+      else visit = null;
     } else if (result.kind === "superseded" && pendingGuardedNavigations === 0) guard?.releaseLeave();
     return result;
   };
@@ -525,9 +559,9 @@ export default function NoteEditor(props: NoteEditorProps) {
   const keepEditing = () => {
     if (pendingGuardedNavigations) {
       navigation.cancel();
-      if (window.location.href !== shownHref) navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+      if (window.location.href !== shownHref) keepOnEntry();
     }
-    stayOnNotebookPage(shownHref, shell);
+    if (stayOnNotebookPage(shownHref, shell)) takeEntry(placeNow());
   };
 
   onMount(() => {
@@ -555,13 +589,14 @@ export default function NoteEditor(props: NoteEditorProps) {
     };
 
     const onPopState = () => {
-      // A Back that lands on the address already shown, such as a closing sheet leaving its history entry, moves
-      // nothing: no heading jump, no reload. A note still loading from an earlier Back is dropped, so the editor stays
-      // with the address.
+      // The open note has this address, so nothing loads, and a note still loading from an earlier Back is dropped. A
+      // closing sheet that leaves its history entry moves nothing; another visit of the note has a place of its own.
       if (window.location.href === shownHref) {
         navigation.cancel();
         // The entry a failed Back or Forward arrived on is left behind: its retry adds one here.
         setRetry((failed) => failed && { ...failed, write: "push" });
+        if (onOtherEntry()) showEntry();
+        else keepPlace();
         return;
       }
       void navigateSoft(window.location.href, undefined, { traversal: true }).then((result) => {
@@ -637,7 +672,11 @@ export default function NoteEditor(props: NoteEditorProps) {
               onClick: () => {
                 const { href, write, place } = failed();
                 void navigateSoft(href, write, { place }).then((result) => {
-                  if (result.kind === "fallback") void swapPage(href, { replace: write === "replace" });
+                  if (result.kind !== "fallback") return;
+                  if (write === "push") return void swapPage(href);
+                  // As Back does where the editor cannot open the note: the entry keeps its place through the reload.
+                  navigate(href, { replace: true, scroll: "manual", viewTransition: false });
+                  window.location.reload();
                 });
               },
             }}

@@ -466,32 +466,38 @@ export const startNoteServer = async () => {
         // A Windows line end counts as one, as in `loadBookBlockPreview`.
         return Response.json(blocksOf((draft ?? serverState.openedText).replace(/\r\n?/g, "\n"), draft === null ? "readonly" : "write"));
       }
-      const { text: note, snapshot: served } = url.searchParams.has("given")
-        ? { text: serverState.given, snapshot: snapshot(serverState.given) }
-        : notes[
-            (
-              [
-                "short",
-                "many",
-                "long",
-                "headings",
-                "chart",
-                "bars5",
-                "bars15",
-                "bars30",
-                "print",
-                "parity",
-                "kinds",
-                "press",
-                "signs",
-              ] as const
-            ).find((name) => url.searchParams.has(name)) ?? "markdown"
-          ];
+      // A page of another note, as after a reload there. The address does not say how to draw it.
+      const noteId = /^\/app\/notebooks\/book01\/notes\/(\w+)$/.exec(url.pathname)?.[1] ?? "note01";
+      const otherNote = serverState.others[noteId];
+      if (otherNote !== undefined) for (const name of ["lastChange", "kinds", "anew"]) url.searchParams.set(name, "");
+      const given = url.searchParams.has("given") ? serverState.given : otherNote;
+      const { text: note, snapshot: served } =
+        given !== undefined
+          ? { text: given, snapshot: snapshot(given) }
+          : notes[
+              (
+                [
+                  "short",
+                  "many",
+                  "long",
+                  "headings",
+                  "chart",
+                  "bars5",
+                  "bars15",
+                  "bars30",
+                  "print",
+                  "parity",
+                  "kinds",
+                  "press",
+                  "signs",
+                ] as const
+              ).find((name) => url.searchParams.has(name)) ?? "markdown"
+            ];
       // Only the page itself names the note; other requests, such as the icon, fall through to the default one.
-      const inShell = url.pathname === "/app/notebooks/book01/notes/note01";
+      const inShell = otherNote !== undefined || url.pathname === "/app/notebooks/book01/notes/note01";
       if (url.pathname === "/" || inShell) {
         serverState.snapshot = served;
-        serverState.openedId = "note01";
+        serverState.openedId = noteId;
         serverState.openedText = note;
       }
       const mode = url.searchParams.get("mode") === "source" ? "source" : "rich";
@@ -523,7 +529,7 @@ export const startNoteServer = async () => {
       const props = {
         ...(notePage ? change : {}),
         early,
-        noteId: "note01",
+        noteId,
         noteTitle: "Wochenplan",
         notebookId: "book01",
         notebookName: "Team",
@@ -539,10 +545,10 @@ export const startNoteServer = async () => {
         readOnly,
         canWrite: !readOnly,
         initialAnnotations: annotations,
-        initialHref: "/app/notebooks/book01/notes/note01",
+        initialHref: `/app/notebooks/book01/notes/${noteId}`,
         initialDetail: {
           noteAuthors: { createdBy: null, lastEditedBy: null },
-          noteId: "note01",
+          noteId,
           noteTitle: "Wochenplan",
           contentMd: note,
           createdAt: "2026-10-01T00:00:00.000Z",
@@ -612,7 +618,7 @@ export const startNoteServer = async () => {
         annotations,
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
-      const previewProps = { noteId: "note01", view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<
+      const previewProps = { noteId, view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<
         typeof NotePreview
       >;
       const serialize = (value: object) => JSON.stringify(toJSON(value)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");

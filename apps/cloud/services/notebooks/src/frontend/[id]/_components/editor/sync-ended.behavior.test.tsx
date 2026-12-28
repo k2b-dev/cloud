@@ -1073,7 +1073,7 @@ describe("sync ended editor recovery", () => {
     expect(routeGet).toHaveBeenCalledTimes(1);
     expect(editor.providers[0]!.dispose).toHaveBeenCalledTimes(1);
     expect(window.location.pathname + window.location.search).toBe(otherHref);
-    expect(window.history.state).toEqual({ back: true });
+    expect(window.history.state).toMatchObject({ back: true });
     expect(window.history.length).toBe(length);
   });
 
@@ -1093,7 +1093,7 @@ describe("sync ended editor recovery", () => {
     retry()!.click();
     await waitFor(() => window.location.pathname + window.location.search === otherHref, 3000);
     expect(window.location.pathname + window.location.search).toBe(otherHref);
-    expect(window.history.state).toEqual({ back: true });
+    expect(window.history.state).toMatchObject({ back: true });
     expect(window.history.length).toBe(length);
   });
 

@@ -3,12 +3,15 @@ import { previewReadingPosition, type ReadingPlace } from "./reading-position";
 
 /**
  * Where a note was read stands in its history entry, so Back, Forward and a reload return there. This file holds the
- * rule: a note opens where the person has scrolled its early view, else at the place its entry keeps, else at the
- * heading its address names, else at its top. Each note writes and reads only its own place, also in an entry that
- * another note left to it, as after a Back that failed. An entry without a place is one nobody scrolled in: the top is a
- * place like any other.
+ * rule: an entry holds the place of the note it shows from the moment it shows it, and a step to another entry goes to
+ * the place of that entry, also when both show the same note at the same address. A note opens where the person has
+ * scrolled its early view, else at the place its entry keeps, else at the heading its address names, else at its top.
+ * Each note writes and reads only its own place, also in an entry that another note left to it, as after a Back that
+ * failed. An entry without a place is one nobody scrolled in: the top is a place like any other.
  */
 const KEY = "notebooks.reading";
+/** Tells two entries with the same address apart. The entry of a dialog copies it, and so belongs to the one below. */
+const VISIT = "notebooks.visit";
 
 const recordOf = (value: unknown): Record<string, unknown> => (value !== null && typeof value === "object" ? { ...value } : {});
 const placesOf = () => recordOf(recordOf(window.history.state)[KEY]);
@@ -21,13 +24,34 @@ export const entryPlace = (noteId: string): ReadingPlace | null => {
   return typeof line === "number" && Number.isInteger(line) && line > 0 && typeof into === "number" ? { line, into } : null;
 };
 
-export const keepEntryPlace = (noteId: string, place: ReadingPlace) => {
-  if (JSON.stringify(placesOf()[noteId]) === JSON.stringify(place)) return;
+const addToEntry = (state: Record<string, unknown>) => {
   try {
-    window.history.replaceState({ ...recordOf(window.history.state), [KEY]: { ...placesOf(), [noteId]: place } }, "");
+    window.history.replaceState({ ...recordOf(window.history.state), ...state }, "");
   } catch {
     // A browser limits how often a page may write its history. The next scroll keeps the place.
   }
+};
+
+/** Null takes away a place from an earlier visit. */
+export const keepEntryPlace = (noteId: string, place: ReadingPlace | null) => {
+  const { [noteId]: kept = null, ...others } = placesOf();
+  if (JSON.stringify(kept) === JSON.stringify(place)) return;
+  addToEntry({ [KEY]: place ? { ...others, [noteId]: place } : others });
+};
+
+/** The mark of the current entry; null for one that no note has taken yet. */
+export const entryVisit = (): string | null => {
+  const visit = recordOf(window.history.state)[VISIT];
+  return typeof visit === "string" ? visit : null;
+};
+
+/** Marks the current entry, unless it has a mark, and returns its mark. */
+export const markEntry = (): string => {
+  const marked = entryVisit();
+  if (marked) return marked;
+  const visit = Math.random().toString(36).slice(2);
+  addToEntry({ [VISIT]: visit });
+  return visit;
 };
 
 const scrollerOf = (preview: HTMLElement) => preview.querySelector<HTMLElement>(".k2b-scroll-area");
