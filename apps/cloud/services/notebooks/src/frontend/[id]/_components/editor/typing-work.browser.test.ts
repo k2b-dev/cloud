@@ -46,20 +46,20 @@ const typed = async (page: Page) => {
   return { keys: summary(keys), after: summary(after) };
 };
 
-const READS_AFTER_A_PAUSE = 6;
+const READS_AFTER_A_PAUSE = 1;
 /** Each kind of block that is found in the text looks for its own once the button is up. */
-const READS_FOR_A_CLICK = 6;
+const READS_FOR_A_CLICK = 3;
 /** The toolbar checks that its tab stop is still shown, once for each state it takes; it has 26 controls. */
 const BOXES_FOR_A_CLICK = 4;
 /** Each kind of block that is found in the text looks for its own once. */
-const READS_FOR_A_KEY = 8;
-/** Previews, notices, diagrams, anchors and data blocks: each is taken out and put in again once, because it moved. */
-const BLOCKS_FOR_A_KEY = 20;
+const READS_FOR_A_KEY = 6;
+/** Notices and anchors: each is taken out and put in again once, because it moved. */
+const BLOCKS_FOR_A_KEY = 6;
 
-const NOTHING = { updates: 0, withoutEdit: [], selections: 0, cellCarets: 0, tables: 0, toolbarBoxes: 0 };
+const NOTHING = { updates: 0, withoutEdit: [], selections: 0, cellCarets: 0, tables: 0, drawn: 0, toolbarBoxes: 0 };
 const LIMITED = { noteReads: expect.any(Number), blocks: expect.any(Number) };
 
-/** One change to the editor for each key, and no table drawn again. */
+/** One change to the editor for each key, and no table and no block of `drawn-blocks.ts` drawn again. */
 const expectKeys = (work: ReturnType<typeof summary>, keys: number) => {
   expect(work).toEqual({ ...NOTHING, ...LIMITED, updates: keys, selections: keys });
   expect(work.noteReads).toBeLessThanOrEqual(READS_FOR_A_KEY * keys);
@@ -124,6 +124,7 @@ test("a click into a table cell places the caret once and measures only the tool
       noteReads: expect.any(Number),
       blocks: 0,
       tables: 0,
+      drawn: 0,
     });
     expect(click.noteReads).toBeLessThanOrEqual(READS_FOR_A_CLICK);
     expect(toolbarBoxes).toBeLessThanOrEqual(BOXES_FOR_A_CLICK);
@@ -207,5 +208,6 @@ const summary = ({
   ...counts
 }: EditorWork) => {
   const tables = otherBlocks.filter((block) => block.startsWith("k2b-ste-table")).length;
-  return { ...counts, tables, blocks: otherBlocks.length - tables };
+  const drawn = otherBlocks.filter((block) => block.includes("cm-drawn-block")).length;
+  return { ...counts, tables, drawn, blocks: otherBlocks.length - tables - drawn };
 };

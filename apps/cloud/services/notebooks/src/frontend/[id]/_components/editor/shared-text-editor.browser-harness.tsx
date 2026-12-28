@@ -324,7 +324,9 @@ function Harness() {
         if (!current) throw new Error("Editor not ready");
         // CodeMirror places every line from its height map; each drawn block must sit where the map says.
         const children = [...current.contentDOM.children].filter((child) => !child.classList.contains("cm-gap"));
-        return current.viewportLineBlocks.flatMap((block, index) => {
+        // A block that begins behind an indentation shares its line with it.
+        const blocks = current.viewportLineBlocks.flatMap((block) => (Array.isArray(block.type) ? block.type : [block]));
+        return blocks.flatMap((block, index) => {
           const child = children[index];
           const box = child?.getBoundingClientRect();
           // A relative offset moves only the drawing, not the lines after it.

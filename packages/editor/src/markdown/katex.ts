@@ -53,7 +53,7 @@ class InlineMathWidget extends HtmlWidget {
 
 /** The space a formula takes: KaTeX writes the height of every line into its struts, and its stylesheet leaves room around. */
 const formulaHeight = (html: string): number => {
-  const struts = [...html.matchAll(/class="strut" style="height:([\d.]+)em/g)].map(([, height]) => Number(height));
+  const struts = [...html.matchAll(/class="katex-strut" style="height:([\d.]+)em/g)].map(([, height]) => Number(height));
   return Math.max(FORMULA_LINE, ...struts.map((height) => height * FORMULA_FONT)) + FORMULA_PADDING;
 };
 const FORMULA_LINE = 23.2;

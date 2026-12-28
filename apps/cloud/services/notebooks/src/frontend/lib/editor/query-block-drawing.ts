@@ -18,7 +18,7 @@ export const notebookBlockDrawing = (notebookId: string) => ({
       // The block's frame, its row of controls and the title; then the map itself, which is lower on a phone (app.css).
       get estimatedHeight() {
         const phone = window.innerWidth <= 600;
-        const frame = 94 + 30 + 10;
+        const frame = 82 + 30 + 10;
         return map.route && !map.pins.length
           ? frame + (phone ? 200 : 240)
           : frame + (search ? 38 + 10 : 0) + (phone ? 230 : 320) + 10 + 176;

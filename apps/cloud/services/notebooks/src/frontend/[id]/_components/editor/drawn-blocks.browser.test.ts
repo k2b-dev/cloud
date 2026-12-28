@@ -84,8 +84,6 @@ for (const [index, width] of [1440, 390].entries())
       for (const kind of mine) {
         moved[kind] = 0;
         const rest = async () => {
-          // A picture opens its large view.
-          while (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
           await page.evaluate((text) => {
             window.noteHarness.placeCaret(text, 0);
             window.noteHarness.showText(text);
@@ -106,8 +104,10 @@ for (const [index, width] of [1440, 390].entries())
                 const x = place === "left" ? box.left + 4 : place === "right" ? box.right - 3 : box.left + box.width / 2;
                 const y = box.top + box.height / 2;
                 const target = document.elementFromPoint(x, y);
-                // A link leaves the note and a button does its own work.
-                return target?.closest("a, button, input, [data-tag], .cm-tag-pill") || !element.contains(target) ? null : { x, y };
+                // A link leaves the note, a picture opens its large view and a button does its own work.
+                return target?.closest("a, button, input, [data-tag], .cm-tag-pill, .cm-image-widget") || !element.contains(target)
+                  ? null
+                  : { x, y };
               },
               [begins(kind), block, place] as const,
             );
@@ -161,12 +161,19 @@ test.each(Object.entries(BLOCKS))(
       expect(await text()).toBe(note);
     };
     try {
+      // The editor empties what a screen reader reads after a moment.
+      await page.evaluate(() => {
+        const said: string[] = [];
+        Reflect.set(window, "said", said);
+        const element = document.querySelector(".cm-announced")!;
+        new MutationObserver(() => said.push(element.textContent!)).observe(element, { childList: true });
+      });
       // Down onto it, down past it, and up again.
       await caret("Above", 5);
       await page.keyboard.press("ArrowDown");
       expect(await marked()).toBe(1);
       const name = await page.locator(".cm-drawn-block").getAttribute("aria-label");
-      expect(await page.locator(".cm-announced").textContent()).toContain(name!);
+      expect(await page.evaluate(() => Reflect.get(window, "said"))).toContain(name!);
       await page.keyboard.press("ArrowDown");
       expect(await marked()).toBe(0);
       await type("x1", "leaving it downwards");

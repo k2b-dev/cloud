@@ -149,13 +149,8 @@ test.each([1, 2, 3])(
           `the focus is in the note after ${done.join(" ")}`,
         ).toBe(true);
       }
-      let before = "";
-      for (let step = 0; step < STEPS * 3; step++) {
-        const now = await text();
-        if (now === before) break;
-        before = now;
-        await page.evaluate(() => window.noteHarness.undo());
-      }
+      const start = () => note.replace("# Two people", `# Two people${theirs}`).replace("Switch here.", switched);
+      for (let step = 0; step < STEPS * 3 && (await text()) !== start(); step++) await page.evaluate(() => window.noteHarness.undo());
       if (switched !== "Switch here.") await actions.peerSwitch();
       expect(await text(), done.join(" ")).toBe(note.replace("# Two people", `# Two people${theirs}`));
       for (let open = await page.locator(".cm-block-source-toggle button").count(); open > 0; open--) await actions.close();

@@ -262,8 +262,10 @@ class PreviewDrawing implements BlockDrawing {
       const own = typeof height === "number" ? height : Number(/--notebook-chart-height:([\d.]+)px/.exec(this.drawing ?? "")?.[1] ?? 0);
       return 34 + (this.chart.subtitle ? 44 : 28) + 8 + (this.chart.kind === "stat" ? 160 : Math.max(288, own));
     }
-    // Contents are lines of text: the widget's 34px, the 28px row of the source switch and the list's margins around them.
-    if (this.block.type === "toc") return 94 + 25.6 * Math.max(1, this.drawing?.match(/<li[ >]/g)?.length ?? this.headings);
+    // Contents and a list of notes are lines of text: the widget's 34px, the 28px row of the source switch and the
+    // list's margins around them.
+    const lines = this.drawing?.match(/<li[ >]/g)?.length ?? this.headings;
+    if (this.block.type === "toc" || lines) return 94 + 25.59 * Math.max(1, lines);
     // Query tables have 14px / 21px text, 16px cell padding and row dividers;
     // the 28px source switch, widget padding/border and table spacing add 69px, the space around the frame 16px.
     // The truncated count paragraph inherits 16px / 1.6 text (25.6px) in
