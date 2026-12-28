@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
+import { bindProcessSync, redis, sql, unbindProcessSync } from "@k2b/cloud";
 import { formatAppKey } from "@k2b/cloud/app-key";
 import { CodeFileRefSchema } from "@k2b/cloud/code";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
@@ -32,11 +32,12 @@ import { readGeneratedFile } from "../src/code/files/cache";
 import { createCodeResourceContext } from "../src/code/permissions";
 import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
+import { startCodeRun } from "../src/code/scheduling";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
 import { CODE_SETTINGS, codeSettings } from "../src/code/settings";
 import { decideCodeVersion, startCodeVersionApprovals } from "../src/code/versions";
 import { app as coreApp } from "../src/config";
-import { publishProvider } from "./code-file-runtime.test-fixture";
+import { importsApp, publishProvider } from "./code-file-runtime.test-fixture";
 
 // Explicit opt-in probe: this needs Docker and the installed production AppArmor profile.
 // It is not part of the infrastructure-only Core integration suite.
@@ -49,6 +50,24 @@ if (Bun.argv.includes("--help")) {
 const root = resolve(import.meta.dir, "../../../../..");
 const image = "cloud-runner:code-file-runtime-acceptance";
 const issuer = "https://cloud.example";
+const LARGE_BYTES = 40 * 1024 * 1024;
+/** The generator of the script itself, so that the test hashes the same text without keeping it. */
+const largePieces = `function* largePieces(): Generator<string> {
+  let left = ${LARGE_BYTES};
+  for (let index = 0; left > 0; index++) {
+    const piece = index + ";Grüße 😀;" + "x".repeat(9973) + "\\r\\n";
+    const size = new TextEncoder().encode(piece).length;
+    if (size > left) { yield "y".repeat(left); return; }
+    left -= size;
+    yield piece;
+  }
+}`;
+const largeHash = () => {
+  const hash = new Bun.CryptoHasher("sha256");
+  const make: () => Generator<string> = new Function(`${largePieces.replace(": Generator<string>", "")}; return largePieces;`)();
+  for (const piece of make()) hash.update(piece);
+  return hash.digest("hex");
+};
 registerSettings(toLegacySettingDefs(CODE_SETTINGS));
 
 async function docker(...args: string[]) {
@@ -73,6 +92,7 @@ suiteFor(
     let runsStarted = false;
     let directory: string | undefined;
     let server: ReturnType<typeof Bun.serve> | undefined;
+    let importsServer: ReturnType<typeof Bun.serve> | undefined;
     let container: string | undefined;
     let network: string | undefined;
     let phase = "setup";
@@ -129,7 +149,7 @@ suiteFor(
           },
         },
         locale: "en",
-        signal: AbortSignal.timeout(90_000),
+        signal: AbortSignal.timeout(200_000),
       };
       const key = APP_KEY_FIXTURES[0];
       const enrollment = await appKeys.register({ actor: user, appId: "runner", publicKey: key.publicKey });
@@ -157,7 +177,15 @@ suiteFor(
       server = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request, server) => router.fetch(request, server) });
       process.env.CLOUD_CORE_INTERNAL_ORIGIN = `http://${gateway}:${server.port}`;
       invalidateIdentityRuntimeConfig();
-      await publishProvider(coreApp.meta, coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN);
+      const imports = importsApp();
+      const importsProvider = acceptanceProvider("imports", imports.definitions);
+      importsServer = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request) => importsProvider.fetch(request) });
+      const importsMeta = { ...coreApp.meta, id: "imports", name: "Imports", routes: ["/api/imports"], access: { kind: "signedIn" } };
+      const publish = async () => {
+        await publishProvider(coreApp.meta, coreProvider, `http://${gateway}:${server!.port}`);
+        await publishProvider(importsMeta, importsProvider, `http://${gateway}:${importsServer!.port}`);
+      };
+      await publish();
       expect((await router.request(`http://core.test${RUNNER_PATHS.config}`, { method: "POST", body: "{}" })).status).toBe(401);
       container = await docker(
         "run",
@@ -207,7 +235,22 @@ suiteFor(
       phase = "create and check Code";
       const text = '<invoice note="Grüße 😀">\r\n100.00</invoice>\n';
       const inputLimit = await codeSettings.get("core.code.payload_bytes");
-      const source = `import { app, core, CodeError } from "@sdk";
+      const source = `import { app, core, imports, CodeError } from "@sdk";
+${largePieces}
+app.schedule({ cron: "0 0 1 1 *", name: "large" }, async () => {
+  const file = await core.file.text.fromPieces.v1({ name: "large.txt", mediaType: "text/plain", pieces: largePieces() });
+  await imports.import({ file, idempotencyKey: "large" });
+});
+app.schedule({ cron: "0 0 1 1 *", name: "refused" }, async () => {
+  const seen: string[] = [];
+  const attempt = async (rows: Generator<{ text: string }>) => {
+    try { await core.file.sheet.rowsToCsv.v1({ name: "refused.csv", rows }); seen.push("created"); }
+    catch (error) { seen.push(error instanceof CodeError ? error.code + " " + error.message : String(error)); }
+  };
+  await attempt((function* () { yield { text: "private-content" }; throw new Error("The source broke."); })());
+  await attempt((function* () { while (true) yield { text: "private-content".repeat(5000) }; })());
+  console.log(JSON.stringify(seen));
+});
 app.get("/", async c => {
   const file = await core.file.text.fromText.v1({ name: "invoice.xml", mediaType: "application/xml; charset=utf-8", text: ${JSON.stringify(text)} });
   const rejected: string[] = [];
@@ -291,6 +334,56 @@ export default app;`;
       expect(new Uint8Array(await stored.arrayBuffer())).toEqual(new TextEncoder().encode(text));
       expect((await readGeneratedFile(grant.stream, generatedContext)).status).toBe(410);
       expect(await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND state='succeeded'`).toHaveLength(1);
+      phase = "write a large file in pieces";
+      const finished = async (entrypoint: string) => {
+        await publish();
+        const { runId } = await startCodeRun({ codeId, entrypoint, idempotencyKey: entrypoint }, createCodeResourceContext(context));
+        const before = process.memoryUsage.rss();
+        let script = 0;
+        let coreMemory = 0;
+        while (true) {
+          const [run] = await sql<
+            { state: string; console_output: unknown }[]
+          >`SELECT state,console_output FROM code.runs WHERE id=${runId}::uuid`;
+          if (run && !["queued", "running"].includes(run.state)) {
+            const calls = await sql<
+              { call: { capability: string }; result: unknown }[]
+            >`SELECT call,result FROM code.calls WHERE run_id=${runId}::uuid ORDER BY ordinal`;
+            return { runId, state: run.state, output: JSON.stringify(run.console_output), calls, script, coreMemory };
+          }
+          coreMemory = Math.max(coreMemory, process.memoryUsage.rss() - before);
+          const processes = await docker("exec", container!, "sh", "-c", "grep -hE '^(Name|VmHWM):' /proc/[0-9]*/status || true");
+          for (const [, kilobytes] of processes.matchAll(/^Name:\s+workerd\nVmHWM:\s+(\d+) kB$/gm))
+            script = Math.max(script, Number(kilobytes) * 1024);
+          await Bun.sleep(100);
+        }
+      };
+      const large = await finished("large");
+      const mebibytes = (bytes: number) => Math.round(bytes / 1024 / 1024);
+      console.log(
+        `40 MiB in a lasting script: script process ${mebibytes(large.script)} MiB at most, Core ${mebibytes(large.coreMemory)} MiB more resident than before`,
+      );
+      expect(large.state).toBe("succeeded");
+      expect(imports.imported).toEqual([{ name: "large.txt", bytes: LARGE_BYTES, sha256: largeHash() }]);
+      // The pieces are not calls: the run shows one file with its name and size, what became of it and, as for every file, that it was read.
+      expect(large.calls.map(({ call }) => call.capability)).toEqual([
+        "core.file.text.from-pieces.v1",
+        "imports.import",
+        "core.file.text.from-pieces.v1",
+      ]);
+      expect(JSON.stringify(large.calls)).toContain(`"size":${LARGE_BYTES}`);
+      expect(JSON.stringify(large.calls)).not.toContain("Grüße");
+      expect(large.script).toBeGreaterThan(0);
+      expect(large.script).toBeLessThan(128 * 1024 * 1024);
+      phase = "refuse a broken and an endless generator";
+      const refused = await finished("refused");
+      expect(refused.state).toBe("succeeded");
+      expect(refused.output).toContain("The source broke.");
+      expect(refused.output).toContain("code_file_size_limit The file is larger than 50 MiB");
+      expect(refused.output + JSON.stringify(refused.calls)).not.toContain("private-content");
+      expect(refused.calls).toHaveLength(0);
+      for (const { runId } of [large, refused]) expect(await redis.send("EXISTS", [`code:generated-pieces:v1:${runId}`])).toBe(0);
+      expect(seen.has(RUNNER_PATHS.pieces)).toBe(true);
       for (const path of [
         RUNNER_PATHS.config,
         RUNNER_PATHS.fetch,
@@ -330,6 +423,7 @@ export default app;`;
           if (runsStarted) await codeRunOutbox.stop();
         },
         () => server?.stop(true),
+        () => importsServer?.stop(true),
         async () => {
           if (network) await docker("network", "rm", network);
         },
@@ -366,5 +460,5 @@ export default app;`;
       }
       if (errors.length) throw new AggregateError(errors, "Native runner cleanup failed");
     }
-  }, 240_000);
+  }, 400_000);
 });

@@ -1,4 +1,4 @@
-import { CODE_OUTPUT_OPERATION, CODE_REQUEST_LIMITS, type CodeRouteResponse } from "@k2b/cloud/code";
+import { CODE_FILE_PIECES_OPERATION, CODE_OUTPUT_OPERATION, CODE_REQUEST_LIMITS, type CodeRouteResponse } from "@k2b/cloud/code";
 import type { RunnerBridge, RunnerCallResponse, RunnerConfig, RunnerLease, RunnerLeaseProof, RunnerOutcome } from "@k2b/cloud/code/runner";
 import {
   RunnerCallError,
@@ -13,6 +13,7 @@ import { executeChatJob } from "./chat-job";
 import type { RunnerEngine } from "./engine";
 import { executeRunnerJob } from "./jobs";
 import { RunnerOutput } from "./output";
+import { createRunnerPieces } from "./pieces";
 
 const proof = ({ runId, generation, token }: RunnerLease): RunnerLeaseProof => ({ runId, generation, token });
 const pause = (ms: number, signal: AbortSignal) =>
@@ -186,6 +187,7 @@ export class Runner {
       if (!this.bridge.output) throw new Error("runner_output_unavailable");
       await this.bridge.output({ ...proof(lease), batch }, controller.signal);
     }, proof(lease));
+    const pieces = createRunnerPieces(this.bridge, proof(lease), controller.signal, this.#config.retryMs);
     let outcome: RunnerOutcome = "failed";
     let response: CodeRouteResponse | undefined;
     let calls = 0;
@@ -252,6 +254,7 @@ export class Runner {
               await output.write(input);
               return null;
             }
+            if (operation === CODE_FILE_PIECES_OPERATION) return await pieces(input);
             try {
               result = await this.bridge.call({ ...proof(lease), operation, input }, controller.signal);
             } finally {
