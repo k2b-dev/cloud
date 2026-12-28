@@ -41,6 +41,14 @@ for (const kind of Object.keys(NOTE_BLOCKS) as NoteBlockKind[])
     expect(drawn).not.toContain(sample.split("\n")[0]!.replaceAll("&", "&amp;").replaceAll('"', "&quot;"));
   });
 
+test("a block at an edge of the note gets no empty line beside it, which only a person who writes there needs", async () => {
+  const [formula, data] = ["$$\na = 1\n$$", ":::data\nstatus: planned\n:::"];
+  const lines = (text: string) => texts(html(text), "[data-line].notebook-note-preview__line");
+  expect(await lines(`${data}\n\nWords below.`)).toEqual(["", "Words below."]);
+  expect(await lines(`Words above.\n\n${data}`)).toEqual(["Words above.", ""]);
+  expect(await lines(`${formula}\n${data}`)).toEqual([]);
+});
+
 test("the note of every kind is drawn whole, for writing and for reading", () => {
   for (const editable of [true, false])
     expect(html(everyKind, { editable, blocks: blocksOf(everyKind), imageSize: (url) => IMAGE_SIZES[url] })).toContain("The end.");

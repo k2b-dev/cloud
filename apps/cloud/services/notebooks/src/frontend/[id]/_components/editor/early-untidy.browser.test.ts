@@ -61,6 +61,8 @@ const FOUND = {
   "a table indented like code": `# Stock\n\nWords above.\n\n${TABLE.replace(/^/gm, "    ")}\n\nWords below.`,
   "a list as the first line, before a table": `- One\n- Two\n\n${TABLE}\n\nBelow the table.`,
   "a table between two lists and nothing else": `- [ ] One\n\n${TABLE}\n- Two`,
+  "a block as the first line": ":::data\nstatus: planned\n:::\n\nWords below.",
+  "nothing but blocks": "$$\na = 1\n$$\n:::data\nstatus: planned\n:::",
   "Windows line ends": `# Stock\n\nFirst.\nSecond.\n\n- One\n- Two\n\n${TABLE}\n\nLast.`.replaceAll("\n", "\r\n"),
 };
 for (const [name, note] of Object.entries(FOUND))

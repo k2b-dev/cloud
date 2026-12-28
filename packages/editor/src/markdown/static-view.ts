@@ -126,10 +126,13 @@ export const renderStaticRows = (state: EditorState, end = state.doc.length, lin
       const html = widget ? widget.html(state) : block ? "<div></div>" : "<span></span>";
       // CodeMirror marks every widget as not editable; without a widget the element stays plain.
       if (block) {
-        if (decoration.startSide > 0 && !covered) startLine(from);
+        // A block in place of text can leave its edge open for an empty line of no height, which only a person who writes
+        // needs (`drawn-blocks.ts`). It would be a line of full height here.
+        const replaces = from < to;
+        if (!replaces && decoration.startSide > 0 && !covered) startLine(from);
         endLine(from);
         rows.push({ html: html.replace(/^<[a-z\d-]+/i, `$& data-line="${lineAt(from)}"`), line: lineAt(from), to });
-        covered = from < to ? decoration.endSide > 0 : decoration.startSide > 0;
+        covered = replaces || decoration.startSide > 0;
       } else {
         if (!line) startLine(from);
         const side = from < to ? null : decoration.startSide > 0 ? "after" : "before";
