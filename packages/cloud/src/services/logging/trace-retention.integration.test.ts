@@ -38,6 +38,11 @@ suite("trace retention after upgrading a large success history", () => {
   beforeAll(async () => {
     database = await useFreshDatabase("trace_retention");
     await migrate();
+    // The database must not work on these tables by itself: what it reads in them then, such as large values, counts
+    // as read by whatever a test is just doing.
+    for (const table of Object.keys(TRACE_STORAGE_COLUMNS)) {
+      await sql.unsafe(`ALTER TABLE logging.${table} SET (autovacuum_enabled = false, toast.autovacuum_enabled = false)`);
+    }
   });
   afterAll(async () => {
     await database?.drop();
