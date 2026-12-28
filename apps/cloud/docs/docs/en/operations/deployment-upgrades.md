@@ -25,7 +25,8 @@ is described for the people who use them. For you, three things matter:
 - **Keys of a Space, a notebook or another object are refused** until a version of
   their application takes their accounts over. Metrics tokens and the source keys
   of Pulse are such keys too. You do not have to wait: a new key works right after the
-  update.
+  update. An OAuth client that signs in as the account of an object is refused as well,
+  until you link it to another account.
 
 ### Find the keys that end
 
@@ -38,7 +39,8 @@ docker compose exec -T app-core bun run - < count-service-accounts.ts
 ```
 
 Part 3 lists every key that ends, with its owner and its last use. Tell the owners
-to create a new key after the update. Part 6 says how many accounts Core disables.
+to create a new key after the update. Part 5 says how many OAuth clients use the
+account of an object. Part 6 says how many accounts Core disables.
 The output contains names of people, so only administrators may see it.
 
 ### Update
@@ -50,6 +52,7 @@ The output contains names of people, so only administrators may see it.
    [grant them access](#grant-access-to-separate-database-roles).
 5. Start the other applications of the same release.
 6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
+7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
 
 Core converts everything in one transaction and records that it did. If something
 fails, the database is as before and Core does not start; the next start tries again.
@@ -60,7 +63,8 @@ audit log with the reason "Changeover to one account for each API key".
 Work that was stored before the update keeps the limit of the key that ordered it. A
 mail that waits to be sent with such a key, a permanent removal in Grids or a link to a
 file can be refused afterwards. It then shows as failed, and you start it again with a
-key that works.
+key that works. Work in the background that runs as the account of an object is refused
+as long as this account waits.
 
 ### Grant access to separate database roles
 
@@ -114,11 +118,41 @@ the other object, and enter it where the old one was used.
 An old key works again when its application takes over its account. If you do not want
 that, revoke it in **Accounts**, where its account shows **Waiting for its app**.
 
+### Link OAuth clients of objects to another account
+
+A program can sign in as the account of an object with an OAuth client instead of a
+key. After the update this account waits, so Cloud refuses the program. Nobody can end
+the wait by hand. Link the client to the account of a new key at the same object:
+
+1. Find the clients. `serviceAccountId` in the list is the account that a client uses,
+   and the second command says whether this account is waiting for its app:
+
+   ```bash
+   cld oauth clients list --json
+   cld admin service-accounts show <account-id>
+   ```
+
+2. Create a new key at the same object, with the permission that the program needs.
+3. Look up the account of the new key. It is `serviceAccountId` in the answer:
+
+   ```bash
+   cld accounts service-accounts list --search "<name of the key>" --json
+   ```
+
+4. Link the client to this account. The program keeps its client ID and its secret:
+
+   ```bash
+   cld oauth clients update <client> --service-account-id <account-id>
+   ```
+
+The account of an agent works too if the object can be shared with an agent, as a Space
+or a notebook can. A source of Pulse accepts only accounts of its own.
+
 ### Check the result
 
-Run the command again. It now says when the changeover ran, how many accounts wait for
-each application, and which accounts it disabled. An application that you removed long
-ago can stand there too. To enable a disabled account:
+Run the command that counts again. It now says when the changeover ran, how many
+accounts wait for each application, and which accounts it disabled. An application that
+you removed long ago can stand there too. To enable a disabled account:
 
 ```bash
 cld admin service-accounts enable <account-id> --yes

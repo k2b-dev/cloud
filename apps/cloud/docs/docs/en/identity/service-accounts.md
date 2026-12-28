@@ -320,12 +320,15 @@ and can list all keys that end beforehand.
 | Valid key of an agent with the scope `admin` | Works as before and has no limit any more |
 | Any other key of an agent, also one only for AI models | Ended |
 | Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
+| OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key |
 | Key of an application | Works as before |
 
 If one of your keys has ended, create a new one. A key of an object that is refused can
 be replaced the same way: create a new key at the object and enter it where the old one
 was used. For monitoring and data collection, see
 [Replace metrics tokens and source keys](/en/docs/operations/deployment-upgrades#replace-metrics-tokens-and-source-keys).
+For a program with an OAuth client, an administrator can
+[link the client to another account](/en/docs/operations/deployment-upgrades#link-oauth-clients-of-objects-to-another-account).
 
 A key of an agent with `admin` but without `read` could already do everything that
 the access of the agent allows. One thing is new: it may search the
