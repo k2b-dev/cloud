@@ -76,6 +76,7 @@ const key = (index: number, name: string) => ({
   name,
   kind: "api_token" as const,
   status: "active" as const,
+  state: index === 2 ? ("account_disabled" as const) : ("active" as const),
   tokenPrefix: `k${index}ab`,
   expiresAt: index === 2 ? "2027-03-01T00:00:00.000Z" : null,
   lastUsedAt: index === 1 ? "2026-11-24T10:00:00.000Z" : null,
@@ -248,7 +249,7 @@ test("a person's record renders every area on the server, with no loading state 
     ],
     ["?tab=groups", ["Mitglied in", "Verkauf", "Aus Verkauf entfernen", "Aushilfen"], ["Alle Mitarbeitenden", "Linux-Identität"]],
     ["?tab=groups&recursive=true", ["Alle Mitarbeitenden", "Nur direkte"], []],
-    ["?tab=keys", ["Backup-Skript", "Preis-Assistent"], ["Nur KI-Modelle"]],
+    ["?tab=keys", ["Backup-Skript", "Preis-Assistent", "Konto deaktiviert"], ["Nur KI-Modelle"]],
     ["?tab=devices", ["Pixel 8", "iPhone im Laden", "Cloud-App koppeln"], []],
   ] as const) {
     const { status, html } = await render(`${record}${tab}`);

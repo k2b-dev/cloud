@@ -19,7 +19,8 @@ import {
   printStructured,
   withCloudResourcePermalink,
 } from "@k2b/cloud/cli";
-import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import type { AccessEntry, ApiKeyState, PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import { apiKeyStateCell } from "@k2b/cloud/shared/api-key-state";
 import { findNamedBlocks, type NamedBlockType, namedBlockBody } from "@k2b/editor/markdown/lib/named-blocks";
 import {
   ANNOTATION_AGENT_HELP,
@@ -2720,11 +2721,14 @@ function notebooksCommands(locale?: string) {
         args: notebookArg,
         async run({ ctx, args }) {
           const notebook = await resolveNotebookRef(ctx, args.notebook);
-          const payload = await ctx.readJson<{ items: Array<Record<string, unknown>> }>(await ctx.fetch(api(notebook.id, "/api-keys")));
+          const payload = await ctx.readJson<{ items: Array<Record<string, unknown> & { state?: ApiKeyState }> }>(
+            await ctx.fetch(api(notebook.id, "/api-keys")),
+          );
           printRows(ctx, payload, payload.items, [
             { key: "id", label: "ID" },
             { key: "name", label: t({ en: "NAME", de: "NAME" }) },
             { key: "permission", label: t({ en: "PERMISSION", de: "RECHT" }) },
+            { key: "state", label: t({ en: "STATE", de: "STATUS" }), value: (key) => apiKeyStateCell(key.state, ctx.options.locale) },
             { key: "lastUsedAt", label: t({ en: "LAST USED", de: "ZULETZT GENUTZT" }) },
           ]);
         },

@@ -9,13 +9,14 @@ import venueCli, { buildSectionPatch } from "./cli";
 const none = { enabled: false, disabled: false };
 
 /** A CLI context that answers each request with the next prepared response and records the paths it was asked for. */
-const createContext = (args: string[], responses: Response[]) => {
+const createContext = (args: string[], responses: Response[], output: CloudCliContext["options"]["output"] = "json") => {
   const paths: string[] = [];
   const lines: string[] = [];
+  const tables: Record<string, unknown>[][] = [];
   const ctx: CloudCliContext = {
     args,
     flags: {},
-    options: { profile: "test", server: "http://cloud.test", token: "token", output: "json" },
+    options: { profile: "test", server: "http://cloud.test", token: "token", output },
     getDefault: async () => undefined,
     setDefault: async () => undefined,
     createApiClient: (() => {
@@ -37,9 +38,9 @@ const createContext = (args: string[], responses: Response[]) => {
     error: (value) => lines.push(value),
     json: (value) => lines.push(JSON.stringify(value)),
     jsonLine: (value) => lines.push(JSON.stringify(value)),
-    table: () => {},
+    table: (rows) => void tables.push(rows),
   };
-  return { ctx, paths, lines };
+  return { ctx, paths, lines, tables };
 };
 
 const venueFixture = (id: string, name: string) => ({
@@ -96,6 +97,29 @@ describe("cld venue reads the venue list page by page", () => {
     await expect(venueCli.run(ctx)).rejects.toThrow('Venue "Ven001" is ambiguous. Use one of: Other1, Ven001');
     expect(paths).toEqual(["/api/venue/venues?limit=100&offset=0&q=Ven001", "/api/venue/venues/Ven001/dashboard"]);
   });
+});
+
+test("cld venue api-keys list says what stops a key", async () => {
+  const key = { id: "k1", name: "Import", tokenPrefix: "ab12", permission: "read", expiresAt: null, lastUsedAt: null };
+  const { ctx, tables } = createContext(
+    ["api-keys", "list", "Ven001"],
+    [
+      Response.json({ venues: [venueFixture("Ven001", "Lager Nord")] }),
+      Response.json({ venue: venueFixture("Ven001", "Lager Nord"), slots: [], assignments: [], myUpcomingShifts: [] }),
+      Response.json({
+        items: [
+          { ...key, state: "active" },
+          { ...key, name: "Scanner", state: "account_disabled" },
+        ],
+      }),
+    ],
+    "text",
+  );
+  await venueCli.run(ctx);
+  expect(tables[0]?.map((row) => [row.name, row.state])).toEqual([
+    ["Import", "Active"],
+    ["Scanner", "Account disabled"],
+  ]);
 });
 
 describe("cld venue sections update", () => {

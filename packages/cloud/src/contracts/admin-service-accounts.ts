@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ServiceAccountCredentialSchema, ServiceAccountManagerSchema, ServiceAccountStatusSchema } from "./shared";
+import { ApiKeyStateSchema, ServiceAccountCredentialSchema, ServiceAccountManagerSchema, ServiceAccountStatusSchema } from "./shared";
 
 /**
  * The owner of an account as an administrator sees it: a person with their name, the kind and ID of an object, or the
@@ -39,6 +39,7 @@ export type AdminServiceAccount = z.infer<typeof AdminServiceAccountSchema>;
 
 /** An API key as the administration answers it: with its account and the owner of that account, and without scopes. */
 export const AdminApiKeySchema = ServiceAccountCredentialSchema.omit({ scopes: true }).extend({
+  state: ApiKeyStateSchema,
   serviceAccount: AdminServiceAccountSchema.pick({ id: true, name: true, status: true, waitsForApp: true }),
   owner: AdminServiceAccountOwnerSchema,
 });

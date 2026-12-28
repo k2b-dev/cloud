@@ -613,7 +613,20 @@ describe("an account's API keys and directory access as record sections", () => 
         await expectClean(tab);
         await shoot(tab, `record-person-light-${view.name}`);
         const keys = tab.locator("[data-k2-part=Section]").first();
-        expect(await keys.getByText("Deaktiviert", { exact: true }).count()).toBe(1);
+        expect(await keys.getByText("Konto deaktiviert", { exact: true }).count()).toBe(1);
+        // the open key says the same as the list
+        for (const [name, state] of [
+          ["Laptop Jana", "Aktiv"],
+          ["Kalender-Abgleich", "Konto deaktiviert"],
+        ] as const) {
+          await tab.getByRole("button", { name, exact: true }).click();
+          const marks = dialog(tab).locator('[data-k2-part="Chip"]');
+          await marks.first().waitFor();
+          expect(await marks.allInnerTexts()).toEqual([state]);
+          if (state !== "Aktiv") await shoot(tab, `record-person-key-light-${view.name}`);
+          await tab.keyboard.press("Escape");
+          await tab.waitForFunction(() => !document.querySelector("[data-k2-part=Dialog]"));
+        }
         const disable = async () => {
           await tab.getByRole("button", { name: "Aktionen für Laptop Jana" }).click();
           await tab.getByRole("menuitem", { name: "Konto deaktivieren" }).click();

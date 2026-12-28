@@ -468,12 +468,30 @@ export type ServiceAccount = z.infer<typeof ServiceAccountSchema>;
 export const ServiceAccountCredentialStatusSchema = z.enum(["active", "revoked"]);
 export type ServiceAccountCredentialStatus = z.infer<typeof ServiceAccountCredentialStatusSchema>;
 
+/**
+ * Whether a key works, and what stops it: the key itself, then its account, then the person who owns the account. The
+ * server says it, because `status` and `expiresAt` of a key know nothing of the last two.
+ */
+export const ApiKeyStateSchema = z.enum([
+  "active",
+  "revoked",
+  "expired",
+  "account_disabled",
+  "account_waiting",
+  "owner_locked",
+  "owner_expired",
+]);
+export type ApiKeyState = z.infer<typeof ApiKeyStateSchema>;
+
 export const ServiceAccountCredentialSchema = z.object({
   id: z.uuid(),
   serviceAccountId: z.uuid(),
   name: z.string(),
   kind: z.literal("api_token"),
+  /** Only whether the key was revoked. Show `state`. */
   status: ServiceAccountCredentialStatusSchema,
+  /** Every key that Cloud reads has it. Only code that builds a key itself may leave it out. */
+  state: ApiKeyStateSchema.optional(),
   tokenPrefix: z.string(),
   scopes: z.array(z.string()),
   expiresAt: z.string().nullable(),

@@ -152,7 +152,7 @@ export default ssr<AuthContext>(async (c) => {
     }
     if (tab === "keys") {
       // the person's own keys: the first page the key section pages on from, through the same service as before
-      const keys = await firstKeyPage({ kind: "person", userId: id }, { locale, timeZone, now }, c.req.query("key"));
+      const keys = await firstKeyPage({ kind: "person", userId: id }, { locale, timeZone }, c.req.query("key"));
       return { tab, keys, timeZone };
     }
     if (tab === "devices") {

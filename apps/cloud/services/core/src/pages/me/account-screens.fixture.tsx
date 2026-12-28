@@ -33,6 +33,7 @@ export const apiKeys: ServiceAccountCredential[] = [
     name: "Laptop-Skripte",
     kind: "api_token",
     status: "active",
+    state: "active",
     tokenPrefix: "cld_7f3a",
     scopes: [],
     expiresAt: "2026-12-31T00:00:00.000Z",

@@ -642,6 +642,38 @@ you manage them under **Administration → Apps**.
 `DELETE /api/admin/identity/service-accounts/<id>/api-keys/<key-id>` revokes one key. A key
 of another account answers `404`. Every route here requires an administrator.
 
+### Whether a key works
+
+A key can be fine itself and still not work, because its account is disabled or the person
+who owns the account may not sign in. So every list of keys has the field `state`. If
+several things stop a key, it names the first one from the top of this table:
+
+| `state` | Meaning | What helps |
+| --- | --- | --- |
+| `revoked` | The key was revoked | A new key |
+| `expired` | The last day of the key has passed | A new key |
+| `account_disabled` | The account of the key is disabled | An administrator [enables the account](#disable-and-enable) |
+| `account_waiting` | The account [waits for its application](#accounts-that-wait-for-their-application) | An update of the application |
+| `owner_locked` | The person who owns the account is locked or removed | An administrator unlocks the person |
+| `owner_expired` | The account of the person who owns it has expired | An administrator extends the account of the person |
+| `active` | Nothing of the above | |
+
+`status` still says only whether the key was revoked, and `expiresAt` only when it ends. Do
+not decide from them whether a key works.
+
+People see the state of their own keys too, under **My account → API keys**, in
+`GET /api/me/api-keys` and in `cld account api-keys list`. If an administrator disabled the
+account of a key, the person reads "Account disabled". They can revoke the key, but only an
+administrator can enable the account. They do not learn which administrator it was.
+
+`state` does not know the [account categories](/en/docs/operations/account-categories): if
+the installation turns off sign-in for a whole category, keys of these people stop as well,
+but their state stays `active`.
+
+`apiKeyStateMark()` from `@k2b/cloud/shared/api-key-state` gives the words in the language of
+the person and the status of the mark. `ResourceApiKeys` shows them without any change in
+your application.
+
 ## Disable and enable
 
 An administrator can stop one key, or an account with everything that signs in with it:

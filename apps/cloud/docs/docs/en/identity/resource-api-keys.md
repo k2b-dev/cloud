@@ -232,6 +232,11 @@ const page = await serviceAccountCredentials.listOverview({
 });
 ```
 
+Each key also has a `state`, which says
+[whether it works](/en/docs/identity/service-accounts#whether-a-key-works). Pass it on:
+`ResourceApiKeys` marks every key that does not work, for example with "Account
+disabled". A key without `state` gets no mark.
+
 Give each key one `PermissionLevel` before returning it to `ResourceApiKeys`. For
 a key without scopes (`scopes` is `null`), this is the grant of its account. For
 a key with scopes, use the highest recognized value: `admin`, then `write`, then

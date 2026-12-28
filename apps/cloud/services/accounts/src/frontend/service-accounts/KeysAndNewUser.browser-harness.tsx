@@ -44,7 +44,7 @@ const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const state = JSON.parse(document.documentElement.dataset.state ?? "{}") as State;
 
-const context = { locale: "de", timeZone: "Europe/Berlin", now: new Date("2026-11-25T12:00:00Z") };
+const context = { locale: "de", timeZone: "Europe/Berlin" };
 
 /**
  * The first page as the record's server reads it, with the key `?key=` names looked up by its id (`firstKeyPage`):

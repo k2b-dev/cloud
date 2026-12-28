@@ -1,4 +1,6 @@
 import type { AdminServiceAccountOwner } from "@k2b/cloud/contracts";
+import { apiKeyStateMark } from "@k2b/cloud/shared/api-key-state";
+import { useLocale } from "@k2b/ui";
 import { Button, Chip, Dialog, Facts, Notice } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { z } from "zod";
@@ -19,21 +21,25 @@ export const revokeCredential = async (credentialId: string, fallback: string, s
 
 /** The mark of a key; a key that works no more keeps the symbol of a closed key in the colour of its state. */
 export const keyMark = (entry: AccountKey): { icon: string; color: string } =>
-  !entry.active
+  entry.state === "revoked"
     ? { icon: "key-off", color: "#dc2626" }
-    : entry.expired || entry.account.status !== "active"
-      ? { icon: "key-off", color: "#d97706" }
-      : { icon: "key", color: "#2563eb" };
+    : entry.state === "active"
+      ? { icon: "key", color: "#2563eb" }
+      : { icon: "key-off", color: "#d97706" };
 
 /** Who owns the account of a key. Only the app of an object knows its title, so the kind and ID stand here. */
 export const ownerWords = (words: ApiKeyMessages, owner: AdminServiceAccountOwner): string =>
   owner.kind === "person" ? owner.name : owner.kind === "resource" ? `${owner.ref.type} · ${owner.ref.id}` : words.organization;
 
-const statusChip = (t: AccountsMessages, row: AccountKey) =>
-  row.active ? <Chip status="ok">{t.active}</Chip> : <Chip status="bad">{t.revoked}</Chip>;
+/** Whether a key works, or what stops it: the same words and mark in the list and in the open key. */
+export function KeyStateChip(props: { state: AccountKey["state"] }) {
+  const locale = useLocale();
+  const mark = () => apiKeyStateMark(props.state, locale());
+  return <Chip status={mark().status}>{mark().label}</Chip>;
+}
 
 /**
- * One key opened from the list (on the phone the only way to its deeds): its facts, and "Revoke" while it is active. A deed closes this dialog first and opens its own, so no dialog stands on another.
+ * One key opened from the list (on the phone the only way to its deeds): its facts, and "Revoke" until it is revoked. A deed closes this dialog first and opens its own, so no dialog stands on another.
  */
 export function KeyDialog(props: {
   entry: AccountKey | null;
@@ -55,7 +61,7 @@ export function KeyDialog(props: {
           }}
           foot={
             <Show
-              when={entry().active && !props.managedAt}
+              when={entry().state !== "revoked" && !props.managedAt}
               fallback={
                 <Show when={props.managedAt} fallback={<Button onClick={props.close}>{t().close}</Button>}>
                   {(href) => (
@@ -77,7 +83,7 @@ export function KeyDialog(props: {
               { label: words().account, value: entry().account.name },
               { label: words().belongsTo, value: ownerWords(words(), entry().owner) },
               { label: words().prefix, value: entry().prefix, mono: true },
-              { label: t().status, value: statusChip(t(), entry()) },
+              { label: t().status, value: <KeyStateChip state={entry().state} /> },
               { label: t().created, value: entry().created },
               { label: t().lastUsed, value: entry().lastUsed ?? words().neverUsed },
               { label: t().expires, value: entry().expires ?? words().never },

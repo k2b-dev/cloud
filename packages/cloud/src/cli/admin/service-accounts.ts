@@ -38,7 +38,11 @@ const clientPage = z.object({ clients: z.array(client) });
 const createdClient = client.extend({ clientSecret: z.string().min(1) });
 const rotatedSecret = z.object({ clientSecret: z.string().min(1) });
 const keyPage = z.object({ credentials: z.array(AdminApiKeySchema), pagination: PaginationResponseSchema });
-const createdKey = z.object({ credential: AdminApiKeySchema.omit({ serviceAccount: true, owner: true }), token: z.string().min(1) });
+/** Lenient about `state`: the answer holds the only copy of the key, so a Cloud that sends none must not lose it. */
+const createdKey = z.object({
+  credential: AdminApiKeySchema.omit({ serviceAccount: true, owner: true }).partial({ state: true }),
+  token: z.string().min(1),
+});
 
 const requireProfiles = (ctx: CloudCliContext) => {
   if (!ctx.profiles) {
@@ -112,13 +116,20 @@ const printAccount = (ctx: CloudCliContext, shown: AdminServiceAccount) => {
   );
 };
 
-/** What stops a key: its own end comes first, then the state of its account. */
-const keyStatusWord = (ctx: CloudCliContext, key: AdminApiKey) => {
-  if (key.status === "revoked") return cliText(ctx, { en: "revoked", de: "widerrufen" });
-  if (key.expiresAt && Date.parse(key.expiresAt) <= Date.now()) return cliText(ctx, { en: "expired", de: "abgelaufen" });
-  if (key.serviceAccount.status === "active") return cliText(ctx, { en: "active", de: "aktiv" });
-  return `${cliText(ctx, { en: "account", de: "Konto" })} ${statusWord(ctx, key.serviceAccount)}`;
-};
+/** Whether a key works, or what stops it. A disabled account may wait for its app as well. */
+const keyStatusWord = (ctx: CloudCliContext, { state, serviceAccount }: AdminApiKey) =>
+  state === "account_disabled" || state === "account_waiting"
+    ? `${cliText(ctx, { en: "account", de: "Konto" })} ${statusWord(ctx, serviceAccount)}`
+    : cliText(
+        ctx,
+        {
+          active: { en: "active", de: "aktiv" },
+          revoked: { en: "revoked", de: "widerrufen" },
+          expired: { en: "expired", de: "abgelaufen" },
+          owner_locked: { en: "person locked", de: "Person gesperrt" },
+          owner_expired: { en: "person expired", de: "Person abgelaufen" },
+        }[state],
+      );
 
 const printAvatar = (ctx: CloudCliContext, state: CliAvatarState) => {
   if (!printStructured(ctx, state)) ctx.table(avatarRows(state), [{ key: "key" }, { key: "value" }]);

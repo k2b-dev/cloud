@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import type { VenueAccessScope, VenuePermissions } from "./access-control";
@@ -166,6 +167,25 @@ databaseSuite()("Venue permission entry", () => {
         await sql`DELETE FROM venue.venues WHERE id=${other.id}::uuid`;
       }
       await sql`UPDATE auth.access SET permission='admin' WHERE id=${grant.id}::uuid`;
+      const [holder] = await sql<{ id: string }[]>`
+        INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+        VALUES ('Venue key', 'resource_bound', 'venue', 'venue', ${venue.id}) RETURNING id`;
+      try {
+        const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: holder!.id, name: "Import", scopes: ["read"] });
+        if (!key.ok) throw new Error(key.error.message);
+        // a disabled account stops the key, and the list says so
+        for (const [status, state] of [
+          ["active", "active"],
+          ["disabled", "account_disabled"],
+        ] as const) {
+          await sql`UPDATE auth.service_accounts SET status = ${status} WHERE id = ${holder!.id}::uuid`;
+          const manager = scope().permissions;
+          expect((await manager.require(venueRule, venue.id, "admin")).ok).toBe(true);
+          expect(await listVenueApiKeys(id, manager)).toMatchObject({ ok: true, data: [{ name: "Import", state }] });
+        }
+      } finally {
+        await sql`DELETE FROM auth.service_accounts WHERE id = ${holder!.id}::uuid`;
+      }
       const mutationStatements = await meter.during(async () => {
         const entry = await resolveVenuePermissions(shortId, scope(), "admin");
         if (!entry.ok) throw new Error(entry.error.message);

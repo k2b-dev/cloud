@@ -86,6 +86,7 @@ const gone = { ok: false as const, error: { code: "NOT_FOUND" as const, message:
 const keysOf = (open: OpenPerson | null | undefined) => ({
   items: (open?.keys?.items ?? []).map((key) => ({
     ...key,
+    serviceAccount: { name: key.account },
     tokenPrefix: key.prefix.replace("cld_", "").replace("…", ""),
   })),
   total: open?.keys?.total ?? 0,
@@ -183,6 +184,29 @@ beforeAll(async () => {
 afterAll(async () => {
   setSystemTime();
   await browser?.close();
+});
+
+test("an open account names the account and the state of each key, and not what the key reaches", async () => {
+  const keysOn = async (open: OpenPerson) => {
+    const text = (await firstHtml("", { ...all, open }))
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<[^>]+>/g, "\n")
+      .replace(/\n+/g, "\n");
+    return text.slice(text.indexOf(open.keys!.items[0]!.name));
+  };
+  const ofPerson = await keysOn(milan);
+  const [working, stopped] = [
+    ofPerson.slice(0, ofPerson.indexOf("Kalender-Abgleich")),
+    ofPerson.slice(ofPerson.indexOf("Kalender-Abgleich")),
+  ];
+  expect(working).toContain("Dienstkonto Skripte Lager · cld_19bd…");
+  expect(working).not.toContain("deaktiviert");
+  expect(stopped).toContain("Dienstkonto Kalender · cld_19bd…");
+  expect(stopped).toContain("Konto deaktiviert");
+  // on the record of a service account, its name stands at the top and not at each key
+  const ofAccount = await keysOn(accountOpen);
+  expect(ofAccount).not.toContain("Dienstkonto Nachtlauf");
+  expect(ofAccount.slice(ofAccount.indexOf("Jahresabschluss 2025"))).toContain("Abgelaufen");
 });
 
 describe("Personen in the Cloud shell", () => {

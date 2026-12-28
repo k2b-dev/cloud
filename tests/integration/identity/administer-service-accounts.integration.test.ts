@@ -7,6 +7,8 @@ import { z } from "zod";
 import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
 import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
 import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
+import meRoutes from "../../../packages/cloud/src/api/me";
+import { ApiKeyStateSchema } from "../../../packages/cloud/src/contracts/shared";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { type AuthContext, auth } from "../../../packages/cloud/src/server";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
@@ -48,8 +50,13 @@ suiteFor(
   };
 
   const admin = createAdminIdentityRoutes();
-  const asked = async (userId: string, path: string, init: { method?: string; body?: unknown } = {}) =>
-    admin.request(path, {
+  const asked = async (
+    userId: string,
+    path: string,
+    init: { method?: string; body?: unknown } = {},
+    routes: { request: Hono["request"] } = admin,
+  ) =>
+    routes.request(path, {
       method: init.method ?? "GET",
       headers: {
         cookie: `session_token=${await createTestSession(userId)}`,
@@ -198,6 +205,64 @@ suiteFor(
       expect(listed.items[0]).not.toHaveProperty("scopes");
       expect(listed.items[0]!.serviceAccount).not.toHaveProperty("kind");
     }
+  });
+
+  test("every list says what stops a key, and a key signs in exactly when it is called active", async () => {
+    const Listed = z.object({ items: z.array(z.looseObject({ id: z.string(), state: ApiKeyStateSchema })) });
+    const inAdministration = async (accountId: string, keyId: string) =>
+      Listed.parse(await (await asAdmin(`/service-accounts/${accountId}/api-keys`)).json()).items.find(({ id }) => id === keyId)?.state;
+    const says = async (accountId: string, own: { id: string; token: string }, state: string) => {
+      expect(await inAdministration(accountId, own.id)).toBe(state as never);
+      expect((await serviceAccountCredentials.getOverview({ id: own.id }))?.state).toBe(state as never);
+      expect(await statusFor(own.token), state).toBe(state === "active" ? 204 : 401);
+    };
+
+    const mia = await person();
+    const ofMia = await account("person", mia);
+    const personal = await key(ofMia);
+    /** What the person reads of the own key: in the service, as the page "API keys" does, and from the API. */
+    const saysToo = async (state: string) => {
+      await says(ofMia, personal, state);
+      expect((await serviceAccountCredentials.listForDelegatedUser({ userId: mia })).map((listed) => listed.state)).toEqual([
+        state as never,
+      ]);
+    };
+    await saysToo("active");
+
+    // An administrator disables the account: the person sees it, sees nothing else of it and cannot lift it.
+    expect((await setStatus(ofMia, "disabled")).status).toBe(200);
+    await saysToo("account_disabled");
+    const answer = await (await asked(mia, "/api-keys", {}, meRoutes)).json();
+    expect(answer).toMatchObject({ items: [{ id: personal.id, status: "active", state: "account_disabled" }] });
+    for (const more of ["serviceAccount", "owner", "waitsForApp", "disabledBy"]) expect(answer.items[0]).not.toHaveProperty(more);
+    expect(JSON.stringify(answer)).not.toContain(adminId);
+    expect((await asked(mia, `/service-accounts/${ofMia}`, { method: "PATCH", body: { status: "active" } })).status).toBe(403);
+    await saysToo("account_disabled");
+    expect((await setStatus(ofMia, "active")).status).toBe(200);
+    await saysToo("active");
+
+    // The person behind the account may not sign in, for as long as it lasts.
+    await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${mia}::uuid`;
+    await saysToo("owner_locked");
+    await sql`UPDATE auth.users SET status = 'active', account_expires = now() - interval '1 minute' WHERE id = ${mia}::uuid`;
+    await saysToo("owner_expired");
+    await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${mia}::uuid`;
+    await saysToo("active");
+
+    // The end of the key itself comes first: enabling the account would not bring it back.
+    await setStatus(ofMia, "disabled");
+    await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 minute' WHERE id = ${personal.id}::uuid`;
+    await saysToo("expired");
+    expect((await asAdmin(`/service-accounts/${ofMia}/api-keys/${personal.id}`, { method: "DELETE" })).status).toBe(200);
+    await says(ofMia, personal, "revoked");
+
+    const object = await account("object");
+    const ofObject = await key(object);
+    await says(object, ofObject, "active");
+    await sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id = ${object}::uuid`;
+    await says(object, ofObject, "account_waiting");
+    await setStatus(object, "disabled");
+    await says(object, ofObject, "account_disabled");
   });
 
   test("an account that waits for its app cannot be enabled past the wait, whichever way it came there", async () => {

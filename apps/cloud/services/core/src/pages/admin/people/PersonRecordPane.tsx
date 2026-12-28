@@ -1,5 +1,5 @@
-import { type PersonRecord, PersonRecordSchema } from "@k2b/cloud/contracts";
-import { groupDisplayName } from "@k2b/cloud/shared";
+import { type ApiKeyState, type PersonRecord, PersonRecordSchema } from "@k2b/cloud/contracts";
+import { apiKeyStateMark, groupDisplayName } from "@k2b/cloud/shared";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
@@ -33,6 +33,10 @@ export type PersonDevice = { id: string; name: string; createdAt: string; lastUs
 export type PersonKey = {
   id: string;
   name: string;
+  /** The name of the account that the key signs in as. */
+  account: string;
+  /** Whether the key works, and what stops it. */
+  state: ApiKeyState;
   prefix: string;
   lastUsedAt: string | null;
   expiresAt: string | null;
@@ -474,6 +478,17 @@ const SignIn = (props: {
   );
 };
 
+/** What stops a key, with the mark that the list gives a state. */
+const KeyStateWord = (props: { state: ApiKeyState }) => {
+  const locale = useLocale();
+  const mark = () => apiKeyStateMark(props.state, locale());
+  return (
+    <span class="pl-st" data-tone={mark().status}>
+      {mark().label}
+    </span>
+  );
+};
+
 const Keys = (props: { open: OpenPerson; clock: Clock }) => {
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
@@ -492,10 +507,22 @@ const Keys = (props: { open: OpenPerson; clock: Clock }) => {
               <For each={keys().items}>
                 {(key) => (
                   <Line
-                    lead={<Icon name="key" />}
+                    lead={<Icon name={key.state === "active" ? "key" : "key-off"} />}
                     name={key.name}
-                    meta={[key.prefix, ending(key)].filter(Boolean).join(" · ")}
+                    // on the record of a service account it is the account of every key
+                    meta={[
+                      props.open.record?.kind === "service_account" ? "" : `${t().serviceAccount} ${key.account}`,
+                      key.prefix,
+                      ending(key),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                     when={seenWords(key.lastUsedAt, t(), props.clock)}
+                    deed={
+                      <Show when={key.state !== "active"}>
+                        <KeyStateWord state={key.state} />
+                      </Show>
+                    }
                   />
                 )}
               </For>

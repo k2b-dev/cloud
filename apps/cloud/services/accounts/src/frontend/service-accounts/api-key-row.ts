@@ -1,4 +1,4 @@
-import type { AdminServiceAccountOwner, ServiceAccountStatus } from "@k2b/cloud/contracts";
+import type { AdminServiceAccountOwner, ApiKeyState, ServiceAccountStatus } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
 
 /** One API key of an account as Accounts shows it. The server formats every date, so the first paint and the live page agree. */
@@ -7,26 +7,25 @@ export type AccountKey = {
   name: string;
   /** The readable start of the token, such as `cld_7f3a_…`; the token itself is never shown again. */
   prefix: string;
-  active: boolean;
-  /** The account the key signs in as. A disabled or waiting account stops the key, whatever the key's own state is. */
+  /** Whether the key works, and what stops it, as the server says it. */
+  state: ApiKeyState;
+  /** The account the key signs in as. */
   account: { id: string; name: string; status: ServiceAccountStatus };
   /** Who owns the account. */
   owner: AdminServiceAccountOwner;
   created: string;
   lastUsed: string | null;
   expires: string | null;
-  /** Past its end at the time of the answer: it works no more, although its status still says active. */
-  expired: boolean;
 };
 
-/** The person's language and time zone, and the time of the answer (for `expired`). */
-export type KeyContext = { locale: string; timeZone: string; now: Date };
+/** The person's language and time zone. */
+export type KeyContext = { locale: string; timeZone: string };
 
 /** What a key needs from the service's overview, as the server reads it and the APIs answer it. */
 export type KeySource = {
   id: string;
   name: string;
-  status: "active" | "revoked";
+  state: ApiKeyState;
   tokenPrefix: string;
   expiresAt: string | Date | null;
   lastUsedAt: string | Date | null;
@@ -43,12 +42,11 @@ export const toAccountKey = (entry: KeySource, context: KeyContext): AccountKey 
     id: entry.id,
     name: entry.name,
     prefix: `cld_${entry.tokenPrefix}_…`,
-    active: entry.status === "active",
+    state: entry.state,
     account: { id: entry.serviceAccount.id, name: entry.serviceAccount.name, status: entry.serviceAccount.status },
     owner: entry.owner,
     created: dates.formatDateTime(entry.createdAt, format),
     lastUsed: when(entry.lastUsedAt),
     expires: when(entry.expiresAt),
-    expired: entry.expiresAt !== null && new Date(entry.expiresAt).getTime() <= context.now.getTime(),
   };
 };

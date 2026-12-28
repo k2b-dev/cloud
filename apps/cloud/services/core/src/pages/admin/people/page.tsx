@@ -59,6 +59,8 @@ const openPerson = async (
       items: own.items.map((key) => ({
         id: key.id,
         name: key.name,
+        account: key.serviceAccount.name,
+        state: key.state,
         prefix: `cld_${key.tokenPrefix}…`,
         lastUsedAt: key.lastUsedAt ? new Date(key.lastUsedAt).toISOString() : null,
         expiresAt: key.expiresAt ? new Date(key.expiresAt).toISOString() : null,

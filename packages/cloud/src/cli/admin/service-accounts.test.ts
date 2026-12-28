@@ -30,6 +30,7 @@ const key = {
 };
 const listedKey = {
   ...key,
+  state: "active",
   serviceAccount: { id: account.id, name: account.name, status: "active", waitsForApp: false },
   owner: { kind: "organization" },
 };
@@ -186,9 +187,16 @@ test("an ambiguous or unknown name stops a command before it changes anything", 
 test("keys list names the account and its owner for each key, of all accounts or of one", async () => {
   const credentials = [
     listedKey,
-    { ...listedKey, name: "Old", expiresAt: "2026-01-01T00:00:00Z" },
-    { ...listedKey, name: "Gone", status: "revoked" },
-    { ...listedKey, name: "Stopped", serviceAccount: { ...listedKey.serviceAccount, status: "disabled" }, owner: ofObject.owner },
+    { ...listedKey, name: "Old", state: "expired" },
+    { ...listedKey, name: "Gone", state: "revoked" },
+    {
+      ...listedKey,
+      name: "Stopped",
+      state: "account_disabled",
+      serviceAccount: { ...listedKey.serviceAccount, status: "disabled" },
+      owner: ofObject.owner,
+    },
+    { ...listedKey, name: "Locked", state: "owner_locked" },
   ];
   const all = fixture(["keys", "list"], { owner: "object", status: "active", search: "auto" }, { respond: () => keyPage(credentials) });
   await all.run();
@@ -201,6 +209,7 @@ test("keys list names the account and its owner for each key, of all accounts or
     ["Old", "expired", "Release bot", "organization"],
     ["Gone", "revoked", "Release bot", "organization"],
     ["Stopped", "account disabled", "Release bot", "inventory.item i_1"],
+    ["Locked", "person locked", "Release bot", "organization"],
   ]);
   const one = fixture(["keys", "list", account.id], {}, { output: "json" });
   await one.run();

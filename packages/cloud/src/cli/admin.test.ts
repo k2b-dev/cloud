@@ -584,7 +584,7 @@ describe("app credential administration", () => {
   test("credential listings show when the app-wide workload account is disabled", async () => {
     const read = createContext(["app-credentials", "list", "inventory"], {}, [
       jsonResponse({
-        items: [{ ...credential, serviceAccount: { status: "disabled" } }],
+        items: [{ ...credential, state: "account_disabled" }],
         page: 1,
         perPage: 20,
         total: 1,
@@ -592,7 +592,7 @@ describe("app credential administration", () => {
       }),
     ]);
     await adminCli.run(read.ctx);
-    expect(read.tables[0]?.[0]).toMatchObject({ id: credential.id, status: "disabled" });
+    expect(read.tables[0]?.[0]).toMatchObject({ id: credential.id, status: "Account disabled" });
   });
   test("revoke targets one UUID and requires confirmation", async () => {
     const blocked = createContext(["app-credentials", "revoke", "inventory", credential.id]);

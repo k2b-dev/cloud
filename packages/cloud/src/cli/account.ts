@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { type PersonAvatar, randomizePersonAvatar, startPersonAvatar } from "../contracts/avatar";
-import { isModelsOnlyApiKey } from "../contracts/shared";
+import { type ApiKeyState, isModelsOnlyApiKey } from "../contracts/shared";
+import { apiKeyStateCell } from "../shared/api-key-state";
 import { applyAvatarParts, avatarRows, type CliAvatarState, readAvatarPhoto } from "./avatar";
 import { arg, type CliInputFlagValue, type CloudCliContext, command, confirmFlag, defineCliCommands, flag, readCliInput } from "./index";
 
@@ -38,6 +39,7 @@ type ApiKey = {
   id: string;
   name: string;
   status: "active" | "revoked";
+  state?: ApiKeyState;
   tokenPrefix: string;
   expiresAt: string | null;
   lastUsedAt: string | null;
@@ -121,12 +123,13 @@ const profileRows = (user: User) => [
   { key: "manages", value: user.manages.join(", ") },
 ];
 
-const apiKeyRows = (keys: ApiKey[]) =>
+const apiKeyRows = (keys: ApiKey[], locale: string | undefined) =>
   keys.map((key) => ({
     id: key.id,
     name: key.name,
     prefix: key.tokenPrefix,
     access: isModelsOnlyApiKey(key) ? "models" : "full",
+    state: apiKeyStateCell(key.state, locale),
     expires: key.expiresAt ?? "never",
     lastUsed: key.lastUsedAt ?? "never",
     created: key.createdAt,
@@ -356,10 +359,11 @@ export default defineCliCommands({
       summary: "List personal API keys",
       run: async ({ ctx }) => {
         const result = await readApi<{ items: ApiKey[] }>(ctx, "/api-keys");
-        printJsonOrTable(ctx, result, apiKeyRows(result.items), [
+        printJsonOrTable(ctx, result, apiKeyRows(result.items, ctx.options.locale), [
           { key: "name" },
           { key: "prefix" },
           { key: "access" },
+          { key: "state" },
           { key: "expires" },
           { key: "lastUsed" },
           { key: "id" },

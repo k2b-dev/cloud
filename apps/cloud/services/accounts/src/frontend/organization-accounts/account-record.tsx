@@ -27,13 +27,12 @@ export const renderOrganizationAccountRecord = async <E extends AuthContext>(
 ) => {
   const { locale, t } = accountsMessages.resolve([getLocale(c)]);
   const timeZone = getTimeZone(c);
-  const now = new Date();
   // the open requests badge came with the record's first round
   const [picture, creator, keys, directory] = await Promise.all([
     getServiceAccountAvatarState({ id: account.id }),
     account.createdBy ? accountsService.user.get({ id: account.createdBy }) : Promise.resolve(null),
     // A failed read shows "could not be loaded" in the section; the head and the picture stay.
-    firstKeyPage({ kind: "organization", id: account.id }, { locale, timeZone, now }, c.req.query("key")),
+    firstKeyPage({ kind: "organization", id: account.id }, { locale, timeZone }, c.req.query("key")),
     firstDirectoryPage(actor, account.id),
   ]);
 

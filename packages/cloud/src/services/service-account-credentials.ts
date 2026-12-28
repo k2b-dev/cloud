@@ -3,7 +3,7 @@ import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, ty
 import type { SQL } from "bun";
 import { isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKind } from "../contracts/admin-service-accounts";
-import { AI_INFERENCE_SCOPE, type ServiceAccountAccess, type User } from "../contracts/shared";
+import { AI_INFERENCE_SCOPE, type ApiKeyState, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { type AccessSubject, lockAccessMutationAuthority } from "../server/services/access";
@@ -40,7 +40,9 @@ export type ServiceAccountCredential = {
   serviceAccountId: string;
   name: string;
   kind: ServiceAccountCredentialKind;
+  /** Only whether the key was revoked. Show `state`, which also knows its end, its account and the person behind it. */
   status: ServiceAccountCredentialStatus;
+  state: ApiKeyState;
   tokenPrefix: string;
   /** `null`: the key has no scopes of its own, only the access of its account limits it. */
   scopes: string[] | null;
@@ -89,6 +91,8 @@ type DbCredentialWithSecretRow = DbCredentialRow & {
 } & DbCredentialServiceAccountFields &
   ServiceAccountOwnerRow;
 
+type DbKeyStateRow = { key_state: ApiKeyState };
+
 type DbCredentialServiceAccountFields = {
   service_account_id: string;
   service_account_name: string;
@@ -103,7 +107,10 @@ type DbCredentialServiceAccountFields = {
 } & ServiceAccountFactsRow;
 
 type SqlRunner = SQL;
-type DbCredentialOverviewRow = DbCredentialRow & DbCredentialServiceAccountFields & AdminOwnerPersonRow & { awaits_app: boolean };
+type DbCredentialOverviewRow = DbCredentialRow &
+  DbKeyStateRow &
+  DbCredentialServiceAccountFields &
+  AdminOwnerPersonRow & { awaits_app: boolean };
 
 const TOKEN_PREFIX = "cld";
 const TOKEN_PATTERN = /^cld_([0-9a-f]{24})_([0-9a-f]{64})$/i;
@@ -122,12 +129,28 @@ const isForeignKeyViolation = (error: unknown): boolean => {
   return e.code === "23503" || e.errno === "23503";
 };
 
-const mapCredential = (row: DbCredentialRow): ServiceAccountCredential => ({
+/**
+ * Whether the key `c` works, and what stops it, for a query that joins its account as `sa` and the person who owns the
+ * account as `du`. Every place that shows, counts or returns a key reads this. It names the reasons in the order in which
+ * they last: a revoked key stays revoked, whatever happens to its account.
+ */
+const keyStateSql = () => sql`CASE
+    WHEN c.status <> 'active' THEN 'revoked'
+    WHEN c.expires_at <= now() THEN 'expired'
+    WHEN sa.status = 'disabled' THEN 'account_disabled'
+    WHEN sa.status <> 'active' THEN 'account_waiting'
+    WHEN du.status <> 'active' THEN 'owner_locked'
+    WHEN du.account_expires <= now() THEN 'owner_expired'
+    ELSE 'active'
+  END AS key_state`;
+
+const mapCredential = (row: DbCredentialRow, state: ApiKeyState): ServiceAccountCredential => ({
   id: row.id,
   serviceAccountId: row.service_account_id,
   name: row.name,
   kind: row.kind,
   status: row.status,
+  state,
   tokenPrefix: row.token_prefix,
   scopes: row.scopes,
   expiresAt: row.expires_at?.toISOString() ?? null,
@@ -159,7 +182,7 @@ const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccoun
 const mapCredentialOverview = (row: DbCredentialOverviewRow): ServiceAccountCredentialOverview => {
   const serviceAccount = mapServiceAccount(row);
   return {
-    ...mapCredential(row),
+    ...mapCredential(row, row.key_state),
     serviceAccount,
     waitsForApp: row.awaits_app,
     owner: adminServiceAccountOwner(serviceAccount.owner, row),
@@ -316,7 +339,7 @@ const insertApiToken = async (
       RETURNING id, service_account_id, name, kind, status, token_prefix, scopes, expires_at, last_used_at, created_by, created_at, revoked_at, revoked_by
     `;
     if (!row) return fail(err.internal("Failed to create API key"));
-    return ok({ credential: mapCredential(row), token: parts.token });
+    return ok({ credential: mapCredential(row, "active"), token: parts.token });
   } catch (error) {
     if (isForeignKeyViolation(error)) return fail(err.notFound("Service account"));
     if (isUniqueViolation(error)) return fail(err.conflict("API key already exists"));
@@ -672,17 +695,18 @@ export const createStandaloneApiToken = async (params: {
 };
 
 export const listForDelegatedUser = async (params: { userId: string }): Promise<ServiceAccountCredential[]> => {
-  const rows = await sql<DbCredentialRow[]>`
+  const rows = await sql<(DbCredentialRow & DbKeyStateRow)[]>`
     SELECT c.id, c.service_account_id, c.name, c.kind, c.status, c.token_prefix, c.scopes, c.expires_at,
-      c.last_used_at, c.created_by, c.created_at, c.revoked_at, c.revoked_by
+      c.last_used_at, c.created_by, c.created_at, c.revoked_at, c.revoked_by, ${keyStateSql()}
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
+    JOIN auth.users du ON du.id = sa.owned_by_user_id
     WHERE c.kind = 'api_token' AND sa.kind = 'user_delegated'
       AND sa.delegated_user_id = ${params.userId}::uuid
       AND c.status = 'active'
     ORDER BY c.created_at DESC
   `;
-  return rows.map(mapCredential);
+  return rows.map((row) => mapCredential(row, row.key_state));
 };
 
 export const listOverview = async (config?: {
@@ -793,6 +817,7 @@ export const listOverview = async (config?: {
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
       sa.awaits_app,
+      ${keyStateSql()},
       ${serviceAccountFactsSql()},
       du.uid AS delegated_uid,
       du.display_name AS delegated_display_name,
@@ -864,6 +889,7 @@ export const getOverview = async (params: { id: string }): Promise<ServiceAccoun
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
       sa.awaits_app,
+      ${keyStateSql()},
       ${serviceAccountFactsSql()},
       du.uid AS delegated_uid,
       du.display_name AS delegated_display_name,
@@ -1243,7 +1269,7 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
   await recordSuccessfulAuthentication({ row, secret: parsed.secret, serviceAccount, delegatedUser });
 
   return {
-    credential: mapCredential({ ...row, last_used_at: new Date() }),
+    credential: mapCredential({ ...row, last_used_at: new Date() }, "active"),
     serviceAccount,
     delegatedUser,
   };

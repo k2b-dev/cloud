@@ -3,22 +3,7 @@ import { AdminApiKeySchema } from "@k2b/cloud/contracts";
 import { replaceUrl } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Chip,
-  Empty,
-  Failed,
-  Illustration,
-  Loading,
-  Menu,
-  type MenuItem,
-  Notice,
-  Row,
-  Section,
-  Text,
-  useToast,
-} from "@k2b/ui/v2";
+import { Bar, Button, Empty, Failed, Illustration, Loading, Menu, type MenuItem, Notice, Row, Section, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { z } from "zod";
 import { apiClient } from "@/api/client";
@@ -27,7 +12,7 @@ import { useAccountsMessages } from "../messages";
 import { KEYS_PER_PAGE, type KeyOwner, type KeyPage, toKeyPage } from "./account-keys";
 import { useAccountSwitch } from "./account-switch";
 import type { AccountKey } from "./api-key-row";
-import { confirmRevoke, KeyDialog, keyMark, revokeCredential } from "./credential-dialogs";
+import { confirmRevoke, KeyDialog, KeyStateChip, keyMark, revokeCredential } from "./credential-dialogs";
 import MachineKeyDialog from "./MachineKeyDialog";
 import { useApiKeyMessages } from "./messages";
 import { shortName } from "./short-name";
@@ -102,7 +87,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
     initial: props.first ? { source: 1, data: props.first } : undefined,
     load: async (number, { abortSignal }) => {
       const owner = props.account;
-      const context = { locale: locale(), timeZone: props.timeZone, now: new Date() };
+      const context = { locale: locale(), timeZone: props.timeZone };
       if (owner.kind !== "person") {
         const response = await coreClient.admin.identity["service-accounts"][":id"]["api-keys"].$get(
           { param: { id: owner.id }, query: { page: String(number), perPage: String(KEYS_PER_PAGE) } },
@@ -142,7 +127,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
     if (wanted === "new") return creatable() ? show("new") : keepInAddress(null);
     // the first page, else the key the server looked up by its id wherever it stands
     const entry = [...(props.first?.keys ?? []), ...(props.first?.open ? [props.first.open] : [])].find(
-      (key) => key.id === wanted && key.active,
+      (key) => key.id === wanted && key.state !== "revoked",
     );
     if (entry) setOpened(entry);
     else setGone(true);
@@ -166,9 +151,9 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
   ];
   /** The quiet sentence under the name: when the key was last used, or since when it works no more. */
   const used = (entry: AccountKey) =>
-    !entry.active
+    entry.state === "revoked"
       ? words().createdOn({ when: entry.created })
-      : entry.expired
+      : entry.state === "expired"
         ? words().expiredOn({ when: entry.expires ?? "" })
         : entry.lastUsed
           ? words().usedOn({ when: entry.lastUsed })
@@ -250,14 +235,16 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
                       onOpen={() => show(entry)}
                       end={
                         <>
-                          <Show when={!entry.active || entry.expired}>
-                            <Chip status={entry.active ? "warn" : "bad"}>{entry.active ? words().expired : t().revoked}</Chip>
-                          </Show>
                           {/* the notice above says it for the one account of any other record */}
-                          <Show when={props.account.kind === "person" && entry.active && entry.account.status === "disabled"}>
-                            <Chip status="bad">{words().disabled}</Chip>
+                          <Show
+                            when={
+                              entry.state !== "active" &&
+                              (props.account.kind === "person" || entry.state === "revoked" || entry.state === "expired")
+                            }
+                          >
+                            <KeyStateChip state={entry.state} />
                           </Show>
-                          <Show when={entry.active && !props.account.managedAt}>
+                          <Show when={entry.state !== "revoked" && !props.account.managedAt}>
                             <Menu label={words().keyActions({ name: shortName(entry.name) })} items={deeds(entry)} />
                           </Show>
                         </>

@@ -219,6 +219,12 @@ suite("Pulse base access", () => {
       expect(keys.ok).toBe(true);
       if (keys.ok) expect(keys.data.map((key) => key.id)).toContain(createdKey.data.credential.id);
 
+      // a disabled account stops the token, and the list says so
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${boundSourceAccount!.id}::uuid`;
+      const stopped = await listSourceApiKeys({ baseId, sourceId, user });
+      expect(stopped.ok && stopped.data.map((key) => key.state)).toEqual(["account_disabled"]);
+      await sql`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${boundSourceAccount!.id}::uuid`;
+
       const removedKey = await removeSourceApiKey({
         baseId,
         sourceId,

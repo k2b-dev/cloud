@@ -81,6 +81,7 @@ const key = (owner: Account, id: string, name: string): Overview => ({
   name,
   kind: "api_token",
   status: "active",
+  state: "active",
   tokenPrefix: "ab12",
   scopes: ["read", "write", "admin"],
   expiresAt: null,

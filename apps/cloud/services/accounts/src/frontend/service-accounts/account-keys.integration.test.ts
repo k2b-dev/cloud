@@ -8,7 +8,7 @@ import { KEYS_PER_PAGE } from "./account-keys";
 import { firstKeyPage } from "./account-keys.server";
 
 const suite = suiteFor("database", "nats", "valkey");
-const context = { locale: "de", timeZone: "Europe/Berlin", now: new Date() };
+const context = { locale: "de", timeZone: "Europe/Berlin" };
 
 suite("an account's first key page (integration)", () => {
   test("`?key=` finds a key beyond the first page with exactly one more statement, and only for its own account", async () => {
@@ -50,8 +50,14 @@ suite("an account's first key page (integration)", () => {
         opened = await firstKeyPage(owner, context, deep);
       });
       expect(withKey).toHaveLength(without.length + 1);
-      expect(opened!.open).toMatchObject({ id: deep, name: "Gerät 1", active: true });
+      expect(opened!.open).toMatchObject({ id: deep, name: "Gerät 1", state: "active" });
       expect(opened!.total).toBe(KEYS_PER_PAGE + 2);
+
+      // a disabled account stops all of them, in the list and in the open key
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${account.data.id}::uuid`;
+      const stopped = await firstKeyPage(owner, context, deep);
+      expect(new Set([...stopped!.keys, stopped!.open!].map((key) => key.state))).toEqual(new Set(["account_disabled"]));
+      await sql`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${account.data.id}::uuid`;
 
       // another account's key, an unknown id and "new" are no key of this account
       expect((await firstKeyPage(owner, context, foreign.data.credential.id))!.open).toBeNull();

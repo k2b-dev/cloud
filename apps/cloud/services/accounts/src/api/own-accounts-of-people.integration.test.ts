@@ -9,7 +9,7 @@ import { firstKeyPage } from "../frontend/service-accounts/account-keys.server";
 import { searchAccounts } from "../search";
 import routes from "./service-accounts";
 
-const context = { locale: "en", timeZone: "UTC", now: new Date("2026-12-28T12:00:00.000Z") };
+const context = { locale: "en", timeZone: "UTC" };
 const Answer = z.object({
   credentials: z.array(z.looseObject({ id: z.string(), serviceAccount: z.looseObject({ id: z.string() }) })),
   pagination: z.object({ total: z.number() }),

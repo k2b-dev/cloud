@@ -230,6 +230,7 @@ describe("shared page access and error responses", () => {
         name: "Test",
         kind: "api_token",
         status: "active",
+        state: "active",
         tokenPrefix: "0123456789abcdef01234567",
         scopes: ["read"],
         expiresAt: null,

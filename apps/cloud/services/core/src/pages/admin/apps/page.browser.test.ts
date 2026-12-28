@@ -491,6 +491,9 @@ test("keys: background access off says so and offers to turn it on; two active k
   await open("?app=mail&view=keys&state=keys-off");
   expect(await notice("Hintergrundzugriff ist aus.").count()).toBe(1);
   expect(await page.getByRole("button", { name: "Wieder aktivieren" }).isVisible()).toBe(true);
+  // the app's tokens belong to the same account, so they do not work either
+  await page.getByRole("button", { name: "Tokens für Host-Betrieb", exact: true }).click();
+  expect(await detailRows().filter({ hasText: "host-override" }).innerText()).toContain("Konto deaktiviert");
   await open("?app=grids&view=keys");
   expect(await page.getByText("Rotation läuft. Sobald keine Instanz mehr den alten Schlüssel nutzt, widerrufe ihn.").isVisible()).toBe(
     true,

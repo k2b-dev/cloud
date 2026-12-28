@@ -18,7 +18,7 @@ export const renderResourceRecord = async <E extends AuthContext>(c: Context<E>,
   const { locale, t } = accountsMessages.resolve([getLocale(c)]);
   const timeZone = getTimeZone(c);
   // the open requests badge came with the record's first round
-  const keys = await firstKeyPage({ kind: "object", id: account.id }, { locale, timeZone, now: new Date() }, c.req.query("key"));
+  const keys = await firstKeyPage({ kind: "object", id: account.id }, { locale, timeZone }, c.req.query("key"));
   return () => (
     <Layout
       c={c}

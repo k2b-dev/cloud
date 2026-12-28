@@ -43,7 +43,13 @@ export type MetricRow = {
   error: string | null;
   description: string;
 };
-export type MetricsTokenRow = { id: string; name: string; line: string };
+export type MetricsTokenRow = {
+  id: string;
+  name: string;
+  line: string;
+  /** What stops the token; null while it works. */
+  stopped: { label: string; status: "ok" | "warn" | "bad" } | null;
+};
 
 export type MetricsScreenProps = {
   /** The person's zone: a picked expiry day ends at midnight there. */
@@ -222,6 +228,7 @@ function TokenRow(props: { token: MetricsTokenRow; onRevoked: (id: string) => vo
     <Row
       icon="key"
       lines={[props.token.name, props.token.line]}
+      states={<Show when={props.token.stopped}>{(mark) => <Chip status={mark().status}>{mark().label}</Chip>}</Show>}
       end={
         <Button
           danger

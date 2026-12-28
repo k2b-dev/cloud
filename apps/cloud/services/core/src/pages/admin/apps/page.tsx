@@ -331,7 +331,7 @@ export default ssr<AuthContext>(async (c) => {
                     id: item.id,
                     name: item.name,
                     tokenPrefix: item.tokenPrefix,
-                    status: item.status,
+                    state: item.state,
                     expiresAt: item.expiresAt,
                     lastUsedAt: item.lastUsedAt,
                   })),

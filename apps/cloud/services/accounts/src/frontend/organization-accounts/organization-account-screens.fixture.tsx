@@ -30,7 +30,6 @@ const keyPage = (state: KeysState): KeyPage | null =>
           ? toKeyPage({ items: hugeSources(1, KEYS_PER_PAGE), total: HUGE_TOTAL }, 1, {
               locale: "de",
               timeZone: "Europe/Berlin",
-              now: new Date("2026-11-25T12:00:00.000Z"),
             })
           : firstKeys(organizationKeys);
 

@@ -271,6 +271,7 @@ describe("mandatory session origin boundary", () => {
         name: "Ingest",
         kind: "api_token",
         status: "active",
+        state: "active",
         tokenPrefix: "0123456789abcdef01234567",
         scopes: ["write"],
         expiresAt: null,

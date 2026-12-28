@@ -174,6 +174,8 @@ const device = (name: string, paired: string, used: number) => ({
 const key = (name: string, over: Partial<NonNullable<OpenPerson["keys"]>["items"][number]> = {}) => ({
   id: id(600 + name.length),
   name,
+  account: name,
+  state: "active" as const,
   prefix: "cld_19bd…",
   lastUsedAt: day(-1),
   expiresAt: null,
@@ -189,7 +191,7 @@ export const milan = opened(
   {
     confirming: [device("Telefon", "2026-09-12T09:00:00.000Z", 0)],
     phones: [device("Tablet Werkstatt", "2026-10-03T09:00:00.000Z", -3)],
-    keys: { items: [key("Skripte Lager")], total: 1 },
+    keys: { items: [key("Skripte Lager"), key("Kalender-Abgleich", { account: "Kalender", state: "account_disabled" })], total: 2 },
   },
 );
 export const fromFreeIpa = opened("Felix Thal", {
@@ -204,8 +206,12 @@ export const accountOpen = opened(
   { groups: [standing("alle-im-haus", "Personen, Gäste und Dienstkonten")] },
   {
     keys: {
-      items: [key("Nachtlauf", { expiresAt: day(5) }), key("Monatsabschluss", { lastUsedAt: null })],
-      total: 2,
+      items: [
+        key("Nachtlauf", { expiresAt: day(5) }),
+        key("Monatsabschluss", { lastUsedAt: null }),
+        key("Jahresabschluss 2025", { expiresAt: day(-90), state: "expired" }),
+      ],
+      total: 3,
     },
   },
 );
@@ -219,6 +225,10 @@ export const worstPerson = opened(
     inherited: [{ id: id(851), name: longName, via: [longName, "x", "y"] }],
     passkeys: { count: 12, lastUsedAt: day(-964) },
   },
-  { confirming: null, phones: [device(longName, "2020-01-01T09:00:00.000Z", -964)], keys: { items: [key(longName)], total: 1_234 } },
+  {
+    confirming: null,
+    phones: [device(longName, "2020-01-01T09:00:00.000Z", -964)],
+    keys: { items: [key(longName, { state: "owner_expired" })], total: 1_234 },
+  },
 );
 export const unreadParts = opened("Ada Renz", {}, { confirming: null, phones: null, keys: null });
