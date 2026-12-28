@@ -2,6 +2,7 @@ import { PWA_SERVICE_WORKER_PATH, PWA_SHELL_APP_ID } from "@k2b/cloud/contracts"
 import { PUBLIC_HOST_HEADER, PUBLIC_SURFACE_PREFIX } from "@k2b/cloud/contracts/app-domains";
 import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server/request-timeout.ts";
 import { publishRequestTelemetry, ROUTE_TEMPLATE_HEADER } from "@k2b/cloud/services";
+import { createLoginRedirectUrl } from "@k2b/cloud/shared";
 import type { PublicTarget } from "./app-domains";
 import type { AppUnavailableReason } from "./availability";
 import type { ClientAddress } from "./client-address";
@@ -11,7 +12,7 @@ import { publicResponseHeaders, stripCloudCookies, stripPublicHeaders } from "./
 import { isDomainCheckPath, isInternalPath, upstreamUrl } from "./request-boundary";
 import type { RouteTable } from "./trie";
 import { matchRoute } from "./trie";
-import { type RequestFailureCode, requestFailedAnswer } from "./unavailable-answer";
+import { type RequestFailureCode, requestFailedAnswer, wantsPage } from "./unavailable-answer";
 import { fetchUpstream } from "./upstream";
 
 // Leave room for the JavaScript header deadline to answer 504 before Bun's
@@ -111,6 +112,8 @@ export type ProxyAvailability = {
   vanishedOwner: (pathname: string, matchedPrefix: string | null) => { appId: string; reason: AppUnavailableReason } | null;
   answer: (req: Request, appId: string, reason?: AppUnavailableReason) => Response;
   isLive: (appId: string) => boolean;
+  /** Neither registered nor just gone, once the apps had time to register. */
+  isUnknownApp: (appId: string) => boolean;
   requestFailed: (req: Request, appId: string, status: 503 | 504, code: RequestFailureCode) => Response;
   /** Upstream outcome per app, so the status endpoint does not call a crashed app available. */
   upstreamFailed: (appId: string) => void;
@@ -119,6 +122,25 @@ export type ProxyAvailability = {
 
 /** Whether a request path lies in the mobile app's scope, segment-wise like the route trie. */
 const isPwaPath = (pathname: string): boolean => pathname.split("/").find(Boolean) === "pwa";
+
+/**
+ * What Core is asked for instead of a page of an app that does not exist: an address that no app has, so Core draws
+ * its "page not found". Nothing of the requested address goes with it.
+ */
+export const NOT_FOUND_PAGE_PATH = "/_cloud/page-not-found";
+
+/** A browser opens a page below `/app/<id>`, no route matches it, and no app `<id>` is or just was there. */
+const isUnknownAppPage = (req: Request, pathname: string, table: RouteTable, availability: ProxyAvailability): boolean => {
+  const [namespace, appId] = pathname.split("/").filter(Boolean);
+  return (
+    namespace === "app" &&
+    !!appId &&
+    wantsPage(req) &&
+    !req.headers.has("Service-Worker") &&
+    !matchRoute(table, pathname) &&
+    availability.isUnknownApp(appId)
+  );
+};
 
 export const proxyRequest = async (
   req: Request,
@@ -130,19 +152,35 @@ export const proxyRequest = async (
   publicTarget?: PublicTarget,
   availability?: ProxyAvailability,
 ): Promise<Response> => {
-  const url = new URL(req.url);
-  if (isInternalPath(url.pathname, !!publicTarget) && !(publicTarget && isDomainCheckPath(url.pathname)))
+  const requested = new URL(req.url);
+  if (isInternalPath(requested.pathname, !!publicTarget) && !(publicTarget && isDomainCheckPath(requested.pathname)))
     return new Response("Not found", { status: 404 });
   const start = performance.now();
   stats.totalRequests++;
 
-  const match = publicTarget ? { ...publicTarget, matchedPrefix: "/" } : matchRoute(table, url.pathname);
+  const unknownPage = !publicTarget && !!availability && isUnknownAppPage(req, requested.pathname, table, availability);
+  const url = unknownPage ? new URL(NOT_FOUND_PAGE_PATH, requested) : requested;
+  // Telemetry names what was asked for, not what Core was asked for in its place.
+  const publish: typeof publishRequestTelemetry = unknownPage
+    ? (event) =>
+        publishRequestTelemetry({
+          ...event,
+          appId: "gateway",
+          routePrefix: "(unmatched)",
+          pathTemplate: fallbackPathTemplate("gateway", requested.pathname),
+          errorKind: "unmatched_route",
+        })
+    : publishRequestTelemetry;
+
+  const route = publicTarget ? { ...publicTarget, matchedPrefix: "/" } : matchRoute(table, url.pathname);
+  // Only Core may draw that page, also when an app claims the address Core is asked for.
+  const match = unknownPage && route?.appId !== "core" ? null : route;
 
   // A path a recently vanished app owned answers as that app, not as a fallback route such as Core's 404.
   const vanished = publicTarget ? null : availability?.vanishedOwner(url.pathname, match?.matchedPrefix ?? null);
+  if (unknownPage || vanished || !match) stats.noRouteCount++;
   if (vanished && availability) {
-    stats.noRouteCount++;
-    publishRequestTelemetry({
+    publish({
       appId: vanished.appId,
       routePrefix: "(unavailable)",
       pathTemplate: fallbackPathTemplate(vanished.appId, url.pathname),
@@ -155,8 +193,7 @@ export const proxyRequest = async (
   }
 
   if (!match) {
-    stats.noRouteCount++;
-    publishRequestTelemetry({
+    publish({
       appId: "gateway",
       routePrefix: "(unmatched)",
       // The only record of what was actually requested — no app saw it.
@@ -297,7 +334,7 @@ export const proxyRequest = async (
     // The app reports the route it matched; fall back to deriving one for
     // apps that don't run the platform middleware (or don't run Hono).
     const reportedTemplate = proxyRes.headers.get(ROUTE_TEMPLATE_HEADER);
-    publishRequestTelemetry({
+    publish({
       appId: match.appId,
       routePrefix: match.matchedPrefix,
       pathTemplate: reportedTemplate ?? fallbackPathTemplate(match.appId, url.pathname),
@@ -321,6 +358,9 @@ export const proxyRequest = async (
     // outside /pwa can register a worker for the mobile app's scope.
     if (!publicTarget && (match.appId !== "core" || url.pathname !== "/service-worker.js" || url.search))
       headers.delete("Service-Worker-Allowed");
+    // Core sends a visitor who must sign in first back to what it was asked for; that is the address they opened.
+    if (unknownPage && headers.get("Location") === createLoginRedirectUrl(targetUrl.href))
+      headers.set("Location", createLoginRedirectUrl(upstreamUrl(match.baseUrl, requested).href));
     if (publicTarget) publicResponseHeaders(headers);
     else {
       headers.set("X-Gateway-App", match.appId);
@@ -423,7 +463,7 @@ export const proxyRequest = async (
       trackRoute(stats, match.matchedPrefix, true);
     }
     const pathTemplate = fallbackPathTemplate(match.appId, url.pathname);
-    publishRequestTelemetry({
+    publish({
       appId: match.appId,
       routePrefix: match.matchedPrefix,
       // No response to read a template off — the request died in flight.
