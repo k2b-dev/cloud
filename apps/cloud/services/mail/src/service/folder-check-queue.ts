@@ -118,6 +118,14 @@ export const dropDueFolder = async (remoteResourceId: string, folderId: string):
   await redis.send("ZREM", [queueKeys(remoteResourceId)[0], folderId]);
 };
 
+/** The folders that wait for their check, in its order, without taking them. */
+export const dueFolders = async (remoteResourceId: string, options: { inboxOnly?: boolean } = {}): Promise<string[]> => {
+  const [due, taken] = queueKeys(remoteResourceId);
+  const first = await redis.get(taken);
+  const waiting: unknown = await redis.send("ZRANGEBYSCORE", [due, "-inf", options.inboxOnly ? "0" : "+inf"]);
+  return [...new Set([...(first ? [first] : []), ...(Array.isArray(waiting) ? waiting.map(String) : [])])];
+};
+
 /** Empties the queue, for a mailbox whose mail server does not answer, and returns its folders. */
 export const dropDueFolders = async (remoteResourceId: string): Promise<string[]> => {
   const [due, taken] = queueKeys(remoteResourceId);

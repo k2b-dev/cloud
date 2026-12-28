@@ -46,14 +46,17 @@ job takes the mailbox's provider lease once and checks every folder that is due,
 the Inbox first. A quiet mailbox therefore writes a few entries a minute to NATS,
 however many folders it has. After each folder the job lets a waiting send, move
 or requested folder sync go first. After 20 seconds it gives its place to other
-mailboxes and continues behind them. A folder gets a `mail:sync-folder` job of its
-own when a person or the mail server asks for it, when it has older mail to import,
-or when its check failed and has to run again. A Mail process checks up to 16
-mailboxes at once, but imports at most four folders at once, so other work still
-gets a database connection. A folder needs one of these four places only when the
-mail server shows something to import, so a quiet folder on a slow server keeps
-none of them. While a check waits for a place, it gives its mailbox back, so a
-send or move there can start.
+mailboxes and continues behind them.
+
+The check only looks and stores the state of quiet folders. A folder gets a
+`mail:sync-folder` job of its own when it has mail or changes to import, when a
+person or the mail server asks for it, or when its check failed and has to run
+again. The check lets the job of an Inbox go first at once, and the jobs of other
+folders after two seconds at most. When other work holds the mailbox for more
+than two seconds, the check leaves all its due folders to jobs of their own. They
+wait in the mailbox's line without writing to NATS. A Mail process checks up to 16
+mailboxes at once and runs four folder jobs, so it imports at most four folders at
+once and other work still gets a database connection.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can

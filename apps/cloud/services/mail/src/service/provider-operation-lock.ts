@@ -367,9 +367,7 @@ export const onParkedProviderWaiterWake = (
 // priority or empty, place TTL, keep place. Record an acquired turn and leave the line together,
 // unless the caller needs to keep its place while taking another lock. Leaving later does not
 // change the turn. A waiter that leaves is no longer parked. ARGV[5] names the turn's holder.
-// Returns 1 when that holder had the last turn too.
 const leaveLeaseLineScript = `
-  local last = redis.call("HGET", KEYS[4], "waiter")
   if ARGV[2] ~= "" then
     redis.call("HSET", KEYS[4], "waiter", ARGV[5], "priority", ARGV[2])
     redis.call("PEXPIRE", KEYS[4], ARGV[3])
@@ -382,17 +380,15 @@ const leaveLeaseLineScript = `
     redis.call("HDEL", KEYS[3], ARGV[1])
     redis.call("HDEL", KEYS[5], ARGV[1])
   end
-  return last == ARGV[5] and 1 or 0
 `;
 
-/** Returns whether the waiter had the last turn too. */
 const leaveLeaseLine = async (
   resource: string,
   waiter: string,
   acquired?: { priority: ProviderLeasePriority; keepPlace?: boolean },
-): Promise<boolean> => {
+): Promise<void> => {
   const [places, present, , priorities, turn, entered, parked, woken] = leaseLineKeys(resource);
-  const again = await redis.send("EVAL", [
+  await redis.send("EVAL", [
     leaveLeaseLineScript,
     "7",
     places,
@@ -410,19 +406,27 @@ const leaveLeaseLine = async (
     // folder, though, so its next turn ranks as another waiter's: a command goes before it.
     waiter.startsWith(FOLDER_CHECK_WAITER_PREFIX) ? `${waiter}:last` : waiter,
   ]);
-  return Number(again) === 1;
+};
+
+/**
+ * Takes a waiter that will not ask again out of the line, and wakes the next one if that parked: a
+ * release while the waiter was still first woke nobody.
+ */
+export const leaveProviderLeaseLine = async (resource: string, waiter: string): Promise<void> => {
+  await leaveLeaseLine(resource, waiter).catch(() => undefined);
+  await wakeParkedProviderWaiter(resource);
 };
 
 /**
  * A turn, or when to ask again. `unreachableForMs` is set while the mailbox's provider breaker is
  * open, that is while its provider did not answer a connection attempt and is not asked again
  * yet. `left` is what the waiter left when it last parked, so a new job of the same waiter can
- * take it over. A parked waiter has `parked` and asks again only when woken. `uninterrupted` tells
- * that this waiter had the mailbox's last turn too, so no other work ran there in between.
+ * take it over. A parked waiter has `parked` and asks again only when woken. `probing` tells that
+ * the mailbox's provider timed out before and nobody has reached it since, so waiters do not park.
  */
 export type ProviderLeaseTurn =
-  | { lock: Lock; place: number; retryAfterMs: null; left: string | null; uninterrupted: boolean }
-  | { lock: null; retryAfterMs: number; unreachableForMs: number | null; left: string | null; parked: boolean };
+  | { lock: Lock; place: number; retryAfterMs: null; left: string | null }
+  | { lock: null; retryAfterMs: number; unreachableForMs: number | null; left: string | null; parked: boolean; probing: boolean };
 
 // The lease with which this process probes a provider that timed out, or "taking" while it asks
 // for one, and until when it counts: a holder that never released it does not block probes past
@@ -476,11 +480,11 @@ export const acquireProviderLease = async (params: {
     unreachableForMs: breaker === BREAKER_OPEN ? Number(reply[5]) : null,
     left,
     parked: false,
+    probing: breaker === BREAKER_PROBE,
   } as const;
   if (breaker === BREAKER_OPEN) return busy;
   const probe = breaker === BREAKER_PROBE;
   if (probe && probeLease !== null && performance.now() < probeLeaseUntil) return busy;
-  let uninterrupted = false;
   const take = async (): Promise<Lock | null> => {
     if (probe) {
       probeLease = "taking";
@@ -491,11 +495,7 @@ export const acquireProviderLease = async (params: {
       lock = await mailProviderOperationMutex().acquire({ resource: params.resource, ttlMs: params.ttlMs });
       // The turn counts with the priority the waiter ranked with, so an aged waiter's turn is a
       // command turn and the other work goes next.
-      if (lock)
-        uninterrupted = await leaveLeaseLine(params.resource, params.waiter, {
-          ...params,
-          priority: leasePriority(reply[4], params.priority),
-        });
+      if (lock) await leaveLeaseLine(params.resource, params.waiter, { ...params, priority: leasePriority(reply[4], params.priority) });
     } catch (error) {
       if (lock) await releaseProviderLease(lock);
       lock = null;
@@ -506,7 +506,7 @@ export const acquireProviderLease = async (params: {
     return lock;
   };
   let lock = Number(reply[0]) === 0 ? await take() : null;
-  if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left, uninterrupted };
+  if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left };
   // A probe ends with the release of whichever mailbox holds this process's probe, which wakes
   // nobody here, so a waiter of a mailbox that may probe asks again instead of parking. Taking
   // the lease after parking would also act on the breaker state the waiter saw before it parked.
@@ -517,7 +517,7 @@ export const acquireProviderLease = async (params: {
   const position = await parkInLeaseLine(params.resource, params.waiter, leaves);
   if (position < 0) return busy;
   if (position === 0) lock = await take();
-  if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left: leaves, uninterrupted };
+  if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left: leaves };
   return { ...busy, parked: true };
 };
 
@@ -528,17 +528,20 @@ export const acquireProviderLease = async (params: {
 export const providerLeaseWaiterWoken = async (resource: string, waiter: string): Promise<boolean> =>
   Number(await redis.send("HEXISTS", [leaseLineKeys(resource)[7], waiter]).catch(() => 1)) === 1;
 
-// KEYS: places, presence, priorities. ARGV: holder's place, yield to foreground work.
+// KEYS: places, presence, priorities. ARGV: holder's place, yield to foreground work, and the waiters
+// that may wait a little longer, unless they rank as a command.
 // Reports whether a present waiter should end the body batch, without changing the line.
 const providerLeaseWaitedForScript = `
   local time = redis.call("TIME")
   local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
+  local later = {}
+  for index = 3, #ARGV do later[ARGV[index]] = true end
   for _, waiter in ipairs(redis.call("ZRANGE", KEYS[1], 0, -1)) do
     local place = tonumber(redis.call("ZSCORE", KEYS[1], waiter))
     local priority = redis.call("HGET", KEYS[3], waiter)
     local foregroundWaiting = ARGV[2] == "1" and (priority == "sync" or priority == "command")
     local presentUntil = redis.call("ZSCORE", KEYS[2], waiter)
-    if (place < tonumber(ARGV[1]) or foregroundWaiting) and presentUntil and tonumber(presentUntil) >= now then return 1 end
+    if (priority == "command" or not later[waiter]) and (place < tonumber(ARGV[1]) or foregroundWaiting) and presentUntil and tonumber(presentUntil) >= now then return 1 end
   end
   return 0
 `;
@@ -547,12 +550,13 @@ const providerLeaseWaitedForScript = `
  * Answers whether a present waiter goes ahead of this lease's place in line. Work that holds
  * the lease in units, such as body downloads, ends its turn after the current unit. With
  * `yieldToForeground`, a first-attempt body also yields to a later sync or command, so the
- * waiter waits for one unit instead of a whole batch. Valkey errors let the turn run on:
+ * waiter waits for one unit instead of a whole batch. Waiters in `except` do not count unless they
+ * rank as a command. Valkey errors let the turn run on:
  * losing the line only loses the order.
  */
 export const providerLeaseWaitedFor = async (
   turn: { lock: Lock; place: number },
-  options: { yieldToForeground?: boolean } = {},
+  options: { yieldToForeground?: boolean; except?: readonly string[] } = {},
 ): Promise<boolean> => {
   const [places, present, , priorities] = leaseLineKeys(turn.lock.resource);
   return redis
@@ -564,6 +568,7 @@ export const providerLeaseWaitedFor = async (
       priorities,
       String(turn.place),
       options.yieldToForeground ? "1" : "0",
+      ...(options.except ?? []),
     ])
     .then((reply) => Number(reply) === 1)
     .catch(() => false);
