@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { Button, ButtonLink, ChoiceChips, ChoiceList, InlineGuidance, Section, useLocale } from "@k2b/ui";
-import { createSignal, type JSX, onMount, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onMount, Show } from "solid-js";
 import type { z } from "zod";
 import type { NotificationsSchema, NotificationUpdateSchema } from "../service/contracts";
 import { type Conversation, useChatMessages } from "./chat-dialog";
@@ -33,7 +33,9 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
   const t = useChatMessages();
   const locale = useLocale();
   const [pending, setPending] = createSignal<Level | null>(null);
-  const [failed, setFailed] = createSignal<Update | null>(null);
+  // the save that failed, with what applied when it was sent
+  const [failedSave, setFailedSave] = createSignal<{ input: Update; before: Notifications } | null>(null);
+  const failed = () => failedSave()?.input ?? null;
   const [failure, setFailure] = createSignal<unknown>();
   const [muteFor, setMuteFor] = createSignal<MuteFor | null>(
     props.notifications.level === "none" && !props.notifications.until ? "forever" : null,
@@ -52,6 +54,20 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
       .catch(() => {});
   });
 
+  // A save whose answer got lost can still have worked. Chat then tells what applies now, before or after the save fails,
+  // and the save counts as one that worked.
+  const applies = ({ input, before }: { input: Update; before: Notifications }) => {
+    const { choice, until } = props.notifications;
+    if (choice === before.choice && until === before.until) return false;
+    if (input.level === "default") return choice === null;
+    return choice === input.level && (input.level !== "none" || (until === null) === (input.for === "forever"));
+  };
+  createEffect(() => {
+    const save = failedSave();
+    if (!save || !applies(save)) return;
+    if (save.input.level === "none") setMuteFor(save.input.for);
+    setFailedSave(null);
+  });
   // Saves run one after another, and the last choice wins: a choice made while one saves waits for it, and only the
   // last one's outcome shows.
   let queue = Promise.resolve();
@@ -59,14 +75,15 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
   const save = (input: Update, revertMuteFor?: MuteFor | null) => {
     const mine = ++latest;
     setPending(input.level === "default" ? props.notifications.defaultLevel : input.level);
-    setFailed(null);
+    setFailedSave(null);
     queue = queue.then(async () => {
+      const before = { ...props.notifications };
       try {
         await props.save(input);
       } catch (error) {
         if (mine === latest) {
           setFailure(error);
-          setFailed(input);
+          setFailedSave({ input, before });
           // The duration returns with the level, so the chips agree with what still applies.
           if (revertMuteFor !== undefined) setMuteFor(revertMuteFor);
         }

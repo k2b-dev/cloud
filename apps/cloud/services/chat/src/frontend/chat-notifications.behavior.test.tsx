@@ -44,7 +44,7 @@ const mount = async (initial: Notifications, save: (input: Update) => Promise<No
   );
   const radio = (name: string) =>
     [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((element) => element.textContent?.startsWith(name))!;
-  return { dispose, radio };
+  return { dispose, radio, live: setNotifications };
 };
 const base: Notifications = { level: "all", choice: null, until: null, defaultLevel: "all", following: null };
 
@@ -123,3 +123,39 @@ test("a duration change without an answer returns the chips and does not say tha
     dispose();
   }
 });
+
+// The save worked and only its answer is missing: what Chat then tells settles it, whichever of the two comes first.
+for (const [name, press, applied, says] of [
+  ["a level", "Nur Erwähnungen", { ...base, level: "mentions", choice: "mentions" }, undefined],
+  ["a duration", "Aus", { ...base, level: "none", choice: "none", until: "2026-10-28T18:42:00Z" }, "Aus bis heute 18:42."],
+] as const satisfies readonly (readonly [string, string, Notifications, string | undefined])[])
+  for (const first of ["the failure", "the news"] as const)
+    test(`${name} that was saved without an answer is not called uncertain once Chat tells it (${first} first)`, async () => {
+      const failing = Promise.withResolvers<never>();
+      const { dispose, radio, live } = await mount(base, () => failing.promise);
+      const alert = () => dom.root.querySelector(".chat-notifications__status [role=alert]");
+      try {
+        radio(press).click();
+        await flush();
+        if (first === "the news") live(applied);
+        failing.reject(new Error("offline"));
+        await flush();
+        if (first === "the failure") {
+          expect(alert()?.textContent).toContain("Es ist nicht sicher, ob die Auswahl gespeichert wurde.");
+          // news about something else settles nothing
+          live({ ...base, following: { count: 0, first: null } });
+          await flush();
+          expect(alert()).not.toBeNull();
+          live(applied);
+          await flush();
+        }
+        expect(alert()).toBeNull();
+        expect(radio(press).getAttribute("aria-checked")).toBe("true");
+        if (says) {
+          expect(dom.root.textContent).toContain(says);
+          expect(radio("8 Stunden").getAttribute("aria-checked")).toBe("true");
+        }
+      } finally {
+        dispose();
+      }
+    });
