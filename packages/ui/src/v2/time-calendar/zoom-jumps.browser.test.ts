@@ -16,6 +16,8 @@ afterAll(() => pages?.close());
 const TODAY = "2027-03-10";
 /** Every step with a day before today and one after it, near enough that "Today" glides. */
 const STARTS = [
+  ["day", ["2027-03-09", "2027-03-12"]],
+  ["week", ["2027-03-03", "2027-03-17"]],
   ["2weeks", ["2027-02-10", "2027-04-14"]],
   ["3weeks", ["2027-02-10", "2027-04-14"]],
   ["4weeks", ["2027-02-10", "2027-04-14"]],
@@ -55,9 +57,10 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
       from: cal.from(),
       day: days[0],
       today: days.includes(today),
-      left: lead && Math.round(lead.left - box.left),
+      // `+ 0`: a hair above or left of its place rounds to -0, which is not equal to 0.
+      left: lead && Math.round(lead.left - box.left) + 0,
       // The hours name their time, the weeks how far the first one is from the upper edge.
-      top: net ? Math.round((scroller().scrollTop / net) * 1440) : lead && Math.round(lead.top - box.top),
+      top: net ? Math.round((scroller().scrollTop / net) * 1440) : lead && Math.round(lead.top - box.top) + 0,
       hour: Math.round(net / 24),
     };
   };

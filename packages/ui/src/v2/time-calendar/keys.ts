@@ -1,6 +1,6 @@
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { addMonths, type Day, dayOfKey, startOfWeek } from "./days";
+import { addMonths, clamp, type Day, dayOfKey, startOfWeek } from "./days";
 import { stepBeside } from "./steps";
 import type { TimeCalendarStep } from "./types";
 import type { Point } from "./zoom";
@@ -87,6 +87,32 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     else target.click();
     return true;
   };
+  /** Where the keyboard stands in the hours: the chosen hour of the chosen day. */
+  const hourCell = () => root.querySelector<HTMLElement>(".k2-tcal-area [data-hour]");
+  /** Keys in day and week: the arrows go by day and hour, on the hour itself or on an entry of the chosen day. */
+  const inHours = (event: KeyboardEvent, target: HTMLElement): boolean => {
+    const cursor = hourCell();
+    const id = target.dataset.entry;
+    if (!cursor || calendar.view() !== "hours" || (target !== cursor && id === undefined && target.dataset.more === undefined))
+      return false;
+    const way = WAY[event.key];
+    const page = event.key === "PageUp" ? -1 : event.key === "PageDown" ? 1 : 0;
+    if (way !== undefined || page) {
+      const [days, hours] = page ? [page * (calendar.step() === "day" ? 1 : 7), 0] : Math.abs(way!) === 1 ? [way!, 0] : [0, way! / 7];
+      const day = calendar.day() + days;
+      const minute = clamp(Number(cursor.dataset.hour) + hours, 0, 23) * 60;
+      calendar.handle()?.reveal({ day, ...(!page && { minute }) });
+      calendar.choose(day);
+      cursor.focus({ preventScroll: true });
+      return true;
+    }
+    if (event.key !== " ") return false;
+    const entry = id === undefined ? undefined : clicks.entryOf(id);
+    if (target === cursor) clicks.listDay(clicks.keyOf(calendar.day()));
+    else if (entry && (entry.task || entry.event.done !== undefined)) clicks.check(entry.id);
+    else target.click();
+    return true;
+  };
   const down = (event: KeyboardEvent) => {
     if (isTyping(event.target)) return;
     delete root.dataset.pointer;
@@ -101,7 +127,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
-    if (inBand(event, event.target)) return done();
+    if (inBand(event, event.target) || inHours(event, event.target)) return done();
     if (event.key === "Enter" && pressEntry(event)) return;
     if (event.repeat || (event.shiftKey && event.key !== "+")) return;
     const run = everywhere(event.key.toLowerCase());
@@ -109,7 +135,9 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     done();
     const cell = calendar.view() === "weeks" && event.target.closest<HTMLElement>(".k2-tcal-area [data-day]");
     run();
-    if (cell) follow(cell, event.target);
+    if (cell && calendar.view() === "weeks") follow(cell, event.target);
+    // In the hours an entry goes away with its page, which stays beside the new one, hidden from everyone.
+    else if (event.target.closest(".k2-tcal-area [aria-hidden]")) hourCell()?.focus({ preventScroll: true });
   };
   /** The focus goes to the day that a key chose, because the week it stands in can leave the band now. */
   const follow = (cell: HTMLElement, target: HTMLElement) => {

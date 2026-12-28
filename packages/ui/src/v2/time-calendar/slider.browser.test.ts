@@ -221,6 +221,27 @@ test("choosing a step moves no word and changes no width", async () => {
   });
 }, 20_000);
 
+test("the word of a chosen step fades in once", async () => {
+  await pages.open({ step: "month" }, { width: 1126 }, async (page) => {
+    const chosen = Array.from({ length: 6 }, () => ["2weeks", "3weeks", "4weeks"] as const).flat();
+    // settled: the fades themselves are counted, and a second one begins up to 320 ms after the click
+    const faded = await page.evaluate(async (chosen) => {
+      const faded: string[] = [];
+      document.querySelector(".k2-tcal-slider")!.addEventListener("transitionrun", (event) => {
+        const { propertyName, target } = event as TransitionEvent;
+        const step = (target as HTMLElement).parentElement?.dataset.step;
+        if (propertyName === "opacity" && step) faded.push(step);
+      });
+      for (const step of chosen) {
+        document.querySelector<HTMLElement>(`.k2-tcal-step[data-step="${step}"]`)!.click();
+        await new Promise((done) => setTimeout(done, 400));
+      }
+      return faded;
+    }, chosen);
+    expect(faded).toEqual([...chosen]);
+  });
+}, 20_000);
+
 test("with less motion nothing of the slider fades or glides", async () => {
   await pages.open({ step: "3weeks" }, { width: 1126, reducedMotion: "reduce" }, async (page) => {
     const moving = await page.evaluate(() =>
