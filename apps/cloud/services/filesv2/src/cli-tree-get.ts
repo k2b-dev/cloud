@@ -7,6 +7,7 @@ import {
   lutimesSync,
   mkdirSync,
   openSync,
+  readdirSync,
   renameSync,
   unlinkSync,
 } from "node:fs";
@@ -22,6 +23,7 @@ import {
   inodeOf,
   interruptible,
   localDiskFailure,
+  localName,
   localStamp,
   PARALLEL_TRANSFERS,
   reasonOf,
@@ -152,9 +154,6 @@ const inspect = (path: string): BigIntStats | null => {
 };
 /** Where a name was not UTF-8, this character stands for each of its bytes that could not be read. */
 const UNREADABLE = "\uFFFD";
-/** A local name that is not UTF-8, with the bytes above ASCII as `\\xfc`, so two of them never look the same. */
-const shownBytes = (name: Buffer) =>
-  [...name].map((byte) => (byte < 0x80 ? String.fromCharCode(byte) : `\\x${byte.toString(16)}`)).join("");
 /** Names that some disks take for one. The first in the order of the storage is done before the second begins. */
 const alike = (path: string) => path.normalize("NFC").toUpperCase().toLowerCase();
 
@@ -173,6 +172,17 @@ export async function saveTree(
       throw new Error(t({ en: `${path} is not a folder. Use a new folder.`, de: `${path} ist kein Ordner. Verwende einen neuen Ordner.` }));
     if (!info) mkdirSync(path, { mode: 0o700 });
   }
+  // The command keeps its own state here, so each has to be a plain file, and nothing that it writes to may lie elsewhere too.
+  for (const path of [layout.list, ...readdirSync(layout.work).map((name) => join(layout.work, name))]) {
+    const info = inspect(path);
+    if (!info || (path === layout.partial ? info.isDirectory() : info.isFile() && (path === layout.list || info.nlink <= 1n))) continue;
+    throw new Error(
+      t({
+        en: `${path} is a link or not a plain file. Use a new folder.`,
+        de: `${path} ist eine Verknüpfung oder keine gewöhnliche Datei. Verwende einen neuen Ordner.`,
+      }),
+    );
+  }
   const store = TreeStore.open(layout.state);
   if (!store) throw new Error(t({ en: "Another command is using this folder.", de: "Ein anderer Befehl verwendet diesen Ordner gerade." }));
   let finished = false;
@@ -190,8 +200,10 @@ export async function saveTree(
     finished = true;
     return { source: input.source, folder: layout.folder, list: layout.list, ...totals, ...run, neverListed: NEVER_LISTED, problems };
   } finally {
+    // Without a source nothing was saved, and the folder is free for any other storage.
+    const free = finished || store.source() === undefined;
     store.close();
-    if (finished) await rm(layout.work, { recursive: true, force: true });
+    if (free) await rm(layout.work, { recursive: true, force: true });
   }
 }
 
@@ -238,9 +250,9 @@ async function readEarlierList(store: TreeStore, layout: TreeLayout, source: str
       if (rows.length === 1_000) flush();
     }
     flush();
+    store.setSource(source);
+    await rm(layout.list, { force: true });
   }
-  store.setSource(source);
-  await rm(layout.list, { force: true });
 }
 
 type LocalFile = { size: number; sha256: string; local: string; inode: string };
@@ -262,7 +274,7 @@ class TreeSave {
     private readonly ctx: CloudCliContext,
     private readonly store: TreeStore,
     private readonly layout: TreeLayout,
-    private readonly input: { locator: AdminLocator; path: string },
+    private readonly input: { locator: AdminLocator; path: string; source: string },
     interrupted: AbortSignal,
   ) {
     this.#api = ctx.createApiClient<ApiType>("/api/filesv2").admin;
@@ -403,6 +415,8 @@ class TreeSave {
         const extent = broken.begun ? texts.partly : texts.withContent;
         this.#missingFolder(folder, this.#folderReason(folder, broken.error), extent, { unread: 1 });
       }
+      // Only now Cloud has confirmed the storage and the folder in it, and nothing was saved before.
+      if (folder === "") this.store.setSource(this.input.source);
       for (const { item, path, entries } of this.store.listing()) {
         if (entries > 1) {
           this.#several(path, entries);
@@ -641,7 +655,9 @@ class TreeSave {
       for (const row of rows) {
         if (row.run === this.store.run) continue;
         // What an earlier run could not save says nothing about this one.
-        const left = row.kind !== "missing" && this.#inside(row.path) ? inspect(this.#local(row.path)) : null;
+        // A name that is not UTF-8 leads nowhere as text, and the look into the folder below finds it again.
+        const usable = row.kind !== "missing" && row.path.isWellFormed();
+        const left = usable && this.#inside(row.path) ? inspect(this.#local(row.path)) : null;
         if (left && row.kind === "extra") {
           this.store.put(row.path, row);
           continue;
@@ -656,14 +672,13 @@ class TreeSave {
       this.#signal.throwIfAborted();
       const directory = folder ? this.#local(folder) : this.layout.files;
       for (const bytes of await readdir(directory, { encoding: "buffer" })) {
-        const name = bytes.toString("utf8");
-        const inFolder = (entry: string) => (folder ? `${folder}/${entry}` : entry);
-        if (!Buffer.from(name).equals(bytes)) {
-          // Not UTF-8, so it reads like another name, and nothing that was saved here has such a one.
-          this.store.put(inFolder(shownBytes(bytes)), { kind: "extra", reason: this.#text(texts.stranger) });
+        const name = localName(bytes);
+        const path = folder ? `${folder}/${name}` : name;
+        if (!name.isWellFormed()) {
+          // Not UTF-8, and nothing that was saved here has such a name.
+          this.store.put(path, { kind: "extra", reason: this.#text(texts.stranger) });
           continue;
         }
-        const path = inFolder(name);
         const info = inspect(this.#local(path));
         // Some file systems return a name in another composition of its letters than it was written with.
         if (info && !this.store.get(path) && !this.#occupant(info, path))

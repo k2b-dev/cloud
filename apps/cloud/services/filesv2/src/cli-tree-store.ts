@@ -1,6 +1,6 @@
-import { Database, type SQLQueryBindings } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { constants, Database, type SQLQueryBindings } from "bun:sqlite";
+import { realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { CloudCliText } from "@k2b/cloud/cli";
 import { z } from "zod";
 import type { AdminEntry } from "./contracts";
@@ -175,6 +175,14 @@ type NewRow = Partial<Omit<TreeRow, "path" | "run" | "looked">> & Pick<TreeRow, 
 export type TreeProblem = { path: string; reason: string; entries?: number };
 export type ListedEntry = { item: AdminEntry; path: string };
 
+/**
+ * SQLite keeps only whole characters. A byte that is not UTF-8 (`localName`) stands there behind two slashes, which no path
+ * holds, so it never meets another name.
+ */
+const storedPath = (path: string) => path.replace(/[\udc80-\udcff]/gu, (byte) => `//${(byte.charCodeAt(0) - 0xdc00).toString(16)}`);
+const pathOf = (stored: string) =>
+  stored.replace(/\/\/([89a-f][0-9a-f])/g, (_, byte) => String.fromCharCode(0xdc00 + Number.parseInt(byte, 16)));
+
 /** The working state of one save, on disk, so a large tree never has to fit into memory and a second run continues. */
 export class TreeStore {
   readonly #db: Database;
@@ -185,8 +193,9 @@ export class TreeStore {
   }
   /** Returns null while another command works with this folder. */
   static open(file: string): TreeStore | null {
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    const db = new Database(file, { create: true, strict: true });
+    // A link in place of the database is refused in the moment of opening. SQLite does the same for its files beside it.
+    const place = join(realpathSync(dirname(file)), basename(file));
+    const db = new Database(place, constants.SQLITE_OPEN_READWRITE | constants.SQLITE_OPEN_CREATE | constants.SQLITE_OPEN_NOFOLLOW);
     try {
       db.run("PRAGMA locking_mode = EXCLUSIVE");
       db.run("PRAGMA journal_mode = WAL");
@@ -234,14 +243,15 @@ export class TreeStore {
     this.#query("INSERT OR REPLACE INTO facts VALUES ('source', ?)").run(value);
   }
   get(path: string): TreeRow | null {
-    return this.#query<TreeRow>("SELECT * FROM entries WHERE path = ?").get(path);
+    const row = this.#query<TreeRow>("SELECT * FROM entries WHERE path = ?").get(storedPath(path));
+    return row && { ...row, path };
   }
   put(path: string, row: NewRow, run = this.run) {
     this.#query(
       `INSERT OR REPLACE INTO entries (path, kind, size, sha256, stamp, modified, reason, entries, unread, run, local, inode, written)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
-      path,
+      storedPath(path),
       row.kind,
       row.size ?? 0,
       row.sha256 ?? null,
@@ -260,7 +270,7 @@ export class TreeStore {
     this.#db.run("DELETE FROM entries");
   }
   remove(path: string) {
-    this.#query("DELETE FROM entries WHERE path = ?").run(path);
+    this.#query("DELETE FROM entries WHERE path = ?").run(storedPath(path));
   }
   /** Other entries whose local file or folder had this number when they were saved. */
   withInode(inode: string, path: string): string[] {
@@ -327,7 +337,7 @@ export class TreeStore {
       "SELECT path, reason, entries FROM entries WHERE kind IN ('missing', 'extra') ORDER BY path",
     )
       .all()
-      .map(({ path, reason, entries }) => ({ path, reason, ...(entries > 1 ? { entries } : {}) }));
+      .map(({ path, reason, entries }) => ({ path: pathOf(path), reason, ...(entries > 1 ? { entries } : {}) }));
   }
   /** Rows in path order, a page at a time, so callers may wait and write between pages. */
   *pages(size = 100): Generator<TreeRow[]> {
@@ -335,7 +345,7 @@ export class TreeStore {
     for (;;) {
       const rows = this.#query<TreeRow>("SELECT * FROM entries WHERE path > ? ORDER BY path LIMIT ?").all(after, size);
       if (rows.length === 0) return;
-      yield rows;
+      yield rows.map((row) => ({ ...row, path: pathOf(row.path) }));
       after = rows.at(-1)!.path;
     }
   }

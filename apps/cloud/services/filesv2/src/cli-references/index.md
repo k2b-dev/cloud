@@ -687,15 +687,20 @@ Add these numbers when you count what is missing.
 
 A name with a control character is named, but not saved, because Cloud refuses it.
 The text output shows such characters in a written form, such as `\r`, and a real
-backslash as `\\`. JSON and the list hold the name itself. A socket, a pipe or a
-device makes the file server refuse its whole folder. The page "Save files before an
-update" has the commands that find all of these on the file server.
+backslash as `\\`. JSON and the list hold the name itself. In a name of the local
+folder, `\x80` to `\xff` is a byte that is not UTF-8; JSON and the list write it as
+`\udc80` to `\udcff`, as Python does. A socket, a pipe or a device makes the file
+server refuse its whole folder. The page "Save files before an update" has the
+commands that find all of these on the file server.
 
 The file server never lists symbolic links, names with a backslash, names that
 begin with `.fg-` and the name `.filegate`. The command can neither save nor name
 them, also when it exits zero. Say this when you report a save. A file server with
 an index also does not list files that somebody put there without Cloud after the
 index was built.
+
+A refused address leaves the folder free for another one. A folder that holds a save
+takes only the address of that save.
 
 Run the same command again after an interruption or to load what was named. Do not
 change the folder in between. A save sends one request for each file, so 100,000

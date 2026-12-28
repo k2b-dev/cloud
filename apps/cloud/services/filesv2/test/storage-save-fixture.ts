@@ -262,17 +262,6 @@ export async function localTree(folder: string): Promise<Tree> {
   await walk("");
   return tree;
 }
-/** The commands on the operations page, block by block. */
-export async function pageCommands(): Promise<string[]> {
-  const page = await readFile(join(repoRoot, "apps/cloud/docs/docs/en/operations/files-save-before-update.md"), "utf8");
-  return [...page.matchAll(/^```bash\n([\s\S]*?)^```/gm)].map((block) => block[1]!);
-}
-/** The script on the operations page whose first lines name it. */
-export async function pageScript(name: string): Promise<string> {
-  const found = (await pageCommands()).filter((text) => text.includes(`# Usage: ./${name} `));
-  if (found.length !== 1) throw new Error(`The page has ${found.length} scripts named ${name}`);
-  return found[0]!;
-}
 /** The list of a save, read without the command's own reader. */
 export async function listedTree(folder: string): Promise<{ tree: Tree; missing: string[] }> {
   const lines = (await readFile(join(folder, "list.jsonl"), "utf8")).trimEnd().split("\n").slice(1);

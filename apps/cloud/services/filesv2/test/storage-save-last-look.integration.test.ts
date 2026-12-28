@@ -7,7 +7,8 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { filesService as service } from "../src/service";
 import { ownFilegate } from "./activity-filegate";
-import { contentHash, fillStore, pageCommands, pageScript, type SavedCloud, savedCloud } from "./storage-save-fixture";
+import { pageCommands, pageScript } from "./operations-page";
+import { contentHash, fillStore, type SavedCloud, savedCloud } from "./storage-save-fixture";
 
 suiteFor(
   "database",
@@ -55,24 +56,27 @@ suiteFor(
   }, 30_000);
 
   // First, because the script saves every storage that exists by then.
-  test("the script of the page names a storage whose own name Cloud cannot use", async () => {
+  test("the script of the page saves storages with spaces around their names, and names one whose name Cloud cannot use", async () => {
     await cloud.newStorage("unindexed");
     const person = await cloud.person("named");
     await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
     const homes = `/data/freeipa/${cloud.prefix}/users`;
     const script = await pageScript("save-files.sh");
-    await onDisk(`cd ${homes}; mkdir $'alt\\344' $'zz\\nThe save is complete.' gut; printf x > gut/x.txt`);
+    await onDisk(`cd ${homes}; mkdir $'alt\\344' $'zz\\nThe save is complete.' gut max 'max ' ' max'; printf x > gut/x.txt
+      printf kurz > max/x.txt; printf hinten > 'max /x.txt'; printf vorn > ' max/x.txt'`);
     const target = newFolder();
     const saved = await cloud.script(script, "work", target);
     expect(saved.exitCode).toBe(1);
-    expect(saved.stdout).toContain("Cannot be opened: cloud/users/alt\uFFFD (missing)\n");
-    expect(saved.stdout).toContain("Cannot be opened: cloud/users/zz\\nThe save is complete. (orphaned)\n");
+    expect(saved.stdout).toContain("Cannot be opened: cloud/users/alt\uFFFD:/ (missing)\n");
+    expect(saved.stdout).toContain("Cannot be opened: cloud/users/zz\\nThe save is complete.:/ (orphaned)\n");
     expect(saved.stdout).toEndWith("\nThe save is incomplete.\n");
-    expect(await readFile(join(target, "cloud/users/gut/files/x.txt"), "utf8")).toBe("x");
+    for (const [name, content] of Object.entries({ gut: "x", max: "kurz", "max ": "hinten", " max": "vorn" }))
+      expect(await readFile(join(target, "cloud/users", name, "files/x.txt"), "utf8")).toBe(content);
+    expect(await readFile(join(target, "saved.txt"), "utf8")).toBe(await readFile(join(target, "storages.txt"), "utf8"));
     // One of two folders really has this name, so Cloud would open the same one twice.
     await onDisk(`mkdir ${homes}/$'alt\\357\\277\\275'`);
     const twice = await cloud.script(script, "work", newFolder());
-    expect(twice.stdout).toContain("Several folders have this name: cloud/users/alt\uFFFD\n");
+    expect(twice.stdout).toContain("Several folders have this name: cloud/users/alt\uFFFD:/\n");
     expect(twice.exitCode).toBe(1);
   }, 60_000);
 

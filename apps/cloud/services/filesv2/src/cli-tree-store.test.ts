@@ -75,6 +75,12 @@ test("one command works with a folder at a time, and the next one finds what the
   const path = join(await newFolder(), "state.sqlite");
   const store = TreeStore.open(path)!;
   store.put("a/1.txt", { kind: "file", size: 3, inode: "1:2", written: 1 });
+  // SQLite would keep both bytes as the same character.
+  for (const name of ["Gr\udcfcn", "Gr\udcf6n", "Gr\uFFFDn"]) store.put(name, { kind: "extra", reason: name });
+  expect(store.problems().map(({ path }) => path)).toEqual(["Gr\udcf6n", "Gr\udcfcn", "Gr\uFFFDn"]);
+  expect(store.get("Gr\udcfcn")).toMatchObject({ path: "Gr\udcfcn", reason: expect.anything() });
+  for (const name of ["Gr\udcfcn", "Gr\udcf6n", "Gr\uFFFDn"]) store.remove(name);
+  expect(store.problems()).toEqual([]);
   expect(TreeStore.open(path)).toBeNull();
   store.close();
   const next = TreeStore.open(path)!;

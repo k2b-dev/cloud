@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { CloudCliContext } from "@k2b/cloud/cli";
@@ -509,6 +509,55 @@ test("a file of somebody else is refused as list and never removed", async () =>
   await expect(cloud.save(own, "b")).rejects.toThrow("This folder holds the save of cloud/users/alex:/. Use a new folder");
 });
 
+test("a wrong address leaves nothing in the folder that keeps the right one out", async () => {
+  const cloud = storage({ "a.txt": "a" });
+  const folder = await newFolder();
+  // The storage does not exist, the path is a file, or nobody answers: each time nothing was saved.
+  for (const refused of [refusal(404, "Not found."), refusal(400, "Not a directory."), refusal(401, "Sign in again.")]) {
+    cloud.hooks.entries = () => refused;
+    await expect(cloud.save(folder, "falsch")).rejects.toThrow();
+    expect(await readdir(folder)).toEqual(["files"]);
+  }
+  cloud.hooks.entries = undefined;
+  expect(await cloud.save(folder)).toMatchObject({ files: 1, problems: [] });
+  // As soon as a file lies there, the folder belongs to this storage, also without a list.
+  const begun = await newFolder();
+  const two = storage({ "a.txt": "a", "b.txt": "b" });
+  two.hooks.lease = (path) => (path === "b.txt" ? Promise.resolve(refusal(401, "Sign in again.")) : undefined);
+  await expect(two.save(begun)).rejects.toThrow("Sign in again.");
+  await expect(two.save(begun, "b")).rejects.toThrow("This folder holds the save of cloud/users/alex:/. Use a new folder");
+  two.hooks.lease = undefined;
+  expect(await two.save(begun)).toMatchObject({ files: 2, problems: [] });
+});
+
+test("a link where the command keeps its own files is refused, and nothing outside changes", async () => {
+  const cloud = storage({ "a.txt": "a" });
+  const work = ".cloud-files-save";
+  const own = ["state.sqlite", "state.sqlite-wal", "state.sqlite-shm", "state.sqlite-journal", "list.jsonl", "partial"];
+  for (const place of [...own.map((name) => `${work}/${name}`), "list.jsonl", "files", work]) {
+    // One link leads to nothing yet, and one to a file or folder that is there.
+    for (const target of ["neu", "alt.txt", "ordner"]) {
+      const [folder, outside] = [await newFolder(), await newFolder()];
+      await writeFile(join(outside, "alt.txt"), "fremd");
+      await mkdir(join(outside, "ordner"));
+      if (place.startsWith(`${work}/`)) await mkdir(join(folder, work));
+      await symlink(join(outside, target), join(folder, place));
+      await expect(cloud.save(folder)).rejects.toThrow("Use a new folder.");
+      expect((await readdir(outside)).sort()).toEqual(["alt.txt", "ordner"]);
+      expect(await readdir(join(outside, "ordner"))).toEqual([]);
+      expect(await readFile(join(outside, "alt.txt"), "utf8")).toBe("fremd");
+    }
+  }
+  // A second name of a file outside is written through as well.
+  const [folder, outside] = [await newFolder(), await newFolder()];
+  await writeFile(join(outside, "leer"), "");
+  await mkdir(join(folder, work));
+  await link(join(outside, "leer"), join(folder, work, "state.sqlite"));
+  await expect(cloud.save(folder)).rejects.toThrow("Use a new folder.");
+  expect(await readFile(join(outside, "leer"), "utf8")).toBe("");
+  expect(cloud.requests.leases).toEqual([]);
+});
+
 test("the trash of the storage stays out and the answer says so; a folder of a person with this name is saved", async () => {
   const cloud = storage({ "trash/alt.txt": "gelöscht", "Projekt/trash/entwurf.txt": "bleibt", "a.txt": "a" });
   const folder = await newFolder();
@@ -737,7 +786,20 @@ test("a local name that is not UTF-8 is named and hides nothing", async () => {
   await writeFile(place([0x47, 0x72, 0xfc, 0x6e, 0x2e, 0x74, 0x78, 0x74]), "von hier");
   await mkdir(place([0x4d, 0xe4]));
   expect(reasons(await cloud.save(folder))).toEqual({
-    "Gr\\xfcn.txt": "it lies in the folder, but not in the storage",
-    "M\\xe4": "it lies in the folder, but not in the storage",
+    "Gr\udcfcn.txt": "it lies in the folder, but not in the storage",
+    "M\udce4": "it lies in the folder, but not in the storage",
   });
+  // Names that only look like it, or like what the file server sends for it, are entries of their own, in every run.
+  for (const name of ["Gr\\xfcn.txt", "Gr\\udcfcn.txt", "Zeile\n1"]) await writeFile(join(folder, "files", name), "von hier");
+  await writeFile(place([0x47, 0x72, 0xf6, 0x6e, 0x2e, 0x74, 0x78, 0x74]), "von hier");
+  for (let run = 0; run < 2; run++) {
+    const saved = await cloud.save(folder);
+    expect(saved.problems.map(({ path }) => path).sort()).toEqual(
+      ["Gr\udcfcn.txt", "Gr\udcf6n.txt", "Gr\\xfcn.txt", "Gr\\udcfcn.txt", "M\udce4", "Zeile\n1"].sort(),
+    );
+    expect((await listOf(folder))[0]).toMatchObject({ files: 2, missing: 0, extra: 6 });
+  }
+  // Without the file itself, the name in the list never stands for the one that the storage holds.
+  await rm(place([0x47, 0x72, 0xfc, 0x6e, 0x2e, 0x74, 0x78, 0x74]));
+  expect(await cloud.save(folder)).toMatchObject({ files: 2, kept: 2 });
 });

@@ -6,7 +6,8 @@ import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixt
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { filesService as service } from "../src/service";
-import { fillStore, localTree, pageScript, type SavedCloud, savedCloud, sorted } from "./storage-save-fixture";
+import { pageScript } from "./operations-page";
+import { fillStore, localTree, type SavedCloud, savedCloud, sorted } from "./storage-save-fixture";
 
 suiteFor(
   "database",
@@ -48,9 +49,14 @@ suiteFor(
     await sql`DELETE FROM auth.users WHERE id=${left.user.id}::uuid`;
     const target = newFolder("all");
     const saved = await cloud.script(saveFiles, "work", target);
-    expect(saved.stdout).toEndWith("== Not saved, or not completely:\nSwitched off: freeipa\nThe save is complete.\n");
+    expect(saved.stdout).toEndWith(
+      "== Not saved, or not completely:\nSwitched off: freeipa\n== Storages listed: 3, saved completely: 3\nThe save is complete.\n",
+    );
     expect(saved.exitCode).toBe(0);
-    const storages = (await readFile(join(target, "storages.txt"), "utf8")).trimEnd().split("\n");
+    const storages = (await readFile(join(target, "storages.txt"), "utf8"))
+      .trimEnd()
+      .split("\n")
+      .map((address) => address.replace(/:\/$/, ""));
     expect(storages.map((address) => address.replace(/archive\/.*/, "archive"))).toEqual([
       "cloud/archive",
       "cloud/archive",
@@ -76,7 +82,7 @@ suiteFor(
     // Without its archive, nothing holds what this account kept.
     await sql`UPDATE filesv2.operations SET state='deleted' WHERE action='archive' AND name='quiet'`;
     const lost = await cloud.script(saveFiles, "work", newFolder("lost"));
-    expect(lost.stdout).toContain("Cannot be opened: cloud/users/quiet (retired)\n");
+    expect(lost.stdout).toContain("Cannot be opened: cloud/users/quiet:/ (retired)\n");
     expect(lost.stdout).toEndWith("\nThe save is incomplete.\n");
     expect(lost.exitCode).toBe(1);
     await sql`UPDATE filesv2.operations SET state='complete' WHERE action='archive' AND name='quiet'`;

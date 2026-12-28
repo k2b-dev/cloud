@@ -5,7 +5,7 @@ section: Operations
 order: 1152
 description: Save every Files storage to a disk before an update, check that nothing is missing, and continue after an interruption.
 tags: [operations, files, storage, backup, cli]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Save files before an update
@@ -103,6 +103,12 @@ The command shows these characters in a written form: `\r` and `\n` for the ends
 a line, `\x1b` for the escape character. A real backslash is shown as `\\`. The list
 and `--json` hold the name itself.
 
+A file that somebody put into the **local** folder can also have a name that is not
+UTF-8. The command shows each byte that it cannot read as `\x80` to `\xff`, for example
+`Gr\xfcn.txt`. No other name looks like this: a file that is really called `Gr\xfcn.txt`
+is shown as `Gr\\xfcn.txt`. The list and `--json` write the same byte as `\udcfc`. Python
+turns such a path back into the real name with `os.fsencode(path)`.
+
 To find these entries, run this command **on the file server**:
 
 ```bash
@@ -190,107 +196,134 @@ saved folder itself. The type `extra` is an entry that lies in the local folder,
 not in the storage. The first line counts both. The save is complete only if both
 are 0.
 
-The command never overwrites a local file and never writes outside the folder.
+The command never overwrites a local file and never writes outside the folder. It
+refuses a folder in which a link lies where it keeps its own files.
+
+If the address was wrong, nothing is saved, and you can use the same folder with the
+right one.
 
 ## Save all storages
 
 `admin inventory` lists the storages of people, groups and machine accounts, and
 `admin archives list` lists the archives. Each prints one page and the start of
 the next one. This script reads all pages, writes down every address, and saves
-one storage after the other. It needs `jq`.
+one storage after the other. It needs `jq`. At the end it compares the storages that
+Cloud listed with those that the saves say they hold.
 
 ```bash
 #!/usr/bin/env bash
 # Usage: ./save-files.sh <profile> <folder>
 set -euo pipefail
+# The last line always says how it ended. It goes to the screen, also if the script stops while a command writes to a file.
+exec 3>&1
+result="The save is incomplete. The script stopped early."
+trap 'echo "$result" >&3' EXIT
+trap 'exit 130' INT
 profile=$1
 target=$2
-mkdir -p "$target"
+lists="$target/lists"
+mkdir -p "$lists"
+# storages.txt: every storage that Cloud lists. saved.txt: every storage of which a complete save lies here.
+: > "$target/storages.txt"
+: > "$target/saved.txt"
 : > "$target/not-saved.txt"
-# The last line always says how it ended, also when the script stops early.
-result="The save is incomplete. The script stopped early."
-trap 'echo "$result"' EXIT
 # Shows control characters in a written form, so no name can change what the terminal shows.
 readable='def hex($n): . as $code | reduce range($n) as $_ ({rest: $code, text: ""};
     (.rest % 16) as $digit
     | {rest: ((.rest - $digit) / 16), text: ("0123456789abcdef"[$digit:$digit + 1] + .text)}) | .text;
   def readable: explode | map(
     if . == 92 then "\\\\" elif . == 10 then "\\n" elif . == 13 then "\\r" elif . == 9 then "\\t"
-    elif . < 32 or (. >= 127 and . <= 159) then "\\x" + hex(2)
-    elif . == 1564 or . == 8206 or . == 8207 or (. >= 8232 and . <= 8238) or (. >= 8294 and . <= 8297)
+    elif . < 32 or . == 127 then "\\x" + hex(2)
+    elif (. >= 128 and . <= 159) or . == 1564 or . == 8206 or . == 8207
+      or (. >= 8232 and . <= 8238) or (. >= 8294 and . <= 8297)
     then "\\u" + hex(4) else [.] | implode end) | join("");'
 
-listing() {
-  local page next=""
-  while :; do
-    page=$(cld --profile "$profile" filesv2 admin "$@" ${next:+--after "$next"} --json) || return 1
-    # A listing that a problem cut short is no listing.
-    jq -e '.issue == null' <<<"$page" > /dev/null \
-      || { echo "Cannot list $*: $(jq -r '.issue' <<<"$page")" >&2; return 1; }
-    jq -c '.items[]' <<<"$page" || return 1
-    next=$(jq -r '.next // empty' <<<"$page") || return 1
-    [ -n "$next" ] || break
-  done
-}
-# Somebody who changes files can break off a listing. It then begins again.
+files_admin() { cld --profile "$profile" filesv2 admin "$@"; }
+# Writes all pages of a listing to a file. Somebody who changes files can break a listing off. It then begins again.
 pages() {
-  local items
+  local file=$1 page="$lists/page.json" next
+  shift
   for _ in 1 2 3 4 5; do
-    if items=$(listing "$@"); then echo "$items"; return 0; fi
+    : > "$file"
+    next=""
+    while files_admin "$@" ${next:+--after "$next"} --json > "$page" \
+      && jq -e '.issue == null' "$page" > /dev/null \
+      && jq -c '.items[]' "$page" >> "$file" \
+      && next=$(jq -r '.next // empty' "$page"); do
+      [ -n "$next" ] || return 0
+    done
     sleep 2
   done
+  echo "Cannot list: $*" >&2
   return 1
 }
 
 for storage in cloud freeipa; do
   # Cloud does not list or open anything in an area that is switched off.
-  issue=$(cld --profile "$profile" filesv2 admin inventory --storage "$storage" --kind users --json \
-    | jq -r '.issue // empty')
-  if [ "$issue" = area_disabled ]; then
+  files_admin inventory --storage "$storage" --kind users --json > "$lists/area.json"
+  if [ "$(jq -r '.issue' "$lists/area.json")" = area_disabled ]; then
     echo "Switched off: $storage" >> "$target/not-saved.txt"
     continue
   fi
-  archives=$(pages archives list --storage "$storage")
-  jq -r --arg place "$storage/archive" '"\($place)/\(.id)"' <<<"$archives"
+  pages "$lists/archives.jsonl" archives list --storage "$storage"
+  jq -r --arg place "$storage/archive" '"\($place)/\(.id):/"' "$lists/archives.jsonl" >> "$target/storages.txt"
   for kind in users groups; do
-    items=$(pages inventory --storage "$storage" --kind "$kind")
-    jq -r --arg place "$storage/$kind" "$readable"'
-      select(.actions.browse and .name == (.name | readable)) | "\($place)/\(.name)"' <<<"$items"
+    pages "$lists/$kind.jsonl" inventory --storage "$storage" --kind "$kind"
+    # The name in an address cannot hold a control character or a colon.
+    usable='def usable: .actions.browse and .name == (.name | readable) and (.name | contains(":") | not);'
+    jq -r --arg place "$storage/$kind" "$readable $usable"'
+      select(usable) | "\($place)/\(.name):/"' "$lists/$kind.jsonl" >> "$target/storages.txt"
     # An archived storage leaves its name behind with nothing in it. Its archive is saved instead.
-    jq -r --arg place "$storage/$kind" --arg kind "$kind" --slurpfile archives <(echo "$archives") \
-      "$readable"'select((.actions.browse and .name == (.name | readable)) | not)
+    jq -r --arg place "$storage/$kind" --arg kind "$kind" --slurpfile archives "$lists/archives.jsonl" \
+      "$readable $usable"'select(usable | not)
        # Without an account, the row is a folder on the file server, also if Cloud does not find it by its name.
        | select(.status != "missing" or .identityId == null) | .name as $name
        | select((.status == "retired" and .uid == null
            and any($archives[]; .kind == $kind and .name == $name)) | not)
-       | "Cannot be opened: \($place)/\($name | readable) (\(.status))"' <<<"$items" >> "$target/not-saved.txt"
+       | "Cannot be opened: \($place)/\($name | readable):/ (\(.status))"' "$lists/$kind.jsonl" >> "$target/not-saved.txt"
   done
-done > "$target/storages.txt"
-items=$(pages inventory --kind machines)
-jq -r '.address' <<<"$items" >> "$target/storages.txt"
-sort "$target/storages.txt" | uniq -d | sed 's/^/Several folders have this name: /' >> "$target/not-saved.txt"
+done
+pages "$lists/machines.jsonl" inventory --kind machines
+jq -r '.address + ":/"' "$lists/machines.jsonl" >> "$target/storages.txt"
+LC_ALL=C sort "$target/storages.txt" | LC_ALL=C uniq -d \
+  | sed 's/^/Several folders have this name: /' >> "$target/not-saved.txt"
 
-failed=0
-while read -r address; do
+while IFS= read -r address; do
   echo "== $address"
-  cld --profile "$profile" filesv2 admin files get "$address:/" "$target/$address" \
-    --recursive < /dev/null || { echo "Incomplete: $address" >> "$target/not-saved.txt"; failed=1; }
+  folder="$target/${address%:/}"
+  if files_admin files get "$address" "$folder" --recursive < /dev/null; then
+    # The save itself says which storage it holds.
+    head -n 1 "$folder/list.jsonl" | jq -r '.source' >> "$target/saved.txt"
+  else
+    echo "Incomplete: $address" >> "$target/not-saved.txt"
+  fi
 done < "$target/storages.txt"
-if grep -q "^Cannot be opened\|^Several folders" "$target/not-saved.txt"; then failed=1; fi
+
 echo "== Not saved, or not completely:"
 cat "$target/not-saved.txt"
-if [ "$failed" = 0 ]; then result="The save is complete."; else result="The save is incomplete."; fi
-exit "$failed"
+echo "== Storages listed: $(wc -l < "$target/storages.txt"), saved completely: $(wc -l < "$target/saved.txt")"
+gaps=$(sed '/^Switched off: /d' "$target/not-saved.txt")
+# Complete means that both files name the same storages, at least one, and that nothing is left over.
+if [ -z "$gaps" ] && [ -s "$target/storages.txt" ] && cmp -s "$target/storages.txt" "$target/saved.txt"; then
+  result="The save is complete."
+else
+  result="The save is incomplete."
+  exit 1
+fi
 ```
 
 The script writes the addresses down once, at its start. It does not save a storage
 that somebody creates later.
 
-If the script ends before it saves the first storage, a listing failed. Correct
-the reason it prints and start again.
+If the script ends before it saves the first storage, a listing failed or the folder
+cannot be written. Correct the reason it prints and start again.
 
-At the end the script prints `not-saved.txt` and, as its last line, whether the save is
-complete:
+The last line always says whether the save is complete, also when the script stops
+early. Only "The save is complete." comes with exit code 0. If Cloud lists no storage
+at all, nothing is saved, and the script says "incomplete" too.
+
+Above the last line, the script prints how many storages Cloud listed and how many are
+saved completely, and before that `not-saved.txt`:
 
 - `Incomplete`: `cld` named entries of this storage above. See
   [When an entry is named](#when-an-entry-is-named).
@@ -298,7 +331,7 @@ complete:
   the Files administration. With `retired`, the storage has neither a folder nor an
   archive. That is right only if somebody deleted it on purpose. With `missing` or
   `orphaned`, a folder without an account lies on the file server, and its name is
-  [not UTF-8](#names-that-are-not-utf-8) or holds a
+  [not UTF-8](#names-that-are-not-utf-8) or holds a colon or a
   [control character](#names-with-control-characters). Rename it there.
 - `Several folders have this name`: their names are
   [not UTF-8](#names-that-are-not-utf-8) and look the same. Rename them on the file
@@ -317,7 +350,8 @@ complete:
 2. **`list.jsonl` exists.** It appears only at the end. A folder without it holds
    an interrupted save.
 3. **`not-saved.txt` is empty** or names only an area that you do not use, and
-   `storages.txt` holds as many storages as you expect.
+   `storages.txt` holds as many storages as you expect. `saved.txt` names the same
+   storages.
 
 To check a save again later, for example after you copied it to another disk, use
 this script. It compares the names and contents with the list, and prints what the
@@ -327,46 +361,65 @@ list itself names as missing.
 #!/usr/bin/env bash
 # Usage: ./check-save.sh <folder of one save>
 set -euo pipefail
-# The last line always says how it ended, also when the script stops early.
+# The last line and the exit code always say how it ended, also if the script stops early.
+exec 3>&1
 result="The save could not be checked."
-trap 'echo "$result"' EXIT
+code=2
+work=""
+trap '[ -z "$work" ] || rm -r "${work:?}" || true; echo "$result" >&3; exit "$code"' EXIT
 # Shows control characters in a written form, so no name can change what the terminal shows.
 readable='def hex($n): . as $code | reduce range($n) as $_ ({rest: $code, text: ""};
     (.rest % 16) as $digit
     | {rest: ((.rest - $digit) / 16), text: ("0123456789abcdef"[$digit:$digit + 1] + .text)}) | .text;
   def readable: explode | map(
     if . == 92 then "\\\\" elif . == 10 then "\\n" elif . == 13 then "\\r" elif . == 9 then "\\t"
-    elif . < 32 or (. >= 127 and . <= 159) then "\\x" + hex(2)
-    elif . == 1564 or . == 8206 or . == 8207 or (. >= 8232 and . <= 8238) or (. >= 8294 and . <= 8297)
+    elif . < 32 or . == 127 then "\\x" + hex(2)
+    elif (. >= 128 and . <= 159) or . == 1564 or . == 8206 or . == 8207
+      or (. >= 8232 and . <= 8238) or (. >= 8294 and . <= 8297)
     then "\\u" + hex(4) else [.] | implode end) | join("");'
-cd "$1/files"
 export LC_ALL=C
-problems=$(jq -r "$readable"'select(.type == "missing" or .type == "extra")
-  | "\(.path): \(.reason)" | readable' ../list.jsonl)
+cd "$1/files"
+work=$(mktemp -d)
+# The first line of the list counts the others, so a list that was cut off never passes.
+jq -en 'input as $head | reduce inputs as $line ({file: 0, folder: 0, missing: 0, extra: 0};
+    .[$line.type] += ($line.entries // 1))
+  | . == ($head | {file: .files, folder: .folders, missing, extra})' \
+  ../list.jsonl > /dev/null || { echo "list.jsonl is not the whole list of a save." >&2; exit 2; }
+jq -r "$readable"'select(.type == "missing" or .type == "extra")
+  | "\(.path): \(.reason)" | readable' ../list.jsonl > "$work/problems"
 # One entry each: "folder" or the SHA-256, and the path. A NUL ends it, because a name can hold a line break.
-listed() {
-  jq -j 'select(.type == "file" or .type == "folder")
-    | "\(.sha256 // "folder")  ./\(.path)\u0000"' ../list.jsonl | sort -z
-}
-found() {
-  { find . -mindepth 1 -type d -printf 'folder  %p\0'
-    find . ! -type d -print0 | xargs -0 -r sha256sum --zero; } | sort -z
-}
-differences=$(comm -z -3 --output-delimiter='>' <(listed) <(found) | jq -Rrs "$readable"'
-  split("\u0000")[] | select(. != "")
-  | if startswith(">") then "> " + .[1:] else "< " + . end | readable')
-[ -z "$problems" ] || printf '%s\n' "$problems"
-[ -z "$differences" ] || printf '%s\n' "$differences"
-if [ -n "$problems$differences" ]; then
+jq -j 'select(.type == "file" or .type == "folder")
+  | "\(.sha256 // "folder")  ./\(.path)\u0000"' ../list.jsonl | sort -z > "$work/listed"
+{
+  find . -mindepth 1 -type d -printf 'folder  %p\0'
+  find . -type f -print0 | xargs -0 -r sha256sum --zero
+  # A link, a pipe or a device is no saved file, wherever it leads.
+  find . ! -type d ! -type f -printf 'no file  %p\0'
+} | sort -z > "$work/found"
+comm -z -3 --output-delimiter='>' "$work/listed" "$work/found" > "$work/different"
+cat "$work/problems"
+jq -Rrs "$readable"'split("\u0000")[] | select(. != "")
+  | if startswith(">") then "> " + .[1:] else "< " + . end | readable' "$work/different"
+if [ ! -s "$work/problems" ] && cmp -s "$work/listed" "$work/found"; then
+  result="The save is complete and unchanged."
+  code=0
+else
   result="The save is incomplete, or somebody changed it."
-  exit 1
+  code=1
 fi
-result="The save is complete and unchanged."
 ```
 
-Its last line says whether the save is complete and unchanged. Only then the exit code
-is 0. Above it, a line with `<` is an entry from the list, and a line with `>` is one
-in the folder. It needs Bash, `jq` and the usual tools of a Linux computer.
+Its last line and its exit code say how it ended:
+
+| Exit code | Last line | Meaning |
+| --- | --- | --- |
+| 0 | The save is complete and unchanged. | The list and the folder agree. |
+| 1 | The save is incomplete, or somebody changed it. | The lines above name each difference. A line with `<` is an entry from the list, and a line with `>` is one in the folder. `no file` is a link or something else that is not a file. |
+| 2 | The save could not be checked. | A command failed, for example because the disk for temporary files is full, or `list.jsonl` is not whole. This says nothing about the files. Correct the reason and check again. |
+
+The script shows � where a name is not UTF-8. It needs Bash, `jq` and the usual tools of
+a Linux computer, and room for two lists of all paths where `TMPDIR` points, normally
+`/tmp`.
 
 In the Files administration, the history shows every downloaded file with your
 name.

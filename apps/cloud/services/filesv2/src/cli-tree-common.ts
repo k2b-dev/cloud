@@ -6,17 +6,36 @@ import { cloudRequestError, REQUEST_TIMEOUT_MS, readWithin } from "./cli-request
 import { pause, retryAfter } from "./cli-wait";
 
 const reasonText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** Half of a surrogate pair stands alone for a byte that is not UTF-8, as in Python. No name that is UTF-8 holds one. */
+const BYTE = 0xdc00;
+/** The name of a local entry. Each byte that is not UTF-8 keeps its value, so two names never become one text. */
+export function localName(bytes: Buffer): string {
+  let name = "";
+  for (let at = 0; at < bytes.length; ) {
+    const first = bytes[at]!;
+    const character = bytes.subarray(at, at + (first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4));
+    const text = character.toString("utf8");
+    const valid = Buffer.from(text).equals(character);
+    name += valid ? text : String.fromCharCode(BYTE + first);
+    at += valid ? character.length : 1;
+  }
+  return name;
+}
 /**
  * Control characters and those that change the direction of the text. A name may hold them, and a terminal would obey:
- * break the line, cover what stands there, or hide everything that follows.
+ * break the line, cover what stands there, or hide everything that follows. The last range are the bytes of `localName`.
  */
-const UNSEEN = /[\\\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+const UNSEEN = /[\\\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\udc80-\udcff]/gu;
 const WRITTEN: Record<string, string> = { "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
-/** Any text as exactly one line that shows all of it. A real backslash is doubled, so it never looks like a written form. */
+/**
+ * Any text as exactly one line that shows all of it. A real backslash is doubled, so it never looks like a written form.
+ * `\x80` to `\xff` are bytes that are not UTF-8; a character with such a number is written `\u0080`.
+ */
 export const readableLine = (text: string) =>
   text.replace(UNSEEN, (character) => {
     const code = character.charCodeAt(0);
-    return WRITTEN[character] ?? (code < 0x100 ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`);
+    const byte = code >= BYTE ? code - BYTE : code < 0x80 ? code : null;
+    return WRITTEN[character] ?? (byte === null ? `\\u${code.toString(16).padStart(4, "0")}` : `\\x${byte.toString(16).padStart(2, "0")}`);
   });
 /**
  * Runs a command whose text output is made of readable lines: whatever it prints or fails with, one call is one line.
