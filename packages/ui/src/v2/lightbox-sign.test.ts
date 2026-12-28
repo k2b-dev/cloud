@@ -8,6 +8,10 @@ describe("a picture made of a file", () => {
     ["Meadow.webp", "Meadow.webp.webp", true],
     ["Plan.PDF", "previews/Plan.PDF.webp", true],
     ["Notes.md", "Notes.md.txt", true],
+    ["Angebot #12.pdf", "Angebot #12.pdf.webp", true],
+    ["Was nun?.docx", "Was nun?.docx.webp", true],
+    ["Wiese #3.tiff", "Fotos #1/Wiese #3.tiff.webp", true],
+    ["Angebot #12.pdf", "Budget #1/Angebot #12.pdf", false],
     ["28.12.26, 09:15:30", "/dictations/recording.wav", false],
     ["12/28/26, 9:15:30 AM", "/dictations/recording.wav", false],
     ["Umsatz 3.2026", "/charts/umsatz.png", false],
@@ -39,6 +43,7 @@ describe("what tells the kind of a file", () => {
       { name: "", mediaType: "image/png" },
     ],
     ["the path before the name", { name: "Comparison with data.csv", file: { path: "charts/comparison.m4v" } }, { name: "comparison.m4v" }],
+    ["the path in a folder with a #", { name: "Umsatz 3.2026", file: { path: "Budget #1/costs.xlsx" } }, { name: "costs.xlsx" }],
     ["the name when the path says nothing", { name: "Offer.pdf", file: { path: "blob/42" } }, { name: "Offer.pdf" }],
     [
       "a general type does not hide the ending",

@@ -556,3 +556,31 @@ describe("the approved file on the reception wash", () => {
       }
     }, 30_000);
 });
+
+describe("a large file whose name has a # or a ?", () => {
+  for (const [name, kind] of [
+    ["Angebot #12.pdf", "PDF"],
+    ["Was nun?.docx", "Dokument"],
+    ["Wiese #3.tiff", "TIFF"],
+  ] as const)
+    test(`${name} shows its picture, small and large, and says what it is`, async () => {
+      const { context, tab, errors } = await open(views[0]!, "file");
+      try {
+        const share: PublicShare = { ...(shares.file as PublicShare), items: [file(name, 30 * 1024 * 1024)] };
+        await tab.addScriptTag({ url: `${origin}/public-share-client.js` });
+        await tab.evaluate((props) => window.mountPublicShare(props), {
+          token: "tok_Example01",
+          share,
+          meta: publicShareMeta(share, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }),
+        });
+        await tab.locator(".fp-preview .k2-lightbox-picture img").waitFor();
+        await tab.getByRole("button", { name: "Große Vorschau öffnen" }).click();
+        const large = tab.locator("dialog.k2-lightbox[open]");
+        await large.locator(".k2-lightbox-picture img").waitFor();
+        expect(await large.locator(".k2-lightbox-facts dd").allInnerTexts()).toEqual([kind, "30 MB"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+});

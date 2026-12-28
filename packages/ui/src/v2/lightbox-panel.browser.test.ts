@@ -58,6 +58,11 @@ const result = await Bun.build({
       stand: { name: "Plan.pdf", file: { path: "Plan.pdf.png", mediaType: "image/png" }, src: "/meadow.png" },
       own: { name: "Meadow.webp", file: { path: "Meadow.webp.webp", mediaType: "image/webp", size: 73400320 }, src: "/meadow.png" },
       scan: { name: "Scan.tiff", file: { path: "Scan.tiff.webp", mediaType: "image/webp", size: 73400320 }, src: "/meadow.png" },
+      ...Object.fromEntries(["Angebot #12.pdf", "Was nun?.docx", "Wiese #3.tiff"].map((name, at) => ["drawn-" + at,
+        { name, file: { path: name + ".webp", mediaType: "image/webp", size: 31457280 }, src: "/meadow.png" }])),
+      numbered: { name: "Prices #2.csv", src: "/prices.csv", file: { path: "Budget #1/Prices #2.csv", size: 7 } },
+      converted: { name: "Comparison with data.csv", preview, file: { path: "comparison.docx" } },
+      calculated: { name: "Costs", preview, file: { path: "Budget #1/costs.ods" } },
       // the names that the Assistant gives: the time of a voice input, the title of a result
       ...Object.fromEntries(["de", "en"].map((locale) => ["voice-" + locale, {
         name: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(new Date(2026, 11, 28, 9, 15, 30)),
@@ -939,6 +944,11 @@ describe("the facts", () => {
       // also when both are of one kind, and the size of the file does not keep its picture away
       own: ["Image", "70 MB"],
       scan: ["TIFF", "70 MB"],
+      // "#" and "?" belong to a name, also of a large file
+      "drawn-0": ["PDF", "30 MB"],
+      "drawn-1": ["Document", "30 MB"],
+      "drawn-2": ["TIFF", "30 MB"],
+      numbered: ["247 rows · 7 columns", expect.stringMatching(/^CSV · [\d.]+ KB$/)],
       // a name for people says nothing about the file
       "voice-de": ["Length 0:01", "Audio · 40 KB"],
       "voice-en": ["Length 0:01", "Audio · 40 KB"],
@@ -956,7 +966,8 @@ describe("the facts", () => {
         await ready(page);
         // pages come first
         if (name === "minutes") await panel(page).getByRole("tab", { name: "Details" }).click();
-        if (name === "own" || name === "scan") expect(await page.locator(".k2-lightbox-picture img").count()).toBe(1);
+        if (["own", "scan", "drawn-0", "drawn-1", "drawn-2"].includes(name))
+          expect(await page.locator(".k2-lightbox-picture img").count()).toBe(1);
         if (name === "clip" || name === "film")
           await page.waitForFunction(() => document.querySelector(".k2-lightbox-facts dd")?.textContent?.includes("px"));
         expect([name, await fact(page)]).toEqual([name, expected]);
@@ -966,6 +977,21 @@ describe("the facts", () => {
       await page.context().close();
     }
   });
+});
+
+test("a converted workbook counts sheets by its path, not by a name for people", async () => {
+  const page = await load({ files: "converted,calculated" });
+  const says = (words: string) =>
+    page.locator(".k2-lightbox-head").getByText(words, { exact: true }).first().waitFor({ state: "attached" });
+  try {
+    await ready(page);
+    await says("Page 1 / 3");
+    await page.evaluate(() => (window as unknown as { showFile: (index: number) => void }).showFile(1));
+    await ready(page);
+    await says("Sheet 1 / 3");
+  } finally {
+    await page.context().close();
+  }
 });
 
 describe("keys and focus", () => {

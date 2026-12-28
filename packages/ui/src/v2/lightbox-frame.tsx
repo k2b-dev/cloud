@@ -695,7 +695,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     return current && !current.content ? fileSign(current) : undefined;
   };
   const pageLabel = () =>
-    SPREADSHEET.test(item()?.name ?? "")
+    SPREADSHEET.test(item()?.file?.path ?? item()?.name ?? "")
       ? t().sheet({ number: page() + 1, total: pages() })
       : t().page({ number: page() + 1, total: pages() });
   const downloadable = () => Boolean(item()?.downloadUrl || item()?.onDownload);
