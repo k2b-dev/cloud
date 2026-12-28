@@ -195,6 +195,16 @@ suiteFor(
     expect(moved).not.toContain("20270302T");
     if (uid) expect(moved).toContain(uid);
 
+    // Each event leads to the public address of the Cloud, also when the operator left out the scheme.
+    const link = `URL:${origin}/app/spaces/${where.short_id}?view=calendar&item=`;
+    expect(moved.replaceAll("\r\n ", "")).toContain(link);
+    await settings.set("app.url", "cloud.example.test");
+    try {
+      expect((await opens(secret)).replaceAll("\r\n ", "")).toContain(link);
+    } finally {
+      await settings.set("app.url", origin);
+    }
+
     const head = await send(feedPath(secret), { method: "HEAD" });
     expect(head.status).toBe(200);
     expect(await head.text()).toBe("");

@@ -518,7 +518,6 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     isAdmin: true,
     canWrite: url.searchParams.get("reader") === null,
     query: url.searchParams.toString(),
-    icalBaseUrl: "https://cloud.example.test",
     // The live cursor the page was rendered at, as the server sends it: a page without one refreshes when it starts.
     eventCursor: "7-1",
     snapshotDay: "2026-10-15",

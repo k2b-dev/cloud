@@ -7,6 +7,7 @@ import { CALENDAR_SOURCE_MAX_RANGE_MS, CalendarEventsDataSchema, CalendarListDat
 import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { dates } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
@@ -303,22 +304,23 @@ const CALENDAR_PAGES = {
  * Admin includes the first page with its total and continuation flag for the windowed table.
  * A Space's views and settings carry the person's own calendar address, which nobody here has made: `null` where the common
  * secret of the Space stood, 49 B less on each (#7081). No other page carries an address.
+ * A Space's views no longer carry the origin of the request, which nothing read: 55 B less on each.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
     home: 11_438,
     "home today": 10_588,
     "home upcoming": 16_306,
-    list: 31_562,
-    table: 30_987,
-    kanban: 27_994,
-    "kanban filtered": 20_627,
-    "kanban one column": 6_976,
-    "kanban one column filtered": 5_954,
-    month: 22_260,
-    week: 12_977,
-    day: 11_578,
-    "list with item": 39_324,
+    list: 31_507,
+    table: 30_932,
+    kanban: 27_939,
+    "kanban filtered": 20_572,
+    "kanban one column": 6_921,
+    "kanban one column filtered": 5_899,
+    month: 22_205,
+    week: 12_922,
+    day: 11_523,
+    "list with item": 39_269,
     settings: 7_474,
     "settings integrations": 9_401,
     calendar: 9_786,
@@ -329,16 +331,16 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 60_794,
     "home today": 26_706,
     "home upcoming": 27_023,
-    list: 50_665,
-    table: 50_552,
-    kanban: 47_989,
-    "kanban filtered": 41_475,
-    "kanban one column": 10_775,
-    "kanban one column filtered": 9_450,
-    month: 188_723,
-    week: 106_443,
-    day: 36_624,
-    "list with item": 92_791,
+    list: 50_610,
+    table: 50_497,
+    kanban: 47_934,
+    "kanban filtered": 41_420,
+    "kanban one column": 10_720,
+    "kanban one column filtered": 9_395,
+    month: 188_668,
+    week: 106_388,
+    day: 36_569,
+    "list with item": 92_736,
     settings: 31_682,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_255,
@@ -540,6 +542,8 @@ const measure = async (fixture: Fixture, admin: string) => {
 };
 
 suite("every Spaces page's first view (integration)", () => {
+  // An operator may leave out the scheme; the pages still hand out full addresses.
+  useTestSettings({ "app.url": "cloud.example.test" });
   const stubs: { mockRestore(): void }[] = [];
   let admin = "";
   let adminCookie = "";
@@ -709,6 +713,25 @@ suite("every Spaces page's first view (integration)", () => {
       expect(opened.status).toBe(200);
       // The section the old address names stands in the tab; the API keys, the platform's own section, by their name.
       expect(await opened.text()).toContain(old === "api-keys" ? 'aria-label="API keys"' : `id="${old}"`);
+    }
+  });
+
+  // Behind the gateway a request carries the internal name of the application, which only the other applications can reach.
+  test("a page asked for by its internal name shows the public address of the Cloud and never the internal one", async () => {
+    const fixture = await seed(USUAL);
+    const [address] = await sql<{ token: string }[]>`
+      INSERT INTO spaces.user_ical_tokens (user_id, space_id)
+      SELECT ${fixture.id}::uuid, id FROM spaces.spaces WHERE short_id = ${fixture.main} RETURNING token`;
+    for (const [name, path] of Object.entries(paths(fixture))) {
+      const response = await server.request(`http://internal-spaces.example.test:3000${path}`, {
+        headers: { cookie: fixture.cookie, "x-forwarded-for": uniqueCallerAddress() },
+      });
+      expect({ name, status: response.status }).toEqual({ name, status: 200 });
+      const html = await response.text();
+      expect({ name, internal: html.includes("internal-spaces") }).toEqual({ name, internal: false });
+      if (name !== "settings integrations") continue;
+      expect(html.replace(/<[^>]*>/g, "")).toContain(`${origin}/api/spaces/calendar/ical/${address!.token}.ics`);
+      expect(islandProps(html).islands.map((island) => island.props)).toContainEqual(expect.objectContaining({ baseUrl: origin }));
     }
   });
 

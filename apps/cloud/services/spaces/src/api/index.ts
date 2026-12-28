@@ -17,7 +17,7 @@ import {
   userFromActor,
   v,
 } from "@k2b/cloud/server";
-import { coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { ImageMetadataError } from "@k2b/cloud/services/image-metadata";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
@@ -134,6 +134,7 @@ import { spacesLiveChannels } from "../service/live-channels";
 import { isMailInvitationIntegrationAvailable } from "../service/mail-integration";
 import { type SpacesMessages, spacesApiErrorMessage, spacesMessages } from "../service/messages";
 import { loadOverviewCounts, loadOverviewWork, loadSpacesSidebar } from "../service/overview";
+import { publicOrigin } from "../service/public-origin";
 import {
   projectCalendarItems,
   projectColumns,
@@ -3759,7 +3760,7 @@ const calendarFeed = new Hono().use(rateLimit({ keyBy: "ip" })).get(
     const calendar = await spacesService.calendarAddress.open({
       app: spacesApp.meta,
       filename: c.req.param("filename"),
-      baseUrl: () => coreSettings.get<string>("app.url"),
+      baseUrl: publicOrigin,
       signal: c.req.raw.signal,
     });
     if (!calendar) return respond(c, fail(err.notFound("Calendar")));

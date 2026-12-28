@@ -1050,7 +1050,6 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     isAdmin: permissions.isAdmin,
     canWrite: permissions.canWrite,
     query: route.url.searchParams.toString(),
-    icalBaseUrl: `${route.url.protocol}//${route.url.host}`,
     eventCursor,
     snapshotDay,
     snapshotAt: snapshotTime.toISOString(),

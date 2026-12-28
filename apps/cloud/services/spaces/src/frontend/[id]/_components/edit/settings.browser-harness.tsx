@@ -20,7 +20,7 @@ const settings: SpaceSettingsContext = {
     name,
     description: worst ? "Everything the regional teams plan, track and hand over, including partner escalations." : "Team work",
     color: "#22c55e",
-    icalToken: document.documentElement.dataset.state === "reader" ? null : "calendar0token",
+    icalToken: ["reader", "no-public-address"].includes(document.documentElement.dataset.state ?? "") ? null : "calendar0token",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     columns: [],
@@ -96,7 +96,7 @@ render(
         }}
         settings={settings}
         tab={settingsTabOf(new URL(location.href).searchParams.get("tab")) ?? "general"}
-        baseUrl="https://cloud.example.test"
+        baseUrl={document.documentElement.dataset.state === "no-public-address" ? "" : "https://cloud.example.test"}
         dateConfig={{ locale, timeZone: "Europe/Berlin" }}
       />
     </LocaleProvider>

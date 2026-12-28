@@ -303,6 +303,82 @@ describe("a Space's settings on v2", () => {
       }
     }, 60_000);
 
+  // The empty state leaves with its button, so the focus goes on to the copy button of the address; a person who points
+  // sees no ring they did not have. Without the setting for the public address, the address is the one of the page.
+  for (const view of [wide, phone])
+    test(`${view.name}: the focus stays in the calendar section while an address is made and renewed, and the address copies`, async () => {
+      for (const { state, key } of [
+        { state: "reader", key: true },
+        { state: "no-public-address", key: false },
+      ]) {
+        let asked = 0;
+        let answer = () => {};
+        const { context, tab } = await open(view, state, "/app/spaces/Space1/settings?tab=integrations", async (url, route) => {
+          if (route.request().method() !== "POST") return undefined;
+          asked++;
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          if (asked === 1 || asked === 3) return Response.json({}, { status: 503 });
+          return { icalToken: url.pathname.endsWith("/regenerate-ical-token") ? "address-after" : "address-before" };
+        });
+        try {
+          await tab.evaluate(() => {
+            const copied: string[] = [];
+            Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void copied.push(text) } });
+            Object.assign(window, { copied });
+          });
+          const section = tab.locator("#calendar");
+          const button = (name: string) => section.getByRole("button", { name, exact: true });
+          const copy = button("Copy: iCal address");
+          const focus = () =>
+            tab.evaluate(() => {
+              const at = document.activeElement;
+              return { on: at?.getAttribute("aria-label") ?? at?.textContent ?? "", ring: at?.matches(":focus-visible") ?? false };
+            });
+          const press = async (target: ReturnType<typeof button>) => {
+            await target.focus();
+            if (key) await tab.keyboard.press("Enter");
+            else await target.click();
+          };
+          /** Lets the server answer the running request, once the page has sent it. */
+          const settle = async (count: number, said: string) => {
+            while (asked < count) await tab.waitForTimeout(10);
+            answer();
+            await tab.getByText(said, { exact: true }).first().waitFor();
+          };
+          const url = (token: string) =>
+            `${state === "reader" ? "https://cloud.example.test" : new URL(tab.url()).origin}/api/spaces/calendar/ical/${token}.ics`;
+          const copies = async (token: string) => {
+            await section.getByText(url(token)).first().waitFor();
+            await copy.click();
+            expect(await tab.evaluate(() => (window as unknown as { copied: string[] }).copied.at(-1))).toBe(url(token));
+          };
+
+          await press(button("Create address"));
+          await settle(1, "Creating the calendar address failed. Try again.");
+          expect(await focus()).toEqual({ on: "Create address", ring: key });
+          await press(button("Create address"));
+          await settle(2, "Calendar address created");
+          expect(await focus()).toEqual({ on: "Copy: iCal address", ring: key });
+          await copies("address-before");
+
+          const renew = async (count: number, said: string) => {
+            await press(button("Renew address"));
+            await press(tab.getByRole("alertdialog").getByRole("button", { name: "Renew address", exact: true }));
+            await settle(count, said);
+            expect(await focus()).toEqual({ on: "Renew address", ring: key });
+          };
+          await renew(3, "Renewing the calendar address failed. The current one still works. Try again.");
+          await renew(4, "Calendar address renewed");
+          await copies("address-after");
+        } finally {
+          answer();
+          await context.close();
+        }
+      }
+    }, 60_000);
+
   // Unsaved changes of General float in the settings' one UnsavedBar (#4654, the frame's "1 change not saved"): it
   // comes with the first change, Discard brings the stored values back, Save stores them and the bar goes. Leaving the
   // page asks once. A tab change preserves the draft.

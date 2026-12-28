@@ -154,7 +154,6 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     canWrite: z.boolean(),
     /** Whether the person may read who has access: only with access of their own, never through public access alone. */
     query: z.string(),
-    icalBaseUrl: z.string(),
     eventCursor: z.string().nullable(),
     /** The day, in the person's time zone, that deadline views in this snapshot were computed for. */
     snapshotDay: z.string(),

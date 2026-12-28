@@ -66,7 +66,6 @@ const state: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
   isAdmin: false,
   canWrite: false,
   query: "",
-  icalBaseUrl: "https://cloud.test",
   eventCursor: null,
   snapshotDay: "2026-10-18",
   itemsResult: { items: [], total: 0, page: 1, pageSize: 50, totalPages: 0 },

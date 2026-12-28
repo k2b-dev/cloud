@@ -195,6 +195,24 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     expect(dom.root.textContent).not.toContain("tokenbefore");
   });
 
+  test("an address made and renewed elsewhere keeps the focus in the calendar area", async () => {
+    const socket = await mount("integrations");
+    const focused = () => dom.document.activeElement;
+    const arrives = async (icalToken: string, cursor: number) => {
+      server.icalToken = icalToken;
+      socket.message({ t: "event", id: "1", cursor: `s6t.spaces.${cursor}`, data: { type: "space.updated" } });
+      await settle();
+      expect(dom.root.textContent).toContain(`/api/spaces/calendar/ical/${icalToken}.ics`);
+    };
+    buttonNamed(dom, "Create address")!.focus();
+    await arrives("tokenfirst", 2);
+    const copy = focused();
+    expect(copy?.getAttribute("aria-label")).toBe("Copy: iCal address");
+    // The same button stays, so a person who is about to copy keeps their place and copies the new address.
+    await arrives("tokensecond", 3);
+    expect(focused() === copy && copy?.isConnected).toBe(true);
+  });
+
   // A bar brings an edge and a line of its own into the port's column, so no section holds one. The deeds of a section's
   // form stand under the value they act on, in the setting's value column (GitHub's token: Save, Remove); General's form
   // saves in the floating UnsavedBar instead (#4654).

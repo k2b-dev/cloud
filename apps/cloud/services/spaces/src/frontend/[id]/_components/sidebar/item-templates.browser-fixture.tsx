@@ -55,7 +55,6 @@ export default function ItemTemplatesFixture(props: Props) {
           isAdmin: true,
           canWrite: true,
           query: "",
-          icalBaseUrl: "https://cloud.example.test",
           eventCursor: null,
           snapshotDay: "2026-10-01",
           itemsResult: { items: [], total: 0, page: 1, pageSize: 50, totalPages: 0, groupCounts: {} },
