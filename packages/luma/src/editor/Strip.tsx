@@ -1,5 +1,5 @@
 import { Icon, tipText } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, type JSX, mapArray, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createRenderEffect, createSignal, type JSX, mapArray, on, onCleanup, onMount, Show } from "solid-js";
 import { useMessages } from "./messages";
 import type { PhotoKey } from "./photos";
 import type { Pictures } from "./pictures";

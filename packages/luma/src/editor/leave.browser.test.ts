@@ -267,6 +267,11 @@ describe(`the question before edits are lost (${browserName})`, () => {
         }),
       );
       expect([width, ...buttons]).toEqual([width, true, true, true]);
+      // The small pictures begin where the words do.
+      const [pictures, words] = await Promise.all(
+        [".luma-asked > span", ".k2-dialog-title"].map(async (part) => (await german.locator(part).first().boundingBox())!.x),
+      );
+      expect([width, pictures]).toEqual([width, words]);
     }
     expect(errors).toEqual([]);
     await page.close();

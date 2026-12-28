@@ -564,7 +564,7 @@ describe(`saving and leaving (${browserName})`, () => {
           ...tooLarge,
           async (page) => {
             await page.evaluate(() => window.host.choose("logo"));
-            await page.getByRole("dialog", { name: "Save changes?" }).getByRole("button", { name: "Discard" }).click();
+            await page.getByRole("alertdialog", { name: "Discard your edits?" }).getByRole("button", { name: "Discard" }).click();
             await page.getByText("logo", { exact: true }).waitFor();
           },
         ],

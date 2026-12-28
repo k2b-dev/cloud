@@ -588,6 +588,12 @@
   .luma-state:last-child {
     margin-inline: 0 8px;
   }
+  .luma-sign {
+    margin-inline-start: 10px;
+  }
+  .luma-sign > :is(.luma-dot, .luma-state) {
+    margin: 0;
+  }
 }
 /* The button of a panel never gets narrower than its words. This one gives way. */
 .luma .luma-facts > .k2-btn {
@@ -595,9 +601,19 @@
   min-width: 0;
   padding-inline: 10px;
 }
+/* The sign before it keeps the distance to the edge. */
+.luma .luma-facts > .luma-sign + .k2-btn {
+  padding-inline-start: 6px;
+}
 @container luma-editor (width < 380px) or (height < 480px) {
   .luma .luma-facts > .k2-btn {
     padding-inline: 6px;
+  }
+  .luma .luma-facts[data-panel] > .luma-sign {
+    margin-inline-start: 6px;
+  }
+  .luma .luma-facts > .luma-sign + .k2-btn {
+    padding-inline-start: 2px;
   }
 }
 .luma-facts .k2-btn-label:has(> .luma-names) {
@@ -803,7 +819,7 @@
 .luma-asked {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
+  padding-inline: var(--k2-edge);
 }
 .luma-asked > span {
   display: grid;
