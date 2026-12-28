@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
+import { bottomBars } from "./selection-pin";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -435,4 +436,40 @@ test("every rule in a scope names a class, ID, attribute or tag in its subject",
     });
   });
   expect(unfiled).toEqual([]);
+});
+
+// The pinned bar of a selection stands above every bar at the bottom that it knows of (selection-pin.ts). A rule that
+// fixes or sticks something new to a bottom has to name it there, or here with the reason why it needs no room.
+test("everything v2.css fixes or sticks to a bottom is a bar the SelectionBar stands above, or says why not", () => {
+  const above = bottomBars.split(", ").map((selector) => selector.match(/(\.[\w-]+|\[[\w-]+)[^ >]*$/)![1]!);
+  const otherwise: Record<string, string> = {
+    ".k2-drawer": "a modal layer",
+    ".k2-dialog": "a modal layer",
+    ".k2-search-dialog": "a modal layer",
+    ".k2-backdrop": "a modal layer",
+    ".k2-lightbox": "a modal layer",
+    ".k2-pop": "a modal sheet",
+    ".k2-toasts": "lifts itself above the bars (tray-stack.ts)",
+    ".k2-pane": "a detail sheet, over the list and its bar",
+    ".k2-table-edit": "the editor of a cell, over the page",
+    ".k2-codefield-num": "a number beside its line",
+    ".k2-codefield-popfoot": "the foot of a popover",
+    ".k2-calendar-tools": "the tools of a calendar, at its top",
+    ".k2-ohead-tabs": "tabs at the top",
+    ".k2-signature": "a modal stage",
+  };
+  const unknown: string[] = [];
+  root.walkRules((rule) => {
+    const declared = (prop: string) =>
+      rule.nodes.find((node) => node.type === "decl" && node.prop === prop) as postcss.Declaration | undefined;
+    if (!["fixed", "sticky"].includes(declared("position")?.value ?? "")) return;
+    for (const selector of postcss.list.comma(rule.selector)) {
+      // the part the rule is about: its last compound, without what it asks of others
+      const subject = postcss.list.space(selector.replace(/:(has|not|is|where)\((?:[^()]|\([^()]*\))*\)/g, "")).at(-1)!;
+      if (above.some((name) => subject.includes(name))) continue;
+      if (Object.keys(otherwise).some((name) => new RegExp(`\\${name}(?![\\w-])`).test(subject))) continue;
+      unknown.push(selector);
+    }
+  });
+  expect(unknown).toEqual([]);
 });

@@ -292,3 +292,100 @@ test("390: a list in a dialog keeps its bar in the dialog", async () => {
     expect(await page.locator(".k2-selbar[data-k2-pinned]").count()).toBe(0);
   });
 }, 30_000);
+
+/** What an older browser does to a `fixed` box inside a size container: the pane holds it (Chrome < 129, Safari < 18). */
+const holdFixed = (page: Page) => page.addStyleTag({ content: ".k2-ui .k2-pane { contain: layout; }" });
+
+for (const width of [320, 390, 1024, 1100, 1254])
+  test(`${width}: a pane that holds fixed boxes, as in an older browser, has its bar at the same place`, async () => {
+    await withPage(width, {}, async (page) => {
+      await holdFixed(page);
+      await pick(page, 3);
+      for (const share of [0, 0.5, 1]) {
+        await scroll(page, share);
+        const found = await view(page);
+        expect({ share, under: found.under, inside: found.inside, pressable: found.pressable }).toEqual({
+          share,
+          under: width < 1024 ? 16 : 22,
+          inside: true,
+          pressable: true,
+        });
+        // in the middle of its column, as in every browser
+        const [bar, pane] = [await page.locator(".k2-selbar").boundingBox(), await page.locator(".k2-pane").first().boundingBox()];
+        expect(Math.abs(bar!.x + bar!.width / 2 - (pane!.x + pane!.width / 2))).toBeLessThanOrEqual(1);
+      }
+      await page.getByRole("button", { name: "Auswahl aufheben" }).click();
+      await page.locator(".k2-selbar[data-on]").waitFor({ state: "detached" });
+    });
+  }, 60_000);
+
+/** Counts what a page reads of its layout and writes into styles from now on. */
+const count = (page: Page) =>
+  page.evaluate(() => {
+    const seen = { reads: 0, writes: 0 };
+    Object.assign(window, { __seen: seen });
+    const read = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      seen.reads += 1;
+      return read.call(this);
+    };
+    const write = CSSStyleDeclaration.prototype.setProperty;
+    CSSStyleDeclaration.prototype.setProperty = function (...args) {
+      seen.writes += 1;
+      write.apply(this, args);
+    };
+  });
+const seen = (page: Page) => page.evaluate(() => (window as unknown as { __seen: { reads: number; writes: number } }).__seen);
+
+for (const width of [390, 1100])
+  test(`${width}: a scroll that leaves the pinned bar where it is reads and writes nothing`, async () => {
+    await withPage(width, { rows: 400 }, async (page) => {
+      await pick(page, 3);
+      await count(page);
+      for (let step = 1; step <= 20; step++) await scroll(page, step / 20);
+      expect(await seen(page)).toEqual({ reads: 0, writes: 0 });
+      // and still stands where it stood
+      expect((await view(page)).under).toBe(width < 1024 ? 16 : 22);
+    });
+  }, 60_000);
+
+test("1100: beside a bar that moves with the scroll, a scroll writes only when the bar's place changes", async () => {
+  await withPage(1100, { own: "actions", rows: 400 }, async (page) => {
+    await pick(page, 3);
+    await count(page);
+    // far above the column below: its bar is out of sight and the pinned one stays
+    for (let step = 1; step <= 10; step++) await scroll(page, step / 40);
+    expect((await seen(page)).writes).toBe(0);
+  });
+}, 60_000);
+
+for (const width of [320, 390, 599])
+  test(`${width}: the bar stands above the fixed foot of the context column`, async () => {
+    await withPage(width, { own: "foot" }, async (page) => {
+      await pick(page, 3);
+      for (const share of [0, 0.9, 1]) {
+        await scroll(page, share);
+        const found = await view(page);
+        const foot = (await page.locator("[data-foot-fixed] > .k2-bar").boundingBox())!;
+        expect({ share, pressable: found.pressable, inside: found.inside }).toEqual({ share, pressable: true, inside: true });
+        expect((await page.locator(".k2-selbar").boundingBox())!.y + 52).toBeLessThanOrEqual(foot.y);
+      }
+      await above(page, "Beleg 60");
+      let found = await view(page);
+      expect(found.list!).toBeLessThanOrEqual(found.top);
+      await scroll(page, 1);
+      found = await view(page);
+      expect(found.context!).toBeLessThanOrEqual(found.top);
+      await page.getByRole("button", { name: "Auswahl aufheben" }).click();
+      await page.locator(".k2-selbar[data-on]").waitFor({ state: "detached" });
+    });
+  }, 60_000);
+
+test("390: in one column, the bar stands above the fixed foot of its own pane", async () => {
+  await withPage(390, { single: true }, async (page) => {
+    await pick(page, 3);
+    expect((await view(page)).pressable).toBe(true);
+    const [bar, foot] = [await page.locator(".k2-selbar").boundingBox(), await page.locator("[data-foot-fixed] > .k2-bar").boundingBox()];
+    expect(bar!.y + bar!.height).toBeLessThanOrEqual(foot!.y);
+  });
+}, 30_000);

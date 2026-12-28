@@ -20131,8 +20131,9 @@
 .k2-ui .k2-selbar {
   /* where a pinned bar stands (below), set by selection-pin.ts */
   --k2-pin-left: 0px;
-  --k2-pin-right: 0px;
+  --k2-pin-width: 100%;
   --k2-pin-under: 0px;
+  --k2-pin-right: calc(100% - var(--k2-pin-left) - var(--k2-pin-width));
   position: absolute;
   z-index: 3;
   bottom: 22px;
@@ -20320,11 +20321,29 @@
 .k2-ui .k2-selbar[data-k2-pinned]:not(#k2-unpinned, [data-k2-measuring]) {
   max-width: calc(100% - var(--k2-pin-left) - var(--k2-pin-right) - 24px);
 }
-.k2-ui [data-k2-selbar-end]::after {
+.k2-ui .k2-selbar-origin {
+  display: none;
+}
+/* the frame the pinned bar is fixed in: the window, or in an older browser the size container around the bar */
+.k2-ui .k2-selbar[data-k2-pinned] > .k2-selbar-origin {
+  display: block;
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* a pane that holds its bar neither clips it nor paints it under the column that follows (selection-pin.ts) */
+.k2-ui .k2-pane[data-k2-pin-over][data-k2-pin-over] {
+  position: relative;
+  z-index: 3;
+  overflow: visible;
+}
+/* with the room of a fixed foot, where the same column keeps that too */
+.k2-ui [data-k2-selbar-end]:not(#k2-unpinned)::after {
   content: "";
   flex: none;
   width: 100%;
-  height: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
+  height: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px + var(--k2-foot-room, 0px));
 }
 /* while entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach */
 .k2-ui [data-k2-resting] :is(.k2-tab, .k2-btn, .k2-chip, .k2-fbar-item) {
@@ -20373,8 +20392,12 @@
   .k2-ui .k2-selbar[data-k2-pinned]:not(#k2-unpinned) {
     bottom: calc(var(--k2-pin-under) + 16px + env(safe-area-inset-bottom, 0px));
   }
-  .k2-ui [data-k2-selbar-end]::after {
-    height: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + 12px + env(safe-area-inset-bottom, 0px));
+  .k2-ui [data-k2-selbar-end]:not(#k2-unpinned)::after {
+    height: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + 12px + env(safe-area-inset-bottom, 0px) + var(--k2-foot-room, 0px));
+  }
+  /* a bar that keeps its place in the list's pane stands on the fixed foot, 8 px above it (a pinned one measures it) */
+  .k2-ui .k2-selbar:not([data-k2-pinned]) {
+    translate: 0 calc(-1 * var(--k2-foot-up, 0px));
   }
   /* the floating main action gives way while entries are chosen */
   .k2-ui .k2-ws:has(.k2-selbar[data-on]) > .k2-fab {
@@ -21847,6 +21870,7 @@
     --k2-stack-bar: calc(64px + 1px + 8px - 16px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+    --k2-foot-up: calc(64px + 1px + 8px - 16px);
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
     --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
@@ -25841,7 +25865,7 @@
     bottom: calc(var(--k2-pin-under) + var(--k2-touch-bottom) + 60px);
     margin: 0 auto;
   }
-  .k2-ui .k2-ws[data-dock] [data-k2-selbar-end]::after {
+  .k2-ui .k2-ws[data-dock] [data-k2-selbar-end]:not(#k2-unpinned)::after {
     height: calc(140px + var(--k2-touch-bottom));
   }
   .k2-ui .k2-ws[data-dock] .k2-pane > .k2-scroll:has(> .k2-selbar, > .k2-unsaved) {

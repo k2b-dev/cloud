@@ -350,6 +350,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
       style={barsChars(shownNumber())}
       inert={!on()}
     >
+      {/* fills the frame a pinned bar is fixed in (selection-pin.ts) */}
+      <span class="k2-selbar-origin" aria-hidden="true" />
       <Show
         when={props.failure}
         fallback={

@@ -1,7 +1,7 @@
 import { createSignal, For } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { ActionBar, Bar, Dialog, List, Nav, Pane, Row, Section, SelectionBar, Text, UnsavedBar, Workspace } from "../src/v2";
+import { ActionBar, Bar, Button, Dialog, List, Nav, Pane, Row, Section, SelectionBar, Text, UnsavedBar, Workspace } from "../src/v2";
 
 // A long list beside its context column (`Pane side`), which wraps below the list where the two have no room beside each
 // other, and words for the bar of what is chosen (selection-bar-view.browser.test.ts, #7016). Settings on `window`
@@ -15,7 +15,9 @@ declare global {
       rows?: number;
       sideRows?: number;
       /** A floating bar of the context column itself. */
-      own?: "unsaved" | "actions" | "selection";
+      own?: "unsaved" | "actions" | "selection" | "foot";
+      /** The list alone, its own pane with a fixed foot. */
+      single?: boolean;
       /** The words of the main action; `others` are the words of the other actions. */
       main?: string;
       others?: readonly string[];
@@ -75,7 +77,11 @@ function Page() {
       sidebar={<Nav title="Belege" icon="file" groups={[{ items: [{ icon: "file", label: "Eingang", href: "#", current: true }] }]} />}
       head={<Bar start={<Text type="lead">Eingang</Text>} />}
     >
-      {settings.dialog ? (
+      {settings.single ? (
+        <Pane label="Belege" foot={<Button variant="primary">Speichern</Button>} footFixed>
+          <Chosen />
+        </Pane>
+      ) : settings.dialog ? (
         <Dialog open onOpenChange={() => {}} title="Belege wählen" foot={null}>
           <Pane label="Belege">
             <Chosen />
@@ -86,7 +92,13 @@ function Page() {
           <Pane label="Belege">
             <Chosen />
           </Pane>
-          <Pane side={{ from: 1100 }} label="Auswertungen" width={{ min: 300, default: 360 }}>
+          <Pane
+            side={{ from: 1100 }}
+            label="Auswertungen"
+            width={{ min: 300, default: 360 }}
+            foot={settings.own === "foot" ? <Button variant="primary">Speichern</Button> : undefined}
+            footFixed={settings.own === "foot"}
+          >
             <Section title="Zuletzt bezahlt">
               <For each={ids(settings.sideRows ?? 20)}>{(id) => <Row lines={[`Zahlung ${id + 1}`, "Ada Renz · gestern"]} />}</For>
             </Section>
