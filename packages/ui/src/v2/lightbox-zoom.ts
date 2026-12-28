@@ -45,5 +45,67 @@ export const fitAcross = (area: HTMLElement, zoomAt: (width: number) => number, 
   return down(zoom) > area.offsetHeight ? zoomAt(area.offsetWidth - barWidth(area)) : zoom;
 };
 
+/** Two fingers, or the wheel with Ctrl, hold the file while they zoom it. */
+export type LightboxGesture = {
+  running: () => boolean;
+  /** Settles once no gesture holds the file: until then nothing under the fingers is replaced. */
+  still: () => Promise<void>;
+};
+/** Takes the file at a place on the screen. The answer puts that part of it at another place, at the scale it has then. */
+export type Grab = (at: LightboxPoint) => (to: LightboxPoint) => void;
+
+/**
+ * The ground around a file: the padding of `stack`, which holds the file and scrolls in `area`. The stylesheet owns it
+ * (`--k2-lightbox-inset`) until a gesture puts the file where no scrolling reaches, such as a corner of a small picture
+ * under the fingers. The ground then has the size this takes, and `reset` gives it back.
+ */
+export const createGround = (area: HTMLElement, stack: HTMLElement) => {
+  /** How far the file stands from where the stylesheet would have it at the same scroll position. */
+  let moved: { left: number; top: number; width: number; height: number } | undefined;
+  const inset = () => Number.parseFloat(getComputedStyle(stack).getPropertyValue("--k2-lightbox-inset")) || 0;
+  /** The scroll position without the wider ground, and the size of all that scrolls. */
+  const plain = () => ({
+    left: area.scrollLeft - (moved?.left ?? 0),
+    top: area.scrollTop - (moved?.top ?? 0),
+    width: moved?.width ?? area.scrollWidth,
+    height: moved?.height ?? area.scrollHeight,
+  });
+  return {
+    inset,
+    plain,
+    moved: () => moved !== undefined,
+    /** Measures the view once; the answer puts the upper left corner of a file of this size at a place on the screen. */
+    measure: () => {
+      const edge = area.getBoundingClientRect();
+      const [room, across, down] = [inset(), area.offsetWidth, area.offsetHeight];
+      const along = (start: number, length: number, view: number) => {
+        // whole steps scroll, and the ground takes the rest of a pixel
+        const scroll = start < 0 ? Math.ceil(room - start) : 0;
+        const end = start + length;
+        return { scroll, before: scroll + start, after: end > view ? room : scroll && Math.ceil(view - end) + 1 };
+      };
+      return ({ width, height }: { width: number; height: number }, corner: LightboxPoint) => {
+        const x = along(corner.x - edge.left, width, across);
+        const y = along(corner.y - edge.top, height, down);
+        stack.style.cssText = `min-width:0;min-height:0;padding:${y.before}px ${x.after}px ${y.after}px ${x.before}px`;
+        area.scrollTo(x.scroll, y.scroll);
+        moved = {
+          left: x.before - Math.max(room, (across - width) / 2),
+          top: y.before - room,
+          width: Math.max(across, width + 2 * room),
+          height: Math.max(down, height + 2 * room),
+        };
+      };
+    },
+    reset: () => {
+      if (!moved) return;
+      const { left, top } = plain();
+      moved = undefined;
+      stack.removeAttribute("style");
+      area.scrollTo(left, top);
+    },
+  };
+};
+
 /** The person chose no zoom yet: the file still has the one it opened with. */
 export const followsStart = (place: ReadingPlace, zoom: number) => place.start !== undefined && Math.abs(place.start - zoom) < 1e-6;
