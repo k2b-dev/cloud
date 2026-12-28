@@ -341,6 +341,7 @@ const leanBudget =
   67 +
   323 +
   1_067 +
+  22 /* `still` on Input, which Nav's search brings: 72 607 bytes without it, 72 666 with it, measured 27.12.2026 */ +
   100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
   636 +
   63 +

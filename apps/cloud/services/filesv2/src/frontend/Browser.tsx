@@ -60,7 +60,16 @@ import FileThumbnail from "./FileThumbnail";
 import FolderPreview from "./FolderPreview";
 import { issueMessage } from "./feedback";
 import { apiFailure, contentLease } from "./file-preview";
-import { askReplace, type FilesUploads, type ReplacePolicy } from "./files-uploads";
+import {
+  askReplace,
+  type FilesUploadGroup,
+  type FilesUploads,
+  keepAnswer,
+  makeFolders,
+  namesTaken,
+  replaceQuestion,
+  toastNotFolders,
+} from "./files-uploads";
 import type { HistoryActions, HistoryEnvironment } from "./history-actions";
 import { useHistoryMessages } from "./history-messages";
 import { openDestinationDialog } from "./MoveDialog";
@@ -84,6 +93,7 @@ import {
 import { useStateMessages } from "./state-messages";
 import { systemEntry, systemEntryLabel } from "./system-files";
 import { TemplatePicker } from "./Templates";
+import { useUploadMessages } from "./upload-messages";
 import { UploadConflict, uploadFile } from "./uploads";
 import { filesUrl } from "./urls";
 import { FilesColumns } from "./v2/FilesFrame";
@@ -139,8 +149,7 @@ export default function Browser(props: {
   history?: InspectorHistory;
   onBrowseChange?: (options: BrowseOptions) => void;
   onChanged?: (selectPath?: string | null) => void | Promise<void>;
-  onShare?: (paths: readonly string[]) => void;
-  onShareInbox?: (folder: string) => void;
+  onShare?: (entries: readonly FileEntry[]) => void;
   /** Collabora is configured: office files open in the editor and the plus menu offers new documents. */
   editor?: EditorInfo | null;
   onEdit?: (entry: FileEntry) => void;
@@ -151,6 +160,7 @@ export default function Browser(props: {
 }) {
   const t = useFilesMessages();
   const b = useBrowserMessages();
+  const u = useUploadMessages();
   const h = useHistoryMessages();
   const s = useStateMessages();
   const locale = useLocale();
@@ -401,10 +411,12 @@ export default function Browser(props: {
     // The target is where the files were dropped or picked; navigating while a question is open does not move it.
     const signal = questions.signal;
     const base = baseId();
+    const versioned = props.directory.base.versioningEnabled;
     const root = input.root;
     const label = folderLabel(root);
     // Names in a folder dropped onto from its parent are not listed here; the upload asks when one already exists.
-    const known = new Set(root === folder() ? props.directory.items.filter((item) => !item.directory).map((item) => item.name) : []);
+    const items = root === folder() ? props.directory.items : [];
+    const known = new Set(items.filter((item) => !item.directory).map((item) => item.name));
     let { files, directories } = input;
     const system = new Set<string>();
     for (const path of [...files.map(relativeName), ...directories]) {
@@ -420,36 +432,53 @@ export default function Browser(props: {
         directories = [...directories.filter((path) => !systemEntry(path)), ...[...system].map(parentPath)];
       }
     }
-    let policy: ReplacePolicy = "ask";
-    const conflicts = files.filter((file) => !relativeName(file).includes("/") && known.has(file.name)).length;
-    if (conflicts) {
-      const decided = await askReplace(b(), files.find((file) => known.has(file.name))?.name ?? "", conflicts, files.length, signal);
-      if (!decided || signal.aborted) return;
-      policy = decided;
-    }
     const folders = new Set<string>(directories.filter(Boolean));
     for (const file of files) {
       const parts = relativeName(file).split("/").slice(0, -1);
       for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join("/"));
+    }
+    const group: FilesUploadGroup = {
+      baseId: base,
+      root,
+      folders: [...folders].sort(),
+      notFolders: new Set(),
+      files: files.map(relativeName),
+      versioned,
+      existing: "ask",
+      replace: new Set(),
+      stored: new Set(),
+    };
+    const listed = new Set(group.files.filter((path) => known.has(path)));
+    if (listed.size) {
+      // The page may hold a part of the folder or an old state of it: the question counts what the storage holds now.
+      const shown = (paths: readonly string[]) => ({
+        files: new Set(paths.filter((path) => known.has(path))),
+        folders: new Set(items.filter((item) => item.directory && paths.includes(item.name)).map((item) => item.name)),
+      });
+      const now = (paths: readonly string[]) => namesTaken(base, root, paths, t().unavailable, signal).catch(() => shown(paths));
+      const [taken, places] = await Promise.all([now(group.files), now(group.folders)]);
+      if (signal.aborted) return;
+      group.notFolders = places.files;
+      if (taken.files.size) {
+        const decided = await askReplace(replaceQuestion(group, taken, signal));
+        if (!decided || signal.aborted) return;
+        keepAnswer(group, taken.files, decided);
+      }
     }
     if (input.hidden) toast(b().hiddenLeftOut(input.hidden), { duration: 8000 });
     // Only empty folders: nothing to transfer, so they are created like a new folder.
     if (!files.length) {
       if (folders.size)
         runAction(async () => {
-          for (const path of [...folders].sort()) {
-            const response = await apiClient.bases[":baseId"].directories.$post({
-              param: { baseId: base },
-              json: { path: root ? `${root}/${path}` : path },
-            });
-            if (!response.ok && (response.status as number) !== 409) await apiFailure(response, t().unavailable);
-          }
+          // like every action, it goes on when the person opens another folder
+          await makeFolders(group, group.folders, t().unavailable, new AbortController().signal);
+          if (group.notFolders.size) toastNotFolders([...group.notFolders], u());
           await refresh();
         });
       return;
     }
     props.uploads.add(
-      { baseId: base, root, folders: [...folders].sort(), policy, total: files.length },
+      group,
       { key: JSON.stringify([base, root]), label, href: filesUrl(base, root) },
       files.map((file) => ({ file, path: relativeName(file) })),
     );
@@ -591,6 +620,7 @@ export default function Browser(props: {
     if (!name) return;
     const base = baseId();
     const path = folder() ? `${folder()}/${name}` : name;
+    const versioned = props.directory.base.versioningEnabled;
     runAction(async () => {
       let onConflict: "error" | "overwrite" = "error";
       for (;;) {
@@ -605,7 +635,9 @@ export default function Browser(props: {
           return;
         } catch (error) {
           if (!(error instanceof UploadConflict) || onConflict === "overwrite") throw error;
-          if ((await askReplace(b(), name, 1, 1, questions.signal)) !== "overwrite") return;
+          const there = await namesTaken(base, "", [path], t().unavailable, questions.signal).catch(() => null);
+          if (there?.folders.has(path)) throw new Error(b().newFileIsFolder);
+          if ((await askReplace({ names: [name], total: 1, versioned, signal: questions.signal })) !== "overwrite") return;
           onConflict = "overwrite";
         }
       }
@@ -1006,12 +1038,9 @@ export default function Browser(props: {
       ],
       [
         ...(props.onShare && shareable(items)
-          ? [{ label: b().shareSelection, icon: "ti ti-world-share", action: () => props.onShare?.(items.map((entry) => entry.path)) }]
+          ? [{ label: b().shareSelection, icon: "ti ti-world-share", action: () => props.onShare?.(items) }]
           : []),
         ...cloudId.items(item && entryRef(item)),
-        ...(props.onShareInbox && item?.directory && item.actions?.write !== false
-          ? [{ label: b().shareInbox, icon: "ti ti-inbox", action: () => props.onShareInbox?.(item.path) }]
-          : []),
       ],
       searching()
         ? []
@@ -1633,10 +1662,7 @@ export default function Browser(props: {
       onCopy: (item) => void moveOrCopy([item], true),
       onTrash: (item) => void trashItems([item]),
       get onShare() {
-        return props.onShare ? (item: FileEntry) => props.onShare?.([item.path]) : undefined;
-      },
-      get onShareInbox() {
-        return props.onShareInbox ? (item: FileEntry) => props.onShareInbox?.(item.path) : undefined;
+        return props.onShare ? (item: FileEntry) => props.onShare?.([item]) : undefined;
       },
       onChanged: refresh,
       get onMarksChanged() {
@@ -2254,7 +2280,7 @@ export default function Browser(props: {
                             label={b().shareSelection}
                             icon="ti ti-world-share"
                             priority={6}
-                            onClick={() => props.onShare?.(selected().map((item) => item.path))}
+                            onClick={() => props.onShare?.(selected())}
                           />
                         </Show>
                         <Show when={!searching()}>
@@ -2312,7 +2338,7 @@ export default function Browser(props: {
               onDownload: (file) => startDownload([file]),
               onOpen: editable(entry) ? (file) => open(file) : undefined,
               readOnly: (file) => file.actions?.write === false,
-              onShare: props.onShare && shareable([entry]) ? (file) => props.onShare!([file.path]) : undefined,
+              onShare: props.onShare && shareable([entry]) ? (file) => props.onShare!([file]) : undefined,
             })}
           />
         )}
