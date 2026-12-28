@@ -28,7 +28,9 @@ export const StorageListSchema = z.object({
 });
 export type StorageList = z.infer<typeof StorageListSchema>;
 
-const cursor = z.uuid().optional().describe("The nextCursor of the page before.");
+/** An ID in a request, written as the database writes it, so that no comparison misses it. `canonicalId` does it for paths. */
+const requestedId = z.uuid().toLowerCase();
+const cursor = requestedId.optional().describe("The nextCursor of the page before.");
 const limit = z.coerce.number().int().min(1).max(200).default(50).describe("How many storages one page holds.");
 
 export const StorageListQuerySchema = z.object({
@@ -54,16 +56,16 @@ export const StorageNameSchema = z.object({
 
 /** Whom a storage can be shared with. Everyone signed in, or everyone with a link, is no choice here. */
 export const StoragePrincipalSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("user"), userId: z.uuid() }),
-  z.object({ type: z.literal("group"), groupId: z.uuid() }),
-  z.object({ type: z.literal("service_account"), serviceAccountId: z.uuid() }),
+  z.object({ type: z.literal("user"), userId: requestedId }),
+  z.object({ type: z.literal("group"), groupId: requestedId }),
+  z.object({ type: z.literal("service_account"), serviceAccountId: requestedId }),
 ]);
 export type StoragePrincipal = z.infer<typeof StoragePrincipalSchema>;
 
 export const GrantStorageAccessSchema = z.object({ principal: StoragePrincipalSchema, permission: StoragePermissionSchema });
 export const ChangeStorageAccessSchema = z.object({ permission: StoragePermissionSchema });
 export const NameManagerSchema = z.object({ principal: StoragePrincipalSchema });
-export const HandoverSchema = StorageNameSchema.extend({ userId: z.uuid().describe("The person who manages the storage from now on.") });
+export const HandoverSchema = StorageNameSchema.extend({ userId: requestedId.describe("The person who manages the storage from now on.") });
 
 export const StorageOverviewSchema = z.object({
   id: z.uuid(),

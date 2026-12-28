@@ -18,6 +18,8 @@ import {
   entryOf,
   expirePerson,
   identify,
+  inUpperCase,
+  kinds,
   leftovers,
   lockPerson,
   send,
@@ -207,6 +209,19 @@ suite("Storages", () => {
     }
     expect((await send(other, "GET", `/storages/${id}`)).status).toBe(200);
   });
+
+  for (const [kind, create] of Object.entries(kinds))
+    test(`an ID in upper case is the same ${kind}, so removing the one entry ends the access`, async () => {
+      const [owner, { principal, actor }] = [await createPerson(), await create()];
+      const { id, entries } = await createStorageOf(owner, [{ principal, permission: "read" }]);
+      for (const written of [principal, inUpperCase(principal)])
+        expect((await send(owner, "POST", `/storages/${id}/access`, { principal: written, permission: "write" })).status).toBe(409);
+      expect(await accessOf(id)).toHaveLength(2);
+      const path = `/storages/${id.toUpperCase()}`;
+      expect((await send(actor, "GET", path)).body).toMatchObject({ id, permission: "read" });
+      expect((await send(owner, "DELETE", `${path}/access/${entries[0]!.toUpperCase()}`)).status).toBe(200);
+      expect((await send(actor, "GET", path)).status).toBe(404);
+    });
 
   test("a deleted storage comes back with the same people, except those who are gone", async () => {
     const [owner, writer, removed, former] = [await createPerson(), await createPerson(), await createPerson(), await createPerson()];
@@ -587,6 +602,18 @@ suite("Administration", () => {
     expect(await audited(id)).toEqual([{ action: "files.storage.manager", actor_user_id: admin.id }]);
   });
 
+  for (const [kind, create] of Object.entries(kinds))
+    test(`names a ${kind} whose ID is in upper case`, async () => {
+      const [admin, former] = [await createPerson("Ada Admin", { admin: true }), await createPerson()];
+      const { principal, actor } = await create();
+      const { id } = await createStorageOf(former, [{ principal, permission: "read" }]);
+      await deletePerson(former);
+      expect((await send(admin, "POST", `/admin/storages/${id}/manager`, { principal: inUpperCase(principal) })).status).toBe(200);
+      expect((await overview(admin, id)).managers).toMatchObject([{ principal, canAct: true }]);
+      expect(await accessOf(id)).toHaveLength(1);
+      expect((await send(actor, "GET", `/storages/${id}`)).body).toMatchObject({ permission: "admin" });
+    });
+
   test("hands My files of a deleted account over to one person, and records it", async () => {
     const [admin, former, heir] = [await createPerson("Ada Admin", { admin: true }), await createPerson("Mara Lind"), await createPerson()];
     const { id } = (await send(former, "GET", "/storages/personal")).body;
@@ -602,7 +629,7 @@ suite("Administration", () => {
     const locked = await createPerson();
     await lockPerson(locked);
     expect((await handOver(locked.id)).status).toBe(400);
-    expect((await handOver(heir.id)).status).toBe(200);
+    expect((await handOver(heir.id.toUpperCase())).status).toBe(200);
     expect(await overview(admin, id)).toMatchObject({ name: "Files of Mara", owner: null, managers: [{ principal: heir.principal }] });
     expect((await send(heir, "GET", `/storages/${id}`)).body).toMatchObject({ personal: false, permission: "admin", deletedAt: null });
     expect((await send(heir, "PATCH", `/storages/${id}`, { name: "Archive" })).status).toBe(200);

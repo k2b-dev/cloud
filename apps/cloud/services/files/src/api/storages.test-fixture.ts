@@ -89,6 +89,26 @@ export const createGroup = async (members: readonly Caller[], parent?: string): 
   return { id, principal: { type: "group", groupId: id } };
 };
 
+/** One of each kind that a storage can be shared with, and who acts through it. */
+export const kinds: Record<string, () => Promise<{ principal: Principal; actor: Caller }>> = {
+  person: async () => {
+    const actor = await createPerson();
+    return { principal: actor.principal, actor };
+  },
+  group: async () => {
+    const actor = await createPerson();
+    return { principal: (await createGroup([actor])).principal, actor };
+  },
+  "service account": async () => {
+    const actor = await createAccount();
+    return { principal: actor.principal, actor };
+  },
+};
+
+/** The same account or group, with its ID the way some programs write one. */
+export const inUpperCase = (principal: Principal) =>
+  Object.fromEntries(Object.entries(principal).map(([key, value]) => [key, key === "type" ? value : value.toUpperCase()]));
+
 /** Each way in which an entry stays while nobody can act through it. */
 export const deadEntries: Record<string, () => Promise<{ principal: Principal; end: () => Promise<unknown> }>> = {
   "a group without members": async () => {
