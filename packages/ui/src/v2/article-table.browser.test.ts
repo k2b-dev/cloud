@@ -346,6 +346,34 @@ test(
   15000,
 );
 
+for (const form of ["table", "tiles", "phone"])
+  test(
+    `the link of a group head keeps the keyboard focus when the next page arrives, in the ${form}`,
+    () =>
+      example(
+        "returns",
+        async (page) => {
+          const link = page.getByRole("link", { name: "Anton Keller" });
+          // The next page waits for the clock, so it arrives while the link has the focus.
+          await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
+          await page.clock.pauseAt(new Date("2026-03-02T09:01:00Z"));
+          await button(page, "Anton Keller").press("Enter");
+          if (form === "tiles") await button(page, "Tiles").click();
+          await link.focus();
+          const held = await link.elementHandle();
+          // In steps: the list asks for the page after a real frame, which one long step would not leave room for.
+          // It is here once it has drawn the head anew, and only then does the test prove anything.
+          while (await held!.evaluate((node) => node.isConnected)) await page.clock.runFor(100);
+          expect(await link.evaluate((node) => node === document.activeElement)).toBe(true);
+          await page.clock.resume();
+          await page.keyboard.press("Enter");
+          await detail(page, "Returns to Anton Keller").waitFor();
+        },
+        form === "phone" ? 390 : 1440,
+      ),
+    15000,
+  );
+
 test(
   "a failed continuation retries the same cursor across a group of 19 with one heading",
   () =>

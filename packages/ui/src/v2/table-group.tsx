@@ -103,7 +103,22 @@ function revealGroup(event: FocusEvent & { currentTarget: HTMLSpanElement }) {
 /** Shared by the table, its phone rows and the tile grid. Never put a link inside the button. */
 export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<typeof createGroupFolds>; held?: boolean }) => {
   const id = createUniqueId();
-  const head = createMemo(() => props.group.head());
+  let label: HTMLSpanElement | undefined;
+  const controls = () => [...(label?.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]") ?? [])];
+  let refocusing = false;
+  // A new page or a changed count hands this row a new group, and a linked head is drawn anew. Keyboard focus on
+  // a control of the head goes to the same control of the new drawing, without moving the list.
+  const head = createMemo(() => {
+    const focused = controls().findIndex((control) => control === document.activeElement);
+    if (focused >= 0)
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body) return;
+        refocusing = true;
+        controls()[focused]?.focus({ preventScroll: true });
+        refocusing = false;
+      });
+    return props.group.head();
+  });
   const plain = () => typeof head() === "string" || typeof head() === "number";
   const collapsed = () => props.folds.collapsed(props.group);
   const summary = () => props.group.meta !== props.group.count && props.group.meta;
@@ -113,7 +128,8 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
       data-summary={summary() ? "" : undefined}
       data-held={props.held ? "" : undefined}
       inert={props.held}
-      onFocusIn={revealGroup}
+      // the person may have scrolled on since they put the focus there: getting it back does not bring them back
+      onFocusIn={(event) => refocusing || revealGroup(event)}
     >
       <Show when={props.folds.folding()}>
         <button
@@ -130,7 +146,7 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
         </button>
       </Show>
       <Show when={!plain() || !props.folds.folding()}>
-        <span class="k2-group-label" id={id}>
+        <span class="k2-group-label" id={id} ref={label}>
           {head()}
         </span>
       </Show>
