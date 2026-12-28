@@ -201,7 +201,9 @@ export const MailboxBrowseDataSchema = z
   )
   .max(100);
 const resourceReadInputSchema = (type: string, source: string) =>
-  z.object({ id: ResourceShortIdSchema.describe(`Exact ${type} ID returned by ${source} or a typed resource ref.`) }).strict();
+  z
+    .object({ id: ResourceShortIdSchema.describe(`ID returned by ${source}. Exact ${type} ID; the ID of a typed resource ref works too.`) })
+    .strict();
 export const MailboxReadInputSchema = resourceReadInputSchema("mail.mailbox", "List mailboxes");
 export const ConversationReadInputSchema = resourceReadInputSchema("mail.conversation", "a conversation list, search, or focus result");
 export const MessageReadInputSchema = resourceReadInputSchema("mail.message", "List conversation messages or Search mail").extend({
@@ -241,7 +243,7 @@ export const MessageContentReadDataSchema = z
     trust: z.literal("untrusted"),
   })
   .strict();
-export const AttachmentReadInputSchema = resourceReadInputSchema("mail.attachment", "message attachment metadata");
+export const AttachmentReadInputSchema = resourceReadInputSchema("mail.attachment", "Read message");
 export const DraftReadInputSchema = resourceReadInputSchema("mail.draft", "List drafts");
 export const CommentReadInputSchema = resourceReadInputSchema("mail.comment", "List conversation comments");
 export const ReminderReadInputSchema = resourceReadInputSchema("mail.reminder", "Get personal reminder");
@@ -506,7 +508,7 @@ export const AttachmentExtractionMetadataSchema = z
 export const AttachmentReadDataSchema = AttachmentDataSchema.extend({ extraction: AttachmentExtractionMetadataSchema }).strict();
 export const AttachmentContentReadInputSchema = z
   .object({
-    id: ResourceShortIdSchema.describe("Stable attachment ID."),
+    id: ResourceShortIdSchema.describe("ID returned by Read message. Stable attachment ID."),
     offset: z.number().int().nonnegative().default(0).describe("UTF-8 byte offset. Continue with nextOffset from the previous page."),
     length: z
       .number()
