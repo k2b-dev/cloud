@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { createIndexes, replaceTrigger } from "@k2b/cloud/services/migration-ddl";
+import { createIndexes, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 /**
@@ -28,6 +28,13 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       deleted_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `.simple();
+  // The first version of this table wanted a kind, and `CREATE TABLE IF NOT EXISTS` leaves a table that exists as it is.
+  const [kindRequired] = await db`SELECT 1 FROM pg_attribute
+    WHERE attrelid = 'auth.deleted_service_accounts'::regclass AND attname = 'kind' AND attnotnull`;
+  if (kindRequired)
+    await withTableLock(db, "auth.deleted_service_accounts", (tx) =>
+      tx.unsafe("ALTER TABLE auth.deleted_service_accounts ALTER COLUMN kind DROP NOT NULL").simple(),
+    );
   await createIndexes(db, "auth.deleted_service_accounts", [
     { name: "idx_deleted_service_accounts_person", definition: "(person_id) WHERE person_id IS NOT NULL" },
   ]);

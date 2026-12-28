@@ -205,6 +205,23 @@ databaseSuite()("the names of deleted service accounts", () => {
     }
   }, 60_000);
 
+  test("a table from before, which wanted a kind, accepts the account of a person with rights of its own after the migration", async () => {
+    const kept = await accountOfObject("Kept from before");
+    await sql`DELETE FROM auth.deleted_service_accounts`;
+    await sql`ALTER TABLE auth.deleted_service_accounts ALTER COLUMN kind SET NOT NULL`.simple();
+    expect(await deleteAccount(sql, kept)).toHaveLength(1);
+    const person = await createPerson();
+    const own = await ownOf(person);
+    expect(await refused(deleteAccount(sql, own))).toBe("23502");
+
+    await migrate();
+    expect(await deleteAccount(sql, own)).toHaveLength(1);
+    expect(await sql`SELECT id, kind FROM auth.deleted_service_accounts ORDER BY deleted_at`).toEqual([
+      { id: kept, kind: "resource_bound" },
+      { id: own, kind: null },
+    ]);
+  });
+
   test("another start of Core changes nothing", async () => {
     const triggers = () => sql`SELECT oid, xmin, tgname FROM pg_trigger WHERE tgname LIKE 'service_account_name%' ORDER BY tgname`;
     const before = await triggers();
