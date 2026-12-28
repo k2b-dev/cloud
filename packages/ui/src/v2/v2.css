@@ -20129,6 +20129,10 @@
   position: relative;
 }
 .k2-ui .k2-selbar {
+  /* where a pinned bar stands (below), set by selection-pin.ts */
+  --k2-pin-left: 0px;
+  --k2-pin-right: 0px;
+  --k2-pin-under: 0px;
   position: absolute;
   z-index: 3;
   bottom: 22px;
