@@ -647,6 +647,7 @@ test("nothing new moves the calendar without a jump that ends it", async () => {
     "TimeCalendar.tsx": ["calendar.moves", "calendar.moves", "createWheel", "createZoom", "gesturestart", "watchFingers", "wheel"],
     "band.ts": ['behavior: "smooth"', "createBrake", "createGlide", "createGlide", "touchstart", "wheel"],
     "brake.ts": ["touchstart", "wheel"],
+    "carry.ts": ["calendar.moves", "pointermove"],
     // only learns there that a press ended
     "create-window.tsx": ["pointermove"],
     "fingers.ts": ["touchstart"],
