@@ -3079,7 +3079,7 @@ export default function MailComposer(props: {
               status: (
                 <span
                   class="mail-inline-draft-status mail-reply-box-status"
-                  data-mail-save-status={saveStatus()}
+                  data-mail-save-status={readingInvitation() ? "reading" : saveStatus()}
                   role="status"
                   aria-live="polite"
                   title={boxStatus()?.text}
@@ -3454,7 +3454,7 @@ export default function MailComposer(props: {
             </span>
             <span
               class="mail-inline-draft-status mail-reply-box-status"
-              data-mail-save-status={saveStatus()}
+              data-mail-save-status={readingInvitation() ? "reading" : saveStatus()}
               role="status"
               aria-live="polite"
               title={boxStatus()?.text}

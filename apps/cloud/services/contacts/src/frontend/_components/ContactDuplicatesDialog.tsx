@@ -110,14 +110,16 @@ function DuplicateReviewDialog(props: { bookId: string; close: (outcome: ReviewO
   /** The entry that stays, by pair, where the person chose another than the first. */
   const [chosen, setChosen] = createSignal<Readonly<Record<string, string>>>({});
 
+  /** Whether the list was read. While the dialog reads it again, it is busy and cannot be closed. */
+  let readOnce = false;
   const matches = query.create<string, ContactDuplicateMatch[]>({
     source: () => props.bookId,
     // the dialog mounts when the person opens it: nothing of it is in the page's first picture
     enabled: () => true,
     load: async (bookId, { abortSignal }) => {
-      // The dialog cannot be closed while it reads again after a merge, so such a read ends by itself: "Retry reload".
-      // The first read may take as long as a large book needs.
-      const signal = sent().size > 0 ? AbortSignal.any([abortSignal, AbortSignal.timeout(LOST_ANSWER_READ_MS)]) : abortSignal;
+      // Every read after the first one keeps the dialog busy, also after a merge that was refused, so it ends by itself:
+      // "Retry reload". The first read may take as long as a large book needs.
+      const signal = readOnce ? AbortSignal.any([abortSignal, AbortSignal.timeout(LOST_ANSWER_READ_MS)]) : abortSignal;
       const request = apiClient.books[":bookId"].contacts.duplicates
         .$get({ param: { bookId } }, { init: { signal } })
         .then(async (response) => {
@@ -130,6 +132,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (outcome: ReviewO
       const gone = [...sent()].filter((key) => !still.has(key) && fates().get(key) !== "merged");
       const read = await Promise.all(gone.map(async (key) => [key, await readFate(bookId, pairs().get(key)!, signal)] as const));
       if (read.length > 0 && !abortSignal.aborted) setFates(new Map([...fates(), ...read]));
+      readOnce = true;
       return list;
     },
   });

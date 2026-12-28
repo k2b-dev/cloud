@@ -2615,7 +2615,7 @@
 @container mail-reader (max-width: 34rem) {
   .k2b-ui .mail-reply-box-wide-tools,
   .k2b-ui .mail-reply-box-assistant-label,
-  .k2b-ui .mail-reply-box-status-text {
+  .k2b-ui .mail-reply-box-status:not([data-mail-save-status="reading"]) .mail-reply-box-status-text {
     display: none;
   }
 }
@@ -2643,7 +2643,7 @@
     order: 0;
   }
   .k2b-ui .mail-reply-box-wide-tools,
-  .k2b-ui .mail-reply-box-status-text {
+  .k2b-ui .mail-reply-box-status:not([data-mail-save-status="reading"]) .mail-reply-box-status-text {
     display: none;
   }
   .k2b-ui .mail-reply-box-foot[data-tone="danger"] {

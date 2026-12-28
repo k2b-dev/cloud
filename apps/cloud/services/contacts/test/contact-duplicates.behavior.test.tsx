@@ -288,4 +288,48 @@ describe("The review of duplicates", () => {
         AbortSignal.timeout = timeoutSignal;
       }
     });
+
+  for (const [name, answer] of [
+    ["409", changed],
+    ["maintenance", { status: 503, json: { code: "maintenance" } }],
+  ] as const)
+    test(`a list that is never read again after a merge refused with ${name} leaves the dialog free to close`, async () => {
+      const limits: AbortController[] = [];
+      const timeoutSignal = AbortSignal.timeout;
+      AbortSignal.timeout = () => {
+        const controller = new AbortController();
+        limits.push(controller);
+        return controller.signal;
+      };
+      try {
+        const { closed, press, shows } = await review(lists["one pair"], { merge: () => answer });
+        const answered = globalThis.fetch;
+        let asked = 0;
+        globalThis.fetch = Object.assign(
+          async (input: RequestInfo | URL, init?: RequestInit) => {
+            const request = input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"), init);
+            if (!new URL(request.url).pathname.endsWith("/duplicates")) return answered(input, init);
+            asked += 1;
+            return new Promise<Response>(() => {});
+          },
+          { preconnect: previousFetch.preconnect },
+        );
+        const refused = `${name === "409" ? says.contactsChangedMeanwhile : says.mergeContactsFailed}${says.retryReload}`;
+        const runOut = async (read: number) => {
+          await until(() => asked === read);
+          for (const limit of limits) limit.abort(new DOMException("The time ran out", "TimeoutError"));
+          await shows("1 of 1", refused);
+        };
+        await press(says.merge);
+        await runOut(1);
+        // the same for the read that "Retry reload" asks for
+        await press(says.retryReload);
+        await runOut(2);
+        dom.document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')!.click();
+        await until(() => closed.length > 0);
+        expect(closed).toEqual([undefined]);
+      } finally {
+        AbortSignal.timeout = timeoutSignal;
+      }
+    });
 });

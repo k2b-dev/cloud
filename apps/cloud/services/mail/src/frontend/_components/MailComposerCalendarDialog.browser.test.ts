@@ -852,7 +852,8 @@ for (const view of views) {
       expect(await files.count()).toBe(0);
       await cancel();
       await files.waitFor();
-      await page.getByText("Die Einladung wurde an diesen Entwurf angehängt.").waitFor();
+      // in the toast on screen: the page says the sentence a second time for a screen reader
+      await page.locator(".k2b-toast__description").getByText("Die Einladung wurde an diesen Entwurf angehängt.").waitFor();
       await shoot(page, `composer-after-cancel-${view.width}`);
       await invite();
       await attach.click();
@@ -1039,6 +1040,10 @@ for (const view of views)
       for (const answered of [false, true]) {
         await reading.waitFor();
         await busy.waitFor();
+        // words a person can read, not only the copy of one pixel for a screen reader
+        const seen = await reading.boundingBox();
+        expect(seen!.width).toBeGreaterThan(100);
+        expect(seen!.x + seen!.width).toBeLessThanOrEqual(view.width);
         // a live region inside a busy part would stay silent
         expect(await reading.evaluate((element) => element.closest('[aria-busy="true"]') === null)).toBe(true);
         expect(await subject.isEditable()).toBe(false);
