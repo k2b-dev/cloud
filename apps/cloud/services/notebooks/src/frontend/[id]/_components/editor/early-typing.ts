@@ -8,7 +8,16 @@ import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
 import { renameTableColumn } from "@k2b/editor/formula-references";
 import { cellDisplayMap, displayCell, escapeCell, gridLine, insertRow, rowCount, type Table } from "@k2b/ui/text-editor/model";
-import { dropEarlyTyping, EARLY_INPUT, type EarlyCell, type EarlyClick, type EarlyKey, type EarlyStep, editorRow } from "./early-input";
+import {
+  dropEarlyTyping,
+  EARLY_INPUT,
+  type EarlyCell,
+  type EarlyClick,
+  type EarlyKey,
+  type EarlyPos,
+  editorRow,
+  endIn,
+} from "./early-input";
 import { drawnAt, keepReadingPosition } from "./reading-position";
 import { sameLine } from "./same-line";
 
@@ -36,6 +45,23 @@ const positionOf = (view: EditorView, port: HTMLElement, click: EarlyClick): num
   return editorRow(view, click) ? inRow() : drawnAt(view, port, line.from, inRow);
 };
 
+/** Where a point in the drawn text stands in the note. */
+const posOf = (view: EditorView, node: Node, offset: number): EarlyPos => {
+  const cell = window.notebookEarlyInput?.cellOf(node, offset);
+  const table = (node instanceof Element ? node : node.parentElement)?.closest(".k2b-ste-table");
+  const pos = cell && table ? inCell(view, view.state.doc.lineAt(view.posAtDOM(table)).from, cell) : null;
+  return { pos: pos ?? view.posAtDOM(node, offset), cell: pos !== null };
+};
+
+/** Typing replaces what is selected, but never a part of a table beyond one cell. */
+const selectedText = ({ state }: EditorView, anchor: EarlyPos, head: EarlyPos): EarlyPos => {
+  const cellFrom = ({ pos, cell }: EarlyPos) => {
+    const table = cell && tableAround(state, pos);
+    return table ? cellAt(table, pos)?.from : undefined;
+  };
+  return cellFrom(anchor) === cellFrom(head) ? { ...anchor, head: head.pos } : anchor;
+};
+
 /** Words at once, and every other sign alone: brackets, lists and tasks watch single signs. */
 const TYPED = /[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*|[^]/gu;
 
@@ -47,20 +73,25 @@ const typeText = (view: EditorView, text: string) => {
   }
 };
 
-const pressKey = (view: EditorView, { key, shiftKey, ctrlKey }: EarlyKey) =>
-  runScopeHandlers(view, new KeyboardEvent("keydown", { key, shiftKey, ctrlKey }), "editor");
+const pressKey = (view: EditorView, { key, shiftKey, ctrlKey, metaKey }: EarlyKey) =>
+  runScopeHandlers(view, new KeyboardEvent("keydown", { key, shiftKey, ctrlKey, metaKey }), "editor");
 
 /** What a key does in a cell of a table, without the focus there. False once the caret has left the table. */
 const pressCellKey = (view: EditorView, { key }: EarlyKey): boolean => {
-  const at = view.state.selection.main.head;
+  const { from, to, head: at, empty } = view.state.selection.main;
   const table = tableAround(view.state, at);
   const cell = table && cellAt(table, at);
   if (!table || !cell) return false;
+  if (key === "a") {
+    view.dispatch({ selection: { anchor: cell.from, head: cell.to } });
+    return true;
+  }
   const { text, offsets } = cellDisplayMap(view.state.sliceDoc(cell.from, cell.to));
   const offset = offsets.filter((raw) => cell.from + raw < at).length;
   const put = (display: number) => view.dispatch({ selection: { anchor: cell.from + (offsets[display] ?? 0) } });
   const beside = findClusterBreak(text, offset, key === "Delete" || key === "ArrowRight");
-  if (key === "Backspace" || key === "Delete") {
+  if (!empty && (key === "Backspace" || key === "Delete")) view.dispatch({ changes: { from, to }, userEvent: "delete" });
+  else if (key === "Backspace" || key === "Delete") {
     const [from, to] = [Math.min(offset, beside), Math.max(offset, beside)].map((display) => cell.from + (offsets[display] ?? 0));
     if (from !== to) view.dispatch({ changes: { from: from!, to }, userEvent: "delete" });
   } else if (key === "Home" || key === "End") put(key === "Home" ? 0 : text.length);
@@ -88,7 +119,7 @@ const pressCellKey = (view: EditorView, { key }: EarlyKey): boolean => {
 };
 
 /** Another person deleted the clicked line: the letters get a paragraph between what stood before and after it. */
-const ownLine = (view: EditorView, step: { pos: number; cell: boolean }) => {
+const ownLine = (view: EditorView, step: EarlyPos) => {
   // Never above the title, where they would become it.
   step.pos ||= view.state.doc.length;
   const line = view.state.doc.lineAt(step.pos);
@@ -135,16 +166,33 @@ export const followEarlyTyping = (options: {
   const resolve = (view: EditorView) => {
     const early = typing();
     const port = options.port();
-    if (!port || !early?.steps.some((step) => "click" in step)) return;
+    if (!port || !early?.steps.some((step) => "click" in step || "selected" in step)) return;
     early.near = () => view.dom;
     const now = view.state.doc.toString();
+    // The text may be another one already, and a line cannot always be told in it.
+    const lost = (line: number): EarlyPos => ({
+      pos: view.state.doc.line(Math.min(line, view.state.doc.lines)).to,
+      cell: false,
+      gone: true,
+    });
     early.steps = early.steps.map((step) => {
-      if (!("click" in step)) return step;
-      const { click } = step;
-      const line = sameLine(options.text, now, click.line);
-      // The text is another one already, and the clicked line cannot be told in it.
-      if (line === null) return { pos: view.state.doc.line(Math.min(click.line, view.state.doc.lines)).to, cell: false, gone: true };
-      return { pos: positionOf(view, port, { ...click, line }), cell: !!click.cell };
+      if ("click" in step) {
+        const { click, extend } = step;
+        const line = sameLine(options.text, now, click.line);
+        return line === null ? lost(click.line) : { pos: positionOf(view, port, { ...click, line }), cell: !!click.cell, extend };
+      }
+      if (!("selected" in step)) return step;
+      const { anchor, head } = step.selected;
+      const [first, last] = [anchor, head].map((place) => {
+        const line = sameLine(options.text, now, place.line);
+        if (line === null) return null;
+        const find = () => {
+          const end = endIn(editorRow(view, { ...place, line }), place);
+          return end && posOf(view, end.node, end.offset);
+        };
+        return editorRow(view, { ...place, line }) ? find() : drawnAt(view, port, view.state.doc.line(line).from, find);
+      });
+      return first && last ? selectedText(view, first, last) : lost(anchor.line);
     });
   };
 
@@ -176,7 +224,7 @@ export const followEarlyTyping = (options: {
     view.dispatch({ selection: { anchor: at.from + insert.length } });
   };
 
-  const run = (view: EditorView, step: Exclude<EarlyStep, { click: EarlyClick }>) => {
+  const run = (view: EditorView, step: EarlyPos | { text: string } | EarlyKey) => {
     if ("text" in step) {
       write(view, step.text);
       shown = null;
@@ -186,8 +234,13 @@ export const followEarlyTyping = (options: {
     if ("pos" in step) {
       const table = step.cell ? tableAround(view.state, step.pos) : null;
       const at = table && cellAt(table, step.pos);
+      const within = (pos: number) => (at ? Math.max(at.from, Math.min(pos, at.to)) : pos);
+      const head = within(step.head ?? step.pos);
+      const before = view.state.selection.main.anchor;
+      // From one cell of a table to another place, nothing is selected.
+      const extend = step.extend && cell === !!at && within(before) === before;
       cell = !!at;
-      view.dispatch({ selection: { anchor: at ? Math.max(at.from, Math.min(step.pos, at.to)) : step.pos } });
+      view.dispatch({ selection: { anchor: extend ? before : within(step.pos), head } });
     } else if (cell) cell = pressCellKey(view, step);
     else pressKey(view, step);
     openTitle(view);
@@ -205,8 +258,9 @@ export const followEarlyTyping = (options: {
     if (!early || !port || !options.writable()) return;
     const { field, busy } = early;
     const active = document.activeElement;
-    // Any other field was chosen since. The editor has the focus by itself when the person let it write in this tab only.
-    const ours = active === field || (!shown && (view.hasFocus || (active === document.body && view.state.selection.main.empty)));
+    // Any other field was chosen or any text selected since. The editor has the focus by itself when the person let it
+    // write in this tab only.
+    const ours = active === field || (!shown && (view.hasFocus || active === document.body) && view.state.selection.main.empty);
     const last = field.value;
     const top = port.scrollTop;
     const restore = keepReadingPosition(view, port);
@@ -214,17 +268,20 @@ export const followEarlyTyping = (options: {
     let seen = !!shown && onScreen(view);
     // One after the other, because the places still ahead move with the letters written before them.
     for (let step = early.steps.shift(); step; step = early.steps.shift()) {
-      if ("click" in step) continue;
+      if ("click" in step || "selected" in step) continue;
       if ("pos" in step && step.gone && (last || early.steps.some((next) => "key" in next || ("text" in next && next.text))))
         ownLine(view, step);
       run(view, step);
       if ("pos" in step) seen = onScreen(view);
     }
     if (busy) {
-      const from = shown?.from ?? view.state.selection.main.from;
-      shown ??= { from, to: from };
-      write(view, last);
-      shown = { from, to: view.state.selection.main.head };
+      // Selected text goes with the first letter, not with a dead key alone.
+      if (last || shown) {
+        const { from, to } = view.state.selection.main;
+        shown ??= { from, to };
+        write(view, last);
+        shown = { from: shown.from, to: view.state.selection.main.head };
+      }
     } else {
       field.value = "";
       run(view, { text: last });
@@ -255,6 +312,7 @@ export const followEarlyTyping = (options: {
   const onClick = (event: MouseEvent) => {
     const target = event.target;
     if (!view || !options.settling() || !(target instanceof Element)) return;
+    window.notebookEarlyInput?.selectWhole(event);
     if (document.getSelection()?.isCollapsed === false || !view.state.selection.main.empty || !view.scrollDOM.contains(target)) return;
     const input = window.notebookEarlyInput;
     const place = input?.cellAt(event);
@@ -269,12 +327,25 @@ export const followEarlyTyping = (options: {
       () => dom,
     );
   };
+  /** The same for text selected there, by the first key that replaces it. */
+  const onKeyDown = (event: KeyboardEvent) => {
+    const input = window.notebookEarlyInput;
+    if (!view || !options.settling() || !input?.overwrites(event)) return;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = document.getSelection()!;
+    const { dom, contentDOM } = view;
+    if (!anchorNode || !focusNode || !contentDOM.contains(anchorNode) || !contentDOM.contains(focusNode)) return;
+    const [anchor, head] = [posOf(view, anchorNode, anchorOffset), posOf(view, focusNode, focusOffset)];
+    input.write(options.noteId, selectedText(view, anchor, head), event, () => dom);
+  };
   // After the key or the composition that it tells of has ended.
   const told = () => setTimeout(() => view?.dom.isConnected && deliver(view));
   window.addEventListener(EARLY_INPUT, told);
   /** Finds the clicked places at once, before a press changes the text. The letters come after the presses. */
   const replay = (current: EditorView) => {
-    if (!view) options.port()?.addEventListener("click", onClick);
+    if (!view) {
+      options.port()?.addEventListener("click", onClick);
+      window.addEventListener("keydown", onKeyDown, true);
+    }
     view = current;
     resolve(view);
     told();
@@ -287,16 +358,22 @@ export const followEarlyTyping = (options: {
       const before = tr.startState.doc;
       // Letters written at the same place before stand before these.
       const side = tr.isUserEvent("input") ? 1 : -1;
-      for (const step of typing()?.steps ?? []) {
-        if (!("pos" in step)) continue;
-        const line = before.lineAt(step.pos);
+      const move = (pos: number, side: 1 | -1) => {
+        const line = before.lineAt(pos);
         const same = compared ? sameLine(before.toString(), after.toString(), line.number) : null;
         const now = same === null ? null : after.line(same);
-        if (now?.text === line.text) step.pos += now.from - line.from;
-        else {
-          step.gone ||= deletes(changes, before, step.pos);
-          step.pos = changes.mapPos(step.pos, side);
-        }
+        return now?.text === line.text
+          ? { pos: pos + now.from - line.from, gone: false }
+          : { pos: changes.mapPos(pos, side), gone: deletes(changes, before, pos) };
+      };
+      for (const step of typing()?.steps ?? []) {
+        if (!("pos" in step)) continue;
+        const { pos, head } = step;
+        // What comes to the edge of a selection is not selected.
+        const now = move(pos, head === undefined ? side : head > pos ? 1 : -1);
+        step.pos = now.pos;
+        step.gone ||= now.gone;
+        if (head !== undefined) step.head = step.gone ? undefined : move(head, head > pos ? -1 : 1).pos;
       }
       if (shown) shown = { from: changes.mapPos(shown.from, -1), to: changes.mapPos(shown.to, 1) };
       if (title) title.at = changes.mapPos(title.at, -1);
@@ -306,6 +383,7 @@ export const followEarlyTyping = (options: {
     stop: () => {
       window.removeEventListener(EARLY_INPUT, told);
       options.port()?.removeEventListener("click", onClick);
+      window.removeEventListener("keydown", onKeyDown, true);
       dropEarlyTyping(options.noteId);
     },
   };

@@ -27,9 +27,11 @@ type Scrolled = { note: string; row: number; below: number };
 export type EarlyCell = { row: number; column: number; text: string; offset: number };
 /** A click into the text: a row, and the point in it or the table cell. */
 export type EarlyClick = Pick<Place, "line" | "block"> & { x: number; y: number; cell?: EarlyCell };
-export type EarlyKey = Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey">;
-/** `pos` is a place in the editor's text, for a click made there; `gone` once another person deleted its line. */
-export type EarlyStep = { click: EarlyClick } | { pos: number; cell: boolean; gone?: boolean } | { text: string } | EarlyKey;
+export type EarlyKey = Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKey">;
+/** A place in the editor's text, or a selection up to `head`; `gone` once another person deleted its line. */
+export type EarlyPos = { pos: number; head?: number; cell: boolean; extend?: boolean; gone?: boolean };
+/** `extend`: a click with Shift selects from the caret. `selected`: text that was selected and then typed over. */
+export type EarlyStep = { click: EarlyClick; extend?: boolean } | { selected: Selected } | EarlyPos | { text: string } | EarlyKey;
 /** What was typed since the first click, in order. The text after the last step still stands in the field. */
 export type EarlyTyping = {
   note: string;
@@ -64,10 +66,16 @@ type EarlyInput = {
   typing: EarlyTyping | null;
   /** Whether typed letters still wait for the editor. */
   lettersWait: () => boolean;
+  /** The table cell around a point in the drawn text. */
+  cellOf: (node: Node | null | undefined, offset?: number) => EarlyCell | undefined;
   /** The clicked table cell, `undefined` in other text, and `null` where the editor puts no caret either. */
   cellAt: (event: MouseEvent) => EarlyCell | undefined | null;
-  /** Whatever is typed from now on belongs to this place. */
-  write: (note: string, step: EarlyStep, event: MouseEvent, near: EarlyTyping["near"]) => EarlyTyping;
+  /** A third click selects the whole line or cell, as in the editor. Safari would go on to the end of the page. */
+  selectWhole: (event: MouseEvent) => void;
+  /** Whether a key replaces the text that is selected in the note. */
+  overwrites: (event: KeyboardEvent) => boolean;
+  /** Whatever is typed from now on belongs to this place, or replaces the selected text when a key begins it. */
+  write: (note: string, step: EarlyStep, event: MouseEvent | KeyboardEvent, near: EarlyTyping["near"]) => EarlyTyping;
   /** The page's code asks before the person leaves (`holdEarlyPresses`); until then the browser does. */
   guarded: boolean;
 };
@@ -112,7 +120,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     field.style.cssText =
       "position:fixed;width:1px;height:20px;padding:0;border:0;opacity:0;font-size:16px;resize:none;overflow:hidden;pointer-events:none";
     field.onkeydown = (event) => {
-      const { key, shiftKey, ctrlKey } = event;
+      const { key, shiftKey, ctrlKey, metaKey } = event;
       busy(key === "Dead");
       if (event.isComposing || event.keyCode === 229) return;
       const at = typing.near();
@@ -121,19 +129,20 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         at.after(field);
         field.focus({ preventScroll: true });
       }
-      if (event.altKey || event.metaKey) return;
+      const all = (ctrlKey || metaKey) && key === "a";
+      if (event.altKey || (metaKey && !all)) return;
       const page = key === "PageDown" ? 0.9 : key === "PageUp" ? -0.9 : 0;
       if (page) (at?.closest(".k2b-scroll-area") ?? document.querySelector(`#${viewId} .k2b-scroll-area`))?.scrollBy(0, page * innerHeight);
       // What moves or erases beyond the typed text is a matter of the editor.
-      if (!/^(Enter|Delete|Arrow\w+|Home|End|Backspace)$/.test(key) || (key === "Backspace" && field.selectionEnd)) return;
+      if (!all && (!/^(Enter|Delete|Arrow\w+|Home|End|Backspace)$/.test(key) || (key === "Backspace" && field.selectionEnd))) return;
       event.preventDefault();
-      keep({ key, shiftKey, ctrlKey });
+      keep({ key, shiftKey, ctrlKey, metaKey });
     };
     // The keyboard of a phone may name no key.
     field.addEventListener("beforeinput", (event) => {
       if (event.inputType !== "insertLineBreak") return;
       event.preventDefault();
-      keep({ key: "Enter", shiftKey: false, ctrlKey: false });
+      keep({ key: "Enter", shiftKey: false, ctrlKey: false, metaKey: false });
     });
     field.addEventListener("compositionstart", () => {
       composing = true;
@@ -191,29 +200,57 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       const { typing } = input;
       return !!typing && !typing.kept && (!!typing.field.value || typing.steps.some((step) => "text" in step && !!step.text));
     },
-    cellAt: ({ target, clientX, clientY }) => {
-      if (
-        !(target instanceof Element) ||
-        target.closest("a, button, input, summary, [role=button], .k2b-chart, .k2b-reference, .cm-link-icon, .cm-image-widget")
-      )
-        return null;
-      const cell = target.closest(".k2b-ste-cell");
+    cellOf: (node, offset = -1) => {
+      const cell = (node instanceof Element ? node : node?.parentElement)?.closest(".k2b-ste-cell");
       const field = cell?.closest("td, th");
       const row = field?.closest("tr");
-      if (!cell || !(field instanceof HTMLTableCellElement) || !row) return target.closest(".k2b-ste-table") ? null : undefined;
-      const at = document.caretPositionFromPoint?.(clientX, clientY);
-      const range = at ? null : document.caretRangeFromPoint?.(clientX, clientY);
-      const node = at?.offsetNode ?? range?.startContainer;
+      if (!cell || !(field instanceof HTMLTableCellElement) || !row) return;
       const text = cell.textContent;
       return {
         // A table without a header does not draw its empty first row.
         row: row.rowIndex + (field.closest("[data-header=false]") ? 1 : 0),
         column: field.cellIndex,
         text,
-        offset: node instanceof Text && cell.contains(node) && node.data === text ? (at?.offset ?? range?.startOffset ?? -1) : -1,
+        offset: node instanceof Text ? (node.data === text ? offset : -1) : offset && -1,
       };
     },
-    write: (note, step, { clientX, clientY }, near) => {
+    cellAt: ({ target, clientX, clientY }) => {
+      if (
+        !(target instanceof Element) ||
+        target.closest("a, button, input, summary, [role=button], .k2b-chart, .k2b-reference, .cm-link-icon, .cm-image-widget")
+      )
+        return null;
+      const cell = input.cellOf(target);
+      if (!cell) return target.closest(".k2b-ste-table") ? null : undefined;
+      const at = document.caretPositionFromPoint?.(clientX, clientY);
+      const range = at ? null : document.caretRangeFromPoint?.(clientX, clientY);
+      const there = input.cellOf(at?.offsetNode ?? range?.startContainer, at?.offset ?? range?.startOffset);
+      return there?.row === cell.row && there.column === cell.column ? there : cell;
+    },
+    selectWhole: ({ target, detail }) => {
+      if (detail !== 3 || !(target instanceof Element)) return;
+      const cell = target.closest(".k2b-ste-cell");
+      const whole = cell ?? target.closest(`#${viewId} .notebook-note-preview__line`);
+      if (!whole) return;
+      const rows = [...document.querySelectorAll(`#${viewId} [data-line]`)];
+      const next = cell ? undefined : rows[rows.indexOf(whole) + 1];
+      document.getSelection()?.setBaseAndExtent(whole, 0, next ?? whole, next ? 0 : whole.childNodes.length);
+    },
+    overwrites: (event) => {
+      const selection = document.getSelection();
+      return (
+        selection?.isCollapsed === false &&
+        // Any other field keeps its keys.
+        !!document.activeElement?.contains(selection.anchorNode) &&
+        (event.getModifierState("AltGraph") || !(event.ctrlKey || event.metaKey)) &&
+        (event.key.length === 1 || /^(Dead|Process|Unidentified|Enter|Backspace|Delete)$/.test(event.key))
+      );
+    },
+    write: (note, step, event, near) => {
+      const { left, top } =
+        event instanceof KeyboardEvent
+          ? document.getSelection()!.getRangeAt(0).getBoundingClientRect()
+          : { left: event.clientX, top: event.clientY - 10 };
       if (input.typing?.note !== note) {
         input.typing?.field.remove();
         input.typing = openField(note, near);
@@ -224,10 +261,13 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       field.blur();
       typing.near = near;
       steps.push(step);
-      field.style.left = `${clientX}px`;
-      field.style.top = `${clientY - 10}px`;
+      input.selected = null;
+      field.style.left = `${left}px`;
+      field.style.top = `${top}px`;
       document.body.append(field);
       field.focus({ preventScroll: true });
+      // The key's own letter follows into the field.
+      if (event instanceof KeyboardEvent) field.onkeydown?.(event);
       return typing;
     },
     guarded: false,
@@ -306,9 +346,21 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     if (!row || !box || (!row.contains(target) && event.clientY < box.bottom)) return null;
     const { line, block } = placeOf(row);
     const click: EarlyClick = { line, block, x: event.clientX - box.left, y: event.clientY - box.top, cell };
+    const extend = event.shiftKey && !!input.typing && document.activeElement === input.typing.field;
     return () => {
-      if (document.getSelection()?.isCollapsed !== false)
-        input.write(noteOf(), { click }, event, () => document.querySelector(`#${viewId} [data-line="${line}"]`));
+      if (extend || document.getSelection()?.isCollapsed !== false)
+        input.write(noteOf(), { click, extend: extend || undefined }, event, rowAt(line));
+    };
+  };
+  const rowAt = (line: number) => () => document.querySelector(`#${viewId} [data-line="${line}"]`);
+  const selectionOf = (): Selected | null => {
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) return null;
+    const [from, to] = [rowOf(selection.anchorNode), rowOf(selection.focusNode)];
+    if (!from || !to) return null;
+    return {
+      anchor: { ...placeOf(from), path: pathTo(from, selection.anchorNode), offset: selection.anchorOffset },
+      head: { ...placeOf(to), path: pathTo(to, selection.focusNode), offset: selection.focusOffset },
     };
   };
 
@@ -382,6 +434,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       // its click have taken the focus away again.
       const write = into ?? (again || (action && !action.element.matches(input.passages)) ? null : clickOf(event));
       into = null;
+      if (write) input.selectWhole(event);
       write?.();
       if (!again && !action) {
         // Until the page's code guards the change, a link loads a new document, so that the browser asks.
@@ -419,6 +472,11 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
   document.addEventListener(
     "keydown",
     (event) => {
+      const selected = input.overwrites(event) ? selectionOf() : null;
+      if (selected && !document.querySelector(`#${viewId}[data-readonly]`)) {
+        input.write(noteOf(), { selected }, event, rowAt(selected.head.line));
+        return;
+      }
       if (![" ", "Enter"].includes(event.key) || event.repeat || !(event.target instanceof Element)) return;
       // An image and the result of a formula are no buttons of the browser. The editor presses them as the key goes down.
       const own = event.target.matches(".cm-image-widget, [role=button]") ? actionOf(event.target) : null;
@@ -473,14 +531,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     true,
   );
   document.addEventListener("selectionchange", () => {
-    const selection = document.getSelection();
-    if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) return;
-    const [from, to] = [rowOf(selection.anchorNode), rowOf(selection.focusNode)];
-    if (!from || !to) return;
-    input.selected = {
-      anchor: { ...placeOf(from), path: pathTo(from, selection.anchorNode), offset: selection.anchorOffset },
-      head: { ...placeOf(to), path: pathTo(to, selection.focusNode), offset: selection.focusOffset },
-    };
+    input.selected = selectionOf() ?? input.selected;
   });
 };
 
@@ -523,16 +574,16 @@ export const holdEarlyPresses = (noteId: string) => {
 const nodeAt = (row: Element | undefined, path: number[]): Node | undefined =>
   path.reduce<Node | undefined>((node, index) => node?.childNodes[index], row);
 
+/** One end of a selection in the row drawn now, or `null` when that is no longer the same. */
+export const endIn = (row: Element | undefined, { path, offset }: Selected["head"]) => {
+  const node = nodeAt(row, path);
+  if (!node || offset > (node instanceof CharacterData ? node.length : node.childNodes.length)) return null;
+  return { node, offset };
+};
 /** Where a selection begins and ends in the rows drawn now, or `null` when they are no longer the same. */
 const endsOf = (selected: Selected, rowOf: (place: Place) => Element | undefined) => {
-  const [anchor, head] = [selected.anchor, selected.head].map((place) => ({
-    node: nodeAt(rowOf(place), place.path),
-    offset: place.offset,
-  }));
-  if (!anchor?.node || !head?.node) return null;
-  const length = (node: Node) => (node instanceof CharacterData ? node.length : node.childNodes.length);
-  if (anchor.offset > length(anchor.node) || head.offset > length(head.node)) return null;
-  return { anchor: { ...anchor, node: anchor.node }, head: { ...head, node: head.node } };
+  const [anchor, head] = [selected.anchor, selected.head].map((place) => endIn(rowOf(place), place));
+  return anchor && head ? { anchor, head } : null;
 };
 
 const select = (ends: ReturnType<typeof endsOf>) => {
@@ -584,7 +635,9 @@ const earlyRow = (view: HTMLElement, { line, block }: Pick<Place, "line" | "bloc
   [...view.querySelectorAll(`[data-line="${line}"]`)].find((row) => row.classList.contains("notebook-note-preview__line") !== block);
 
 const KEPT_TYPING = "notebook-early-typing";
-type KeptTyping = { note: string; steps: { step: EarlyStep; row?: string | null }[] };
+type KeptTyping = { note: string; steps: { step: EarlyStep; rows: (string | null | undefined)[] }[] };
+const placesOf = (step: EarlyStep) =>
+  "click" in step ? [step.click] : "selected" in step ? [step.selected.anchor, step.selected.head] : [];
 
 /** Only a fresh page can bring the editor now: what was typed comes along in this tab, with the text of the clicked rows. */
 export const keepEarlyTyping = (view: HTMLElement) => {
@@ -593,7 +646,7 @@ export const keepEarlyTyping = (view: HTMLElement) => {
   const steps = [...typing.steps, { text: typing.field.value }];
   const kept: KeptTyping = {
     note: typing.note,
-    steps: steps.map((step) => ("click" in step ? { step, row: earlyRow(view, step.click)?.textContent } : { step })),
+    steps: steps.map((step) => ({ step, rows: placesOf(step).map((place) => earlyRow(view, place)?.textContent) })),
   };
   sessionStorage.setItem(KEPT_TYPING, JSON.stringify(kept));
   typing.kept = true;
@@ -608,10 +661,17 @@ export const takeKeptTyping = (view: HTMLElement, note: string) => {
   const kept: KeptTyping = JSON.parse(saved);
   if (kept.note !== note || input.typing) return;
   const rows = [...view.querySelectorAll("[data-line]")];
-  const steps = kept.steps.map(({ step, row }) => {
-    if (!("click" in step) || earlyRow(view, step.click)?.textContent === row) return step;
-    const same = rows.find((at) => at.textContent === row) ?? rows.at(-1);
-    return { click: { ...step.click, line: Number(same?.getAttribute("data-line") ?? 1) } };
+  const lineOf = (row?: Element) => Number(row?.getAttribute("data-line") ?? 1);
+  const steps = kept.steps.map(({ step, rows: were }): EarlyStep => {
+    const places = placesOf(step);
+    if (places.every((place, index) => earlyRow(view, place)?.textContent === were[index])) return step;
+    const [first, last] = were.map((row) => rows.find((at) => at.textContent === row));
+    if ("click" in step) return { ...step, click: { ...step.click, line: lineOf(first ?? rows.at(-1)) } };
+    if (!("selected" in step)) return step;
+    const { anchor, head } = step.selected;
+    if (first && last) return { selected: { anchor: { ...anchor, line: lineOf(first) }, head: { ...head, line: lineOf(last) } } };
+    // Nothing is replaced once the selected text cannot be found.
+    return { click: { line: lineOf(rows.at(-1)), block: false, x: 0, y: 0 } };
   });
   const [first, ...rest] = steps;
   if (!first) return;

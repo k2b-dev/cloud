@@ -194,7 +194,9 @@ test("formulas follow the title of a column that is typed before the editor is r
     await takeOver();
     await page.locator(".cm-content th, .cm-content td").filter({ hasText: "Zahlenzahl" }).waitFor();
     await settle(page);
-    expect(await page.locator(".cm-content .cm-formula-preview").allTextContents()).toEqual(["2"]);
+    // The drawn table shows a result, and an error once a formula names no column.
+    expect(await page.locator(".cm-content .md-formula-ok").allTextContents()).toEqual(["2"]);
+    expect(await page.locator(".cm-content .md-formula-error").count()).toBe(0);
   } finally {
     await page.close();
   }
@@ -244,26 +246,29 @@ test("a click beside, below and between the words goes where the editor puts it"
 
 /** What a person types at a place, and the same in the finished editor, which says what is right. */
 const typedEarlyAndLate = async (type: (page: Page) => Promise<void>, look: (page: Page) => Promise<unknown>) => {
-  const open = async (early: boolean) => {
+  const open = async (moment: "early" | "editor" | "late") => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
     try {
       const { takeOver, read } = await openHeld(page, "parity");
-      const start = async () => {
-        await takeOver();
+      const ready = async () => {
         read();
         await page.locator(WRITABLE).waitFor();
         await settle(page);
       };
-      if (!early) await start();
+      if (moment !== "early") await takeOver();
+      if (moment === "late") await ready();
+      await settle(page);
       await type(page);
-      if (early) await start();
+      if (moment === "early") await takeOver();
+      if (moment !== "late") await ready();
       await settle(page);
       return await look(page);
     } finally {
       await page.close();
     }
   };
-  return { early: await open(true), late: await open(false) };
+  const [early, editor, late] = await Promise.all([open("early"), open("editor"), open("late")]);
+  return { early, editor, late };
 };
 const press = async (page: Page, ...keys: string[]) => {
   for (const key of keys) await page.keyboard.press(key);
@@ -440,6 +445,119 @@ test("a dead key waits for its letter while the editor takes over", async () => 
     await page.close();
   }
 }, 30_000);
+
+const SELECTIONS: Record<string, [select: (page: Page) => Promise<void>, expected: string]> = {
+  "a double click": [
+    async (page) => {
+      const { x, y } = await pointAt(page, "Nachher steht der ", "Text");
+      await page.mouse.dblclick(x + 5, y);
+    },
+    "Nachher steht der neu unter der Tabelle.",
+  ],
+  "a double click in a table cell": [
+    async (page) => {
+      const { x, y } = await pointAt(page, "Hochregal ", "zuerst");
+      await page.mouse.dblclick(x + 5, y);
+    },
+    "Hochregal neu prüfen",
+  ],
+  "a triple click": [
+    async (page) => {
+      const { x, y } = await pointAt(page, "Nachher ", "steht der Text");
+      await page.mouse.click(x, y, { clickCount: 3 });
+    },
+    "neu",
+  ],
+  "a triple click in a list": [
+    async (page) => {
+      const { x, y } = await pointAt(page, "Letzter ", "Punkt");
+      await page.mouse.click(x, y, { clickCount: 3 });
+    },
+    "neu",
+  ],
+  "a drag": [
+    async (page) => {
+      const from = await pointAt(page, "Erster ", "Punkt");
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 300, from.y, { steps: 5 });
+      await page.mouse.up();
+    },
+    "Erster neu",
+  ],
+  "a click with Shift": [
+    async (page) => {
+      await clickBefore(page, "Nachher ", "steht");
+      await page.keyboard.down("Shift");
+      await clickBefore(page, "Text ", "unter der Tabelle");
+      await page.keyboard.up("Shift");
+    },
+    "Nachher neuunter der Tabelle.",
+  ],
+  "select all": [
+    async (page) => {
+      await clickBefore(page, "Nachher ", "steht");
+      await press(page, "ControlOrMeta+a");
+    },
+    "neu",
+  ],
+};
+for (const [how, [select, expected]] of Object.entries(SELECTIONS))
+  test(`typing replaces what was selected, as in the finished editor: ${how}`, async () => {
+    const { early, editor, late } = await typedEarlyAndLate(
+      async (page) => {
+        await select(page);
+        await page.keyboard.type("neu");
+      },
+      async (page) => ({
+        caret: await atCaret(page),
+        lines: await editorLines(page),
+        cells: await page.locator(".cm-content .k2b-ste-cell").allTextContents(),
+      }),
+    );
+    expect(JSON.stringify(late)).toContain(expected);
+    expect(early).toEqual(late);
+    expect(editor).toEqual(late);
+  }, 60_000);
+
+test("typing replaces a table cell selected with a triple click", async () => {
+  const { early, editor } = await typedEarlyAndLate(
+    async (page) => {
+      const { x, y } = await pointAt(page, "Früh", "schicht");
+      await page.mouse.click(x, y, { clickCount: 3 });
+      await page.keyboard.type("neu");
+    },
+    (page) => page.locator(".cm-content .k2b-ste-cell").allTextContents(),
+  );
+  // Not compared with the finished editor: in WebKit that one puts the letters before the cell's text.
+  expect(early).toContain("neu");
+  expect(early).not.toContain("Frühschicht");
+  expect(editor).toEqual(early);
+}, 60_000);
+
+for (const early of [true, false])
+  test(`text selected after typing stays selected, and the letters are there: ${early ? "the early view" : "the editor"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+    try {
+      const { takeOver, read } = await openHeld(page, "parity");
+      if (!early) await takeOver();
+      await settle(page);
+      await clickBefore(page, "Nachher ", "steht");
+      await page.keyboard.type("immer ");
+      const { x, y } = await pointAt(page, "Erster ", "Punkt");
+      await page.mouse.dblclick(x + 5, y);
+      const selected = () => page.evaluate(() => document.getSelection()!.toString().trim());
+      expect(await selected()).toBe("Punkt");
+      if (early) await takeOver();
+      read();
+      await page.locator(WRITABLE).waitFor();
+      await settle(page);
+      expect(await editorLines(page)).toContain("Nachher immer steht der Text unter der Tabelle.");
+      expect(await selected()).toBe("Punkt");
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 test("letters stay at the place that was clicked when they were typed", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
