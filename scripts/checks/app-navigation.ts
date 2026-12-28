@@ -47,6 +47,8 @@ function interceptsAnchor(attribute: ts.JsxAttribute) {
 const guardedElsewhere = new Set([
   // the draft session and the composer hold its page swaps
   "apps/cloud/services/mail/src/lib/draft-document-client.ts",
+  // asks only until the page's code runs; from then on protectUnsavedInput in NotePreview and NoteEditor asks
+  "apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/early-input.ts",
 ]);
 
 /** The function a listener call runs: written inline, or a constant or function of the same file. */

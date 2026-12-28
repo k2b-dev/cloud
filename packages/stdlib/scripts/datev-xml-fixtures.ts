@@ -8,18 +8,13 @@
  * Usage: bun scripts/datev-xml-fixtures.ts
  */
 
-import { archivePath, cachedArchive, cachedDatevXmlFixtures, datevXmlArchives, sha256 } from "./datev-xml-cache";
+import { archivePath, cachedArchive, cachedDatevXmlFixtures, datevXmlArchives } from "./datev-xml-cache";
+import { download } from "./download";
 
 /** Downloads missing archives, then returns the cache directory with `xsd/` and `samples/` filled and verified. */
 export async function ensureDatevXmlFixtures(): Promise<string> {
-  for (const { url, sha256: expected } of datevXmlArchives) {
-    if (await cachedArchive(expected)) continue;
-    const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) throw new Error(`Download failed: ${url}: ${response.status}`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (sha256(bytes) !== expected) throw new Error(`Integrity failure: ${url} no longer matches the pinned SHA-256.`);
-    await Bun.write(archivePath(expected), bytes);
-  }
+  for (const archive of datevXmlArchives)
+    if (!(await cachedArchive(archive.sha256))) await Bun.write(archivePath(archive.sha256), await download(archive));
   const cache = await cachedDatevXmlFixtures();
   if (!cache) throw new Error("DATEV fixtures are missing after the download.");
   return cache;

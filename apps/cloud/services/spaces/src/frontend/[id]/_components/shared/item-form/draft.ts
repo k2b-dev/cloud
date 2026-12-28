@@ -86,7 +86,7 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       location: fields.place.trim() || (item ? null : undefined),
       url: fields.link.trim() || (item ? null : undefined),
       ...when,
-      recurrence: savedRepeat(repeat, when.startsAt, dateConfig, item),
+      recurrence: savedRepeat(repeat, when.startsAt, dateConfig),
     };
   };
   const dueData = () => {

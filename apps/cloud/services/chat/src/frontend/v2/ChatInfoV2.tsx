@@ -3,7 +3,9 @@ import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import {
   Band,
   Bar,
+  Button,
   Choice,
+  Dialog,
   Empty,
   Failed,
   Field,
@@ -17,9 +19,10 @@ import {
   Notice,
   Row,
   Section,
+  Select,
   Text,
 } from "@k2b/ui/v2";
-import { For, type JSX, Show } from "solid-js";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import type { z } from "zod";
 import type { MemberSchema, PermissionSchema, SharedItem } from "../../service/contracts";
 import { type ChatInfoPanelProps, createMemberList } from "../ChatInfoPanel";
@@ -33,58 +36,151 @@ const GROUP_COUNT_LIMIT = 500;
 /** The longest member search the server takes. */
 const SEARCH_MAX = 100;
 
+const LEVELS = ["all", "mentions", "none"] as const;
+const LEVEL_ICONS = { all: "bell", mentions: "at", none: "bell-off" } as const;
+const DURATIONS = ["1h", "8h", "1w", "forever"] as const;
+/** The value of a mute that already runs until a time of its own, beside the four durations. */
+const RUNNING = "running";
+
 /**
- * The chat's level of notifications on v2: three levels as one choice, what the chosen one means under it, the
- * duration of "Off", and where Cloud keeps browser, email and quiet hours. A choice saves at once; a failed save says so
- * with its retry, and a browser that blocks notifications says so too.
+ * What notifies the reader in this chat: three cards that say what each does and, for "Off", how long it lasts. A
+ * choice saves at once, so "Done" only closes. A mute that runs keeps its end until another duration is chosen. A
+ * failed save keeps the choice, says why or what still applies, and tries again from the foot.
  */
-function NotificationsV2(props: ChatNotificationSettingsProps): JSX.Element {
+function NotificationsDialogV2(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  settings: ChatNotificationSettingsProps;
+  choice: ReturnType<typeof createNotificationChoice>;
+}): JSX.Element {
+  const choice = props.choice;
+  const t = choice.t;
+  const words = { "1h": () => t().muteFor1h, "8h": () => t().muteFor8h, "1w": () => t().muteFor1w, forever: () => t().muteForever };
+  const durations = () => {
+    const time = choice.chosenFor() === null ? choice.mutedTime() : null;
+    return [
+      ...(time ? [{ value: RUNNING, label: t().muteRunning({ time }) }] : []),
+      ...DURATIONS.map((value) => ({ value, label: words[value]() })),
+    ];
+  };
+  const status = () => {
+    const failed = choice.failed();
+    if (failed)
+      return (
+        <Inline>
+          <Text tone="bad">{choice.failureText()}</Text>
+          <Button variant="text" onClick={() => choice.save(failed)}>
+            {t().retry}
+          </Button>
+        </Inline>
+      );
+    // when the mute ends, as the server saved it
+    if (choice.pending() === null && props.settings.notifications.level === "none")
+      return <Text type="meta">{choice.untilSentence()}</Text>;
+    return undefined;
+  };
+  return (
+    <Dialog
+      title={t().notificationsLabel}
+      meta={t().notificationsOnlyYou({ title: props.title })}
+      wide
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      status={status()}
+      foot={
+        <Button variant="primary" onClick={() => props.onOpenChange(false)}>
+          {t().notificationsDone}
+        </Button>
+      }
+    >
+      <Choice
+        name="chat-notifications"
+        label={t().notificationsQuestion}
+        cards
+        value={choice.chosen()}
+        options={LEVELS.map((level) => ({
+          value: level,
+          label:
+            props.settings.notifications.defaultLevel === level
+              ? `${choice.label(level)} · ${t().notificationsDefault}`
+              : choice.label(level),
+          meta: choice.description(level),
+          mark: { icon: LEVEL_ICONS[level] },
+        }))}
+        onChange={(value) => {
+          const level = LEVELS.find((entry) => entry === value);
+          if (level) choice.choose(level);
+        }}
+      />
+      <Field.Swap
+        shown={choice.chosen() === "none" ? "off" : "on"}
+        versions={{
+          off: (
+            <Field label={t().muteForLabel}>
+              <Select
+                value={choice.chosenFor() ?? RUNNING}
+                options={durations()}
+                onChange={(value) => {
+                  const duration = DURATIONS.find((entry) => entry === value);
+                  if (duration) choice.chooseDuration(duration);
+                }}
+              />
+            </Field>
+          ),
+          on: (
+            <>
+              <Text weight="strong">{t().quietHoursTitle}</Text>
+              <Text muted>{t().quietHoursLead}</Text>
+              <Inline>
+                <Button variant="text" icon="settings" href={NOTIFICATION_SETTINGS_HREF} flush>
+                  {t().notificationsSettingsLink}
+                </Button>
+              </Inline>
+            </>
+          ),
+        }}
+      />
+    </Dialog>
+  );
+}
+
+/**
+ * The chat's level of notifications on v2: what applies now, the dialog that changes it, and where Cloud keeps browser,
+ * email and quiet hours. A save that failed says so here too, so it is not lost with the closed dialog, and a browser
+ * that blocks notifications says so.
+ */
+function NotificationsV2(props: ChatNotificationSettingsProps & { title: string }): JSX.Element {
   const choice = createNotificationChoice(props);
   const t = choice.t;
-  const levels = ["all", "mentions", "none"] as const;
+  const [open, setOpen] = createSignal(false);
+  // one object while the words stay, so a save keeps the button and the focus that returns to it
+  const change = {
+    get label() {
+      return t().notificationsChange;
+    },
+    onClick: () => setOpen(true),
+  };
+  const level = () => props.notifications.level;
   return (
-    <Band label={t().notificationsLabel}>
-      <Field
-        label={t().notificationsLabel}
-        hint={choice.description(choice.value())}
-        action={{ label: t().notificationsSettingsLink, icon: "settings", href: NOTIFICATION_SETTINGS_HREF }}
-      >
-        <Choice
-          name="chat-notifications"
-          value={choice.value()}
-          disabled={choice.pending() !== null}
-          options={levels.map((level) => ({
-            value: level,
-            label:
-              props.notifications.defaultLevel === level ? `${choice.label(level)} · ${t().notificationsDefault}` : choice.label(level),
-          }))}
-          onChange={(level) => choice.choose(levels.find((entry) => entry === level) ?? "all")}
+    <Section
+      title={t().notificationsLabel}
+      actions={[{ label: t().notificationsSettingsLink, icon: "settings", href: NOTIFICATION_SETTINGS_HREF }]}
+    >
+      <List label={t().notificationsLabel}>
+        <Row
+          icon={LEVEL_ICONS[level()]}
+          lines={[
+            props.notifications.defaultLevel === level() ? `${choice.label(level())} · ${t().notificationsDefault}` : choice.label(level()),
+            level() === "none" ? choice.untilSentence() : choice.description(level()),
+          ]}
+          action={change}
         />
-      </Field>
-      <Show when={choice.value() === "none"}>
-        <Field
-          label={t().muteForLabel}
-          hint={choice.pending() === null && props.notifications.level === "none" ? choice.untilSentence() : undefined}
-        >
-          <Choice
-            name="chat-mute-for"
-            value={choice.muteFor() ?? undefined}
-            options={[
-              { value: "1h", label: t().muteFor1h },
-              { value: "8h", label: t().muteFor8h },
-              { value: "1w", label: t().muteFor1w },
-              { value: "forever", label: t().muteForever },
-            ]}
-            onChange={(duration) => {
-              if (duration === "1h" || duration === "8h" || duration === "1w" || duration === "forever") choice.chooseDuration(duration);
-            }}
-          />
-        </Field>
-      </Show>
-      <Show when={choice.failed()}>
+      </List>
+      <Show when={!open() && choice.failed()}>
         {(input) => (
           <Notice tone="bad" actions={[{ label: t().retry, onClick: () => choice.save(input()) }]}>
-            {t().notificationsNotSaved({ level: choice.label(props.notifications.level) })}
+            {choice.failureText()}
           </Notice>
         )}
       </Show>
@@ -96,7 +192,8 @@ function NotificationsV2(props: ChatNotificationSettingsProps): JSX.Element {
       <Show when={props.notifications.following?.first ? props.notifications.following : null}>
         {(following) => <Text type="meta">{t().followingSummary({ name: following().first!.name, more: following().count - 1 })}</Text>}
       </Show>
-    </Band>
+      <NotificationsDialogV2 open={open()} onOpenChange={setOpen} title={props.title} settings={props} choice={choice} />
+    </Section>
   );
 }
 
@@ -307,7 +404,9 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
           <Text>{props.conversation.purpose || t().noPurpose}</Text>
         </Band>
       </Show>
-      <Show when={props.notificationProps}>{(notifications) => <NotificationsV2 {...notifications()} />}</Show>
+      <Show when={props.notificationProps}>
+        {(notifications) => <NotificationsV2 {...notifications()} title={props.conversation.title} />}
+      </Show>
       <Show when={!members.system()}>
         <Section
           title={t().membersTitle}

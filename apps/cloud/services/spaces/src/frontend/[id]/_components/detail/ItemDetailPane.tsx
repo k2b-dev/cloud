@@ -563,9 +563,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const handleDelete = async () => {
     if (deleteMutation.loading()) return;
     const itemId = item().id;
+    // A series goes with all its events; an event with a row of its own goes alone.
+    const scope = item().recurrence ? t.allSeriesEventsGo : item().recurringEventId ? t.onlyThisEventGoes : null;
+    const question = t.deleteItemQuestion({ title: item().title });
     const confirmed = await confirm({
       title: t.deleteItem,
-      description: t.deleteItemQuestion({ title: item().title }),
+      description: scope ? `${question} ${scope}` : question,
       confirm: t.delete,
       danger: true,
     });

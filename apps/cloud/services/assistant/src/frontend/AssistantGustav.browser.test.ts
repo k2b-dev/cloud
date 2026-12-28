@@ -1064,8 +1064,7 @@ describe("Gustav", () => {
         const main = h.page
           .locator(".assistant-code-version-host .cloud-approval-frame")
           .getByRole("button", { name: "Einschalten", exact: true });
-        await h.page.waitForFunction(() => document.activeElement?.textContent?.includes("Einschalten"));
-        expect(await main.evaluate((element) => element === document.activeElement)).toBe(true);
+        await main.and(h.page.locator(":focus")).waitFor();
         const box = await h.page.locator(".assistant-code-version-host .cloud-approval-frame").boundingBox();
         expect(box && box.y >= 0 && box.y < view.height).toBe(true);
         expect(h.errors).toEqual([]);

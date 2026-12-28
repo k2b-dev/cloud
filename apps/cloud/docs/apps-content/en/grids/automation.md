@@ -123,7 +123,7 @@ Every call names its stored table and, where needed, record ID.
 
 | Operation | Behavior |
 | --- | --- |
-| `records.list` | Up to 50 records, with search, filters, sorting, offset, and matching/total counts |
+| `records.list` | Up to 200 records, 20 by default, with search, filters, sorting, a cursor to [read on](#read-a-whole-grids-table), and matching/total counts |
 | `record.read` | Current values and revision |
 | `record.next-number` | Preview a finalization number; needs Edit, reserves nothing |
 | `record.create`, `record.update` | Shared silent Actions with required stable retry keys; updates name the revision |
@@ -140,6 +140,66 @@ Writes return ID, revision, and state; read again for values.
 | `NUMBER_CHANGED` (409) | Preview again, regenerate any document containing that number, then finalize. |
 | `LOCKED` / `FINAL_RECORD` | The record is final. Create a reversal or counter-entry. |
 | `CHECK`, `UNIQUE`, `OVERLAP` | Read the configured rule message and details, then correct the draft. |
+
+### Read a whole Grids table
+
+Ask for up to 200 records and pass `page.nextCursor` as the next call's
+`cursor` until `page.hasMore` is false:
+
+```ts
+import { app, grids } from "@sdk";
+
+const base = grids.base("00000000-0000-4000-8000-0000000000b1");
+
+app.schedule({ cron: "0 6 * * 1", timeZone: "Europe/Berlin", name: "count-orders", title: "Count orders" }, async () => {
+  const rows = [];
+  let cursor: string | undefined;
+  do {
+    const { data, page } = await base.records.list({ table: "orders", limit: 200, cursor });
+    if (data.tooLarge) throw new Error(`Record ${data.tooLarge} is too large to read`);
+    rows.push(...data.rows);
+    cursor = page?.hasMore ? page.nextCursor : undefined;
+  } while (cursor);
+  console.log(`Read ${rows.length} orders`);
+});
+export default app;
+```
+
+The cursor marks the place of the last record read. While the script reads:
+
+- Records that others create, change, or delete do not make it read another
+  record twice or miss one.
+- A new record is read when its place lies behind the cursor. With the default
+  order, newest first, it lies in front and is not read.
+- A record whose own value in the sort field changes moves to a new place. It
+  can then be read twice, or not at all. Sort by a field that does not change,
+  such as `id` or `created_at`, or use the default order.
+- `filters` and `search` apply to each page as it is read, so a record that
+  starts or stops matching is read as it is at that moment.
+
+A page can hold fewer records than `limit`, because a result holds at most
+256 KiB, with the names and titles that come with the records. Only
+`page.hasMore` says whether records follow. A record that is too large for a
+result on its own is not returned: `data.rows` is empty, `data.tooLarge` holds
+its ID, and `page.nextCursor` goes on behind it. The example stops there; skip
+the record only when the task allows a gap.
+
+Keep the table, `filters`, `search`, and `sort` the same from page to page. A
+cursor of another list, or a changed one, is refused with `INVALID_CURSOR`.
+The `limit` may change. `matching` and `total` are counted for the first page
+and stay the same on the pages after it. A text is ordered by its first 200
+characters, and records equal in them by ID.
+
+A table with 20,000 records of ordinary size takes about 100 of the 200 calls a
+run may make by default. The default order, `id`, and `updated_at` find each
+page directly. Other sort fields and filters go through the table for every
+page, which takes longer in a large table.
+
+`offset` still skips a number of records, with a `limit` of at most 50. Its
+pages shift when a record is created or deleted, so use it only for pages that
+a person turns. Such a page is never shortened: when it is too large, the call
+fails with `RESPONSE_TOO_LARGE`, and you ask for fewer records or use a
+`limit` above 50 and the cursor.
 
 Bound pagination to the run budget and label partial results. Reuse an
 idempotency key only for a retry of the same Action and input. Read current

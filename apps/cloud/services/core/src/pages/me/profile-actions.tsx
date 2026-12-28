@@ -3,7 +3,7 @@ import type { UserProvider } from "@k2b/cloud/contracts";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
-import { Bar, Button, Dialog, Field, Input, List, Notice, Row, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { Bar, Button, Dialog, Facts, Field, Input, List, Notice, Row, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { z } from "zod";
 import { useAccountMessages } from "./AccountWorkspace";
@@ -22,6 +22,9 @@ export type ProfileActionsUser = {
     sshPublicKeys: string[];
   } | null;
 };
+
+/** When the account ends, and for how many days from today the server extends it; the person cannot choose them. */
+export type AccountExtension = { expires: string; days: number };
 
 const SSH_KEY_PATTERN = /^(ssh-(rsa|ed25519|dss)|ecdsa-sha2-nistp(256|384|521))\s+[A-Za-z0-9+/=]+/;
 const DETAILS_INTENT = { key: "edit", value: "details" };
@@ -48,7 +51,13 @@ const keyLabel = (key: string): { type: string; comment: string; suffix: string 
  * account. Each deed calls the same endpoint as before; the dialogs are v2 and stay open with the error in place when
  * saving fails. `dialogs` must stand once in the screen.
  */
-export const useProfileActions = (props: { user: ProfileActionsUser; appName: string; freeIpaEnabled: boolean; details?: boolean }) => {
+export const useProfileActions = (props: {
+  user: ProfileActionsUser;
+  appName: string;
+  freeIpaEnabled: boolean;
+  details?: boolean;
+  extension?: AccountExtension | null;
+}) => {
   const t = useAccountMessages();
   const locale = useLocale();
   const toast = useToast();
@@ -205,20 +214,29 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
   // ── Extend ──
   const [extending, setExtending] = createSignal(false);
   const [extended, setExtended] = createSignal<string | null>(null);
+  // the day the account would end on: counted when the question opens, as the server counts it from now
+  const [extensionDay, setExtensionDay] = createSignal<string | null>(null);
+  const [extendError, setExtendError] = createSignal<string | null>(null);
+  const day = (iso: string) => dates.formatDate(iso, { locale: locale() });
+  const askExtend = () => {
+    // without a length of its own the account loses its end or keeps it: only the answer says which
+    if (!props.extension) return void extend();
+    setExtendError(null);
+    setExtensionDay(new Date(Date.now() + props.extension.days * 86_400_000).toISOString());
+  };
   const extend = async () => {
     if (extending()) return;
     setExtending(true);
+    setExtendError(null);
     try {
       const res = await apiClient.me["account-extension"].$post();
       if (!res.ok) throw new Error(t().failedToExtendAccount);
       const result = await res.json();
-      setExtended(
-        result.newExpiry
-          ? t().accountExtendedUntil({ date: dates.formatDate(result.newExpiry, { locale: locale() }) })
-          : t().accountExtensionNotApplied,
-      );
+      setExtended(result.newExpiry ? t().accountExtendedUntil({ date: day(result.newExpiry) }) : t().accountExtensionNotApplied);
     } catch (error) {
-      toast(error instanceof Error ? error.message : t().failedToExtendAccount, { status: "bad" });
+      const message = error instanceof Error ? error.message : t().failedToExtendAccount;
+      if (extensionDay()) setExtendError(message);
+      else toast(message, { status: "bad" });
     } finally {
       setExtending(false);
     }
@@ -347,18 +365,67 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
       </Dialog>
 
       <Dialog
+        wide
         title={t().extendAccount}
-        open={extended() !== null}
+        open={extended() !== null || extensionDay() !== null}
+        busy={extending()}
         onOpenChange={(open) => {
-          if (!open) void refreshCurrentPath();
+          if (open) return;
+          if (extended()) void refreshCurrentPath();
+          else setExtensionDay(null);
         }}
+        status={
+          <Show when={extendError()}>
+            {(message) => (
+              <Text tone="bad" icon="alert-circle">
+                {message()}
+              </Text>
+            )}
+          </Show>
+        }
         foot={
-          <Button variant="primary" onClick={() => void refreshCurrentPath()}>
-            {t().close}
-          </Button>
+          <Show
+            when={extended()}
+            fallback={
+              <>
+                <Button disabled={extending()} onClick={() => setExtensionDay(null)}>
+                  {t().cancel}
+                </Button>
+                <Button variant="primary" icon="check" busy={extending()} onClick={() => void extend()}>
+                  {t().extendUntil({ date: extensionDay() ? day(extensionDay()!) : "" })}
+                </Button>
+              </>
+            }
+          >
+            <Button variant="primary" onClick={() => void refreshCurrentPath()}>
+              {t().close}
+            </Button>
+          </Show>
         }
       >
-        <Text>{extended()}</Text>
+        <Field.Swap
+          shown={extended() ? "result" : "question"}
+          versions={{
+            question: (
+              <Show when={extensionDay()}>
+                {(until) => (
+                  <>
+                    <Facts
+                      items={[
+                        { label: t().endsNow, value: day(props.extension!.expires) },
+                        { label: t().endsThen, value: day(until()) },
+                      ]}
+                    />
+                    <Text muted type="meta">
+                      {t().extendRule({ count: props.extension!.days })}
+                    </Text>
+                  </>
+                )}
+              </Show>
+            ),
+            result: <Text>{extended()}</Text>,
+          }}
+        />
       </Dialog>
     </>
   );
@@ -366,7 +433,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
   return {
     editProfile: canMutateAccount ? editProfile : undefined,
     editDetails: isIpa ? () => editDetails() : undefined,
-    extend: canMutateAccount ? () => void extend() : undefined,
+    extend: canMutateAccount ? askExtend : undefined,
     extending,
     dialogs,
   };

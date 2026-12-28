@@ -480,7 +480,7 @@ test("a policy change names what changes and what pauses before saving, and save
   await main().getByText("3 Automationen werden pausiert, bis du ihre Version freigibst:", { exact: false }).waitFor();
   await main().getByText("vorher Admin gibt frei", { exact: true }).waitFor();
   await button("Speichern und 3 pausieren").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   const update = fixture.requests.find((request) => request.path === "policy/update");
   expect(update?.body).toMatchObject({ revision: 7, definition: { preset: "custom" } });
   expect(JSON.stringify(update?.body)).toContain('{"groupId":null,"row":"silent_shared","value":"automatic"}');
@@ -492,7 +492,7 @@ test("a concurrent policy change keeps my change and rechecks it on the newer re
   await main().getByText("Ein anderer Admin hat die Richtlinie inzwischen geändert.").waitFor();
   await button("Meine Änderung neu prüfen").click();
   await button("Speichern und 3 pausieren").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   const saved = JSON.stringify(fixture.requests.find((request) => request.path === "policy/update")?.body);
   expect(saved).toContain('"revision":9');
   expect(saved).toContain('{"groupId":null,"row":"internet","value":"automatic"}');
@@ -504,7 +504,7 @@ test("a refused policy save keeps the change; a lost answer only offers Check st
   await button("Speichern und 3 pausieren").click();
   await main().getByText("Cloud hat die Änderung abgelehnt.").waitFor();
   await button("Erneut speichern").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   await goto("sec=policy&state=lost");
   await allowSharedWithoutAsking();
   await button("Speichern und 3 pausieren").click();

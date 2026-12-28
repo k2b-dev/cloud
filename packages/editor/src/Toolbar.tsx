@@ -167,6 +167,8 @@ export function Toolbar(props: ToolbarProps) {
     // keyboard does not lift it. While zoomed, the toolbar stays in flow.
     const measure = () => {
       if (disposed || !viewport || !props.liftAboveKeyboard) return;
+      // Only touch lifts the toolbar. With a mouse every change of focus would lay out the page for nothing.
+      if (!pointer.matches && !lift()) return;
       const view = props.editor.view();
       const focused =
         !!view && (view.hasFocus || view.contentDOM.contains(document.activeElement) || root.contains(document.activeElement));

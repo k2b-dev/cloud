@@ -2,6 +2,7 @@ import { query } from "@k2b/stdlib/solid";
 import { type Accessor, createMemo, createSignal } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { Annotation, AnnotationProjection } from "../../../../lib/annotation-contracts";
+import { editorAnnotations } from "../editor/note-preview";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 
 /**
@@ -73,6 +74,8 @@ export const createCommentsStore = (options: {
   noteId: string;
   initial?: AnnotationProjection | null;
   enabled: Accessor<boolean>;
+  /** The editor beside the comments shows the note for reading. */
+  readOnly: boolean;
   failedMessage: Accessor<string>;
 }) => {
   const param = { noteId: options.noteId };
@@ -123,7 +126,11 @@ export const createCommentsStore = (options: {
   // The server renders the first page; a note with more comments reads the rest at once.
   if (options.initial?.nextCursor) queueMicrotask(() => void comments.refresh().catch(() => undefined));
 
-  const items = createMemo<Annotation[]>(() => (comments.data()?.items ?? []).filter((item) => !hidden().has(item.id)));
+  const projection = createMemo(() => {
+    const read = comments.data();
+    return read && editorAnnotations(read, options.readOnly);
+  });
+  const items = createMemo<Annotation[]>(() => (projection()?.items ?? []).filter((item) => !hidden().has(item.id)));
   const reload = () => comments.invalidate();
 
   const call = async <T>(request: Promise<Reply>): Promise<T> => {
@@ -135,7 +142,7 @@ export const createCommentsStore = (options: {
   const annotationParam = (id: string) => ({ param: { ...param, annotationId: id } });
 
   return {
-    projection: comments.data,
+    projection,
     items,
     error: comments.error,
     loading: comments.loading,

@@ -24,9 +24,11 @@ for (const [width, height] of [
       const stage = page.locator(".k2-lightbox-stage");
       await page.locator(".k2-lightbox").getByRole("img", { name: "Stoneware vase" }).waitFor();
       await settled(page);
-      expect(await stage.boundingBox()).toEqual({ x: 0, y: 0, width, height });
+      // the panel with the details stands beside the photo where there is room for both
+      const room = width > 1120 ? width - 316 : width;
+      expect(await stage.boundingBox()).toEqual({ x: 0, y: 0, width: room, height });
       const photo = await stage.locator("img").boundingBox();
-      expect(Math.max(photo!.width / width, photo!.height / height)).toBeCloseTo(1, 2);
+      expect(Math.max(photo!.width / room, photo!.height / height)).toBeCloseTo(1, 2);
       for (const name of ["Previous file", "Next file", "Close", "Zoom in"]) {
         const box = await button(page, name).boundingBox();
         expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(48);

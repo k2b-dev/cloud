@@ -2,14 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFObject, PDFRawStream, PDFRef, PDFString } from "@cantoo/pdf-lib";
 import { Draft } from "../../test/pdf/collection";
 import { readPdfjs } from "../../test/pdf/readers";
-import { type PdfFile, type PdfNotice, type PdfResult, pdf } from ".";
-import { ENTRIES, PAGE_ENTRIES } from "./entries";
+import { type PdfLeftOutNotice, type PdfNotice, type PdfPart, type PdfResult, pdf } from ".";
+import { ENTRIES, LEFT_OUT, PAGE_ENTRIES } from "./entries";
 
-const data = (result: PdfResult<PdfFile>): PdfFile => {
+const data = <T>(result: PdfResult<T>): T => {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.data;
 };
 const turn = async (bytes: Uint8Array) => data(await pdf.rotatePages(bytes, { degrees: 90 }));
+const extract = async (bytes: Uint8Array, page: number): Promise<PdfPart> => data(await pdf.extractPages(bytes, [page]));
 const reorder = async (bytes: Uint8Array, order = [2, 1]) => data(await pdf.reorderPages(bytes, order));
 const removed = (entry: string): PdfNotice => ({ code: "document_entry_removed", entry });
 /** A value with everything that it refers to, as one text. Pages have no content here, only their marks. */
@@ -152,6 +153,48 @@ describe("entries that stand once in a file", () => {
       expect(before.value).toBeDefined();
       if (kept) expect(after.all).toMatch(kept);
       else expect(after.value).toBe(gone ? undefined : before.value);
+    });
+  test("a page that is left out changes only entries that the table names", () => {
+    for (const [entry, decision] of LEFT_OUT) if (decision !== ENTRIES.get(entry)) expect([entry, decision]).toEqual([entry, "gone"]);
+  });
+  /** What a file says when the page goes that these entries belong to. The other ones belong to the document. */
+  const WITH_PAGE: Record<string, PdfLeftOutNotice[]> = {
+    Outlines: [{ code: "bookmarks_removed", count: 1 }],
+    Dests: [{ code: "destinations_removed", count: 1 }],
+    Names: [{ code: "destinations_removed", count: 1 }],
+    "Names.Dests": [{ code: "destinations_removed", count: 1 }],
+    ...Object.fromEntries(
+      [...ENTRIES.keys()]
+        .filter((entry) => entry.startsWith("AcroForm") && entry !== "AcroForm.XFA")
+        .map((entry): [string, PdfLeftOutNotice[]] => [entry, [{ code: "form_fields_removed", count: 1, fields: ["mark"] }]]),
+    ),
+    "AcroForm.XFA": [{ code: "form_fields_removed", count: 1, fields: ["mark"] }, { code: "xfa_removed" }],
+  };
+  for (const [entry, { value, kept }] of [...Object.entries(CASES), ...unknown])
+    test(`${entry} when a page is left out`, async () => {
+      const bytes = fileWith(entry, value, { form: entry.startsWith("AcroForm"), pages: 2 });
+      const gone = (LEFT_OUT.get(entry) ?? "gone") === "gone";
+      const said: PdfLeftOutNotice[] = gone ? [entry === "AcroForm.XFA" ? { code: "xfa_removed" } : removed(entry)] : [];
+      // No page uses this layer.
+      if (entry === "OCProperties") said.push({ code: "layers_removed", count: 1, layers: ["mark"] });
+      // The entry belongs to page 1 or to the document.
+      const { bytes: first, notices } = await extract(bytes, 1);
+      expect(notices).toEqual(said);
+      const [before, after] = [await read(bytes, entry), await read(first, entry)];
+      if (gone) expect(after.value).toBeUndefined();
+      // Without any list, viewers would show what a group of layers hides.
+      else if (entry === "OCProperties") expect(after.value).toContain("/OCGs []");
+      else if (kept) expect(after.all).toMatch(kept);
+      else expect(after.value).toBe(before.value);
+      const { bytes: second, notices: others } = await extract(bytes, 2);
+      const missing = entry === "AcroForm.Unknown" ? WITH_PAGE.AcroForm! : [];
+      const byCode = (list: readonly PdfLeftOutNotice[]) => list.toSorted((a, b) => a.code.localeCompare(b.code));
+      expect(byCode(others)).toEqual(byCode(WITH_PAGE[entry] ?? [...missing, ...said]));
+      const rest = await read(second, entry);
+      if (gone) expect(rest.value).toBeUndefined();
+      else if (entry === "OCProperties") expect(rest.value).toContain("/OCGs []");
+      else if (WITH_PAGE[entry]) expect(rest.all).not.toContain("(mark)");
+      else if (kept && entry !== "Pages") expect(rest.all).toMatch(kept);
     });
   /** Keys of fields and of their places on a page in ISO 32000-2. */
   const KEYS = `/FT /Tx /T (mark) /TU (for people) /TM (in exported data) /Ff 4096 /V (value) /DV (value) /DA (/Mark 9 Tf 0 g) /Q 2

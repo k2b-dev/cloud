@@ -1,8 +1,8 @@
 import { fromJSON } from "seroval";
-import { batch, type Component, getOwner, type Owner } from "solid-js";
+import { batch, type Component, createEffect, getOwner, type Owner } from "solid-js";
 import { createComponent, ErrorBoundary, render } from "solid-js/web";
 import { PROPS_COMMENT } from "./props-comment";
-import { captureTypedFields, composingIn, focusTypedField, restoreTypedFields } from "./typed-fields";
+import { captureTypedFields, composingIn, focusTypedField, restoreFocus, restoreTypedFields } from "./typed-fields";
 
 /** Props received by a configured island error fallback component. */
 export type IslandErrorProps = {
@@ -60,6 +60,15 @@ export const islandOf = (owner: Owner): HTMLElement | undefined => {
 };
 
 /**
+ * The first props comment before the first element: whitespace or another comment in front of it (hand-written or
+ * reformatted markup) does not hide it. By node type: a minimal DOM may define no Comment global.
+ */
+const propsComment = (element: HTMLElement): ChildNode | undefined => {
+  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling)
+    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) return node;
+};
+
+/**
  * The wrapper's serialized props. The server writes them as the comment `<!--ssr-props:{…}-->`, the wrapper's first
  * child; it leaves the markup before each render, and the text last read stays readable for Try again and a mount
  * after disposal.
@@ -67,14 +76,10 @@ export const islandOf = (owner: Owner): HTMLElement | undefined => {
 const propsText = (element: HTMLElement): string | undefined => {
   const islands = registry();
   islands.props ??= new WeakMap();
-  // The first props comment before the first element: whitespace or another comment in front of it (hand-written or
-  // reformatted markup) does not hide it. By node type: a minimal DOM may define no Comment global.
-  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling) {
-    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) {
-      islands.props.set(element, node.nodeValue.slice(PROPS_COMMENT.length));
-      node.remove();
-      break;
-    }
+  const text = serverProps(element);
+  if (text !== undefined) {
+    islands.props.set(element, text);
+    propsComment(element)?.remove();
   }
   return islands.props.get(element);
 };
@@ -83,10 +88,7 @@ const propsText = (element: HTMLElement): string | undefined => {
 export const mountedProps = (element: HTMLElement): string | undefined => registry().props?.get(element);
 
 /** Internal navigation API: the props of server markup that has not mounted, without taking its comment. */
-export const serverProps = (element: HTMLElement): string | undefined => {
-  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling)
-    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) return node.nodeValue.slice(PROPS_COMMENT.length);
-};
+export const serverProps = (element: HTMLElement): string | undefined => propsComment(element)?.nodeValue?.slice(PROPS_COMMENT.length);
 
 const MISSING_PROPS =
   "[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a proxy or optimizer strip HTML comments from the page?";
@@ -95,11 +97,24 @@ const notifyMount = () => {
   for (const listener of [...(registry().listeners ?? [])]) listener();
 };
 
+/**
+ * Every area around the focus, up to the page, as the person has scrolled it. One inside an island is drawn anew. The others
+ * move when a component makes the browser lay out the page while its island is empty.
+ */
+const placesAroundFocus = () => {
+  const places: [area: Element, top: number, left: number][] = [];
+  const active = document.activeElement;
+  if (active !== document.body)
+    for (let area = active?.parentElement; area; area = area.parentElement) places.push([area, area.scrollTop, area.scrollLeft]);
+  return places;
+};
+
 const mountElement = <Props extends object>(
   element: HTMLElement,
   Component: Component<Props>,
   Fallback?: Component<IslandErrorProps>,
   ready?: (() => void)[],
+  scrolled?: ReturnType<typeof placesAroundFocus>,
 ): void => {
   const { mounted } = registry();
   if (mounted.has(element)) return;
@@ -120,7 +135,7 @@ const mountElement = <Props extends object>(
     document.addEventListener("compositionend", () => mountElement(element, Component, Fallback), { once: true });
     return;
   }
-  const start = (after?: (() => void)[]): void => {
+  const start = (after?: (() => void)[], places = placesAroundFocus()): void => {
     const failed = (error: unknown) => {
       const retry = () => start();
       report(element, error, retry);
@@ -136,7 +151,9 @@ const mountElement = <Props extends object>(
       // and text typed into a server field moves to the same field (typed-fields.ts).
       const all = element.getElementsByTagName("*");
       const active = document.activeElement;
-      const focused = active && element.contains(active) ? [...all].indexOf(active) : -1;
+      const server = [...all];
+      const focused = active ? server.indexOf(active) : -1;
+      let kept: ((target: Element | null) => boolean)[] = [];
       const typed = captureTypedFields(element);
       element.innerHTML = "";
       const dispose = render(() => {
@@ -146,6 +163,16 @@ const mountElement = <Props extends object>(
           islands.roots ??= new WeakMap();
           islands.roots.set(owner, element);
         }
+        // The first effect: the markup is there, and what the component scrolls itself comes after it and stays.
+        createEffect(() => {
+          kept = places.map(([before, top, left]) => {
+            const area = all[server.indexOf(before)] ?? before;
+            // The browser may draw other elements than the server.
+            if (area.className === before.className && Math.hypot(area.scrollTop, area.scrollLeft) < Math.hypot(top, left))
+              area.scrollTo({ top, left, behavior: "instant" });
+            return (target) => area.contains(target) && Math.hypot(area.scrollTop - top, area.scrollLeft - left) < 2;
+          });
+        });
         return createComponent(ErrorBoundary, {
           fallback: (error: unknown, reset: () => void) => {
             report(element, error, reset);
@@ -173,14 +200,12 @@ const mountElement = <Props extends object>(
       if (focused >= 0 || typed.length) {
         restore = () => {
           if (mounted.get(element) !== dispose) return;
-          // Take the node before any event, since the collection is live.
+          // Take the nodes before any event, since the collection is live.
           const node = all[focused];
           const typedFocus = restoreTypedFields(element, typed);
-          if (typedFocus) focusTypedField(typedFocus);
-          else if (node instanceof HTMLElement) {
-            if (restoreHeading(active, node)) node.focus({ preventScroll: true });
-            else node.focus();
-          }
+          const inPlace = kept.every((holds) => holds(typedFocus?.field ?? node ?? null));
+          if (typedFocus) focusTypedField(typedFocus, inPlace);
+          else if (node instanceof HTMLElement) restoreFocus(node, restoreHeading(active, node) || inPlace);
         };
       }
     } catch (error) {
@@ -199,7 +224,7 @@ const mountElement = <Props extends object>(
       notifyMount();
     }
   };
-  start(ready);
+  start(ready, scrolled);
 };
 
 const wrappers = (root: ParentNode): HTMLElement[] => {
@@ -221,7 +246,9 @@ export const mount = <Props extends object>(
   // Repeated instances can each add styles. Install them all before the first onMount reads layout.
   // Restore early input and notify scroll restoration only after those effects have run.
   const ready: (() => void)[] = [];
-  batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready)));
+  // Before the first of them draws, since each one may move the page.
+  const places = placesAroundFocus();
+  batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready, places)));
   for (const finish of ready) finish();
   for (let i = 0; i < ready.length; i++) notifyMount();
 };

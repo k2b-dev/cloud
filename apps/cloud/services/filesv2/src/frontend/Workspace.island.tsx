@@ -1,5 +1,6 @@
 import { openCommand } from "@k2b/cloud/browser/commands";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
 import { beginNavigation, navigate as commitHistory, type LinkNavigateEvent, listenPopState, swapPage } from "@k2b/ssr/nav";
 import { AppWorkspace, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
@@ -38,7 +39,6 @@ import MarkdownDocument from "./MarkdownDocument";
 import { MovedNotice } from "./MissingItemView";
 import { useFilesMessages } from "./messages";
 import { filesPageScope } from "./page-scope";
-import { openShareDialog } from "./ShareDialog";
 import StorageOverview from "./StorageOverview";
 import { searchRequest, searchState } from "./search-state";
 import { useStartMessages } from "./start/start-messages";
@@ -780,25 +780,15 @@ export default function Workspace(props: {
         if (selectPath && new URL(source, window.location.origin).searchParams.get("file") === selectPath) return go(source, true);
         return go(filesUrl(directory().base.id, directory().path, null, selectPath ?? null, currentSearch(), currentBrowse()), true);
       }}
-      onShare={(paths) =>
-        void openShareDialog({
-          baseId: directory().base.id,
-          kind: "download",
-          paths,
-          defaultTitle:
-            paths.length === 1
-              ? paths[0]!.split("/").at(-1)!
-              : `${directory().path.split("/").at(-1) || baseLabel(directory().base, b(), locale())} (${paths.length})`,
-        })
-      }
-      onShareInbox={(folder) =>
-        void openShareDialog({
-          baseId: directory().base.id,
-          kind: "inbox",
-          folder,
-          defaultTitle: folder.split("/").at(-1) || baseLabel(directory().base, b(), locale()),
-        })
-      }
+      onShare={async (entries) => {
+        const shown = directory();
+        const defaultTitle =
+          entries.length === 1
+            ? entries[0]!.name
+            : `${shown.path.split("/").at(-1) || baseLabel(shown.base, b(), locale())} (${entries.length})`;
+        const dialog = await importOnDemand(() => import("./ShareDialog"));
+        void dialog?.openShareDialog({ baseId: shown.base.id, entries, defaultTitle });
+      }}
       editor={snapshot().bases.editor}
       onEdit={(entry) => void go(editorUrl(directory().base.id, entry.path))}
       onNavigate={onNavigate}

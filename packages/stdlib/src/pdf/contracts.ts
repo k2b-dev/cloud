@@ -6,7 +6,8 @@ import type { Result, ServiceError } from "../result";
  * - `PASSWORD_REQUIRED`: the file opens only with a password.
  * - `RESTRICTED`: the file opens without a password but is protected with an owner password.
  * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file, or the file
- *   is packed or protected in a way that the library does not know, for example with a certificate.
+ *   is packed or protected in a way that the library does not know, for example with a certificate. Also a construction that
+ *   nobody can take apart when pages are left out.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
  * - `INVALID_INPUT`: the call names no page, a page that does not exist, or an impossible rotation.
  * - `ABORTED`: the signal stopped the work.
@@ -34,7 +35,7 @@ export type PdfOptions = {
   signal?: AbortSignal;
 };
 
-/** Something that the result does not carry on as it was. Texts for people belong to the caller. */
+/** Something that a file with all its pages does not carry on as it was. Texts for people belong to the caller. */
 export type PdfNotice =
   | /** The file was signed. The field is still there, but its signature no longer fits the content. */ {
       code: "signature_invalidated";
@@ -42,6 +43,7 @@ export type PdfNotice =
     }
   | /** Files that belonged to something that is not in the result, or that nothing in the document shows. */ {
       code: "attachments_removed";
+      count: number;
       files: string[];
     }
   | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
@@ -53,8 +55,19 @@ export type PdfNotice =
    * Another setting of the document, named as in the PDF standard, for example `Perms`. An entry of a page that the standard
    * does not know has `Page.` in front of its name.
    */ { code: "document_entry_removed"; entry: string };
+/**
+ * What `extractPages` and `split` can say as well. Every list of names has the full number beside it (`count`), because here a list ends
+ * after the first 1,000 names. In `document_entry_removed`, an entry of an object that is no page has the kind of the object in front, for
+ * example `Annot.IRT`.
+ */
+export type PdfLeftOutNotice =
+  | PdfNotice
+  | /** Form fields that only the pages show which are left out. */ { code: "form_fields_removed"; count: number; fields: string[] }
+  | /** Layers that nothing on the pages of the result uses. */ { code: "layers_removed"; count: number; layers: string[] };
 
-export type PdfFile = { bytes: Uint8Array<ArrayBuffer>; notices: PdfNotice[] };
+export type PdfFile<Notice = PdfNotice> = { bytes: Uint8Array<ArrayBuffer>; notices: Notice[] };
+/** A file with some pages of another one. */
+export type PdfPart = PdfFile<PdfLeftOutNotice>;
 
 export type PdfPageInfo = {
   /** One-based page number, as every function here takes it. */
