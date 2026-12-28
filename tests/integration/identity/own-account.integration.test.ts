@@ -16,9 +16,12 @@ import type { LiveChannel } from "../../../packages/cloud/src/events/live-engine
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import {
   type AuthContext,
+  actorCredentialScopeCeiling,
   auth,
   createAccess,
+  createPermissionContext,
   getEffectivePermissions,
+  grantRule,
   type RequestAuthority,
   type RequestCaller,
   userFromActor,
@@ -126,12 +129,16 @@ const addGroup = async () => {
   const name = `own-account-group-${++count}`;
   return idOf(await sql`INSERT INTO auth.groups (cn, name, provider) VALUES (${name}, ${name}, 'local') RETURNING id`);
 };
-const addAccount = async (userId: string, name = `Backup ${++count}`) => {
+const addAccount = async (userId: string, name = `Backup ${++count}`, scopes: string[] | null = ["read", "write"]) => {
   const account = await serviceAccounts.createOwnOfPerson({ name, userId, createdBy: userId });
   if (!account.ok) throw new Error(account.error.message);
-  const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name, scopes: ["read", "write"] });
+  const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name, scopes });
   if (!key.ok) throw new Error(key.error.message);
-  return { id: account.data.id, headers: { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() } };
+  return {
+    id: account.data.id,
+    keyId: key.data.credential.id,
+    headers: { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() },
+  };
 };
 const addPersonalKey = async (userId: string) => {
   const account = await serviceAccounts.createUserDelegated({ name: `Personal ${++count}`, delegatedUserId: userId, createdBy: userId });
@@ -140,10 +147,11 @@ const addPersonalKey = async (userId: string) => {
   if (!key.ok) throw new Error(key.error.message);
   return { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
 };
+/** An entry for a person or a group with Manage, or without a target for everybody with Read. */
 const share = async (key: string, target: { userId?: string; groupId?: string }) => {
   const id = idOf(
     await sql`INSERT INTO auth.access (user_id, group_id, permission)
-      VALUES (${target.userId ?? null}::uuid, ${target.groupId ?? null}::uuid, 'admin') RETURNING id`,
+      VALUES (${target.userId ?? null}::uuid, ${target.groupId ?? null}::uuid, ${target.userId || target.groupId ? "admin" : "read"}) RETURNING id`,
   );
   things.set(key, [...(things.get(key) ?? []), id]);
   return id;
@@ -456,6 +464,86 @@ suiteFor(
     expect(await enters(ofAdministrator)).not.toContain("list");
     await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${manages}::uuid`;
     expect(await enters(ofPerson)).not.toContain("list");
+  });
+
+  test("a key without scopes sets no limit, and the account still has only what its person gave it and may give", async () => {
+    const [person, guest] = [await addPerson(), await addPerson("guest")];
+    const [shared, foreign, everyone] = [`thing-${++count}`, `thing-${++count}`, `thing-${++count}`];
+    const manages = await share(shared, { userId: person });
+    await share(foreign, { userId: person });
+    await share(everyone, {});
+    const account = await addAccount(person, "Without scopes", null);
+    await addTo(shared, account.id);
+
+    const authority = await authorityOf(account.headers);
+    expect(seen?.caller).toMatchObject({ person: null, credential: { kind: "api_key", scopes: null } });
+    expect(actorCredentialScopeCeiling(authority, APP)).toBe("admin");
+    const rule = grantRule({ name: "ownaccounttest.thing", canonicalize: (id) => id, accessIds: (id) => things.get(id) ?? [] });
+    const levels = async () => {
+      const permissions = createPermissionContext(authority, { app: APP });
+      return Promise.all([shared, foreign, everyone].map((key) => permissions.level(rule, key)));
+    };
+    expect(await levels()).toEqual(["write", "none", "read"]);
+    expect((await get(account.headers, "/mine")).status).toBe(403);
+
+    const noGuests = { id: "own-no-guests", access: compileAppAccess(appAccess.noGuests()) };
+    const administrators = { id: "own-admins", access: compileAppAccess(appAccess.roles(["admin"])) };
+    const ofGuest = await authorityOf((await addAccount(guest, "Without scopes of a guest", null)).headers);
+    expect(await Promise.all([noGuests, administrators].map((entry) => canUseApp(authority, entry)))).toEqual([true, false]);
+    expect(await canUseApp(ofGuest, noGuests)).toBe(false);
+
+    const { socket, state } = await open(account.headers, shared, "/ruled/live");
+    const { socket: publicSocket, state: publicState } = await open(account.headers, everyone, "/ruled/live");
+    const event = async (key: string, n: number) => {
+      await ruledLive.publish(sql, { key, data: { n } });
+      ruledLive.wake();
+    };
+    const events = (of: typeof state) => of.frames.filter((frame) => frame === "event").length;
+    try {
+      await until(() => state.frames.includes("ready") && publicState.frames.includes("ready"), "both subscriptions are ready");
+      // A check that finds the same sign-in keeps the connection.
+      wakeIdentityAccessChanged();
+      await event(shared, 1);
+      await until(() => events(state) === 1, "the event after the repeated check");
+      expect(state.closed).toBeNull();
+
+      // The person no longer manages the object, so the entry of the account rests. What is public stays open.
+      await sql`UPDATE auth.access SET permission = 'write' WHERE id = ${manages}::uuid`;
+      wakeIdentityAccessChanged();
+      expect(await levels()).toEqual(["none", "none", "read"]);
+      expect((await get(account.headers, `/things/${shared}`)).status).toBe(404);
+      expect(await get(account.headers, `/things/${everyone}`)).toEqual({ status: 200, text: JSON.stringify({ level: "read" }) });
+      await until(() => state.frames.includes("revoked"), "the entry rests");
+      await event(everyone, 1);
+      await until(() => events(publicState) === 1, "the event of the public object");
+
+      await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${person}::uuid`;
+      wakeIdentityAccessChanged();
+      expect((await get(account.headers, `/things/${everyone}`)).status).toBe(401);
+      await until(() => state.closed !== null && publicState.closed !== null, "the person is locked");
+      expect([state.closed?.code, publicState.closed?.code]).toEqual([1008, 1008]);
+    } finally {
+      socket.close();
+      publicSocket.close();
+    }
+  });
+
+  test("an open connection ends when a key without scopes gets a limit", async () => {
+    const person = await addPerson();
+    const key = `thing-${++count}`;
+    await share(key, { userId: person });
+    const account = await addAccount(person, "Limited later", null);
+    await addTo(key, account.id);
+    const { socket, state } = await open(account.headers, key, "/ruled/live");
+    try {
+      await until(() => state.frames.includes("ready"), "the subscription is ready");
+      await sql`UPDATE auth.service_account_credentials SET scopes = '{}' WHERE id = ${account.keyId}::uuid`;
+      wakeIdentityAccessChanged();
+      await until(() => state.closed !== null, "the key has a limit");
+      expect(state.closed?.code).toBe(1008);
+    } finally {
+      socket.close();
+    }
   });
 
   test("nobody finds the account of another person, over the route and the shared function", async () => {

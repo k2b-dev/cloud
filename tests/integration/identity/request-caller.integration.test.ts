@@ -397,20 +397,23 @@ suiteFor(
     for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
   });
 
-  test("an account of a person with rights of its own shows whose it is and brings nothing of them", async () => {
+  test.each([
+    { key: "with scopes", scopes: ["read", "write"] },
+    { key: "without scopes", scopes: null },
+  ])("an account of a person with rights of its own shows whose it is and brings nothing of them, key $key", async ({ scopes }) => {
     const account = await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: ownerId, createdBy: ownerId });
     if (!account.ok) throw new Error(account.error.message);
     const created = await serviceAccountCredentials.createApiToken({
       serviceAccountId: account.data.id,
       name: "Backup",
-      scopes: ["read", "write"],
+      scopes,
     });
     if (!created.ok) throw new Error(created.error.message);
     const start = await follow({ bearer: created.data.token });
     expect(start.caller).toEqual({
       account: { kind: "service_account", id: account.data.id, name: "Backup", avatarHash: null, ownerName: "Mia Muster" },
       person: null,
-      credential: { kind: "api_key", id: created.data.credential.id, scopes: ["read", "write"], expiresAt: null },
+      credential: { kind: "api_key", id: created.data.credential.id, scopes, expiresAt: null },
       relayedBy: null,
       mandate: null,
     });

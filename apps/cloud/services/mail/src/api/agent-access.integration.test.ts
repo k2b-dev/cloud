@@ -73,8 +73,12 @@ suite("Mail REST access for service-account credentials", () => {
     await sql`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailboxId}::uuid, ${access!.id}::uuid)`;
   };
 
-  const tokenFor = async (serviceAccountId: string, scopes: string[]) => {
-    const created = await serviceAccountCredentials.createApiToken({ serviceAccountId, name: `test ${scopes.join(" ")}`, scopes });
+  const tokenFor = async (serviceAccountId: string, scopes: string[] | null) => {
+    const created = await serviceAccountCredentials.createApiToken({
+      serviceAccountId,
+      name: `test ${scopes?.join(" ") ?? "without scopes"}`,
+      scopes,
+    });
     if (!created.ok) throw new Error(created.error.message);
     return created.data.token;
   };
@@ -577,56 +581,64 @@ suite("Mail REST access for service-account credentials", () => {
     });
   }
 
-  test("a stored command of a person's own account runs only while that person may sign in and manages the mailbox", async () => {
-    const account = await serviceAccounts.createOwnOfPerson({ name: `Own ${suffix}`, userId: owner.id, createdBy: owner.id });
-    if (!account.ok) throw new Error(account.error.message);
-    accountIds.push(account.data.id);
-    const granted = await createAccess({
-      principal: { type: "service_account", serviceAccountId: account.data.id },
-      permission: "write",
-      resourceAccess: { own: sql`SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid`, inherited: null },
-    });
-    if (!granted.ok) throw new Error(granted.error.message);
-    await sql`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailboxId}::uuid, ${granted.data.id}::uuid)`;
-    const token = await tokenFor(account.data.id, ["mail:write"]);
-    const authenticated = await serviceAccountCredentials.authenticateApiToken(token);
-    if (!authenticated) throw new Error("The key did not authenticate");
-    const command: StoredCommandAuthorization = {
-      id: crypto.randomUUID(),
-      kind: "send",
-      target: { draftId: crypto.randomUUID() },
-      mailbox_id: mailboxId,
-      actor_kind: "service_account",
-      actor_id: account.data.id,
-      initiator_actor_kind: null,
-      initiator_actor_id: null,
-      access_subject_kind: "service_account",
-      access_subject_id: account.data.id,
-      credential_scopes: authenticated.credential.scopes,
-      credential_id: authenticated.credential.id,
-      credential_expires_at: authenticated.credential.expiresAt,
-    };
-    const setOwner = (set: SQLQuery) => sql`UPDATE auth.users SET ${set} WHERE id = ${owner.id}::uuid`;
-    const setLevel = (permission: "write" | "admin") => sql`UPDATE auth.access SET permission = ${permission}
+  test.each<{ key: string; scopes: string[] | null }>([
+    { key: "with scopes", scopes: ["mail:write"] },
+    { key: "without scopes", scopes: null },
+  ])(
+    "a stored command of a person's own account runs only while that person may sign in and manages the mailbox, key $key",
+    async ({ scopes }) => {
+      const account = await serviceAccounts.createOwnOfPerson({ name: `Own ${suffix}`, userId: owner.id, createdBy: owner.id });
+      if (!account.ok) throw new Error(account.error.message);
+      accountIds.push(account.data.id);
+      const granted = await createAccess({
+        principal: { type: "service_account", serviceAccountId: account.data.id },
+        permission: "write",
+        resourceAccess: { own: sql`SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid`, inherited: null },
+      });
+      if (!granted.ok) throw new Error(granted.error.message);
+      await sql`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailboxId}::uuid, ${granted.data.id}::uuid)`;
+      const token = await tokenFor(account.data.id, scopes);
+      const authenticated = await serviceAccountCredentials.authenticateApiToken(token);
+      if (!authenticated) throw new Error("The key did not authenticate");
+      const command: StoredCommandAuthorization = {
+        id: crypto.randomUUID(),
+        kind: "send",
+        target: { draftId: crypto.randomUUID() },
+        mailbox_id: mailboxId,
+        actor_kind: "service_account",
+        actor_id: account.data.id,
+        initiator_actor_kind: null,
+        initiator_actor_id: null,
+        access_subject_kind: "service_account",
+        access_subject_id: account.data.id,
+        credential_scopes: authenticated.credential.scopes ?? [],
+        credential_id: authenticated.credential.id,
+        credential_expires_at: authenticated.credential.expiresAt,
+      };
+      const setOwner = (set: SQLQuery) => sql`UPDATE auth.users SET ${set} WHERE id = ${owner.id}::uuid`;
+      const setLevel = (permission: "write" | "admin") => sql`UPDATE auth.access SET permission = ${permission}
       WHERE user_id = ${owner.id}::uuid AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
-    const category = (enabled: boolean) => settings.set("user.category.login.enabled", enabled);
-    const changes: Record<string, [end: () => PromiseLike<unknown>, back: () => PromiseLike<unknown>]> = {
-      locked: [() => setOwner(sql`status = 'locked'`), () => setOwner(sql`status = 'active'`)],
-      expired: [() => setOwner(sql`account_expires = '2020-01-01T00:00:00Z'`), () => setOwner(sql`account_expires = NULL`)],
-      "of a kind that is disabled": [() => category(false), () => category(true)],
-      "without Manage": [() => setLevel("write"), () => setLevel("admin")],
-    };
-    expect(await commandStillAuthorized(command, "write")).toBe(true);
-    for (const [name, [end, back]] of Object.entries(changes)) {
-      try {
-        await end();
-        expect(await commandStillAuthorized(command, "write"), name).toBe(false);
-      } finally {
-        await back();
+      const category = (enabled: boolean) => settings.set("user.category.login.enabled", enabled);
+      const changes: Record<string, [end: () => PromiseLike<unknown>, back: () => PromiseLike<unknown>]> = {
+        locked: [() => setOwner(sql`status = 'locked'`), () => setOwner(sql`status = 'active'`)],
+        expired: [() => setOwner(sql`account_expires = '2020-01-01T00:00:00Z'`), () => setOwner(sql`account_expires = NULL`)],
+        "of a kind that is disabled": [() => category(false), () => category(true)],
+        "without Manage": [() => setLevel("write"), () => setLevel("admin")],
+      };
+      expect(await commandStillAuthorized(command, "write")).toBe(true);
+      // The account may write here, so a key without a limit does not make it a manager.
+      expect(await commandStillAuthorized(command, "admin")).toBe(false);
+      for (const [name, [end, back]] of Object.entries(changes)) {
+        try {
+          await end();
+          expect(await commandStillAuthorized(command, "write"), name).toBe(false);
+        } finally {
+          await back();
+        }
+        expect(await commandStillAuthorized(command, "write"), name).toBe(true);
       }
-      expect(await commandStillAuthorized(command, "write"), name).toBe(true);
-    }
-  });
+    },
+  );
 
   test("assignee eligibility keeps resource bindings and excludes personal API-key identities", async () => {
     const matching = await insertAccount(`Matching bound ${suffix}`, mailboxId);
