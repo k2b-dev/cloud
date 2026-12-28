@@ -51,14 +51,19 @@ mailbox. Other background work of the mailbox waits until the job has no
 folder left or has worked for 20 seconds. Then other work and other mailboxes go
 first, and the job continues behind them.
 
-While other work uses the mailbox, the job ends. Its folders keep their place in
-the mailbox's line, and the job starts again when it is next. Such a mailbox
-writes only a few entries a minute to NATS meanwhile and takes no capacity from
-others, however many there are.
+While other work uses the mailbox, the job ends its turn. Its folders keep their
+place in the mailbox's line, and the job starts again when it is next. Such a
+mailbox takes no capacity from others, however many there are.
 
 If a mail server stops answering, its mailboxes are left alone for a while. When
 that pause ends, a Mail process tries one such mailbox at a time. The jobs of the
-others end, and each starts again when its mailbox is next to be tried.
+others end their turn, and each starts again when its mailbox is next to be tried.
+
+A job that waits does not depend on the process it waits for. It also comes back
+by itself after two to four seconds, asks again, and waits anew if nothing has
+changed. If a Mail process stops or crashes, the others therefore go on within
+seconds with the mailboxes that only waited. A mailbox in use by a crashed
+process stays reserved until its provider lease has run out.
 
 A folder gets a `mail:sync-folder` job of its own in these cases:
 
@@ -74,6 +79,9 @@ meanwhile. A check that had to wait for its mailbox before goes ahead of the
 others in that line, and its mailbox stays reserved for it until it has a place.
 A check that is there for an Inbox also goes ahead of the others. A folder job or
 check that has a place and finds its mailbox in use leaves the place at once.
+If several Mail processes run, a check that waits longer than half a second for
+a place also stands in line in another process. It goes on where a place comes
+first, and also when its own process has ended.
 
 If more than 16 mailboxes are due, each check does only the Inbox at first. The
 other folders follow as soon as Mail has asked for every Inbox. They do not wait

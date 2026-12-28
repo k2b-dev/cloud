@@ -1851,6 +1851,7 @@
     "@k2b/cloud-app-mail src/service/drafts.integration.test.ts": 4.8,
     "@k2b/cloud-app-mail src/service/focus-performance.integration.test.ts": 14.8,
     "@k2b/cloud-app-mail src/service/focus.integration.test.ts": 3.8,
+    "@k2b/cloud-app-mail src/service/folder-check-process.integration.test.ts": 71,
     "@k2b/cloud-app-mail src/service/folder-check.integration.test.ts": 78.4,
     "@k2b/cloud-app-mail src/service/folder-display.integration.test.ts": 3,
     "@k2b/cloud-app-mail src/service/group-eligibility.integration.test.ts": 2,

@@ -55,6 +55,7 @@ const LEASE_RETRY_MAX_MS = 4_000;
 const LEASE_RETRY_JITTER_MS = 500;
 const LEASE_PRESENCE_GRACE_MS = 2_000;
 const LEASE_PLACE_TTL_MS = 5 * 60_000;
+const FREE_LEASE_LOOK_MS = 5_000;
 // A woken waiter keeps the lease for its job this long: two runs of the minute scheduler, whose
 // wake renews it, so a job that is slow to start is not passed over, and one that never starts
 // keeps a free lease from the others for at most this long.
@@ -236,12 +237,14 @@ const enterLeaseLineScript = `
 // leaves, place TTL. Parks a waiter that is in line: it stays present with its place and priority
 // until the place TTL, without asking again, and `wakeLeaseLineScript` wakes it. Returns its
 // position among present waiters, or -1 when it does not park: it is no longer in line, or the
-// mailbox's breaker is open or remembers a window, because then no release may end its wait.
+// mailbox's breaker is open or remembers a window, because then no release may end its wait. Then
+// how long the waiters before it stay present when they do not ask again, and whether the first of
+// them is parked itself.
 const parkInLeaseLineScript = `
   ${lineOrderLua}
   local now = now()
-  if not redis.call("ZSCORE", KEYS[1], ARGV[1]) then return -1 end
-  if redis.call("HEXISTS", KEYS[7], "until") == 1 then return -1 end
+  if not redis.call("ZSCORE", KEYS[1], ARGV[1]) then return { -1, 0, 0 } end
+  if redis.call("HEXISTS", KEYS[7], "until") == 1 then return { -1, 0, 0 } end
   redis.call("HSET", KEYS[5], ARGV[1], ARGV[2])
   redis.call("HDEL", KEYS[6], ARGV[1])
   redis.call("ZADD", KEYS[2], isFolderCheck(ARGV[1]) and now - 1 or now + tonumber(ARGV[3]), ARGV[1])
@@ -252,10 +255,17 @@ const parkInLeaseLineScript = `
     if entry.waiter == ARGV[1] then parked = entry end
   end
   local position = 0
+  local present_for = 0
+  local first = parked
   for _, entry in ipairs(present) do
-    if before(entry, parked) then position = position + 1 end
+    if before(entry, parked) then
+      position = position + 1
+      present_for = math.max(present_for, tonumber(redis.call("ZSCORE", KEYS[2], entry.waiter) or now) - now)
+      if before(entry, first) then first = entry end
+    end
   end
-  return position
+  local behind_parked = position > 0 and redis.call("HEXISTS", KEYS[5], first.waiter) == 1
+  return { position, present_for, behind_parked and 1 or 0 }
 `;
 
 // KEYS: places, presence, priorities, last turn, parked, woken. ARGV: presence of a woken waiter,
@@ -307,7 +317,13 @@ const leaseLineKeys = (resource: string) =>
   ] as const;
 
 /** Lines `waiter` up for the provider lease of `resource` with the script above and returns its reply. */
-const enterLeaseLine = (resource: string, waiter: string, priority: ProviderLeasePriority, ages: boolean): Promise<unknown> =>
+const enterLeaseLine = (
+  resource: string,
+  waiter: string,
+  priority: ProviderLeasePriority,
+  ages: boolean,
+  presenceGraceMs = LEASE_PRESENCE_GRACE_MS,
+): Promise<unknown> =>
   redis.send("EVAL", [
     enterLeaseLineScript,
     "8",
@@ -317,7 +333,7 @@ const enterLeaseLine = (resource: string, waiter: string, priority: ProviderLeas
     String(LEASE_RETRY_STEP_MS),
     String(LEASE_RETRY_MAX_MS),
     String(Math.floor(Math.random() * LEASE_RETRY_JITTER_MS)),
-    String(LEASE_PRESENCE_GRACE_MS),
+    String(presenceGraceMs),
     String(LEASE_PLACE_TTL_MS),
     String(BREAKER_MAX_WINDOW_MS),
     priority,
@@ -330,18 +346,23 @@ const parkingKeys = (resource: string): string[] => {
   return [places, present, priorities, turn, parked, woken];
 };
 
-const parkInLeaseLine = async (resource: string, waiter: string, left: string): Promise<number> =>
-  Number(
-    await redis.send("EVAL", [
-      parkInLeaseLineScript,
-      "7",
-      ...parkingKeys(resource),
-      leaseLineKeys(resource)[2],
-      waiter,
-      left,
-      String(LEASE_PLACE_TTL_MS),
-    ]),
-  );
+const parkInLeaseLine = async (
+  resource: string,
+  waiter: string,
+  left: string,
+): Promise<{ position: number; aheadForMs: number; behindParked: boolean }> => {
+  const reply = await redis.send("EVAL", [
+    parkInLeaseLineScript,
+    "7",
+    ...parkingKeys(resource),
+    leaseLineKeys(resource)[2],
+    waiter,
+    left,
+    String(LEASE_PLACE_TTL_MS),
+  ]);
+  if (!Array.isArray(reply)) throw new Error("The provider lease line returned no position");
+  return { position: Number(reply[0]), aheadForMs: Number(reply[1]), behindParked: Number(reply[2]) === 1 };
+};
 
 /**
  * Wakes a parked waiter in the provider lease line of a remote mailbox. It wakes nobody unless the
@@ -510,11 +531,21 @@ export const providerLeaseGoesToCommand = async (resource: string, waiter: strin
  * yet. `left` is what the waiter left when it last parked, so a new job of the same waiter can
  * take it over. A parked waiter has `parked` and asks again only when woken. `behindProbe` is set
  * while the waiter's mailbox may probe its provider, but this process probes another one
- * (`providerProbeFree`).
+ * (`providerProbeFree`). A parked waiter also learns how long the waiters before it count as there
+ * when they do not ask again (`aheadForMs`), and whether the first of them is parked as well.
  */
 export type ProviderLeaseTurn =
   | { lock: Lock; place: number; retryAfterMs: null; left: string | null }
-  | { lock: null; retryAfterMs: number; unreachableForMs: number | null; left: string | null; parked: boolean; behindProbe: boolean };
+  | {
+      lock: null;
+      retryAfterMs: number;
+      unreachableForMs: number | null;
+      left: string | null;
+      parked: boolean;
+      behindProbe: boolean;
+      aheadForMs: number;
+      behindParked: boolean;
+    };
 
 // The lease with which this process probes a provider that timed out, or "taking" while it asks
 // for one, and until when it counts: a holder that never released it does not block probes past
@@ -565,7 +596,7 @@ export const acquireProviderLease = async (params: {
   /** Ranks the waiter as a command once it has waited in line for the aging time above. */
   ages?: boolean;
   /** Parks a waiter that finds the lease held; given what it left last time, returns what it leaves now. */
-  park?: (left: string | null) => string;
+  park?: (left: string | null) => string | Promise<string>;
 }): Promise<ProviderLeaseTurn> => {
   const reply = await enterLeaseLine(params.resource, params.waiter, params.priority, params.ages === true);
   if (!Array.isArray(reply)) throw new Error("The provider lease line returned no position");
@@ -578,6 +609,8 @@ export const acquireProviderLease = async (params: {
     left,
     parked: false,
     behindProbe: false,
+    aheadForMs: 0,
+    behindParked: false,
   } as const;
   if (breaker === BREAKER_OPEN) return busy;
   const probe = breaker === BREAKER_PROBE;
@@ -611,12 +644,22 @@ export const acquireProviderLease = async (params: {
   if (!params.park || probe) return busy;
   // A waiter next in line whose lease the holder released while it parked would wait for a wake
   // that already happened, so it asks once more after parking. Every later release wakes it.
-  const leaves = params.park(left);
-  const position = await parkInLeaseLine(params.resource, params.waiter, leaves);
+  const leaves = await params.park(left);
+  const { position, aheadForMs, behindParked } = await parkInLeaseLine(params.resource, params.waiter, leaves);
   if (position < 0) return busy;
   if (position === 0) lock = await take();
   if (lock) return { lock, place: Number(reply[3]), retryAfterMs: null, left: leaves };
-  return { ...busy, parked: true };
+  return { ...busy, parked: true, aheadForMs, behindParked };
+};
+
+/**
+ * Wakes the waiter next in line when nobody holds the lease, for a waiter behind it: a parked waiter
+ * is woken by a release, and the one it waited for may have gone without one, for example because
+ * its process ended. While the lease is held, its release does that.
+ */
+export const wakeFreeProviderLease = async (resource: string): Promise<void> => {
+  const lock = await mailProviderOperationMutex().acquire({ resource, ttlMs: FREE_LEASE_LOOK_MS });
+  if (lock) await releaseProviderLease(lock);
 };
 
 /**
@@ -832,6 +875,9 @@ export const providerBusyRetryAfterMs = (error: unknown): number => {
 // A person waits for the barrier for about ten seconds.
 const BARRIER_MAX_ATTEMPTS = 41;
 const BARRIER_RETRY_MS = 250;
+// It asks from memory, not through the job queue, so it is there again on time. When its process
+// ends, work that let it go first goes on this long after its next try would have been.
+const BARRIER_PRESENCE_GRACE_MS = 250;
 
 /**
  * Takes the lease of one resource for the barrier. The barrier stands in the lease line as a user
@@ -846,7 +892,7 @@ const acquireBarrierLease = async (resource: string): Promise<Lock | null> => {
   try {
     for (let attempt = 1; !lock && attempt <= BARRIER_MAX_ATTEMPTS; attempt += 1) {
       if (attempt > 1) await Bun.sleep(BARRIER_RETRY_MS);
-      await enterLeaseLine(resource, waiter, "command", false).catch(() => undefined);
+      await enterLeaseLine(resource, waiter, "command", false, BARRIER_PRESENCE_GRACE_MS).catch(() => undefined);
       lock = await mailProviderOperationMutex().acquire({ resource, ttlMs: MAIL_PROVIDER_OPERATION_LEASE_MS });
     }
     return lock;

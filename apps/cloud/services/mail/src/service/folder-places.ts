@@ -15,6 +15,10 @@ import { MAIL_PROVIDER_JOB_CONCURRENCY } from "./provider-operation-lock";
 //   before it asks for the lease; a check that finds none free gives the lease back and then waits.
 // - Nobody keeps a place while waiting for a mailbox. Whoever finds the lease held leaves the place.
 // - Nobody keeps a job slot while waiting for a mailbox. Whoever finds the lease held parks and ends.
+//
+// The line for a place is in this process's memory. A check in it therefore has a job in the queue
+// that stands in the line of another process as well, and that goes on when this process has ended
+// (`waitInside` in sync-runtime.ts).
 
 const HEARTBEAT_MS = 30_000;
 
@@ -63,6 +67,26 @@ export const waitForFolderPlace = async (heartbeat: () => Promise<void>, first =
     clearInterval(beat);
   }
   return placeTaken();
+};
+
+/** Waits in line like `waitForFolderPlace`, but leaves the line after `withinMs`; null then. */
+export const folderPlaceWithin = async (withinMs: number, first = false): Promise<FolderPlace | null> => {
+  const place = tryFolderPlace();
+  if (place) return place;
+  const turns = first ? front : line;
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const turn = () => resolve(true);
+  turns.push(turn);
+  // runtime-timer: limits the wait of a job already in flight; quiesce drains that job, so it must keep running.
+  const late = setTimeout(() => {
+    const at = turns.indexOf(turn);
+    if (at < 0) return;
+    turns.splice(at, 1);
+    resolve(false);
+  }, withinMs);
+  const came = await promise;
+  clearTimeout(late);
+  return came ? placeTaken() : null;
 };
 
 // The checks of this process that are there for an Inbox alone and have not asked its mail server yet.

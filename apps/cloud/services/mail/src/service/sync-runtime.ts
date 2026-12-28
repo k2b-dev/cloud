@@ -46,15 +46,24 @@ import { deleteAbandonedDraftAttachmentUploads } from "./draft-uploads";
 import { resolveMailExecution } from "./execution";
 import {
   addDueFolders,
+  claimFolderCheck,
   closeFolderCheck,
   dropDueFolder,
   dropDueFolders,
   dueFolderCount,
   finishDueFolder,
   nextFolderDueSince,
+  noteFolderCheckWait,
   takeDueFolder,
 } from "./folder-check-queue";
-import { type FolderPlace, startInboxCheck, tryFolderPlace, waitForFolderPlace, waitForInboxChecks } from "./folder-places";
+import {
+  type FolderPlace,
+  folderPlaceWithin,
+  startInboxCheck,
+  tryFolderPlace,
+  waitForFolderPlace,
+  waitForInboxChecks,
+} from "./folder-places";
 import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
 import {
   advanceHydrationProbe,
@@ -121,6 +130,7 @@ import {
   recordProviderTurn,
   releaseProviderLease,
   stepOutOfProviderLeaseLine,
+  wakeFreeProviderLease,
   wakeParkedProviderWaiter,
 } from "./provider-operation-lock";
 import { waitForMailProviderSlot } from "./provider-pacer";
@@ -3208,56 +3218,56 @@ const parkedFolderSyncInput = (left: string | null): SyncFolderJobInput | null =
   }
 };
 
-/**
- * Starts the check of a mailbox that ended to wait. The job that ended may still hold its key, until
- * the broker confirms the end; the check is then submitted again for as long as it `waits`.
- */
-const startFolderCheckAgain = async (input: FolderCheckInput, waits: () => Promise<boolean>): Promise<void> => {
-  const submitted = syncTasks.run(() => submitFolderCheck(input));
-  if (!submitted) throw new Error("Mail is stopping");
-  if (!(await submitted).duplicate) return;
-  const again = submitAfterEnd(async () => (await waits()) && (await submitFolderCheck(input)).duplicate);
-  void again?.catch((error) =>
-    log.warn("A Mail folder check waits for the next scheduled one", {
-      remoteResourceId: input.remoteResourceId,
-      code: normalizeSyncErrorCode(error),
-    }),
-  );
-};
-
-const wakeParkedFolderCheck = async (waiter: string, left: string): Promise<void> => {
+/** Starts the check of a mailbox that parked, before its own job in the queue comes. */
+const wakeParkedFolderCheck = async (left: string): Promise<void> => {
   const parsed = folderCheckInputSchema.safeParse(JSON.parse(left));
-  if (parsed.success) await startFolderCheckAgain(parsed.data, () => providerLeaseWaiterWoken(parsed.data.remoteResourceId, waiter));
+  if (!parsed.success) return;
+  const submitted = syncTasks.run(() => submitWaitingFolderCheck(parsed.data));
+  if (!submitted) throw new Error("Mail is stopping");
+  await submitted;
 };
 
 // The checks that wait while this process probes the mail server of another mailbox, by remote
-// mailbox. They have no job; the next one starts when the probe has ended. A process that stops
-// starts none of them: their folders stay due, and the scheduler's next run starts their checks.
+// mailbox. The next one starts when the probe has ended. This only makes them faster: each has a job
+// in the queue that comes by itself, also when this process ends.
 const checksBehindProbe = new Map<string, FolderCheckInput>();
 const PROBE_LOOK_MS = 100;
 let probeLook: ReturnType<typeof setInterval> | undefined;
 
-const startNextCheckBehindProbe = (): void => {
-  if (checksBehindProbe.size > 0 && !providerProbeFree()) return;
-  const [input] = checksBehindProbe.values();
-  if (!input) {
-    clearInterval(probeLook);
-    probeLook = undefined;
-    return;
-  }
-  checksBehindProbe.delete(input.remoteResourceId);
-  startFolderCheckAgain(input, async () => !checksBehindProbe.has(input.remoteResourceId)).catch((error) =>
-    log.warn("A Mail folder check waits for the next scheduled one", {
+const stopProbeLook = (): void => {
+  clearInterval(probeLook);
+  probeLook = undefined;
+};
+
+const startWaitingCheck = async (input: FolderCheckInput): Promise<void> => {
+  try {
+    await submitWaitingFolderCheck(input);
+  } catch (error) {
+    log.warn("A waiting Mail folder check starts a few seconds later", {
       remoteResourceId: input.remoteResourceId,
       code: normalizeSyncErrorCode(error),
-    }),
-  );
+    });
+  }
+};
+
+const startNextCheckBehindProbe = (): void => {
+  const [input] = checksBehindProbe.values();
+  if (!input) return stopProbeLook();
+  if (providerProbeFree() && syncTasks.run(() => startWaitingCheck(input))) checksBehindProbe.delete(input.remoteResourceId);
 };
 
 const waitBehindProbe = (input: FolderCheckInput): void => {
   checksBehindProbe.set(input.remoteResourceId, input);
   // runtime-timer: runs only while a check waits; the callback submits through a task tracker, which quiesce gates.
   probeLook ??= setInterval(startNextCheckBehindProbe, PROBE_LOOK_MS);
+};
+
+/** A process that stops gives the checks that wait for its probe to the others at once. */
+const giveBackChecksBehindProbe = async (): Promise<void> => {
+  stopProbeLook();
+  const waiting = [...checksBehindProbe.values()];
+  checksBehindProbe.clear();
+  await Promise.all(waiting.map(startWaitingCheck));
 };
 
 /**
@@ -3271,7 +3281,7 @@ const wakeParkedFolderSync = async (waiter: string, left: string): Promise<void>
     if (account && !(await submitJmapAccountJob(account))) throw new Error("Mail is stopping");
     return;
   }
-  if (waiter.startsWith(FOLDER_CHECK_WAITER_PREFIX)) return wakeParkedFolderCheck(waiter, left);
+  if (waiter.startsWith(FOLDER_CHECK_WAITER_PREFIX)) return wakeParkedFolderCheck(left);
   const input = waiter.startsWith("sync-folder:") ? parkedFolderSyncInput(left) : null;
   if (!input) return;
   const submitted = syncTasks.run(() => syncFolderJob().submit({ coalesce: true, key: `folder:${input.folderId}`, input }));
@@ -3515,7 +3525,13 @@ const startSyncFolderJob = async (): Promise<void> => {
  * own would give it: ask, and import what is new. `oneFolder` ends the job's first turn after one
  * folder, the Inbox. A job of its own, so a Mail process on an earlier version never gets one.
  */
-const folderCheckInputSchema = z.strictObject({ remoteResourceId: z.uuid(), checkId: z.string(), oneFolder: z.boolean().optional() });
+const folderCheckInputSchema = z.strictObject({
+  remoteResourceId: z.uuid(),
+  checkId: z.string(),
+  oneFolder: z.boolean().optional(),
+  /** The wait this job ends (`noteFolderCheckWait`). */
+  wait: z.string().optional(),
+});
 type FolderCheckInput = z.infer<typeof folderCheckInputSchema>;
 
 const folderCheckJob = lazySync((sync) =>
@@ -3532,6 +3548,13 @@ const submitFolderCheck = (input: FolderCheckInput): Promise<{ duplicate: boolea
   folderCheckJob().submit({ coalesce: true, key: `folders:${input.remoteResourceId}:${input.checkId}`, input });
 
 /**
+ * Queues a job that ends the wait it names. It has a key of its own beside the job that already waits
+ * in the queue: an earlier start cannot move that one forward. The one that comes second ends at once.
+ */
+const submitWaitingFolderCheck = (input: FolderCheckInput, delayMs?: number): Promise<{ duplicate: boolean }> =>
+  folderCheckJob().submit({ key: `folders:${input.remoteResourceId}:${input.wait}`, input, ...(delayMs ? { delayMs } : {}) });
+
+/**
  * Mailboxes that one process checks at once. A check in its job slot works on a folder, waits for the
  * pacer, which lets a mailbox start five operations a second, or waits for one of the places in which
  * a process works on folders (folder-places.ts); then every place is at work. A check whose mailbox
@@ -3542,11 +3565,21 @@ export const FOLDER_CHECK_CONCURRENCY = 16;
 // take turns with the others, and other background work of the mailbox goes first. A mailbox of a
 // hundred quiet folders gets through in one turn.
 const FOLDER_CHECK_TURN_MS = 20_000;
-// A mailbox whose mail server did not answer before cannot park, because no release may end its wait.
-// While this process tries another such server, the check waits for the end of that try
-// (`waitBehindProbe`). While other work or another process has the mailbox, it asks again after this
-// long, with up to as much again at random.
-const FOLDER_CHECK_ASK_MS = 1_000;
+// A check that waits comes back by itself after this long, with up to as much again at random. Who it
+// waits for usually starts it sooner: the release of the mailbox, or the end of this process's probe.
+// But whoever would do that may be gone, so no wait depends on it alone.
+const FOLDER_CHECK_ASK_MS = 2_000;
+const folderCheckAskMs = (): number => FOLDER_CHECK_ASK_MS * (1 + Math.random());
+// A check that waits inside its job, for a place, says this often that it is alive. It counts as gone
+// when it said nothing for much longer. Most waits end before the first of these, so they cost the
+// queue nothing. A longer one has a job in the queue, which comes first after the short time and then
+// after one to two seconds. In another process it stands in line for a place as well, for up to as
+// long, and the check goes on where the place comes first. When the check is gone, the job goes on.
+const FOLDER_CHECK_ALIVE_EVERY_MS = 500;
+const FOLDER_CHECK_ALIVE_MS = 3_000;
+const folderCheckPlaceAskMs = (): number => folderCheckAskMs() / 2;
+// The waits of the checks that wait inside a job of this process.
+const waitsInside = new Set<string>();
 // After a folder that did not show that the mail server is back, other mailboxes probe theirs first.
 const FOLDER_CHECK_PROBE_DELAY_MS = 250;
 const folderCheckWaiter = (remoteResourceId: string): string => `${FOLDER_CHECK_WAITER_PREFIX}${remoteResourceId}`;
@@ -3627,13 +3660,18 @@ const checkDueFolder = async (
  * With the place it asks for the lease again. When other work has the lease, the check leaves its
  * place, parks in the mailbox's line and ends; the release that makes it next in line starts it again.
  *
+ * Whatever a check waits for, a job in the queue comes back for it by itself after a few seconds. A
+ * release, or the end of a probe, starts it sooner; that process may end before it does. The queue
+ * says which of the two goes on with the check (`claimFolderCheck`).
+ *
  * In that line it has the place that a job of its next folder would have, so it waits for other work
  * as long as folder jobs do. Between two folders only a command goes first.
  */
 export const runFolderCheckJob = async (
-  ctx: Pick<JobContext<FolderCheckInput>, "input" | "heartbeat" | "resubmit">,
+  ctx: Pick<JobContext<FolderCheckInput>, "input" | "attempt" | "heartbeat" | "resubmit">,
 ): Promise<FolderCheckSummary> => {
   const { remoteResourceId: resource, checkId, oneFolder } = ctx.input;
+  const input: FolderCheckInput = { remoteResourceId: resource, checkId, ...(oneFolder ? { oneFolder } : {}) };
   const summary: FolderCheckSummary = {
     folders: 0,
     failed: 0,
@@ -3654,6 +3692,47 @@ export const runFolderCheckJob = async (
       });
     return summary;
   };
+  /** Ends this turn; the job in the queue comes back by itself for the wait `id`. */
+  const comeBack = (id: string, delayMs: number): FolderCheckSummary => {
+    ctx.resubmit({ delayMs, input: { ...input, wait: id } });
+    return summary;
+  };
+  /**
+   * Waits inside the job. The broker would miss a process that ends meanwhile only after the whole
+   * delivery, so a longer wait has a second job in the queue, which goes on with the check when
+   * another process has a place first, or when this one is no longer alive. `mine` is false when it did.
+   */
+  const waitInside = async <T>(wait: () => Promise<T>): Promise<{ value: T; mine: boolean }> => {
+    let id: string | undefined;
+    let queued = false;
+    const tell = async (): Promise<void> => {
+      if (id !== undefined && queued) {
+        await noteFolderCheckWait(resource, id, { aliveForMs: FOLDER_CHECK_ALIVE_MS, renew: true });
+        return;
+      }
+      const next = crypto.randomUUID();
+      await noteFolderCheckWait(resource, next, { aliveForMs: FOLDER_CHECK_ALIVE_MS });
+      if (id !== undefined) waitsInside.delete(id);
+      id = next;
+      waitsInside.add(next);
+      await submitWaitingFolderCheck({ ...input, wait: next }, FOLDER_CHECK_ALIVE_EVERY_MS);
+      queued = true;
+    };
+    let told = Promise.resolve();
+    // runtime-timer: belongs to a job already in flight; quiesce drains that job, so it must keep running.
+    const alive = setInterval(() => {
+      told = told.then(tell).catch(() => undefined);
+    }, FOLDER_CHECK_ALIVE_EVERY_MS);
+    try {
+      const value = await wait();
+      clearInterval(alive);
+      await told;
+      return { value, mine: id === undefined || (await claimFolderCheck(resource, id, { inside: true })) === "mine" };
+    } finally {
+      clearInterval(alive);
+      if (id !== undefined) waitsInside.delete(id);
+    }
+  };
   const lineUp = async (): Promise<void> => {
     const since = await nextFolderDueSince(resource);
     if (since !== null) await placeInProviderLeaseLine(resource, waiter, since);
@@ -3664,12 +3743,25 @@ export const runFolderCheckJob = async (
   // Other work kept the check from its next folder.
   let kept = false;
   let place: FolderPlace | null = null;
-  checksBehindProbe.delete(resource);
-  // The Inboxes of all mailboxes go first. A check that is there for one lets the others go on when it
-  // asks the mail server, or when it ends, for example because other work has its mailbox.
-  const inboxDone = oneFolder ? startInboxCheck() : null;
+  // A job that the broker delivers again goes on in any case: it had taken the check over before.
+  const again = ctx.attempt > 1;
+  const wait = again ? undefined : ctx.input.wait;
+  let inboxDone: (() => void) | null = null;
   try {
-    if (!oneFolder) await waitForInboxChecks();
+    let claim = await claimFolderCheck(resource, wait, { inside: again });
+    if (claim === "waiting" && wait !== undefined) {
+      // The check waits for a place in another process, or in this one, where it is in line already.
+      if (!waitsInside.has(wait)) place = await folderPlaceWithin(folderCheckPlaceAskMs(), oneFolder);
+      if (!place) return comeBack(wait, folderCheckPlaceAskMs());
+      claim = await claimFolderCheck(resource, wait, { inside: true });
+    }
+    if (claim !== "mine") return summary;
+    checksBehindProbe.delete(resource);
+    // The Inboxes of all mailboxes go first. A check that is there for one lets the others go on when it
+    // asks the mail server, or when it ends, for example because other work has its mailbox.
+    if (oneFolder) inboxDone = startInboxCheck();
+    // Whoever has a place already waits for nobody: the Inbox checks may need that place.
+    if (!oneFolder && !place && !(await waitInside(waitForInboxChecks)).mine) return summary;
     // Another job of the mailbox, an earlier delivery of this one, or the folders' own jobs may have
     // done everything.
     if (await closeFolderCheck(resource, checkId)) {
@@ -3679,13 +3771,18 @@ export const runFolderCheckJob = async (
     await lineUp();
     for (;;) {
       const askedAt = leaseClock();
+      const waitId = crypto.randomUUID();
+      let noted = false;
       const turn = await acquireProviderLease({
         resource,
         waiter,
         priority: "sync",
         ttlMs: SYNC_LEASE_MS,
         recordTurn: false,
-        park: () => JSON.stringify(ctx.input satisfies FolderCheckInput),
+        park: async () => {
+          noted = await noteFolderCheckWait(resource, waitId);
+          return JSON.stringify({ ...input, wait: waitId } satisfies FolderCheckInput);
+        },
       });
       if (!turn.lock) {
         place?.leave();
@@ -3700,16 +3797,19 @@ export const runFolderCheckJob = async (
           if (folderIds.length > 0) await markFoldersDegraded(folderIds);
           return await end();
         }
+        if (turn.parked) {
+          if (turn.behindParked) await wakeFreeProviderLease(resource);
+          // Those before it take the mailbox, whose release starts the check, or their place runs out.
+          return comeBack(waitId, turn.aheadForMs > 0 ? Math.min(turn.aheadForMs + 1, folderCheckAskMs()) : folderCheckAskMs());
+        }
+        await noteFolderCheckWait(resource, waitId);
         if (turn.behindProbe) {
           await stepOutOfProviderLeaseLine(resource, waiter);
-          waitBehindProbe(ctx.input);
-          return summary;
+          waitBehindProbe({ ...input, wait: waitId });
         }
-        if (!turn.parked) return await end({ delayMs: FOLDER_CHECK_ASK_MS * (1 + Math.random()), oneFolder });
-        // A wake that came while this job still ran may have started no new job, so it goes on itself.
-        if (await providerLeaseWaiterWoken(resource, waiter)) return await end({ delayMs: 0, oneFolder });
-        return summary;
+        return comeBack(waitId, folderCheckAskMs());
       }
+      if (noted) await claimFolderCheck(resource, waitId, { inside: true });
       if (turn.left !== null) kept = true;
       turnEndsAt ??= performance.now() + FOLDER_CHECK_TURN_MS;
       // A check that waited for its mailbox and still needs a place keeps its turn until the place
@@ -3774,7 +3874,9 @@ export const runFolderCheckJob = async (
           await ctx.heartbeat();
           if (reserved) await keepProviderLeaseTurn(resource, waiter);
         };
-        place = await waitForFolderPlace(beat, reserved || oneFolder === true);
+        const waited = await waitInside(() => waitForFolderPlace(beat, reserved || oneFolder === true));
+        place = waited.value;
+        if (!waited.mine) return summary;
       } else if (ended !== "again") return await end({ delayMs: probing ? FOLDER_CHECK_PROBE_DELAY_MS : 0 });
     }
   } finally {
@@ -4756,6 +4858,8 @@ export const startFolderSyncRuntime = async (): Promise<void> => {
 };
 
 export const stopFolderSyncRuntime = async (): Promise<void> => {
+  folderCheckJobWorker?.stop();
+  await giveBackChecksBehindProbe();
   await stopRuntimeJobs(
     syncTasks,
     [folderCheckJobWorker, syncFolderJobWorker].filter((worker): worker is Worker => worker !== undefined),
@@ -5421,8 +5525,8 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
     stopHydrationPublisher();
     stopFolderSyncActivityReport();
     for (const worker of [rediscoveryJobWorker, folderCheckJobWorker, syncFolderJobWorker, hydrationJobWorker]) worker?.stop();
+    await giveBackChecksBehindProbe();
     syncTasks.close();
-    checksBehindProbe.clear();
     try {
       await stopRuntimeResources([
         () =>

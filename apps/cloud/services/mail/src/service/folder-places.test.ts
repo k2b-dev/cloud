@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { type FolderPlace, startInboxCheck, tryFolderPlace, waitForFolderPlace, waitForInboxChecks } from "./folder-places";
+import {
+  type FolderPlace,
+  folderPlaceWithin,
+  startInboxCheck,
+  tryFolderPlace,
+  waitForFolderPlace,
+  waitForInboxChecks,
+} from "./folder-places";
 import { MAIL_PROVIDER_JOB_CONCURRENCY } from "./provider-operation-lock";
 
 const quiet = async () => undefined;
@@ -43,6 +50,22 @@ describe("places for folders", () => {
     first.leave();
     held.push(await waiting[1]!);
     expect(order).toEqual(["first", "second"]);
+  });
+
+  test("who waits only for a while leaves the line, and the place goes to the one behind", async () => {
+    jest.useFakeTimers();
+    takeAll();
+    const short = folderPlaceWithin(1_000);
+    const long = waitForFolderPlace(quiet);
+    jest.advanceTimersByTime(1_000);
+    expect(await short).toBeNull();
+    const inTime = folderPlaceWithin(1_000, true);
+    held.pop()!.leave();
+    held.push((await inTime)!);
+    jest.advanceTimersByTime(1_000);
+    held.pop()!.leave();
+    held.push(await long);
+    expect(tryFolderPlace()).toBeNull();
   });
 
   test("those that ask for the front of the line get the next places, in the order in which they came", async () => {

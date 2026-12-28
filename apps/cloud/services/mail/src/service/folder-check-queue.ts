@@ -20,6 +20,13 @@ import { redis } from "@k2b/cloud";
 // entry for every key it has ever seen, so a new id each time would fill it up. When a job has
 // still not ended at the broker once the one after it has, such as after a crash, the next job
 // joins it, and the folders wait until it runs again or for the scheduler's next round.
+//
+// A check that waits always has a job in the queue that comes by itself after a few seconds. What it
+// waits for may start another job sooner, and is never the only thing that does: the process that
+// would give the sign may have ended. `job` therefore also names the wait (`waits`). Both jobs carry
+// its id, the one that runs first takes the check over, and the other finds another id and ends. A
+// check that waits inside its job keeps saying that it is alive (`alive`), and until it stops
+// saying so, the job in the queue goes on only when it has a place in another process.
 
 const QUEUE_TTL_MS = 10 * 60_000;
 
@@ -79,6 +86,68 @@ const closeScript = `
   if redis.call("HGET", KEYS[3], "id") == ARGV[1] then redis.call("HSET", KEYS[3], "ended", "1") end
   return 1
 `;
+
+// KEYS: job. ARGV: id of the wait, how long the check counts as alive, "1" for a new wait. A check
+// that another job took over does not renew its wait. Returns whether the wait is this check's.
+const waitScript = `
+  if ARGV[3] ~= "1" and redis.call("HGET", KEYS[1], "waits") ~= ARGV[1] then return 0 end
+  local time = redis.call("TIME")
+  local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
+  redis.call("HSET", KEYS[1], "waits", ARGV[1], "alive", now + tonumber(ARGV[2]))
+  return 1
+`;
+
+// KEYS: job. ARGV: id of the wait a job was queued for, or empty for a job that the scheduler
+// queued; "1" to go on although the check waits inside a job that is alive. Returns 1 when the caller
+// goes on with the check, 0 when another job does, and 2 when the check waits inside such a job.
+const claimScript = `
+  local waits = redis.call("HGET", KEYS[1], "waits")
+  if waits and ARGV[1] ~= "" and waits ~= ARGV[1] then return 0 end
+  if waits and waits ~= "" and ARGV[2] ~= "1" then
+    local time = redis.call("TIME")
+    local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
+    if tonumber(redis.call("HGET", KEYS[1], "alive") or 0) > now then return 2 end
+  end
+  if waits then redis.call("HSET", KEYS[1], "waits", "", "alive", 0) end
+  return 1
+`;
+
+/**
+ * Notes that the check waits, under an id that its jobs in the queue carry. `aliveForMs` is set by a
+ * check that waits inside its job, and `renew` says that it still does; false means that another job
+ * took the check over.
+ */
+export const noteFolderCheckWait = async (
+  remoteResourceId: string,
+  waitId: string,
+  options: { aliveForMs?: number; renew?: boolean } = {},
+): Promise<boolean> =>
+  Number(
+    await redis.send("EVAL", [
+      waitScript,
+      "1",
+      queueKeys(remoteResourceId)[2],
+      waitId,
+      String(options.aliveForMs ?? 0),
+      options.renew ? "0" : "1",
+    ]),
+  ) === 1;
+
+/**
+ * Asks to go on with the check: "mine", "taken" when another job goes on or went on with it, or
+ * "waiting" when it waits inside a job that is alive. With `inside` that does not matter: the check
+ * itself goes on, or a job that has what it waits for.
+ */
+export const claimFolderCheck = async (
+  remoteResourceId: string,
+  waitId: string | undefined,
+  options: { inside?: boolean } = {},
+): Promise<"mine" | "taken" | "waiting"> => {
+  const reply = Number(
+    await redis.send("EVAL", [claimScript, "1", queueKeys(remoteResourceId)[2], waitId ?? "", options.inside ? "1" : "0"]),
+  );
+  return reply === 1 ? "mine" : reply === 2 ? "waiting" : "taken";
+};
 
 /**
  * Adds folders that are due, in this order after the ones already waiting. Returns the id of the
