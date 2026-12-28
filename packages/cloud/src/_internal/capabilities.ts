@@ -2027,7 +2027,14 @@ const schemaEvolutionIssues = (previous: JsonSchema, next: JsonSchema, path: str
     return issues;
   }
   if (previous.type !== "object" || next.type !== "object") {
-    return schemasMatch(previous, next) ? [] : [`${path} changed`];
+    // A higher maximum still accepts every number the earlier one did; nothing else about the value may change with it.
+    const raised =
+      direction === "input" &&
+      typeof previous.maximum === "number" &&
+      typeof next.maximum === "number" &&
+      next.maximum > previous.maximum &&
+      schemasMatch({ ...previous, maximum: next.maximum }, next);
+    return raised || schemasMatch(previous, next) ? [] : [`${path} changed`];
   }
   const issues: string[] = [];
   const previousRest = { ...previous };

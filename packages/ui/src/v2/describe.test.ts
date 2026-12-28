@@ -30,6 +30,17 @@ const outline = (markup: string) => {
 const fixture = (name: keyof typeof fixtures) => outline(renderToString(() => createComponent(fixtures[name], {})));
 
 describe("describeV2", () => {
+  test("names the tiles of a Pending, the one whose filter is set, and one that loads", async () => {
+    const { Pending } = await import("./index");
+    const items = [
+      { label: "Angebote", count: 3, amount: "120,00 €", due: { label: "Heute" }, href: "#alle", current: true },
+      { label: "Klebeband", detail: "Lager", href: "#lager" },
+    ];
+    const text = (props: Parameters<typeof Pending>[0]) => outline(renderToString(() => createComponent(Pending, props)));
+    expect(text({ label: "Anstehend", items })).toContain('Pending "Anstehend": 3 Angebote · 120,00 € · Heute ✓, Klebeband');
+    expect(text({ label: "Anstehend", items: [], loading: true })).toContain('Pending "Anstehend" loading');
+  });
+
   test("names the tinted chips of a status row's statement", async () => {
     const { Chip, StatusRow } = await import("./index");
     const text = outline(

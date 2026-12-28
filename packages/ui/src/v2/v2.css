@@ -5668,103 +5668,203 @@
 .k2-ui .k2-group .k2-table td:first-child {
   padding-left: var(--k2-edge);
 }
-/* Pending belongs to the scrolling content. A hint without a number leaves no empty count column. */
-.k2-ui .k2-sec:has(> .k2-pending) {
+/* ── Pending: work above a list as calm tiles, each one target; a tile may set a filter and take it away ───────
+   The room of the section decides the columns, never the window or the words, so the server and the browser draw the
+   same. Every tile is one column wide. It scrolls with the content. */
+.k2-ui .k2-pending {
   container: k2-pending / inline-size;
   flex: none;
+  min-width: 0;
+  padding-block: 16px 8px;
 }
-.k2-ui .k2-pending-item {
-  display: contents;
+.k2-ui .k2-pending-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-inline: var(--k2-edge);
 }
-.k2-ui .k2-pending-item .k2-row-l1 {
+/* as high as two lines need, also with one, so a placeholder is as high as any tile that takes its place */
+.k2-ui .k2-pending-tile {
   display: flex;
+  align-items: center;
   min-width: 0;
+  box-sizing: border-box;
+  font: var(--k2-t-row);
+  min-height: max(56px, calc(1lh + 35px));
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n50);
 }
-.k2-ui .k2-pending-item .k2-row-title {
-  flex: 0 1 auto;
-}
-.k2-ui .k2-pending-item .k2-row-meta {
-  flex: 1 0 0%;
-  min-width: min(8em, 40%);
-}
-.k2-ui .k2-pending-title,
-.k2-ui .k2-pending-info {
-  display: inline-flex;
+.k2-ui .k2-pending-target {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
   gap: 10px;
-  max-width: 100%;
-  vertical-align: top;
-  align-items: baseline;
-  font-variant-numeric: tabular-nums;
-}
-.k2-ui .k2-pending-info {
-  gap: 12px;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 9px 12px;
+  appearance: none;
+  border: 0;
+  border-radius: inherit;
+  background: none;
   color: var(--k2-text);
-  white-space: nowrap;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
 }
-.k2-ui .k2-pending-info [data-due] {
-  color: var(--k2-muted);
+.k2-ui .k2-pending-tile[data-opens] > .k2-pending-target {
+  cursor: pointer;
 }
-.k2-ui .k2-pending-info [data-due="warn"] {
-  color: var(--k2-warn-ink);
-}
-.k2-ui .k2-pending-info [data-due="bad"] {
-  color: var(--k2-bad);
-}
-.k2-ui .k2-pending-count {
+/* the symbol stands on the first line, and in the middle of a single one */
+.k2-ui .k2-pending-symbol {
   flex: none;
-  min-width: var(--k2-pending-count);
-  text-align: end;
-  font-weight: 600;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 1lh;
+  color: var(--k2-subtle);
 }
-.k2-ui .k2-pending-label {
+.k2-ui .k2-pending-target[data-single] > .k2-pending-symbol {
+  align-self: center;
+}
+.k2-ui .k2-pending-symbol > .k2-icon {
+  font-size: 20px;
+}
+.k2-ui .k2-pending-symbol > .k2-mk {
+  width: 20px;
+  height: 20px;
+}
+.k2-ui .k2-pending-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.k2-ui .k2-pending-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
   min-width: 0;
   white-space: nowrap;
+}
+.k2-ui .k2-pending-line[data-quiet] {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui :is(.k2-pending-label, .k2-pending-detail) {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.k2-ui .k2-pending-item > .k2-row:is(:focus-within, :has([aria-expanded="true"])) {
-  background: var(--k2-n50);
+.k2-ui .k2-pending-label {
+  font-weight: 500;
+}
+.k2-ui .k2-pending-label > b {
+  font-weight: 650;
+}
+.k2-ui .k2-pending-amount {
+  flex: none;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* the due text ends below the amount; without a detail before it, it starts at the left */
+.k2-ui .k2-pending-due {
+  flex: none;
+}
+.k2-ui .k2-pending-detail + .k2-pending-due {
+  margin-inline-start: auto;
+}
+.k2-ui .k2-pending-due[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.k2-ui :is(.k2-pending-due, .k2-pending-symbol)[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-pending-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+.k2-ui .k2-pending-end {
+  flex: none;
+  margin-inline-end: 8px;
+}
+.k2-ui .k2-pending-target:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-pending-tile[data-opens]:has(> .k2-pending-target:is(:focus-visible, :active)) {
+  background: var(--k2-n100);
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-pending-item > .k2-row:hover {
-    background: var(--k2-n50);
+  .k2-ui .k2-pending-tile[data-opens]:hover {
+    background: var(--k2-n100);
   }
 }
-.k2-ui .k2-pending-item > .k2-row {
-  border-bottom: 0;
+/* the filter of this tile is set: a darker surface and a cross. The second line keeps 4.5:1 on it. */
+.k2-ui .k2-pending-tile[data-set] {
+  background: var(--k2-n200);
 }
-@container k2-pending (width < 480px) {
-  .k2-ui .k2-pending-item .k2-row-l1 {
-    flex-direction: column;
-    align-items: stretch;
+.k2-ui .k2-pending-tile[data-set]:has(> .k2-pending-target:is(:focus-visible, :active)) {
+  background: var(--k2-n300);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-pending-tile[data-set]:hover {
+    background: var(--k2-n300);
   }
-  .k2-ui .k2-pending-item .k2-row-meta {
-    flex: none;
-  }
-  .k2-ui .k2-pending-title {
+}
+.k2-ui .k2-pending-tile[data-set] .k2-pending-line[data-quiet] {
+  color: var(--k2-n600);
+}
+.k2-ui .k2-pending-tile[data-set] .k2-pending-symbol:not([data-tone]) {
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-pending-tile[data-set] .k2-pending-due[data-tone="warn"] {
+  color: color-mix(in srgb, var(--k2-warn-ink) 75%, var(--k2-text));
+}
+/* placeholders after the first show with their column; "Show more" only in a narrow section */
+.k2-ui .k2-pending-tile:is([data-place="2"], [data-place="3"], [data-more]) {
+  display: none;
+}
+@container k2-pending (width < 520px) {
+  .k2-ui .k2-pending-grid {
     gap: 6px;
   }
-  .k2-ui .k2-pending-count {
-    min-width: 0;
+  .k2-ui .k2-pending-grid:not([data-open]) > .k2-pending-tile[data-folded] {
+    display: none;
+  }
+  .k2-ui .k2-pending-tile[data-more] {
+    display: flex;
   }
 }
-@container k2-pending (min-width: 760px) {
-  .k2-ui .k2-pending[data-columns="2"] {
-    display: grid;
+@container k2-pending (width >= 880px) {
+  .k2-ui .k2-pending-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(var(--k2-pending-rows), auto);
-    grid-auto-flow: column;
   }
-  /* A detail that would get less than five letters clears the line entirely. The title still has its tooltip. */
-  .k2-ui .k2-pending[data-columns="2"] .k2-row-l1 {
-    flex-wrap: wrap;
-    row-gap: 8px;
-    height: 1lh;
-    overflow: clip;
-    overflow-clip-margin: 4px;
+  .k2-ui .k2-pending-tile[data-place="2"] {
+    display: flex;
   }
-  .k2-ui .k2-pending[data-columns="2"] .k2-row-meta {
-    min-width: 5em;
+}
+/* four tiles never stand as three and one */
+@container k2-pending (width >= 1560px) {
+  .k2-ui .k2-pending-grid:not([data-four]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .k2-ui .k2-pending-tile[data-place="3"] {
+    display: flex;
+  }
+}
+@container k2-pending (width >= 2340px) {
+  .k2-ui .k2-pending-grid,
+  .k2-ui .k2-pending-grid:not([data-four]) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -6156,7 +6256,6 @@
 .k2-ui .k2-group-row-count {
   color: var(--k2-subtle);
   font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
 }
 /* The count belongs to the title. Keep a group total on the far edge, even with more columns off screen. */
 .k2-ui .k2-group-row[data-summary] {
@@ -6167,7 +6266,6 @@
 }
 .k2-ui .k2-group-row-meta {
   margin-inline-start: auto;
-  font-variant-numeric: tabular-nums;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -9004,6 +9102,9 @@
   white-space: nowrap;
   flex: none;
   color: var(--k2-text);
+}
+.k2-ui .k2-btn-label.k2-even {
+  font-variant-numeric: tabular-nums;
 }
 /* A neutral fill with a matching edge keeps the same box as the other variants and their focus rings. */
 .k2-ui .k2-btn:where(:not([data-variant]), [data-variant="secondary"]):where(:not([data-danger], :disabled, [aria-disabled="true"])):active {
@@ -19691,8 +19792,19 @@
   flex: none;
   height: var(--k2-h-control-small);
 }
-/* the end fade of a column gives way while the bar stands at its bottom: it would wash the bar out */
-.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+/* the end fade of a column gives way while a floating bar stands at its bottom, the save bar or the bar of what is
+   chosen: the mask covers everything in the column and would wash the bar out. The bar of a list in a column of
+   another pane (below) stands at the bottom of that outer column, so the rule names the paths down to it; never a
+   search through everything the column holds, which the browser would repeat with every change in it */
+.k2-ui
+  .k2-split
+  > .k2-pane
+  > .k2-scroll:has(
+    > .k2-unsaved,
+    > .k2-selbar[data-on],
+    > .k2-pane > .k2-scroll > .k2-selbar[data-on],
+    > .k2-split > .k2-pane > .k2-scroll > .k2-selbar[data-on]
+  ) {
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -24590,6 +24702,8 @@
   .k2-ui .k2-fed-field > .k2-input > input,
   .k2-ui .k2-input[data-tags] > .k2-chip,
   .k2-ui .k2-input > :is(input, textarea, .k2-time-seg, .k2-time-sep),
+  /* the filter line sets its field's role by a heavier rule, so it is named with its weight */
+  .k2-ui .k2-fbar[data-search] .k2-fbar-search input,
   .k2-ui .k2-code > input,
   .k2-ui .k2-code-box {
     font-size: 16px;

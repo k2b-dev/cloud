@@ -32,6 +32,9 @@ const allowed: Record<string, number> = {
   "inputs/qr-messages.ts": 884, // 707 B shared with the original scanner.
   "motion.ts": 263, // 210 B for the shared reduced-motion preference.
   "inputs/signature.ts": 5_335, // 4,268 B for the shared signature format, parser and PNG export.
+  // How a tile of `Pending` stays the same one, with its focus, when the list is made again.
+  "internal/focus-return.ts": 728, // 582 B: whether a control that gets the focus back shows its ring, measured 27.12.2026
+  "internal/keyed-for.tsx": 787, // 629 B: a list that keeps the element of an equal item, measured 27.12.2026
   // Both entry points draw the same illustrations and inline actions without importing one another's surfaces.
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
@@ -299,6 +302,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // An open menu stays on its side of the button while the page moves a little, and a second right-click finds the side
 // anew (#6799). Every `Menu` needs this. Measured 27.12.2026 against main 63599a4f5f: 71 733 bytes, with it 72 607 (874
 // more). The reserve stays.
+// A button that names a changing day or number keeps its width (`evenDigits`, a class on its words). Measured 27.12.2026
+// against main 9a83476bd8: 72 607 bytes, with it 72 636 (29 more). The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -339,7 +344,8 @@ const leanBudget =
   100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
   636 +
   63 +
-  874;
+  874 +
+  29;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -494,7 +500,9 @@ test("Board brings the board along, and only it", async () => {
 // main c4810efd4b: 6,188 B, with it 6,243 B (55 more).
 // The tip of a symbol instead of the browser's title (its listener 549 B, the button's words for it 165 B): measured
 // 23.12.2026: 6,184 B, with it 6,898 B (714 more).
-const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714;
+// Words with a changing day or number keep their width (`evenDigits`, a class on the label): measured 27.12.2026 against
+// main 9a83476bd8: 6,948 B, with it 6,977 B (29 more). The reserve stays.
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714 + 29;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
@@ -520,9 +528,10 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // 23.12.2026 for the flat viewer: shell 14,280 B, frame 70,423 B (type signs, the picture surface with its own scale
 // menu, the file list, tools in the head or on a strip of their own). With the motif of a frame that failed to load
 // (1.8 KB) and the tip of its button (715 B) the shell measured 16,817 B the same day. Measured 24.12.2026 with its place
-// above an open dialog (#6703): frame 73,985 B.
+// above an open dialog (#6703): frame 73,985 B. Measured 27.12.2026 with Enter in its fields kept from a form around
+// the viewer (#7032): frame 77,940 B, 245 B of it for that rule.
 const lightboxShellBudget = Math.ceil(16_817 * 1.1);
-const lightboxFrameBudget = Math.ceil(73_985 * 1.05);
+const lightboxFrameBudget = Math.ceil(77_940 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
   "content/file-view-preview.ts",

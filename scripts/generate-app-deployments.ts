@@ -4,15 +4,17 @@ import { createHash } from "node:crypto";
 import { appKeyFingerprint, deriveAppPublicKey } from "../packages/cloud/src/app-key";
 import { env } from "../packages/cloud/src/config/env";
 import fixtures from "./fixtures/development-app-keys.json";
-import { appIds, devServiceName } from "./workspace";
+import { appIds, devServiceName, releasedAppIds } from "./workspace";
 
 const root = new URL("..", import.meta.url).pathname;
 const appKeyFile = "CLOUD_APP_KEY_FILE";
 if (!env.$specs.CLOUD_APP_KEY.secretFile || !env.$specs.CLOUD_CORE_INTERNAL_ORIGIN) throw new Error("App bootstrap registry is incomplete");
 const appEnvironment = [appKeyFile, "CLOUD_CORE_INTERNAL_ORIGIN"];
 
-export const renderAppDeployment = (template: string, development: boolean): string => {
-  const ids = appIds(root).filter((id) => id !== "core" && id !== "gateway");
+/** `released`: the applications of the production file. Its template may already hold one that is not released yet. */
+export const renderAppDeployment = (template: string, development: boolean, released = releasedAppIds(root)): string => {
+  const all = appIds(root).filter((id) => id !== "core" && id !== "gateway");
+  const ids = development ? all : all.filter((id) => released.includes(id));
   const sections = template.split(/(?=^  (?:app-[a-z0-9-]+|gateway):\n)/m);
   const output = sections
     .map((section) => {
@@ -23,8 +25,9 @@ export const renderAppDeployment = (template: string, development: boolean): str
           section = section.replace(/(      APP_ID: core\n)/, "$1      CLOUD_DEV_APP_KEYS: true\n");
         return section;
       }
-      const id = ids.find((id) => devServiceName(id) === service);
+      const id = all.find((id) => devServiceName(id) === service);
       if (!id) throw new Error(`Unknown deployment service ${service}`);
+      if (!ids.includes(id)) return "";
       if (/^    (?:secrets|depends_on):/m.test(section))
         throw new Error(`${service}: bootstrap secrets and dependencies are generator-owned`);
       const environment = development

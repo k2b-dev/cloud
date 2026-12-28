@@ -64,7 +64,10 @@ export type CalendarPage = {
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
   clock?: ManualClock;
+  /** The application wants to go there, so the page adds the next `go`. */
   setPlace: (place: TimeCalendarPlace) => void;
+  /** Only gives a place back, as an address or a store does. */
+  giveBack: (place: TimeCalendarPlace) => void;
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
   setOmitted: (omitted: Record<string, number> | undefined) => void;
@@ -115,6 +118,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [steps, setSteps] = createSignal(scene.steps);
   const clock = scene.manual ? manualClock() : undefined;
   const [open, setOpen] = createSignal(scene.open);
+  let go = 0;
   const page: CalendarPage = {
     places: [],
     known: place(),
@@ -124,7 +128,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     opened: [],
     days: [],
     checks: [],
-    setPlace: (next) => {
+    setPlace: (next) => page.giveBack({ ...next, go: ++go }),
+    giveBack: (next) => {
       page.known = next;
       setPlace(next);
     },
@@ -182,7 +187,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
             ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
                 page.known = next;
                 page.places.push([next, history]);
-                if (scene.remembers) page.setPlace({ ...next, ...scene.remembers });
+                if (scene.remembers) page.giveBack({ ...next, ...scene.remembers });
               })
             : undefined
         }

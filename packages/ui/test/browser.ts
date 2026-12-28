@@ -995,6 +995,52 @@ export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Pro
   }, theme);
 
 /**
+ * Scrolls a table that draws only the rows in and near its view from the top to its end and calls `read` at each place.
+ * A busy engine can draw the rows of a new place later than two frames after the scroll (#6799), so each place waits
+ * until no spacer shows below the head, and the last one also until the last row stands: the one the table's
+ * `aria-rowcount` names. The table stands where it stood afterwards.
+ */
+export const readThroughRows = async (scroller: Locator, read: () => Promise<void>): Promise<void> => {
+  const page = scroller.page();
+  const element = await scroller.elementHandle();
+  const start = await scroller.evaluate((view) => view.scrollTop);
+  const scrollTo = async (top: number) => {
+    await scroller.evaluate((view, top) => {
+      view.scrollTop = top;
+    }, top);
+    await page.waitForFunction((view) => {
+      if (!(view instanceof HTMLElement)) return false;
+      const box = view.getBoundingClientRect();
+      const from = Math.max(box.top, view.querySelector("thead")?.getBoundingClientRect().bottom ?? box.top);
+      const to = box.top + view.clientTop + view.clientHeight;
+      return Array.from(view.querySelectorAll(".k2-virtual-gap")).every((gap) => {
+        const rect = gap.getBoundingClientRect();
+        return Math.min(rect.bottom, to) - Math.max(rect.top, from) <= 1;
+      });
+    }, element);
+  };
+  // Half a view at a time, so the head never hides a row that no other place shows.
+  for (let top = 0; ; ) {
+    await scrollTo(top);
+    const { height, end } = await scroller.evaluate((view) => ({
+      height: view.clientHeight,
+      end: view.scrollHeight - view.clientHeight,
+    }));
+    if (!height) throw new Error("readThroughRows: the table has no view to scroll");
+    if (top >= end) break;
+    await read();
+    top += Math.ceil(height / 2);
+  }
+  await page.waitForFunction((view) => {
+    const table = view?.querySelector("table[aria-rowcount]");
+    const count = Number(table?.getAttribute("aria-rowcount") ?? 0);
+    return count <= 0 || Boolean(table?.querySelector(`tr[aria-rowindex="${count}"]`));
+  }, element);
+  await read();
+  await scrollTo(start);
+};
+
+/**
  * Moves the pointer onto `position` inside `target` without scrolling, after checking that the target is the
  * element there, as `hover()` does. Use it where a test compares boxes in viewport coordinates around a hover:
  * `Locator.hover()` retries a failed actionability check with its own `scrollIntoView` (`block: "end"`, then
