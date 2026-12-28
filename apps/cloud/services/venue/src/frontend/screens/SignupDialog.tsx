@@ -21,7 +21,7 @@ import {
   usePhone,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import {
   ALREADY_SIGNED_UP,
@@ -182,6 +182,18 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   };
   const own = (slot: UpcomingSlot): ShiftAssignment | undefined =>
     slot.assignments.find((assignment) => assignment.userId === props.userId);
+  /** The change of a shift that failed last: the person wanted to have it (`joined`) or not to have it. */
+  const [failedChange, setFailedChange] = createSignal<{ key: string; joined: boolean }>();
+  // What went wrong stands until a read shows the shift the way the person wanted it: a change whose answer got lost can
+  // still have been made, and so can one that is refused because an earlier try made it.
+  createEffect(() => {
+    const change = failedChange();
+    if (!change) return;
+    const slot = slots().get(change.key);
+    if ((slot !== undefined && own(slot) !== undefined) !== change.joined) return;
+    setFailedChange(undefined);
+    setPlanError(undefined);
+  });
   const joined = (slot: UpcomingSlot) => own(slot) !== undefined || taken().has(slotActionKey(slot));
   /** Refused, or nobody knows whether it happened: read again who has which shift, here and on the page. */
   const readAfterFailure = () => {
@@ -202,6 +214,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       await settle();
     });
     if (done || planError() === undefined) return;
+    setFailedChange({ key, joined: true });
     await readAfterFailure();
   };
   const leave = async (slot: UpcomingSlot, assignment: ShiftAssignment) => {
@@ -217,7 +230,9 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       await refreshSlots();
       await settle();
     });
-    if (!done && planError() !== undefined) await readAfterFailure();
+    if (done || planError() === undefined) return;
+    setFailedChange({ key: slotActionKey(slot), joined: false });
+    await readAfterFailure();
   };
   /** What a row says about its places: how many are free, that the person has one, or that none is left. */
   const places = (slot: UpcomingSlot) => {

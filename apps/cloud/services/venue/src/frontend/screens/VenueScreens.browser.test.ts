@@ -919,6 +919,77 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
+  // The change was made, and only its answer is missing: the first read that shows it settles it.
+  for (const deed of ["take", "leave"] as const)
+    for (const way of [
+      "the read after it shows it",
+      "that read is lost too",
+      "it is made after that read, and the next try is refused",
+    ] as const)
+      test(`a shift to ${deed} whose change got no answer is not called uncertain any more once it is there: ${way}`, async () => {
+        const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
+        try {
+          const state = { mine: new Set<string>(), full: new Set<string>() };
+          await answerShifts(tab, state);
+          let lostReads = 0;
+          await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) => (lostReads-- > 0 ? route.abort() : route.fallback()));
+          const make = (kind: "take" | "leave") =>
+            kind === "take" ? state.mine.add(`Temp01:${SHIFT_DAY}`) : state.mine.delete(`Temp01:${SHIFT_DAY}`);
+          let tries = 0;
+          const change = (kind: "take" | "leave") => (route: Route) => {
+            if (route.request().method() === "GET") return route.fallback();
+            if (kind !== deed) {
+              make(kind);
+              return route.fallback();
+            }
+            tries += 1;
+            if (tries === 2)
+              return deed === "take"
+                ? route.fulfill({ status: 400, json: { code: ALREADY_SIGNED_UP, message: "You are already signed up for this shift" } })
+                : route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Assignment not found" } });
+            if (!way.startsWith("it is made after")) make(kind);
+            if (way === "that read is lost too") lostReads = 1;
+            return route.fulfill({ status: 504, json: { code: "upstream_timeout" } });
+          };
+          await tab.route("**/templates/Temp01/signup", change("take"));
+          await tab.route("**/assignments/*", change("leave"));
+          await tab.getByRole("button", { name: "Eintragen" }).first().click();
+          const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+          const unsure = dialog.getByRole("status").getByText(UNCLEAR);
+          const row = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Mittagstheke" }).first();
+          const [take, leave] = [row.getByRole("button", { name: "Übernehmen" }), row.getByRole("button", { name: "Austreten" })];
+          const ready = () => row.locator('[aria-busy="true"]').waitFor({ state: "detached" });
+          const press = async () => {
+            await ready();
+            if (deed === "take") return take.click();
+            await leave.click();
+            await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+          };
+          if (deed === "leave") {
+            await take.click();
+            await leave.waitFor();
+          }
+          await press();
+          if (way === "that read is lost too") {
+            await unsure.waitFor();
+            await dialog.getByText("Laden fehlgeschlagen").waitFor();
+            await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+          } else if (way.startsWith("it is made after")) {
+            await unsure.waitFor();
+            await tab.waitForTimeout(700); // fixed wait: a row takes no press right after the question closed
+            make(deed);
+            await press();
+          }
+          await (deed === "take" ? leave : take).waitFor();
+          await ready();
+          expect(await dialog.getByRole("status").filter({ hasText: /\S/ }).count()).toBe(0);
+          expect(tries).toBe(way.startsWith("it is made after") ? 2 : 1);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
   // The same button takes a shift and then leaves it, and the question before leaving closes over the rows.
   for (const view of [desktop, phone])
     test(`at ${view.width} px one press too many on a shift neither leaves it again nor takes another`, async () => {
