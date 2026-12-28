@@ -1,0 +1,63 @@
+import { afterEach, describe, expect, jest, test } from "bun:test";
+import { type FolderPlace, tryFolderPlace, waitForFolderPlace } from "./folder-places";
+import { MAIL_PROVIDER_JOB_CONCURRENCY } from "./provider-operation-lock";
+
+const quiet = async () => undefined;
+
+describe("places for folders", () => {
+  let held: FolderPlace[] = [];
+  const takeAll = (): void => {
+    held = Array.from({ length: MAIL_PROVIDER_JOB_CONCURRENCY }, () => tryFolderPlace()!);
+  };
+  afterEach(() => {
+    jest.useRealTimers();
+    for (const place of held) place.leave();
+    held = [];
+  });
+
+  test("there are as many as folder jobs a process runs, and a place that is left twice is free once", () => {
+    takeAll();
+    expect(held.every(Boolean)).toBeTrue();
+    expect(tryFolderPlace()).toBeNull();
+    held[0]!.leave();
+    held[0]!.leave();
+    const again = tryFolderPlace();
+    expect(again).not.toBeNull();
+    expect(tryFolderPlace()).toBeNull();
+    held.push(again!);
+  });
+
+  test("they go to whoever asked first, and nobody passes the line", async () => {
+    takeAll();
+    const order: string[] = [];
+    const waiting = ["first", "second"].map(async (name) => {
+      const place = await waitForFolderPlace(quiet);
+      order.push(name);
+      return place;
+    });
+    held[0]!.leave();
+    // The place is handed on, so a check that comes now does not find it free.
+    expect(tryFolderPlace()).toBeNull();
+    const first = await waiting[0]!;
+    expect(order).toEqual(["first"]);
+    first.leave();
+    held.push(await waiting[1]!);
+    expect(order).toEqual(["first", "second"]);
+  });
+
+  test("a waiter keeps its job alive while it waits, and no longer", async () => {
+    jest.useFakeTimers();
+    takeAll();
+    let beats = 0;
+    const waiting = waitForFolderPlace(async () => {
+      beats += 1;
+      throw new Error("The delivery is gone");
+    });
+    jest.advanceTimersByTime(65_000);
+    expect(beats).toBe(2);
+    held[0]!.leave();
+    held.push(await waiting);
+    jest.advanceTimersByTime(60_000);
+    expect(beats).toBe(2);
+  });
+});
