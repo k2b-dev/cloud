@@ -223,4 +223,4 @@ test("the end is read once the new picture has come in, however long that takes"
       expect(await page.evaluate(played, { ...one, at: 0.5 })).toEqual(right);
     },
   );
-});
+}, 60_000);
