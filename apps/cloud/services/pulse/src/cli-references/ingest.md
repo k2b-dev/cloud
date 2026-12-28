@@ -20,7 +20,7 @@ path. Transfer the file to the collector's secret store without printing it.
 `--expires-at` optionally sets an ISO expiry time. Revoke a credential with
 `cld pulse source-tokens revoke importer production --yes`.
 
-For a signed-in person or agent with write access, the CLI can send a batch:
+For a signed-in person or service account with write access, the CLI can send a batch:
 
 ```sh
 cld pulse ingest --source importer --file batch.json
