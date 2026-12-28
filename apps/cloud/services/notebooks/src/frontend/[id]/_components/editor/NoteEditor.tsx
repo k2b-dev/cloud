@@ -15,6 +15,7 @@ import {
   notebookSourceFormulasExtension,
   pressMissedEditor,
 } from "@k2b/editor/markdown";
+import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import {
   linkClick,
@@ -29,7 +30,8 @@ import {
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
-import { TextEditor } from "@k2b/ui/text-editor";
+import { TextEditor, tablesIn } from "@k2b/ui/text-editor";
+import { gridLine } from "@k2b/ui/text-editor/model";
 import { type Accessor, createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
@@ -47,13 +49,13 @@ import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../serv
 import { editor } from "../../../lib/editor";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
+import { editorNoteBlocks } from "../../../lib/editor/note-blocks";
 import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
-import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
+import { notebookListOptions } from "../../../lib/editor/notebook-options";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
-import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
-import { sectionFolding } from "../../../lib/editor/section-folding";
+import { type BlockPreviewResult, createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
-import { tagBody, taggedCells } from "../../../lib/editor/tag-inline";
+import { taggedCells } from "../../../lib/editor/tag-inline";
 import {
   consumeInitialTitleSelection,
   handleSoftNoteNavigationRequests,
@@ -118,6 +120,7 @@ import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
+import { earlyChangeWaits, followEarlyPresses, holdEarlyPresses, takeEarlySelection } from "./early-input";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
@@ -128,11 +131,18 @@ import {
   type NoteNavigationTarget,
   resolveSameNotebookNoteTarget,
 } from "./note-navigation";
-import { NOTE_PREVIEW_ID } from "./note-preview";
+import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
 import { createNotePrintCopy } from "./note-print-copy";
 import { isBlankNoteText } from "./page-templates";
 import { participantCursors, presenceLocations } from "./presence-locations";
-import { keepReadingPosition, previewReadingPosition, type ReadingPosition, scrollToReadingPosition } from "./reading-position";
+import {
+  drawFirstScreen,
+  drawnAt,
+  keepReadingPosition,
+  previewReadingPosition,
+  type ReadingPosition,
+  scrollToReadingPosition,
+} from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
 import { createSyncEnded, SyncEndedBar } from "./sync-ended";
 import { createSyncStateBridge } from "./sync-state";
@@ -185,7 +195,21 @@ type EditorInstanceProps = {
   timeZone?: string;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
+  /** What the page drew the note's first view from (`early-view.ts`): the editor starts with the same. */
+  early?: EarlyBlocks | null;
 };
+
+/** The drawings of a note's blocks and the sizes of its images, as far as its first view shows them. */
+export type EarlyBlocks = {
+  blocks: BlockPreviewResult | null;
+  /** No block of the note is missing in `blocks`, so the editor asks for none. */
+  complete: boolean;
+  /** By the image's address. */
+  imageSizes: Record<string, { width: number; height: number }>;
+};
+
+/** Comes with the editor's own code file, see `load-editor.ts`. */
+export { loadCodeLanguages } from "@k2b/editor/markdown";
 
 const CURSOR_IDLE_TIMEOUT_MS = 8_000;
 const liveDictationSource = createLiveDictationSource({ app: "notebooks" });
@@ -292,6 +316,7 @@ export default function NoteEditor(props: NoteEditorProps) {
         historyIncomplete: note.historyIncomplete,
         initialContent: note.contentMd,
         initialAnnotations: null,
+        early: null,
         lastChange: { by: detail.noteAuthors.lastEditedBy, at: detail.updatedAt },
         now: new Date().toISOString(),
       },
@@ -555,7 +580,7 @@ function EditorInstance(
   // Edits the server has not confirmed yet, also those typed before the live note arrived, hold leaving until it does.
   const sentWaiters = new Set<() => void>();
   const notifySent = () => {
-    if (hasUnsentChanges()) return;
+    if (hasUnsentChanges() || earlyChangeWaits(props.noteId)) return;
     for (const resolve of sentWaiters) resolve();
     sentWaiters.clear();
   };
@@ -581,7 +606,7 @@ function EditorInstance(
   const doc = new Y.Doc({ gc: true });
   const ytext = doc.getText("codemirror");
   /** The saved text the editor shows until collaboration starts; a newer save by someone else replaces it. */
-  const baseText = (props.initialContent ?? "").replace(/\r\n?/g, "\n");
+  const baseText = editorText(props.initialContent ?? "", !!props.readOnly);
   const awareness = new Awareness(doc);
 
   // The websocket supplies the authenticated identity for remote cursor presence.
@@ -594,7 +619,6 @@ function EditorInstance(
   const editorView = editorState.view;
   const tableControls = editorState.controls;
   let openTablePicker = () => {};
-  const decorateNotice = tagBody(props.notebookId);
   const tablePresentation = createNotebookTablePresentation({ ...notebookTableOptions(props.notebookId), locale });
   const comments = createEditorComments({
     notebookId: props.notebookId,
@@ -643,6 +667,7 @@ function EditorInstance(
     noteId: props.noteId,
     readOnly: !!props.readOnly,
     initialMarkdown: baseText,
+    initial: props.early?.blocks ? { result: props.early.blocks, complete: props.early.complete } : undefined,
     view: editorView,
     enabled: richMode,
     locale,
@@ -708,8 +733,11 @@ function EditorInstance(
     (tabOnly() && !collabActive() && currentText() !== baseText) ||
     (device().pending && !device().saved) ||
     (provider?.hasUnsentChanges() ?? false);
-  /** Leaving waits only while this editor's own edits are on their way; an ended session has its own bar and prompt. */
-  const holdsLeave = () => collabStarted() && !syncEnded.ended() && hasUnsentChanges();
+  /**
+   * Leaving waits only while this editor's own edits are on their way, or a change pressed in the early view is still to
+   * be done; an ended session has its own bar and prompt.
+   */
+  const holdsLeave = () => earlyChangeWaits(props.noteId) || (collabStarted() && !syncEnded.ended() && hasUnsentChanges());
   /** Whether edits are on their way, as a signal for the pill's "Saving …" (EditorToolbar); set where the sync reports a change. */
   const [unsent, setUnsent] = createSignal(false);
   const followUnsent = () => setUnsent(hasUnsentChanges());
@@ -844,8 +872,26 @@ function EditorInstance(
   addExtension(fadeScrollMarginsExtension(() => scrollPort));
   addExtension(syncEnded.extension);
   addExtension(() => (!props.readOnly && !deviceReady() ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []));
+  /** Read-only only until the note's document has opened: what needs writing keeps its place, so nothing moves then. */
+  const settling = () => !props.readOnly && !deviceReady() && !syncEnded.ended();
   // Tab indents unless the person prefers focus movement; Esc, then Tab always leaves the editor.
   addExtension(tabKeys.extension);
+  let earlyPresses: ReturnType<typeof followEarlyPresses> | undefined;
+  addExtension(
+    EditorView.updateListener.of((update) => {
+      // A saved text that replaces the shown one brings no edits, only the difference (`settleFirstEdits`, and the
+      // comments of a note that is read); edits of other people come one by one.
+      for (const tr of update.transactions)
+        if (tr.docChanged) earlyPresses?.moved(tr, tr.annotation(Transaction.remote) === true && !tr.annotation(ySyncAnnotation));
+    }),
+  );
+  /** Something put the caret into the text since the editor came: a link to a heading, a selection, a press. */
+  let caretPlaced = false;
+  addExtension(
+    EditorView.updateListener.of((update) => {
+      if (update.selectionSet) caretPlaced = true;
+    }),
+  );
   // List keys work whatever the Tab preference; toolbar formats follow the caret.
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
   addExtension(() =>
@@ -887,28 +933,20 @@ function EditorInstance(
   addExtension(() =>
     richMode()
       ? [
-          tablePresentation.extension,
           caretIntoTableCell,
           tableCellCompletions,
-          editor.imageExtension(notebookUrlOptions(props.notebookId)),
-          editor.listsExtension(notebookListOptions),
-          editor.infoBlocksExtension(locale(), decorateNotice),
-          editor.dataBlocksExtension(),
-          blockPreviews.extension,
-          editor.namedBlocksExtension(),
-          editor.linksExtension(notebookUrlOptions(props.notebookId)),
+          editorNoteBlocks({
+            notebookId: props.notebookId,
+            locale: locale(),
+            labels: t(),
+            tables: tablePresentation,
+            imageSize: (url) => props.early?.imageSizes[url],
+            previews: blockPreviews.extension,
+            settling,
+          }),
           noteLinkPreview(props.notebookId, locale()),
-          editor.markupExtension(),
-          sectionFolding(t()),
-          editor.markExtension(),
-          editor.subSupExtension(),
-          editor.ligaturesExtension(notebookListOptions),
           editor.initialMarkdownDecorationRefreshExtension(),
           editor.pointerSelectionMarkdownRefreshExtension(),
-          editor.mermaidExtension(notebookMermaidOptions),
-          editor.katexExtension(),
-          editor.codeFontExtension(),
-          editor.tagPillExtension(props.notebookId),
         ]
       : [],
   );
@@ -1406,13 +1444,32 @@ function EditorInstance(
     writeSettings(props.notebookId, { lastNoteId: props.noteId });
     const opensHeading = linkedHeadingJump.open();
     const startPosition = props.startPosition;
-    if (startPosition) {
-      // The editor view arrives later in this flush; the microtask still runs before the next paint.
-      queueMicrotask(() => {
-        const view = editorView();
-        if (view && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
-      });
-    }
+    // The editor view arrives later in this flush; the microtask still runs before the next paint.
+    queueMicrotask(() => {
+      const view = editorView();
+      if (disposed || !view) return;
+      if (startPosition && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
+      else drawFirstScreen(view);
+    });
+    // What the reader pressed or selected before the note could be written in (early-input.ts).
+    const presses = followEarlyPresses({
+      noteId: props.noteId,
+      text: baseText,
+      view: editorView,
+      writing: () => (settling() ? "soon" : props.readOnly || syncEnded.ended() ? "never" : "now"),
+      headingLine: (id) => (props.early?.blocks ? renderedHeadingLine(props.early.blocks, id, currentText()) : null),
+      tableLine: (view, from, row) => {
+        const table = tablesIn(view.state).find((table) => table.from <= from && from <= table.to);
+        const line = table && gridLine(table, row);
+        return line ? view.state.doc.lineAt(line.from).number : null;
+      },
+      openComment: comments.open,
+      drawnAt: (view, pos, act) => (scrollPort ? drawnAt(view, scrollPort, pos, act) : act()),
+      notDone: (why) => toast(why === "changed" ? t().pressAgain : t().pressAgainLate, { title: t().pressAgainTitle }),
+    });
+    earlyPresses = presses;
+    onCleanup(presses.stop);
+    holdEarlyPresses(props.noteId);
     if (!props.readOnly) {
       // Initial device authorization can finish after mount. Focus once editing is enabled,
       // preserving both focus elsewhere and the reader's position in the preview.
@@ -1423,14 +1480,30 @@ function EditorInstance(
           initialFocusHandled = true;
           queueMicrotask(() => {
             if (disposed || document.activeElement !== document.body) return;
-            if (consumeInitialTitleSelection(props.noteId)) selectInitialTitle();
-            // A reader who scrolled the preview keeps reading there; the caret still starts the note.
-            else if (!opensHeading) focusEditor(0, "start", !startPosition);
+            const newNote = consumeInitialTitleSelection(props.noteId);
+            // Where the reader went before stays: a heading they opened, or what they selected.
+            if (caretPlaced) editorView()?.focus();
+            else if (newNote) selectInitialTitle();
+            // A reader who scrolled keeps reading there; the caret still starts the note.
+            else if (!opensHeading) focusEditor(0, "start", !startPosition && !scrollPort?.scrollTop);
           });
         }),
       );
       scheduleCursorIdleHide();
     }
+    createEffect(() => {
+      const view = editorView();
+      if (!view) return;
+      deviceReady();
+      syncEnded.ended();
+      // After the first scroll position and the first focus (above), so that neither undoes what a press opened, and before
+      // the next paint.
+      queueMicrotask(() => {
+        if (disposed) return;
+        takeEarlySelection(view, props.noteId, baseText);
+        presses.replay();
+      });
+    });
     // First emit so the panel reflects the current doc immediately on mount,
     // not only after the first keystroke.
     emitDerivedDocState();
@@ -1657,7 +1730,8 @@ function EditorInstance(
               groupUndo: () => provider?.groupUndo() ?? (() => {}),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
-              renderCell: taggedCells(props.notebookId, tablePresentation.renderCell),
+              renderCell: taggedCells(props.notebookId, locale, tablePresentation).renderCell,
+              settling,
               formulas: tablePresentation.formulas,
               onCellSelection: publishCellSelection,
             }}

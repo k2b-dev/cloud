@@ -38,7 +38,8 @@ let swaps = 0;
  * under the same name (`secret`), the search with `autocomplete="off"` (`off`), one without a name (`unnamed`),
  * a search that asks for its trimmed words on every key (`live`), the search under another label (`relabel`), the
  * search in a form with `autocomplete="off"` (`formoff`), the search labelled by the page's words "Suche"
- * (`labelled`) or "Einladung" (`relabelled`) through `aria-labelledby`, and one whose label names nothing (`dangling`).
+ * (`labelled`) or "Einladung" (`relabelled`) through `aria-labelledby`, one whose label names nothing (`dangling`), and
+ * the search far below the first screen (`below`).
  */
 const FIELDS = {
   search: `type="search" name="q"`,
@@ -52,6 +53,7 @@ const FIELDS = {
   labelled: `type="search" name="q" aria-labelledby="field-label"`,
   relabelled: `type="search" name="q" aria-labelledby="field-label"`,
   dangling: `type="search" name="q" aria-labelledby="missing-label"`,
+  below: `type="search" name="q"`,
 };
 const LABELS: Partial<Record<Kind, string>> = { labelled: "Suche", relabelled: "Einladung" };
 type Kind = keyof typeof FIELDS;
@@ -60,7 +62,7 @@ const page = (query: string, kind: Kind, next: Kind) => {
   return `<!doctype html><html lang="en"><head><title>Results for ${query}</title></head><body><script>${TYPED_INPUT_SCRIPT}</script>
     <div data-nav-shell="sig" data-nav-scope="/app"><solid-island data-id="${railId}"><!--ssr-props:${JSON.stringify(toJSON({}))}--></solid-island>
     <input id="shell-field" aria-label="Note">
-    <main data-nav-root><h1>Results for ${query}</h1>${LABELS[kind] ? `<span id="field-label">${LABELS[kind]}</span>` : ""}
+    <main data-nav-root><h1>Results for ${query}</h1>${LABELS[kind] ? `<span id="field-label">${LABELS[kind]}</span>` : ""}${kind === "below" ? '<div style="height:3000px"></div>' : ""}
     <solid-island data-id="${searchId}">${props}<form role="search"${kind === "formoff" ? ' autocomplete="off"' : ""}><input ${FIELDS[kind]} aria-label="Search" value="${kind === "form" ? "" : query}"></form></solid-island>
     <ul><li><a id="away" href="/app/list?q=other">other</a></li></ul></main></div>
     <script type="module" data-ssr-assets="/_ssr/v1">document.querySelectorAll("solid-island").forEach(e=>import("/_ssr/v1/"+e.dataset.id+".js"));</script>
@@ -85,7 +87,7 @@ beforeAll(async () => {
     search,
     `import { createSignal } from "solid-js";
     import { swapPage } from ${nav};
-    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" }, live: { type: "search", name: "q" }, relabel: { type: "search", name: "q", "aria-label": "Filter" }, formoff: { type: "search", name: "q" }, labelled: { type: "search", name: "q", "aria-labelledby": "field-label" }, relabelled: { type: "search", name: "q", "aria-labelledby": "field-label" }, dangling: { type: "search", name: "q", "aria-labelledby": "missing-label" } };
+    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" }, live: { type: "search", name: "q" }, relabel: { type: "search", name: "q", "aria-label": "Filter" }, formoff: { type: "search", name: "q" }, labelled: { type: "search", name: "q", "aria-labelledby": "field-label" }, relabelled: { type: "search", name: "q", "aria-labelledby": "field-label" }, dangling: { type: "search", name: "q", "aria-labelledby": "missing-label" }, below: { type: "search", name: "q" } };
     export default function Search(props) {
       const [text, setText] = createSignal(props.kind === "form" ? "" : props.q);
       const send = (e) => { e.preventDefault(); void swapPage("/app/list?q=" + encodeURIComponent(text().trim()) + "&kind=" + props.next + "&next=" + props.next); };
@@ -220,6 +222,27 @@ test("words typed while the searched page loads stay in its field, with the care
     // typing goes on in the same field
     await tab.keyboard.type("!");
     expect((await field(tab)).value).toBe("anx!gebot neu");
+  } finally {
+    await tab.close();
+  }
+});
+
+test("a field that keeps its words and stands far below on the new page comes into view", async () => {
+  const tab = await open("rechnung", "below");
+  try {
+    await tab.keyboard.type("angebot");
+    gate = Promise.withResolvers<void>();
+    await tab.keyboard.press("Enter");
+    await asked.promise;
+    await tab.keyboard.type(" neu");
+    gate.resolve();
+    await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for angebot");
+    expect(await field(tab)).toMatchObject({ focused: true, value: "angebot neu" });
+    const place = await tab.evaluate(() => {
+      const { top, bottom } = document.querySelector("main input")!.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight;
+    });
+    expect(place).toBe(true);
   } finally {
     await tab.close();
   }

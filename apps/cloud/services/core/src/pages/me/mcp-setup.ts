@@ -1,15 +1,14 @@
-export type McpSetupSnippets = {
-  endpoint: string;
-  codexApiKey: string;
-  codexOAuth: string;
-  claudeApiKey: string;
-  claudeOAuth: string;
-};
-
-export const createMcpSetupSnippets = (endpoint: string): McpSetupSnippets => ({
+/** The exact commands that connect an agent to the MCP endpoint, one command each. */
+export const createMcpSetupSnippets = (endpoint: string) => ({
   endpoint,
-  codexApiKey: `codex mcp add cloud --url ${endpoint} --bearer-token-env-var CLOUD_API_KEY`,
-  codexOAuth: `codex mcp add cloud --url ${endpoint}\ncodex mcp login cloud --scopes read,write,offline_access`,
-  claudeApiKey: `claude mcp add --transport http --scope user cloud ${endpoint} --header "Authorization: Bearer $CLOUD_API_KEY"`,
-  claudeOAuth: `claude mcp add --transport http --scope user cloud ${endpoint}\nclaude mcp login cloud`,
+  codex: {
+    connect: `codex mcp add cloud --url ${endpoint}`,
+    signIn: "codex mcp login cloud --scopes read,write,offline_access",
+    withApiKey: `codex mcp add cloud --url ${endpoint} --bearer-token-env-var CLOUD_API_KEY`,
+  },
+  claude: {
+    connect: `claude mcp add --transport http --scope user cloud ${endpoint}`,
+    signIn: "claude mcp login cloud",
+    withApiKey: `claude mcp add --transport http --scope user cloud ${endpoint} --header "Authorization: Bearer $CLOUD_API_KEY"`,
+  },
 });
