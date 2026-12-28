@@ -419,14 +419,11 @@ suiteFor(
 
   test("a key without scopes has no limit of its own, over two applications", async () => {
     const noLimit = { scopes: null, admitted: true, ceiling: "admin" as const, mayWrite: true, names: [] };
-    // The key of a person from before says the same with an empty list.
-    for (const scopes of [null, []]) {
-      await follow({ bearer: (await keyOf("person", scopes)).token });
-      expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
-      expect(limitAt(seen.second!, SECOND)).toEqual(noLimit);
-      // An OAuth program without a scope loses the administrator role on the way, a key without scopes does not.
-      for (const step of [seen.direct, seen.first, seen.second]) expect(step?.caller.person?.roles).toContain("admin");
-    }
+    await follow({ bearer: (await keyOf("person", null)).token });
+    expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
+    expect(limitAt(seen.second!, SECOND)).toEqual(noLimit);
+    // An OAuth program without a scope loses the administrator role on the way, a key without scopes does not.
+    for (const step of [seen.direct, seen.first, seen.second]) expect(step?.caller.person?.roles).toContain("admin");
     const { credential, token } = await keyOf("organization", null);
     const start = await follow({ bearer: token });
     expect(limitAt(start, FIRST)).toEqual(noLimit);
@@ -443,8 +440,8 @@ suiteFor(
     expect(seen.second).toBeUndefined();
   });
 
-  test("an empty list from before still opens nothing at an object or for the organization", async () => {
-    for (const owner of ["object", "organization"] as const) {
+  test("an empty list opens nothing, whoever owns the key", async () => {
+    for (const owner of ["person", "object", "organization"] as const) {
       expect((await signIn({ bearer: (await keyOf(owner, [])).token })).status).toBe(204);
       expect(limitAt(seen.direct!, FIRST), owner).toEqual({ scopes: [], admitted: false, ceiling: "none", mayWrite: false, names: [] });
       expect((await dispatch({ authority: seen.direct!.authority })).status, owner).toBe(403);
