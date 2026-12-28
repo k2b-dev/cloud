@@ -56,12 +56,21 @@ suiteFor(
         "--no-env-file",
         new URL("./folder-check-process.test-fixture.ts", import.meta.url).pathname,
         role,
+        process.env.SYNC_NAMESPACE!,
         mailbox?.resourceId ?? "",
       ],
-      { env: process.env, stdout: "ignore", stderr: "inherit", ipc: (event) => events.push(String(event)) },
+      // `bun run test` preloads the test gate through BUN_OPTIONS, which would give this process another database and
+      // another Sync namespace.
+      {
+        env: { ...process.env, BUN_OPTIONS: "--no-env-file" },
+        stdout: "ignore",
+        stderr: "inherit",
+        ipc: (event) => events.push(String(event)),
+      },
     );
     children.push(child);
-    await waitFor(() => events.includes("ready"), "the other process");
+    await waitFor(() => events.includes("ready") || child.exitCode !== null, "the other process");
+    if (child.exitCode !== null) throw new Error("The other process ended before it was ready");
     return {
       child,
       asked: () => new Set(events.filter((event) => event.startsWith("asked ")).map((event) => event.slice("asked ".length))),

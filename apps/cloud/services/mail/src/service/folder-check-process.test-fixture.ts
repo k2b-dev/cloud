@@ -8,7 +8,8 @@ import { initializeTestPlatform } from "../../../../../../scripts/fixtures/platf
 // - `holds`: other work that holds the mailbox for three seconds.
 // - `action`: on the message "go", a person's action that takes the whole mailbox.
 
-const [role, resourceId = ""] = process.argv.slice(2);
+const [role, namespace, resourceId = ""] = process.argv.slice(2);
+if (!namespace || process.env.SYNC_NAMESPACE !== namespace) throw new Error("This process does not share the queue of the test");
 const say = (event: string): void => {
   process.send?.(event);
 };
