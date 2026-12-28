@@ -55,7 +55,7 @@ registerSettings([
     key: "logs.trace_max_bytes",
     kind: "number",
     default: 1024 ** 3,
-    description: "Live trace and background minute row budget in bytes; Core deletes oldest completed records first",
+    description: "Live trace and background minute row budget in bytes, checked once an hour; Core deletes oldest completed records first",
     group: "logs",
   },
 ]);

@@ -5,6 +5,7 @@ import {
   resolveRecurringOccurrence,
   shiftRecurrenceRule,
   splitRecurringEvent,
+  withoutWeekStart,
 } from "./recurrence";
 
 const baseEvent = {
@@ -13,6 +14,35 @@ const baseEvent = {
   start: "2026-05-04T09:00:00.000Z",
   end: "2026-05-04T10:30:00.000Z",
 };
+
+describe("withoutWeekStart", () => {
+  const [SUNDAY, MONDAY] = [0, 1];
+
+  test.each([
+    ["FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO;WKST=SU", SUNDAY, "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO"],
+    ["FREQ=WEEKLY;WKST=MO;BYDAY=SU,MO", MONDAY, "FREQ=WEEKLY;BYDAY=SU,MO"],
+    ["FREQ=WEEKLY;INTERVAL=2;WKST=MO", SUNDAY, "FREQ=WEEKLY;INTERVAL=2"],
+    ["FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=MO", MONDAY, "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"],
+    ["FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO;WKST=TU", MONDAY, "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO"],
+    ["freq=daily; wkst = mo; interval=2", MONDAY, "freq=daily;interval=2"],
+    ["FREQ=MONTHLY;INTERVAL=2;WKST=MO", SUNDAY, "FREQ=MONTHLY;INTERVAL=2"],
+    ["FREQ=YEARLY;WKST=MO", SUNDAY, "FREQ=YEARLY"],
+  ])("reads %s, which gives the same dates without it", (rrule, startDay, expected) => {
+    expect(withoutWeekStart(rrule, startDay)).toBe(expected);
+    expect(() => parseRecurrenceRule(expected)).not.toThrow();
+  });
+
+  test.each([
+    ["other dates", "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO;WKST=MO", MONDAY, "part WKST is not supported"],
+    ["other dates after the start", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO;WKST=MO", SUNDAY, "part WKST is not supported"],
+    ["no known day", "FREQ=WEEKLY;WKST=XX", MONDAY, "part WKST is not supported"],
+    ["two days", "FREQ=WEEKLY;WKST=SU;WKST=MO", MONDAY, "part WKST is not supported"],
+    ["another part that is refused", "FREQ=MONTHLY;BYSETPOS=1;WKST=SU", MONDAY, "part BYSETPOS is not supported"],
+  ])("leaves a rule with %s to be refused", (_, rrule, startDay, reason) => {
+    expect(withoutWeekStart(rrule, startDay)).toBe(rrule);
+    expect(() => parseRecurrenceRule(rrule)).toThrow(reason);
+  });
+});
 
 describe("parseRecurrenceRule", () => {
   test("parses common RFC 5545 recurrence parts", () => {

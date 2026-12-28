@@ -6,25 +6,21 @@ import type { RetentionProgress } from "./retention";
 
 const suite = databaseSuite();
 suite("logging retention", () => {
-  test("log cleanup heartbeats after each bounded transaction and preserves recent rows", async () => {
+  test("log cleanup reports each bounded transaction and preserves recent rows", async () => {
     const source = `retention-${crypto.randomUUID()}`;
     const clock = spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-01T12:00:00Z"));
     const progress: RetentionProgress[] = [];
-    let heartbeats = 0;
     try {
       await sql`INSERT INTO logging.entries(source, message, created_at)
         SELECT ${source}, 'expired', '2026-09-01'::timestamptz FROM generate_series(1, 10001)`;
       await sql`INSERT INTO logging.entries(source, message, created_at) VALUES (${source}, 'recent', '2026-10-31')`;
       const result = await logging.cleanup(30, {
-        heartbeat: async () => {
-          heartbeats++;
-        },
         onProgress: async (value) => {
           progress.push(value);
         },
       });
       expect(result.deleted).toBeGreaterThanOrEqual(10001);
-      expect(heartbeats).toBeGreaterThanOrEqual(2);
+      expect(progress.length).toBeGreaterThanOrEqual(2);
       expect(progress.at(-1)?.complete).toBe(true);
       for (let i = 0; i < progress.length; i++)
         expect((progress[i]!.entries ?? 0) - (progress[i - 1]?.entries ?? 0)).toBeLessThanOrEqual(10000);

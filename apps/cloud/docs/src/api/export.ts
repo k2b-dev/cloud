@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { Hono } from "hono";
 import { z } from "zod";
-import { httpAppIds, packageDir, workspaceRoot } from "../../../../../scripts/workspace";
+import { httpAppIds, packageDir, releasedAppIds, workspaceRoot } from "../../../../../scripts/workspace";
 
 // Each application owns its config, process identity and path aliases. Import its router in isolation,
 // without reading a deployment's environment, invoking start(), or dispatching a request.
@@ -19,7 +19,8 @@ async function exportApp(id: string) {
   await Bun.write(join(import.meta.dir, "../../assets/generated/openapi", `${id}.json`), JSON.stringify(spec));
 }
 
-const applications = httpAppIds().filter((id) => id !== "gateway");
+// The public website describes only what somebody can install.
+export const applications = httpAppIds().filter((id) => id !== "gateway" && releasedAppIds().includes(id));
 if (import.meta.main) {
   const id = Bun.argv[2];
   if (!applications.includes(id)) throw new Error("Expected an HTTP application ID.");

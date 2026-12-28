@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderAppDeployment, renderDevelopmentKeys } from "./generate-app-deployments";
-import { appIds, devServiceName } from "./workspace";
+import { appIds, devServiceName, releasedAppIds } from "./workspace";
 
 test("production and dev templates wire only app key and Core origin into every application", async () => {
   for (const development of [false, true]) {
@@ -15,7 +15,7 @@ test("production and dev templates wire only app key and Core origin into every 
       >;
       secrets: Record<string, { file: string }>;
     };
-    for (const id of appIds()) {
+    for (const id of development ? appIds() : releasedAppIds()) {
       const service = parsed.services[devServiceName(id)]!;
       if (id === "core" || id === "gateway") {
         expect(service.environment.DATABASE_URL).toBeDefined();
@@ -36,6 +36,19 @@ test("production and dev templates wire only app key and Core origin into every 
       expect(parsed.secrets[`${id}-app-key`]?.file).toBe(`${development ? "../../.local/dev-app-keys" : "./secrets"}/${id}.key`);
     }
   }
+});
+
+test("the production file leaves out the service and the key of an application that is not released", async () => {
+  const template = await Bun.file(new URL("./templates/compose.prod.yml", import.meta.url)).text();
+  const released = appIds().filter((id) => id !== "quotes");
+  const parse = (source: string) => Bun.YAML.parse(source) as { services: object; secrets: object };
+  const without = parse(renderAppDeployment(template, false, released));
+  expect(Object.keys(without.services).toSorted()).toEqual(released.map(devServiceName).toSorted());
+  expect(Object.keys(without.secrets)).not.toContain("quotes-app-key");
+  // Leaving the list of unreleased workspaces is all it takes: the template already holds every application.
+  const complete = parse(renderAppDeployment(template, false, appIds()));
+  expect(Object.keys(complete.services).toSorted()).toEqual(appIds().map(devServiceName).toSorted());
+  expect(Object.keys(complete.secrets)).toContain("quotes-app-key");
 });
 
 test("app-owned development environment survives generation", async () => {

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
+import { placeMarks, shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
+import { v2Parts } from "../../scripts/v2-parts";
 import { browserName, launchBrowser, launchHookMs, settled } from "../../test/browser";
 
 // Guards for v2.css as it ships, with every relation also through an island wrapper (scripts/v2-island-css.ts).
@@ -42,6 +43,15 @@ import { browserName, launchBrowser, launchHookMs, settled } from "../../test/br
 // costlier than today's. WebKit still pays four to five times the plain sheet's time; most of it is the ways through
 // a wrapper that an app's content needs (`A > W > B`).
 const limit = browserName === "webkit" ? 6 : 3;
+//
+// Single insertions (#7048): a redraw in one go hides what each new element costs, because WebKit asks a rule once per
+// change. Before #7048 a letter in the SQL console held the page for a second while the redraw above stayed within its
+// limit. The ratios of 40 rows put in one by one, on 27.12.2026 on CI runners and on the test VM:
+//   WebKit    before 6.2–7.9 / 7.1–7.9   named places in `:has()` 1.7–2.1 / 1.4–2.1
+//   Chromium  before – / 2.5–2.6         named places in `:has()` 2.4–2.5 / 2.1–2.8
+// 4.5 is more than twice what WebKit needs now and well below the lowest from before. Chromium never paid for it: its
+// limit only catches a sheet clearly costlier than today's.
+const insertLimit = browserName === "webkit" ? 4.5 : 4;
 
 const plain = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const shipped = shippedV2Css(plain);
@@ -59,6 +69,9 @@ const rows = Array.from(
   { length: 30 },
   (_, i) => `<div class="k2-row" data-k2-part="Row"><span class="k2-row-main">Zeile ${i}</span></div>`,
 ).join("");
+/** A row as applications fill their lists with: a sign, two words and a button. */
+const appRow = (i: number) =>
+  `<div class="k2-row" data-k2-part="Row"><span class="k2-row-lead"><i class="k2-icon"></i></span><span class="k2-row-main"><span>Zeile</span><span>${i}</span></span><button class="k2-btn" type="button" data-k2-part="Button" data-variant="text">Mehr</button></div>`;
 const page = (css: string, body: string) =>
   `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body class="k2-ui">${body}</body></html>`;
 const graphPage = (css: string) =>
@@ -199,6 +212,189 @@ test("a page that redraws 300 nodes styles them with the shipped v2.css in at mo
   expect({ browser: browserName, ratio: Math.round(ratio * 100) / 100, within: ratio <= limit }).toMatchObject({ within: true });
 }, 180_000);
 
+const ROWS = 300;
+const SINGLES = 40;
+/** Milliseconds to put `SINGLES` rows one by one into a list beside `ROWS` others, the best of two batches after a warm-up. */
+const insertTime = async (css: string): Promise<number> => {
+  const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    const long = Array.from({ length: ROWS }, (_, i) => appRow(i)).join("");
+    await tab.setContent(
+      page(
+        css,
+        `<div class="k2-ws" data-k2-workspace=""><div class="k2-ws-main"><div class="k2-split">` +
+          `<section class="k2-pane"><div class="k2-scroll">${section(0)}<solid-island><div class="k2-list">${long}</div></solid-island></div></section>` +
+          `<div class="k2-seam"></div>` +
+          `<section class="k2-pane"><div class="k2-scroll"><solid-island><div class="k2-list" id="filled"></div></solid-island></div></section>` +
+          `</div></div></div>`,
+      ),
+    );
+    // settled: the insertions and the style and layout they cause are what is timed, warm-up included
+    return await tab.evaluate(
+      ({ row, singles }) => {
+        const list = document.getElementById("filled")!;
+        const template = document.createElement("template");
+        template.innerHTML = row;
+        // as a list that an application fills: one row, then a question about its place and look, then the next
+        const fill = () => {
+          list.replaceChildren();
+          void document.body.offsetHeight;
+          const start = performance.now();
+          for (let i = 0; i < singles; i++) {
+            list.append(template.content.cloneNode(true));
+            void document.body.offsetHeight;
+            void getComputedStyle(list.lastElementChild!).color;
+          }
+          return performance.now() - start;
+        };
+        fill();
+        return Math.min(fill(), fill());
+      },
+      { row: appRow(0), singles: SINGLES },
+    );
+  } finally {
+    await tab.close();
+  }
+};
+
+test("a page that takes in rows one by one styles them with the shipped v2.css in at most the measured multiple of the plain sheet's time", async () => {
+  const passes: { plain: number; shipped: number }[] = [];
+  for (let pass = 0; pass < 3; pass++) passes.push({ plain: await insertTime(plain), shipped: await insertTime(shipped) });
+  const ratios = passes.map((pass) => pass.shipped / pass.plain);
+  const ratio = [...ratios].sort((a, b) => a - b)[1]!;
+  console.log(
+    `island-css single insertions ${browserName}: ${passes.map((pass) => `plain ${pass.plain.toFixed(1)} ms, shipped ${pass.shipped.toFixed(1)} ms`).join("; ")}; ratios ${ratios.map((r) => r.toFixed(2)).join(" / ")} (limit ${insertLimit}; ${cpus()[0]?.model ?? "unknown CPU"})`,
+  );
+  expect({ browser: browserName, ratio: Math.round(ratio * 100) / 100, within: ratio <= insertLimit }).toMatchObject({ within: true });
+}, 180_000);
+
+// Something that comes or goes beside an element must not cost the look of everything in it. A sheet can do that: a browser
+// styles an element whose place a selector has asked again, with all it holds, when its place changes. For #7048 the rule
+// that keeps WebKit up to date (`placeMarks`) first asked every element, and a menu beside an app with 1000 rows took a
+// second in WebKit; then it asked the elements it names, and a notice above a table with 1000 rows took 0.7 s. So this
+// puts something before and behind each element that the rule names, with 250 rows in it, and takes it away again. The
+// same page with the model's form, which has no such rule, is the measure.
+const model = transparentIslands(plain, v2Parts());
+const NAMES = [
+  ...new Set(
+    placeMarks(shipped)
+      .match(/>[^>]+(?=,:not|\{)/g)
+      ?.map((name) => name.slice(1)),
+  ),
+];
+const rowsOf = (count: number) => Array.from({ length: count }, (_, i) => appRow(i)).join("");
+type Beside = { name: string; html: string; beside: string };
+/** Milliseconds for each case: its first style, and the slowest of the four changes beside an element, each at its best. */
+const besideTimes = async (css: string, width: number, cases: Beside[]) => {
+  const tab = await browser.newPage({ viewport: { width, height: 900 } });
+  try {
+    await tab.setContent(page(css, ""));
+    // settled: the changes and the style and layout they cause are what is timed
+    return await tab.evaluate((cases) => {
+      const time = (change: () => void) => {
+        void document.body.offsetHeight;
+        const start = performance.now();
+        change();
+        void document.body.offsetHeight;
+        void getComputedStyle(document.body.firstElementChild!).color;
+        return performance.now() - start;
+      };
+      return cases.map(({ html, beside }) => {
+        const template = document.createElement("template");
+        template.innerHTML = `<div>${html}</div>`;
+        // the parser takes no row outside a table and no button in a button: such an element is made here
+        for (const stand of template.content.querySelectorAll<HTMLElement>("[data-as]")) {
+          const made = document.createElement(stand.dataset.as!);
+          for (const { name, value } of stand.attributes) if (name !== "data-as") made.setAttribute(name, value);
+          made.append(...stand.childNodes);
+          stand.replaceWith(made);
+        }
+        const whole = time(() => document.body.replaceChildren(template.content));
+        const element = document.querySelector(beside)!;
+        const added = document.createElement("div");
+        const changes = [() => element.before(added), () => added.remove(), () => element.after(added), () => added.remove()];
+        const passes = Array.from({ length: 3 }, () => changes.map(time));
+        return { whole, beside: changes.map((_, change) => Math.min(...passes.map((pass) => pass[change]!))) };
+      });
+    }, cases);
+  } finally {
+    await tab.close();
+  }
+};
+/**
+ * The cases that cost clearly more than with the model's form: a quarter of what the whole costs. A machine that is busy
+ * for a moment slows a few cases of one sheet; a cost of the sheet is there each time, so only what is dearer in three
+ * rounds counts.
+ */
+const dearer = async (width: number, cases: Beside[]) => {
+  let slow: { name: string; whole: number; model: number[]; shipped: number[] }[] = [];
+  for (let round = 0, left = cases; round < 3 && left.length; round++) {
+    const before = await besideTimes(model, width, left);
+    const now = await besideTimes(shipped, width, left);
+    slow = left.flatMap(({ name }, at) => {
+      const [was, is] = [before[at]!, now[at]!];
+      if (is.beside.every((ms, change) => ms <= was.beside[change]! + Math.min(was.whole, is.whole) / 4)) return [];
+      return [{ name, whole: is.whole, model: was.beside, shipped: is.beside }];
+    });
+    const most = (times: typeof now) => Math.max(...times.flatMap((each) => each.beside)).toFixed(1);
+    console.log(
+      `island-css beside ${browserName}, ${width} px, ${left.length} cases: at most ${most(now)} ms, model ${most(before)} ms, dearer ${slow.length}`,
+    );
+    left = left.filter(({ name }) => slow.some((each) => each.name === name));
+  }
+  return slow;
+};
+
+test.each([0, 1, 2, 3])(
+  "something that comes and goes beside a full element that the last rule names costs what it did (part %d of 0 to 3)",
+  async (part) => {
+    expect(NAMES.length).toBeGreaterThan(40);
+    const cases = NAMES.filter((_, at) => at % 4 === part).flatMap((name) => {
+      const [, tag = "div", rest = ""] = /^([a-z][\w-]*)?(.*)$/.exec(name)!;
+      const attribute = rest.startsWith(".") ? `class="${rest.slice(1)}"` : rest.slice(1, -1);
+      const element = `<div data-as="${tag}" ${attribute} id="at">${rowsOf(250)}</div>`;
+      return [
+        { name, html: element, beside: "#at" },
+        { name: `${name} in an island`, html: `<solid-island>${element}</solid-island>`, beside: "#at" },
+        { name: `an island with ${name}`, html: `<solid-island id="island">${element}</solid-island>`, beside: "#island" },
+      ];
+    });
+    expect(await dearer(1440, cases)).toEqual([]);
+  },
+  120_000,
+);
+
+test.each([1440, 390])(
+  "at %d px, a notice above a long table and a menu beside an app cost what they did",
+  async (width) => {
+    const cells = '<td><span class="k2-cell">Zelle</span></td>'.repeat(4);
+    const table = `<div class="k2-table-scroll" data-k2-part="Table" id="table"><table class="k2-table"><tbody>${`<tr>${cells}</tr>`.repeat(1000)}</tbody></table></div>`;
+    const app = (scroll: string) =>
+      `<div class="k2-ws" data-k2-workspace="" id="app"><div class="k2-ws-main"><div class="k2-split"><section class="k2-pane">` +
+      `<div class="k2-slot" data-slot="status"><div class="k2-bar"></div></div><div class="k2-scroll">${scroll}</div></section></div></div></div>`;
+    const cases = [
+      { name: "a table", html: app(table), beside: "#table" },
+      { name: "a table in an island", html: app(`<solid-island id="island">${table}</solid-island>`), beside: "#island" },
+      { name: "an app", html: app(rowsOf(ROWS)), beside: "#app" },
+      { name: "an app in an island", html: `<solid-island id="island">${app(rowsOf(ROWS))}</solid-island>`, beside: "#island" },
+    ];
+    expect(await dearer(width, cases)).toEqual([]);
+  },
+  120_000,
+);
+
+// In Chromium the marks would make each change restyle everything beside it, and it needs none (`placeMarks`).
+test("only WebKit reads the marks", async () => {
+  const tab = await browser.newPage();
+  try {
+    const [, property, value] = /^@supports \(([\w-]+):(\w+)\)/.exec(placeMarks(shipped))!;
+    const reads = await tab.evaluate(([property, value]) => CSS.supports(property!, value!), [property, value]);
+    expect(reads).toBe(browserName === "webkit");
+  } finally {
+    await tab.close();
+  }
+}, 60_000);
+
 // A list of whole selectors drops the whole rule when one of them does not parse, where `:is()` forgave it: the
 // shipped sheet keeps every rule the plain one has.
 test("the browser keeps every rule of the shipped sheet that it keeps of the plain one", async () => {
@@ -223,5 +419,6 @@ test("the browser keeps every rule of the shipped sheet that it keeps of the pla
   };
   const kept = await count(plain);
   expect(kept).toBeGreaterThan(500);
-  expect(await count(shipped)).toBe(kept);
+  // and the rule that keeps WebKit up to date (`placeMarks`)
+  expect(await count(shipped)).toBe(kept + 1);
 }, 60_000);
