@@ -4,6 +4,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
+import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
+import { ALREADY_SIGNED_UP, FREE_SIGNUP_DISABLED, SHIFT_ENDED, SHIFT_FULL } from "../../contracts";
 import {
   emptyDashboard,
   FIXTURE_NOW,
@@ -232,6 +235,12 @@ const scrollFeedback = (tab: Page) =>
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
+/** Staff who may not change the venue open the public page's link from the sidebar. */
+const openPublicLink = async (tab: Page) => {
+  const entry = tab.locator("button", { hasText: "Öffentliche Seite" }).first();
+  // on the phone Cloud's shell shows the entry in its own menu, which these pages leave out, and presses it from there
+  await entry.evaluate((button) => (button as HTMLButtonElement).click());
+};
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
 const detail = (tab: Page) => tab.locator('[data-k2-part="Pane"][data-detail]');
 const shiftInUrl = (tab: Page) => new URL(tab.url()).searchParams.get("shift");
@@ -295,7 +304,7 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("loading more shifts appends known row placeholders and a failed page can be retried without losing the list", async () => {
+  test("later weeks come below the shifts; a page that fails says so in its line, moves nothing and can be tried again", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab, errors } = await open(view, schedule, { permission: "write" });
       let release: (() => void) | undefined;
@@ -304,33 +313,8 @@ describe("Venue on v2", () => {
         const dialog = tab.getByRole("dialog");
         const rows = dialog.locator('[data-k2-part="Row"]');
         await rows.first().waitFor();
-        const firstPageCount = await rows.count();
-        // A shorter second page proves the next placeholders follow that page, not the combined list.
-        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
-          route.fulfill({
-            json: fixtureDashboard({
-              slots: [
-                {
-                  ...lunch,
-                  date: "2026-12-10",
-                  startsAt: "2026-12-10T10:00:00.000Z",
-                  endsAt: "2026-12-10T13:00:00.000Z",
-                },
-              ],
-            }),
-          }),
-        );
-        const secondPage = tab.waitForResponse("**/api/venue/venues/Cafe01/dashboard?*");
-        await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
-        await secondPage;
-        await tab.waitForFunction(
-          (count) => document.querySelectorAll('[role="dialog"] [data-k2-part="Row"]').length === count,
-          firstPageCount + 1,
-        );
         const count = await rows.count();
-        await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
         const first = await rows.first().elementHandle();
-        const rowHeight = await rows.first().evaluate((element) => element.getBoundingClientRect().height);
         const held = new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -338,50 +322,36 @@ describe("Venue on v2", () => {
           await held;
           await route.fulfill({ status: 503, json: { message: "Unavailable" } });
         });
-        await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
-        const loading = dialog.locator('[data-k2-part="Loading"]');
-        await loading.waitFor();
-        await settled(tab);
-        expect(await rows.count()).toBe(count);
-        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
-        expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
-        expect(await loading.evaluate((element) => element.previousElementSibling?.getAttribute("data-k2-part"))).toBe("Section");
-        const placeholderHeight = await loading
-          .locator(".k2-row")
-          .first()
-          .evaluate((element) => element.getBoundingClientRect().height);
-        // The shared Loading/Row shape gap is measured rather than hidden behind guessed padding.
-        console.info(`Venue signup ${view.width}: row ${rowHeight}px, placeholder ${placeholderHeight}px`);
-        if (shots) {
-          await loading.scrollIntoViewIfNeeded();
-          await settled(tab);
-        }
-        await shoot(tab, `data-pattern-more-${view.width}`);
+        const more = dialog.getByRole("button", { name: "Mehr laden" });
+        await more.scrollIntoViewIfNeeded();
+        const before = await dialogPlaces(dialog);
+        await more.click();
+        expect(await dialogPlaces(dialog)).toEqual(before);
         release!();
-        const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
-        await failed.waitFor();
-        expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
+        await dialog.getByText("Laden fehlgeschlagen").waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await rows.count()).toBe(count);
         expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
-        if (shots) {
-          await failed.scrollIntoViewIfNeeded();
-          await settled(tab);
-        }
-        await shoot(tab, `data-pattern-failed-${view.width}`);
+        await shoot(tab, `signup-more-failed-${view.width}`);
         await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
-        const retryHeld = new Promise<void>((resolve) => {
-          release = resolve;
+        const later = (id: string, date: string, full: boolean) => ({
+          ...lunch,
+          template: { ...lunch.template, id, title: full ? "Volle Schicht" : "Spätere Schicht" },
+          date,
+          startsAt: `${date}T10:00:00.000Z`,
+          endsAt: `${date}T13:00:00.000Z`,
+          full,
+          assignedCount: full ? 4 : 2,
         });
-        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
-          await retryHeld;
-          await route.fulfill({ json: fixtureDashboard({ slots: [] }) });
-        });
-        await failed.getByRole("button", { name: "Erneut versuchen" }).click();
-        await loading.waitFor();
-        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
-        release!();
-        await loading.waitFor({ state: "detached" });
-        await failed.waitFor({ state: "detached" });
-        expect(await rows.count()).toBe(count);
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
+          route.fulfill({ json: fixtureDashboard({ slots: [later("Temp08", "2026-12-10", false), later("Temp09", "2026-12-11", true)] }) }),
+        );
+        await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+        await dialog.getByText("Spätere Schicht").waitFor();
+        // only the free one of the later weeks
+        expect(await rows.count()).toBe(count + 1);
+        expect(await dialog.getByText("Volle Schicht").count()).toBe(0);
+        expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         release?.();
@@ -492,48 +462,6 @@ describe("Venue on v2", () => {
         release?.();
         await context.close();
       }
-    }
-  }, 60_000);
-
-  test("a failed confirming signup read is a compact strip that stays through its retry and keeps the rows", async () => {
-    const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
-    let release: (() => void) | undefined;
-    try {
-      await tab.getByRole("button", { name: "Eintragen" }).first().click();
-      const dialog = tab.getByRole("dialog");
-      const rows = dialog.locator('[data-k2-part="Row"]');
-      await rows.first().waitFor();
-      const count = await rows.count();
-      const first = await rows.first().elementHandle();
-      await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
-        route.fulfill({ status: 503, json: { message: "Unavailable" } }),
-      );
-      await dialog.getByRole("button", { name: "Austreten" }).first().click();
-      await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
-      const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
-      await failed.waitFor();
-      expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
-      await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
-        await held;
-        await route.fulfill({ json: fixtureDashboard() });
-      });
-      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
-      // the retry runs with the strip still there, so nothing moves and no loading rows stand under the kept rows
-      await tab.waitForFunction(() => document.querySelector('[data-k2-part="Dialog"]') !== null);
-      expect(await failed.count()).toBe(1);
-      expect(await dialog.locator('[data-k2-part="Loading"]').count()).toBe(0);
-      expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
-      release!();
-      await failed.waitFor({ state: "detached" });
-      expect(await rows.count()).toBe(count);
-      expect(errors).toEqual([]);
-    } finally {
-      release?.();
-      await context.close();
     }
   }, 60_000);
 
@@ -739,16 +667,16 @@ describe("Venue on v2", () => {
       try {
         await schedulePage.tab.getByRole("button", { name: "Eintragen" }).first().click();
         const dialog = schedulePage.tab.getByRole("dialog");
-        await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+        await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
         const from = dialog.getByRole("group", { name: "Von" });
         const until = dialog.getByRole("group", { name: "Bis" });
         await from.getByRole("textbox", { name: "Uhrzeit" }).waitFor({ state: "visible" });
         await settled(schedulePage.tab);
         await shoot(schedulePage.tab, `signup-free-${width}`);
         const start = await from.getByRole("textbox", { name: "Uhrzeit" }).inputValue();
-        // one label per row: "Von", "Dauer", "Bis"; a length sets the end and shows as chosen
-        await dialog.getByRole("radio", { name: "4 Std." }).click();
-        expect(await dialog.getByRole("radio", { name: "4 Std." }).getAttribute("aria-checked")).toBe("true");
+        // a usual length stands under the end, sets it and shows as chosen
+        await dialog.getByRole("button", { name: "4 Std." }).click();
+        expect(await dialog.getByRole("button", { name: "4 Std." }).getAttribute("aria-pressed")).toBe("true");
         const hours = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
         expect((hours(await until.getByRole("textbox", { name: "Uhrzeit" }).inputValue()) - hours(start) + 1440) % 1440).toBe(240);
         expect(await dialog.locator('[data-k2-part="TimeInput"]').count()).toBe(2);
@@ -784,13 +712,13 @@ describe("Venue on v2", () => {
       try {
         await tab.getByRole("button", { name: "Eintragen" }).first().click();
         const dialog = tab.getByRole("dialog");
-        await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+        await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
         // both fields come filled in, so a refused text would leave the moment that stood there before
         const from = dialog.getByRole("group", { name: "Von" });
         const until = dialog.getByRole("group", { name: "Bis" });
         const fromDay = from.getByRole("textbox").first();
         const untilTime = until.getByRole("textbox", { name: "Uhrzeit" });
-        const take = dialog.getByRole("button", { name: "Freie Schicht hinzufügen" });
+        const take = dialog.getByRole("button", { name: "Eintragen" });
         await fromDay.fill("30.11.2026");
         await from.getByRole("textbox", { name: "Uhrzeit" }).fill("09:00");
         await until.getByRole("textbox").first().fill("30.11.2026");
@@ -829,10 +757,10 @@ describe("Venue on v2", () => {
     try {
       await tab.getByRole("button", { name: "Eintragen" }).first().click();
       const dialog = tab.getByRole("dialog");
-      await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+      await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
       const from = dialog.getByRole("group", { name: "Von" });
       const [day, time] = [from.getByRole("textbox").first(), from.getByRole("textbox", { name: "Uhrzeit" })];
-      const take = dialog.getByRole("button", { name: "Freie Schicht hinzufügen" });
+      const take = dialog.getByRole("button", { name: "Eintragen" });
       const both = dialog.getByText("Wähle Beginn und Ende.");
       const half = dialog.getByText("Bitte auch eine Uhrzeit eingeben.");
       await day.fill("");
@@ -853,24 +781,429 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("the sign-up dialog lists the open shifts by day and takes one", async () => {
-    const { context, tab, errors, calls } = await open(desktop, schedule, { permission: "write" });
+  /** The dashboard as the server has it after sign-ups: `mine` holds the shifts the viewer has, `full` those without a place. */
+  const answerShifts = async (tab: Page, state: { mine: Set<string>; full: Set<string> }) =>
+    tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) => {
+      const fixture = fixtureDashboard();
+      const slots = fixture.slots.map((slot) => {
+        const key = `${slot.template.id}:${slot.date}`;
+        if (state.full.has(key)) return { ...slot, full: true, assignedCount: slot.maxPeople ?? 0 };
+        if (!state.mine.has(key)) return slot;
+        const own = { ...lunch.assignments[0]!, id: "Mine01", userId: "user-1", userDisplayName: "Robin Example" };
+        return { ...slot, assignedCount: slot.assignedCount + 1, assignments: [...slot.assignments, own] };
+      });
+      return route.fulfill({ json: { ...fixture, slots } });
+    });
+
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px the plan shows only free shifts, takes one, leaves it again and says when someone was faster`, async () => {
+      const { context, tab, errors, calls } = await open(view, schedule, { permission: "write" });
+      const state = { mine: new Set<string>(), full: new Set<string>() };
+      try {
+        await answerShifts(tab, state);
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+        const rows = dialog.locator('[data-k2-part="Row"]');
+        await rows.first().waitFor();
+        const texts = (await rows.allInnerTexts()).map((text) => text.replace(/\s+/g, " "));
+        // the full evening shift and those the viewer has already are not offered
+        expect(texts.join("|")).toContain("Mittagstheke");
+        expect(texts.join("|")).toContain("11:00–14:00 · noch 2 Plätze");
+        expect(texts.join("|")).not.toContain("Abendschicht");
+        expect(texts.join("|")).not.toContain("1. Dez.");
+        expect(await dialog.getByRole("switch").count()).toBe(0);
+        expect(await dialog.getByRole("checkbox").count()).toBe(0);
+        const plan = dialog.getByRole("radio", { name: "Schicht aus dem Plan" });
+        expect(await plan.isChecked()).toBe(true);
+        expect(await plan.evaluate((input) => input === document.activeElement)).toBe(true);
+        const before = await dialogPlaces(dialog);
+        await shoot(tab, `signup-plan-${view.width}`);
+        const lunchRow = rows.filter({ hasText: "Mittagstheke" }).first();
+        state.mine.add(`Temp01:${SHIFT_DAY}`);
+        await lunchRow.getByRole("button", { name: "Übernehmen" }).click();
+        await lunchRow.getByText("Du bist dabei").waitFor();
+        const leave = lunchRow.getByRole("button", { name: "Austreten" });
+        await leave.waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        // the button that was pressed keeps the focus with its new words
+        expect(await leave.evaluate((button) => button === document.activeElement)).toBe(true);
+        await dialog.locator('[data-k2-part="Row"] [aria-busy="true"]').waitFor({ state: "detached" });
+        await shoot(tab, `signup-taken-${view.width}`);
+        state.mine.clear();
+        await leave.click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+        await lunchRow.getByRole("button", { name: "Übernehmen" }).waitFor();
+        await dialog.locator('[data-k2-part="Row"] [aria-busy="true"]').waitFor({ state: "detached" });
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        // someone else takes the last place of the breakfast meanwhile
+        await tab.route("**/templates/Temp04/signup", (route) => {
+          state.full.add("Temp04:2026-11-27");
+          return route.fulfill({ status: 400, json: { code: SHIFT_FULL, message: "This shift is already full" } });
+        });
+        const breakfast = rows.filter({ hasText: "Frühstück" }).first();
+        await breakfast.getByRole("button", { name: "Übernehmen" }).click();
+        await dialog.getByRole("status").getByText("„Frühstück“ wurde nicht übernommen, weil die Schicht inzwischen voll ist.").waitFor();
+        await breakfast.getByText("inzwischen voll").waitFor();
+        expect(await breakfast.getByRole("button").count()).toBe(0);
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        // the picture shows the message without the toasts of the two deeds before
+        if (shots) await tab.locator(".k2-toast").first().waitFor({ state: "detached" });
+        await shoot(tab, `signup-full-${view.width}`);
+        expect(writes(calls)).toEqual([
+          { method: "POST", path: "/api/venue/venues/Cafe01/templates/Temp01/signup", body: { date: lunch.date } },
+          { method: "DELETE", path: "/api/venue/venues/Cafe01/assignments/Mine01", body: null },
+        ]);
+        expect(await inSmallWindow(dialog)).toEqual({ buttons: true, end: true });
+        await tab.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  /** What the gateway answers for the app: it got no answer, so the change may be saved, or it never asked. */
+  const unanswered = (failed: string) =>
+    [
+      [504, "upstream_timeout", undefined, UNCLEAR],
+      [503, "maintenance", undefined, failed],
+      [503, "upstream_connection_closed", undefined, UNCLEAR],
+      [503, "gateway_resource_exhausted", undefined, failed],
+      [503, "app_unavailable", undefined, UNCLEAR],
+    ] as const;
+  const UNCLEAR = "Es ist nicht sicher, ob die Änderung gespeichert wurde.";
+
+  test("a shift that cannot be taken says the server's reason, and its own words only for a full one", async () => {
+    const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
     try {
+      const state = { mine: new Set<string>(), full: new Set<string>() };
+      await answerShifts(tab, state);
+      let answer: { status: number; json: { code: string; message?: string } };
+      await tab.route("**/templates/Temp04/signup", (route) => route.fulfill(answer));
       await tab.getByRole("button", { name: "Eintragen" }).first().click();
-      const dialog = tab.getByRole("dialog");
-      await dialog.getByText("Mittagstheke").first().waitFor();
-      // the full evening shift is the viewer's own, so it stays listed with Leave
-      expect(await dialog.getByText("Abendschicht").count()).toBeGreaterThan(0);
-      await dialog.getByRole("button", { name: "Schicht übernehmen" }).first().click();
-      await dialog.waitFor({ state: "detached" });
-      expect(writes(calls)).toEqual([
-        { method: "POST", path: "/api/venue/venues/Cafe01/templates/Temp01/signup", body: { date: lunch.date } },
-      ]);
+      const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+      const breakfast = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Frühstück" }).first();
+      for (const [status, code, message, says] of [
+        [400, SHIFT_FULL, "This shift is already full", "„Frühstück“ wurde nicht übernommen, weil die Schicht inzwischen voll ist."],
+        [400, SHIFT_ENDED, "This shift has already ended", "This shift has already ended"],
+        [400, ALREADY_SIGNED_UP, "You are already signed up for this shift", "You are already signed up for this shift"],
+        [400, "BAD_INPUT", "Shift signup is disabled for this venue", "Shift signup is disabled for this venue"],
+        [403, "FORBIDDEN", "Kein Schreibrecht", "Kein Schreibrecht"],
+        [404, "NOT_FOUND", "Shift not found", "Shift not found"],
+        [500, "INTERNAL", "Interner Fehler", "Interner Fehler"],
+        ...unanswered("Die Schicht konnte nicht übernommen werden."),
+      ] as const) {
+        answer = { status, json: { code, message } };
+        await breakfast.getByRole("button", { name: "Übernehmen" }).click();
+        await dialog.getByRole("status").getByText(says).waitFor();
+      }
+      // leaving says the same
+      const noon = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Mittagstheke" }).first();
+      state.mine.add(`Temp01:${SHIFT_DAY}`);
+      await noon.getByRole("button", { name: "Übernehmen" }).click();
+      await tab.route("**/assignments/*", (route) => (route.request().method() === "DELETE" ? route.fulfill(answer) : route.fallback()));
+      for (const [status, code, message, says] of [
+        [404, "NOT_FOUND", "Assignment not found", "Assignment not found"],
+        ...unanswered("Das Austreten aus der Schicht ist fehlgeschlagen."),
+      ] as const) {
+        answer = { status, json: { code, message } };
+        await noon.locator('[aria-busy="true"]').waitFor({ state: "detached" });
+        await noon.getByRole("button", { name: "Austreten" }).click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+        await dialog.getByRole("status").getByText(says).waitFor();
+        await tab.waitForTimeout(700); // fixed wait: a row takes no press right after the question closed
+      }
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
+
+  // The change was made, and only its answer is missing: the first read that shows it settles it.
+  for (const deed of ["take", "leave"] as const)
+    for (const way of [
+      "the read after it shows it",
+      "that read is lost too",
+      "it is made after that read, and the next try is refused",
+    ] as const)
+      test(`a shift to ${deed} whose change got no answer is not called uncertain any more once it is there: ${way}`, async () => {
+        const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
+        try {
+          const state = { mine: new Set<string>(), full: new Set<string>() };
+          await answerShifts(tab, state);
+          let lostReads = 0;
+          await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) => (lostReads-- > 0 ? route.abort() : route.fallback()));
+          const make = (kind: "take" | "leave") =>
+            kind === "take" ? state.mine.add(`Temp01:${SHIFT_DAY}`) : state.mine.delete(`Temp01:${SHIFT_DAY}`);
+          let tries = 0;
+          const change = (kind: "take" | "leave") => (route: Route) => {
+            if (route.request().method() === "GET") return route.fallback();
+            if (kind !== deed) {
+              make(kind);
+              return route.fallback();
+            }
+            tries += 1;
+            if (tries === 2)
+              return deed === "take"
+                ? route.fulfill({ status: 400, json: { code: ALREADY_SIGNED_UP, message: "You are already signed up for this shift" } })
+                : route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Assignment not found" } });
+            if (!way.startsWith("it is made after")) make(kind);
+            if (way === "that read is lost too") lostReads = 1;
+            return route.fulfill({ status: 504, json: { code: "upstream_timeout" } });
+          };
+          await tab.route("**/templates/Temp01/signup", change("take"));
+          await tab.route("**/assignments/*", change("leave"));
+          await tab.getByRole("button", { name: "Eintragen" }).first().click();
+          const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+          const unsure = dialog.getByRole("status").getByText(UNCLEAR);
+          const row = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Mittagstheke" }).first();
+          const [take, leave] = [row.getByRole("button", { name: "Übernehmen" }), row.getByRole("button", { name: "Austreten" })];
+          const ready = () => row.locator('[aria-busy="true"]').waitFor({ state: "detached" });
+          const press = async () => {
+            await ready();
+            if (deed === "take") return take.click();
+            await leave.click();
+            await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+          };
+          if (deed === "leave") {
+            await take.click();
+            await leave.waitFor();
+          }
+          await press();
+          if (way === "that read is lost too") {
+            await unsure.waitFor();
+            await dialog.getByText("Laden fehlgeschlagen").waitFor();
+            await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+          } else if (way.startsWith("it is made after")) {
+            await unsure.waitFor();
+            await tab.waitForTimeout(700); // fixed wait: a row takes no press right after the question closed
+            make(deed);
+            await press();
+          }
+          await (deed === "take" ? leave : take).waitFor();
+          await ready();
+          expect(await dialog.getByRole("status").filter({ hasText: /\S/ }).count()).toBe(0);
+          expect(tries).toBe(way.startsWith("it is made after") ? 2 : 1);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+  // The same button takes a shift and then leaves it, and the question before leaving closes over the rows.
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px one press too many on a shift neither leaves it again nor takes another`, async () => {
+      const { context, tab, errors, calls } = await open(view, schedule, { permission: "write" });
+      const state = { mine: new Set<string>(), full: new Set<string>() };
+      try {
+        await answerShifts(tab, state);
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+        const row = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Mittagstheke" }).first();
+        const [take, leave] = [row.getByRole("button", { name: "Übernehmen" }), row.getByRole("button", { name: "Austreten" })];
+        const question = tab.getByRole("alertdialog");
+        const settledRow = () => row.locator('[aria-busy="true"]').waitFor({ state: "detached" });
+        const middle = async (button: ReturnType<Page["locator"]>) => {
+          const box = (await button.boundingBox())!;
+          return [box.x + box.width / 2, box.y + box.height / 2] as const;
+        };
+        const pause = (ms: number) => tab.waitForTimeout(ms); // fixed wait: the pause between two presses of a person
+        const presses: (() => Promise<void>)[] = [
+          ...[120, 200, 300, 450].map((gap) => async () => {
+            const at = await middle(take);
+            await tab.mouse.click(...at);
+            await pause(gap);
+            // the browser counts the second click of a double click; the test driver has to be told
+            await tab.mouse.click(...at, { clickCount: 2 });
+          }),
+          async () => {
+            await take.press("Enter");
+            await pause(150);
+            await tab.keyboard.press("Enter");
+          },
+          async () => {
+            await take.focus();
+            await tab.keyboard.down("Enter");
+            await pause(400);
+            for (let waited = 400; waited < 2000; waited += 40) {
+              await tab.keyboard.down("Enter");
+              await pause(40);
+            }
+            await tab.keyboard.up("Enter");
+          },
+        ];
+        for (const press of presses) {
+          await take.waitFor();
+          state.mine.add(`Temp01:${SHIFT_DAY}`);
+          await press();
+          await leave.waitFor();
+          await settledRow();
+          expect(await question.count()).toBe(0);
+          // leaving it on purpose works, and a double click on the answer reaches no row below the question
+          state.mine.clear();
+          await leave.click();
+          await settled(tab);
+          const at = await middle(question.getByRole("button", { name: "Austreten" }));
+          await tab.mouse.click(...at);
+          await pause(120);
+          await tab.mouse.click(...at, { clickCount: 2 });
+          await take.waitFor();
+          await settledRow();
+        }
+        expect(writes(calls).map((call) => call.method)).toEqual(presses.flatMap(() => ["POST", "DELETE"]));
+
+        // a key held while the person goes to another window: nobody hears it come up, and both buttons still work
+        const holdAndLeave = async () => {
+          await dialog.getByRole("radio", { name: "Schicht aus dem Plan" }).focus();
+          for (const _ of [1, 2, 3]) await tab.keyboard.down("Shift");
+          await tab.evaluate(() => window.dispatchEvent(new Event("blur")));
+        };
+        await holdAndLeave();
+        state.mine.add(`Temp01:${SHIFT_DAY}`);
+        await take.click();
+        await leave.waitFor();
+        await settledRow();
+        await holdAndLeave();
+        state.mine.clear();
+        await leave.click();
+        await question.getByRole("button", { name: "Austreten" }).click();
+        await take.waitFor();
+        expect(
+          writes(calls)
+            .slice(-2)
+            .map((call) => call.method),
+        ).toEqual(["POST", "DELETE"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px nothing moves while a person enters a time of their own, and a refused time says so at its field`, async () => {
+      const { context, tab, errors, calls } = await open(view, schedule, { permission: "write" });
+      try {
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+        await dialog.locator('[data-k2-part="Row"]').first().waitFor();
+        const before = await dialogPlaces(dialog);
+        await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await shoot(tab, `signup-own-${view.width}`);
+        const until = dialog.getByRole("group", { name: "Bis" });
+        const note = dialog.getByRole("textbox", { name: "Notiz" });
+        const enter = dialog.getByRole("button", { name: "Eintragen" });
+        await dialog.getByRole("group", { name: "Von" }).getByRole("textbox").first().fill("30.11.2026");
+        await dialog.getByRole("group", { name: "Von" }).getByRole("textbox", { name: "Uhrzeit" }).fill("09:00");
+        await until.getByRole("textbox").first().fill("30.11.2026");
+        await until.getByRole("textbox", { name: "Uhrzeit" }).fill("08:00");
+        await note.fill("Inventur");
+        await enter.click();
+        await dialog.getByRole("alert").getByText("Wähle Beginn und Ende.").waitFor();
+        expect(writes(calls)).toEqual([]);
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await until.getByRole("textbox", { name: "Uhrzeit" }).fill("12:00");
+        // every answer the server has for this: a reason about the time stands at its field, every other one in the foot;
+        // only a code picks a sentence of the dialog, everything else says what the server says
+        let answer: { status: number; json: { code: string; message?: string } };
+        await tab.route("**/free-signup", (route) => route.fulfill(answer));
+        for (const [status, code, message, at, says] of [
+          [400, ALREADY_SIGNED_UP, "You are already signed up for this time range", "alert", "Diese Zeit hast du schon eingetragen."],
+          [400, SHIFT_ENDED, "This shift has already ended", "alert", "Diese Zeit ist schon vorbei."],
+          [
+            400,
+            FREE_SIGNUP_DISABLED,
+            "Free signup is disabled for this venue",
+            "status",
+            "Nicht eingetragen, weil dieser Standort nur noch Schichten aus dem Plan annimmt.",
+          ],
+          [400, "BAD_INPUT", "Start must be before end", "status", "Start must be before end"],
+          [403, "FORBIDDEN", "Kein Schreibrecht", "status", "Kein Schreibrecht"],
+          [404, "NOT_FOUND", "Venue not found", "status", "Venue not found"],
+          [500, "INTERNAL", "Interner Fehler", "status", "Interner Fehler"],
+          ...unanswered("Die Schicht konnte nicht übernommen werden.").map(
+            ([status, code, message, says]) => [status, code, message, "status", says] as const,
+          ),
+        ] as const) {
+          answer = { status, json: { code, message } };
+          await enter.click();
+          await dialog.getByRole(at).getByText(says).waitFor();
+          expect(
+            await dialog
+              .getByRole(at === "alert" ? "status" : "alert")
+              .filter({ hasText: /\S/ })
+              .count(),
+          ).toBe(0);
+          expect(await dialogPlaces(dialog)).toEqual(before);
+          if (code === ALREADY_SIGNED_UP) await shoot(tab, `signup-own-error-${view.width}`);
+        }
+        expect(await note.inputValue()).toBe("Inventur");
+        await tab.unroute("**/free-signup");
+        // the other way and back keeps all of it
+        await dialog.getByRole("radio", { name: "Schicht aus dem Plan" }).check();
+        await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await note.inputValue()).toBe("Inventur");
+        await enter.click();
+        await dialog.waitFor({ state: "detached" });
+        expect(writes(calls)).toEqual([
+          {
+            method: "POST",
+            path: "/api/venue/venues/Cafe01/free-signup",
+            body: { startsAt: "2026-11-30T08:00:00.000Z", endsAt: "2026-11-30T11:00:00.000Z", note: "Inventur" },
+          },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px the public page's address follows guests or a monitor and the switch, and nothing moves`, async () => {
+      const { context, tab, errors } = await open(view, schedule, { permission: "write" });
+      try {
+        await openPublicLink(tab);
+        const dialog = tab.getByRole("dialog", { name: "Öffentliche Seite" });
+        await dialog.waitFor();
+        const guests = dialog.getByRole("radio", { name: "Für Gäste" });
+        const monitor = dialog.getByRole("radio", { name: "Für einen Monitor" });
+        const live = dialog.getByRole("switch", { name: "Hält sich selbst aktuell" });
+        const address = dialog.locator('[data-k2-part="Code"]');
+        const page = `${origin}/app/venue/public/Cafe01`;
+        const shown = async () => ({ address: (await address.innerText()).trim(), live: await live.isChecked() });
+        expect(await guests.isChecked()).toBe(true);
+        expect(await shown()).toEqual({ address: page, live: false });
+        const before = await dialogPlaces(dialog);
+        await shoot(tab, `public-guests-${view.width}`);
+        // the addresses are those of before: a monitor that shows one of them keeps working
+        await guests.focus();
+        await tab.keyboard.press("ArrowRight");
+        expect(await monitor.isChecked()).toBe(true);
+        expect(await shown()).toEqual({ address: `${page}?height=full&refresh=true`, live: true });
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await shoot(tab, `public-monitor-${view.width}`);
+        await dialog.getByText("Hält sich selbst aktuell").click();
+        expect(await shown()).toEqual({ address: `${page}?height=full`, live: false });
+        await guests.check();
+        await dialog.getByText("Hält sich selbst aktuell").click();
+        expect(await shown()).toEqual({ address: `${page}?refresh=true`, live: true });
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await inSmallWindow(dialog)).toEqual({ buttons: true, end: true });
+        await tab.evaluate(() => {
+          window.open = (url) => {
+            document.body.dataset.opened = String(url);
+            return null;
+          };
+        });
+        await dialog.getByRole("button", { name: "Seite öffnen" }).click();
+        expect(await tab.locator("body").getAttribute("data-opened")).toBe(`${page}?refresh=true`);
+        await dialog.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   test("leaving one of my shifts asks first; the calendar link renews after a question", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/my-shifts", { permission: "write" });

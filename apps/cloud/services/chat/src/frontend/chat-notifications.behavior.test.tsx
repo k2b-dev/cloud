@@ -44,7 +44,7 @@ const mount = async (initial: Notifications, save: (input: Update) => Promise<No
   );
   const radio = (name: string) =>
     [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((element) => element.textContent?.startsWith(name))!;
-  return { dispose, radio };
+  return { dispose, radio, live: setNotifications };
 };
 const base: Notifications = { level: "all", choice: null, until: null, defaultLevel: "all", following: null };
 
@@ -77,9 +77,10 @@ test("a choice saves at once, Off sends its duration, and the default gives the 
 });
 
 test("a failed save returns to the saved level, says what applies, and retries the same choice", async () => {
+  const { ChatRequestError } = await import("./chat-store");
   let fail = true;
   const save = mock(async (input: Update) => {
-    if (fail) throw new Error("offline");
+    if (fail) throw new ChatRequestError("Interner Fehler", "INTERNAL", 500);
     return { ...base, level: input.level === "none" ? "none" : "mentions", choice: "mentions" } satisfies Notifications;
   });
   const { dispose, radio } = await mount(base, save);
@@ -102,7 +103,7 @@ test("a failed save returns to the saved level, says what applies, and retries t
   }
 });
 
-test("a failed duration change returns the chips to the duration that still applies", async () => {
+test("a duration change without an answer returns the chips and does not say that it was not saved", async () => {
   const muted: Notifications = { ...base, level: "none", choice: "none", until: null };
   const { dispose } = await mount(muted, async () => {
     throw new Error("offline");
@@ -115,9 +116,46 @@ test("a failed duration change returns the chips to the duration that still appl
     await flush();
     expect(chip("Bis ich es ändere").getAttribute("aria-checked")).toBe("true");
     expect(chip("1 Stunde").getAttribute("aria-checked")).toBe("false");
-    expect(dom.root.textContent).toContain("Nicht gespeichert. Es gilt weiter „Aus“.");
+    expect(dom.root.textContent).toContain("Es ist nicht sicher, ob die Auswahl gespeichert wurde.");
+    expect(dom.root.textContent).not.toContain("Nicht gespeichert.");
     expect(dom.root.textContent).toContain("Bleibt aus, bis du es änderst.");
   } finally {
     dispose();
   }
 });
+
+// The save worked and only its answer is missing: what Chat then tells settles it, whichever of the two comes first.
+for (const [name, press, applied, says] of [
+  ["a level", "Nur Erwähnungen", { ...base, level: "mentions", choice: "mentions" }, undefined],
+  ["a duration", "Aus", { ...base, level: "none", choice: "none", until: "2026-10-28T18:42:00Z" }, "Aus bis heute 18:42."],
+] as const satisfies readonly (readonly [string, string, Notifications, string | undefined])[])
+  for (const first of ["the failure", "the news"] as const)
+    test(`${name} that was saved without an answer is not called uncertain once Chat tells it (${first} first)`, async () => {
+      const failing = Promise.withResolvers<never>();
+      const { dispose, radio, live } = await mount(base, () => failing.promise);
+      const alert = () => dom.root.querySelector(".chat-notifications__status [role=alert]");
+      try {
+        radio(press).click();
+        await flush();
+        if (first === "the news") live(applied);
+        failing.reject(new Error("offline"));
+        await flush();
+        if (first === "the failure") {
+          expect(alert()?.textContent).toContain("Es ist nicht sicher, ob die Auswahl gespeichert wurde.");
+          // news about something else settles nothing
+          live({ ...base, following: { count: 0, first: null } });
+          await flush();
+          expect(alert()).not.toBeNull();
+          live(applied);
+          await flush();
+        }
+        expect(alert()).toBeNull();
+        expect(radio(press).getAttribute("aria-checked")).toBe("true");
+        if (says) {
+          expect(dom.root.textContent).toContain(says);
+          expect(radio("8 Stunden").getAttribute("aria-checked")).toBe("true");
+        }
+      } finally {
+        dispose();
+      }
+    });
