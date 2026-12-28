@@ -835,7 +835,8 @@ export const mailSettingsMessages = i18n.define({
       confirm: "Confirm",
       dismiss: "Dismiss",
       failedUpdateReport: "Saving failed",
-      reportNotSaved: ({ status }: { status: number }) => `The server answered with error ${status}. The report was not changed.`,
+      reportNotSaved: ({ status }: { status: number }) =>
+        `The server answered with error ${status}. Reload the page to check the report's status.`,
       reportNoAnswer: "The server did not answer. Check your connection and try again.",
       blockReportedSenderDescription:
         "New and existing matching messages are contained in the Mail reader. Authentication trust never overrides this exact block.",
@@ -1757,7 +1758,8 @@ export const mailSettingsMessages = i18n.define({
       confirm: "Bestätigen",
       dismiss: "Verwerfen",
       failedUpdateReport: "Speichern fehlgeschlagen",
-      reportNotSaved: ({ status }) => `Der Server hat mit Fehler ${status} geantwortet. Die Meldung wurde nicht geändert.`,
+      reportNotSaved: ({ status }) =>
+        `Der Server hat mit Fehler ${status} geantwortet. Lade die Seite neu, um den Status der Meldung zu prüfen.`,
       reportNoAnswer: "Der Server hat nicht geantwortet. Prüfe die Verbindung und versuche es erneut.",
       blockReportedSenderDescription:
         "Neue und vorhandene passende Nachrichten werden im Mail-Reader eingeschränkt dargestellt. Authentifizierungsvertrauen setzt diese genaue Blockierung nie außer Kraft.",

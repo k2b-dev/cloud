@@ -101,10 +101,10 @@ beforeAll(async () => {
         const text = await request.text();
         const body = text ? JSON.parse(text) : null;
         requests.push({ method: request.method, path: url.pathname, body });
-        // a report's decision fails once without a reason the page could show, as an unexpected server error does
+        // a report's decision is answered once as the gateway does when it stops waiting: no reason the page could show
         if (refuseNext && url.pathname.startsWith("/api/mail/admin/security/reports/")) {
           refuseNext = false;
-          return new Response("Internal Server Error", { status: 500 });
+          return Response.json({ title: "Gateway Timeout", status: 504, code: "upstream_timeout" }, { status: 504 });
         }
         if (body?.value === "nicht gültig" || body?.name === "Ab" || body?.trustedAuthservIds?.includes("abgelehnt"))
           return Response.json({ message: "Der Server lehnt diesen Wert ab." }, { status: 400 });
@@ -792,7 +792,9 @@ describe("Admin › Mail › Security on v2", () => {
       refuseNext = true;
       await confirm.click();
       await dialog.getByText("Speichern fehlgeschlagen").waitFor();
-      await dialog.getByText("Der Server hat mit Fehler 500 geantwortet. Die Meldung wurde nicht geändert.").waitFor();
+      await dialog
+        .getByText("Der Server hat mit Fehler 504 geantwortet. Lade die Seite neu, um den Status der Meldung zu prüfen.")
+        .waitFor();
 
       await page.route("**/api/mail/admin/security/reports/*", (route) => route.abort(), { times: 1 });
       await confirm.click();
