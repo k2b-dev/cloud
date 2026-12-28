@@ -3,11 +3,11 @@
 "@k2b/cloud-product": minor
 ---
 
-**Breaking:** At its first start, the new Core converts the service accounts and API keys that are there, once. Stop all applications, back up the database, start Core, and then start the others. The way back is the backup.
+**Breaking:** At its first start, the new Core converts the service accounts and API keys that are there, once. Stop all applications, back up the database, start Core, and then start the others. If your applications have separate database roles, give them read access to two new tables before you start them; the update notes name the grants. The way back is the backup.
 
 - **These keys end:** keys of people with any scope, keys of agents without `admin`, and all keys that only open AI models. Run `count-service-accounts.ts` before the update: it lists them with their owners.
 - **These keys go on with the same rights:** personal keys with full access, keys of agents with `admin`, and keys of applications. Every personal key gets an account of its own that carries its name.
-- **These keys pause:** keys of a Space, a notebook or another object are refused until the application of the object has taken their accounts over. Accounts shows them as "Waiting for its app". Nobody can end the wait by hand.
+- **These keys pause:** keys of a Space, a notebook or another object are refused until the application of the object has taken their accounts over. Metrics tokens and the source keys of Pulse are such keys too, so monitoring and data collection with them stop until then. Accounts shows them as "Waiting for its app". Nobody can end the wait by hand.
 - Accounts of people and objects that no valid key and no OAuth client uses are disabled, not deleted. The command lists them afterwards, and `cld admin service-accounts enable <id> --yes` enables one again.
 - Names of accounts no longer show the title of an object, also in the audit log and in the log of outgoing mail. They carry the name of their key, or "API key".
 

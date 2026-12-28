@@ -176,7 +176,7 @@ and can list all keys that end beforehand.
 | Personal key with any scope, also one only for AI models | Ended |
 | Valid key of an agent with the scope `admin` | Works as before and has no limit any more |
 | Any other key of an agent, also one only for AI models | Ended |
-| Key of a Space, a notebook or another object | Refused until the application of the object has taken its account over |
+| Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over |
 | Key of an application | Works as before |
 
 If one of your keys has ended, create a new one.
@@ -377,7 +377,7 @@ matter which code deletes it. Three limits apply:
   leave deleted accounts out.
 
 With separate database roles, each application role needs
-[read access to the kept names](/en/docs/operations/deployment-upgrades#let-applications-read-the-names-of-deleted-accounts).
+[read access to the kept names](/en/docs/operations/deployment-upgrades#let-applications-read-the-new-tables).
 
 ## Create the account
 

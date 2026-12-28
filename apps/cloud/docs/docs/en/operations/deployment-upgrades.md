@@ -25,11 +25,16 @@ application to every row of `auth.service_accounts`. There is no manual step.
   tries again.
 - A later start finds the columns and changes no row.
 
-### Let applications read the names of deleted accounts
+### Let applications read the new tables
 
-Core also creates `auth.deleted_service_accounts`, which keeps the
-[name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
-for histories. If all applications share one database role, there is nothing to do.
+Core also creates two tables that the other applications read. If all applications
+share one database role, there is nothing to do.
+
+- `auth.deleted_service_accounts` keeps the
+  [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
+  for histories.
+- `auth.changeover_disabled_accounts` lists the accounts that
+  [the changeover below](#change-over-to-one-account-for-each-api-key) disabled.
 
 With separate database roles, grant each application role read access after the new
 Core has started and before you start the applications of the same release (replace
@@ -38,12 +43,21 @@ Core has started and before you start the applications of the same release (repl
 ```sql
 GRANT USAGE ON SCHEMA auth TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
+GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
 ```
 
-Without the grant, Accounts cannot show or search entries of a service account in the
-audit log, and an application cannot show a history that names one. Deleting an
+Without the first `SELECT`, Accounts cannot show or search entries of a service account
+in the audit log, and an application cannot show a history that names one. Deleting an
 account or a person needs no grant: the database keeps and removes the names itself,
-also for applications of the release before. Do not grant write access.
+also for applications of the release before.
+
+Without the second `SELECT`, an application cannot find or create the account for the
+keys of an object. Nobody can create a key in Spaces and Notebooks or a source key in
+Pulse, and Gateway cannot list, create or revoke metrics tokens.
+
+Do not grant write access. Only an application from elsewhere that enables accounts
+itself with `serviceAccounts.setStatus()` also needs
+`GRANT UPDATE (enabled_at) ON auth.changeover_disabled_accounts TO application_role;`.
 
 ## Change over to one account for each API key
 
@@ -52,7 +66,9 @@ there. [What happens to each of them](/en/docs/identity/service-accounts#account
 is described for the people who use them. Two sorts of keys end: keys that only open
 AI models, and keys of people and agents with limited scopes. Keys of a Space, a
 notebook or another object stop working until the application of the object has taken
-their accounts over.
+their accounts over. Metrics tokens and the source keys of Pulse are such keys too, so
+monitoring that uses a metrics token and data collection with a source key stop until
+then.
 
 ### Find the keys that end
 
@@ -73,7 +89,9 @@ The output contains names of people, so only administrators may see it.
 1. Stop all applications of Cloud, also Core.
 2. Back up the database. This backup is the only way back.
 3. Start the new Core and wait until it is ready.
-4. Start the other applications of the same release.
+4. If your applications have separate database roles,
+   [let them read the new tables](#let-applications-read-the-new-tables).
+5. Start the other applications of the same release.
 
 Core converts everything in one transaction and records that it did. If something
 fails, the database is as before and Core does not start; the next start tries again.
@@ -100,8 +118,8 @@ cld admin service-accounts enable <account-id> --yes
 
 Stop all applications, restore the backup and start the previous release. Everything
 that happened since the backup is lost: new content, messages, accounts and keys. The
-previous release does not work with a converted database, because it reads the missing
-scopes of a key as none.
+previous release does not work with a converted database: signing in with a converted
+key fails with an error there.
 
 ## Move to the new deployment folder
 
