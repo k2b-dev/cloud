@@ -422,7 +422,7 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await dialog.getByRole("button", { name: "Vorlage speichern" }).click();
       await dialog.waitFor({ state: "detached" });
       expect(createdTemplates.at(-1)).toMatchObject({ kind: "task", name: "Wareneingang prüfen", icon: "ti ti-package" });
-      await page.getByText("Vorlage „Wareneingang prüfen“ gespeichert · steht jetzt unter „+“").waitFor();
+      await page.locator('[data-k2-part="Toast"]').getByText("Vorlage „Wareneingang prüfen“ gespeichert · steht jetzt unter „+“").waitFor();
     } finally {
       templateAnswers = [];
       await page.context().close();

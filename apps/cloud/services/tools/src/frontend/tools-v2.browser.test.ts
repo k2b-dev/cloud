@@ -843,7 +843,7 @@ test("a cancelled document conversion unlocks the picker and its late answer nev
     await page.goto(`${server.url.href}?screen=document-markdown`);
     await page.getByRole("button", { name: "Dokument wählen" }).first().waitFor();
     await drop("first.pdf");
-    await page.getByText("first.pdf wird konvertiert…").waitFor();
+    await page.locator('[data-k2-part="Empty"]').getByText("first.pdf wird konvertiert…").waitFor();
     expect(await page.locator("[role=status][aria-live=polite]").count()).toBe(1);
     expect(await page.getByRole("button", { name: "Dokument wählen" }).first().isDisabled()).toBe(true);
     if (shots) await page.screenshot({ path: resolve(shots, "document-markdown-busy-light-1440.png") });
@@ -1463,7 +1463,7 @@ test("an endpoint is created in a dialog and deleted after a question", async ()
     await dialog.getByText("Gib einen Namen ein.").waitFor();
     await dialog.getByRole("textbox", { name: "Name" }).fill("Mollie Test");
     await dialog.getByRole("button", { name: "Erstellen" }).click();
-    await page.getByText("Endpunkt erstellt", { exact: true }).waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Endpunkt erstellt", { exact: true }).waitFor();
     await page.getByText("Mollie Test", { exact: true }).waitFor();
     expect(await page.getByText("…/receive/wh_new1", { exact: true }).count()).toBe(1);
 
@@ -1471,7 +1471,7 @@ test("an endpoint is created in a dialog and deleted after a question", async ()
     await page.getByRole("menuitem", { name: "Endpunkt Paperless Eingang löschen" }).click();
     const question = page.getByRole("alertdialog", { name: "Paperless Eingang löschen?" });
     await question.getByRole("button", { name: "Löschen" }).click();
-    await page.getByText("Endpunkt gelöscht", { exact: true }).waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Endpunkt gelöscht", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).waitFor({ state: "detached" });
   } finally {
     await page.close();
@@ -1494,7 +1494,7 @@ test("a request is sent from its dialog, the form names what is wrong, and the a
       await dialog.getByText("Header müssen ein JSON-Objekt sein.").waitFor();
       await dialog.getByRole("textbox", { name: "Header" }).fill('{ "x-test": "1" }');
       await dialog.getByRole("button", { name: "Senden" }).click();
-      await page.getByText("Anfrage gesendet", { exact: true }).waitFor();
+      await page.locator('[data-k2-part="Toast"]').getByText("Anfrage gesendet", { exact: true }).waitFor();
       await openRequest(page).waitFor();
       expect(new URL(page.url()).searchParams.get("mode")).toBe("send");
       expect(new URL(page.url()).searchParams.get("request")).toMatch(/^40000000-/);

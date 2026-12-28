@@ -184,7 +184,7 @@ describe("the access dialog on v2", () => {
       await dialog.getByRole("region", { name: /What changes/ }).waitFor();
       // the unsaved bar counts the changes in the foot, which keeps its height
       const bar = dialog.getByRole("region", { name: "Unsaved changes" });
-      await bar.getByText("3 changes").waitFor();
+      await bar.filter({ hasText: "3 changes open" }).waitFor();
       expect((await foot())?.height).toBe(before?.height);
       await bar.getByRole("button", { name: "Save" }).click();
       const question = tab.getByRole("alertdialog");
