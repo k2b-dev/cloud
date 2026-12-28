@@ -46,7 +46,6 @@ import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
 import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
-import { watchPresses } from "./second-press";
 import { SelectSearch } from "./select-search";
 import { ChosenFace, formInputStyle, SelectEntries, selectedWords, selectValues, whenIdle } from "./select-values";
 import { useSettingMessages } from "./setting-messages";
@@ -1331,9 +1330,6 @@ export const TagsInput = (incoming: TagsInputProps) => {
   };
   const items = (): ChoiceItem[] =>
     [...new Set(props.suggestions)].filter((value) => !selected().has(matchKey(value))).map((value) => ({ value, label: value }));
-  // A choice empties the text and leaves the list: a second press in the same place would take a value nobody chose.
-  const presses = watchPresses();
-  createEffect(on(selected, presses.changed));
   // the core's input owns its id, so the field's label names it through aria-labelledby; a press on the label focuses it
   let input: HTMLInputElement | undefined;
   field?.named(() => input?.focus());
@@ -1418,7 +1414,6 @@ export const TagsInput = (incoming: TagsInputProps) => {
         }
       : {}),
     onValueChange: (next: string[]) => {
-      presses.changes();
       if (!email()) return changeTags(next);
       // Enter commits the typed text: as addresses, the rest stays in the field
       const added = next.filter((value) => !values().includes(value));
@@ -1465,7 +1460,6 @@ export const TagsInput = (incoming: TagsInputProps) => {
           aria-describedby={[field?.described, refused() || overflow() ? noticeId : undefined].filter(Boolean).join(" ") || undefined}
           inputMode={email() ? "email" : undefined}
           autocomplete={email() ? "email" : undefined}
-          onInput={presses.forget}
           onCompositionStart={() => {
             composing = true;
           }}
@@ -1514,7 +1508,6 @@ export const TagsInput = (incoming: TagsInputProps) => {
       </Show>
       <Show when={props.suggestions?.length}>
         <combo.Popup
-          ref={presses.watch}
           class="k2-menu"
           data-listbox=""
           sideOffset={4}

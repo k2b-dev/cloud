@@ -12,7 +12,6 @@ import {
   Section,
   Select,
   type SelectOption,
-  TagsInput,
   Workspace,
 } from "../src/v2";
 import type { LookupItem } from "../src/v2/list-query";
@@ -102,8 +101,8 @@ const TopicDialog = () => {
   );
 };
 
-/** `long`: the form with sixty topics to look through; `entered`: fields whose list opens with the focus; `line` and `line-filled`: `oneLine`; `tags`: a `TagsInput` that suggests the sixty topics. */
-export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered" | "dialog" | "line" | "line-filled" | "tags";
+/** `long`: the form with sixty topics to look through; `entered`: fields whose list opens with the focus; `line` and `line-filled`: `oneLine`. */
+export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered" | "dialog" | "line" | "line-filled";
 const sixty: SelectOption[] = Array.from({ length: 60 }, (_, index) => ({ value: `t${index}`, label: `Thema ${index + 1}` }));
 
 const Form = (props: { scene: Scene }) => {
@@ -259,15 +258,6 @@ const Line = (props: { filled?: boolean }) => {
   );
 };
 
-const Tags = () => {
-  const [tags, setTags] = createSignal<string[]>([]);
-  return (
-    <Field label="Themen">
-      <TagsInput value={tags()} onChange={setTags} suggestions={sixty.map((topic) => topic.label)} />
-    </Field>
-  );
-};
-
 const PeopleDialog = () => {
   const [open, setOpen] = createSignal(false);
   const [chosen, setChosen] = createSignal<string[]>([]);
@@ -311,8 +301,6 @@ export const SelectSearchFixture = (props: { scene: Scene }) => (
           <TopicDialog />
         ) : props.scene === "picker" ? (
           <Pick />
-        ) : props.scene === "tags" ? (
-          <Tags />
         ) : props.scene === "entered" ? (
           <Entered />
         ) : props.scene === "line" || props.scene === "line-filled" ? (

@@ -86,8 +86,11 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // The last answer stays while the next search waits and loads, until its placeholders show. A list that opens starts
   // with nothing: what an earlier search found is no answer to this one.
   let fresh = true;
+  // A field of one line chooses who gets into a chat. Its rows stay while a press is on one, and after a choice the
+  // second press of a double click takes nobody.
+  const presses = select.oneLine ? watchPresses() : undefined;
   const view = createMemo<View | undefined>((before) => {
-    if (!open()) return before;
+    if (!open() || presses?.held()) return before;
     if (!remote) return settled(matches(), matches().length > limit());
     if (text().length < least()) {
       // the line that asks for more letters stays until the first answer
@@ -109,9 +112,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     return now?.kind === "list" ? now : undefined;
   };
   const options = createMemo(() => shown()?.options ?? []);
-  // A choice empties the text and other rows come: a second press in the same place would take one nobody chose.
-  const presses = watchPresses();
-  createEffect(on(options, presses.changed));
+  createEffect(on(options, () => presses?.changed()));
   // An option that stays keeps its item, and with it its row: a press is not lost when an answer comes before it ends.
   const items = createMemo(
     (before: ChoiceItem[]) =>
@@ -143,7 +144,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     batch(() => {
       setOpen(false);
       setDraft(undefined);
-      presses.forget();
+      presses?.forget();
+      presses?.free();
       if (remote) found.reset();
     });
   model.onReset(end);
@@ -177,7 +179,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     if (select.oneLine) tell(values());
     // A list that stays open returns to the first page. Other remote searches close with their answer.
     if ((picker || (paged && many)) && reason === "item-press") {
-      if (text()) presses.changes();
+      if (text()) presses?.changes();
       if (text() && remote) {
         begin(next);
         found.run("");
@@ -222,7 +224,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       },
       onQueryChange: (next: string, { reason }: { reason: string }) => {
         if (reason === "input-change") {
-          presses.forget();
+          presses?.forget();
           setDraft(next);
           if (!remote) return;
           if (listed && !next.trim()) {
@@ -235,7 +237,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
           else setOpen(false);
         } else if (!picker && reason === "item-press" && many && !remote && draft() !== undefined) {
           // a choice empties the text and the list starts over, with nothing marked: a second Enter changes nothing
-          if (text()) presses.changes();
           setDraft(undefined);
           combo.highlight(null);
         }
@@ -488,7 +489,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
           class="k2-picker-list"
           ref={(element) => {
             list = element;
-            presses.watch(element);
           }}
         >
           <Choices />
@@ -501,7 +501,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       <combo.Surface
         ref={(element: HTMLElement) => {
           list = element;
-          presses.watch(element);
+          presses?.watch(element);
         }}
         class="k2-menu"
         data-listbox=""

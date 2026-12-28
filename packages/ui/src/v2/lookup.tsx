@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
@@ -10,7 +10,6 @@ import type { MarkProps } from "./marks";
 import { Avatar, custom, Icon, Mark } from "./marks";
 import { noMemo } from "./no-memo";
 import { safeProps } from "./safe-props";
-import { watchPresses } from "./second-press";
 import { Failed, QuietState } from "./states";
 import { tipText } from "./tips";
 import type { Person } from "./types";
@@ -88,9 +87,6 @@ export const Lookup = (incoming: LookupProps) => {
   // the last matches stay while the next search waits and loads, until its placeholders show (150 ms into the load)
   const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
 
-  // A choice goes to the chosen ones on top and another row takes its place, where a second press would take that one.
-  const presses = watchPresses();
-  createEffect(on([offered, chosen], presses.changed));
   const list = useListbox(() => ({
     multiple: !props.single,
     // a single choice is chosen by Enter, Space or a press, never by moving the highlight
@@ -103,7 +99,6 @@ export const Lookup = (incoming: LookupProps) => {
         setReview(false);
         field?.focus({ preventScroll: true });
       }
-      if (!multiple()) presses.changes();
       props.onChange(next);
     },
   }));
@@ -132,7 +127,6 @@ export const Lookup = (incoming: LookupProps) => {
   const [floor, setFloor] = createSignal(0);
   onMount(() => {
     setTouch(!!root?.closest(".k2-ws[data-k2-touch]"));
-    if (box) presses.watch(box);
     if (!root || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const height = root?.getBoundingClientRect().height ?? 0;
@@ -211,7 +205,6 @@ export const Lookup = (incoming: LookupProps) => {
           value={query()}
           onInput={(event) => {
             setReview(false);
-            presses.forget();
             search(event.currentTarget.value);
           }}
           onKeyDown={(event) => {

@@ -954,3 +954,53 @@ for (const view of [desktop, phone]) {
     }
   }, 60_000);
 }
+
+// Review of #7152: a press that chose nobody put a person into the chat, because the list changed while it lasted.
+test("only who was chosen gets into the chat, also when the directory answers during a press", async () => {
+  const { page, dialog, people, startChat, errors, close } = await open(desktop);
+  try {
+    await page.route("**/api/accounts/entities*", async (route) => {
+      await new Promise((done) => setTimeout(done, 60));
+      await route.fallback();
+    });
+    /** Searches for a given name, presses down on one of those found and types on; returns with the answer, still pressed. */
+    const pressed = async (first: string, last: string, down: () => Promise<void>) => {
+      const name = `${first} ${last}`;
+      await people.fill(first);
+      await option(page, `${first} Albers`).waitFor();
+      await option(page, "Ada Albers").waitFor({ state: "detached" });
+      await settled(page);
+      const row = option(page, name);
+      await row.scrollIntoViewIfNeeded();
+      const { x, y, width, height } = (await row.boundingBox())!;
+      await page.mouse.move(x + width / 2, y + height / 2);
+      const answered = page.waitForResponse((response) => new URL(response.url()).searchParams.get("search") === name);
+      await down();
+      await people.pressSequentially(` ${last}`);
+      await answered;
+      await settled(page);
+    };
+    const holds = async () => ((await people.getAttribute("placeholder")) ?? "").split(", ");
+    await people.click();
+    await option(page, "Clara Albers").click();
+    for (const button of ["right", "middle"] as const) {
+      await pressed("Emma", "Hansen", () => page.mouse.down({ button }));
+      await page.mouse.up({ button });
+      await settled(page);
+      expect(await holds()).toEqual(["Clara Albers"]);
+    }
+    // the press that the list waits for
+    await pressed("Greta", "Dietz", () => page.mouse.down());
+    await page.mouse.up();
+    await option(page, "Ada Albers").waitFor();
+    expect(await holds()).toEqual(["Clara Albers", "Greta Dietz"]);
+    await page.keyboard.press("Escape");
+    await page.getByRole("listbox").waitFor({ state: "detached" });
+    const body = await created(page, dialog, () => startChat.click());
+    const ids = ["Clara Albers", "Greta Dietz"].map((name) => directory.find((person) => person.name === name)!.id);
+    expect(body.members).toEqual(ids.map((userId) => ({ type: "user", userId })));
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);

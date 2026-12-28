@@ -200,34 +200,3 @@ test("in a short touch dialog the last match and the selection remain in reach t
     await page.close();
   }
 });
-
-// A chosen row goes to the top and its neighbour takes its place (review of #7152).
-for (const [mode, twice] of [
-  ["people=12&limit=12", ["Ada Renz", "Dana Ilić"]],
-  ["people=12&limit=12&single", ["Dana Ilić"]],
-] as const)
-  test(`a double click in a lookup takes the row once, and not the one that comes to its place (${mode})`, async () => {
-    const { page, errors } = await open(1440, mode);
-    try {
-      const chosen = () => page.locator('[role="option"][aria-selected="true"]').allTextContents();
-      for (const gap of [0, 150, 300]) {
-        const row = page.getByRole("option", { name: "Dana Ilić" });
-        await row.waitFor();
-        await settled(page);
-        const { x, y, width, height } = (await row.boundingBox())!;
-        const press = () => page.mouse.click(x + width / 2, y + height / 2);
-        await press();
-        if (gap) await page.waitForTimeout(gap);
-        await press();
-        await settled(page);
-        expect({ gap, chosen: (await chosen()).map((name) => name.trim()) }).toEqual({ gap, chosen: [...twice] });
-        // back to how it began, with one press that comes later
-        await page.waitForTimeout(550);
-        await page.getByRole("option", { name: mode.endsWith("single") ? "Ada Renz" : "Dana Ilić" }).click();
-        await page.waitForTimeout(550);
-      }
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  }, 30_000);
