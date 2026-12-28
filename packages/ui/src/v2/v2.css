@@ -19619,7 +19619,9 @@
       background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
     }
   }
-  :scope .k2-btn.k2-btn.k2-btn.k2-btn:not([data-variant="ai"], :disabled, [aria-disabled="true"]):active {
+  :scope .k2-btn.k2-btn.k2-btn.k2-btn:not([data-variant="ai"], :disabled, [aria-disabled="true"]):active,
+  /* the second names the main action as its hover does, or the hover would win while the pointer is down */
+  :scope .k2-btn.k2-btn.k2-btn.k2-btn[data-variant="primary"]:not(:disabled, [aria-disabled="true"]):active {
     background: color-mix(in srgb, currentColor 16%, var(--k2-surface));
   }
   :scope .k2-btn.k2-btn.k2-btn.k2-btn:focus-visible {
@@ -19657,6 +19659,10 @@
   box-sizing: border-box;
   min-height: var(--k2-bars-height);
 }
+/* A bar can be taller than one line: a failure's reason, or buttons on a line of their own. What keeps clear of a bar
+   (the room at the end of a list or a form, the upload progress, the toasts, a fixed foot) reckons with the height the
+   bar really has, `--k2-bars-tall`, which the SelectionBar and the UnsavedBar measure into their pane and workspace;
+   before that, and in the server's picture, with `--k2-bars-height`. */
 /* The number of what a bar is about, on its left: a circle to two digits, a pill from three, in digits of one width.
    Its width follows the number of characters (`--k2-bars-chars`, on the bar). What a wider one takes stands on the
    bar's left: the bar keeps its right end where it stood (`--k2-bars-extra`), so nothing beside the number moves. */
@@ -19730,7 +19736,7 @@
    above that room, so the last field is never under the bar, scrolled or not. */
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
   position: relative;
-  padding-bottom: calc(var(--k2-bars-height) + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
+  padding-bottom: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
 }
 .k2-ui .k2-scroll > .k2-unsaved {
   position: sticky;
@@ -19798,9 +19804,6 @@
 .k2-ui .k2-scroll > .k2-unsaved[data-failed] {
   padding-top: 12px;
 }
-.k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved[data-failed]) {
-  padding-bottom: calc(var(--k2-bars-height) + 92px + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
-}
 /* the end fade of a column gives way while a floating bar stands at its bottom, the save bar or the bar of what is
    chosen: the mask covers everything in the column and would wash the bar out. The bar of a list in a column of
    another pane (below) stands at the bottom of that outer column, so the rule names the paths down to it; never a
@@ -19832,6 +19835,12 @@
   gap: 4px 8px;
   font: var(--k2-t-row);
 }
+/* there too the words give way to the number, never the buttons */
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved > .k2-unsaved-text {
+  flex: 1 1 0;
+  min-width: min-content;
+  white-space: normal;
+}
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-scroll > .k2-unsaved {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -19848,17 +19857,31 @@
     display: none;
   }
 }
+/* In a narrow pane the bar is as wide as the pane allows: its buttons stand at its right end whatever it counts, and
+   the number takes its room from the words, which wrap between words. */
+@container k2-pane (max-width: 599px) {
+  .k2-ui .k2-scroll > .k2-unsaved.k2-unsaved {
+    --k2-bars-extra: 0px;
+    width: calc(100% - 24px);
+  }
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-text {
+    flex: 1 1 0;
+    min-width: min-content;
+    white-space: normal;
+  }
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-acts {
+    margin-left: auto;
+  }
+}
 /* Below 380 px of its pane the words and both buttons do not share one line: the buttons stand under them at the bar's
-   end. Its column keeps that second line free as well, so the bar still covers no last row. */
+   end. */
 @container k2-pane (max-width: 379px) {
   .k2-ui .k2-scroll > .k2-unsaved {
     padding-top: 10px;
   }
-  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-text {
-    flex-basis: calc(100% - 40px);
-  }
-  .k2-ui .k2-pane > .k2-scroll:has(> .k2-unsaved) {
-    margin-bottom: 38px;
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-acts {
+    flex-basis: 100%;
+    justify-content: flex-end;
   }
 }
 /* On the phone a split's list is the page and the page scrolls, not its column: there the bar keeps its place at the
@@ -19874,10 +19897,6 @@
     left: auto;
     right: auto;
     margin: auto var(--k2-bars-extra) calc(16px + env(safe-area-inset-bottom, 0px)) 0;
-  }
-  /* there the bar stands in the column's flow and takes its own height, two lines too */
-  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll:has(> .k2-unsaved) {
-    margin-bottom: 0;
   }
 }
 
@@ -20006,7 +20025,7 @@
    the last entry stands above it (the bar, 22 px under it and 12 px over it). A table that scrolls in itself (a virtual
    table, a grid) keeps it at its own end. */
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
-  --k2-selbar-room: calc(var(--k2-bars-height) + 22px + 12px);
+  --k2-selbar-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
 }
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):not(:has(> .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]))) > .k2-scroll {
   padding-bottom: var(--k2-selbar-room);
@@ -20042,8 +20061,15 @@
 .k2-ui [data-k2-resting] .k2-tab[aria-current] {
   border-bottom-color: var(--k2-n200);
 }
-/* the bar measures its pane: below 600 px the main action keeps its sign alone too; the words stay its name */
+/* the bar measures its pane: below 600 px the main action keeps its sign alone too; the words stay its name. There the
+   number also has the room of its longest form, 52 px ("9999+"), so the bar is as wide with 1 as with 12,000 */
 @container k2-pane (max-width: 599px) {
+  .k2-ui .k2-selbar.k2-selbar {
+    --k2-bars-extra: 0px;
+  }
+  .k2-ui .k2-selbar-count {
+    margin-right: calc(4px + max(0px, 52px - var(--k2-bars-count)));
+  }
   .k2-ui .k2-selbar-acts .k2-btn-label {
     display: none;
   }
@@ -20058,7 +20084,7 @@
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
   .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
-    --k2-selbar-room: calc(var(--k2-bars-height) + 16px + 12px + env(safe-area-inset-bottom, 0px));
+    --k2-selbar-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + 12px + env(safe-area-inset-bottom, 0px));
   }
   /* a grid table gives way to its rows of two lines on the phone, which stand in the pane's own scroll */
   .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):has(> .k2-scroll > .k2-table-scroll[data-grid]) > .k2-scroll {
@@ -20446,7 +20472,7 @@
 /* ProgressTray: work that runs on while the person goes on (an upload), as a floating card at the end of its pane: the
    surface with its edge and the float shadow of the floating bars, concentric (14 px: the 32 px buttons in its corner
    with 6 px around them, the radius of a card), at the bottom right on a wide screen. While entries are chosen it stands
-   above the SelectionBar (22 + 44 + 8 px), never on it; on the phone across the pane, above the floating main action
+   8 px above the SelectionBar or the UnsavedBar at whatever height it has, never on it; on the phone across the pane, above the floating main action
    or the SelectionBar. It floats over the list and moves nothing in it. */
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-tray) {
   position: relative;
@@ -20471,7 +20497,7 @@
   font: var(--k2-t-row);
 }
 .k2-ui :is(.k2-scroll:has(> .k2-selbar[data-on]), .k2-scroll:has(> .k2-unsaved)) > .k2-tray {
-  --k2-tray-under: calc(var(--k2-bars-height) + 8px);
+  --k2-tray-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 8px);
 }
 .k2-ui .k2-tray-head {
   display: flex;
@@ -21528,11 +21554,11 @@
      stack and stands where it belongs. A bar stands above the safe area; `--k2-stack-edge` carries it to what stands
      on the bar. */
   .k2-ui .k2-ws:has(.k2-scroll > .k2-unsaved) {
-    --k2-stack-bar: calc(var(--k2-bars-height) + 8px);
+    --k2-stack-bar: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 8px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
   }
   .k2-ui .k2-ws:has(.k2-selbar[data-on]) {
-    --k2-stack-bar: calc(var(--k2-bars-height) + 8px);
+    --k2-stack-bar: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 8px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
   }
   /* A pane's foot (`Pane foot`) on the phone: the foot the app marks (`Pane footFixed`, `data-foot-fixed`, at most one
@@ -21542,8 +21568,8 @@
      (`data-detail-open`, Pane.Split) and not in a task for a wide screen. So each rule below reads
        [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)
      The fixed foot is the bottom layer of the stack: its bar and line 64 + 1 px above the safe area, so what floats
-     stands 8 px above it (the stack starts 16 px up: 65 + 8 - 16); an UnsavedBar of the same pane stands on it (44 + 8
-     px more; the mark is `unsaved` then). It holds the page's main action, so the floating main action gives way, and
+     stands 8 px above it (the stack starts 16 px up: 65 + 8 - 16); an UnsavedBar of the same pane stands on it (its
+     height and 8 px more; the mark is `unsaved` then). It holds the page's main action, so the floating main action gives way, and
      with it its room. `--k2-foot-room` is what the page keeps free under its end for them: 24 px, the bar, its line
      and the safe area. */
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
@@ -21552,8 +21578,8 @@
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
-    --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-height) + 8px - 16px);
-    --k2-foot-room: calc(24px + var(--k2-bars-height) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+    --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
+    --k2-foot-room: calc(24px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) > .k2-fab {
     display: none;
@@ -25488,13 +25514,14 @@
   display: none;
 }
 .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane {
-  --k2-selbar-room: var(--k2-touch-room);
+  /* and what a bar is taller than one line, as everywhere (`--k2-bars-tall`) */
+  --k2-selbar-room: calc(var(--k2-touch-room) + max(0px, var(--k2-bars-tall, 0px) - var(--k2-bars-height)));
 }
 .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll {
-  scroll-padding-bottom: var(--k2-touch-room);
+  scroll-padding-bottom: var(--k2-selbar-room);
 }
 .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll:not(:has(> .k2-table-scroll[data-virtual], > .k2-table-scroll[data-grid])) {
-  padding-bottom: var(--k2-touch-room);
+  padding-bottom: var(--k2-selbar-room);
 }
 /* A responsive preview gets shorter when a track takes width. Near the fold this
    can remove the very track that made it fit. Keep the space on pointer devices,
@@ -25533,7 +25560,7 @@
   }
   .k2-ui .k2-ws[data-dock] .k2-pane > .k2-scroll:has(> .k2-selbar, > .k2-unsaved) {
     --k2-touch-room: calc(140px + var(--k2-touch-bottom));
-    --k2-selbar-room: var(--k2-touch-room);
+    --k2-selbar-room: calc(var(--k2-touch-room) + max(0px, var(--k2-bars-tall, 0px) - var(--k2-bars-height)));
   }
 }
 
@@ -25857,8 +25884,8 @@
   }
 }
 .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll > .k2-table-scroll:is([data-grid], [data-virtual]) {
-  padding-bottom: var(--k2-touch-room);
-  scroll-padding-bottom: var(--k2-touch-room);
+  padding-bottom: var(--k2-selbar-room);
+  scroll-padding-bottom: var(--k2-selbar-room);
 }
 /* A portrait or product mark stays beside the box. Selecting it must not change
    where a person reads the name or hide the picture that identifies it. */

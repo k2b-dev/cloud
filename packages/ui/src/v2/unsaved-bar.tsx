@@ -2,7 +2,7 @@ import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { type Accessor, createComputed, createEffect, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
-import { BarsCount, BarsFailed, barsChars } from "./bars-count";
+import { BarsCount, BarsFailed, barsChars, barsNumber, barsRoom } from "./bars-count";
 import { Button } from "./button";
 import type { Draft } from "./draft";
 import { confirm } from "./overlays";
@@ -18,6 +18,12 @@ export type UnsavedChanges = {
   count: Accessor<number>;
   discard: () => void;
   save: () => Promise<unknown>;
+  /**
+   * The reason of a save that the caller made itself, such as one that runs after each change, and that failed: the bar
+   * shows it as it shows the reason of its own save. Set it at every failed try and clear it once the changes are
+   * stored or discarded; say it here alone, with no toast beside it.
+   */
+  failure?: Accessor<string | undefined>;
 };
 
 export type UnsavedBarProps<T extends object> = {
@@ -69,7 +75,9 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   const props = safeProps(incoming);
   const t = useUnsavedMessages();
   const [saving, setSaving] = createSignal(false);
-  const [failure, setFailure] = createSignal<string>();
+  // the reason of the bar's own save; the caller's, where it reports one, is the one shown
+  const [own, setFailure] = createSignal<string>();
+  const failure = () => props.changes?.failure?.() || own();
   const failed = () => {
     const reason = failure();
     return reason ? t().failed({ reason }) : undefined;
@@ -97,11 +105,28 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
       else props.draft?.discard();
       setFailure(undefined);
     });
+  // the width is kept for a reason the caller reports too, read before the bar is drawn with it
+  createComputed(
+    on(
+      () => Boolean(failure()),
+      (now, was) => {
+        if (now && !was && bar?.isConnected) setWidth(bar.getBoundingClientRect().width);
+        else if (now && !was) setWidth(undefined);
+      },
+    ),
+  );
+  // and what the bar said itself goes when the caller takes its reason back
+  createEffect(
+    on(
+      () => props.changes?.failure?.(),
+      (now, was) => {
+        if (!now && was) setFailure(undefined);
+      },
+    ),
+  );
   // The failure stays while a retry runs, so "Erneut versuchen" keeps its words and both buttons their place (#6199).
   // A retry that fails again says so again: the alert comes anew.
   const fail = (error: unknown) => {
-    // a retry that fails again keeps the width of the first failure
-    if (bar && !failure()) setWidth(bar.getBoundingClientRect().width);
     setFailure(undefined);
     setFailure(error instanceof Error ? error.message : String(error));
   };
@@ -110,12 +135,16 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     const changes = props.changes;
     if (changes) {
       setSaving(true);
+      const reported = changes.failure?.();
       try {
         await changes.save();
         setFailure(undefined);
         leaving(() => setSaving(false));
       } catch (error) {
         fail(error);
+        // the caller's reason stands unchanged, so its alert says nothing new: the press is answered here
+        const reason = changes.failure?.();
+        if (reason && reason === reported) announce(t().failed({ reason }));
       } finally {
         setSaving(false);
       }
@@ -160,6 +189,11 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     }),
   );
 
+  // the room around the bar follows its real height, while it is there
+  createEffect(() => {
+    if (shown() && bar) onCleanup(barsRoom(bar));
+  });
+
   onMount(() => {
     const remember = (event: FocusEvent) => {
       if (event.target instanceof HTMLElement && !bar?.contains(event.target)) before = event.target;
@@ -186,7 +220,9 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   });
 
   // the number as the bar shows it; without one (an app that only says "changed") the words stand alone
-  const number = () => (count() > 0 ? new Intl.NumberFormat(locale()).format(count()) : "");
+  const number = () => (count() > 0 ? barsNumber(count(), locale()) : "");
+  /** More than the circle shows: a screen reader reads the exact number. */
+  const exact = () => (count() > 9999 ? new Intl.NumberFormat(locale()).format(count()) : "");
 
   return (
     <Show when={shown()}>
@@ -196,14 +232,21 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
         data-k2-part="UnsavedBar"
         aria-label={t().region}
         data-failed={failure() ? "" : undefined}
-        style={{ ...barsChars(number()), ...(failure() && width() ? { width: `${width()}px` } : {}) }}
+        style={{
+          ...barsChars(number()),
+          // a bar that comes failed has no width to keep: it takes one that leaves the reason room
+          ...(failure() ? (width() ? { width: `${width()}px` } : { "min-width": "min(400px, calc(100% - 24px))" }) : {}),
+        }}
       >
         <Show
           when={failed()}
           fallback={
             <>
               <Show when={number()}>
-                <BarsCount value={number()} />
+                <BarsCount value={number()} hidden={exact() !== ""} />
+                <Show when={exact()}>
+                  <span class="k2-hidden-text">{exact()}</span>
+                </Show>
               </Show>{" "}
               <span class="k2-unsaved-text">
                 <span>{t().open({ count: count() })}</span>

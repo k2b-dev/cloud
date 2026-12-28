@@ -270,7 +270,7 @@ test("390 and 1440: the number grows to the left of the bar, nothing beside it m
         [10, 28],
         [99, 28],
         [100, 36],
-        [12345, 60],
+        [12345, 52],
       ] as const) {
         const found = await read(count);
         expect({ width, count, number: found.number }).toEqual({ width, count, number: [wide, 28] });

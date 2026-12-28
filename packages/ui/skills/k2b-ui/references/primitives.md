@@ -1684,13 +1684,16 @@ For mutation outcomes follow [Changes](data.md#changes).
   `set(key, value)` from each control, `changes()` (fields that differ; a
   field changed back is no change), `discard()` and `saved(stored, sent)`
   (a field changed while the save ran keeps its change). `UnsavedBar draft
-  onSave`, last in the form's `Pane`, shows "• **1 change** not saved ·
-  Discard · Save" on a floating bar at the bottom of the pane (across it on the phone)
-  only while something changed. Below 380 px of its pane it breaks into two
-  lines, the count whole across it and the buttons under it at its end, so
-  nothing is cut. While it shows, the pane keeps a room of its
-  own at its bottom and the column ends above it, so it covers no field,
-  scrolled or not, also over a form a `Canvas` draws; it moves nothing.
+  onSave`, last in the form's `Pane`, is a small white pill at the bottom of
+  the pane, there only while something changed: the number in a blue circle
+  ("9999+" from five digits), "changes open · Discard · Save". In a pane below
+  600 px it is as wide as the pane allows, its buttons stand at its right end
+  whatever it counts, and the words wrap between words; below 380 px the
+  buttons stand on a line under them. While it shows, the pane keeps a room of
+  its own at its bottom and the column ends above it, so it covers no field,
+  scrolled or not, also over a form a `Canvas` draws. After a failed save a red
+  sign takes the number's place, the reason stands on lines of its own above
+  the buttons, and what floats around the bar stands clear of its real height.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Try again".
   `saveLabel` names a save that takes a step first ("Preview" for a change
@@ -1700,7 +1703,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   leaving the page with changes asks first. No footer save `Bar` beside it.
   Changes that are not fields of one form (a list of grants saved as a
   whole) pass `changes={{ count, discard, save }}` instead of `draft` and
-  `onSave`; a `save` that throws keeps the bar with the reason. With typed
+  `onSave`; a `save` that throws keeps the bar with the reason. A page that also
+  saves by itself reports that save's failure through `changes.failure` (the
+  reason, until stored or discarded), not with a toast. With typed
   dates or times pass `changes` too and add `pending()` of
   `createTypedFields` to `count`: the draft does not hold refused text. In a
   `Dialog`'s `foot` the bar is docked as the foot's own line, without its

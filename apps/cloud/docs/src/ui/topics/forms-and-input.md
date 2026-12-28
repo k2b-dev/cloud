@@ -208,7 +208,7 @@ What people change while a save is running stays in the draft as a new change.
 
 **Discarding and leaving.** Escape discards too, and asks first when there is more than one change. Leaving the page, reloading and closing the tab ask as well, so you need no `beforeunload` handler.
 
-**Other changes.** For something that is no form, such as a list of permissions, pass `changes` with `count`, `discard` and `save` instead of `draft` and `onSave`.
+**Other changes.** For something that is no form, such as a list of permissions, pass `changes` with `count`, `discard` and `save` instead of `draft` and `onSave`. A page that saves such changes by itself reports a failed save through `changes.failure`, not with a toast beside the bar: the bar shows the reason as it shows its own.
 
 **Typed dates and times.** The draft does not know text that a date or time field refused, or a day without its time. Count that with `pending` of `createTypedFields`, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
 

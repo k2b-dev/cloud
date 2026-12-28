@@ -1,6 +1,6 @@
 import { createComputed, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack, useContext } from "solid-js";
 import { useLocale } from "../intl/locale";
-import { BarsCount, BarsFailed, barsChars } from "./bars-count";
+import { BarsCount, BarsFailed, barsChars, barsNumber, barsRoom } from "./bars-count";
 import { Button } from "./button";
 import { Menu, type MenuEntry, type MenuItem } from "./menu";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
@@ -113,7 +113,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
   const onClear = createMemo(() => props.onClear);
   const busy = () => actions().some((action) => action.busy);
   const count = () => (props.all?.selected ? t().all({ count: number(props.all.total) }) : t().chosen({ count: number(props.count) }));
-  const shownNumber = () => number(props.all?.selected ? props.all.total : props.count);
+  const shownNumber = () => barsNumber(props.all?.selected ? props.all.total : props.count, locale());
 
   // how many actions stand in the bar; the rest is in "…" (measured below)
   const [shown, setShown] = createSignal(Number.POSITIVE_INFINITY);
@@ -174,6 +174,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
     if (!bar) return;
     const own = bar;
     const pane = own.closest<HTMLElement>(".k2-pane") ?? own.parentElement ?? own;
+    // the room around the bar follows its real height, a failure's reason included
+    onCleanup(barsRoom(own));
 
     // keep an in-flight action on its original result
     createEffect(() => {
@@ -214,13 +216,16 @@ export const SelectionBar = (props: SelectionBarProps) => {
       const widths = items.map((item) => item.getBoundingClientRect().width + gap);
       const whole = own.getBoundingClientRect().width;
       const more = own.querySelector(":scope > .k2-selbar-more") ? 0 : Number.parseFloat(style.getPropertyValue("--k2-bars-control")) + gap;
+      // what the number may still take up to its longest form, 52 px: the fold never depends on the number. A narrow
+      // pane holds that room beside the circle already (v2.css)
+      const circle = own.querySelector<HTMLElement>(":scope > .k2-selbar-count > .k2-bars-count");
+      const beside = circle?.parentElement ? Number.parseFloat(getComputedStyle(circle.parentElement).marginRight) - 4 : 0;
+      const spare = circle ? Math.max(0, 52 - circle.offsetWidth - beside) : 0;
       own.removeAttribute("data-k2-measuring");
       // 12 px from the pane's edges, as the UnsavedBar
-      // a number of three digits and more keeps the bar's right end and grows to the left, twice its extra of room
-      const extra = Math.max(0, (own.querySelector<HTMLElement>(".k2-bars-count")?.offsetWidth ?? 28) - 28);
-      const room = pane.clientWidth - 24 - extra - (Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-nav-room")) || 0);
+      const room = pane.clientWidth - 24 - (Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-nav-room")) || 0);
       let fits = items.length;
-      let need = whole;
+      let need = whole + spare;
       while (fits > 0 && need > room + 0.5) {
         fits -= 1;
         need -= widths[fits]!;
@@ -245,7 +250,6 @@ export const SelectionBar = (props: SelectionBarProps) => {
       props.actions.length;
       props.failure;
       props.all?.selected;
-      shownNumber().length;
       for (const action of props.actions) action.label;
       untrack(later);
     });

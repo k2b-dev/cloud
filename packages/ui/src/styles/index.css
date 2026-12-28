@@ -20335,6 +20335,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[aria-pressed="true"] i {
     color: var(--k2-pressed);
   }
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[data-variant="primary"]:not(:disabled, [aria-disabled="true"]):hover {
+    background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
+  }
+  /* pressed, after the hover and as specific as the main action's */
+  :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a):active,
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button.k2b-button:not([aria-pressed="true"], :disabled, [aria-disabled="true"]):active {
+    background: color-mix(in srgb, currentColor 16%, var(--k2-surface));
+  }
   :where(.k2b-ui) :scope :is(.k2b-toolbar__label, .k2b-toolbar__text) {
     color: var(--k2-text);
   }
