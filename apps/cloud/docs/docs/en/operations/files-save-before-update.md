@@ -94,8 +94,11 @@ It prints each path as Bash reads it, so you can copy it into the next command:
 mv '/path/to/storage/Gr'$'\374''n.txt' /path/to/storage/Grün.txt
 ```
 
-Rename these entries and run the save again. It then ends without an error. If you
-cannot rename them, copy them yourself into a folder of their own beside the save.
+Rename these entries. A file server with an index does not notice this by itself, so
+rebuild the index with the command from
+[What the command cannot see](#what-the-command-cannot-see). Then run the save again.
+It now saves them. If you cannot rename them, copy them yourself into a folder of their
+own beside the save.
 
 ### Names with control characters
 
@@ -121,8 +124,9 @@ LC_ALL=C find /path/to/storage -name '*[[:cntrl:]]*' -print0 \
   | xargs -0 -r ls -1d --quoting-style=shell-escape
 ```
 
-Rename them as above and run the save again. It then ends without an error. An
-`Icon` file only holds the picture of its folder. You can also delete it.
+Rename them as in [Names that are not UTF-8](#names-that-are-not-utf-8), also with the
+index, and run the save again. It now saves them. An `Icon` file only holds the picture
+of its folder. You can also delete it.
 
 ### Folders that the file server cannot list
 
@@ -138,8 +142,9 @@ To find the files, run this command **on the file server**:
 find /path/to/storage \( -type s -o -type p -o -type b -o -type c \)
 ```
 
-They hold no content that a save could keep. Stop the program that uses them, delete
-them, and run the save again. Split a folder that is too large.
+They hold no content that a save could keep. Stop the program that uses them, and delete
+them. If they stopped the rebuild of an index, rebuild it now. Then run the save again.
+Split a folder that is too large.
 
 ## Before you start
 
@@ -200,24 +205,27 @@ several entries share one name, `entries` says how many. The path `/` means the
 saved folder itself. The type `extra` is an entry that lies in the local folder, but
 not in the storage. The first line counts both.
 
-The save is complete only if all of this is true:
-
-- The command ends with the exit code 0.
-- Its last line is "The save is complete."
-- `list.jsonl` exists, and its first line says `"missing":0` and `"extra":0`. The list
-  appears only at the end, so a folder without it holds an interrupted save.
-
-None of this tells you about the entries under
-[What the command cannot see](#what-the-command-cannot-see).
-
 The command never overwrites a local file and never writes outside the folder. It
 refuses a folder in which a link lies where it keeps its own files.
 
-If the address was wrong, nothing is saved, and you can use the same folder with the
+If Cloud refuses the address, nothing is saved, and you can use the same folder with the
 right one.
 
 In the Files administration, the history shows every downloaded file with your
 name.
+
+### When a save is complete
+
+The command ends with the exit code 0 and the line "The save is complete." With
+`--json`, `problems` is empty instead of that line. In every other case the command ends
+with an error, and the save is not complete.
+
+The folder shows it too, also weeks later: `list.jsonl` exists, and its first line says
+`"missing":0` and `"extra":0`. In the same line, `source` is the address that was saved.
+The list appears only at the end, so a folder without it holds no finished save.
+
+None of this tells you about the entries under
+[What the command cannot see](#what-the-command-cannot-see).
 
 ## Save all storages
 
@@ -284,23 +292,31 @@ Watch for this in the lists:
 
 ## Check a save later
 
-`list.jsonl` holds the SHA-256 of every saved file. To compare the files with it, for
-example after you copied the save to another disk, run this command on a Linux
-computer with `jq`:
+First look into `list.jsonl` whether the save was complete at all, see
+[When a save is complete](#when-a-save-is-complete). The command below cannot tell you
+that. It only shows whether the saved files are still unchanged, for example after you
+copied the save to another disk. Run it on a Linux computer with `jq`:
 
 ```bash
 cd /path/to/save/files && jq -r 'select(.type == "file") | "\(.sha256)  \(.path)"' ../list.jsonl \
   | sha256sum --check --quiet
 ```
 
-It prints nothing if every file in the list is there and unchanged, and names each
-file that is missing or different. It does not see files that somebody added, folders,
-or a `list.jsonl` that is itself damaged.
+It compares every entry of the type `file` with its SHA-256 in the list. If all of them
+are there and unchanged, it prints nothing and ends with the exit code 0. Otherwise it
+names each file that is gone or different, and ends with an error.
 
-It says nothing about entries that were never saved. So the first line of `list.jsonl`
-must still say `"missing":0`. If that line says `"files":0`, the save holds no files to
-compare. The command then ends with the error "no properly formatted checksum lines
-found", although the save can be complete.
+It does not look at:
+
+- entries of the type `missing` and `extra`, for which the list has no checksum
+- folders
+- files that somebody added later
+- the list itself: if the end of `list.jsonl` is cut off, the files from there on are not
+  compared, and the exit code can still be 0
+
+If the first line of the list says `"files":0`, there is nothing to compare. The command
+then ends with the error "no properly formatted checksum lines found", also for a
+complete save.
 
 ## When an entry is named
 

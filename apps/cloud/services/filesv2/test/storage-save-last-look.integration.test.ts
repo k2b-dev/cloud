@@ -113,7 +113,15 @@ suiteFor(
     await cloud.newStorage("filegate");
     const person = await cloud.person("later");
     await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
-    const tree = { "Ordner/Überblick 🚀.txt": "Grüße", " a  b.txt": "x", "*c.txt": "c", "$(d) 'e'.txt": "d", "neu.txt": "alt", leer: null };
+    const tree = {
+      "Ordner/Überblick 🚀.txt": "Grüße",
+      " a  b.txt": "x",
+      "*c.txt": "c",
+      "$(d) 'e'.txt": "d",
+      "neu.txt": "alt",
+      "weg.txt": "w",
+      leer: null,
+    };
     await fillStore(cloud.stores.filegate, `${cloud.prefix}/users/later`, tree);
     const folder = newFolder();
     expect(await get("cloud/users/later:/", folder)).toMatchObject({ exitCode: 0 });
@@ -127,11 +135,17 @@ suiteFor(
       return { stdout, stderr, exitCode };
     };
     expect(await later()).toEqual({ stdout: "", stderr: "", exitCode: 0 });
+    // An entry that is gone from the storage has no checksum in the list, so not even its damage is seen.
+    await cloud.stores.filegate.remove(`${cloud.prefix}/users/later/weg.txt`);
+    expect(await get("cloud/users/later:/", folder)).toMatchObject({ exitCode: 1 });
+    expect(await header(folder)).toMatchObject({ missing: 0, extra: 1 });
+    await writeFile(join(folder, "files/weg.txt"), "z");
+    expect(await later()).toEqual({ stdout: "", stderr: "", exitCode: 0 });
     // An entry that was never saved: only the first line of the list says so.
     await cloud.stores.filegate.remove(`${cloud.prefix}/users/later/neu.txt`);
     await fillStore(cloud.stores.filegate, `${cloud.prefix}/users/later`, { "neu.txt": "anders" });
     expect(await get("cloud/users/later:/", folder)).toMatchObject({ exitCode: 1 });
-    expect(await header(folder)).toMatchObject({ missing: 1, extra: 0 });
+    expect(await header(folder)).toMatchObject({ missing: 1, extra: 1 });
     expect(await later()).toEqual({ stdout: "", stderr: "", exitCode: 0 });
     // A complete save without files: the command has nothing to compare and fails.
     const nobody = await cloud.person("empty");
@@ -260,7 +274,11 @@ suiteFor(
       const paths = (await onDisk(find.replace("/path/to/storage", disk))).split("\n");
       expect(paths).toHaveLength(4);
       await onDisk(paths.map((path, index) => `mv ${path} ${disk}/${index}`).join("\n"));
-      if (indexed) await store.rebuild();
+      if (indexed) {
+        // The index still has the old names, so the save names them until it is rebuilt, as the page says.
+        expect(await get(source, newFolder())).toMatchObject({ exitCode: 1 });
+        await store.rebuild();
+      }
       const renamed = newFolder();
       expect(await get(source, renamed)).toMatchObject({ exitCode: 0, stderr: "" });
     });
