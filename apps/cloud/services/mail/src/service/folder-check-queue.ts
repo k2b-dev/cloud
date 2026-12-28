@@ -7,7 +7,8 @@ import { redis } from "@k2b/cloud";
 // Like the provider lease line this is ephemeral Valkey state. Losing it costs one round: the
 // scheduler adds every folder again when it is due the next time. Each mailbox has three keys:
 //
-// - `due`: the folders in the order they became due, every Inbox first.
+// - `due`: the folders with the time they became due, in the order the scheduler gave them, which
+//   puts the Inbox first.
 // - `taken`: the folder the job works on. A process that stops leaves it here, and the next job of
 //   the mailbox starts with it. A folder that becomes due again meanwhile joins `due` as usual.
 // - `job`: the id of the job that answers for the folders, and whether that job ended. A job ends in
@@ -29,13 +30,13 @@ const queueKeys = (remoteResourceId: string) =>
     `mail:folder-check:{${remoteResourceId}}:job`,
   ] as const;
 
-// KEYS: due, job. ARGV: time to live, then per folder "1" for an Inbox or "0", and its id. A folder
-// that is already due keeps its place. Returns the id of the job that answers for them.
+// KEYS: due, job. ARGV: time to live, then the folder ids. A folder that is already due keeps its
+// place. Returns the id of the job that answers for them.
 const addScript = `
   local time = redis.call("TIME")
   local at = (tonumber(time[1]) * 1000000) + tonumber(time[2])
-  for index = 2, #ARGV, 2 do
-    redis.call("ZADD", KEYS[1], "NX", ARGV[index] == "1" and 0 or at + index, ARGV[index + 1])
+  for index = 2, #ARGV do
+    redis.call("ZADD", KEYS[1], "NX", at + index, ARGV[index])
   end
   redis.call("PEXPIRE", KEYS[1], ARGV[1])
   local job = redis.call("HGET", KEYS[2], "id")
@@ -47,12 +48,12 @@ const addScript = `
   return job
 `;
 
-// KEYS: due, taken. ARGV: time to live, "1" to take only an Inbox.
+// KEYS: due, taken. ARGV: time to live.
 const takeScript = `
   local taken = redis.call("GET", KEYS[2])
   if taken then return taken end
-  local first = redis.call("ZRANGE", KEYS[1], 0, 0, "WITHSCORES")
-  if not first[1] or (ARGV[2] == "1" and tonumber(first[2]) > 0) then return false end
+  local first = redis.call("ZRANGE", KEYS[1], 0, 0)
+  if not first[1] then return false end
   redis.call("ZREM", KEYS[1], first[1])
   redis.call("SET", KEYS[2], first[1], "PX", ARGV[1])
   return first[1]
@@ -80,32 +81,31 @@ const closeScript = `
 `;
 
 /**
- * Adds folders that are due, in this order after the ones already waiting, an Inbox before all
- * others. Returns the id of the check job that answers for them: submit it under that id, which
- * starts nothing while that job is queued or running.
+ * Adds folders that are due, in this order after the ones already waiting. Returns the id of the
+ * check job that answers for them: submit it under that id, which starts nothing while that job is
+ * queued or running.
  */
-export const addDueFolders = async (remoteResourceId: string, folders: ReadonlyArray<{ id: string; inbox: boolean }>): Promise<string> => {
+export const addDueFolders = async (remoteResourceId: string, folderIds: readonly string[]): Promise<string> => {
   const [due, , job] = queueKeys(remoteResourceId);
-  return String(
-    await redis.send("EVAL", [
-      addScript,
-      "2",
-      due,
-      job,
-      String(QUEUE_TTL_MS),
-      ...folders.flatMap((folder) => [folder.inbox ? "1" : "0", folder.id]),
-    ]),
-  );
+  return String(await redis.send("EVAL", [addScript, "2", due, job, String(QUEUE_TTL_MS), ...folderIds]));
 };
 
 /** Takes the next due folder, or `null` when none is left; only the holder of the provider lease does. */
-export const takeDueFolder = async (remoteResourceId: string, options: { inboxOnly?: boolean } = {}): Promise<string | null> => {
+export const takeDueFolder = async (remoteResourceId: string): Promise<string | null> => {
   const [due, taken] = queueKeys(remoteResourceId);
-  const folderId: unknown = await redis.send("EVAL", [takeScript, "2", due, taken, String(QUEUE_TTL_MS), options.inboxOnly ? "1" : "0"]);
+  const folderId: unknown = await redis.send("EVAL", [takeScript, "2", due, taken, String(QUEUE_TTL_MS)]);
   return typeof folderId === "string" ? folderId : null;
 };
 
-/** The taken folder is done: its check ended, or a job of its own goes on with it. */
+/** Since when the next folder is due, in milliseconds of Valkey's time, or `null` when none waits. */
+export const nextFolderDueSince = async (remoteResourceId: string): Promise<number | null> => {
+  const first: unknown = await redis.send("ZRANGE", [queueKeys(remoteResourceId)[0], "0", "0", "WITHSCORES"]);
+  // Valkey answers with a flat list, or with pairs on a RESP3 connection.
+  const score = Array.isArray(first) ? first.flat()[1] : undefined;
+  return score === undefined ? null : Math.floor(Number(score) / 1_000);
+};
+
+/** The check of the taken folder ended. */
 export const finishDueFolder = async (remoteResourceId: string, folderId: string): Promise<void> => {
   await redis.send("EVAL", [finishScript, "1", queueKeys(remoteResourceId)[1], folderId]);
 };
@@ -116,14 +116,6 @@ export const finishDueFolder = async (remoteResourceId: string, folderId: string
  */
 export const dropDueFolder = async (remoteResourceId: string, folderId: string): Promise<void> => {
   await redis.send("ZREM", [queueKeys(remoteResourceId)[0], folderId]);
-};
-
-/** The folders that wait for their check, in its order, without taking them. */
-export const dueFolders = async (remoteResourceId: string, options: { inboxOnly?: boolean } = {}): Promise<string[]> => {
-  const [due, taken] = queueKeys(remoteResourceId);
-  const first = await redis.get(taken);
-  const waiting: unknown = await redis.send("ZRANGEBYSCORE", [due, "-inf", options.inboxOnly ? "0" : "+inf"]);
-  return [...new Set([...(first ? [first] : []), ...(Array.isArray(waiting) ? waiting.map(String) : [])])];
 };
 
 /** Empties the queue, for a mailbox whose mail server does not answer, and returns its folders. */

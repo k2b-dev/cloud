@@ -45,6 +45,22 @@ describe("places for folders", () => {
     expect(order).toEqual(["first", "second"]);
   });
 
+  test("one that asks for the front of the line gets the next place", async () => {
+    takeAll();
+    const order: string[] = [];
+    const waiting = [false, true].map(async (first) => {
+      const place = await waitForFolderPlace(quiet, first);
+      order.push(first ? "front" : "back");
+      return place;
+    });
+    held[0]!.leave();
+    const front = await waiting[1]!;
+    expect(order).toEqual(["front"]);
+    front.leave();
+    held.push(await waiting[0]!);
+    expect(order).toEqual(["front", "back"]);
+  });
+
   test("a waiter keeps its job alive while it waits, and no longer", async () => {
     jest.useFakeTimers();
     takeAll();
