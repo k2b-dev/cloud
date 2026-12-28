@@ -170,6 +170,17 @@ export const watchClicks = (
   };
 
   /**
+   * Whoever clicks on something else is done with what was moved last, and what they clicked on stays in view instead. The
+   * ring of a task belongs to it, although it stands beside its element.
+   */
+  const goOn = (element: HTMLElement) => {
+    // "Open" stands in the card of what was moved.
+    if (closest(element, "opens")) return;
+    const { dataset } = element;
+    if (calendar.moved()) calendar.setMoved(dataset.entry ?? dataset.check);
+  };
+
+  /**
    * Every other button of the calendar, such as "Retry", does by itself what its click means, and the slider knows its own
    * presses. Drawn again, a button is the one with the same words in the same place.
    */
@@ -197,6 +208,7 @@ export const watchClicks = (
       on: {
         element,
         click: () => {
+          goOn(element);
           // The browser follows a link also when nothing draws it any more.
           if (!run(event.clientX, pressed)) (element.isConnected ? element : (again?.() ?? element)).click();
         },
@@ -211,6 +223,7 @@ export const watchClicks = (
     const aside = event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
     const link = what.again !== undefined;
     if (link && aside) return;
+    goOn(what.element);
     const done = what.run(event.detail ? event.clientX : undefined);
     if (!link) return;
     if (done) event.preventDefault();

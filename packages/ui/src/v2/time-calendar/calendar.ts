@@ -201,12 +201,18 @@ export type Calendar = CalendarWindows & {
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
+  /** The entry that someone holds right now: it stands back while it moves, and gives way to its preview while its length changes. */
+  setCarried: (entry: { id: string; as: "move" | "size" } | undefined) => void;
+  readonly carried: (id: string) => "move" | "size" | undefined;
+  /** The entry that was moved last. The hours never count it behind "+n", until the person goes on to something else. */
+  setMoved: (id: string | undefined) => void;
+  readonly moved: Accessor<Entry | undefined>;
   /** The same for events that only the open list of a day has. They stay out of the picture. */
   setChangedRest: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changedRest: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
   /** Whether this is the entry that the page has open (`open`). */
   readonly isOpen: (id: string) => boolean;
-  /** An id for an entry that the application has not given yet, such as a new one that is still being saved. */
+  /** An id for an entry that the application has not given yet, such as a copy that is still being saved. */
   makeId: (name: string) => string;
   /**
    * The calendar made this id up. The application does not know it, so such an entry only shows: nobody can move, check
@@ -398,6 +404,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   const [entrance, setEntrance] = createSignal<{ inwards: -1 | 0 | 1; at?: Point }>({ inwards: 0 });
   const [listEnd, setListEnd] = createSignal<Day>();
   const [listAway, setListAway] = createSignal(false);
+  const [carried, setCarried] = createSignal<{ id: string; as: "move" | "size" }>();
+  const isCarried = createSelector(() => carried()?.id);
+  const [moved, setMoved] = createSignal<string>();
   const [keeps, setKeeps] = createSignal(0);
   /** The first day the calendar glides to by itself. What passes by on the way there is not where it stands. */
   let target: Day | undefined;
@@ -688,6 +697,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     },
     changed,
     setChanged,
+    setCarried,
+    setMoved,
+    moved: () => {
+      const id = moved();
+      return id === undefined ? undefined : calendar.entry(id);
+    },
+    carried: (id) => (isCarried(id) ? carried()?.as : undefined),
     changedRest,
     setChangedRest,
     isOpen: createSelector(() => props.open),

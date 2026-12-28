@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
+import { atTime, changes, inside, leftovers, pull, soon } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, fingers } from "../../../test/time-calendar-page";
 import { keyOfDay } from "./days";
 import type { TimeCalendarPlace } from "./types";
@@ -97,8 +98,8 @@ const play = async ({ act, after }: { act: Act; after: number | "rest" }): Promi
   const seen = await rested();
   return { ...look(), before, asked, strays: seen.filter((one) => one !== seen.at(-1)).length };
 };
-const opened = (step: Step, size: Parameters<CalendarPages["open"]>[1], run: (page: Page) => Promise<void>) =>
-  pages.open({ views: "real", events: shopEvents(), step, date: "2027-03-10" }, size, async (page) => {
+const opened = (step: Step, size: Parameters<CalendarPages["open"]>[1], run: (page: Page) => Promise<void>, edits?: "wait") =>
+  pages.open({ views: "real", events: shopEvents(), step, date: "2027-03-10", edits }, size, async (page) => {
     await page.evaluate(`window.look = ${look}; window.play = ${play}`);
     await run(page);
   });
@@ -327,3 +328,53 @@ test("a key in the middle of a pull ends it, and the pointer that still holds it
   await Promise.all(Object.entries(PULLS).map(lane));
   expect(wrong).toEqual([]);
 }, 40_000);
+
+test("a jump ends the rolling at the edge while an event is held there, until it was away from the edge", async () => {
+  const wrong: string[] = [];
+  const size = { width: 1024, height: 768 };
+  const lane = ([name, step, edge]: readonly [string, Step, { x?: number; y?: number }]) =>
+    opened(
+      step,
+      size,
+      async (page) => {
+        const compare = (what: string, now: object, wanted: object) =>
+          Bun.deepEquals(now, wanted) || wrong.push(`${name}, ${what}: ${JSON.stringify(now)} instead of ${JSON.stringify(wanted)}`);
+        const middle = { x: 500, y: 400 };
+        for (const wish of [START[step], NEAR[step], FAR[step]]) {
+          await played(page, { place: START[step] });
+          const begun = standing(await played(page, {}, "rest"));
+          const from = step === "month" ? await inside(page, "costs") : await atTime(page, "2027-03-10", 10.2);
+          await pull(page, from, middle);
+          await page.mouse.move(edge.x ?? middle.x, edge.y ?? middle.y, { steps: 4 });
+          await page.waitForFunction((begun) => JSON.stringify(Reflect.get(window, "look")()) !== begun, JSON.stringify(begun));
+          await page.evaluate((place) => window.calendarPage.setPlace(place), wish);
+          // the hand trembles, and longer than the slowest edge waits
+          await page.mouse.move((edge.x ?? middle.x) - 3, (edge.y ?? middle.y) - 3);
+          await page.waitForTimeout(1500);
+          compare(`${wish.step} ${wish.date}`, standing(await played(page, {}, "rest")), lookOf(wish));
+          // Away and back again it counts.
+          await page.mouse.move(middle.x, middle.y, { steps: 3 });
+          await page.waitForTimeout(50);
+          await page.mouse.move(edge.x ?? middle.x, edge.y ?? middle.y, { steps: 3 });
+          await page.waitForTimeout(1500);
+          // settled: only whether it moved counts, not where it is by now
+          if (Bun.deepEquals(await page.evaluate(look), lookOf(wish))) wrong.push(`${name}, ${wish.date}: it never rolled on again`);
+          await page.keyboard.press("Escape");
+          await page.mouse.up();
+          compare("Escape", [await changes(page), await soon(() => leftovers(page), [])], [[], []]);
+        }
+      },
+      "wait",
+    );
+  await Promise.all(
+    (
+      [
+        ["lower edge of the hours", "week", { y: 762 }],
+        ["next week", "week", { x: 1018 }],
+        ["next day", "day", { x: 1018 }],
+        ["lower edge of the weeks", "month", { y: 762 }],
+      ] as const
+    ).map(lane),
+  );
+  expect(wrong).toEqual([]);
+}, 60_000);

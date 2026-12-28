@@ -82,6 +82,41 @@ test("what has no room is counted in the last column", () => {
   expect([73, 74, 141, 142, 186].map(besideIn)).toEqual([1, 2, 2, 3, 4]);
 });
 
+test("a count stands only at the times that are too full, and the rest of the day keeps its columns", () => {
+  const day = read([
+    at("all", "09:00", "17:00"),
+    ...["b", "c", "d", "e"].map((id) => at(id, "10:00", "11:00")),
+    at("early", "09:00", "10:00"),
+    at("late", "14:00", "15:00"),
+    at("later", "14:30", "15:30"),
+  ]);
+  const plan = planHours(day, DAY, HOURS);
+  expect(plan.more.map(({ count, from, to, column }) => [count, from, to, column])).toEqual([[3, 600, 660, 2]]);
+  expect(spots(plan)).toEqual({ all: "0+1/3", early: "1+2/3", b: "1+1/3", late: "1+1/3", later: "2+1/3" });
+});
+
+test("the one that was moved last is never counted, and changes nothing where there is room", () => {
+  const full = read(["a", "b", "c", "d", "e", "f"].map((id) => at(id, "10:00", "11:00")));
+  for (const { id } of full) {
+    for (const room of [1, 2, 3, 5, 6]) {
+      const plan = planHours(full, DAY, { hourHeight: 52, room, keep: id });
+      const counted = plan.more.reduce((sum, { count }) => sum + count, 0);
+      const shown = plan.items.map(({ entry }) => entry.id);
+      expect({ id, room, stays: shown.includes(id), all: counted + shown.length }).toEqual({ id, room, stays: true, all: 6 });
+    }
+  }
+  for (const room of [6, 7]) {
+    expect(planHours(full, DAY, { hourHeight: 52, room, keep: "f" })).toEqual(planHours(full, DAY, { hourHeight: 52, room }));
+  }
+  for (let seed = 1; seed <= 40; seed++) {
+    const entries = crowded(seed, 3 + seed);
+    const here = entries.filter((entry) => !entry.bar && entry.first <= DAY && entry.until >= DAY);
+    const keep = here[seed % here.length]!.id;
+    const plan = planHours(entries, DAY, { hourHeight: 52, room: 3, keep });
+    expect({ seed, stays: plan.items.some(({ entry }) => entry.id === keep) }).toEqual({ seed, stays: true });
+  }
+});
+
 test("shown and counted are always all, nothing lies on something else, and no line of an hour is covered", () => {
   for (let seed = 1; seed <= 40; seed++) {
     const entries = crowded(seed, 3 + seed);

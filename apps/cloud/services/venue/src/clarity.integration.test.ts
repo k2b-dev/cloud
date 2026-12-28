@@ -12,7 +12,17 @@ import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import { venueTestPermissions } from "./permissions.test-fixture";
 import "../../../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
-import type { PublicSection, PublicStatus, ShiftAssignment, ShiftTemplate, VenueDashboard } from "./contracts";
+import {
+  ALREADY_SIGNED_UP,
+  FREE_SIGNUP_DISABLED,
+  type PublicSection,
+  type PublicStatus,
+  SHIFT_ENDED,
+  SHIFT_FULL,
+  type ShiftAssignment,
+  type ShiftTemplate,
+  type VenueDashboard,
+} from "./contracts";
 import { venueMessages } from "./messages";
 import { venueService } from "./service";
 
@@ -204,6 +214,71 @@ suite("Venue sections and feedback say what they do", () => {
     const mine = board.myUpcomingShifts.find((entry) => entry.id === single.id);
     expect(mine).toMatchObject({ templateId: template.id, templateTitle: "Morning counter" });
     expect(board.myUpcomingShifts.find((entry) => entry.id === free.id)?.templateTitle).toBeNull();
+  });
+
+  test("a refused sign-up says its reason as a code, so a screen never has to guess it", async () => {
+    const created = await send("POST", `/api/venue/venues/${venueId}/templates`, cookie, {
+      weekday: 3,
+      title: "Evening counter",
+      startTime: "18:00",
+      endTime: "21:00",
+      minPeople: 1,
+      maxPeople: 1,
+    });
+    const template = await json<ShiftTemplate>(created, 201, "create template");
+    let date = shiftDate(dates.formatDateKey(new Date(), { timeZone: "Europe/Berlin" }), 7);
+    while (new Date(`${date}T12:00:00Z`).getUTCDay() !== 3) date = shiftDate(date, 1);
+    const signup = async (path: string, body: unknown, caller = cookie) => {
+      const response = await send("POST", `/api/venue/venues/${venueId}/${path}`, caller, body);
+      return { status: response.status, body: (await response.json()) as { code?: string; message?: string } };
+    };
+    const plan = (day: string, caller?: string) => signup(`templates/${template.id}/signup`, { date: day }, caller);
+    const free = (day: string) => signup("free-signup", { startsAt: `${day}T06:00:00.000Z`, endsAt: `${day}T07:00:00.000Z`, note: null });
+
+    expect((await plan(date)).status).toBe(201);
+    expect(await plan(date)).toMatchObject({
+      status: 400,
+      body: { code: ALREADY_SIGNED_UP, message: "You are already signed up for this shift" },
+    });
+    expect(await plan(shiftDate(date, -28))).toMatchObject({
+      status: 400,
+      body: { code: SHIFT_ENDED, message: "This shift has already ended" },
+    });
+    // the one place of the next week's shift goes to someone else
+    const other = await insertUser();
+    try {
+      const [venue] = await sql<{ id: string }[]>`SELECT id::text FROM venue.venues WHERE short_id = ${venueId}`;
+      const [row] = await sql<{ id: string }[]>`SELECT id::text FROM venue.shift_templates WHERE short_id = ${template.id}`;
+      const next = shiftDate(date, 7);
+      await sql`
+        INSERT INTO venue.shift_assignments (short_id, venue_id, template_id, user_id, starts_at, ends_at)
+        VALUES (${testShortId()}, ${venue!.id}::uuid, ${row!.id}::uuid, ${other.id}::uuid,
+          ${dates.zonedDateTimeToInstant(`${next}T18:00`, "Europe/Berlin")}::timestamptz,
+          ${dates.zonedDateTimeToInstant(`${next}T21:00`, "Europe/Berlin")}::timestamptz)
+      `;
+      expect(await plan(next)).toMatchObject({ status: 400, body: { code: SHIFT_FULL, message: "This shift is already full" } });
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id = ${other.id}::uuid`;
+    }
+
+    expect((await free(date)).status).toBe(201);
+    expect(await free(date)).toMatchObject({
+      status: 400,
+      body: { code: ALREADY_SIGNED_UP, message: "You are already signed up for this time range" },
+    });
+    expect(await free(shiftDate(date, -28))).toMatchObject({
+      status: 400,
+      body: { code: SHIFT_ENDED, message: "This shift has already ended" },
+    });
+    await sql`UPDATE venue.venues SET signup_mode = 'templates' WHERE short_id = ${venueId}`;
+    try {
+      expect(await free(shiftDate(date, 1))).toMatchObject({
+        status: 400,
+        body: { code: FREE_SIGNUP_DISABLED, message: "Free signup is disabled for this venue" },
+      });
+    } finally {
+      await sql`UPDATE venue.venues SET signup_mode = 'both' WHERE short_id = ${venueId}`;
+    }
   });
 
   test("feedback counts, pages, and list totals cover the same window", async () => {

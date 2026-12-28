@@ -157,10 +157,6 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
     const controller = editing.attach(root, area, clicks);
     props.controller?.({
       ...controller,
-      // It comes with everything else that the pointer holds and pulls.
-      dragIn: () => {
-        throw new Error("Nothing can be dragged into TimeCalendar yet");
-      },
       // The help comes with the calendar's commands (`onCommandsChange`).
       openShortcuts: () => Promise.reject(new Error("TimeCalendar has no help with its shortcuts yet")),
     });
