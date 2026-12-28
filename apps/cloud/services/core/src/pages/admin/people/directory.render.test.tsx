@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudRuntime, PersonRecord, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { accountsAppService, appApproval, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
+import { accountsAppService, appApproval, coreSettings, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
@@ -39,6 +39,9 @@ const get = async (path: string, as: User = user, record: PersonRecord | null = 
     spyOn(accountsAppService.people, "record").mockResolvedValue(
       record ? { ok: true, data: record } : { ok: false, error: { code: "NOT_FOUND", status: 404, message: "Missing" } },
     ),
+    // how long an account without a last day stays; there is no settings service here
+    spyOn(coreSettings, "get").mockImplementation((async (key: string) =>
+      key === "user.account.local_guest_expires_days" ? 365 : 0) as typeof coreSettings.get),
     spyOn(appApproval, "listUserDevices").mockResolvedValue([]),
     spyOn(pwaDevices, "listUserDevices").mockResolvedValue([]),
     spyOn(serviceAccountCredentials, "listOverview").mockRejectedValue(new Error("No key inventory")),

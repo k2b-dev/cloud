@@ -12,25 +12,30 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
-import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "@k2b/editor/markdown";
-import { addTagButton, inlineTag, tagOccurrences } from "./tag-inline";
+import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
+import { type CursorZoneState, cursorZoneStateField, HtmlWidget, revealedSelection, selectionIntersectsRange } from "@k2b/editor/markdown";
+import { connectAddTag, connectInlineTag, inlineTagHtml, tagGroupEndHtml, tagOccurrences } from "./tag-inline";
 import { tagPicker } from "./tag-picker";
 
-class TagWidget extends WidgetType {
+class TagWidget extends HtmlWidget {
   constructor(
     private notebookId: string,
     private tag: string,
+    private locale: string,
   ) {
     super();
   }
 
-  override toDOM(view: EditorView) {
-    return inlineTag(this.notebookId, this.tag, undefined, view);
+  override html() {
+    return inlineTagHtml(this.notebookId, this.tag, this.locale);
+  }
+
+  protected override connect(span: HTMLElement, view: EditorView) {
+    connectInlineTag(span, this.notebookId, this.tag, view);
   }
 
   override eq(other: WidgetType) {
-    return other instanceof TagWidget && other.tag === this.tag && other.notebookId === this.notebookId;
+    return other instanceof TagWidget && other.tag === this.tag && other.notebookId === this.notebookId && other.locale === this.locale;
   }
 
   override ignoreEvent(event: Event) {
@@ -39,28 +44,33 @@ class TagWidget extends WidgetType {
 }
 
 /** Keep the action in place when the last tag reveals its source for typing. */
-class GroupEnd extends WidgetType {
+class GroupEnd extends HtmlWidget {
   constructor(
     private notebookId: string,
     private names: string[],
+    private locale: string,
   ) {
     super();
   }
 
-  override toDOM(view: EditorView) {
-    const span = document.createElement("span");
-    span.className = "k2-ui nb-inline-tag";
-    span.append(
-      addTagButton(this.notebookId, this.names, () => {
-        if (!span.isConnected) return;
-        return { view, to: view.posAtDOM(span) };
-      }),
-    );
-    return span;
+  override html() {
+    return tagGroupEndHtml(this.locale);
+  }
+
+  protected override connect(span: HTMLElement, view: EditorView) {
+    connectAddTag(span, this.notebookId, this.names, () => {
+      if (!span.isConnected) return;
+      return { view, to: view.posAtDOM(span) };
+    });
   }
 
   override eq(other: WidgetType) {
-    return other instanceof GroupEnd && this.notebookId === other.notebookId && this.names.join(" ") === other.names.join(" ");
+    return (
+      other instanceof GroupEnd &&
+      this.notebookId === other.notebookId &&
+      this.names.join(" ") === other.names.join(" ") &&
+      this.locale === other.locale
+    );
   }
 }
 
@@ -88,7 +98,7 @@ const isInsideExcluded = (excluded: { from: number; to: number }[], from: number
  *  doc.toString() + matchAll() rescan because the key doesn't change.
  *  Doc changes are gated by `changesMightAffectTags` below — typing
  *  plain prose without `#` chars skips the rescan entirely. */
-const findTags = (state: EditorState, notebookId: string): CursorZoneState => {
+const findTags = (state: EditorState, notebookId: string, locale: string): CursorZoneState => {
   const decorations: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
   const cursor = revealedSelection(state)?.main;
@@ -98,9 +108,9 @@ const findTags = (state: EditorState, notebookId: string): CursorZoneState => {
   for (const { from, to, name, group } of tags) {
     ranges.push({ from, to });
     if (!selectionIntersectsRange(cursor, from, to)) {
-      decorations.push(Decoration.replace({ widget: new TagWidget(notebookId, name) }).range(from, to));
+      decorations.push(Decoration.replace({ widget: new TagWidget(notebookId, name, locale) }).range(from, to));
     }
-    if (group) decorations.push(Decoration.widget({ widget: new GroupEnd(notebookId, group), side: 1 }).range(to));
+    if (group) decorations.push(Decoration.widget({ widget: new GroupEnd(notebookId, group, locale), side: 1 }).range(to));
   }
   return {
     decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
@@ -137,8 +147,15 @@ const changesMightAffectTags = (tr: Transaction): boolean => {
   return might;
 };
 
-export const tagPillExtension = (notebookId: string): Extension => {
-  const stateField = cursorZoneStateField((state) => findTags(state, notebookId), { changesMightAffectSyntax: changesMightAffectTags });
+/** `settling` keeps the look of an editable note while its document opens: the tags' buttons wait, and nothing moves. */
+export const tagPillExtension = (notebookId: string, locale: string, settling: () => boolean = () => false): Extension => {
+  const stateField = cursorZoneStateField((state) => findTags(state, notebookId, locale), {
+    changesMightAffectSyntax: changesMightAffectTags,
+  });
 
-  return [stateField, tagPicker, EditorView.editorAttributes.of((view) => (view.state.readOnly ? { "data-tags-readonly": "" } : null))];
+  return [
+    stateField,
+    tagPicker,
+    EditorView.editorAttributes.of((view) => (view.state.readOnly && !settling() ? { "data-tags-readonly": "" } : null)),
+  ];
 };

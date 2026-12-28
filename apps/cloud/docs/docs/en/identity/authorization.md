@@ -446,6 +446,7 @@ fewer entries: it drops them from both lists before the check. Mail, for
 example, counts only entries with an active account behind them.
 
 `isManagerEntry(entry)` classifies grant rows for last-manager protection.
+Import it from `@k2b/cloud/server`, or from `@k2b/cloud/access/ui` in the browser.
 An authenticated admin row always counts because it keeps the resource
 manageable by people. The helper takes only the entry; authorize callers with
 the resource resolver before changing grants.

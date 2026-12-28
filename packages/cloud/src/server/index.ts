@@ -1,4 +1,5 @@
 export { buildMetadata } from "../_internal/build-metadata";
+export { isManagerEntry, type ManagerCandidate } from "../access/managers";
 export { loadPendingApprovals } from "../api/approvals-loader";
 export { geoClient } from "../capabilities/geo-client";
 export { appCaller } from "../capabilities/server-invoke";

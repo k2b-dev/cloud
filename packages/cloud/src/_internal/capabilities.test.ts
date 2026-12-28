@@ -252,6 +252,42 @@ describe("capability v1 compilation", () => {
     expect(capabilityManifestEvolutionIssues(inline, narrowed)).toContain("Query get input.limit.value changed");
   });
 
+  test("a higher maximum of an input number is additive; a lower one and any other change of it are not", () => {
+    const base = example();
+    const manifest = (limit: z.ZodType, data: z.ZodType = z.number()) =>
+      compileCapabilities(
+        "example",
+        defineCapabilities({
+          ...base,
+          queries: {
+            ...base.queries,
+            get: {
+              ...base.queries.get,
+              input: z.object({ id: z.string().describe("Stable item ID."), limit: limit.describe("Limit.") }).strict(),
+              data: z.object({ id: z.string(), count: data }).strict(),
+              run: async () => ({ ok: true, data: { data: { id: "1", count: 1 }, summary: "1" } }) as const,
+            },
+          },
+        }),
+      ).manifest;
+    const limit = (max: number) => z.number().int().min(1).max(max).default(20);
+    const issues = (next: z.ZodType) => capabilityManifestEvolutionIssues(manifest(limit(50)), manifest(next));
+    expect(issues(limit(200))).toEqual([]);
+    // without a maximum of its own, an integer reaches up to the largest safe one
+    expect(issues(z.number().int().min(1).default(20))).toEqual([]);
+    for (const next of [
+      limit(40),
+      z.number().int().min(2).max(200).default(20),
+      z.number().int().min(1).max(200).default(30),
+      z.number().min(1).max(200).default(20),
+    ])
+      expect(issues(next)).toEqual(["Query get input.limit changed"]);
+    // a result may not grow past what its readers were promised
+    expect(capabilityManifestEvolutionIssues(manifest(limit(50), z.number().max(50)), manifest(limit(50), z.number().max(200)))).toEqual([
+      "Query get data.count changed",
+    ]);
+  });
+
   test("publishes an operation revision, rejects an invalid one and never lets it go down", () => {
     const base = example();
     const revised = (query?: number, action?: number) =>
