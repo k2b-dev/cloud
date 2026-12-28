@@ -105,12 +105,30 @@ const BREAKER_JITTER_FRACTION = 0.25;
 const BREAKER_OPEN = 1;
 const BREAKER_PROBE = 2;
 
+/** The waiter of a mailbox's folder check (sync-runtime.ts): this prefix and the remote mailbox. */
+export const FOLDER_CHECK_WAITER_PREFIX = "check-folders:";
+
+// Whether a waiter is there, shared by the scripts below. A parked folder check is, until it is woken,
+// but its presence does not say so: a Mail process on an earlier version cannot wake it, and such a
+// process gives the lease to the others instead of keeping it free for the check.
+const waiterThereLua = `
+  local function isFolderCheck(waiter)
+    return string.sub(waiter, 1, ${FOLDER_CHECK_WAITER_PREFIX.length}) == "${FOLDER_CHECK_WAITER_PREFIX}"
+  end
+  local function there(waiter, presentKey, parkedKey, wokenKey, now)
+    local presentUntil = redis.call("ZSCORE", presentKey, waiter)
+    if presentUntil and tonumber(presentUntil) >= now then return true end
+    return isFolderCheck(waiter) and redis.call("HEXISTS", parkedKey, waiter) == 1 and redis.call("HEXISTS", wokenKey, waiter) == 0
+  end
+`;
+
 // The order of a mailbox's line, shared by the scripts below. KEYS: places, presence,
-// priorities, last turn. Returns the present waiters, each with its effective score and natural
+// priorities, last turn, parked, woken. Returns the present waiters, each with its effective score and natural
 // rank: effective score, then rank, gives every present waiter the same total order. `asking`
 // counts as present.
 const lineOrderLua = `
-  local function lineOrder(placesKey, presentKey, prioritiesKey, turnKey, now, asking)
+  ${waiterThereLua}
+  local function lineOrder(placesKey, presentKey, prioritiesKey, turnKey, parkedKey, wokenKey, now, asking)
     local function class(priority)
       if priority == "command" then return "command" end
       if priority == "sync" or priority == "background" then return "other" end
@@ -122,8 +140,7 @@ const lineOrderLua = `
     local places = redis.call("ZRANGE", placesKey, 0, -1, "WITHSCORES")
     for rank = 1, #places, 2 do
       local waiter = places[rank]
-      local presentUntil = redis.call("ZSCORE", presentKey, waiter)
-      if waiter == asking or (presentUntil and tonumber(presentUntil) >= now) then
+      if waiter == asking or there(waiter, presentKey, parkedKey, wokenKey, now) then
         local entry = { waiter = waiter, score = tonumber(places[rank + 1]), rank = rank, class = class(redis.call("HGET", prioritiesKey, waiter)) }
         table.insert(present, entry)
         -- The last holder's continuation keeps its natural place between batches.
@@ -187,7 +204,7 @@ const enterLeaseLineScript = `
     redis.call("PEXPIRE", KEYS[6], placeTtl)
   end
   redis.call("HSET", KEYS[4], ARGV[1], priority)
-  local present = lineOrder(KEYS[1], KEYS[2], KEYS[4], KEYS[5], now, ARGV[1])
+  local present = lineOrder(KEYS[1], KEYS[2], KEYS[4], KEYS[5], KEYS[7], KEYS[8], now, ARGV[1])
   local asking
   for _, entry in ipairs(present) do
     if entry.waiter == ARGV[1] then asking = entry end
@@ -227,9 +244,9 @@ const parkInLeaseLineScript = `
   if redis.call("HEXISTS", KEYS[7], "until") == 1 then return -1 end
   redis.call("HSET", KEYS[5], ARGV[1], ARGV[2])
   redis.call("HDEL", KEYS[6], ARGV[1])
-  redis.call("ZADD", KEYS[2], now + tonumber(ARGV[3]), ARGV[1])
+  redis.call("ZADD", KEYS[2], isFolderCheck(ARGV[1]) and now - 1 or now + tonumber(ARGV[3]), ARGV[1])
   for _, key in ipairs({ KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6] }) do redis.call("PEXPIRE", key, ARGV[3]) end
-  local present = lineOrder(KEYS[1], KEYS[2], KEYS[3], KEYS[4], now, ARGV[1])
+  local present = lineOrder(KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], now, ARGV[1])
   local parked
   for _, entry in ipairs(present) do
     if entry.waiter == ARGV[1] then parked = entry end
@@ -250,7 +267,7 @@ const wakeLeaseLineScript = `
   ${lineOrderLua}
   local now = now()
   local first
-  for _, entry in ipairs(lineOrder(KEYS[1], KEYS[2], KEYS[3], KEYS[4], now, nil)) do
+  for _, entry in ipairs(lineOrder(KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], now, nil)) do
     if not first or before(entry, first) then first = entry end
   end
   if not first then return false end
@@ -345,9 +362,6 @@ export const wakeParkedProviderWaiter = async (resource: string): Promise<void> 
     await parkInLeaseLine(resource, waiter, left).catch(() => undefined);
   }
 };
-
-/** The waiter of a mailbox's folder check (sync-runtime.ts): this prefix and the remote mailbox. */
-export const FOLDER_CHECK_WAITER_PREFIX = "check-folders:";
 
 let waker: ((waiter: string, left: string) => Promise<void>) | null = null;
 
@@ -466,10 +480,10 @@ export const placeInProviderLeaseLine = async (resource: string, waiter: string,
 export const recordProviderTurn = (resource: string, waiter: string, priority: ProviderLeasePriority): Promise<void> =>
   leaveLeaseLine(resource, waiter, { priority, keepPlace: true }).catch(() => undefined);
 
-// KEYS: places, presence, priorities, last turn. ARGV: the holder, which kept its place in line.
+// KEYS: places, presence, priorities, last turn, parked, woken. ARGV: the holder, which kept its place in line.
 const goesToCommandScript = `
   ${lineOrderLua}
-  local present = lineOrder(KEYS[1], KEYS[2], KEYS[3], KEYS[4], now(), ARGV[1])
+  local present = lineOrder(KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], now(), ARGV[1])
   local holder
   for _, entry in ipairs(present) do
     if entry.waiter == ARGV[1] then holder = entry end
@@ -484,13 +498,11 @@ const goesToCommandScript = `
  * Whether a command would get the lease if its holder `waiter`, which kept its place, let go and
  * asked again now. Valkey errors let the holder go on: losing the line only loses the order.
  */
-export const providerLeaseGoesToCommand = async (resource: string, waiter: string): Promise<boolean> => {
-  const [places, present, , priorities, turn] = leaseLineKeys(resource);
-  return redis
-    .send("EVAL", [goesToCommandScript, "4", places, present, priorities, turn, waiter])
+export const providerLeaseGoesToCommand = async (resource: string, waiter: string): Promise<boolean> =>
+  redis
+    .send("EVAL", [goesToCommandScript, "6", ...parkingKeys(resource), waiter])
     .then((reply) => Number(reply) === 1)
     .catch(() => false);
-};
 
 /**
  * A turn, or when to ask again. `unreachableForMs` is set while the mailbox's provider breaker is
@@ -608,17 +620,17 @@ export const acquireProviderLease = async (params: {
 export const providerLeaseWaiterWoken = async (resource: string, waiter: string): Promise<boolean> =>
   Number(await redis.send("HEXISTS", [leaseLineKeys(resource)[7], waiter]).catch(() => 1)) === 1;
 
-// KEYS: places, presence, priorities. ARGV: holder's place, yield to foreground work.
+// KEYS: places, presence, priorities, parked, woken. ARGV: holder's place, yield to foreground work.
 // Reports whether a present waiter should end the body batch, without changing the line.
 const providerLeaseWaitedForScript = `
+  ${waiterThereLua}
   local time = redis.call("TIME")
   local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
   for _, waiter in ipairs(redis.call("ZRANGE", KEYS[1], 0, -1)) do
     local place = tonumber(redis.call("ZSCORE", KEYS[1], waiter))
     local priority = redis.call("HGET", KEYS[3], waiter)
     local foregroundWaiting = ARGV[2] == "1" and (priority == "sync" or priority == "command")
-    local presentUntil = redis.call("ZSCORE", KEYS[2], waiter)
-    if (place < tonumber(ARGV[1]) or foregroundWaiting) and presentUntil and tonumber(presentUntil) >= now then return 1 end
+    if (place < tonumber(ARGV[1]) or foregroundWaiting) and there(waiter, KEYS[2], KEYS[4], KEYS[5], now) then return 1 end
   end
   return 0
 `;
@@ -634,14 +646,16 @@ export const providerLeaseWaitedFor = async (
   turn: { lock: Lock; place: number },
   options: { yieldToForeground?: boolean } = {},
 ): Promise<boolean> => {
-  const [places, present, , priorities] = leaseLineKeys(turn.lock.resource);
+  const [places, present, , priorities, , , parked, woken] = leaseLineKeys(turn.lock.resource);
   return redis
     .send("EVAL", [
       providerLeaseWaitedForScript,
-      "3",
+      "5",
       places,
       present,
       priorities,
+      parked,
+      woken,
       String(turn.place),
       options.yieldToForeground ? "1" : "0",
     ])
@@ -674,15 +688,15 @@ export const providerLeaseWaitedForByOtherWork = async (resource: string): Promi
     .catch(() => true);
 };
 
-// KEYS: places, presence. ARGV: name prefix. Counts the present waiters whose name has the prefix.
+// KEYS: places, presence, parked, woken. ARGV: name prefix. Counts the present waiters whose name has the prefix.
 const presentWaitersScript = `
+  ${waiterThereLua}
   local time = redis.call("TIME")
   local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
   local count = 0
   for _, waiter in ipairs(redis.call("ZRANGE", KEYS[1], 0, -1)) do
-    if string.sub(waiter, 1, string.len(ARGV[1])) == ARGV[1] then
-      local presentUntil = redis.call("ZSCORE", KEYS[2], waiter)
-      if presentUntil and tonumber(presentUntil) >= now then count = count + 1 end
+    if string.sub(waiter, 1, string.len(ARGV[1])) == ARGV[1] and there(waiter, KEYS[2], KEYS[3], KEYS[4], now) then
+      count = count + 1
     end
   end
   return count
@@ -690,9 +704,9 @@ const presentWaitersScript = `
 
 /** How many present waiters for the resource's lease have names starting with `prefix`; Valkey errors answer 0. */
 export const providerLeaseWaiterCount = async (resource: string, prefix: string): Promise<number> => {
-  const [places, present] = leaseLineKeys(resource);
+  const [places, present, , , , , parked, woken] = leaseLineKeys(resource);
   return redis
-    .send("EVAL", [presentWaitersScript, "2", places, present, prefix])
+    .send("EVAL", [presentWaitersScript, "4", places, present, parked, woken, prefix])
     .then((reply) => Number(reply) || 0)
     .catch(() => 0);
 };

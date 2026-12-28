@@ -4,18 +4,19 @@ import { MAIL_PROVIDER_JOB_CONCURRENCY } from "./provider-operation-lock";
 // new, in one turn. The check of a mailbox and the jobs of single folders share them, so together
 // they keep as many database connections busy as folder jobs alone would.
 //
-// Places go to whoever asked first, and each is held for one folder at most. Only a check that waited
-// for its mailbox while other work had it goes in front of the line, behind the others that did,
-// because its mailbox stays free for it until the place comes. Before it does so again, other work has
-// had the mailbox for a turn, so everyone in the line gets a place after a bounded number of turns.
-// Two rules keep a wait for a place from becoming a wait for something else:
+// Places go to whoever asked first, and each is held for one folder at most. Two kinds of checks go in
+// front of the line, in the order in which they came. A check that waited for its mailbox while other
+// work had it, because its mailbox stays free for it until the place comes; before it does so again,
+// other work has had the mailbox for a turn. And a check that is there for an Inbox, which comes once a
+// round for each mailbox. So everyone in the line gets a place after a bounded number of turns. Three
+// rules keep a wait for a place from becoming a wait for something else:
 //
 // - Nobody waits for a place while holding a mailbox's provider lease. A folder job takes its place
 //   before it asks for the lease; a check that finds none free gives the lease back and then waits.
 // - Nobody keeps a place while waiting for a mailbox. Whoever finds the lease held leaves the place.
+// - Nobody keeps a job slot while waiting for a mailbox. Whoever finds the lease held parks and ends.
 
 const HEARTBEAT_MS = 30_000;
-const INBOX_WAIT_MS = 2_000;
 
 export type FolderPlace = {
   /** Hands the place to the first in line; further calls do nothing. */
@@ -64,11 +65,12 @@ export const waitForFolderPlace = async (heartbeat: () => Promise<void>, first =
   return placeTaken();
 };
 
-// The checks of this process that are there for an Inbox alone. With more mailboxes than a process
-// checks at once, these checks come first, and the checks for the other folders follow in the queue.
+// The checks of this process that are there for an Inbox alone and have not asked its mail server yet.
+// With more mailboxes than a process checks at once, these checks come first, and the checks for the
+// other folders follow in the queue.
 const inboxChecks = new Set<Promise<void>>();
 
-/** Announces a check that is there for an Inbox; call the result when others need not wait for it. */
+/** Announces a check that is there for an Inbox; call the result once it asks the mail server, or ends. */
 export const startInboxCheck = (): (() => void) => {
   const { promise, resolve } = Promise.withResolvers<void>();
   inboxChecks.add(promise);
@@ -80,8 +82,9 @@ export const startInboxCheck = (): (() => void) => {
 
 /**
  * Waits for the Inbox checks that started before, so that no other folder overtakes them by a few
- * milliseconds. A mail server that does not answer holds up the others for only two seconds.
+ * milliseconds. They need no answer of a mail server for that and wait for nothing but a place, and
+ * then no place is free for the others either.
  */
 export const waitForInboxChecks = async (): Promise<void> => {
-  if (inboxChecks.size > 0) await Promise.race([Promise.all(inboxChecks), Bun.sleep(INBOX_WAIT_MS)]);
+  await Promise.all(inboxChecks);
 };

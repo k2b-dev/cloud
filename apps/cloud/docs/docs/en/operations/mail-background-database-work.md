@@ -45,14 +45,20 @@ Each minute the scheduler starts one job for each mailbox, `mail:check-folders`.
 The job takes the mailbox's provider lease once and works through every folder
 that is due, the Inbox first. It asks for the state of a folder and imports what
 is new in the same turn. A quiet mailbox therefore writes a few entries a minute
-to NATS, however many folders it has. After each folder, a waiting send or move
-goes first. Other background work of the mailbox waits until the job has no
+to NATS, however many folders it has. After each folder, a waiting action of a
+person goes first, such as a send, a move, a new password or the deletion of the
+mailbox. Other background work of the mailbox waits until the job has no
 folder left or has worked for 20 seconds. Then other work and other mailboxes go
 first, and the job continues behind them.
 
-While other work uses the mailbox, the job waits in the mailbox's line without
-writing to NATS. After 20 seconds it queues again behind the other mailboxes and
-keeps its folders.
+While other work uses the mailbox, the job ends. Its folders keep their place in
+the mailbox's line, and the job starts again when it is next. Such a mailbox
+writes only a few entries a minute to NATS meanwhile and takes no capacity from
+others, however many there are.
+
+If a mail server stops answering, its mailboxes are left alone for a while. When
+that pause ends, a Mail process tries one such mailbox at a time. The jobs of the
+others end and ask again every one to two seconds.
 
 A folder gets a `mail:sync-folder` job of its own in these cases:
 
@@ -66,11 +72,12 @@ in the order in which they ask. A check that finds no free place gives the
 mailbox back before it waits, so a send, a move or other work can use the mailbox
 meanwhile. A check that had to wait for its mailbox before goes ahead of the
 others in that line, and its mailbox stays reserved for it until it has a place.
-A folder job or check that has a place and finds its mailbox in use leaves the
-place at once.
+A check that is there for an Inbox also goes ahead of the others. A folder job or
+check that has a place and finds its mailbox in use leaves the place at once.
 
 If more than 16 mailboxes are due, each check does only the Inbox at first. The
-other folders follow when every Inbox has had its turn.
+other folders follow as soon as Mail has asked for every Inbox. They do not wait
+for a mail server that takes long to answer.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can

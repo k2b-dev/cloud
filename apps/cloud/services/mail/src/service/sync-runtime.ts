@@ -2776,12 +2776,13 @@ export const commitSyncBatch = async (params: {
  * STATUS when that shows nothing new. A failure is recorded for the folder, its binding and the
  * mailbox before it is thrown. `mailboxId` is `null` when the folder is no longer synchronized; the
  * batch then did not reach the provider. `paced`: the caller already waited for the mailbox's slot.
+ * `asking` runs before the batch connects to the mail server, which may take long to answer.
  */
 const runFolderBatch = async (
   lease: HeldSyncLease,
   resource: string,
   folderId: string,
-  options: { paced?: boolean } = {},
+  options: { paced?: boolean; asking?: (() => void) | null } = {},
 ): Promise<{ batch: SyncBatchResult; mailboxId: string | null }> => {
   let mailboxId: string | null = null;
   let selectedBindingId: string | null = null;
@@ -2820,6 +2821,7 @@ const runFolderBatch = async (
         // The batch's provider reads share one IMAP connection, and the next batch of this account in
         // this process, such as the next folder of the same minute, may take it over.
         const reuseKey = `${execution.data.connectionId}:${secretRevision}`;
+        options.asking?.();
         return imapSmtpConnector.withSession(
           runtimeSnapshot.runtime,
           async (runtime) => {
@@ -3151,6 +3153,14 @@ const closeFolderJob = async (folderId: string): Promise<boolean> =>
 const FOLDER_JOB_END_MS = 5_000;
 const FOLDER_JOB_END_LOOK_MS = 50;
 
+/** Submits a job again until the one that is ending under the same key is gone, or for as long as `submit` returns true. */
+const submitAfterEnd = (submit: () => Promise<boolean>): Promise<void> | undefined =>
+  syncTasks.run(async () => {
+    const deadline = performance.now() + FOLDER_JOB_END_MS;
+    do await Bun.sleep(FOLDER_JOB_END_LOOK_MS);
+    while ((await submit()) && performance.now() < deadline);
+  });
+
 const submitFolderJob = async (input: SyncFolderJobInput, delayMs?: number): Promise<{ duplicate: boolean }> =>
   syncFolderJob().submit({ coalesce: true, key: `folder:${input.folderId}`, input, ...(delayMs ? { delayMs } : {}) });
 
@@ -3169,11 +3179,7 @@ const queueFolderJob = async (input: SyncFolderJobInput, delayMs?: number): Prom
  */
 const requestFolderJob = async (input: SyncFolderJobInput): Promise<void> => {
   if (!(await queueFolderJob(input)).ending) return;
-  const again = syncTasks.run(async () => {
-    const deadline = performance.now() + FOLDER_JOB_END_MS;
-    do await Bun.sleep(FOLDER_JOB_END_LOOK_MS);
-    while ((await submitFolderJob(input)).duplicate && performance.now() < deadline);
-  });
+  const again = submitAfterEnd(async () => (await submitFolderJob(input)).duplicate);
   void again?.catch((error) =>
     log.warn("A Mail folder sync request waits for the next scheduled check", { ...input, code: normalizeSyncErrorCode(error) }),
   );
@@ -3202,7 +3208,30 @@ const parkedFolderSyncInput = (left: string | null): SyncFolderJobInput | null =
 };
 
 /**
- * Starts a parked folder job, or a parked JMAP account job, again with the input it left. A
+ * Starts the check of a mailbox that parked again. A wake can come while the job that parked still
+ * ends, and its key stays taken until the broker confirms that; the check is then submitted again,
+ * until a job took up the wake.
+ */
+const wakeParkedFolderCheck = async (waiter: string, left: string): Promise<void> => {
+  const parsed = folderCheckInputSchema.safeParse(JSON.parse(left));
+  if (!parsed.success) return;
+  const input = parsed.data;
+  const submitted = syncTasks.run(() => submitFolderCheck(input));
+  if (!submitted) throw new Error("Mail is stopping");
+  if (!(await submitted).duplicate) return;
+  const again = submitAfterEnd(
+    async () => (await providerLeaseWaiterWoken(input.remoteResourceId, waiter)) && (await submitFolderCheck(input)).duplicate,
+  );
+  void again?.catch((error) =>
+    log.warn("A Mail folder check waits for the next scheduled one", {
+      remoteResourceId: input.remoteResourceId,
+      code: normalizeSyncErrorCode(error),
+    }),
+  );
+};
+
+/**
+ * Starts a parked folder job, folder check, or JMAP account job, again with the input it left. A
  * process that stops queues nothing, and the waiter parks again until another release or the
  * scheduler wakes it. The one handler the lease line calls for every parked waiter.
  */
@@ -3212,6 +3241,7 @@ const wakeParkedFolderSync = async (waiter: string, left: string): Promise<void>
     if (account && !(await submitJmapAccountJob(account))) throw new Error("Mail is stopping");
     return;
   }
+  if (waiter.startsWith(FOLDER_CHECK_WAITER_PREFIX)) return wakeParkedFolderCheck(waiter, left);
   const input = waiter.startsWith("sync-folder:") ? parkedFolderSyncInput(left) : null;
   if (!input) return;
   const submitted = syncTasks.run(() => syncFolderJob().submit({ coalesce: true, key: `folder:${input.folderId}`, input }));
@@ -3455,7 +3485,8 @@ const startSyncFolderJob = async (): Promise<void> => {
  * own would give it: ask, and import what is new. `oneFolder` ends the job's first turn after one
  * folder, the Inbox. A job of its own, so a Mail process on an earlier version never gets one.
  */
-type FolderCheckInput = { remoteResourceId: string; checkId: string; oneFolder?: boolean };
+const folderCheckInputSchema = z.strictObject({ remoteResourceId: z.uuid(), checkId: z.string(), oneFolder: z.boolean().optional() });
+type FolderCheckInput = z.infer<typeof folderCheckInputSchema>;
 
 const folderCheckJob = lazySync((sync) =>
   sync.job<FolderCheckInput>({
@@ -3466,21 +3497,25 @@ const folderCheckJob = lazySync((sync) =>
   }),
 );
 
+/** Queues the check of a mailbox; one that is queued or running under the same id goes on instead. */
+const submitFolderCheck = (input: FolderCheckInput): Promise<{ duplicate: boolean }> =>
+  folderCheckJob().submit({ coalesce: true, key: `folders:${input.remoteResourceId}:${input.checkId}`, input });
+
 /**
- * Mailboxes that one process checks at once. A check mostly waits for the pacer, which lets a
- * mailbox start five operations a second, or for other work of its mailbox. It waits without one of
- * the places in which a process works on folders (folder-places.ts).
+ * Mailboxes that one process checks at once. A check in its job slot works on a folder, waits for the
+ * pacer, which lets a mailbox start five operations a second, or waits for one of the places in which
+ * a process works on folders (folder-places.ts); then every place is at work. A check whose mailbox
+ * other work holds keeps no slot, however many such mailboxes there are: it parks, as folder jobs do.
  */
 export const FOLDER_CHECK_CONCURRENCY = 16;
 // A check gives its job slot to the next mailbox after this long, so slow or very large mailboxes
 // take turns with the others, and other background work of the mailbox goes first. A mailbox of a
-// hundred quiet folders gets through in one turn. A check waits as long for a mailbox that other
-// work holds before it queues again behind the other mailboxes.
+// hundred quiet folders gets through in one turn.
 const FOLDER_CHECK_TURN_MS = 20_000;
-// While other work holds the lease, a check asks for it this often, which writes nothing to the
-// broker. It does not park as folder jobs do: a Mail process on an earlier version that releases the
-// lease would not know how to wake it.
-const FOLDER_CHECK_ASK_MS = 100;
+// A mailbox whose mail server did not answer before, and which waits until another such mailbox had
+// its try, asks again after this long. No release ends that wait, so its check cannot park. Up to as
+// much again is added at random, so mailboxes whose pauses end together do not all ask together.
+const FOLDER_CHECK_ASK_MS = 1_000;
 // After a folder that did not show that the mail server is back, other mailboxes probe theirs first.
 const FOLDER_CHECK_PROBE_DELAY_MS = 250;
 const folderCheckWaiter = (remoteResourceId: string): string => `${FOLDER_CHECK_WAITER_PREFIX}${remoteResourceId}`;
@@ -3500,11 +3535,17 @@ type FolderCheckSummary = Pick<SyncBatchResult, "imported" | "flagsUpdated" | "r
  * A folder counts at once, not at the end of the check: it closes the breaker, so other mailboxes
  * may probe and a later timeout starts with the first pause again. Returns whether it did.
  */
-const checkDueFolder = async (lease: HeldSyncLease, resource: string, folderId: string, summary: FolderCheckSummary): Promise<boolean> => {
+const checkDueFolder = async (
+  lease: HeldSyncLease,
+  resource: string,
+  folderId: string,
+  summary: FolderCheckSummary,
+  asking: (() => void) | null,
+): Promise<boolean> => {
   summary.folders += 1;
   await countServedFolderTurn(resource);
   try {
-    const { batch, mailboxId } = await runFolderBatch(lease, resource, folderId, { paced: true });
+    const { batch, mailboxId } = await runFolderBatch(lease, resource, folderId, { paced: true, asking });
     if (mailboxId) await recordProviderReachable(resource);
     countFolderBatch(batch.unchanged ? "unchanged" : "committed");
     for (const effect of ["imported", "flagsUpdated", "removed", "draftImportsQueued", "draftExportsQueued"] as const)
@@ -3552,10 +3593,11 @@ const checkDueFolder = async (lease: HeldSyncLease, resource: string, folderId: 
  *
  * For each folder, the check holds the lease, waits for the mailbox's next slot, takes a place, and
  * then asks and imports. If no place is free, it gives the lease back and waits for one without it.
- * With the place it asks for the lease again, and leaves the place at once when other work has it.
+ * With the place it asks for the lease again. When other work has the lease, the check leaves its
+ * place, parks in the mailbox's line and ends; the release that makes it next in line starts it again.
  *
- * In the mailbox's line it has the place that a job of its next folder would have, so it waits for
- * other work as long as folder jobs do. Between two folders only a command goes first.
+ * In that line it has the place that a job of its next folder would have, so it waits for other work
+ * as long as folder jobs do. Between two folders only a command goes first.
  */
 export const runFolderCheckJob = async (
   ctx: Pick<JobContext<FolderCheckInput>, "input" | "heartbeat" | "resubmit">,
@@ -3588,11 +3630,11 @@ export const runFolderCheckJob = async (
   let turnEndsAt: number | null = null;
   // The check waited for a slot of the mailbox that no folder has used yet.
   let paced = false;
-  // Since when other work keeps the check from its next folder.
-  let heldSince: number | null = null;
+  // Other work kept the check from its next folder.
+  let kept = false;
   let place: FolderPlace | null = null;
   // The Inboxes of all mailboxes go first. A check that is there for one lets the others go on when it
-  // is done, or when other work has its mailbox.
+  // asks the mail server, or when it ends, for example because other work has its mailbox.
   const inboxDone = oneFolder ? startInboxCheck() : null;
   try {
     if (!oneFolder) await waitForInboxChecks();
@@ -3605,9 +3647,15 @@ export const runFolderCheckJob = async (
     await lineUp();
     for (;;) {
       const askedAt = leaseClock();
-      const turn = await acquireProviderLease({ resource, waiter, priority: "sync", ttlMs: SYNC_LEASE_MS, recordTurn: false });
+      const turn = await acquireProviderLease({
+        resource,
+        waiter,
+        priority: "sync",
+        ttlMs: SYNC_LEASE_MS,
+        recordTurn: false,
+        park: () => JSON.stringify(ctx.input satisfies FolderCheckInput),
+      });
       if (!turn.lock) {
-        inboxDone?.();
         place?.leave();
         place = null;
         if (turn.unreachableForMs !== null) {
@@ -3620,20 +3668,16 @@ export const runFolderCheckJob = async (
           if (folderIds.length > 0) await markFoldersDegraded(folderIds);
           return await end();
         }
-        heldSince ??= performance.now();
-        // The tracker takes nothing more while Mail stops.
-        const waited =
-          performance.now() - heldSince < FOLDER_CHECK_TURN_MS
-            ? syncTasks.run(() => Bun.sleep(Math.min(turn.retryAfterMs, FOLDER_CHECK_ASK_MS)))
-            : undefined;
-        if (!waited) return await end({ delayMs: 0, oneFolder });
-        await waited;
-        continue;
+        if (!turn.parked) return await end({ delayMs: FOLDER_CHECK_ASK_MS * (1 + Math.random()), oneFolder });
+        // A wake that came while this job still ran may have started no new job, so it goes on itself.
+        if (await providerLeaseWaiterWoken(resource, waiter)) return await end({ delayMs: 0, oneFolder });
+        return summary;
       }
+      if (turn.left !== null) kept = true;
       turnEndsAt ??= performance.now() + FOLDER_CHECK_TURN_MS;
       // A check that waited for its mailbox and still needs a place keeps its turn until the place
       // comes: a command that asks again at once would otherwise take the mailbox each time.
-      const reserved = heldSince !== null;
+      const reserved = kept;
 
       const lease = holdSyncLease(turn.lock, askedAt, () => ctx.heartbeat());
       let probing = probesProvider(turn.lock);
@@ -3658,9 +3702,9 @@ export const runFolderCheckJob = async (
             break;
           }
           paced = false;
-          heldSince = null;
+          kept = false;
           await recordProviderTurn(resource, waiter, "sync");
-          const answered = await checkDueFolder(lease, resource, folderId, summary);
+          const answered = await checkDueFolder(lease, resource, folderId, summary, inboxDone);
           place.leave();
           place = null;
           await lease.confirm("after a folder check");
@@ -3693,7 +3737,7 @@ export const runFolderCheckJob = async (
           await ctx.heartbeat();
           if (reserved) await keepProviderLeaseTurn(resource, waiter);
         };
-        place = await waitForFolderPlace(beat, reserved);
+        place = await waitForFolderPlace(beat, reserved || oneFolder === true);
       } else if (ended !== "again") return await end({ delayMs: probing ? FOLDER_CHECK_PROBE_DELAY_MS : 0 });
     }
   } finally {
@@ -3754,11 +3798,7 @@ const submitFolderChecks = async (folders: ReadonlyArray<{ id: string; remote_re
         remoteResourceId,
         due.map((folder) => folder.id),
       );
-      await folderCheckJob().submit({
-        coalesce: true,
-        key: `folders:${remoteResourceId}:${checkId}`,
-        input: { remoteResourceId, checkId, ...(oneFolder ? { oneFolder } : {}) },
-      });
+      await submitFolderCheck({ remoteResourceId, checkId, ...(oneFolder ? { oneFolder } : {}) });
     };
     // With more mailboxes than places, every Inbox still goes first: the other folders follow once
     // each mailbox has its job for the Inbox queued, and that job ends its first turn after it.

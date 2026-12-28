@@ -74,14 +74,6 @@ describe("places for folders", () => {
     await waitForInboxChecks();
   });
 
-  test("an Inbox check that does not end holds up the others for two seconds", async () => {
-    const done = startInboxCheck();
-    const start = performance.now();
-    await waitForInboxChecks();
-    expect(performance.now() - start).toBeGreaterThan(1_900);
-    done();
-  });
-
   test("a waiter keeps its job alive while it waits, and no longer", async () => {
     jest.useFakeTimers();
     takeAll();

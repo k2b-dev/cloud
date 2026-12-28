@@ -215,6 +215,37 @@ suite("mail folder checks", () => {
       for (const path of mailbox.folders.keys()) expect(await hasOwnJob(mailbox, path)).toBeFalse();
     }, 30_000);
 
+    test("more held mailboxes than job slots take nothing from the others, and all start when they are free", async () => {
+      const held: CheckedMailbox[] = [];
+      for (let index = 0; index < FOLDER_CHECK_CONCURRENCY + 2; index += 1)
+        held.push(await server.connect(`held-many-${index}`, { folders: 2 }));
+      const free = await server.connect("free-beside-held", { folders: 3 });
+      await onlyDue(free, ...held);
+      const locks = await Promise.all(
+        held.map(async (mailbox) => {
+          const { lock } = await providerLeases.acquireProviderLease({
+            resource: mailbox.resourceId,
+            waiter: "command:long",
+            priority: "command",
+            ttlMs: 60_000,
+          });
+          return lock!;
+        }),
+      );
+      const parked = async (): Promise<number> =>
+        (await Promise.all(held.map((mailbox) => providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "check-folders:")))).filter(
+          (count) => count === 1,
+        ).length;
+      const messages = [...free.folders.keys()].map((path) => server.deliver(free, path));
+      await submitDueFolderSyncs(EVERY_FOLDER);
+      // Every held mailbox has its check in line at the same time, and the free one is done meanwhile.
+      await waitFor(async () => (await parked()) === held.length && (await settled(free)), "the free mailbox");
+      for (const [index, path] of [...free.folders.keys()].entries()) expect(await server.stored(free, path)).toEqual([messages[index]!]);
+      expect(held.flatMap((mailbox) => server.checked(mailbox))).toEqual([]);
+      await Promise.all(locks.map((lock) => providerLeases.releaseProviderLease(lock)));
+      await waitFor(() => held.every((mailbox) => new Set(server.checked(mailbox)).size === 2), "the mailboxes that were held");
+    }, 60_000);
+
     test("new mail in a mailbox that other work keeps taking comes with the first turn that is free", async () => {
       const mailbox = await server.connect("always-held", { folders: 3 });
       await onlyDue(mailbox);
@@ -462,12 +493,16 @@ suite("mail folder checks", () => {
   describe("one turn at a time", () => {
     // Bodies of new messages would take turns with the check and make its turns uneven.
     let bodies: { mockRestore(): void };
+    // A parked check that is woken starts no job here: the test runs its next turn.
+    let waker: ReturnType<typeof providerLeases.onParkedProviderWaiterWake>;
     beforeAll(async () => {
       bodies = spyOn(hydrationWork, "publishPendingHydrationWork").mockResolvedValue(undefined);
+      waker = providerLeases.onParkedProviderWaiterWake(async () => undefined);
       await startHydrationRuntime();
     });
     afterAll(async () => {
       await stopHydrationRuntime();
+      providerLeases.onParkedProviderWaiterWake(waker);
       bodies.mockRestore();
     });
 
@@ -488,6 +523,18 @@ suite("mail folder checks", () => {
         },
       });
       return { summary, next: asked.next };
+    };
+
+    const woken = (mailbox: CheckedMailbox): Promise<boolean> =>
+      providerLeases.providerLeaseWaiterWoken(mailbox.resourceId, `check-folders:${mailbox.resourceId}`);
+
+    /** Runs turns until the check ends, each after what the job asked for or a parked check waits for. */
+    const turns = async (mailbox: CheckedMailbox, checkId: string): Promise<void> => {
+      for (;;) {
+        const { next } = await turn(mailbox, checkId);
+        if ((await redis.send("HGET", [`mail:folder-check:{${mailbox.resourceId}}:job`, "ended"])) === "1") return;
+        if (next === null) await waitFor(() => woken(mailbox), "a release that wakes the parked check");
+      }
     };
 
     const holdLease = async (mailbox: CheckedMailbox, waiter = "command:test") => {
@@ -857,8 +904,9 @@ suite("mail folder checks", () => {
       const waiting = spyOn(places, "waitForFolderPlace");
       const message = server.deliver(mailbox, "INBOX");
       let run: ReturnType<typeof turn> | null = null;
+      const checkId = await addDue(mailbox);
       try {
-        run = turn(mailbox, await addDue(mailbox));
+        run = turn(mailbox, checkId);
         await waitFor(() => waiting.mock.calls.length === 1, "the check to wait for a place");
         const command = await holdLease(mailbox);
         taken.pop()!.leave();
@@ -874,6 +922,7 @@ suite("mail folder checks", () => {
         waiting.mockRestore();
       }
       expect((await run!).next).toBeNull();
+      await turns(mailbox, checkId);
       expect(await server.stored(mailbox, "INBOX")).toEqual([message]);
     });
 
@@ -1057,7 +1106,7 @@ suite("mail folder checks", () => {
     test("a waiting command goes first after the folder that is being checked, and the check goes on after it", async () => {
       const mailbox = await server.connect("command-first", { folders: 6 });
       const command = commandDuring(mailbox, "Folder-1", 300);
-      expect((await turn(mailbox, await addDue(mailbox))).next).toBeNull();
+      await turns(mailbox, await addDue(mailbox));
       await command.done;
       expect(command.before).toEqual(["INBOX", "Folder-1"]);
       expect(command.after).toEqual(["INBOX", "Folder-1"]);
@@ -1072,33 +1121,53 @@ suite("mail folder checks", () => {
         ttlMs: 60_000,
       });
 
-    test("a check that waits long for its mailbox keeps its folders and its place in line", async () => {
+    test("a check whose mailbox other work holds gives its job slot back and keeps its folders and its place in line", async () => {
       const mailbox = await server.connect("command-long", { folders: 4 });
       const message = server.deliver(mailbox, "Folder-3");
       const command = await holdLease(mailbox);
-      const clock = performance.now.bind(performance);
-      let passed = 0;
-      const steady = spyOn(performance, "now").mockImplementation(() => clock() + passed);
       const checkId = await addDue(mailbox);
-      try {
-        const run = turn(mailbox, checkId);
-        await waitFor(
-          async () => (await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "check-folders:")) === 1,
-          "the check in line",
-        );
-        passed = 21_000;
-        expect((await run).next).toEqual({ delayMs: 0, oneFolder: false });
-      } finally {
-        steady.mockRestore();
-      }
+      // The turn ends while the command still has the mailbox, and asks for no other one.
+      expect((await turn(mailbox, checkId)).next).toBeNull();
       expect(await folderChecks.dueFolderCount(mailbox.resourceId)).toBe(4);
       expect(await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "check-folders:")).toBe(1);
       expect(server.checked(mailbox)).toEqual([]);
+      expect(await woken(mailbox)).toBeFalse();
+      // A Mail process on an earlier version cannot wake the check, so it must not see it as present:
+      // it would keep the mailbox free for a check that does not start.
+      const present = await redis.send("ZSCORE", [
+        `mail:provider-lease-line:{${mailbox.resourceId}}:present`,
+        `check-folders:${mailbox.resourceId}`,
+      ]);
+      const [seconds] = (await redis.send("TIME", [])) as string[];
+      expect(Number(present)).toBeLessThan((Number(seconds) + 1) * 1_000);
+      expect((await askInBackground(mailbox)).lock).toBeNull();
       await providerLeases.releaseProviderLease(command);
+      expect(await woken(mailbox)).toBeTrue();
+      expect((await askInBackground(mailbox)).lock).toBeNull();
       expect((await turn(mailbox, checkId)).next).toBeNull();
       expect([...new Set(server.checked(mailbox))]).toEqual([...mailbox.folders.keys()]);
       expect(await server.stored(mailbox, "Folder-3")).toEqual([message]);
       for (const path of mailbox.folders.keys()) expect(await hasOwnJob(mailbox, path)).toBeFalse();
+    });
+
+    test("a check whose silent server is not tried yet, because another one is, gives its job slot back for a while", async () => {
+      const [first, second] = [await server.connect("silent-first", { folders: 1 }), await server.connect("silent-second", { folders: 2 })];
+      await comesBack(first);
+      await comesBack(second);
+      const probe = await holdLease(first);
+      const checkId = await addDue(second);
+      try {
+        for (let asked = 0; asked < 3; asked += 1) {
+          const { next } = await turn(second, checkId);
+          expect(next!.delayMs).toBeGreaterThanOrEqual(1_000);
+          expect(next!.delayMs).toBeLessThanOrEqual(2_000);
+        }
+        expect(server.checked(second)).toEqual([]);
+      } finally {
+        await providerLeases.releaseProviderLease(probe);
+      }
+      expect((await turn(second, checkId)).next).toBeNull();
+      expect(server.checked(second)).toEqual(["INBOX", "Folder-1"]);
     });
 
     test("a check that waited for its mailbox and finds no free place does not lose the mailbox to other work", async () => {
@@ -1106,14 +1175,12 @@ suite("mail folder checks", () => {
       const taken = Array.from({ length: providerLeases.MAIL_PROVIDER_JOB_CONCURRENCY }, () => places.tryFolderPlace()!);
       const waiting = spyOn(places, "waitForFolderPlace");
       const command = await holdLease(mailbox);
+      const checkId = await addDue(mailbox);
       try {
-        const run = turn(mailbox, await addDue(mailbox));
-        await waitFor(
-          async () => (await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "check-folders:")) === 1,
-          "the check in line",
-        );
+        expect((await turn(mailbox, checkId)).next).toBeNull();
         expect((await askInBackground(mailbox)).lock).toBeNull();
         await providerLeases.releaseProviderLease(command);
+        const run = turn(mailbox, checkId);
         await waitFor(() => waiting.mock.calls.length === 1, "the check to wait for a place");
         // Ten minutes without a place: the line of a mailbox runs on Valkey's clock, so its times move
         // back instead. The check says every 30 seconds that it is still there.
@@ -1176,36 +1243,69 @@ suite("mail folder checks", () => {
       expect(server.checked(mailbox)).toEqual(["INBOX", "Folder-1"]);
     });
 
-    test("a check for other folders waits for the Inbox checks that started before it", async () => {
+    test("a check for other folders waits until the Inbox checks that started before it ask their servers, not for the answers", async () => {
       const [inbox, other] = [await server.connect("inbox-only", { folders: 2 }), await server.connect("after-inbox", { folders: 2 })];
       const [inboxCheck, otherCheck] = [await addDue(inbox), await addDue(other, ["Folder-1"])];
-      // The server takes long for the Inbox, and there is a place for the other check all the time.
+      const gate = spyOn(places, "waitForInboxChecks");
+      const slot = Promise.withResolvers<void>();
+      const pace = pacer.waitForMailProviderSlot;
+      const slots = spyOn(pacer, "waitForMailProviderSlot").mockImplementation(async (resource, signal) => {
+        if (resource === inbox.resourceId) await slot.promise;
+        return pace(resource, signal);
+      });
       const answers = Promise.withResolvers<void>();
       server.onStatus = async (_account, path) => {
         if (path === "INBOX") await answers.promise;
       };
-      const first = turn(inbox, inboxCheck, { oneFolder: true });
-      const second = turn(other, otherCheck);
-      await waitFor(() => server.checked(inbox).length === 1, "the look at the Inbox");
-      // fixed wait: the other check would have asked by now.
-      await Bun.sleep(300);
-      expect(server.checked(other)).toEqual([]);
-      answers.resolve();
-      expect((await first).next).toEqual({ delayMs: 0, oneFolder: false });
-      expect((await second).next).toBeNull();
-      expect(server.checked(inbox)).toEqual(["INBOX"]);
-      expect(server.checked(other)).toEqual(["Folder-1"]);
+      try {
+        const first = turn(inbox, inboxCheck, { oneFolder: true });
+        const second = turn(other, otherCheck);
+        await waitFor(() => slots.mock.calls.length === 1 && gate.mock.calls.length === 1, "both checks to wait");
+        // fixed wait: the other check, for which a place is free, would have asked by now.
+        await Bun.sleep(300);
+        expect(server.statuses).toEqual([]);
+        slot.resolve();
+        // The Inbox's server does not answer until the other check is done.
+        expect((await second).next).toBeNull();
+        expect(server.statuses.map((status) => status.path)).toEqual(["INBOX", "Folder-1"]);
+        answers.resolve();
+        expect((await first).next).toEqual({ delayMs: 0, oneFolder: false });
+      } finally {
+        slot.resolve();
+        answers.resolve();
+        slots.mockRestore();
+        gate.mockRestore();
+      }
+    });
+
+    test("a check for an Inbox gets the next place, before the other folders that wait for one", async () => {
+      const [other, inbox] = [await server.connect("place-other", { folders: 1 }), await server.connect("place-inbox", { folders: 1 })];
+      const taken = Array.from({ length: providerLeases.MAIL_PROVIDER_JOB_CONCURRENCY }, () => places.tryFolderPlace()!);
+      const waiting = spyOn(places, "waitForFolderPlace");
+      try {
+        const second = turn(other, await addDue(other));
+        await waitFor(() => waiting.mock.calls.length === 1, "the other check to wait for a place");
+        const first = turn(inbox, await addDue(inbox), { oneFolder: true });
+        await waitFor(() => waiting.mock.calls.length === 2, "the check for the Inbox to wait for a place");
+        taken.pop()!.leave();
+        await Promise.all([first, second]);
+      } finally {
+        for (const place of taken) place.leave();
+        waiting.mockRestore();
+      }
+      expect(server.statuses.map((status) => status.account)).toEqual([inbox.account, other.account]);
     });
 
     test("an Inbox whose mailbox is taken holds up no other mailbox", async () => {
       const [inbox, other] = [await server.connect("inbox-held", { folders: 2 }), await server.connect("not-held-up", { folders: 2 })];
       const command = await holdLease(inbox);
-      const first = turn(inbox, await addDue(inbox), { oneFolder: true });
+      const checkId = await addDue(inbox);
+      expect((await turn(inbox, checkId, { oneFolder: true })).next).toBeNull();
       expect((await turn(other, await addDue(other))).next).toBeNull();
       expect(server.checked(other)).toHaveLength(2);
       expect(server.checked(inbox)).toEqual([]);
       await providerLeases.releaseProviderLease(command);
-      expect((await first).next).toEqual({ delayMs: 0, oneFolder: false });
+      expect((await turn(inbox, checkId, { oneFolder: true })).next).toEqual({ delayMs: 0, oneFolder: false });
       expect(server.checked(inbox)).toEqual(["INBOX"]);
     });
 
