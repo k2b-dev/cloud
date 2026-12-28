@@ -322,7 +322,7 @@ describe(`saving and leaving (${browserName})`, () => {
       await isFile(page);
     }
     expect(await isUnsaved(page)).toBe(false);
-    return { ...opened, question: page.getByRole("alertdialog", { name: "Stop saving?" }) };
+    return { ...opened, question: page.getByRole("alertdialog", { name: way === "save" ? "Stop saving?" : "Stop exporting?" }) };
   };
 
   for (const way of ["save", "export"] as const)
@@ -335,9 +335,14 @@ describe(`saving and leaving (${browserName})`, () => {
         link: () => page.getByRole("link", { name: "Elsewhere" }).click(),
         photo: () => page.evaluate(() => window.host.choose("logo")),
       };
+      const says =
+        way === "save"
+          ? "This picture is not stored yet."
+          : "This picture is still being exported. If you stop, only this file is missing. The picture stays saved.";
       for (const leave of Object.values(ways)) {
         await leave();
-        await question.getByRole("button", { name: "Keep saving" }).click();
+        await question.getByText(says, { exact: true }).waitFor();
+        await question.getByRole("button", { name: way === "save" ? "Keep saving" : "Keep exporting" }).click();
         await question.waitFor({ state: "detached" });
       }
       expect(await asksBeforeUnload(page)).toBe(true);
@@ -390,7 +395,7 @@ describe(`saving and leaving (${browserName})`, () => {
     await page.waitForFunction(() => "goOn" in window);
     expect(await asksBeforeUnload(page)).toBe(true);
     await button(page, "Close").click();
-    await page.getByRole("alertdialog", { name: "Stop saving?" }).getByRole("button", { name: "Stop saving" }).click();
+    await page.getByRole("alertdialog", { name: "Stop exporting?" }).getByRole("button", { name: "Stop exporting" }).click();
     await page.waitForFunction(() => window.host.closed === 1);
     await page.evaluate(() => (window as unknown as { goOn: () => void }).goOn());
     await Bun.sleep(300);

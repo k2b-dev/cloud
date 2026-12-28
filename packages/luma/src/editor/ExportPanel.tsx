@@ -2,7 +2,7 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { Field, Icon, Input, Select, Slider, Text } from "@k2b/ui/v2";
 import { createEffect, createResource, For, onCleanup, Show } from "solid-js";
 import { type SaveFormat, saveFormats, supportedFormats } from "../save";
-import { useMessages } from "./messages";
+import { useMessages, wordsOf } from "./messages";
 import { useModel } from "./model";
 import type { SizeChoice, SizeField } from "./outputSettings";
 import { ExportButton } from "./SaveButton";
@@ -154,13 +154,13 @@ const Settings = () => {
 /** What the file will be, what it will not have, and the way to it. The button stays in sight while the settings scroll. */
 export const ExportPanel = () => {
   const t = useMessages();
-  const { lacksMarks, view } = useModel();
+  const { lacksMarks, view, exporting } = useModel();
   const Metadata = () => <span class="luma-hint">{t().metadata}</span>;
   const Hidden = () => (
     <Show when={lacksMarks()}>
       <span class="luma-hidden">
         <Icon name="eye-off" />
-        {t().notInFile}
+        {wordsOf(t(), exporting.isSave()).notInFile}
       </span>
     </Show>
   );

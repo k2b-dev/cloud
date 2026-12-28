@@ -264,14 +264,19 @@ and "Save":
 
 - "Save" calls your `onSave` for each of these photos, one after another, and leaves
   when all of them are stored. A save or an export that runs already is not started
-  again, but the editor waits for it.
+  again, but the editor waits for it. If a person took back an edit while it was being
+  saved, the photo is saved once more, as it is shown.
 - If one fails, the editor stays open and says which one. The photos before it are saved,
   and the others keep their edits.
 - "Keep editing" and Escape go back at any time. A save that has begun goes on then, and
   the next photo is not started. While it saves, "Discard" is off.
 - When you take a photo out of `photos`, the question is about this photo only.
 
-Without `onSave`, the question is "Discard your edits?" and has two answers.
+If no edits are unsaved but a save or an export still runs, the editor asks "Stop saving?"
+or "Stop exporting?". Stopping an export loses only that file, and the photo stays saved.
+
+Without `onSave`, the question is "Discard your edits?" and has two answers. An export is
+the save there, so the question about one that runs is "Stop saving?".
 
 ### Several photos
 

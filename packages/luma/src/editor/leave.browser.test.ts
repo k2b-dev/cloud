@@ -156,6 +156,198 @@ describe(`the question before edits are lost (${browserName})`, () => {
     }
   });
 
+  /** Photo 1 is being stored with its edit, and photo 2 has one that is not saved. `then` happens to photo 1 in the meantime. */
+  const stored = async (then: readonly string[], query: Record<string, string> = {}) => {
+    const opened = await open(3, { query });
+    const { page } = opened;
+    // The page may be gone at the end, so it tells what it got.
+    const got: string[] = [];
+    page.on("console", (message) => message.text().startsWith("got ") && got.push(message.text().slice(4)));
+    await page.evaluate(() => {
+      const push = window.host.saved.push.bind(window.host.saved);
+      window.host.saved.push = (saved) => {
+        console.info(`got ${saved.name} ${saved.width} × ${saved.height}`);
+        return push(saved);
+      };
+    });
+    await answers(page, { "photo-1": "wait" });
+    await page.keyboard.press("Control+s");
+    await page.waitForFunction(() => window.host.savedAs.length === 1);
+    for (const key of then) await page.keyboard.press(key);
+    await go(page, 2);
+    await page.keyboard.press("r");
+    await page.locator(".luma-facts .luma-dot").waitFor();
+    await answers(page, { "photo-1": "take" });
+    return { ...opened, got };
+  };
+  const [turned, plain, second] = ["photo-1 200 × 310", "photo-1 310 × 200", "photo-2 200 × 320"];
+  const [undo, redo] = ["Control+z", "Control+Shift+z"];
+  const meanwhile: Record<string, { then: string[]; has: string[] }> = {
+    nothing: { then: [], has: [turned, second] },
+    "the edit is taken back": { then: [undo], has: [turned, second, plain] },
+    "the edit is taken back and made again": { then: [undo, redo], has: [turned, second] },
+    "another edit is made": { then: ["r"], has: [turned, plain, second] },
+    "another edit is made and taken back": { then: ["r", undo], has: [turned, second] },
+  };
+  for (const [what, { then, has }] of Object.entries(meanwhile))
+    test(`while a photo is stored, ${what}: Save leaves once the caller has every photo as it is shown`, async () => {
+      const { page, errors, got } = await stored(then);
+      await button(page, "Close").click();
+      await answer(page, "Save").click();
+      await page.evaluate(() => window.host.release());
+      await closed(page);
+      expect(got).toEqual(has);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+  const ways: Record<string, { leave: (page: Page) => Promise<unknown>; isGone: (page: Page) => Promise<unknown> }> = {
+    Escape: { leave: (page) => page.keyboard.press("Escape"), isGone: closed },
+    "a dialog of the caller": {
+      leave: (page) => page.evaluate(() => void window.host.handle!.mayLeave().then((may) => Object.assign(window, { may }))),
+      isGone: (page) => page.waitForFunction(() => (window as unknown as { may?: boolean }).may === true),
+    },
+    "another page": {
+      leave: (page) => page.getByRole("link", { name: "Elsewhere" }).click(),
+      isGone: (page) => page.waitForURL("**/elsewhere"),
+    },
+    "a list without these photos": {
+      leave: (page) => page.evaluate(() => window.host.setPhotos(window.host.photos().slice(2))),
+      isGone: (page) => page.locator(".luma-facts", { hasText: "photo-3" }).waitFor(),
+    },
+  };
+  for (const [what, { leave, isGone }] of Object.entries(ways))
+    test(`an edit that was taken back while it was stored is stored again before ${what} leaves`, async () => {
+      const { page, errors, got } = await stored([undo], { nav: "yes" });
+      await leave(page);
+      await question(page)
+        .getByText("“photo-2” is not saved yet. “photo-1” is still being saved, and “Discard” stops that as well.")
+        .waitFor();
+      await answer(page, "Save").click();
+      await page.evaluate(() => window.host.release());
+      await isGone(page);
+      expect(got).toEqual([turned, second, plain]);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+  test("when the second save of a photo fails, the editor stays, and tries it no third time", async () => {
+    const { page, errors, got } = await stored([undo]);
+    await button(page, "Close").click();
+    await answer(page, "Save").click();
+    await page.waitForFunction(() => window.host.savedAs.length === 2);
+    await answers(page, { "photo-1": "refuse" });
+    await page.evaluate(() => window.host.release());
+    await page.getByText("“photo-1” is not saved.").waitFor();
+    await question(page).waitFor({ state: "detached" });
+    expect([got, await unsaved(page), await page.evaluate(() => window.host.closed)]).toEqual([[turned, second, plain], ["photo-1"], 0]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a save that runs already and fails ends it, whether it is waited for or another photo is being stored", async () => {
+    for (const isFirst of [true, false]) {
+      const { page, errors } = await open(3, { edited: [1, 2] });
+      const [runs, other] = isFirst ? (["photo-1", "photo-2"] as const) : (["photo-2", "photo-1"] as const);
+      await go(page, isFirst ? 1 : 2);
+      await answers(page, { "photo-1": "wait", "photo-2": "wait" });
+      await page.keyboard.press("Control+s");
+      await page.waitForFunction(() => window.host.savedAs.length === 1);
+      await page.evaluate(() => Object.assign(window, { refuse: window.host.refuse }));
+      await button(page, "Close").click();
+      await answer(page, "Save").click();
+      if (!isFirst) await page.waitForFunction(() => window.host.savedAs.length === 2);
+      await page.evaluate(() => (window as unknown as { refuse: () => void }).refuse());
+      if (!isFirst) {
+        // Its failure is told before the other photo is stored.
+        await page.locator(`.luma-tile[aria-label^="photo-2,"] .luma-dot[data-failed]`).waitFor();
+        await page.evaluate(() => window.host.release());
+      }
+      await question(page).waitFor({ state: "detached" });
+      expect([await savedAs(page), await unsaved(page), await page.evaluate(() => window.host.closed)]).toEqual([
+        isFirst ? [runs] : [runs, other],
+        isFirst ? ["photo-1", "photo-2"] : ["photo-2"],
+        0,
+      ]);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("an export that fails while a photo is stored keeps the editor open and is told", async () => {
+    const { page, errors } = await open(2, { query: { picker: "yes" }, edited: [2] });
+    await go(page, 1);
+    await page.evaluate(() => Object.assign(window.host, { picks: "wait" }));
+    await page.keyboard.press("4");
+    await page.locator(".luma-out button").click();
+    await page.waitForFunction(() => window.host.files.length === 1);
+    await answers(page, { "photo-2": "wait" });
+    await button(page, "Close").click();
+    await answer(page, "Save").click();
+    await page.waitForFunction(() => window.host.savedAs.length === 1);
+    await page.evaluate(() => window.host.break());
+    await page.locator('.luma-tile[aria-label^="photo-1,"] .luma-dot[data-failed]').waitFor();
+    await page.evaluate(() => window.host.release());
+    await question(page).waitFor({ state: "detached" });
+    await page.getByText("Not exported.").waitFor();
+    expect(await page.evaluate(() => window.host.closed)).toBe(0);
+    await page.close();
+    // The page of the caller has no part in the disk, so the failure is reported there.
+    expect(errors.filter((error) => !error.includes("The disk is full"))).toEqual([]);
+  });
+
+  test("Keep editing while an old save is waited for begins no other save", async () => {
+    const { page, errors, got } = await stored([undo]);
+    await button(page, "Close").click();
+    await answer(page, "Save").click();
+    await page.waitForFunction(() => window.host.savedAs.length === 2);
+    await page.locator('.luma-tile[aria-label="photo-2, open"]').waitFor();
+    await answer(page, "Keep editing").click();
+    await question(page).waitFor({ state: "detached" });
+    await page.evaluate(() => window.host.release());
+    await page.locator('.luma-tile[aria-label="photo-1, not saved"]').waitFor();
+    await Bun.sleep(700);
+    expect([got, await unsaved(page), await page.evaluate(() => window.host.closed)]).toEqual([[turned, second], ["photo-1"], 0]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a photo that the caller takes away while the question stores it goes once it is stored", async () => {
+    const { page, errors, got } = await stored([undo]);
+    await button(page, "Close").click();
+    await answer(page, "Save").click();
+    await page.evaluate(() => window.host.setPhotos(window.host.photos().slice(1)));
+    await settled(page);
+    expect(await page.locator(".luma-tile").count()).toBe(3);
+    await page.evaluate(() => window.host.release());
+    await closed(page);
+    expect(got).toEqual([turned, second, plain]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("when a save ends behind a question and leaves a photo unsaved, the answer does not cover it", async () => {
+    const { page, errors } = await open(1);
+    await answers(page, { "photo-1": "wait" });
+    await page.keyboard.press("Control+s");
+    await page.waitForFunction(() => window.host.savedAs.length === 1);
+    await page.keyboard.press(undo);
+    await button(page, "Close").click();
+    const stop = page.getByRole("alertdialog", { name: "Stop saving?" });
+    await stop.getByText("This picture is not stored yet.", { exact: true }).waitFor();
+    await page.evaluate(() => window.host.release());
+    await page.locator(".luma-facts .luma-dot").waitFor({ state: "attached" });
+    await answers(page, { "photo-1": "take" });
+    await stop.getByRole("button", { name: "Stop saving" }).click();
+    await question(page).getByText("“photo-1” is not saved yet.", { exact: true }).waitFor();
+    expect(await page.evaluate(() => window.host.closed)).toBe(0);
+    await answer(page, "Save").click();
+    await closed(page);
+    expect(await page.evaluate(() => window.host.saved.map(({ width }) => width))).toEqual([200, 310]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("Keep editing is there while it saves: that save goes on, no other photo begins, and the editor stays", async () => {
     const { page, errors } = await open(3, { edited: [1, 2] });
     await answers(page, { "photo-1": "wait" });
@@ -189,7 +381,7 @@ describe(`the question before edits are lost (${browserName})`, () => {
     await page.waitForFunction(() => window.host.files.length === 1);
     await button(page, "Close").click();
     await question(page)
-      .getByText("“photo-2” is not saved yet. “photo-1” is still being saved, and “Discard” stops that as well.")
+      .getByText("“photo-2” is not saved yet. “photo-1” is still being exported, and “Discard” stops that as well.")
       .waitFor();
     await answer(page, "Save").click();
     await page.waitForFunction(() => window.host.savedAs.length === 1);
@@ -199,6 +391,75 @@ describe(`the question before edits are lost (${browserName})`, () => {
     await closed(page);
     expect(errors).toEqual([]);
     await page.close();
+  });
+
+  test("each question calls a save a save and an export an export", async () => {
+    const files = (page: Page, count: number) => page.waitForFunction((count) => window.host.files.length === count, count);
+    const words = {
+      en: {
+        close: "Close",
+        both: "“photo-1” is not saved yet. “photo-1” is still being exported, and “Discard” stops that as well.",
+        keep: "Keep editing",
+        first: "Save changes?",
+        saving: ["Stop saving?", "“photo-1” is not stored yet. “photo-1” is still being exported, and that stops as well.", "Keep saving"],
+        exporting: [
+          "Stop exporting?",
+          "“photo-1” is still being exported. If you stop, only this file is missing. The picture stays saved.",
+          "Stop exporting",
+          "Keep exporting",
+        ],
+      },
+      de: {
+        close: "Schließen",
+        both: "„photo-1“ ist noch nicht gespeichert. „photo-1“ wird noch exportiert, und „Verwerfen“ bricht auch das ab.",
+        keep: "Weiter bearbeiten",
+        first: "Änderungen speichern?",
+        saving: [
+          "Speichern abbrechen?",
+          "„photo-1“ ist noch nicht abgelegt. „photo-1“ wird noch exportiert, und auch das bricht dann ab.",
+          "Weiter speichern",
+        ],
+        exporting: [
+          "Export abbrechen?",
+          "„photo-1“ wird noch exportiert. Wenn du abbrichst, fehlt nur diese Datei. Das Bild bleibt gespeichert.",
+          "Nicht exportieren",
+          "Weiter exportieren",
+        ],
+      },
+    } as const;
+    for (const lang of ["en", "de"] as const) {
+      const t = words[lang];
+      const { page, errors } = await open(2, { query: { picker: "yes" }, lang });
+      await page.evaluate(() => Object.assign(window.host, { picks: "wait", answer: "wait" }));
+      await page.keyboard.press("4");
+      await page.locator(".luma-out button").click();
+      await files(page, 1);
+      // The photo has an edit, and a file with it is still being written.
+      await button(page, t.close).click();
+      const first = page.getByRole("dialog", { name: t.first });
+      await first.getByText(t.both, { exact: true }).waitFor();
+      await first.getByRole("button", { name: t.keep }).click();
+      // The edit is taken back while it is being stored.
+      await page.keyboard.press("Control+s");
+      await page.waitForFunction(() => window.host.savedAs.length === 1);
+      await page.keyboard.press("Control+z");
+      await button(page, t.close).click();
+      const saving = page.getByRole("alertdialog", { name: t.saving[0] });
+      await saving.getByText(t.saving[1], { exact: true }).waitFor();
+      await saving.getByRole("button", { name: t.saving[2] }).click();
+      // It is there again and saved, and only the file is still being written.
+      await page.keyboard.press("Control+Shift+z");
+      await page.evaluate(() => window.host.release());
+      await page.locator(".luma-tile .luma-dot").waitFor({ state: "detached" });
+      await button(page, t.close).click();
+      const exporting = page.getByRole("alertdialog", { name: t.exporting[0] });
+      await exporting.getByText(t.exporting[1], { exact: true }).waitFor();
+      expect(await exporting.getByRole("button", { name: t.exporting[3] }).count()).toBe(1);
+      await exporting.getByRole("button", { name: t.exporting[2] }).click();
+      await closed(page);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
   });
 
   test("Escape goes back to where the person was, from every way out", async () => {

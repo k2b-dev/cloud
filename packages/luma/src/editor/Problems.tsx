@@ -70,7 +70,7 @@ const Unfinished = (props: { way: Handover }) => {
           const smaller = () => (isStored() ? undefined : failure().maxEdge);
           return (
             <Notice tone="bad" title={words().failed} actions={orLeaveIt(smaller() ? inSmaller(smaller()!) : wayOn(failure().code))}>
-              {savingText(t(), failure().code)} {isStored() && failure().maxEdge ? t().smallerInExport : ""} {kept()}
+              {savingText(t(), failure().code, way.isSave())} {isStored() && failure().maxEdge ? t().smallerInExport : ""} {kept()}
             </Notice>
           );
         }}

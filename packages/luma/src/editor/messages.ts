@@ -53,6 +53,21 @@ const messages = i18n.define({
           : `${name ? `“${name}”` : "This picture"} is still being saved, and that stops as well.`,
       stopSavingConfirm: "Stop saving",
       stopSavingCancel: "Keep saving",
+      discardStopsExport: ({ count, name }: Loss) =>
+        count > 1
+          ? `${count} pictures are still being exported, and “Discard” stops that as well.`
+          : `“${name}” is still being exported, and “Discard” stops that as well.`,
+      stopExporting: "Stop exporting?",
+      stopExportingText: ({ count, name }: Loss) =>
+        count > 1
+          ? `${count} pictures are still being exported. If you stop, only these files are missing. The pictures stay saved.`
+          : `${name ? `“${name}”` : "This picture"} is still being exported. If you stop, only this file is missing. The picture stays saved.`,
+      exportStopsAsWell: ({ count, name }: Loss) =>
+        count > 1
+          ? `${count} pictures are still being exported, and that stops as well.`
+          : `${name ? `“${name}”` : "This picture"} is still being exported, and that stops as well.`,
+      stopExportingConfirm: "Stop exporting",
+      stopExportingCancel: "Keep exporting",
 
       pictures: "Pictures",
       picture: (number: number) => `Picture ${number}`,
@@ -91,6 +106,7 @@ const messages = i18n.define({
       noFileExported: "No file was chosen, so nothing was exported.",
       saveTooLarge: "This device does not have enough memory for a picture of this size.",
       cannotEncode: "This browser cannot save this format. Choose another one under “Export”.",
+      cannotExport: "This browser cannot export this format. Choose another one under “Export”.",
       chooseFormat: "Choose a format",
       saveSmaller: ({ width, height }: Pixels) => `Save with ${width} × ${height} px`,
       exportSmaller: ({ width, height }: Pixels) => `Export with ${width} × ${height} px`,
@@ -224,6 +240,7 @@ const messages = i18n.define({
       isAt: ({ name, place, total }: { name: string; place: number; total: number }) => `${name}: place ${place} of ${total}`,
       allRemoved: "All marks are deleted",
       notInFile: "Hidden marks are not saved.",
+      notInExport: "Hidden marks are not exported.",
       withoutHidden: "Without hidden marks",
 
       export: "Export",
@@ -306,6 +323,21 @@ const messages = i18n.define({
           : `${name ? `„${name}“` : "Dieses Bild"} wird noch gespeichert, und auch das bricht dann ab.`,
       stopSavingConfirm: "Nicht speichern",
       stopSavingCancel: "Weiter speichern",
+      discardStopsExport: ({ count, name }) =>
+        count > 1
+          ? `${count} Bilder werden noch exportiert, und „Verwerfen“ bricht auch das ab.`
+          : `„${name}“ wird noch exportiert, und „Verwerfen“ bricht auch das ab.`,
+      stopExporting: "Export abbrechen?",
+      stopExportingText: ({ count, name }) =>
+        count > 1
+          ? `${count} Bilder werden noch exportiert. Wenn du abbrichst, fehlen nur diese Dateien. Die Bilder bleiben gespeichert.`
+          : `${name ? `„${name}“` : "Dieses Bild"} wird noch exportiert. Wenn du abbrichst, fehlt nur diese Datei. Das Bild bleibt gespeichert.`,
+      exportStopsAsWell: ({ count, name }) =>
+        count > 1
+          ? `${count} Bilder werden noch exportiert, und auch das bricht dann ab.`
+          : `${name ? `„${name}“` : "Dieses Bild"} wird noch exportiert, und auch das bricht dann ab.`,
+      stopExportingConfirm: "Nicht exportieren",
+      stopExportingCancel: "Weiter exportieren",
 
       pictures: "Bilder",
       picture: (number) => `Bild ${number}`,
@@ -344,6 +376,7 @@ const messages = i18n.define({
       noFileExported: "Es wurde keine Datei gewählt, deshalb wurde nichts exportiert.",
       saveTooLarge: "Dieses Gerät hat für ein Bild in dieser Größe nicht genug Speicher.",
       cannotEncode: "Dieser Browser kann dieses Format nicht speichern. Wähle unter „Export“ ein anderes.",
+      cannotExport: "Dieser Browser kann dieses Format nicht exportieren. Wähle unter „Export“ ein anderes.",
       chooseFormat: "Format wählen",
       saveSmaller: ({ width, height }) => `Mit ${width} × ${height} px speichern`,
       exportSmaller: ({ width, height }) => `Mit ${width} × ${height} px exportieren`,
@@ -477,6 +510,7 @@ const messages = i18n.define({
       isAt: ({ name, place, total }) => `${name}: Platz ${place} von ${total}`,
       allRemoved: "Alle Markierungen sind gelöscht",
       notInFile: "Ausgeblendetes wird nicht gespeichert.",
+      notInExport: "Ausgeblendetes wird nicht exportiert.",
       withoutHidden: "Ohne Ausgeblendetes",
 
       export: "Export",
@@ -531,6 +565,14 @@ export const wordsOf = (t: EditorMessages, isSave: boolean) =>
         failedOther: t.notSavedOther,
         smaller: t.saveSmaller,
         inOldFont: t.saveOldFont,
+        cannotEncode: t.cannotEncode,
+        notInFile: t.notInFile,
+        discardStops: t.discardStops,
+        stopsAsWell: t.stopsAsWell,
+        stop: t.stopSaving,
+        stopText: t.stopSavingText,
+        stopConfirm: t.stopSavingConfirm,
+        stopCancel: t.stopSavingCancel,
       }
     : {
         running: t.exporting,
@@ -540,5 +582,13 @@ export const wordsOf = (t: EditorMessages, isSave: boolean) =>
         failedOther: t.notExportedOther,
         smaller: t.exportSmaller,
         inOldFont: t.exportOldFont,
+        cannotEncode: t.cannotExport,
+        notInFile: t.notInExport,
+        discardStops: t.discardStopsExport,
+        stopsAsWell: t.exportStopsAsWell,
+        stop: t.stopExporting,
+        stopText: t.stopExportingText,
+        stopConfirm: t.stopExportingConfirm,
+        stopCancel: t.stopExportingCancel,
       };
 export const checkMessages = () => messages.check();

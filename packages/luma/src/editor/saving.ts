@@ -47,7 +47,7 @@ const wait = (time: number) => new Promise((resolve) => setTimeout(resolve, time
  */
 export const createHandover = (photo: Photo, { session, fonts }: { session: Session; fonts: ChosenFonts }, way: Way) => {
   const [running, setRunning] = createSignal(false);
-  /** From the press until the file is out. The button stays busy a little longer. */
+  /** From the press until the file is out, or the person can read why it is not. The button stays busy a little longer. */
   const [underway, setUnderway] = createSignal(false);
   /** The try that failed last, with what it should have brought out. */
   const [failed, setFailed] = createSignal<Try & { failure: SaveFailure }>();
@@ -110,8 +110,8 @@ export const createHandover = (photo: Photo, { session, fonts }: { session: Sess
     if (stop.signal.aborted) return false;
     const failure = "code" in made ? made : undefined;
     batch(() => {
-      setUnderway(false);
       if ("code" in made) return;
+      setUnderway(false);
       // A started download counts as saved where nothing else can: nothing more can be learned about it.
       if (way.isSave()) session.markSaved(step);
       setLast({ step, file, started: made.started });
@@ -120,6 +120,7 @@ export const createHandover = (photo: Photo, { session, fonts }: { session: Sess
     await Promise.all([painted(), wait(shownFor - (performance.now() - start))]);
     // Together, because the message offers another try.
     batch(() => {
+      setUnderway(false);
       setFailed(failure && !isOver({ step, file }) ? { failure, step, file } : undefined);
       setRunning(false);
     });

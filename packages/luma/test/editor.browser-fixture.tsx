@@ -42,10 +42,14 @@ const host = {
   /** Another answer for some photos, by their name. */
   answers: {} as Record<string, Answer>,
   release: () => {},
+  /** The same, but the caller refuses it now. */
+  refuse: () => {},
   /** The files that a person got, with "picker" in the query, and what the person or the disk does with the next one. */
   files: [] as { name: string; blob: Blob; width: number; height: number }[],
   picks: "take" as Answer | "cancel",
   goOn: () => {},
+  /** The disk fails now, with "wait" for `picks`. */
+  break: () => {},
   signal: undefined as AbortSignal | undefined,
   handle: undefined as PhotoEditorHandle | undefined,
   /** Opens a file by its name, or a file that the test made. */
@@ -72,7 +76,11 @@ if (query.has("picker"))
       const { width, height } = await createImageBitmap(blob);
       host.files.push({ name: suggestedName, blob, width, height });
       if (host.picks === "refuse") throw new Error("The disk is full");
-      if (host.picks === "wait") await new Promise<void>((resolve) => (host.goOn = resolve));
+      if (host.picks === "wait")
+        await new Promise<void>((resolve, reject) => {
+          host.goOn = resolve;
+          host.break = () => reject(new Error("The disk is full"));
+        });
     };
     return { createWritable: async () => ({ write, close: async () => {}, abort: async () => {} }) } as unknown as FileSystemFileHandle;
   };
@@ -102,7 +110,11 @@ const App = () => {
     host.signal = signal;
     const answer = host.answers[photo.name ?? ""] ?? host.answer;
     if (answer === "refuse") throw new Error("There is no space left in this folder.");
-    if (answer === "wait") await new Promise<void>((resolve) => (host.release = resolve));
+    if (answer === "wait")
+      await new Promise<void>((resolve, reject) => {
+        host.release = resolve;
+        host.refuse = () => reject(new Error("The connection is gone."));
+      });
   };
   const editor = () => (
     <Suspense>

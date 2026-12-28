@@ -414,7 +414,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.keyboard.press("s");
     await drag(page, [0.1, 0.1], [0.3, 0.3]);
     await drag(page, [0.6, 0.6], [0.9, 0.9]);
-    const notice = page.getByText("Hidden marks are not saved.");
+    const notice = page.getByText("Hidden marks are not exported.");
     expect(await notice.count()).toBe(0);
     await button(page, "Hide Rectangle 1").click();
     await shows(page, [60, 60, 90, 90]);
