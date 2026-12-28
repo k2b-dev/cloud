@@ -9,7 +9,7 @@
 - **These keys go on with the same rights:** personal keys with full access, keys of agents with `admin`, and keys of applications. Every personal key gets an account of its own that carries its name.
 - **These keys pause:** keys of a Space, a notebook or another object are refused until the application of the object has taken their accounts over. Accounts shows them as "Waiting for its app". Nobody can end the wait by hand.
 - Accounts of people and objects that no valid key and no OAuth client uses are disabled, not deleted. The command lists them afterwards, and `cld admin service-accounts enable <id> --yes` enables one again.
-- Names of accounts no longer show the title of an object, also in the audit log. They carry the name of their key, or "API key".
+- Names of accounts no longer show the title of an object, also in the audit log and in the log of outgoing mail. They carry the name of their key, or "API key".
 
 A key of an agent with `admin` but without `read` may now search the shared directory. It finds only what an administrator shared with exactly this account. Such a key can also do more in an application from elsewhere that asks for `read` by its name.
 

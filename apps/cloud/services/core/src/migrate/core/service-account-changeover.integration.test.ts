@@ -7,6 +7,7 @@ import { directoryShares } from "@k2b/cloud/services/accounts/directory-shares";
 import { audit } from "@k2b/cloud/services/audit";
 import { resolveInvocationAuthority } from "@k2b/cloud/services/identity";
 import { mandates } from "@k2b/cloud/services/mandates";
+import { outgoingMailMessages } from "@k2b/cloud/services/outgoing-mail/messages";
 import type { SQL } from "bun";
 import { useTestAppRegistry } from "../../../../../../../scripts/fixtures/app-registry";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
@@ -29,6 +30,8 @@ const user = (person: Person) => uuid("1", people[person]);
 
 type KeyBefore = {
   scopes?: string[];
+  /** A stored list can hold an empty element. It neither gives nor takes anything. */
+  emptyElement?: true;
   status?: "revoked";
   used?: string;
   expires?: string;
@@ -57,6 +60,7 @@ const accounts = {
       "Old phone": { expires: PAST, used: "2026-05-04T08:00:00Z", after: "converted" },
       "Lost tablet": { status: "revoked", after: "converted" },
       Editor: { scopes: ["ai:inference"], used: "2026-05-05T08:00:00Z", after: "ended" },
+      "Empty element": { emptyElement: true, after: "ended" },
     },
     after: { status: "active", name: "Laptop" },
   },
@@ -109,6 +113,10 @@ const accounts = {
       Writer: { scopes: ["write"], after: "ended" },
       Models: { scopes: ["ai:inference"], after: "ended" },
       Nothing: { scopes: [], after: "ended" },
+      "Writer and empty": { scopes: ["write"], emptyElement: true, after: "ended" },
+      "Admin and empty": { scopes: ["admin"], emptyElement: true, after: "converted" },
+      "Admin, models and empty": { scopes: ["admin", "ai:inference"], emptyElement: true, after: "ended" },
+      "Only empty": { emptyElement: true, after: "ended" },
     },
     after: { status: "active" },
   },
@@ -207,10 +215,39 @@ const keys: Key[] = names
     };
   });
 const key = (name: string) => keys.find((entry) => entry.name === name)!;
+const storedScopes = ({ scopes = [], emptyElement }: Partial<KeyBefore>) => [...scopes, ...(emptyElement ? [null] : [])];
 const GROUP = uuid("e", 1);
 const DELETED = uuid("d", 1);
+/** Accounts at objects that were deleted before Cloud kept the names of deleted accounts. */
+const [GONE_TARGET, GONE_SENDER] = [uuid("d", 2), uuid("d", 3)];
 
-const list = (values: readonly string[]) => sql`ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(values)}::text::jsonb))`;
+/** Entries whose actor is a name without an id, with the name that the changeover leaves there. */
+const ACTORS: [uid: string, provider: string | null, after: string][] = [
+  [accounts.contacts.name, null, NEUTRAL],
+  [`${TITLE} old space API keys`, null, NEUTRAL],
+  [`${TITLE} old space API keys`, "service_account", NEUTRAL],
+  [TITLE, "service_account", NEUTRAL],
+  // What says nothing about an object stays.
+  [accounts.backup.name, null, accounts.backup.name],
+  [accounts.blockedAgent.name, "service_account", accounts.blockedAgent.name],
+  ["Helper in spring", "service_account", "Helper in spring"],
+  [`service-account:${uuid("d", 9)}`, "service_account", `service-account:${uuid("d", 9)}`],
+  [uuid("d", 9), "service_account", uuid("d", 9)],
+  ["code:grids.base:b_9", "service_account", "code:grids.base:b_9"],
+  ["inventory", null, "inventory"],
+  ["core-code-policy", "system", "core-code-policy"],
+];
+/** Who sent a mail, and the name that the log shows afterward. */
+const SENDERS: [type: "service_account" | "user", id: string, name: string, after: string][] = [
+  ["service_account", account("contacts"), accounts.contacts.name, "Sync"],
+  ["service_account", account("spaces"), accounts.spaces.name, NEUTRAL],
+  ["service_account", GONE_SENDER, `${TITLE} API keys of a deleted object`, NEUTRAL],
+  ["service_account", DELETED, `${TITLE} of a deleted object`, NEUTRAL],
+  ["service_account", account("helper"), "Helper in spring", "Helper in spring"],
+  ["user", user("ada"), "Ada Example", "Ada Example"],
+];
+
+const list = (values: readonly (string | null)[]) => sql`ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(values)}::text::jsonb))`;
 const insertAccount = async (id: string, row: AccountBefore, place: number) => {
   const [app, type, object] = row.object ?? [null, null, null];
   await sql`INSERT INTO auth.service_accounts(id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_at)
@@ -220,7 +257,7 @@ const insertAccount = async (id: string, row: AccountBefore, place: number) => {
 const insertKey = (entry: Pick<Key, "id" | "name" | "token" | "hash"> & Partial<KeyBefore>, accountId: string, place: number) =>
   sql`INSERT INTO auth.service_account_credentials(id, service_account_id, name, kind, status, scopes, created_at, last_used_at, expires_at,
       revoked_at, token_prefix, secret_hash)
-    VALUES (${entry.id}::uuid, ${accountId}::uuid, ${entry.name}, 'api_token', ${entry.status ?? "active"}, ${list(entry.scopes ?? [])},
+    VALUES (${entry.id}::uuid, ${accountId}::uuid, ${entry.name}, 'api_token', ${entry.status ?? "active"}, ${list(storedScopes(entry))},
       '2020-06-01Z'::timestamptz + ${place} * interval '1 day', ${entry.used ?? null}::timestamptz, ${entry.expires ?? null}::timestamptz,
       ${entry.status ? PAST : null}::timestamptz, ${entry.token.split("_")[1]!}, ${entry.hash})`;
 
@@ -260,7 +297,26 @@ const fill = async () => {
   await sql`INSERT INTO audit.events(action, outcome, target_type, target_id, target_label, actor_uid) VALUES
     ('service_account.create', 'allowed', 'service_account', ${account("spaces")}, ${accounts.spaces.name}, NULL),
     ('service_account.create', 'allowed', 'service_account', ${DELETED}, ${`${TITLE} of a deleted object`}, NULL),
-    ('contacts.contact.update', 'allowed', 'contact', 'x', 'A contact', ${accounts.contacts.name})`;
+    ('service_account.create', 'allowed', 'service_account', ${GONE_TARGET}, ${`${TITLE} API keys`}, NULL),
+    ('service_account.create', 'allowed', 'service_account', ${account("helper")}, ${accounts.helper.name}, NULL)`;
+  for (const [index, [uid, provider]] of ACTORS.entries())
+    await sql`INSERT INTO audit.events(action, outcome, target_type, target_id, target_label, actor_uid, actor_provider)
+      VALUES ('contacts.contact.update', 'allowed', 'contact', ${String(index)}, 'A contact', ${uid}, ${provider})`;
+  // An application that sends mail names its caller: one entry for each mail, one for a batch, and the log of outgoing mail.
+  const snapshots = SENDERS.map(([type, id, name]) => ({ type, id, name }));
+  for (const [index, actor] of snapshots.entries()) {
+    await sql`INSERT INTO audit.events(action, outcome, target_type, target_id, actor_user_id, actor_uid, actor_provider, metadata)
+      VALUES ('outgoing_mail.send', 'allowed', 'outgoing_mail_message', ${uuid("f", index)}, ${actor.type === "user" ? actor.id : null}::uuid,
+        ${actor.name}, ${actor.type}, ${JSON.stringify({ appId: "inventory", recipientCount: 1, actor })}::text::jsonb)`;
+    await sql`INSERT INTO outgoing_mail.messages(id, app_id, profile_key, lane, to_addresses, recipient_count, subject, text_body,
+        message_id_header, attachments, status, deadline_at, actor_type, actor_id, actor_name)
+      VALUES (${uuid("f", index)}::uuid, 'inventory', 'default', 'immediate', ARRAY['someone@example.test'], 1, 'Order', 'Text',
+        ${`<${index}@example.test>`}, '[]', 'sent', now(), ${actor.type}, ${actor.id}, ${actor.name})`;
+  }
+  await sql`INSERT INTO audit.events(action, outcome, target_type, actor_uid, actor_provider, metadata)
+    VALUES ('outgoing_mail.send', 'allowed', 'outgoing_mail_batch', ${snapshots[0]!.name}, 'service_account',
+      ${JSON.stringify({ appId: "inventory", count: 60, actors: [...snapshots, "[10 more]"] })}::text::jsonb),
+      ('outgoing_mail.send', 'allowed', 'outgoing_mail_batch', 'inventory', NULL, ${JSON.stringify({ appId: "inventory", actors: [] })}::text::jsonb)`;
 };
 
 /** The schema of this version, up to the moment at which the accounts are converted. */
@@ -288,6 +344,7 @@ const TABLES = [
   "auth.service_account_changeover",
   "auth.changeover_disabled_accounts",
   "audit.events",
+  "outgoing_mail.messages",
   "code.codes",
   "events.outbox",
 ];
@@ -408,7 +465,7 @@ databaseSuite()("the changeover to one account for each API key", () => {
       expect(row, entry.name).toMatchObject({
         name: entry.name,
         status: entry.after === "ended" ? "revoked" : (entry.status ?? "active"),
-        scopes: stays ? (entry.scopes ?? []) : null,
+        scopes: stays ? storedScopes(entry) : null,
         secret_hash: entry.hash,
       });
       if (entry.after !== "own account") {
@@ -482,15 +539,39 @@ databaseSuite()("the changeover to one account for each API key", () => {
   });
 
   test("no name and no entry shows the title of an object", async () => {
-    for (const table of ["auth.service_accounts", "auth.deleted_service_accounts", "audit.events"])
+    for (const table of ["auth.service_accounts", "auth.deleted_service_accounts", "audit.events", "outgoing_mail.messages"])
       expect(await sql.unsafe(`SELECT to_jsonb(t) AS row FROM ${table} t WHERE to_jsonb(t)::text LIKE '%${TITLE}%'`), table).toHaveLength(
         0,
       );
     const [deleted] = await sql<{ name: string }[]>`SELECT name FROM auth.deleted_service_accounts WHERE id = ${DELETED}::uuid`;
     expect(deleted?.name).toBe(NEUTRAL);
     expect((await audit.list({ filter: { search: TITLE } })).items).toEqual([]);
+    expect((await audit.browse({ filter: { search: TITLE }, perPage: 50, at: { page: 1 } })).items).toEqual([]);
     const renamed = await audit.list({ filter: { search: NEUTRAL, action: "service_account.create" } });
     expect(renamed.items.some((entry) => entry.target.id === account("spaces"))).toBe(true);
+  });
+
+  test("a history keeps who acted, without the title of an object", async () => {
+    const actors = await sql<
+      { actor_uid: string }[]
+    >`SELECT actor_uid FROM audit.events WHERE action = 'contacts.contact.update' ORDER BY target_id::int`;
+    expect(actors.map((row) => row.actor_uid)).toEqual(ACTORS.map(([, , after]) => after));
+
+    const senders = SENDERS.map(([type, id, , name]) => ({ type, id, name }));
+    const mails = await sql<
+      { actor_uid: string; metadata: unknown }[]
+    >`SELECT actor_uid, metadata FROM audit.events WHERE target_type = 'outgoing_mail_message' ORDER BY target_id`;
+    expect(mails.map((row) => row.metadata)).toEqual(senders.map((actor) => ({ appId: "inventory", recipientCount: 1, actor })));
+    expect(mails.map((row) => row.actor_uid)).toEqual([NEUTRAL, NEUTRAL, NEUTRAL, NEUTRAL, "Helper in spring", "Ada Example"]);
+    const batches = await sql<
+      { actor_uid: string; metadata: unknown }[]
+    >`SELECT actor_uid, metadata FROM audit.events WHERE target_type = 'outgoing_mail_batch' ORDER BY id`;
+    expect(batches.map((row) => ({ ...row }))).toEqual([
+      { actor_uid: NEUTRAL, metadata: { appId: "inventory", count: 60, actors: [...senders, "[10 more]"] } },
+      { actor_uid: "inventory", metadata: { appId: "inventory", actors: [] } },
+    ]);
+    const log = await outgoingMailMessages.list({});
+    expect(log.items.map((mail) => [mail.id, mail.actor?.name]).sort()).toEqual(senders.map(({ name }, index) => [uuid("f", index), name]));
   });
 
   test("a key that stays signs in as the same person or account with every right, and no other key does", async () => {

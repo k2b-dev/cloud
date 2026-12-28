@@ -213,9 +213,13 @@ cld admin service-accounts enable <account-id> --yes
 
 Several applications wrote the title of an object into the name of its account, such
 as "Salaries API keys". Everybody who can read a history could read this title. The
-changeover replaces the whole name, also in the audit log: an account with exactly one
-key gets the name of the key, every other one is called "API key". This includes the
-names of accounts that were deleted before.
+changeover replaces the whole name, also in the audit log and in the log of outgoing
+mail: an account with exactly one key gets the name of the key, every other one is
+called "API key". This includes the names of accounts that were deleted before.
+
+Old entries in the audit log can name who acted without an id. If the entry stores no
+person and no account that Cloud knows has the name, it could be the name of a deleted
+account at an object, and it becomes "API key" too. The ids of applications stay.
 
 ## Code accounts
 
