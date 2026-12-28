@@ -17,6 +17,10 @@ type Table = {
   passed?: number;
   /** The number of a note that no place names: an empty row stands where it belongs, so no spacer shows either. */
   leftOut?: number;
+  /** The table's `aria-rowcount`; `null` for none. */
+  count?: number | null;
+  /** Whether its rows say their place with `aria-rowindex`. */
+  named?: boolean;
 };
 
 /** A table that draws only the rows in and near its view. */
@@ -26,10 +30,12 @@ const table = ({
   overscan = 0,
   passed = HEIGHT,
   leftOut = 0,
+  count = ROWS + 1,
+  named = true,
 }: Table) => `<style>.view{height:240px;overflow:auto}
 table{border-collapse:collapse;width:100%}thead{position:sticky;top:0}
 tr{height:var(--h,${HEIGHT}px)}td,th{padding:0;background:white;line-height:5px;font-size:5px}</style>
-<div class="view"><table aria-rowcount="${ROWS + 1}"><thead><tr><th>Row</th></tr></thead><tbody></tbody></table></div>
+<div class="view"><table ${count === null ? "" : `aria-rowcount="${count}"`}><thead><tr><th>Row</th></tr></thead><tbody></tbody></table></div>
 <script>
   if (${slow}) {
     const frame = window.requestAnimationFrame.bind(window);
@@ -51,8 +57,8 @@ tr{height:var(--h,${HEIGHT}px)}td,th{padding:0;background:white;line-height:5px;
     const last = Math.min(${ROWS}, end + ${overscan});
     let rows = gap(sum(0, first));
     for (let at = first; at < last; at++) {
-      const named = at + 1 === ${leftOut} ? "" : ' aria-rowindex="' + (at + 2) + '"';
-      rows += "<tr" + named + ' style="--h:' + heights[at] + 'px"><td>Note ' + (at + 1) + "</td></tr>";
+      const place = !${named} || at + 1 === ${leftOut} ? "" : ' aria-rowindex="' + (at + 2) + '"';
+      rows += "<tr" + place + ' style="--h:' + heights[at] + 'px"><td>Note ' + (at + 1) + "</td></tr>";
     }
     view.querySelector("tbody").innerHTML = rows + gap(sum(last, ${ROWS}));
   };
@@ -126,13 +132,63 @@ test(`${browserName}: reading through a table misses no row when the heights cha
   });
 }, 30_000);
 
+/** Why the reading failed; caught by hand, since `expect().rejects` holds up every message of Playwright for seconds. */
+const failure = (reading: Promise<void>) =>
+  reading.then(
+    () => "no failure",
+    (error: Error) => error.message,
+  );
+
 test(`${browserName}: reading through a table names a row that the table never draws`, async () => {
   await open({ leftOut: 31 }, async (view) => {
-    // caught by hand: `expect().rejects` holds up every message of Playwright for seconds while it waits
-    const failure = await readThroughRows(view, async () => {}).then(
-      () => "no failure",
-      (error: Error) => error.message,
-    );
-    expect(failure).toBe("readThroughRows: row 32 of the table was not seen");
+    expect(await failure(readThroughRows(view, async () => {}))).toBe("readThroughRows: row 32 of the table was not seen");
+  });
+}, 30_000);
+
+test(`${browserName}: reading through a table counts no row that is gone before it is read`, async () => {
+  await open({ overscan: 3 }, async (view) => {
+    const reading = readThroughRows(view, () => view.evaluate((view) => view.querySelector('tr[aria-rowindex="32"]')?.remove()));
+    expect(await failure(reading)).toBe("readThroughRows: row 32 of the table was not seen");
+  });
+}, 30_000);
+
+test(`${browserName}: reading through a table fails on a row beyond its count`, async () => {
+  for (const overscan of [0, 3]) {
+    await open({ overscan, count: 41 }, async (view) => {
+      expect(await failure(readThroughRows(view, async () => {}))).toBe(
+        "readThroughRows: row 42 of the table lies beyond its aria-rowcount of 41",
+      );
+    });
+  }
+}, 30_000);
+
+test(`${browserName}: reading through a table fails when its count names rows it does not have`, async () => {
+  await open({ overscan: 3, count: 71 }, async (view) => {
+    expect(await failure(readThroughRows(view, async () => {}))).toBe("readThroughRows: row 62 of the table was not seen");
+  });
+}, 30_000);
+
+test(`${browserName}: reading through a table without a count ends at its end`, async () => {
+  for (const count of [-1, null]) {
+    await open({ overscan: 3, count }, async (view) => {
+      const found = new Set<string>();
+      await readThroughRows(view, async () => {
+        for (const text of await view.locator("tbody tr[aria-rowindex]").allTextContents()) found.add(text);
+      });
+      expect([...found]).toEqual(NOTES);
+    });
+  }
+}, 30_000);
+
+test(`${browserName}: reading through a table ends with a message when no window comes or no row says its place`, async () => {
+  await open({ named: false }, async (view) => {
+    expect(await failure(readThroughRows(view, async () => {}))).toBe("readThroughRows: the table's rows have no aria-rowindex");
+  });
+  await open({}, async (view, tab) => {
+    tab.setDefaultTimeout(1000);
+    await tab.evaluate(() => {
+      window.requestAnimationFrame = () => 0;
+    });
+    expect(await failure(readThroughRows(view, async () => {}))).toContain("of the table was not seen: no window stood");
   });
 }, 30_000);
