@@ -28,6 +28,14 @@ render(
             action={{ label: "Ansehen", icon: "eye", onClick: () => undefined }}
           />
         </List>
+        {/* a deed of one short word that stays beside its two lines on the phone, too */}
+        <List label="Schichten">
+          <Row
+            lines={["Montag, 28. Dezember · Frühstück mit Aufbau und Begrüßung", "07:00–11:00 · noch 2 Plätze"]}
+            action={{ label: "Übernehmen", onClick: () => undefined }}
+            actionBeside
+          />
+        </List>
       </Pane>
     </Workspace>
   ),

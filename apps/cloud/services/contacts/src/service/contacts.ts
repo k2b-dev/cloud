@@ -10,6 +10,7 @@ import { MAX_BULK_CONTACTS, resolveContactName, resolveStoredContactLabel } from
 import {
   type AddressGeoColumns,
   addressGeoColumns,
+  addressGeoHash,
   addressLocation,
   geoProvenanceJson,
   loadPreviousAddressGeo,
@@ -1855,14 +1856,77 @@ export const findDuplicates = async (config: { bookId: string; limit?: number })
   });
 };
 
-const uniqueBy = <T>(items: T[], key: (item: T) => string): T[] => {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const value = key(item);
-    if (seen.has(value)) return false;
-    seen.add(value);
-    return true;
-  });
+const isEmpty = (value: unknown) => value === null || value === undefined || (typeof value === "string" && value.trim() === "");
+
+/** `own` with every detail it has, and each one it lacks from `other`. */
+const fillFrom = <T extends object>(own: T, other: T): T => ({
+  ...own,
+  ...Object.fromEntries(Object.entries(other).filter(([name]) => isEmpty(own[name as keyof T]))),
+});
+
+/** Two details that say the same, however they are written. */
+const sameDetail = (one: unknown, other: unknown) => String(one).trim().toLowerCase() === String(other).trim().toLowerCase();
+
+/**
+ * The entries of both contacts. Two entries of the same contact stay two, such as one number as "Office" and as "Fax".
+ * An entry of the removed contact goes into an equal one of the contact that stays, first into one that says nothing
+ * different: that one gets what it lacks and keeps its own. It stands on its own where none is equal, and where it would
+ * lose a detail to another entry of the removed contact.
+ *
+ * Entries are equal when `key` is; `what` names the values that say which entry it is, all others are its details.
+ */
+const uniteEntries = <T extends object>(
+  kept: T[],
+  removed: T[],
+  what: readonly (keyof T)[],
+  key: (item: T) => string,
+  complete: (own: T, other: T) => T = fillFrom,
+): T[] => {
+  const united = [...kept];
+  const added: T[] = [];
+  for (const entry of removed) {
+    const details = (Object.keys(entry) as (keyof T)[]).filter((name) => !what.includes(name) && !isEmpty(entry[name]));
+    const equal = [...kept.keys()].filter((at) => key(kept[at]!) === key(entry));
+    const free = (at: number, name: keyof T) => isEmpty(united[at]![name]) || sameDetail(united[at]![name], entry[name]);
+    const at =
+      equal.find((at) => details.every((name) => free(at, name))) ??
+      equal.find((at) => details.every((name) => free(at, name) || !isEmpty(kept[at]![name])));
+    if (at === undefined) added.push(entry);
+    else united[at] = complete(united[at]!, entry);
+  }
+  return [...united, ...added];
+};
+
+// What a merge writes of each entry. `Required` makes the type check fail when an entry gets a detail that is missing here.
+const emailInput = ({ label, email }: ContactEmail): Required<ContactEmailInput> => ({ label, email });
+const phoneInput = ({ label, phone }: ContactPhone): Required<ContactPhoneInput> => ({ label, phone });
+const websiteInput = ({ label, url }: ContactWebsite): Required<ContactWebsiteInput> => ({ label, url });
+const bankAccountInput = ({
+  label,
+  accountHolderName,
+  iban,
+  bic,
+  bankName,
+  note,
+}: ContactBankAccount): Required<ContactBankAccountInput> => ({ label, accountHolderName, iban, bic, bankName, note });
+const addressInput = ({ location, ...address }: ContactAddress): Required<ContactAddressInput> => ({
+  label: address.label,
+  recipientName: address.recipientName,
+  companyName: address.companyName,
+  line1: address.line1,
+  line2: address.line2,
+  postalCode: address.postalCode,
+  city: address.city,
+  stateRegion: address.stateRegion,
+  countryCode: address.countryCode,
+  // A found point moves with its address; the duplicate's row is deleted with it.
+  location: location?.status === "found" ? { point: location.point, provenance: location.provenance } : null,
+});
+
+/** A point counts only for the address it was found for, so another state keeps it out; the address is then looked up again. */
+const completeAddress = (own: Required<ContactAddressInput>, other: Required<ContactAddressInput>): Required<ContactAddressInput> => {
+  const united = fillFrom(own, other);
+  return { ...united, location: own.location ?? (addressGeoHash(united) === addressGeoHash(other) ? other.location : null) };
 };
 
 /** Merges a duplicate into the chosen record while preserving related data. */
@@ -1880,36 +1944,32 @@ export const mergeDuplicate = async (config: {
   const [keep, duplicate] = current.data;
   if (!keep || !duplicate) return fail(err.notFound("Contact"));
 
-  const emails = uniqueBy([...keep.emails, ...duplicate.emails], (item) => item.email.trim().toLowerCase()).map(({ label, email }) => ({
-    label,
-    email,
-  }));
-  const phones = uniqueBy([...keep.phones, ...duplicate.phones], (item) => item.phone.replace(/[^0-9+]/g, "")).map(({ label, phone }) => ({
-    label,
-    phone,
-  }));
-  const websites = uniqueBy([...keep.websites, ...duplicate.websites], (item) => item.url.trim().toLowerCase()).map(({ label, url }) => ({
-    label,
-    url,
-  }));
-  const addresses = uniqueBy([...keep.addresses, ...duplicate.addresses], (item) =>
-    [item.line1, item.line2, item.postalCode, item.city, item.countryCode].map((value) => value?.trim().toLowerCase() ?? "").join("|"),
-  ).map(({ label, recipientName, companyName, line1, line2, postalCode, city, stateRegion, countryCode, location }) => ({
-    label,
-    recipientName,
-    companyName,
-    line1,
-    line2,
-    postalCode,
-    city,
-    stateRegion,
-    countryCode,
-    // A found point moves with its address; the duplicate's row is deleted with it.
-    location: location?.status === "found" ? { point: location.point, provenance: location.provenance } : null,
-  }));
-  const bankAccounts = uniqueBy([...keep.bankAccounts, ...duplicate.bankAccounts], (item) =>
-    item.iban.replaceAll(" ", "").toUpperCase(),
-  ).map(({ label, accountHolderName, iban, bic, bankName, note }) => ({ label, accountHolderName, iban, bic, bankName, note }));
+  const emails = uniteEntries(keep.emails.map(emailInput), duplicate.emails.map(emailInput), ["email"], (item) =>
+    item.email.trim().toLowerCase(),
+  );
+  // Only what sets a number out is left aside. A letter or a note, as in "0800 TAXI" or "(mornings)", says something.
+  const phones = uniteEntries(keep.phones.map(phoneInput), duplicate.phones.map(phoneInput), ["phone"], (item) =>
+    item.phone.replace(/[\s\p{Pd}/.()[\]]/gu, "").toLowerCase(),
+  );
+  // The letters of a domain are the same in either case, those of a path are not: "/s/aB" and "/s/Ab" are two pages.
+  const websites = uniteEntries(keep.websites.map(websiteInput), duplicate.websites.map(websiteInput), ["url"], (item) =>
+    item.url.trim().replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/?#]*/i, (domain) => domain.toLowerCase()),
+  );
+  const place = ["line1", "line2", "postalCode", "city", "countryCode"] as const;
+  const addresses = uniteEntries(
+    keep.addresses.map(addressInput),
+    duplicate.addresses.map(addressInput),
+    // a found point says nothing of its own: it follows from the address
+    [...place, "location"],
+    (item) => JSON.stringify(place.map((name) => item[name]?.trim().toLowerCase() ?? "")),
+    completeAddress,
+  );
+  const bankAccounts = uniteEntries(
+    keep.bankAccounts.map(bankAccountInput),
+    duplicate.bankAccounts.map(bankAccountInput),
+    ["iban"],
+    (item) => item.iban.replaceAll(" ", "").toUpperCase(),
+  );
   const merged = await sql.begin(async (tx) => {
     const locked = await tx<{ id: string; parent_contact_id: string | null; updated_at: Date }[]>`
       SELECT id, parent_contact_id, updated_at FROM contacts.contacts

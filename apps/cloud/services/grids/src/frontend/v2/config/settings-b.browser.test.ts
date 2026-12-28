@@ -83,18 +83,21 @@ describe("the tab Darstellung", () => {
   const api = "**/api/grids/bases/werkstatt/tables/ersatzteile**";
   type Sent = { method: string; path: string; body: unknown };
   /** Routes the display API: refused while `down()` says so, otherwise stored; every request lands in `sent`. */
-  const serve = (sent: Sent[], down: () => boolean) => (tab: Page) =>
+  const serve = (sent: Sent[], down: () => boolean | string) => (tab: Page) =>
     tab.route(api, (route) => {
       const request = route.request();
       sent.push({ method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() });
-      if (down()) return route.fulfill({ status: 503, json: { message: "down" } });
+      const refused = down();
+      // a reason of the server's own words, else one the tab names itself
+      if (typeof refused === "string") return route.fulfill({ status: 409, json: { message: refused } });
+      if (refused) return route.fulfill({ status: 503, json: { message: "down" } });
       return route.fulfill({ json: request.method() === "PATCH" ? { schemaVersion: 5 } : request.postDataJSON() });
     });
   const bar = (tab: Page) => tab.locator('[data-k2-part="UnsavedBar"]');
   const words = (text: string) => text.replace(/\s+/g, " ").trim();
 
   test("a failed save keeps what was typed, marked as not saved without moving the form, and Erneut versuchen saves the newest", async () => {
-    let down = true;
+    let down: boolean | string = true;
     const sent: Sent[] = [];
     const { context, tab, errors } = await open(
       wide,
@@ -108,9 +111,11 @@ describe("the tab Darstellung", () => {
       const before = await top();
       await name.fill("Teil");
       await bar(tab).waitFor();
-      // the words stay, the bar says what is not saved, and nothing in the form moved for it
+      // the words stay, the bar counts what is not stored and offers to try again, and nothing in the form moved for it
       expect(await name.inputValue()).toBe("Teil");
-      expect(words(await bar(tab).innerText())).toContain("1 Änderung nicht gespeichert");
+      // the save nobody pressed failed: the bar says so at once, with its red sign and the reason
+      expect(words(await bar(tab).innerText())).toContain("Nicht gespeichert: Die Darstellung ließ sich nicht speichern");
+      await bar(tab).locator(".k2-bars-bad").waitFor({ state: "visible" });
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).waitFor();
       expect(await top()).toBe(before);
       // the bar alone says it: no toast repeats it
@@ -119,12 +124,15 @@ describe("the tab Darstellung", () => {
       await shoot(tab, "grids-v2-darstellung-unsaved-light-1440");
       // a second change while the base is down: both stay, both are counted
       await tab.getByRole("combobox", { name: "Beginn" }).click();
+      const tried = tab.waitForResponse((response) => response.url().includes("/display"));
       await tab.getByRole("option", { name: "keins" }).click();
-      await tab.waitForFunction(() => document.querySelector('[data-k2-part="UnsavedBar"]')?.textContent?.includes("2 Änderungen"));
-      // a retry that fails again keeps the bar with the reason
+      await tried;
+      await bar(tab).getByRole("alert").waitFor();
+      // a retry that fails for another reason keeps the bar and shows that one
+      down = "Die Tabelle ist gesperrt.";
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();
-      await tab.waitForFunction(() => document.querySelector('[data-k2-part="UnsavedBar"]')?.hasAttribute("data-failed"));
-      expect(words(await bar(tab).innerText())).toContain("Nicht gespeichert: Die Darstellung ließ sich nicht speichern");
+      await tab.waitForFunction(() => document.querySelector('[data-k2-part="UnsavedBar"]')?.textContent?.includes("gesperrt"));
+      expect(words(await bar(tab).innerText())).toContain("Nicht gespeichert: Die Tabelle ist gesperrt.");
       expect(await toasts.count()).toBe(0);
       await shoot(tab, "grids-v2-darstellung-unsaved-failed-light-1440");
       await expectClean(tab);
