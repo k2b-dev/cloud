@@ -160,7 +160,8 @@ Only a person who has `admin` at the object right now can use these routes:
 - **Someone who cannot see the object** gets the same `404` as for an object that
   does not exist.
 - **A service account** gets `403`, whatever level it has.
-- **A personal API key** can list, rename and create accounts without a key. It
+- **A personal API key** can list and rename accounts, change their level and create
+  accounts without a key. A new level stays when the personal key ends. The key
   cannot create, replace or delete a key, and it cannot delete an account
   (`API_KEY_CANNOT_CHANGE_KEYS`).
 - **Accounts that Cloud or your application manages** can only be read

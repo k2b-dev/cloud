@@ -69,7 +69,8 @@ Spaces, Grids, Contacts, Mail, Pulse, and Venue use `noGuests()`. Guests and
 credentials delegated by them cannot use these apps through pages, API, CLI,
 capabilities, widgets, or search, even with an object grant. Public-route
 exemptions keep their contracts, and independent resource-bound keys can use these
-apps like other accounts without a person.
+apps like other accounts without a person. This includes the key of an object that a
+guest manages: its account belongs to the object, not to the guest.
 Operators should [check affected guests before upgrading](/en/docs/operations/app-access-upgrade#check-guest-access-before-upgrading).
 
 Credentials retain their scopes and resource binding. App access opens the
