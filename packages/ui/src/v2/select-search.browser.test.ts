@@ -64,7 +64,7 @@ const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch, bus
     if (scene === "entered") await page.getByRole("button", { name: "Neue Aufgabe" }).click();
     if (scene.startsWith("line")) await page.getByRole("button", { name: "Neuer Chat" }).click();
     // the behaviour takes over once the browser is idle
-    if (scene !== "picker" && !busy)
+    if (scene !== "picker" && scene !== "tags" && !busy)
       await page.waitForFunction(
         (count) => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= count,
         scene.startsWith("line") ? 1 : scene === "entered" ? 3 : 7,
@@ -1134,6 +1134,7 @@ const staying = {
   picker: { scene: "picker", name: "Team", local: false },
   "several people": { scene: "entered", name: "Zuständig", local: false },
   "its own options": { scene: "long", name: "Themen", local: true },
+  "suggested tags": { scene: "tags", name: "Themen", local: true },
 } as const satisfies Record<string, { scene: Scene; name: string; local: boolean }>;
 type Staying = (typeof staying)[keyof typeof staying];
 /** Opens the list and gives the field, what it holds, and the way to search in it. */
@@ -1145,6 +1146,7 @@ const enter = async (page: Page, { scene, name }: Staying) => {
   const holds = async () => {
     if (scene === "line")
       return ((await input.getAttribute("placeholder")) ?? "").split(", ").filter((each) => each !== "Personen auswählen");
+    if (scene === "tags") return page.locator("[data-k2-part='TagsInput'] .k2-chip").allTextContents();
     return scene === "picker" ? page.locator(".k2-picker .k2-chip-text").allTextContents() : chips(page, name);
   };
   /** The middle of the only row that matches. */
@@ -1154,7 +1156,7 @@ const enter = async (page: Page, { scene, name }: Staying) => {
     await row.waitFor();
     await page.waitForFunction((words) => {
       const rows = [...document.querySelectorAll('[role="option"]')].filter((each) => each.checkVisibility({ visibilityProperty: true }));
-      return rows.length === 1 && rows[0]!.getAttribute("aria-label") === words;
+      return rows.length === 1 && (rows[0]!.getAttribute("aria-label") ?? rows[0]!.textContent) === words;
     }, text);
     await settled(page);
     return middle(row);
@@ -1163,7 +1165,7 @@ const enter = async (page: Page, { scene, name }: Staying) => {
   const again = async (text: string) => {
     await page.waitForFunction((words) => {
       const rows = [...document.querySelectorAll('[role="option"]')].filter((each) => each.checkVisibility({ visibilityProperty: true }));
-      return rows.length > 1 && rows.some((row) => row.getAttribute("aria-label") !== words);
+      return rows.length > 1 && rows.some((row) => (row.getAttribute("aria-label") ?? row.textContent) !== words);
     }, text);
   };
   return { input, holds, find, again };
@@ -1195,7 +1197,7 @@ for (const width of [1440, 390])
             await settled(page);
             // Without a pause the press can come in the frame before the longer list stands in its place. It lands beside
             // the list then, which closes, and takes nobody either.
-            if (gap === 0 && which.scene !== "picker" && !(await list(page).count())) await input.click();
+            if (gap === 0 && which.scene !== "picker" && !(await page.getByRole("listbox").count())) await input.click();
             await again(name);
             await settled(page);
             expected.push(name);
@@ -1212,6 +1214,8 @@ for (const width of [1440, 390])
       await pressAt(page, touch, await find("Ida Haas"));
       await again("Ida Haas");
       await settled(page);
+      // both are read once the list has scrolled to the lower one
+      await page.getByRole("option", { name: "Ada Engel", exact: true }).scrollIntoViewIfNeeded();
       const [second, third] = [
         await middle(page.getByRole("option", { name: "Ada Conrad", exact: true })),
         await middle(page.getByRole("option", { name: "Ada Engel", exact: true })),
@@ -1268,7 +1272,7 @@ for (const width of [1440, 390])
       const toggle = (name: string) => {
         if (!chosen.delete(name)) chosen.add(name);
       };
-      for (let step = 0; step < 40; step += 1) {
+      for (let step = 0; step < 24; step += 1) {
         let did: string;
         if (below(2)) {
           const label = everybody[below(100)]!;

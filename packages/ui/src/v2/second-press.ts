@@ -68,6 +68,8 @@ export const watchPresses = () => {
     /** The person typed or closed the list: what comes now is new to them. */
     forget: () => {
       last = undefined;
+      // else a choice with Enter would count as the press before it
+      taken = undefined;
     },
   };
 };
