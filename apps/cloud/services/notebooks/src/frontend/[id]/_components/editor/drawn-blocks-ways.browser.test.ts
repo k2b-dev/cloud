@@ -28,6 +28,7 @@ afterAll(async () => {
 
 const { formula, data, toc, chart, query, map, diagram } = DRAWN_BLOCKS;
 const WORD = "hello";
+const TABLE = "| A | B |\n| - | - |\n| 1 | 2 |";
 
 const editor = (page: Page) => {
   const settle = () => page.evaluate(() => window.noteHarness.settle());
@@ -171,7 +172,6 @@ const place = (note: string, at: number, ...keys: string[]): Omit<State, "starts
     await press(...keys);
   },
 });
-const TABLE = "| A | B |\n| - | - |\n| 1 | 2 |";
 const TABLE_BELOW = `Above\n${formula}\n${TABLE}\n\nEnd`;
 const LIST = "- An item\n  ```math\n  a + b\n  ```\n- Next item";
 const QUOTE = "> A quote\n> ```math\n> a + b\n> ```\n> More of it";
@@ -191,6 +191,22 @@ const undone = (source: string, edit: (from: number, to: number) => readonly [fr
       const [at, end, insert = ""] = edit(from, to);
       const edited = note.slice(0, at) + insert + note.slice(end);
       expect(await history("undo", edited)).toBe(edited);
+    },
+  };
+};
+/** Undo brings a removed block back, and somebody has written in its place since. */
+const broughtBack = (source: string, insert: string): State => {
+  const note = `Above\n${source}\nBelow`;
+  return {
+    note,
+    starts: "marked",
+    reach: async ({ caret, press, theirs, history }) => {
+      const from = note.indexOf(source);
+      await caret(from + source.length + 1);
+      await press("Backspace", "Backspace");
+      await theirs(from, from, insert);
+      const back = `Above\n${source}${insert}\nBelow`;
+      expect(await history("undo", back)).toBe(back);
     },
   };
 };
@@ -222,6 +238,7 @@ const STATES: Record<string, State> = {
   "undone, its last character gone": undone(data, (_from, to) => [to - 1, to]),
   "undone, its first character gone": undone(diagram, (from) => [from, from + 1]),
   "undone, a word in front of it": undone(map, (from) => [from, from, "Hi"]),
+  "removed and undone, a word in its place": broughtBack(formula, "Hi"),
 };
 
 /**
@@ -396,8 +413,23 @@ const check = async (editor: Editor, before: Note, name: string, { afterwards }:
   if (!afterwards) await checkMove(editor, name, before);
 };
 
-/** Two presses of an arrow never end where one did, except at an end of the note. */
+/**
+ * Two presses of an arrow never end where one did, except at an end of the note. Home and End stay on a marked block, but
+ * Home goes above the first one. And no key leads beside a table, where the caret is a tall line and letters go below it.
+ */
 const checkMove = async (editor: Editor, key: string, start: Note) => {
+  const where = async () => {
+    const { note, cell } = await read(editor);
+    const table = note.text.indexOf(TABLE);
+    if (table >= 0 && cell === null) expect(note.at < table || note.at > table + TABLE.length, "no caret beside a table").toBe(true);
+    return { note, place: JSON.stringify([note.at, note.marked, cell]) };
+  };
+  if (key === "Home" || key === "End") {
+    const { note } = await where();
+    const goesAbove = key === "Home" && start.marked === 0 && start.blocks[0]![0] === 0;
+    if (goesAbove) expect(isAbove(note)).toBe(true);
+    else if (start.marked !== null) expect([note.at, note.marked]).toEqual([start.at, start.marked]);
+  }
   if (!key.startsWith("Arrow")) return;
   const down = key === "ArrowDown" || key === "ArrowRight";
   const vertical = key === "ArrowDown" || key === "ArrowUp";
@@ -405,10 +437,6 @@ const checkMove = async (editor: Editor, key: string, start: Note) => {
     if (marked !== null) return down && blocks[marked]![1] === text.length;
     if (vertical) return down ? !text.includes("\n", at) : text.lastIndexOf("\n", at - 1) < 0 || at === 0;
     return at === (down ? text.length : 0);
-  };
-  const where = async () => {
-    const { note, cell } = await read(editor);
-    return { note, place: JSON.stringify([note.at, note.marked, cell]) };
   };
   let last = { note: start, place: JSON.stringify([start.at, start.marked, null]) };
   for (let press = 0; press < 3; press++) {

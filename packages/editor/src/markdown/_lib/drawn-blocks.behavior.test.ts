@@ -390,6 +390,17 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     }
   });
 
+  test("several carets, one of them behind a folded section that ends in the block, all go on writing", async () => {
+    const folded = `## Folded\nInside\n${source}`;
+    const note = await open(`Above\n\n${folded}`, [await extension(), EditorState.allowMultipleSelections.of(true)]);
+    const start = "Above\n\n".length;
+    note.view.dispatch({ effects: foldEffect.of({ from: start + "## Folded".length, to: start + folded.length }) });
+    const carets = [EditorSelection.cursor("Above".length), EditorSelection.cursor(start + folded.length)];
+    note.view.dispatch({ selection: EditorSelection.create(carets), userEvent: "select" });
+    for (const letter of "hey") note.type(letter);
+    expect(note.text()).toBe(`Abovehey\n\n${folded}\nhey`);
+  });
+
   test("undo marks it again, also when somebody has changed an edge of it in between", async () => {
     for (const [at, length, insert] of [
       [to, 0, " "],
@@ -409,6 +420,25 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
       expect(main.empty).toBe(note.drawn().length === 0);
       note.type("+");
       expect(note.text().replace(/\n?\+/, "")).toBe(changed);
+      note.view.destroy();
+    }
+  });
+
+  test("undo brings a removed block back whole, and a letter after it takes nothing of it, also when somebody wrote in its place", async () => {
+    for (const insert of ["", "Hi", "Hi\n", "\nHi"]) {
+      const note = await open(doc, await extension());
+      note.caret(from);
+      note.press("Backspace");
+      expect(note.text()).toBe("Above\n\nBelow");
+      note.theirs(from, from, insert);
+      undo(note.view);
+      const back = note.text();
+      expect(back).toContain(source);
+      expect(back.replace(source, "")).toBe(`Above\n${insert}\nBelow`);
+      const { main } = note.view.state.selection;
+      expect(note.marked()).toBe(main.empty ? 0 : 1);
+      note.type("+");
+      expect(note.text().replace(/\n?\+/, "")).toBe(back);
       note.view.destroy();
     }
   });

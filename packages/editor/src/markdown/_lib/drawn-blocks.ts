@@ -88,8 +88,11 @@ const blockKinds = Facet.define<BlockKind>();
 type Span = { from: number; to: number };
 /** `asked`: opened with the button, so it stays until it is closed. Otherwise it closes when the caret leaves it. */
 type OpenSource = Span & { asked: boolean };
-/** Where a block was marked while the note changed, without and with what others wrote at its edges since. */
-type OldMark = Span & { outer: Span };
+/**
+ * Where a block was marked while the note changed, without and with what others wrote at its edges since. When it was
+ * taken out of the note, `gone` is its text.
+ */
+type OldMark = Span & { outer: Span; gone: string };
 type BlocksState = {
   found: readonly SourceBlock[];
   drawn: readonly SourceBlock[];
@@ -389,11 +392,19 @@ const follow = (tr: Transaction, span: Span, blocks: readonly SourceBlock[]): Sp
 const MARKS = 50;
 /** What this person writes beside a block is not part of it; what others write there, or undo brings back, can be. */
 const followMarks = (tr: Transaction, marks: readonly OldMark[], own: boolean): readonly OldMark[] =>
-  marks.map(({ from, to, outer }) => ({
-    from: tr.changes.mapPos(from, 1),
-    to: tr.changes.mapPos(to, -1),
-    outer: { from: tr.changes.mapPos(outer.from, own ? 1 : -1), to: tr.changes.mapPos(outer.to, own ? -1 : 1) },
-  }));
+  marks.map((mark) => {
+    const from = tr.changes.mapPos(mark.from, 1);
+    const to = tr.changes.mapPos(mark.to, -1);
+    const outer = { from: tr.changes.mapPos(mark.outer.from, own ? 1 : -1), to: tr.changes.mapPos(mark.outer.to, own ? -1 : 1) };
+    return { from, to, outer, gone: mark.from < mark.to && from >= to ? tr.startState.sliceDoc(mark.from, mark.to) : mark.gone };
+  });
+
+/** Whether `text` is `source`, also when somebody has written in the middle of it. */
+const holds = (text: string, source: string) => {
+  let at = 0;
+  for (let index = 0; index < text.length; index++) if (text[index] === source[at]) at++;
+  return at === source.length && text[0] === source[0] && text.at(-1) === source.at(-1);
+};
 
 const undoes = (tr: Transaction) => tr.isUserEvent("undo") || tr.isUserEvent("redo");
 /** A block's own menu or button changes the source of its block, as "remove the pin" does on a map. */
@@ -441,7 +452,7 @@ const update = (value: BlocksState, tr: Transaction): BlocksState => {
   let { marks } = value;
   if (tr.docChanged) {
     const { mark } = value;
-    if (mark && !marks.some((old) => same(old, mark))) marks = [...marks.slice(1 - MARKS), { ...mark, outer: mark }];
+    if (mark && !marks.some((old) => same(old, mark))) marks = [...marks.slice(1 - MARKS), { ...mark, outer: mark, gone: "" }];
     marks = followMarks(tr, marks, written);
   }
   const follows = tr.effects.some((effect) => effect.is(followsMark));
@@ -450,10 +461,10 @@ const update = (value: BlocksState, tr: Transaction): BlocksState => {
   const under = blockOf(main, closed);
   // Undo selects what was selected before. That was the mark, also when somebody has changed an edge of the block since.
   // A selection that reaches into other lines was none, and neither was one of text that is new in the place of the block.
-  const isOld = ({ from, to, outer }: OldMark) => {
-    const block = from < to ? { from, to } : under;
-    if (!block || main.from < outer.from || main.to > outer.to || (from < to && (main.from > from || main.to < to))) return false;
-    return state.doc.lineAt(block.from).from <= main.from && main.to <= state.doc.lineAt(block.to).to;
+  const isOld = ({ from, to, outer, gone }: OldMark) => {
+    if (main.from < outer.from || main.to > outer.to) return false;
+    if (from >= to) return holds(state.sliceDoc(main.from, main.to), gone);
+    return main.from <= from && main.to >= to && state.doc.lineAt(from).from <= main.from && main.to <= state.doc.lineAt(to).to;
   };
   const restored = !!tr.selection && !follows && !main.empty && (undoes(tr) || !tr.annotation(Transaction.userEvent)) && marks.some(isOld);
   /** The person moved the caret or wrote. Everything else leaves the mark where it is. */
@@ -683,9 +694,10 @@ const breakLines = (tr: Transaction, blocks: readonly SourceBlock[]): readonly T
     [...starts, ...ends].map((from): ChangeSpec => ({ from, insert: "\n" })),
     doc.length,
   );
-  const { main } = tr.newSelection;
+  const { mainIndex, ranges } = tr.newSelection;
   const place = (at: number) => changes.mapPos(at, ends.includes(at) ? 1 : -1);
-  return [{ changes, selection: EditorSelection.range(place(main.anchor), place(main.head)), sequential: true }];
+  const placed = ranges.map(({ anchor, head }) => EditorSelection.range(place(anchor), place(head)));
+  return [{ changes, selection: EditorSelection.create(placed, mainIndex), sequential: true }];
 };
 
 /**
@@ -913,6 +925,12 @@ const stepSideways = (forward: boolean) => (view: EditorView) => {
   return next ? mark(view, next) : select(view, EditorSelection.cursor(past));
 };
 
+/** A block is one line, so its beginning and its end are the block itself. Before the first one there is a place for text. */
+const lineEdge = (forward: boolean) => (view: EditorView) => {
+  const block = markedBlock(view.state);
+  return !!block && (forward || block.from > 0 || goAbove(view, block));
+};
+
 /** Shift and an arrow take a block into the selection, or let go of it, as one line. */
 const extend =
   (down: boolean, sideways = false) =>
@@ -1122,6 +1140,10 @@ const blockRules: Extension = [
       { key: "ArrowRight", run: stepSideways(true), shift: extendSideways(true) },
       { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: stepSideways(false), shift: extendSideways(false) },
       { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: stepSideways(true), shift: extendSideways(true) },
+      { key: "Home", run: lineEdge(false) },
+      { key: "End", run: lineEdge(true) },
+      { mac: "Cmd-ArrowLeft", run: lineEdge(false) },
+      { mac: "Cmd-ArrowRight", run: lineEdge(true) },
       { key: "Backspace", run: remove(false), shift: remove(false) },
       { key: "Delete", run: remove(true) },
       { key: "Mod-Backspace", mac: "Alt-Backspace", run: remove(false) },
