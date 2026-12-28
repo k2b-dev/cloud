@@ -20,6 +20,7 @@ export type ViewHandle = {
   /**
    * Brings `calendar.from()` to its place, which is set already. `glide` only when it is near; a view that cannot glide
    * jumps. In the hours `minute` is the time to scroll to as well. A motion under way is taken over from where it is.
+   * With `jump` the view also takes the height of its rows or hours anew: a movement that ended just now can have left another.
    */
   show: (how: "glide" | "jump", minute?: number) => void;
   /**
