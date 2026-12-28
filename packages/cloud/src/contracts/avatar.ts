@@ -163,7 +163,7 @@ export const seededRandom = (seed: string): Random => {
 };
 
 /**
- * The parts a seed draws from, frozen at shape set 1. New robot options join the builder, never this list, so an
+ * The parts a seed draws from, frozen at shape set 1. New robot options join the builder, never this list, so the
  * robot of a service account never changes when the shape set grows.
  */
 const ROBOT_SEED_PARTS_V1 = {
