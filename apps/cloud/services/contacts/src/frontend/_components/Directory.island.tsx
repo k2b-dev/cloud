@@ -65,18 +65,32 @@ type Props = {
   timeZone: string;
   availability?: GeoAvailabilityData;
 };
-/** Resolves once no menu is on the screen, in the task after that: by then a menu that closed has given the focus back. */
-const menusGone = () =>
-  new Promise<void>((resolve) => {
-    const observer = new MutationObserver(() => check());
-    const check = () => {
-      if ([...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length > 0)) return;
-      observer.disconnect();
-      setTimeout(resolve);
-    };
-    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
-    check();
+/**
+ * Watches the menu that a choice was just made in, from that moment. `untouched` says whether it is still open as it was
+ * and has the focus: the person has done nothing else since. `gone` resolves once it is off the screen, in the task
+ * after that: by then it has given the focus back.
+ */
+const watchChoiceMenu = () => {
+  const menu = [...document.querySelectorAll('[role="menu"]')].find((each) => each.getClientRects().length > 0);
+  let closed = false;
+  let left = () => {};
+  const off = new Promise<void>((resolve) => {
+    left = resolve;
   });
+  const observer = new MutationObserver(() => check());
+  const check = () => {
+    closed ||= !menu?.isConnected || !menu.hasAttribute("data-open");
+    if (menu?.isConnected && menu.getClientRects().length > 0) return;
+    observer.disconnect();
+    left();
+  };
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+  check();
+  return {
+    untouched: () => !closed && !!menu?.contains(document.activeElement),
+    gone: () => off.then(() => new Promise<void>((resolve) => setTimeout(resolve))),
+  };
+};
 
 export default function Directory(props: Props) {
   const locale = useLocale(),
@@ -278,20 +292,19 @@ export default function Directory(props: Props) {
       await openSettings(book);
     }
   };
-  /** The review that is on its way or open: there is one at a time. */
-  let review: Promise<void> | undefined;
-  // The menu waits for this Promise, so it ends with the code and not with the review: a menu that stays open behind the
-  // dialog can take its focus. Until then the entry is busy.
-  const duplicates = (book: string) =>
-    (review ??= importOnDemand(() => import("./ContactDuplicatesDialog")).then((module) => {
-      if (module) void showDuplicates(module, book);
-      else review = undefined;
-    }));
-  const showDuplicates = async (module: typeof import("./ContactDuplicatesDialog"), book: string) => {
-    // the menu closes only after this has begun, or stays where the person opened it again meanwhile
-    await menusGone();
+  // The last thing a person chose counts. The review opens only if the menu it was chosen in still waits for its code,
+  // on the same page: whoever closed that menu or opened something else meanwhile has moved on, and chooses again. The
+  // menu gets a Promise that ends with the code, not with the review, as a menu behind the dialog can take its focus.
+  const duplicates = async (book: string) => {
+    const menu = watchChoiceMenu();
+    const page = location.href;
+    const module = await importOnDemand(() => import("./ContactDuplicatesDialog"));
+    if (module && menu.untouched() && location.href === page) void showDuplicates(module, book, menu.gone);
+  };
+  const showDuplicates = async (module: typeof import("./ContactDuplicatesDialog"), book: string, menuGone: () => Promise<void>) => {
+    // the menu closes only now that its Promise ends
+    await menuGone();
     const outcome = await module.openContactDuplicatesDialog(book);
-    review = undefined;
     if (!outcome) return;
     if (outcome === "merged") toast(d().contactsMerged, { status: "ok" });
     await refresh();
