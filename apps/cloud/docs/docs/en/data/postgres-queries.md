@@ -5,7 +5,7 @@ section: Data
 order: 410
 description: Query application-owned Postgres data with the shared database connection.
 tags: [data, postgres, sql, queries]
-updated: 2026-11-16
+updated: 2026-12-28
 ---
 
 # Postgres queries
@@ -235,6 +235,40 @@ Use `buildAccessPrincipalCondition()` instead of loading every row and checking
 it in JavaScript. Reject a resource-bound credential or restrict the query to
 its exact resource. See
 [Resource authorization](/en/docs/identity/authorization#filter-lists-in-sql).
+
+`auth.access` holds the entries of every application. The condition finds the
+reader's own entries through the indexes of that table, as long as the rest of
+the query does not get in the way:
+
+- Add an optional filter only when it is in use. PostgreSQL expects almost no
+  row from `${pattern}::text IS NULL OR item.name ILIKE ${pattern}` and then
+  looks up every access entry of the application, one after the other.
+- Find the resources the reader reaches once, in a `MATERIALIZED` query, when
+  you search a table with many rows per resource. An `EXISTS` with the
+  condition runs again for each row.
+
+```ts
+const nameMatch = query ? sql`item.name ILIKE ${pattern}` : sql`true`;
+
+const rows = await sql<ItemRow[]>`
+  WITH reachable AS MATERIALIZED (
+    SELECT link.inventory_id
+    FROM inventory.inventory_access link
+    JOIN auth.access a ON a.id = link.access_id
+    WHERE a.permission <> 'none' AND ${principalMatch}
+  )
+  SELECT item.id, item.name
+  FROM inventory.items item
+  WHERE item.inventory_id IN (SELECT inventory_id FROM reachable)
+    AND ${nameMatch}
+  ORDER BY item.name, item.id
+  LIMIT ${limit}
+`;
+```
+
+In a test, `otherPeoplesEntries()` from `scripts/fixtures/access-plans.ts` fills
+`auth.access` with the entries of other people and reports every statement of a
+list that reads the whole table.
 
 Use [Pagination and filtering](/en/docs/server/pagination-and-filtering) for
 the HTTP pagination contract.

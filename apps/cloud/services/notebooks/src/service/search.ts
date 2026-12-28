@@ -280,15 +280,18 @@ export const searchAcross = async (params: {
     serviceAccountId: params.serviceAccountId,
   });
   const notebookId = params.notebookId ?? params.boundNotebookId ?? undefined;
+  // The reachable notebooks are resolved once and not per note, see "Keep access checks in the query" in postgres-queries.
   return searchWithCondition({
     ...params,
     notebookId,
     condition: sql`
       ${notebookId ? sql`n.notebook_id = ${notebookId}::uuid` : sql`true`}
       AND ${params.shortIds ? sql`n.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
-      AND EXISTS (
-        SELECT 1 FROM notebooks.notebook_access na JOIN auth.access a ON a.id = na.access_id
-        WHERE na.notebook_id = n.notebook_id AND ${principalMatch}
+      AND n.notebook_id IN (
+        WITH reachable AS MATERIALIZED (
+          SELECT na.notebook_id FROM notebooks.notebook_access na JOIN auth.access a ON a.id = na.access_id WHERE ${principalMatch}
+        )
+        SELECT notebook_id FROM reachable
       )
     `,
   });

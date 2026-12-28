@@ -1806,13 +1806,16 @@ export const searchAcross = async (params: {
     WHERE dependency.item_id = i.id AND blocker.completed_at IS NULL
   ) = ${params.blocked}`;
 
-  // Permission check via EXISTS subquery rather than LEFT JOIN. The previous
-  // join approach needed `SELECT DISTINCT` to dedupe items joined to multiple
-  // ACL rows, but `DISTINCT` combined with `ORDER BY CASE WHEN i.title ILIKE
-  // pattern THEN 0 ELSE 1 END` is illegal in Postgres (the CASE expression
-  // isn't in the distinct projection). The EXISTS form has neither problem
-  // and is what notebooks.searchAcross uses.
+  // The reachable Spaces are resolved once and not per item: PostgreSQL cannot estimate how few of the entries belong
+  // to the reader, and an EXISTS per row looked up every entry of a Space for each of its items.
   const rows = await sql<DbItemAcross[]>`
+    WITH accessible_spaces AS MATERIALIZED (
+      SELECT sa.space_id
+      FROM spaces.space_access sa
+      JOIN auth.access a ON a.id = sa.access_id
+      WHERE ${permissionCondition}
+        AND ${principalMatch}
+    )
     SELECT
       i.id, i.space_id, i.column_id, i.title, i.description, i.location, i.url, i.starts_at, i.ends_at,
       i.all_day, i.deadline, i.deadline_date::text AS deadline_date, i.estimated_duration_minutes, i.priority, i.recurrence_rrule, i.recurrence_dtstart, i.recurrence_exdate, i.recurring_event_id, i.recurrence_id,
@@ -1823,15 +1826,8 @@ export const searchAcross = async (params: {
       (SELECT column_entry.name FROM spaces.columns column_entry WHERE column_entry.id = i.column_id) AS column_name
     FROM spaces.items i
     JOIN spaces.spaces s ON s.id = i.space_id
-    WHERE EXISTS (
-      SELECT 1
-      FROM spaces.space_access sa
-      JOIN auth.access a ON a.id = sa.access_id
-      WHERE sa.space_id = s.id
-        AND ${permissionCondition}
-        AND ${principalMatch}
-        AND ${bindingMatch}
-    )
+    WHERE s.id IN (SELECT space_id FROM accessible_spaces)
+      AND ${bindingMatch}
       AND ${kindCondition}
       AND ${params.shortIds ? sql`i.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
       AND ${statusCondition}
