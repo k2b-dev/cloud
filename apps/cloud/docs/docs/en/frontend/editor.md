@@ -418,9 +418,12 @@ is held down counts as one press. Cut and copy take it whole. Text typed or
 pasted on a selected block goes to a new line below it. A transaction filter
 applies these rules to every edit with a user event or a selection, so a command
 of your own cannot change a block that is not selected either. It marks the
-block, moves the text to its own line, or does nothing. Arrow up on a selected block at the
-start of the document puts the caret above it, and typing or Enter there makes a
-line. **Show source** on the block opens its source, which stays open
+block, moves the text to its own line, or does nothing. Two kinds of edits
+always go through: one that replaces the whole document, and one with the user
+event `input.block`. Use that event when a menu or a button inside a block
+changes the source of this block, and the block stays selected if it was.
+Arrow up on a selected block at the start of the document puts the caret above
+it, and typing or Enter there makes a line. **Show source** on the block opens its source, which stays open
 until the person presses the button again or Escape. A source opened by typing
 the block, or by a search result inside it, closes when the caret leaves it.
 Which block is selected and which sources are open belong to the view and never

@@ -132,17 +132,27 @@ test.each([1, 2, 3])(
         const by = next() < 0.3 ? "peer" : "me";
         const how = next() < 0.3 ? "leave" : "click";
         const context = JSON.stringify({ by, how, typed, from, to, insert, text });
+        const whole = from === 0 && to === text.length;
+        const before = text;
         text = text.slice(0, from) + insert + text.slice(to);
         const after = await page.evaluate(
           async ([from, to, insert, by, how, typed]) => {
             const [first = "", ...rest] = typed ? insert : [insert];
+            const { keeps } = window.noteHarness.blocks();
             window.noteHarness.edit(from, to, first, by);
             rest.forEach((letter, at) => window.noteHarness.edit(from + at + 1, from + at + 1, letter, by));
             await window.noteHarness.readAgain(how);
-            return { text: window.noteHarness.editorText(), ...window.noteHarness.besideNew() };
+            return { text: window.noteHarness.editorText(), keeps, ...window.noteHarness.besideNew() };
           },
           [from, to, insert, by, how, typed] as const,
         );
+        // At a drawn block an edit of this person gets a line of its own, or only marks the block
+        // (`drawn-blocks-ways.browser.test.ts`). No letter is lost with that.
+        if (by === "me" && !whole) {
+          const letters = (note: string) => [...note.replaceAll("\n", "")].sort().join("");
+          if (!after.keeps) expect([letters(text), letters(before)], context).toContain(letters(after.text));
+          text = after.text;
+        }
         expect(after.text).toBe(text);
         expect(after.open, context).toEqual(after.built);
       };

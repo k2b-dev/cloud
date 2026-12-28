@@ -172,6 +172,7 @@ const place = (note: string, at: number, ...keys: string[]): Omit<State, "starts
   },
 });
 const TABLE = "| A | B |\n| - | - |\n| 1 | 2 |";
+const TABLE_BELOW = `Above\n${formula}\n${TABLE}\n\nEnd`;
 const LIST = "- An item\n  ```math\n  a + b\n  ```\n- Next item";
 const QUOTE = "> A quote\n> ```math\n> a + b\n> ```\n> More of it";
 /** Undo brings the mark back after somebody has changed an edge of the block. */
@@ -204,7 +205,7 @@ const STATES: Record<string, State> = {
   "on the only block": { ...place(data, 0, "ArrowDown"), starts: "marked" },
   "in a list": { ...place(LIST, 3, "ArrowDown"), starts: "marked" },
   "in a quote": { ...place(QUOTE, 3, "ArrowDown"), starts: "marked" },
-  "above a table": { ...place(`Above\n${formula}\n${TABLE}\n\nEnd`, 5, "ArrowDown"), starts: "marked" },
+  "above a table": { ...place(TABLE_BELOW, 5, "ArrowDown"), starts: "marked" },
   "behind a folded section": {
     folded: true,
     note: `Above\n\n## Folded\n\nInside\n\n${diagram}`,
@@ -223,9 +224,17 @@ const STATES: Record<string, State> = {
   "undone, a word in front of it": undone(map, (from) => [from, from, "Hi"]),
 };
 
-let emptyLineCut = false;
-/** `null`: only the text is known to stay, as with keys that move. */
-type Way = { act: (editor: Editor) => Promise<unknown>; afterwards: ((note: Note) => Note) | null; only?: "chromium"; command?: true };
+/**
+ * `afterwards`: `null` where only the text is known to stay, as with keys that move.
+ * `native`: the browser deletes on its own. `command`: a script asks it to.
+ */
+type Way = {
+  act: (editor: Editor) => Promise<unknown>;
+  afterwards: ((note: Note) => Note) | null;
+  only?: "chromium";
+  native?: true;
+  command?: true;
+};
 const compose = async ({ page, settle }: Editor, ...steps: string[]) => {
   const input = await inputOf(page);
   for (const text of steps) {
@@ -251,6 +260,7 @@ const namelessKey = async ({ page, settle }: Editor, command: string, presses: n
   }
   await settle();
 };
+const changed = (source: string) => source.replace(/mc\^2|a \+ b/, "longer");
 const back = (note: Note) => erase(note, false);
 const forward = (note: Note) => erase(note, true);
 const written = (note: Note) => write(note, WORD);
@@ -276,11 +286,16 @@ const DELETING: Record<string, Way> = {
   Delete: { act: ({ press }) => press("Delete"), afterwards: forward },
   "Delete twice": { act: ({ press }) => press("Delete", "Delete"), afterwards: times(2, forward) },
   "Delete held": { act: ({ hold }) => hold("Delete"), afterwards: held(true) },
-  "the browser deletes": { act: ({ command }) => command("delete"), afterwards: back, command: true },
-  "the browser deletes twice": { act: ({ command }) => command("delete", 2), afterwards: times(2, back), command: true },
-  "the browser deletes forward": { act: ({ command }) => command("forwardDelete"), afterwards: forward, command: true },
-  "a key without a name": { act: (editor) => namelessKey(editor, "deleteBackward", 1), afterwards: back, only: "chromium" },
-  "a key without a name twice": { act: (editor) => namelessKey(editor, "deleteBackward", 2), afterwards: times(2, back), only: "chromium" },
+  "the browser deletes": { act: ({ command }) => command("delete"), afterwards: back, native: true, command: true },
+  "the browser deletes twice": { act: ({ command }) => command("delete", 2), afterwards: times(2, back), native: true, command: true },
+  "the browser deletes forward": { act: ({ command }) => command("forwardDelete"), afterwards: forward, native: true, command: true },
+  "a key without a name": { act: (editor) => namelessKey(editor, "deleteBackward", 1), afterwards: back, only: "chromium", native: true },
+  "a key without a name twice": {
+    act: (editor) => namelessKey(editor, "deleteBackward", 2),
+    afterwards: times(2, back),
+    only: "chromium",
+    native: true,
+  },
 };
 const WAYS: Record<string, Way> = {
   ...WRITING,
@@ -289,8 +304,34 @@ const WAYS: Record<string, Way> = {
   paste: { act: ({ clipboard }) => clipboard("paste", WORD), afterwards: written },
   "paste without text": {
     act: ({ clipboard }) => clipboard("paste", ""),
-    // An empty line that was cut before comes back as a line.
-    afterwards: (note) => (emptyLineCut && note.marked === null ? enter(note) : note),
+    afterwards: (note) => note,
+  },
+  "the menu of the first block": {
+    act: async (editor) => {
+      const { note } = await read(editor);
+      if (note.blocks.length === 0) return;
+      const [from, to] = note.blocks[0]!;
+      await editor.page.evaluate(([from, to, insert]) => window.noteHarness.blockWrites(from, to, insert), [
+        from,
+        to,
+        changed(sourceOf(note, [from, to])),
+      ] as const);
+      await editor.settle();
+    },
+    // It counts as no press and no text: the same block is there with its new source, marked as before.
+    afterwards: (note) => {
+      if (note.blocks.length === 0) return note;
+      const [from, to] = note.blocks[0]!;
+      const source = changed(sourceOf(note, [from, to]));
+      const by = source.length - (to - from);
+      const shift = (at: number) => (at >= to ? at + by : at);
+      return {
+        ...note,
+        text: note.text.slice(0, from) + source + note.text.slice(to),
+        at: shift(note.at),
+        blocks: note.blocks.map(([start, end]) => [start === from ? from : shift(start), shift(end)] as const),
+      };
+    },
   },
   drop: { act: ({ clipboard }) => clipboard("drop", WORD), afterwards: null },
   "undo and redo": {
@@ -332,6 +373,11 @@ const check = async (editor: Editor, before: Note, name: string, { afterwards }:
   if (afterwards) expect(cell).toBeNull();
   const wanted = afterwards?.(before);
   const exact = wanted && (plain(before) || wanted === before) && plain(wanted);
+  // The empty place that the browser needs beside a block is only on the screen: it is in no text, and nobody
+  // sees a caret in it.
+  const { texts, caret } = await editor.page.evaluate(() => window.noteHarness.shared());
+  expect(texts).toEqual([note.text, note.text, note.text]);
+  if (cell === null) expect(caret).toBe(note.at);
   if (exact) {
     // A word that joins a line with nothing but spaces may take them along.
     expect(note.text.replace(/ $/gm, "")).toBe(wanted.text.replace(/ $/gm, ""));
@@ -374,7 +420,7 @@ const checkMove = async (editor: Editor, key: string, start: Note) => {
   }
 };
 
-const runWays = async (page: Page, { note, starts, reach, folded }: State, ways: Record<string, Way>) => {
+const runWays = async (page: Page, { note, starts, reach, folded }: State, ways: Record<string, Way>, phone: boolean) => {
   const tools = editor(page);
   const failures: string[] = [];
   for (const [name, way] of Object.entries(ways)) {
@@ -390,17 +436,20 @@ const runWays = async (page: Page, { note, starts, reach, folded }: State, ways:
         starts === "marked" && before.blocks.length === 0 ? "caret" : starts,
       );
       await way.act(tools);
-      if (name === "cut" && !isAbove(before))
-        emptyLineCut =
-          before.marked === null && /(^|\n)$/.test(before.text.slice(0, before.at)) && /^(\n|$)/.test(before.text.slice(before.at));
       if (name === "letters" || name === "text without a key") await tools.settle();
-      // The command of the browser does nothing behind the dots of a folded section.
-      await check(tools, before, name, folded && way.command ? { ...way, afterwards: null } : way);
+      // On a computer the browser itself deletes nothing behind the dots of a folded section, nor forward from a block to
+      // a table.
+      const idle = folded ? way.native && !phone : note === TABLE_BELOW && name === "the browser deletes forward";
+      await check(tools, before, name, idle ? { ...way, afterwards: null } : way);
+      const copy = await page.evaluate(() => [window.noteHarness.copyAll(), window.noteHarness.editorText()]);
+      expect(copy[0], "a copy of all of it").toBe(copy[1]!);
       expect(await tools.history("undo", before.text), "undo leads back").toBe(before.text);
       // What the browser has done on its own is gone from the page, too.
       const { open, built } = await page.evaluate(() => window.noteHarness.besideNew());
-      const lines = (entries: string[]) => entries.filter((entry) => !entry.includes("Loading") && !entry.includes("cm-lintRange"));
-      if (lines(open).length === open.length) expect(open).toEqual(built);
+      // A long note is only drawn where it is on the screen.
+      const lines = (entries: string[]) =>
+        entries.filter((entry) => !["Loading", "cm-lintRange", "cm-gap"].some((part) => entry.includes(part)));
+      if (lines(open).length === open.length && lines(built).length === built.length) expect(open).toEqual(built);
     } catch (error) {
       failures.push(`${name}: ${error instanceof Error ? error.message : error}`);
     }
@@ -445,7 +494,7 @@ describe.each(Object.entries(VIEWS))("%s", (view, open) => {
   test.each(Object.entries(STATES))(
     "every way to write, delete and move, %s",
     async (_name, state) => {
-      await runWays(page, state, ways);
+      await runWays(page, state, ways, view === "on Android");
       expect(errors).toEqual([]);
     },
     120_000,

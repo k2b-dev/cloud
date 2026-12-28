@@ -46,7 +46,7 @@ export function createQueryBlockPreviews(
               view.dispatch({
                 changes: { from: block.from, to: block.to, insert },
                 annotations: isolateHistory.of("full"),
-                userEvent: "input.map",
+                userEvent: "input.block",
               });
               currentSource = insert;
               return true;

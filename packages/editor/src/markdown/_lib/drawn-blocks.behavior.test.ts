@@ -3,7 +3,6 @@ import { history, undo } from "@codemirror/commands";
 import { codeFolding, foldEffect, foldedRanges, forceParsing } from "@codemirror/language";
 import { EditorSelection, EditorState, type Extension, Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
-import { codeMirrorDictationTarget, dictationExtension } from "@k2b/ui/text-editor";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import { markdownExtension } from "../markdown";
@@ -457,22 +456,79 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
   });
 
   test("dictated words get a line of their own and can be discarded", async () => {
+    const { codeMirrorDictationTarget, dictationExtension } = await import("@k2b/ui/text-editor");
     const note = await open(`${doc}\nEnd`, [await extension(), dictationExtension()]);
     const dictation = codeMirrorDictationTarget(() => note.view);
     const place = { marked: from, above: from - 1 };
     for (const [caret, expected] of [
-      [place.marked, `Above\n${source}\nOne two\nBelow\nEnd`],
-      [place.above, `AboveOne two\n${source}\nBelow\nEnd`],
+      [place.marked, `Above\n${source}\n One two\nBelow\nEnd`],
+      [place.above, `Above One two\n${source}\nBelow\nEnd`],
     ] as const) {
       note.caret(caret);
       dictation.begin();
       dictation.insert("One");
       dictation.insert(" two");
-      expect(note.text().replace("Above One", "AboveOne")).toBe(expected);
+      expect(note.text()).toBe(expected);
       dictation.discard();
       expect(note.text().replace("\n\n", "\n")).toBe(`${doc}\nEnd`);
       note.view.dispatch({ changes: { from: 0, to: note.view.state.doc.length, insert: `${doc}\nEnd` } });
     }
+  });
+
+  test("a template replaces the whole note, also while the block is marked", async () => {
+    for (const caret of [0, from, to + 1]) {
+      const note = await open(doc, await extension());
+      note.caret(caret);
+      note.view.dispatch({ changes: { from: 0, to: doc.length, insert: "# Other" }, userEvent: "input.template" });
+      expect(note.text()).toBe("# Other");
+      note.view.destroy();
+    }
+  });
+
+  test("text over a selection that ends at a folded section leaves what is hidden", async () => {
+    const start = `Above\n\n## Part\n\n${source}\n\n## Next`;
+    const note = await open(start, await extension());
+    const end = start.indexOf("## Part") + 7;
+    note.view.dispatch({ effects: foldEffect.of({ from: end, to: start.indexOf("\n\n## Next") }) });
+    note.view.dispatch({ selection: { anchor: end, head: 6 }, userEvent: "select" });
+    note.view.contentDOM.dispatchEvent(
+      Object.assign(new Event("beforeinput", { bubbles: true, cancelable: true }), { inputType: "insertText", data: "word" }),
+    );
+    expect(note.text()).toBe(`Above\nword\n\n${source}\n\n## Next`);
+  });
+
+  test("a selection is no old mark after somebody else has replaced the whole note", async () => {
+    for (const next of [doc, "# Other\n\nText"]) {
+      const note = await open(doc, await extension());
+      note.caret(from);
+      expect(note.marked()).toBe(1);
+      note.type("x");
+      note.theirs(0, note.text().length);
+      note.theirs(0, 0, next);
+      note.view.dispatch({ selection: { anchor: 0, head: next.length } });
+      expect([note.selected(), note.marked()]).toEqual([next, 0]);
+      note.view.destroy();
+    }
+  });
+
+  test("a block's own menu changes its source, and the block stays as it was", async () => {
+    const changed = "$$\nx\n$$";
+    const note = await open(`Above\n${changed}\nBelow`, (await import("../katex")).katexExtension("en"));
+    const { view: editor } = note;
+    const write = (insert: string) => {
+      const start = editor.state.doc.toString().indexOf("$$");
+      const end = editor.state.doc.toString().lastIndexOf("$$") + 2;
+      editor.dispatch({ changes: { from: start, to: end, insert }, userEvent: "input.block" });
+    };
+    note.caret(2);
+    write("$$\ny\n$$");
+    expect([note.text(), note.marked(), note.drawn().length]).toEqual(["Above\n$$\ny\n$$\nBelow", 0, 1]);
+    editor.dispatch({ selection: { anchor: 6, head: 13 }, userEvent: "select" });
+    expect(note.marked()).toBe(1);
+    write("$$\nlonger\n$$");
+    expect([note.text(), note.marked(), note.selected()]).toEqual(["Above\n$$\nlonger\n$$\nBelow", 1, "$$\nlonger\n$$"]);
+    undo(editor);
+    expect([note.text(), note.marked()]).toEqual(["Above\n$$\ny\n$$\nBelow", 1]);
   });
 
   test("an edit in a cell of a table leaves the marked block alone", async () => {

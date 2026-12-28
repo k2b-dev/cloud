@@ -405,6 +405,7 @@
 }
 /* The browser needs a line to write and to select in. Where a note has none beside a block, an empty one takes no room. */
 .cm-blocks-alone .cm-content > .cm-line,
+.cm-block-above .cm-content > .cm-line:first-child,
 .cm-block-at-table .cm-content > .cm-drawn-block--marked + .cm-line {
   height: 0;
   padding-block: 0;

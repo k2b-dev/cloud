@@ -8,6 +8,7 @@ import { tagBody, taggedCells } from "../../../lib/editor/tag-inline";
  * the WebSocket provider. Keep the extension list in step with NoteEditor.
  */
 
+import { isolateHistory } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { createSharedTextActionHistory } from "@k2b/cloud/browser/shared-text";
@@ -425,6 +426,9 @@ function Harness() {
           caret: to,
         };
       },
+      blockWrites(from, to, insert) {
+        view()!.dispatch({ changes: { from, to, insert }, annotations: isolateHistory.of("full"), userEvent: "input.block" });
+      },
       peerReplace(find, insert) {
         const text = peer.getText("codemirror");
         const at = text.toString().indexOf(find);
@@ -433,6 +437,27 @@ function Harness() {
           text.delete(at, find.length);
           text.insert(at, insert);
         });
+      },
+      shared() {
+        const cursor: unknown = awareness.getLocalState()?.cursor;
+        const head = typeof cursor === "object" && cursor && "head" in cursor ? cursor.head : null;
+        const place = head ? Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(head), peer) : null;
+        return {
+          texts: [ytext, server.getText("codemirror"), peer.getText("codemirror")].map((text) => text.toString()),
+          caret: place ? place.index : null,
+        };
+      },
+      copyAll() {
+        const current = view()!;
+        // A cell of a table copies its own text.
+        current.focus();
+        current.dispatch({ selection: { anchor: 0, head: current.state.doc.length } });
+        const data = new DataTransfer();
+        const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data });
+        // WebKit leaves it out of an event that a script makes.
+        if (event.clipboardData !== data) Object.defineProperty(event, "clipboardData", { value: data });
+        current.contentDOM.dispatchEvent(event);
+        return data.getData("text/plain");
       },
       async peerTable(action, column) {
         const table = T.findTables(peer.getText("codemirror").toString())[0]!;
@@ -600,6 +625,12 @@ export type NoteHarness = {
     selected: string;
     caret: number;
   };
+  /** A block changes its own source, as the menu of a map does. */
+  blockWrites: (from: number, to: number, insert: string) => void;
+  /** What leaves this view: the text of this person, of the server and of the other person, and the caret that others see. */
+  shared: () => { texts: string[]; caret: number | null };
+  /** Selects the whole note and copies it. */
+  copyAll: () => string;
   /** The second person writes something else in one place. */
   peerReplace: (find: string, insert: string) => void;
   peerTable: (action: MenuAction, column: number) => Promise<void>;
