@@ -217,9 +217,16 @@ changeover replaces the whole name, also in the audit log and in the log of outg
 mail: an account with exactly one key gets the name of the key, every other one is
 called "API key". This includes the names of accounts that were deleted before.
 
-Old entries in the audit log can name who acted without an id. If the entry stores no
-person and no account that Cloud knows has the name, it could be the name of a deleted
-account at an object, and it becomes "API key" too. The ids of applications stay.
+Names of accounts of people, the organization, Code and applications stay in old
+entries. The id in the entry decides whose account it is. Two sorts of old entries do not
+say it, and their name becomes "API key" as well:
+
+- An entry without an id, if an account at an object has or had the same name, or if
+  Cloud knows no account with this name.
+- An entry or a mail with the id of a deleted account, if nothing in the audit log says to
+  whom the account belonged.
+
+The former name in these entries can only be read in the backup.
 
 ## Code accounts
 

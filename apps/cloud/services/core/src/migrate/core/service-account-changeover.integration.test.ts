@@ -562,12 +562,12 @@ databaseSuite()("the changeover to one account for each API key", () => {
       { actor_uid: string; metadata: unknown }[]
     >`SELECT actor_uid, metadata FROM audit.events WHERE target_type = 'outgoing_mail_message' ORDER BY target_id`;
     expect(mails.map((row) => row.metadata)).toEqual(senders.map((actor) => ({ appId: "inventory", recipientCount: 1, actor })));
-    expect(mails.map((row) => row.actor_uid)).toEqual([NEUTRAL, NEUTRAL, NEUTRAL, NEUTRAL, "Helper in spring", "Ada Example"]);
+    expect(mails.map((row) => row.actor_uid)).toEqual(["Sync", NEUTRAL, NEUTRAL, NEUTRAL, "Helper in spring", "Ada Example"]);
     const batches = await sql<
       { actor_uid: string; metadata: unknown }[]
     >`SELECT actor_uid, metadata FROM audit.events WHERE target_type = 'outgoing_mail_batch' ORDER BY id`;
     expect(batches.map((row) => ({ ...row }))).toEqual([
-      { actor_uid: NEUTRAL, metadata: { appId: "inventory", count: 60, actors: [...senders, "[10 more]"] } },
+      { actor_uid: "Sync", metadata: { appId: "inventory", count: 60, actors: [...senders, "[10 more]"] } },
       { actor_uid: "inventory", metadata: { appId: "inventory", actors: [] } },
     ]);
     const log = await outgoingMailMessages.list({});

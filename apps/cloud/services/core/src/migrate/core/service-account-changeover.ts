@@ -64,8 +64,23 @@ const AT_OBJECT = "a.app_id IS NOT NULL AND a.owned_by_type <> 'cloud.app'";
 /** The account with which an app signs in. */
 const APP_SIGN_IN = "a.resource_type = 'cloud.app' AND a.resource_id = a.app_id";
 
-/** What an entry in the audit log says about an account without its name: its id, or the technical name of a Code. */
-const NO_NAME = "^((service-account:)?[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|code:[^:[:space:]]+:[^[:space:]]+)$";
+/** The technical name of an account of Code. It names no title. */
+const CODE_NAME = "^code:[^:[:space:]]+:[^[:space:]]+$";
+const ACCOUNT_ID = "^(service-account:)?[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$";
+/** The id of the account that an entry `e` in the audit log is about, wherever a writer of Cloud put it. */
+const SAID_ID = `COALESCE(e.metadata->>'serviceAccountId', e.actor_account_id::text,
+  CASE e.action WHEN 'outgoing_mail.send' THEN COALESCE(e.metadata->'actor'->>'id', e.metadata->'actors'->0->>'id') END)`;
+/**
+ * The entry has the name of an account in the place of a sign-in name. An entry about a person has the id of the person.
+ * Without a provider only a text with a space is a name: the ids of apps have none.
+ */
+const SAYS_NAME = `(e.actor_user_id IS NULL AND CASE e.actor_provider
+  WHEN 'service_account' THEN e.actor_uid !~ '${ACCOUNT_ID}' AND e.actor_uid !~ '${CODE_NAME}'
+  ELSE e.actor_provider IS NULL AND e.actor_uid ~ '[[:space:]]' END)`;
+/** The entry says that its account belongs to a person, the organization, Code or an app, and so to no object. */
+const SAYS_NO_OBJECT = `COALESCE(e.metadata->>'delegatedUserId' IS NOT NULL OR e.metadata->>'serviceAccountKind' <> 'resource_bound'
+  OR e.metadata->>'resourceType' = 'cloud.app' OR (e.target_type IN ('service_account', 'service_account_credential')
+    AND e.metadata->>'appId' IS NOT NULL AND e.metadata->>'resourceType' IS NULL), false)`;
 
 const auditFrom = (action: string, target: { type: string; id: string; label: string }, metadata: string, from: string) =>
   `INSERT INTO audit.events(action, outcome, target_type, target_id, target_label, reason, metadata)
@@ -101,6 +116,33 @@ export const CHANGEOVER_STEPS: Step[] = [
           WHERE c.kind = 'api_token' AND (a.account_access = 'owner'
             OR (num_nonnulls(a.owned_by_user_id, a.owned_by_type) = 0 AND a.kind <> 'code'))`)
         .simple();
+      // Every account with every name it had, before a step renames one: those that Cloud knows, and those that only an old
+      // entry or a mail names. The id decides whether a name can hold the title of an object. If nothing says to whom a
+      // deleted account belonged, it can.
+      await tx
+        .unsafe(`CREATE TEMP TABLE changeover_accounts ON COMMIT DROP AS
+          WITH said AS (
+            SELECT e.target_id AS id, e.target_label AS name, ${SAYS_NO_OBJECT} AS no_object FROM audit.events e WHERE e.target_type = 'service_account'
+            UNION ALL
+            SELECT ${SAID_ID}, CASE WHEN ${SAYS_NAME} THEN e.actor_uid END, ${SAYS_NO_OBJECT} FROM audit.events e
+            UNION ALL
+            SELECT sender->>'id', sender->>'name', false FROM audit.events e
+            CROSS JOIN LATERAL (SELECT e.metadata->'actor' UNION ALL SELECT jsonb_path_query(e.metadata, '$.actors[*]')) senders(sender)
+            WHERE e.action = 'outgoing_mail.send' AND sender->>'type' = 'service_account'
+            UNION ALL
+            SELECT actor_id, actor_name, false FROM outgoing_mail.messages WHERE actor_type = 'service_account'
+          ), every_name AS (
+            SELECT a.id::text AS id, a.name, COALESCE(${AT_OBJECT}, false) AS at_object, NULL::boolean AS no_object FROM auth.service_accounts a
+            UNION ALL
+            SELECT id::text, name, CASE WHEN kind <> 'resource_bound' THEN false END, NULL FROM auth.deleted_service_accounts
+            UNION ALL
+            SELECT id, name, NULL, bool_or(no_object OR COALESCE(name ~ '${CODE_NAME}', false)) FROM said WHERE id IS NOT NULL GROUP BY id, name
+          )
+          SELECT DISTINCT id, name, COALESCE(bool_or(at_object) OVER account, NOT bool_or(no_object) OVER account, true) AS at_object
+          FROM every_name WINDOW account AS (PARTITION BY id)`)
+        .simple();
+      await tx`CREATE INDEX ON changeover_accounts(id)`.simple();
+      await tx`ANALYZE changeover_accounts`.simple();
       await tx`CREATE INDEX ON changeover_keys(service_account_id)`.simple();
       await tx`ANALYZE changeover_keys`.simple();
     },
@@ -199,44 +241,13 @@ export const CHANGEOVER_STEPS: Step[] = [
       // The title of an object is never cut out of a name: the whole name goes.
       await tx
         .unsafe(`CREATE TEMP TABLE changeover_names ON COMMIT DROP AS
-          SELECT a.id::text AS id, a.name AS before, CASE WHEN count(c.id) = 1 THEN COALESCE(NULLIF(btrim(min(c.name)), ''), '${NEUTRAL_NAME}')
-            ELSE '${NEUTRAL_NAME}' END AS name
-          FROM auth.service_accounts a LEFT JOIN auth.service_account_credentials c ON c.service_account_id = a.id
-          WHERE ${AT_OBJECT} GROUP BY a.id
-          UNION ALL
-          SELECT id::text, name, '${NEUTRAL_NAME}' FROM auth.deleted_service_accounts WHERE kind = 'resource_bound'`)
-        .simple();
-      // Every other account that Cloud still knows. Its name says nothing about an object and stays.
-      await tx
-        .unsafe(`CREATE TEMP TABLE changeover_other_accounts ON COMMIT DROP AS
-          SELECT a.id::text AS id, a.name FROM auth.service_accounts a WHERE NOT COALESCE(${AT_OBJECT}, false)
-          UNION ALL
-          SELECT d.id::text, d.name FROM auth.deleted_service_accounts d
-          WHERE NOT EXISTS (SELECT 1 FROM changeover_names n WHERE n.id = d.id::text)`)
-        .simple();
-      // Where Core keeps the name of an account beside its id: the target of an entry in the audit log, and who sent a mail,
-      // in the entry and in the log of outgoing mail.
-      await tx
-        .unsafe(`CREATE TEMP TABLE changeover_history ON COMMIT DROP AS
-          SELECT target_id AS id, target_label AS name, bool_or(COALESCE(metadata->>'serviceAccountKind', '') IN ('standalone', 'agent')) AS other
-          FROM audit.events WHERE target_type = 'service_account' AND target_id IS NOT NULL AND target_label IS NOT NULL GROUP BY 1, 2
-          UNION
-          SELECT sender->>'id', sender->>'name', false FROM audit.events e
-          CROSS JOIN LATERAL (SELECT e.metadata->'actor' UNION ALL SELECT jsonb_path_query(e.metadata, '$.actors[*]')) senders(sender)
-          WHERE e.action = 'outgoing_mail.send' AND sender->>'type' = 'service_account'
-          UNION
-          SELECT actor_id, actor_name, false FROM outgoing_mail.messages WHERE actor_type = 'service_account'`)
-        .simple();
-      // An older name of an account at an object, or an account that was deleted before Cloud kept the names of deleted
-      // accounts. Until then only accounts at objects, of Code and of apps were deleted, so this one gets the neutral name.
-      await tx
-        .unsafe(`INSERT INTO changeover_names SELECT h.id, h.name, COALESCE(known.name, '${NEUTRAL_NAME}')
-          FROM changeover_history h LEFT JOIN (SELECT DISTINCT id, name FROM changeover_names) known ON known.id = h.id
-          WHERE h.name IS NOT NULL AND h.id NOT IN (SELECT id FROM changeover_other_accounts)
-            AND (known.id IS NOT NULL OR (NOT h.other AND h.name !~ '${NO_NAME}'))`)
+        SELECT DISTINCT a.id, COALESCE(only_key.name, '${NEUTRAL_NAME}') AS name FROM changeover_accounts a LEFT JOIN (
+          SELECT service_account_id::text AS id, NULLIF(btrim(min(name)), '') AS name FROM auth.service_account_credentials
+          GROUP BY 1 HAVING count(*) = 1
+        ) only_key ON only_key.id = a.id WHERE a.at_object`)
         .simple();
       await tx`CREATE INDEX ON changeover_names(id)`.simple();
-      await tx`ANALYZE changeover_names, changeover_other_accounts, changeover_history`.simple();
+      await tx`ANALYZE changeover_names`.simple();
       await tx`UPDATE auth.service_accounts a SET name = n.name FROM changeover_names n WHERE n.id = a.id::text AND a.name <> n.name`;
       await tx`UPDATE auth.deleted_service_accounts d SET name = n.name FROM changeover_names n WHERE n.id = d.id::text AND d.name <> n.name`;
       await tx`UPDATE outgoing_mail.messages m SET actor_name = n.name FROM changeover_names n
@@ -250,18 +261,20 @@ export const CHANGEOVER_STEPS: Step[] = [
           SELECT entry.id, jsonb_agg(CASE WHEN n.id IS NULL THEN sender ELSE jsonb_set(sender, '{name}', to_jsonb(n.name)) END
             ORDER BY place) AS actors
           FROM audit.events entry CROSS JOIN LATERAL jsonb_path_query(entry.metadata, '$.actors[*]') WITH ORDINALITY listed(sender, place)
-          LEFT JOIN (SELECT DISTINCT id, name FROM changeover_names) n ON sender->>'type' = 'service_account' AND sender->>'id' = n.id
+          LEFT JOIN changeover_names n ON sender->>'type' = 'service_account' AND sender->>'id' = n.id
           WHERE entry.action = 'outgoing_mail.send' GROUP BY entry.id HAVING bool_or(sender->>'name' <> n.name)
         ) renamed WHERE renamed.id = e.id`;
-      // Before the audit log stored the id of the account that acted, some writers put its name in the place of a sign-in
-      // name. An entry about a person always has the id of the person. Of the rest, a name that no other account has could be
-      // the name of a deleted account at an object. Without a provider only a text with a space is one: the ids of apps have none.
+      // Before the audit log stored who acted, some writers put the name of the account in the place of a sign-in name.
       await tx
-        .unsafe(`UPDATE audit.events e SET actor_uid = '${NEUTRAL_NAME}' WHERE e.actor_user_id IS NULL AND e.actor_uid <> '${NEUTRAL_NAME}' AND (
-          e.actor_uid IN (SELECT before FROM changeover_names WHERE before <> name)
-          OR (CASE e.actor_provider WHEN 'service_account' THEN e.actor_uid !~ '${NO_NAME}' ELSE e.actor_provider IS NULL AND e.actor_uid ~ '[[:space:]]' END
-            AND e.actor_uid NOT IN (SELECT name FROM changeover_other_accounts)
-            AND e.actor_uid NOT IN (SELECT h.name FROM changeover_history h JOIN changeover_other_accounts o ON o.id = h.id WHERE h.name IS NOT NULL)))`)
+        .unsafe(`UPDATE audit.events e SET actor_uid = n.name FROM changeover_names n JOIN changeover_accounts a ON a.id = n.id
+          WHERE e.actor_user_id IS NULL AND ${SAID_ID} = n.id AND e.actor_uid = a.name AND e.actor_uid <> n.name`)
+        .simple();
+      // Only an entry without any id is judged by the name itself. It stays if only accounts have it that belong to no object.
+      await tx
+        .unsafe(`UPDATE audit.events e SET actor_uid = '${NEUTRAL_NAME}'
+          WHERE e.actor_user_id IS NULL AND ${SAID_ID} IS NULL AND e.actor_uid <> '${NEUTRAL_NAME}' AND (
+            e.actor_uid IN (SELECT name FROM changeover_accounts WHERE at_object AND name IS NOT NULL)
+            OR (${SAYS_NAME} AND e.actor_uid NOT IN (SELECT name FROM changeover_accounts WHERE NOT at_object AND name IS NOT NULL)))`)
         .simple();
     },
   },
