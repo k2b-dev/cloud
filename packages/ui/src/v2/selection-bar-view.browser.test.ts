@@ -396,3 +396,17 @@ test("390: in one column, the bar stands above the fixed foot of its own pane", 
     expect(bar!.y + bar!.height).toBeLessThanOrEqual(foot!.y);
   });
 }, 30_000);
+
+for (const settings of [{ own: "foot" }, { single: true }] as const)
+  test(`390: a toast stands above the bar on a fixed foot, ${"single" in settings ? "one column" : "two columns"}`, async () => {
+    await withPage(390, settings, async (page) => {
+      await pick(page, 3);
+      await page.evaluate(() => window.__say());
+      const toast = page.getByText("Lieferant angelegt").first();
+      await toast.waitFor();
+      await settled(page);
+      await settled(page);
+      const box = (await toast.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual((await page.locator(".k2-selbar").boundingBox())!.y);
+    });
+  }, 30_000);

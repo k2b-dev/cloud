@@ -21877,6 +21877,10 @@
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
     --k2-foot-up: calc(64px + 1px + 8px - 16px);
   }
+  /* a SelectionBar stands on the fixed foot too: what floats stands on both */
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(.k2-selbar[data-on]) {
+    --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
+  }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
     --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
     --k2-foot-room: calc(24px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));

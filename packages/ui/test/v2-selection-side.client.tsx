@@ -1,7 +1,22 @@
 import { createSignal, For } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { ActionBar, Bar, Button, Dialog, List, Nav, Pane, Row, Section, SelectionBar, Text, UnsavedBar, Workspace } from "../src/v2";
+import {
+  ActionBar,
+  Bar,
+  Button,
+  Dialog,
+  List,
+  Nav,
+  Pane,
+  Row,
+  Section,
+  SelectionBar,
+  Text,
+  UnsavedBar,
+  useToast,
+  Workspace,
+} from "../src/v2";
 
 // A long list beside its context column (`Pane side`), which wraps below the list where the two have no room beside each
 // other, and words for the bar of what is chosen (selection-bar-view.browser.test.ts, #7016). Settings on `window`
@@ -30,6 +45,7 @@ declare global {
       bare?: boolean;
     };
     __pick: (count: number) => void;
+    __say: () => void;
     __state: (state: { busy?: boolean; disabled?: boolean; failed?: boolean }) => void;
   }
 }
@@ -43,6 +59,8 @@ function Chosen() {
   const [chosen, setChosen] = createSignal(0);
   const [state, setState] = createSignal<{ busy?: boolean; disabled?: boolean; failed?: boolean }>({});
   window.__pick = setChosen;
+  const toast = useToast();
+  window.__say = () => toast("Lieferant angelegt", { keep: true });
   window.__state = setState;
   return (
     <>
