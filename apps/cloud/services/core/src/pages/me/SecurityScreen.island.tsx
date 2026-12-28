@@ -150,7 +150,7 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
               </Text>
               <Inline>
                 <Button variant="text" icon="plug-connected" onClick={keys.connect}>
-                  {t().connectAction}
+                  {t().connectTool}
                 </Button>
               </Inline>
             </Section>

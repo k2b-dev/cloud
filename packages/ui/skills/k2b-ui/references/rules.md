@@ -160,7 +160,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | sorting and personal columns | [list queries](list-queries.md), `createTableLayout`, `ColumnMenu`, `readTableLayout` | `receipt-table.tsx` |
 | editing a value in a table | Give the column a stable `id` and an `editor`. Return a `TableSaveResult` from the save. Use `readOnlyReason` to explain a lock. | `editable-table.tsx` |
 | a searchable list with filters | [list queries](list-queries.md) | `filtered-table.tsx` |
-| work due above a list | `Pending` in the same scrolling pane, one item per kind, no section when empty | `filtered-table.tsx` |
+| work due above a list, also as shortcuts for its filters | `Pending` in the same scrolling pane, one item per kind, `current` while its filter is set, no section when empty | `filtered-table.tsx` |
 | filter values that load (people, groups) | a `lookup` field. `FilterBar` opens `Lookup` | `filtered-table.tsx` |
 | several values edited on the value itself | `Picker` for changes in place, `Select multiple` for a form field, `Lookup` for a list that stays visible in a filter or panel | `form.tsx` (state `picker`) |
 | people, groups or records chosen in a form or a dialog, one or several | `Select load={…}` in a `Field`, with `placeholder` and `noResults`, `multiple` for several; never a `Lookup`, whose list stays open between the fields | `form.tsx` (state `people`) |

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, readThroughRows, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { measureSidebarGutter, SIDEBAR_GUTTER } from "../sidebar/sidebar-gutter.test-fixture";
 import { bigGraph, FIXTURE_NOW, HANDBOOK_IDS, handbookGraph } from "./graph.fixtures";
 import { buildGraphModel, matchesQuery, visibleEdges, visibleNotes } from "./model";
@@ -1742,21 +1742,19 @@ for (const display of ["network", "neighborhood", "timeline"]) {
 }
 
 /** Every note of the list in its order, read by scrolling through it: the table draws only the rows in view. */
-const wholeOrder = (page: Page) =>
-  page.locator('[data-k2-part="Table"]').evaluate(async (table) => {
-    const found = new Map<number, string>();
-    const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    for (let top = 0; ; top += 300) {
-      table.scrollTop = top;
-      await frames();
-      for (const row of table.querySelectorAll<HTMLElement>("tbody tr[aria-rowindex]"))
-        found.set(Number(row.getAttribute("aria-rowindex")), /\/notes\/([^?]+)/.exec(row.querySelector("a")!.getAttribute("href")!)![1]!);
-      if (top >= table.scrollHeight - table.clientHeight) break;
-    }
-    table.scrollTop = 0;
-    await frames();
-    return [...found].toSorted(([a], [b]) => a - b).map(([, id]) => id);
+const wholeOrder = async (page: Page) => {
+  const table = page.locator('[data-k2-part="Table"]');
+  const found = new Map<number, string>();
+  await readThroughRows(table, async () => {
+    const rows = await table
+      .locator("tbody tr[aria-rowindex]")
+      .evaluateAll((rows) =>
+        rows.map((row) => [row.getAttribute("aria-rowindex"), row.querySelector("a")!.getAttribute("href")!] as const),
+      );
+    for (const [index, href] of rows) found.set(Number(index), /\/notes\/([^?]+)/.exec(href)![1]!);
   });
+  return [...found].toSorted(([a], [b]) => a - b).map(([, id]) => id);
+};
 
 test(`${browserName}: the list keeps its place per sort and filter through reload, opening a note and Back`, async () => {
   const page = await open(graphPath("big001", "&list=1"));
