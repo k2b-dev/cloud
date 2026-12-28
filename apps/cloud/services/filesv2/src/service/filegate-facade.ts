@@ -1,6 +1,6 @@
 import { Filegate, type ListingOptions, type RootClient } from "@k2b/filegate";
 import { filegateMutation, type Mutation } from "./activity";
-import { S3_ROOT, type S3LifecycleReceipt, S3RootClient, storageServer } from "./s3-root";
+import { type FilesRootInfo, S3_ROOT, type S3LifecycleReceipt, S3RootClient, storageServer } from "./s3-root";
 
 type SearchOptions = ListingOptions & { path: string; storage: string; signal?: AbortSignal };
 
@@ -136,7 +136,7 @@ export class FilesRoot {
     await this.guard?.check("write", path, method === "commitSession" || method === "abortSession");
     return filegateMutation(this.serverUrl, this.name, method, path, run);
   }
-  info(...args: Parameters<RootClient["info"]>) {
+  info(...args: Parameters<RootClient["info"]>): Promise<FilesRootInfo> {
     return this.#client.info(...args);
   }
   resolve(...args: Parameters<RootClient["resolve"]>) {

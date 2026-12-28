@@ -1,352 +1,238 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../test/browser";
-import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
+import { launchHookMs } from "../../../test/browser";
+import { shopEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
-import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
-import type { TimeCalendarEvent, TimeCalendarLoad, TimeCalendarPlace } from "./types";
+import type { TimeCalendarPlace } from "./types";
 
-/**
- * A page hides the calendar whenever it likes, such as in a closed tab of it. Then nothing has a size and the browser
- * scrolls nowhere, so whatever changes meanwhile has to be made up for in the first picture that shows again.
- */
+// An application keeps the calendar in a tab that it hides with `display: none`. The browser then ignores every scroll
+// position and answers 0. Whatever happens meanwhile has to end where it does while the calendar shows.
+
 let pages: CalendarPages;
 beforeAll(async () => {
   pages = await calendarPages();
 }, launchHookMs);
 afterAll(() => pages?.close());
 
-const scene = (rest: CalendarScene = {}): CalendarScene => ({ views: "real", date: "2027-03-10", events: shopEvents(), ...rest });
-const hide = (page: Page) =>
-  page.evaluate(() => {
-    document.querySelector<HTMLElement>("#root")!.style.display = "none";
-  });
-/** Shows the calendar and waits for the first frame that someone sees. */
-const show = (page: Page) =>
-  page.evaluate(async () => {
-    document.querySelector<HTMLElement>("#root")!.style.display = "";
-    for (let frame = 0; frame < 2; frame++) await new Promise((done) => requestAnimationFrame(done));
-  });
-/** What someone sees: title and step, and every day, dot and entry on the screen with its place. */
-const picture = (page: Page) =>
-  page.evaluate(() => {
-    const seen = [document.querySelector<HTMLElement>(".k2-tcal-heading h2")!.innerText];
-    seen.push(
-      `${document.querySelector<HTMLElement>(".k2-tcal")!.dataset.step} ${document.querySelector(".k2-tcal-today[data-here]") !== null}`,
-    );
-    const parts = ".k2-tcal-date, .k2-tcal-day, .k2-tcal-dots > i, h3, [data-entry], p";
-    for (const element of document.querySelectorAll<HTMLElement>(`.k2-tcal-area :is(${parts})`)) {
-      const box = element.getBoundingClientRect();
-      const room = element
-        .closest(".k2-tcal-year, .k2-tcal-band, .k2-tcal-chosen-list, .k2-tcal-list, .k2-tcal-area")!
-        .getBoundingClientRect();
-      if (box.width === 0 || box.bottom <= room.top + 1 || box.top >= room.bottom - 1) continue;
-      const place = [box.left, box.top, box.width, box.height].map(Math.round).join(" ");
-      const says = `${element.dataset.day ?? ""} ${element.innerText.replace(/\s+/g, " ").trim()}`;
-      seen.push(`${says} ${place} ${element.dataset.busy ?? "-"} ${element.ariaSelected ?? "-"} ${element.ariaCurrent ?? "-"}`);
+type Step = "2weeks" | "3weeks" | "4weeks" | "month";
+const STEPS: readonly Step[] = ["month", "4weeks", "3weeks", "2weeks"];
+const START = "2027-04-14";
+
+/** What the page can do and read, put into the page once. */
+const tools = () => {
+  const { calendar, setPlace } = window.calendarPage;
+  const cal = calendar!;
+  const root = document.querySelector<HTMLElement>("#root")!;
+  const band = () => document.querySelector<HTMLElement>(".k2-tcal-band")!;
+  const key = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const frame = () => new Promise(requestAnimationFrame);
+  const stand = () => {
+    const edge = band().getBoundingClientRect();
+    const rows = [...band().querySelectorAll<HTMLElement>(".k2-tcal-week")]
+      .map((row) => ({ row, box: row.getBoundingClientRect() }))
+      .filter(({ box }) => box.bottom > edge.top + 1 && box.top < edge.bottom - 1);
+    return {
+      step: cal.step(),
+      title: document.querySelector<HTMLElement>(".k2-tcal-heading h2")!.innerText,
+      names: key(cal.from()),
+      shows: rows[0]?.row.dataset.week,
+      weeks: rows.length,
+      // `+ 0`: a hair above its place rounds to -0, which is not equal to 0.
+      off: Math.round((rows[0]?.box.top ?? 0) - edge.top) + 0,
+    };
+  };
+  /** The range that the application heard of before `ranges` was emptied. */
+  let range: string | undefined;
+  const hasHeard = () => {
+    const { known, ranges } = window.calendarPage;
+    const { from, to } = cal.visible();
+    return known.step === cal.chosen() && known.date === key(cal.day()) && (ranges.at(-1) ?? range) === `${key(from)} ${key(to)}`;
+  };
+  /** The band stands on the week that the calendar names. WebKit does not snap, and the calendar straightens it only later. */
+  const isWhole = () => {
+    const { off, names, shows } = stand();
+    return off === 0 && names === shows && band().dataset.free === undefined;
+  };
+  /** Until it stands on a whole week, nothing changes any more and the application has heard of it. */
+  const rest = async () => {
+    let [before, since] = ["", performance.now()];
+    for (const end = since + 12_000; performance.now() < end; await wait(50)) {
+      const now = JSON.stringify([stand(), band().scrollTop, band().dataset.free, window.calendarPage.places.length]);
+      if (now !== before) [before, since] = [now, performance.now()];
+      if (isWhole() && hasHeard() && performance.now() - since > 600) return stand();
     }
-    return seen;
+    return { ...stand(), never: "rests" };
+  };
+  const begin = async (step: Step, date: string) => {
+    root.style.display = "";
+    // Two places, because the calendar only goes to one that differs from the last one it was given.
+    setPlace({ step, date: "2025-06-10" });
+    await frame();
+    setPlace({ step, date });
+    const start = await rest();
+    range = window.calendarPage.ranges.at(-1) ?? range;
+    window.calendarPage.places.length = window.calendarPage.ranges.length = 0;
+    return start;
+  };
+  const heard = () => ({
+    places: window.calendarPage.places.map(([place]) => ({ ...place })),
+    ranges: [...window.calendarPage.ranges],
   });
-const heard = (page: Page) =>
-  page.evaluate(() => {
-    const { places, ranges, needs } = window.calendarPage;
-    return [places.length, ranges.length, needs.length];
-  });
-
-type Change = {
-  name: string;
-  /** Done while the calendar still shows. */
-  before?: (page: Page) => Promise<unknown>;
-  place?: TimeCalendarPlace;
-  events?: TimeCalendarEvent[];
-  width?: number;
-  weekStart?: 0 | 1;
-  /** Hidden, changed and shown again before the browser draws a single frame. */
-  atOnce?: boolean;
+  const hide = () => {
+    root.style.display = "none";
+  };
+  const show = () => {
+    root.style.display = "";
+  };
+  Reflect.set(window, "tools", { begin, rest, heard, hide, show, stand, wait, frame, setPlace });
+  return undefined;
 };
-const scroll = (target: string, by: number) => (page: Page) =>
-  page.locator(target).evaluate((element, way) => element.scrollBy({ top: way, behavior: "instant" }), by);
-
-const views: { view: string; step: CalendarScene["step"]; width: number; changes: Change[] }[] = [
-  {
-    view: "year",
-    step: "year",
-    width: 1126,
-    changes: [
-      { name: "nothing" },
-      { name: "place", place: { step: "year", date: "2029-08-15" } },
-      { name: "place, far away", place: { step: "year", date: "2102-02-01" } },
-      { name: "place at once", place: { step: "year", date: "2027-05-02" }, atOnce: true },
-      { name: "events", events: manyEvents(300) },
-      { name: "width", width: 760 },
-      { name: "step", place: { step: "list", date: "2027-05-02" } },
-      { name: "start of the week", weekStart: 0 },
-      { name: "everything", place: { step: "year", date: "2028-11-20" }, events: shopEvents(), width: 1126, weekStart: 1 },
-    ],
-  },
-  {
-    view: "year on a phone",
-    step: "year",
-    width: 390,
-    changes: [
-      { name: "nothing" },
-      { name: "nothing, but rolled", before: scroll(".k2-tcal-year", 700) },
-      { name: "place", place: { step: "year", date: "2029-08-15" } },
-      { name: "place in the same year", place: { step: "year", date: "2029-01-15" } },
-      { name: "place at once", place: { step: "year", date: "2027-12-02" }, atOnce: true },
-      { name: "events", events: manyEvents(300) },
-      { name: "width", width: 340 },
-      { name: "step", place: { step: "month", date: "2027-04-12" } },
-      { name: "everything", place: { step: "year", date: "2028-11-20" }, events: shopEvents(), width: 390 },
-    ],
-  },
-  {
-    view: "month and week on a phone",
-    step: "month",
-    width: 390,
-    changes: [
-      { name: "nothing" },
-      { name: "nothing, but rolled", before: scroll(".k2-tcal-band", 46 * 3) },
-      { name: "place", place: { step: "month", date: "2029-08-15" } },
-      { name: "place, far away", place: { step: "month", date: "2060-02-01" } },
-      { name: "place at once", place: { step: "month", date: "2027-03-09" }, atOnce: true },
-      { name: "events", events: manyEvents(1500) },
-      {
-        name: "another day below a list that was scrolled",
-        before: scroll(".k2-tcal-chosen-list", 120),
-        place: { step: "month", date: "2027-03-11" },
-      },
-      { name: "width", width: 340 },
-      { name: "step", place: { step: "week", date: "2027-04-12" } },
-      { name: "place in the week", place: { step: "week", date: "2028-06-01" } },
-      { name: "start of the week", weekStart: 0 },
-      { name: "everything", place: { step: "month", date: "2027-03-13" }, events: shopEvents(), width: 390, weekStart: 1 },
-    ],
-  },
-  {
-    view: "list",
-    step: "list",
-    width: 1126,
-    changes: [
-      { name: "nothing" },
-      { name: "nothing, but scrolled", before: scroll(".k2-tcal-list", 300) },
-      { name: "events", events: manyEvents(300) },
-      { name: "place", place: { step: "list", date: "2027-08-15" } },
-      { name: "width", width: 390 },
-      { name: "step", place: { step: "month", date: "2027-04-12" } },
-      { name: "everything", place: { step: "list", date: "2027-04-12" }, events: shopEvents(), width: 1126 },
-    ],
-  },
-];
-
-for (const { view, step, width, changes } of views) {
-  test(`${view}: what changes while it is hidden stands in the first picture that shows, and nothing is told or asked before`, async () => {
-    const load: TimeCalendarLoad[] = [{ from: "2027-03-01", to: "2027-03-08", state: "loaded" }];
-    const size = { width, height: 780, reducedMotion: "reduce" } as const;
-    const apply = async (page: Page, { place, events, width, weekStart }: Change) => {
-      if (width) await page.setViewportSize({ width, height: 780 });
-      await page.evaluate(
-        ({ place, events, weekStart }) => {
-          if (place) window.calendarPage.setPlace(place);
-          if (events) window.calendarPage.setEvents(events);
-          if (weekStart !== undefined) window.calendarPage.setWeekStart(weekStart);
-        },
-        { place, events, weekStart },
-      );
-    };
-    // The same changes in a calendar that shows all the time tell what has to stand there.
-    const right: string[][] = [];
-    await pages.open(scene({ step, load }), size, async (page) => {
-      const rest = async () => {
-        await page.waitForTimeout(500);
-        await settled(page);
-        right.push(await picture(page));
-      };
-      await rest();
-      for (const change of changes) {
-        await change.before?.(page);
-        await page.waitForTimeout(400);
-        await apply(page, change);
-        await rest();
-      }
-    });
-    await pages.open(
-      scene({ step, load }),
-      size,
-      async (page) => {
-        await page.waitForTimeout(300);
-        expect(await heard(page)).toEqual([0, 0, 0]);
-        await show(page);
-        expect(await picture(page)).toEqual(right[0]!);
-        await page.waitForTimeout(500);
-        for (const [at, change] of changes.entries()) {
-          await change.before?.(page);
-          await page.waitForTimeout(400);
-          if (change.atOnce) {
-            await page.evaluate(async (place) => {
-              const root = document.querySelector<HTMLElement>("#root")!;
-              root.style.display = "none";
-              window.calendarPage.setPlace(place!);
-              root.style.display = "";
-              for (let frame = 0; frame < 2; frame++) await new Promise((done) => requestAnimationFrame(done));
-            }, change.place);
-          } else {
-            await hide(page);
-            const before = await heard(page);
-            await apply(page, change);
-            await page.waitForTimeout(400);
-            expect({ change: change.name, heard: await heard(page) }).toEqual({ change: change.name, heard: before });
-            await show(page);
-          }
-          // settled: the first frame that shows is the subject
-          expect({ change: change.name, seen: await picture(page) }).toEqual({ change: change.name, seen: right[at + 1]! });
-          await page.waitForTimeout(500);
-          await settled(page);
-          expect({ change: change.name, later: await picture(page) }).toEqual({ change: change.name, later: right[at + 1]! });
-        }
-      },
-      { early: hide },
-    );
-  }, 60_000);
+type Stand = {
+  step: string;
+  title: string;
+  names: string;
+  shows?: string;
+  weeks: number;
+  off: number;
+};
+type Tools = {
+  begin: (step: Step, date: string) => Promise<Stand>;
+  rest: () => Promise<Stand>;
+  heard: () => { places: TimeCalendarPlace[]; ranges: string[] };
+  hide: () => void;
+  show: () => void;
+  stand: () => Stand;
+  wait: (ms: number) => Promise<unknown>;
+  frame: () => Promise<unknown>;
+  setPlace: (place: TimeCalendarPlace) => void;
+};
+declare global {
+  interface Window {
+    tools: Tools;
+  }
 }
 
-/** Something that is still on its way when the page hides the calendar. */
-const movements = {
-  next: (page: Page) =>
-    page
-      .locator(".k2-tcal-arrow")
-      .last()
-      .evaluate((button: HTMLElement) => button.click()),
-  today: (page: Page) => page.locator(".k2-tcal-today").evaluate((button: HTMLElement) => button.click()),
-  wheel: (page: Page) => page.mouse.wheel(0, 260),
-  pinch: async (page: Page) => {
-    await page.keyboard.down("Control");
-    await page.mouse.wheel(0, 12);
-    await page.keyboard.up("Control");
-  },
-};
-for (const { view, step, width, moves } of [
-  { view: "year", step: "year", width: 1126, moves: ["next", "today", "wheel", "pinch"] },
-  { view: "year on a phone", step: "year", width: 390, moves: ["next", "today", "wheel"] },
-  { view: "month on a phone", step: "month", width: 390, moves: ["next", "today", "wheel"] },
-  { view: "list", step: "list", width: 1126, moves: ["today", "wheel"] },
-] as const) {
-  test(`${view}: hidden in the middle of a movement it stands where that led, and tells of no other place`, async () => {
-    const from = (page: Page) => page.evaluate(() => window.calendarPage.calendar!.from());
-    const top = (page: Page) => page.evaluate(() => document.querySelector(".k2-tcal-list")?.scrollTop ?? 0);
-    /** Close to today, so that the button glides back instead of jumping. */
-    const begin = async (page: Page, move: keyof typeof movements) => {
-      const date = move !== "today" ? "2027-03-10" : step === "year" ? "2028-03-10" : "2027-04-14";
-      await page.evaluate(
-        (place) => {
-          // The place it was given last is none to go to, so another one comes first.
-          window.calendarPage.setPlace({ ...place, date: "2040-01-01" });
-          window.calendarPage.setPlace(place);
+/** One page for each step, all at the same time. */
+const inEveryStep = async (run: (page: Page, step: Step) => Promise<string[]>): Promise<string[]> => {
+  const wrong = await Promise.all(
+    STEPS.map(async (step) => {
+      let found: string[] = [];
+      await pages.open(
+        { views: "real", step, date: START, events: shopEvents(), steps: STEPS },
+        { width: 1126, height: 820 },
+        async (page) => {
+          await page.evaluate(tools);
+          found = await run(page, step);
         },
-        { step, date },
       );
-      if (step === "list") {
-        await page
-          .locator(".k2-tcal-list")
-          .evaluate((list, to) => list.scrollTo({ top: to, behavior: "instant" }), move === "today" ? 700 : 0);
-      }
-      await page.waitForTimeout(600);
-      await settled(page);
-      await page.evaluate(() => window.calendarPage.places.splice(0));
-    };
-    await pages.open(scene({ step, events: manyEvents(300) }), { width, height: 780 }, async (page) => {
-      await page.mouse.move(width / 2, 300);
-      for (const move of moves) {
-        await begin(page, move);
-        const start = [await from(page), await top(page)];
-        await movements[move](page);
-        await page.waitForTimeout(1500);
-        await settled(page);
-        const [end, right] = [[await from(page), await top(page)], await picture(page)];
-        for (const after of [0, 60, 200]) {
-          await begin(page, move);
-          await movements[move](page);
-          await page.waitForTimeout(after);
-          await hide(page);
-          await page.waitForTimeout(500);
-          const quiet = await page.evaluate(() => window.calendarPage.places.length);
-          await page.waitForTimeout(300);
-          expect(await page.evaluate(() => window.calendarPage.places.length)).toBe(quiet);
-          await show(page);
-          // settled: the first frame that shows is the subject
-          const first = await picture(page);
-          const which = { move, after };
-          // What was asked for counts. A wheel leads only as far as it came.
-          if (move === "next" || move === "today") expect({ ...which, first }).toEqual({ ...which, first: right });
-          await page.waitForTimeout(1500);
-          await settled(page);
-          expect({ ...which, later: await picture(page) }).toEqual({ ...which, later: first });
-          const stands = [await from(page), await top(page)];
-          const told = await page.evaluate(() => window.calendarPage.places.map(([place]) => place.from ?? place.date));
-          const inside = stands.every((at, axis) => at >= Math.min(start[axis]!, end[axis]!) && at <= Math.max(start[axis]!, end[axis]!));
-          expect({ ...which, inside, stands, start, end }).toEqual({ ...which, inside: true, stands, start, end });
-          const strange = told.filter((date) => date < "2027-01-01" || date > "2028-12-31");
-          expect({ ...which, strange }).toEqual({ ...which, strange: [] });
-        }
-      }
-    });
-  }, 90_000);
-}
-
-test("a hidden list draws a few days and asks for nothing, however much there is", async () => {
-  const drawn = (page: Page) => page.locator("[data-list-day]").count();
-  await pages.open(
-    scene({ step: "list", events: manyEvents(3000) }),
-    { width: 1126 },
-    async (page) => {
-      await page.waitForTimeout(300);
-      expect(await drawn(page)).toBeLessThanOrEqual(12);
-    },
-    { early: hide },
+      return found;
+    }),
   );
-  // an application with something on every day for years, which answers whatever it is asked
-  await pages.open(scene({ step: "list", events: [], load: [] }), { width: 1126 }, async (page) => {
-    await page.evaluate(() => {
-      const { calendarPage } = window;
-      const state = { load: [] as TimeCalendarLoad[], seen: 0 };
-      const events: TimeCalendarEvent[] = [];
-      const answer = () => {
-        const asked = calendarPage.needs.slice(state.seen);
-        state.seen = calendarPage.needs.length;
-        for (const { range } of asked) {
-          const [from, to] = range.split(" ") as [string, string];
-          state.load.push({ from, to, state: "loaded" });
-          for (let day = Date.parse(from); day < Date.parse(to); day += 86_400_000) {
-            const date = new Date(day).toISOString().slice(0, 10);
-            events.push({ id: `${date} ${events.length}`, title: "Runde", start: `${date}T10:00`, end: `${date}T11:00` });
+  return wrong.flat();
+};
+
+test("a new place, a new step or both while the calendar is hidden show what they show while it is visible", async () => {
+  const wrong = await inEveryStep(async (page, step) => {
+    const others = STEPS.filter((other) => other !== step);
+    const cases: TimeCalendarPlace[] = [
+      { step, date: "2027-04-28" },
+      { step, date: "2027-06-16" },
+      { step, date: "2028-06-14" },
+      { step, date: "2035-04-11" },
+      ...others.flatMap((other) => [
+        { step: other, date: START },
+        { step: other, date: "2027-06-16" },
+      ]),
+    ];
+    return page.evaluate(
+      async ({ step, start, cases }) => {
+        const { begin, rest, heard, hide, show, stand, wait, frame, setPlace } = window.tools;
+        const out: string[] = [];
+        for (const [index, place] of cases.entries()) {
+          await begin(step, start);
+          setPlace(place);
+          const right = JSON.stringify([await rest(), heard()]);
+          // For a while, or only for the moment in which the place changes.
+          for (const ms of index % 2 ? [500, 0] : [500]) {
+            await begin(step, start);
+            hide();
+            if (ms) await wait(ms / 2);
+            setPlace(place);
+            if (ms) await wait(ms / 2);
+            show();
+            await frame();
+            await frame();
+            const soon = stand();
+            const seen = await rest();
+            const name = `${step} to ${place.step} ${place.date}, hidden for ${ms} ms`;
+            if (JSON.stringify([seen, heard()]) !== right) out.push(`${name}: ${JSON.stringify([seen, heard()])} instead of ${right}`);
+            // Nobody sees another week first.
+            if (soon.shows !== seen.shows || soon.off !== seen.off) out.push(`${name}: ${soon.shows} and ${soon.off} px at first`);
           }
         }
-        if (asked.length > 0) {
-          calendarPage.setEvents([...events]);
-          calendarPage.setLoad([...state.load]);
-        }
-        setTimeout(answer, 20);
-      };
-      answer();
-      Object.assign(window, {
-        forget: () => {
-          state.load = [];
-          calendarPage.setLoad([]);
-        },
-      });
-    });
-    await page.waitForFunction(() => document.querySelectorAll("[data-list-day]").length > 10);
-    await page.waitForTimeout(600);
-    const [asked, days] = [(await heard(page))[2]!, await drawn(page)];
-    await hide(page);
-    // it reads its events again
-    await page.evaluate(() => (window as unknown as { forget: () => void }).forget());
-    await page.waitForTimeout(1200);
-    expect([(await heard(page))[2], await drawn(page)]).toEqual([asked, days]);
-    await show(page);
-    await page.waitForFunction((before) => window.calendarPage.needs.length > before, asked);
-    await page.waitForTimeout(1000);
-    expect((await heard(page))[2]! - asked).toBeLessThanOrEqual(2);
-    expect(await page.locator(".k2-tcal-list").getByRole("status").count()).toBe(0);
+        return out;
+      },
+      { step, start: START, cases },
+    );
   });
-}, 30_000);
+  expect(wrong).toEqual([]);
+}, 120_000);
+
+test("a movement that hiding cuts off ends where it leads to, and the application hears of no other place", async () => {
+  const wrong = await inEveryStep(async (page, step) => {
+    const out: string[] = [];
+    for (const move of ["wheel", "pinch in", "pinch out", "next", "today"] as const) {
+      const play = async (hidden: number | undefined) => {
+        const start = await page.evaluate(({ step, start }) => window.tools.begin(step, start), { step, start: START });
+        if (move === "wheel") {
+          await page.mouse.move(500, 400);
+          for (let turn = 0; turn < 6; turn++) await page.mouse.wheel(0, 100);
+        }
+        // settled: the calendar gets hidden in the middle of its movement, and `rest` waits for the end
+        const end = await page.evaluate(
+          async ({ move, hidden }) => {
+            const { rest, hide, show, wait, frame } = window.tools;
+            if (move === "next") document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[1]!.click();
+            if (move === "today") document.querySelector<HTMLElement>(".k2-tcal-today")!.click();
+            for (let turn = 0; move.startsWith("pinch") && turn < 6; turn++) {
+              if (turn) await frame();
+              const deltaY = move === "pinch in" ? -6 : 6;
+              const step = { ctrlKey: true, deltaY, clientX: 500, clientY: 300, bubbles: true, cancelable: true };
+              document.elementFromPoint(500, 300)!.dispatchEvent(new WheelEvent("wheel", step));
+            }
+            if (hidden !== undefined) {
+              if (hidden) await wait(hidden);
+              hide();
+              await wait(1000);
+              show();
+            }
+            return rest();
+          },
+          { move, hidden },
+        );
+        return { start, end, heard: await page.evaluate(() => window.tools.heard()) };
+      };
+      const right = await play(undefined);
+      const day = (key: string | undefined) => Date.parse(key ?? "") / 86_400_000;
+      const [least, most] = [day(right.start.shows), day(right.end.shows)].sort((a, b) => a - b) as [number, number];
+      for (const hidden of [0, 60, 200]) {
+        const seen = await play(hidden);
+        const name = `${step}, ${move}, hidden after ${hidden} ms`;
+        const at = day(seen.end.shows);
+        // The browser decides how far a wheel has come by then. It ends on a whole week on its way.
+        const same =
+          move === "wheel"
+            ? at >= least && at <= most + 7 && seen.end.off === 0 && seen.end.names === seen.end.shows && !("never" in seen.end)
+            : Bun.deepEquals(seen.end, right.end);
+        if (!same) out.push(`${name}: ${JSON.stringify(seen.end)} instead of ${JSON.stringify(right.end)}`);
+        for (const range of seen.heard.ranges) {
+          const from = day(range.slice(0, 10));
+          if (!(from >= least - 7 && from <= most + 7)) out.push(`${name}: the application heard of ${range}`);
+        }
+      }
+    }
+    return out;
+  });
+  expect(wrong).toEqual([]);
+}, 180_000);

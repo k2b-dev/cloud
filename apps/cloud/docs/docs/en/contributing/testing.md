@@ -65,6 +65,11 @@ parallel as the run's share of memory allows (about 8 GiB per parallel type
 checker). Before a pull request, the focused checks in
 [What CI runs](#what-ci-runs) are usually enough.
 
+The `sql-number-separators` check rejects numbers such as `30_000` in SQL
+text: an `sql` or `tx` template, a text given to `unsafe(...)`, or a `.sql`
+file. PostgreSQL reads them only from version 16 on, so write `30000`. Inside
+`${…}` the code is TypeScript and may use them.
+
 The `app-navigation` check covers built-in applications. It checks declared
 page prefixes against `pageSwap` and flags direct changes to the URL or
 the parent location, direct `popstate` listeners, and inline anchors that
@@ -301,6 +306,41 @@ whose duration is the subject of the test. The reason must be non-empty.
 Known findings live in `scripts/checks/test-waits.baseline`. Its counts can
 only decrease; `bun scripts/check.ts test-waits --fix` lowers counts and
 removes entries when findings are gone.
+
+A test that checks what a timer of the code under test does, such as the renewal
+of a heartbeat, does not wait for that timer. This also holds when the check
+cannot see the wait, because its duration comes from a constant. Such a wait
+leaves only the rest of the test's limit for the work around it, so one slow
+request fails the test ([#7017](https://github.com/k2b-dev/cloud/issues/7017)).
+Spy on `setInterval`, assert the interval, and call the recorded function:
+
+```ts
+const timers = spyOn(globalThis, "setInterval");
+try {
+  // Start the work, then:
+  const beats = timers.mock.calls.filter(([, ms]) => ms === LEASE_MS / 3);
+  expect(beats).toHaveLength(1);
+  const tick = beats[0]![0];
+  if (typeof tick !== "function") throw new Error("The timer has no function");
+  tick();
+} finally {
+  timers.mockRestore();
+}
+```
+
+Give the waits for the effect of the tick one shared deadline and an error that
+says what is missing. Choose it long enough that a stall of the machine or of a
+test server does not end it (rsql once answered nothing for 15 s in CI), and
+early enough before the test's limit that the cleanup still runs, such as 20 s of
+30 s.
+
+When the duration or the firing of the timer is what the test is about, such as
+a request timeout or a server deadline, the real timer fires: a call by hand
+proves nothing about it. `server/request-timeout.test.ts` and
+`services/storage-buckets/list.test.ts` in `packages/cloud` do this. A call by
+hand also does not show that a timer fires at all. Where a short interval can be
+chosen, a test lets it fire, as `runtime/request-sql-pool.integration.test.ts`
+does for `startRuntimeHeartbeat`.
 
 Visibility is a state to wait for, not a value to read once. `isVisible()`
 and `isHidden()` return the page's state at that moment and do not wait, so

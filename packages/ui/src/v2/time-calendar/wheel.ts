@@ -1,4 +1,4 @@
-import type { Swipe } from "./swipe";
+import { beginsStroke, freshStroke, type Swipe } from "./swipe";
 import type { Zoom } from "./zoom";
 
 /** What the calendar reads from a `WheelEvent`, so that a test can play one. */
@@ -15,6 +15,8 @@ export type WheelUse = {
    * Rows that one notch would not get past: the browser would pull them back. When this says yes, a notch turns one row.
    */
   readonly tallRows?: () => boolean;
+  /** Someone rolls up or down by some px, and the browser scrolls unless this says that the view has done it already. */
+  readonly rolls?: (by: number) => boolean;
 };
 
 /**
@@ -23,6 +25,9 @@ export type WheelUse = {
  */
 const isNotch = (mode: number, delta: number, wheelDelta: number | undefined): boolean =>
   mode === 1 || (!!wheelDelta && wheelDelta % 120 === 0 && Math.abs(Math.abs(wheelDelta) - 3 * Math.abs(delta)) > 1);
+
+/** A small window lies on the picture below the pointer. `scrolls`: what the pointer is on there has more than it shows. */
+export type WheelCover = { readonly scrolls: boolean };
 
 const PAUSE = 140;
 /** The least time between two notches that each turn a page or a row. */
@@ -41,19 +46,33 @@ export const createWheel = (options: {
   height: () => number;
   /** Text was typed that must not get lost: nothing zooms, and only pages side by side still move. */
   locked: () => boolean;
-}): ((event: WheelStep, covered?: boolean) => void) => {
+}): { step: (event: WheelStep, cover?: WheelCover) => void; drop: () => void } => {
   let last = Number.NEGATIVE_INFINITY;
   let lastNotch = Number.NEGATIVE_INFINITY;
   let notches = false;
   /** The pages that the last step went to. */
   let swipe: Swipe | undefined;
+  const stroke = freshStroke();
+  let dropped = false;
+  let upright = false;
+  /** What is left of a movement that a jump ended. It is over with a pause, or when the fingers begin anew. */
+  const isRest = (x: number, y: number, time: number): boolean => {
+    const [a, b] = [Math.abs(x), Math.abs(y)];
+    const turned = upright ? a > 5 && a > 3 * b : b > 5 && b > 3 * a;
+    if (beginsStroke(stroke, a > b ? x : y, time) || turned) {
+      dropped = false;
+      stroke.spent = false;
+      upright = b > a;
+    }
+    return dropped;
+  };
   const notch = (time: number, pause: number, run: () => void) => {
     if (time - lastNotch <= pause) return;
     lastNotch = time;
     run();
   };
-  // `covered`: the pointer is over a small window that lies on the picture. Nothing scrolls up or down from there.
-  return (event, covered = false) => {
+  // Over a small window up and down belong to what scrolls inside it, and never reach the picture below.
+  const step = (event: WheelStep, cover?: WheelCover) => {
     // The browser reports a pinch as a wheel with Ctrl. The page itself must never zoom from here.
     if (event.ctrlKey) {
       event.preventDefault();
@@ -76,12 +95,18 @@ export const createWheel = (options: {
       notches = isNotch(event.deltaMode, event.deltaX || event.deltaY, event.wheelDeltaX || event.wheelDeltaY);
     }
     last = event.timeStamp;
+    // Each notch is meant by itself, so none is the rest of another.
+    const rest = !notches && isRest(x, y, event.timeStamp);
+    if (rest) event.preventDefault();
+    const rolls = () => {
+      if (y && !rest && !cover && use?.rolls?.(y)) event.preventDefault();
+    };
     const pages = use?.pages;
     // Another view opened while a trackpad still rolls out: the rest was meant for the one before and turns nothing here.
     if (pages && pages.swipe !== swipe && !begins) pages.swipe.drop(before);
     swipe = pages?.swipe;
-    if (covered || (pages?.axis === "y" && options.locked())) {
-      event.preventDefault();
+    if (cover || (pages?.axis === "y" && options.locked())) {
+      if (!cover?.scrolls || !y) event.preventDefault();
       if (pages?.axis !== "x") return;
     }
     if (pages) {
@@ -90,12 +115,22 @@ export const createWheel = (options: {
         // The year has nothing else to scroll, so its wheel never reaches the page behind it.
         if (along || pages.axis === "y") event.preventDefault();
         if (along) notch(event.timeStamp, PAGE_NOTCH, () => options.turn(along > 0 ? 1 : -1, "page"));
+        else rolls();
       } else if (pages.swipe.step(along, across, event.timeStamp) || pages.axis === "y") event.preventDefault();
+      else rolls();
       return;
     }
     if (notches && y && !x && use?.tallRows?.()) {
       event.preventDefault();
       notch(event.timeStamp, ROW_NOTCH, () => options.turn(y > 0 ? 1 : -1, "row"));
-    }
+    } else rolls();
+  };
+  return {
+    step,
+    /** A jump: what still comes of this movement does nothing. */
+    drop() {
+      dropped = true;
+      stroke.spent = true;
+    },
   };
 };

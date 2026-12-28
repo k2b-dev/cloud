@@ -64,7 +64,7 @@ const makeClient = (parent: HTMLElement, name: string, color: string, seed?: Y.D
         editor.mermaidExtension(notebookMermaidOptions),
         editor.katexExtension(),
         editor.codeFontExtension(),
-        editor.tagPillExtension("n1"),
+        editor.tagPillExtension("n1", "en"),
       ],
     }),
   });

@@ -146,6 +146,55 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
+  for (const by of ["typed", "written by another person"] as const)
+    test(`a tag with a slash that is ${by} becomes one pill, and its x removes all of it`, async () => {
+      const { page, close } = await open({ doc: "# Costs\n\nWrite here\n\nLast line" });
+      try {
+        const words = " #project/alpha for the kickoff";
+        if (by === "typed") {
+          await page.evaluate(() => window.noteHarness.placeCaret("Write here", "Write here".length));
+          await page.keyboard.type(words);
+        } else
+          await page.evaluate((words) => {
+            for (let at = 0; at < words.length; at++) window.noteHarness.peerType(`Write here${words.slice(0, at)}`, words[at]!);
+          }, words);
+        await page.locator(".cm-line", { hasText: "Last line" }).click();
+        const pill = page.locator(".cm-tag-pill");
+        await playwrightExpect(pill).toHaveText(["#project/alpha"]);
+        expect(await pill.getAttribute("href")).toBe("/app/notebooks/Book01/tags/project%2Falpha");
+        await page.locator(".nb-inline-tag").hover();
+        await page.locator(".cm-tag-remove").click();
+        expect(await text(page)).toBe("# Costs\n\nWrite here for the kickoff\n\nLast line");
+      } finally {
+        await close();
+      }
+    });
+
+  // A valid definition of a link lets the tag below begin an HTML block, and the table in it is only text. An edit in one
+  // line so decides about a table two lines below, which the edited line does not show.
+  for (const [change, link, tag, keys, before, after] of [
+    ["makes a link definition invalid", "[site]: https://example.com", '<a id="costs">', [..." our site"], 0, 1],
+    ["makes a link definition valid", "[a]: /x y", "<br>", ["Backspace", "Backspace"], 1, 0],
+  ] as const)
+    test(`an edit that ${change} above an HTML line changes the table below at once`, async () => {
+      const { page, close } = await open({
+        doc: `# Note\n\n${link}\n${tag}\n| A | B |\n| - | - |\n| 1 | 2 |\n\nLast line`,
+      });
+      try {
+        const tables = page.locator(".k2b-ste-table");
+        await playwrightExpect(page.locator(".cm-line", { hasText: "Last line" })).toBeVisible();
+        await playwrightExpect(tables).toHaveCount(before);
+        await page.evaluate((link) => window.noteHarness.placeCaret(link, link.length), link);
+        for (const key of keys) await page.keyboard.press(key === " " ? "Space" : key);
+        await playwrightExpect(tables).toHaveCount(after);
+        await page.locator(".cm-line", { hasText: "Last line" }).click();
+        await page.keyboard.type(" more");
+        await playwrightExpect(tables).toHaveCount(after);
+      } finally {
+        await close();
+      }
+    });
+
   test("tag actions on touch pick an existing tag, never apply a stale choice and honor lost write access", async () => {
     const doc = "Start\n\n#green #blue\n\nEnd";
     const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 }, colorScheme: "dark" } });
@@ -361,6 +410,37 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.press("ControlOrMeta+Shift+s");
       await waitForText(page, "| ~~Design~~ |");
       expect(await activeCell(page)).toBe("1,0");
+    } finally {
+      await close();
+    }
+  });
+
+  test("a selection keeps its colors in the text, a cell and the source of a table, without a rule for all below the focus", async () => {
+    const { page, close } = await open();
+    try {
+      const color = (selector: string) =>
+        page.evaluate((selector) => {
+          const probe = document.body.appendChild(document.createElement("div"));
+          probe.style.backgroundColor = "Highlight";
+          const highlight = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          const { backgroundColor } = getComputedStyle(document.querySelector(selector)!, "::selection");
+          return backgroundColor === highlight ? "Highlight" : backgroundColor;
+        }, selector);
+      await cell(page, 1, 0).click();
+      await settled(page);
+      expect(await color(".k2b-ste-cell:focus")).toBe("Highlight");
+      expect(await color(".cm-line")).toBe("rgba(0, 0, 0, 0)");
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
+      await page.locator(".k2b-ste-table-source .cm-focused").waitFor();
+      await settled(page);
+      expect(await color(".k2b-ste-table-source .cm-line")).toBe("Highlight");
+      // Such a rule makes the browser style the whole note again whenever the focus leaves the text.
+      const wide = await page.evaluate(() =>
+        [...document.querySelectorAll("style")].flatMap((style) => style.textContent!.match(/^.*:focus ::selection.*$/gm) ?? []),
+      );
+      expect(wide).toEqual([]);
     } finally {
       await close();
     }
@@ -613,6 +693,188 @@ describe("Notebook on the shared text editor", () => {
       // including the unchanged fence and indentation, after the real input lands.
       await waitForText(page, "def f():\n    return 1");
       expect(await text(page)).toBe("```python\ndef f():\n    return 1\n```");
+    } finally {
+      await close();
+    }
+  });
+
+  const addressDoc = [
+    "| Item | Price | Count | Sum |",
+    "| --- | --- | --- | --- |",
+    "| Oak | 3 | 2 | =B2*C2 |",
+    "| Ash | 5 | 4 | =B3*C3 |",
+    "| All | | | =SUM(D2:D3) |",
+  ].join("\n");
+  const menuAction = async (page: Page, row: number, column: number, name: string) => {
+    await cell(page, row, column).click();
+    await toolbarButton(page, "Edit table").click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+
+  test("addresses follow their cells through every action, next to another person, and undo leads back to the start", async () => {
+    const { page, close } = await open({ doc: addressDoc });
+    try {
+      expect(await cell(page, 3, 3).textContent()).toContain("26");
+      // Type at once after the click, and act at once after typing.
+      await cell(page, 2, 2).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("10");
+      await page.evaluate(() => window.noteHarness.peerType("| Oak", " board"));
+      await menuAction(page, 2, 1, "Insert column left");
+      await waitForText(page, "=SUM(E2:E3)");
+      expect(await text(page)).toContain("=C2*D2");
+      expect(await cell(page, 3, 4).textContent()).toContain("56");
+      await menuAction(page, 1, 2, "Delete column");
+      await waitForText(page, "=SUM(D2:D3)");
+      expect(await text(page)).toContain("| Oak board |   | 2 | =#REF!*C2 |");
+      await menuAction(page, 2, 0, "Insert row above");
+      await waitForText(page, "=SUM(D2:D4)");
+      expect(await text(page)).toContain("=#REF!*C4");
+      for (let steps = 0; steps < 4; steps++) await page.evaluate(() => window.noteHarness.undo());
+      await page.waitForFunction((value) => window.noteHarness.text() === value, addressDoc.replace("Oak", "Oak board"));
+      expect(await cell(page, 3, 3).textContent()).toContain("26");
+    } finally {
+      await close();
+    }
+  });
+
+  const titleDoc = "| Item | Price | Count | Sum |\n| --- | --- | --- | --- |\n| Oak | 3 | 4 | =Price*Count |";
+
+  test("one undo after a pause takes back a title and its formulas, and moving a header keeps formulas on their column", async () => {
+    const { page, close } = await open({ doc: titleDoc });
+    try {
+      const renamed = "| Item | Cost | Count | Sum |\n| --- | --- | --- | --- |\n| Oak | 3 | 4 | =Cost*Count |";
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Cost");
+      // Longer than the pause that starts a new step while typing.
+      await page.waitForTimeout(900);
+      await cell(page, 1, 0).click();
+      await waitForText(page, renamed);
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForFunction((value) => window.noteHarness.text() === value, titleDoc);
+
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("Alt+ArrowRight");
+      await waitForText(page, "| Item | Count | Price | Sum |");
+      await cell(page, 1, 0).click();
+      await page.evaluate(() => window.noteHarness.settle());
+      expect(await text(page)).toContain("| Oak | 4 | 3 | =Price*Count |");
+      await page.evaluate(() => window.noteHarness.undo());
+      await page.waitForFunction((value) => window.noteHarness.text() === value, titleDoc);
+
+      // At once after typing: the server gets the title before it moves the column.
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Cost");
+      await page.keyboard.press("Alt+ArrowRight");
+      await waitForText(page, "| Item | Count | Cost | Sum |");
+      await cell(page, 1, 0).click();
+      await page.evaluate(() => window.noteHarness.settle());
+      expect(await text(page)).toContain("| Oak | 4 | 3 | =Cost*Count |");
+      expect(await cell(page, 1, 3).textContent()).toContain("12");
+      await page.evaluate(() => window.noteHarness.undo());
+      expect(await text(page)).toBe(renamed);
+      // The move wrote the cells anew, and the title is still taken back.
+      await page.evaluate(() => window.noteHarness.undo());
+      expect(await text(page)).toBe(titleDoc);
+    } finally {
+      await close();
+    }
+  });
+
+  test("undo leads back over a deleted row and a new column, and over a typed price, a moved row and a new title", async () => {
+    const header = "| Item | Price | Count | Sum |\n| --- | --- | --- | --- |\n";
+    const doc = `${header}| Oak | 3 | 2 | =B2*C2 |\n| Ash | 5 | 4 | =B3*C3 |\n| All |  |  | =SUM(D2:D3) |`;
+    const { page, close } = await open({ doc });
+    const undoTo = async (expected: string) => {
+      await page.keyboard.press("ControlOrMeta+z");
+      await waitForText(page, expected);
+      await page.evaluate(() => window.noteHarness.settle());
+    };
+    try {
+      await menuAction(page, 1, 0, "Delete row");
+      await waitForText(page, "| All |  |  | =SUM(D2:D2) |");
+      const deleted = await text(page);
+      await menuAction(page, 1, 1, "Insert column left");
+      await waitForText(page, "=SUM(E2:E2)");
+      await page.evaluate(() => window.noteHarness.settle());
+      await cell(page, 1, 0).click();
+      await undoTo(deleted);
+      await undoTo(doc);
+      expect(await cell(page, 3, 3).textContent()).toContain("26");
+
+      await cell(page, 2, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("6");
+      await page.keyboard.press("Alt+ArrowUp");
+      await waitForText(page, `${header}| Ash | 6 | 4 | =B2*C2 |`);
+      await page.evaluate(() => window.noteHarness.settle());
+      const moved = await text(page);
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Net price");
+      await cell(page, 1, 0).click();
+      await waitForText(page, "| Net price |");
+      await undoTo(moved);
+      await undoTo("| Ash | 6 | 4 | =B3*C3 |");
+      await undoTo(doc);
+      expect(await text(page)).toBe(doc);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a title follows its column while another person changes the table, and only the person who changed it renames", async () => {
+    const { page, close } = await open({ doc: titleDoc });
+    try {
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Co");
+      await page.evaluate(() => window.noteHarness.peerTable("colLeft", 0));
+      await waitForText(page, "| Item | Co | Count | Sum |");
+      await page.keyboard.type("st");
+      await page.keyboard.press("Tab");
+      await waitForText(page, "| Oak | 3 | 4 | =Cost*Count |");
+      await playwrightExpect(cell(page, 1, 4)).toContainText("12");
+      await page.evaluate(() => window.noteHarness.undo());
+      expect(await text(page)).toBe(
+        "|   | Item | Price | Count | Sum |\n| --- | --- | --- | --- | --- |\n|   | Oak | 3 | 4 | =Price*Count |",
+      );
+
+      // Only looking at the title while the other person types in it changes no formula.
+      await cell(page, 0, 2).click();
+      await page.evaluate(() => window.noteHarness.peerReplace("| Price |", "| Net |"));
+      await playwrightExpect(cell(page, 0, 2)).toHaveText("Net");
+      await cell(page, 1, 1).click();
+      await page.evaluate(() => window.noteHarness.settle());
+      expect(await text(page)).toContain("| Net | Count | Sum |");
+      expect(await text(page)).toContain("=Price*Count");
+    } finally {
+      await close();
+    }
+  });
+
+  test("a renamed column keeps its formulas, and a new function completes in the cell", async () => {
+    const { page, close } = await open();
+    try {
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Hours spent");
+      await cell(page, 2, 0).click();
+      await waitForText(page, "=`Hours spent`*50");
+      expect(await cell(page, 1, 2).textContent()).toContain("100");
+      await cell(page, 1, 2).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("=PRODU");
+      await page.getByRole("option", { name: /^PRODUCT.*PRODUCT\(D2:D5\)/ }).waitFor();
+      await page.waitForTimeout(100);
+      await page.keyboard.press("Enter");
+      await waitForText(page, "=PRODUCT(");
+      await page.keyboard.type("B2:B2");
+      await page.keyboard.press("Escape");
+      await waitForText(page, "=PRODUCT(B2:B2)");
+      await playwrightExpect(cell(page, 1, 2)).toContainText("2");
     } finally {
       await close();
     }

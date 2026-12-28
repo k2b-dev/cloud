@@ -45,6 +45,7 @@ import { CreateItemTemplateSchema, DeadlineInputSchema, TemplateWeekdaySchema } 
 import type { EventInvitationContext, EventInvitationDraft } from "./integration";
 import { hasEscapedLineBreak } from "./lib/escaped-line-break";
 import { describeTemplateDateRule, formatTemplateDate, localNow, proposeTemplateDates } from "./presentation/item-templates";
+import type { RecurrenceRemoval } from "./recurrence-contracts";
 import type { TaskWork } from "./work-contracts";
 
 const SHORT_ID = /^[0-9A-Za-z]{6}$/;
@@ -1083,13 +1084,83 @@ function spacesCommands(locale?: string) {
       command("rm", {
         summary: t({ en: "Delete an item", de: "Einen Eintrag löschen" }),
         args: itemArg,
-        flags: yesFlag({ en: "Confirm the deletion", de: "Löschen bestätigen" }),
+        flags: {
+          ...yesFlag({ en: "Confirm the deletion", de: "Löschen bestätigen" }),
+          occurrence: flag.string({
+            valueLabel: "time",
+            description: t({
+              en: "Delete only this event of a series: its time in the series (ISO)",
+              de: "Nur diesen Termin einer Serie löschen: seine Zeit in der Serie (ISO)",
+            }),
+          }),
+          following: flag.boolean({
+            description: t({
+              en: "With --occurrence, also delete all following events",
+              de: "Mit --occurrence auch alle folgenden Termine löschen",
+            }),
+          }),
+        },
         async run({ ctx, args, flags }) {
-          requireYes(flags.yes);
+          const { occurrence, following, yes } = flags;
+          if (following && !occurrence)
+            throw new Error(t({ en: "--following needs --occurrence.", de: "--following braucht --occurrence." }));
+          if (occurrence && Number.isNaN(Date.parse(occurrence)))
+            throw new Error(t({ en: "--occurrence needs a date and time.", de: "--occurrence braucht Datum und Uhrzeit." }));
           const item = await resolveItem(ctx, args.item);
+          // What goes away, for the question and the answer alike.
+          // A changed event has a title of its own, which is not the name of its series.
+          const what = occurrence
+            ? following
+              ? t({ en: "all events of the series from this one on:", de: "alle Termine der Serie ab diesem:" })
+              : t({ en: "one event of the series", de: "einen Termin der Serie" })
+            : item.recurrence
+              ? t({
+                  en: "the series with all its events, also changed ones,",
+                  de: "die Serie mit allen Terminen, auch geänderten,",
+                })
+              : item.recurringEventId
+                ? t({ en: "only one event of a series:", de: "nur einen Termin einer Serie:" })
+                : null;
+          if (!yes)
+            throw new Error(
+              what
+                ? t({
+                    en: `Refusing without confirmation. This deletes ${what} "${item.title}". Pass --yes.`,
+                    de: `Abgebrochen ohne Bestätigung. Das löscht ${what} „${item.title}“. Übergib --yes.`,
+                  })
+                : t({ en: "Refusing without confirmation. Pass --yes.", de: "Abgebrochen ohne Bestätigung. Übergib --yes." }),
+            );
+          if (occurrence) {
+            // A changed event of the series names the series and its own original time.
+            const seriesId = item.recurringEventId ?? item.id;
+            if (item.recurringEventId && Date.parse(item.recurrenceId ?? "") !== Date.parse(occurrence))
+              throw new Error(
+                t({
+                  en: `This changed event has the time ${item.recurrenceId} in its series.`,
+                  de: `Dieser geänderte Termin hat in seiner Serie die Zeit ${item.recurrenceId}.`,
+                }),
+              );
+            const removal = await send<RecurrenceRemoval>(ctx, "POST", itemApi({ ...item, id: seriesId }, "/recurrence/remove"), {
+              recurrenceId: new Date(occurrence).toISOString(),
+              scope: following ? "following" : "this",
+            });
+            if (printStructured(ctx, { ...removal, series: { id: seriesId, spaceId: item.spaceId, title: item.title } })) return;
+            ctx.print(
+              !removal.removed
+                ? t({ en: "Nothing changed: already deleted.", de: "Nichts geändert: schon gelöscht." })
+                : removal.seriesDeleted
+                  ? `${t({ en: "Deleted the series with all its events:", de: "Serie mit allen Terminen gelöscht:" })} ${item.title}`
+                  : `${t({ en: "Deleted", de: "Gelöscht:" })} ${what} "${item.title}"`,
+            );
+            return;
+          }
           await readApi<unknown>(ctx, itemApi(item), { method: "DELETE" });
           if (!printStructured(ctx, { deleted: { id: item.id, spaceId: item.spaceId, title: item.title } }))
-            ctx.print(`${t({ en: "Deleted", de: "Gelöscht" })} ${item.title} (${item.id})`);
+            ctx.print(
+              what
+                ? `${t({ en: "Deleted", de: "Gelöscht:" })} ${what} "${item.title}" (${item.id})`
+                : `${t({ en: "Deleted", de: "Gelöscht" })} ${item.title} (${item.id})`,
+            );
         },
       }),
 

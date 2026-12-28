@@ -1,4 +1,5 @@
 import { i18n } from "@k2b/stdlib";
+import type { VersionRetention } from "../../contracts";
 
 /** The words of the Files administration on v2 (cloud-dev/files-admin-v2 v2). */
 export const filesAdminMessages = i18n.define({
@@ -344,6 +345,32 @@ export const filesAdminMessages = i18n.define({
       internalUrlHint: "How Files reaches Collabora from the server.",
       wopiOrigin: "Address of Files for Collabora",
       wopiOriginHint: "How Collabora reaches Files.",
+      versionsTitle: "Versions",
+      versionsScope:
+        "How many versions of a file in object storage stay. The numbers apply to every storage there, also to archived ones and to files in the trash. For files on a file server, that server decides.",
+      versionsLast: "Last versions",
+      versionsLastHint: "However close together they were saved. At least one stays.",
+      versionsDays: "Days",
+      versionsDaysHint: "The newest version of each day.",
+      versionsWeeks: "Weeks",
+      versionsWeeksHint: "The newest version of each week.",
+      versionsMonths: "Months",
+      versionsMonthsHint: "The newest version of each month.",
+      versionsRange: ({ min, max }: { min: number; max: number }) => `${min} to ${max}`,
+      versionsInvalid: ({ min, max }: { min: number; max: number }) => `Enter a whole number from ${min} to ${max}.`,
+      versionsNoRule: "Correct the numbers above to see which versions stay.",
+      versionsUnreadable:
+        "The saved numbers cannot be read, so no version is removed at the moment. Enter new numbers, or leave the fields empty to keep what is saved.",
+      versionsChangedShort: "The numbers of the versions have changed.",
+      versionsChanged:
+        "Somebody changed the numbers of the versions meanwhile. The page now shows what is saved, with your open changes. Check the numbers, then save.",
+      versionsChangedSaved:
+        "Somebody changed the numbers of the versions meanwhile. The page now shows what is saved. There is nothing left to save.",
+      noAnswer: "No answer came.",
+      saveUnsure: "It is not certain that everything is saved, so save once more.",
+      versionsLower: "Once you save, Files removes the versions that no longer fit, also of files that nobody edits.",
+      versionsBucket: ({ days }: { days: number }) =>
+        `Removed versions leave the bucket only after ${days === 1 ? "1 day" : `${days} days`}, as set under “Keep deleted objects (days)”.`,
       activityKeep: "Keep for",
       activityKeepHint: "Who changed which file how. Files deletes older entries automatically.",
       days: "days",
@@ -354,7 +381,8 @@ export const filesAdminMessages = i18n.define({
         "Usually it was saved with another APP_SECRET. Files runs with the default values below until then. Enter all values and the Filegate token again and save, or reset the configuration. Both apply to all Files instances.",
       resetConfiguration: "Reset configuration",
       resetQuestion: "Reset the configuration of Files?",
-      resetText: "All values go back to their defaults and the stored token is removed. This applies to all Files instances.",
+      resetText: ({ last, days, weeks, months }: VersionRetention) =>
+        `All values go back to their defaults and the stored token is removed. The versions go back to ${last} last versions, ${days} days, ${weeks} weeks and ${months} months; versions that no longer fit are removed. This applies to all Files instances.`,
     },
     de: {
       storages: "Ablagen",
@@ -683,6 +711,32 @@ export const filesAdminMessages = i18n.define({
       internalUrlHint: "So erreicht Dateien Collabora vom Server aus.",
       wopiOrigin: "Adresse von Dateien für Collabora",
       wopiOriginHint: "So erreicht Collabora Dateien.",
+      versionsTitle: "Versionen",
+      versionsScope:
+        "Wie viele Versionen einer Datei im Objektspeicher bleiben. Die Zahlen gelten für jede Ablage dort, auch für archivierte und für Dateien im Papierkorb. Für Dateien auf einem Dateiserver bestimmt das dieser Server.",
+      versionsLast: "Letzte Versionen",
+      versionsLastHint: "Egal, wie dicht sie aufeinander folgen. Mindestens eine bleibt.",
+      versionsDays: "Tage",
+      versionsDaysHint: "Die neueste Version jedes Tages.",
+      versionsWeeks: "Wochen",
+      versionsWeeksHint: "Die neueste Version jeder Woche.",
+      versionsMonths: "Monate",
+      versionsMonthsHint: "Die neueste Version jedes Monats.",
+      versionsRange: ({ min, max }) => `${min} bis ${max}`,
+      versionsInvalid: ({ min, max }) => `Gib eine ganze Zahl von ${min} bis ${max} ein.`,
+      versionsNoRule: "Korrigiere die Zahlen oben, um zu sehen, welche Versionen bleiben.",
+      versionsUnreadable:
+        "Die gespeicherten Zahlen sind nicht lesbar, deshalb wird zurzeit keine Version entfernt. Gib neue Zahlen ein, oder lass die Felder leer, um die gespeicherten zu behalten.",
+      versionsChangedShort: "Die Zahlen der Versionen haben sich geändert.",
+      versionsChanged:
+        "Jemand hat die Zahlen der Versionen inzwischen geändert. Die Seite zeigt jetzt, was gespeichert ist, und deine offenen Änderungen. Prüfe die Zahlen, dann speichere.",
+      versionsChangedSaved:
+        "Jemand hat die Zahlen der Versionen inzwischen geändert. Die Seite zeigt jetzt, was gespeichert ist. Es ist nichts mehr zu speichern.",
+      noAnswer: "Es kam keine Antwort.",
+      saveUnsure: "Es ist nicht sicher, ob alles gespeichert ist, also speichere noch einmal.",
+      versionsLower: "Nach dem Speichern entfernt Dateien die Versionen, die nicht mehr passen, auch von Dateien, die niemand bearbeitet.",
+      versionsBucket: ({ days }) =>
+        `Entfernte Versionen verlassen den Bucket erst nach ${days === 1 ? "1 Tag" : `${days} Tagen`}, wie unter „Gelöschte Objekte aufbewahren (Tage)“ eingestellt.`,
       activityKeep: "Aufbewahren für",
       activityKeepHint: "Wer welche Datei wie geändert hat. Ältere Einträge löscht Dateien automatisch.",
       days: "Tage",
@@ -693,8 +747,8 @@ export const filesAdminMessages = i18n.define({
         "Meist wurde sie mit einem anderen APP_SECRET gespeichert. Dateien läuft bis dahin mit den Standardwerten unten. Gib alle Werte und den Filegate-Token neu ein und speichere, oder setze die Konfiguration zurück. Beides gilt für alle Dateien-Instanzen.",
       resetConfiguration: "Konfiguration zurücksetzen",
       resetQuestion: "Konfiguration von Dateien zurücksetzen?",
-      resetText:
-        "Alle Werte gehen auf ihre Standards zurück, und der gespeicherte Token wird entfernt. Das gilt für alle Dateien-Instanzen.",
+      resetText: ({ last, days, weeks, months }) =>
+        `Alle Werte gehen auf ihre Standards zurück, und der gespeicherte Token wird entfernt. Die Versionen gehen zurück auf ${last} letzte Versionen, ${days} Tage, ${weeks} Wochen und ${months} Monate; Versionen, die nicht mehr passen, werden entfernt. Das gilt für alle Dateien-Instanzen.`,
     },
   },
 });

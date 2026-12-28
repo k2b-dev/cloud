@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
-import { axeFindings, type CalendarPages, calendarPages, swing, swingDown } from "../../../test/time-calendar-page";
+import { axeFaultsInBothThemes, type CalendarPages, calendarPages, swing, swingDown } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { yearSize } from "./year-size";
 
@@ -624,9 +624,9 @@ test("less motion: another year is there at once", async () => {
 
 test("the year passes axe, light and dark, large and on a phone", async () => {
   await pages.open(scene(), WIDE, async (page) => {
-    expect(await axeFindings(page)).toEqual([]);
+    expect(await axeFaultsInBothThemes(page)).toEqual([]);
     await page.setViewportSize({ width: 390, height: 780 });
     await rested(page);
-    expect(await axeFindings(page)).toEqual([]);
+    expect(await axeFaultsInBothThemes(page)).toEqual([]);
   });
 }, 60_000);

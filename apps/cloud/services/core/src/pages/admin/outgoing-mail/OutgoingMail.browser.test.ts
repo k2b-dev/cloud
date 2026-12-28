@@ -422,3 +422,49 @@ for (const label of ["Cancel mail", "Cancel batch"] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+// A mail that carries access says why its content is missing, before and after it is sent, and offers nothing to open.
+for (const locale of ["en", "de"] as const)
+  for (const width of [1440, 390])
+    test(`a mail that carries access names the reason, ${locale}, ${width} px`, async () => {
+      const words = {
+        en: {
+          waiting: "This mail gives access to an account. Cloud never shows its content and removes it once the mail is sent or given up.",
+          removed: "The content was removed because this mail gave access to an account.",
+          show: "Show content",
+          hint: "Reading the content is recorded in the audit log.",
+        },
+        de: {
+          waiting:
+            "Diese Mail gibt Zugang zu einem Konto. Cloud zeigt ihren Inhalt nie an und entfernt ihn, sobald sie verschickt oder aufgegeben ist.",
+          removed: "Der Inhalt wurde entfernt, weil diese Mail Zugang zu einem Konto gab.",
+          show: "Inhalt anzeigen",
+          hint: "Das Lesen des Inhalts wird im Audit-Log festgehalten.",
+        },
+      }[locale];
+      fixture.addAccessMail();
+      const open = async (id: string) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`${fixture.url}/admin/outgoing-mail/log?message=${id}&locale=${locale}`);
+        await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+      };
+      const shots = process.env.CLOUD_OUTGOING_MAIL_SHOTS;
+      for (const [id, name, reason] of [
+        ["eeeeeeee-0000-4000-8000-000000000001", "waiting", words.waiting],
+        ["eeeeeeee-0000-4000-8000-000000000002", "sent", words.removed],
+      ] as const) {
+        await open(id);
+        const text = page.getByText(reason, { exact: true }).filter({ visible: true });
+        await text.waitFor();
+        await text.scrollIntoViewIfNeeded();
+        expect(await button(words.show).count()).toBe(0);
+        expect(await page.getByText(words.hint, { exact: true }).filter({ visible: true }).count()).toBe(0);
+        expect((await measureV2Layout(page, { root: "main.k2-ui" })).problems).toEqual([]);
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/${name}-${locale}-${width}.png` });
+      }
+      // An ordinary mail still offers its content.
+      await open("aaaaaaaa-0000-4000-8000-000000000001");
+      await button(words.show).waitFor();
+      expect(errors).toEqual([]);
+    }, 30_000);

@@ -22,6 +22,7 @@ import {
   EditorState,
   type Extension,
   Facet,
+  MapMode,
   Prec,
   StateEffect,
   StateField,
@@ -35,6 +36,7 @@ import { type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
 import { textEditorMessages } from "./messages";
+import { scanTables, type TableScan, tableIssues } from "./table-scan";
 
 export type TableTarget = { tableFrom: number; rowFrom: number; columnFrom: number; row: number; column: number };
 /** Resolve a server-returned identity against the current document immediately before focus. */
@@ -43,6 +45,8 @@ export type TableHost = {
   undo: () => void;
   redo: () => void;
   boundary: () => void;
+  /** Opens an undo step; the returned function closes it as one, whatever pauses or other people's changes came between. */
+  groupUndo?: () => () => void;
   cellLabel: (row: number, column: number, name?: string) => string;
   sourceLabels?: () => {
     edit: string;
@@ -61,6 +65,8 @@ export type TableHost = {
     complete?: string;
   };
   actionLabel?: (action: "rowMenu" | "columnMenu" | "addRow" | "addColumn" | "emptyCell") => string;
+  /** The editor is read-only only until its document has opened: a grid keeps the look of an editable one until then. */
+  settling?: () => boolean;
   /** Respect a host's personal Tab-for-focus preference inside cells too. */
   tabMovesFocus?: () => boolean;
   /** Capture durable anchors synchronously, then send the action to the owning server. */
@@ -84,24 +90,13 @@ export type TableHost = {
   maxPasteCells: number;
   /** App-owned presentation, e.g. formula results. Called only outside the active cell. */
   renderCell?: (element: HTMLElement, raw: string, table: T.Table, row: number, column: number) => void;
+  /** An app with formulas edits them where rows or columns change their place or a column gets another title. */
+  formulas?: {
+    move: T.MoveFormulas;
+    rename: T.RenameFormulas;
+  };
 };
-export type MenuAction =
-  | "completeColumns"
-  | "rowAbove"
-  | "rowBelow"
-  | "colLeft"
-  | "colRight"
-  | "deleteRow"
-  | "deleteCol"
-  | "moveRowUp"
-  | "moveRowDown"
-  | "moveColLeft"
-  | "moveColRight"
-  | "toggleHeader"
-  | "deleteTable"
-  | "alignLeft"
-  | "alignCenter"
-  | "alignRight";
+export type MenuAction = T.MenuAction;
 
 export const tableHost = Facet.define<TableHost, TableHost | null>({ combine: (v) => v[0] ?? null });
 
@@ -126,6 +121,21 @@ type Sync = {
   edges: number[];
 };
 const syncs = new WeakMap<EditorView, Sync>();
+/**
+ * The title that this person is changing. It starts with their own first change, follows the column through everything
+ * that happens to the table, and ends when they leave the cell: only then do the formulas take over the title.
+ */
+type TitleEdit = {
+  /** Where the header cell starts now. */
+  at: number;
+  /** The title before the first change, and what it is now. */
+  title: string;
+  last: string;
+  start: T.Table;
+  shown: Set<string>;
+  closeUndo?: () => void;
+};
+const titleEdits = new WeakMap<EditorView, TitleEdit>();
 // An unmaterialized ragged cell has no source identity yet. Never infer its
 // baseline from a later numeric position after another transaction changes it.
 const missingCells = new WeakMap<EditorView, { el: HTMLElement; changed: boolean }>();
@@ -134,28 +144,27 @@ const rebuilding = new WeakSet<EditorView>();
 const targeted = new WeakSet<EditorView>();
 const refreshTables = StateEffect.define<null>();
 
+const scans = new WeakMap<Text, TableScan>();
+/** One reading serves everybody who asks about the same document; every edit makes a new one. */
+const scanOf = ({ doc }: EditorState): TableScan => {
+  const scan = scans.get(doc) ?? scanTables(doc.toString());
+  scans.set(doc, scan);
+  return scan;
+};
+/** Problems in the tables of this document that must stay visible before formatted output is sent. */
+export const tableIssuesIn = (state: EditorState) => tableIssues(scanOf(state));
+
 // Browsers write a trailing or doubled space as U+00A0; a typed no-break space between words stays.
 
-const parsedTables = new WeakMap<EditorState["doc"], T.Table[]>();
 /** Shared table coordinates for this immutable document. Treat the result as read-only. */
-export const tablesIn = (state: EditorState): T.Table[] => {
-  const cached = parsedTables.get(state.doc);
-  if (cached) return cached;
-  const tables = T.findTables(state.doc.toString());
-  parsedTables.set(state.doc, tables);
-  return tables;
-};
+export const tablesIn = (state: EditorState): T.Table[] => scanOf(state).tables;
 
-const currentTable = (view: EditorView, dom: HTMLElement): T.Table | null => {
-  if (!dom.isConnected || !view.dom.contains(dom)) return null;
-  const pos = view.posAtDOM(dom);
-  return tablesIn(view.state).find((t) => pos >= t.from && pos <= t.to) ?? null;
-};
 const tableIndex = (view: EditorView, dom: HTMLElement): number => {
   if (!dom.isConnected || !view.dom.contains(dom)) return -1;
   const pos = view.posAtDOM(dom);
   return tablesIn(view.state).findIndex((t) => pos >= t.from && pos <= t.to);
 };
+const currentTable = (view: EditorView, dom: HTMLElement): T.Table | null => tablesIn(view.state)[tableIndex(view, dom)] ?? null;
 /** The grid element of the n-th table, looked up again: CodeMirror may have replaced it. */
 const findWrap = (view: EditorView, index: number): HTMLElement | null =>
   [...view.contentDOM.querySelectorAll<HTMLElement>(".k2b-ste-table")].find((el) => tableIndex(view, el) === index) ?? null;
@@ -174,6 +183,12 @@ const cellAtPos = (state: EditorState, pos: number): Hit | null => {
     }
   }
   return null;
+};
+
+/** The element that shows this cell now. */
+const elementOf = (view: EditorView, hit: Hit | null): HTMLElement | null => {
+  const wrap = hit && findWrap(view, tablesIn(view.state).indexOf(hit.table));
+  return wrap && cellAt(wrap, hit.r, hit.c);
 };
 
 const cellSurvives = (sync: Sync): boolean => {
@@ -239,29 +254,27 @@ const renderCell = (view: EditorView, element: HTMLElement, raw: string, table: 
   else element.innerHTML = renderInline(raw);
 };
 
+/** Ends the editing of a cell and draws it again. */
+const restoreCell = (view: EditorView, el: HTMLElement) => {
+  el.dataset.editing = "0";
+  const wrap = el.closest<HTMLElement>(".k2b-ste-table");
+  const table = wrap && currentTable(view, wrap);
+  if (table) renderCell(view, el, el.dataset.raw ?? "", table, Number(el.dataset.r), Number(el.dataset.c));
+};
+
 const cellAt = (dom: HTMLElement, r: number, c: number) => dom.querySelector<HTMLElement>(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`);
 
-const caretOffset = (el: HTMLElement): number => {
-  const sel = el.ownerDocument.getSelection();
-  if (!sel || !sel.rangeCount || !el.contains(sel.anchorNode)) return el.textContent?.length ?? 0;
-  const range = sel.getRangeAt(0).cloneRange();
-  range.selectNodeContents(el);
-  range.setEnd(sel.anchorNode!, sel.anchorOffset);
-  return range.toString().length;
-};
 const selectionOffsets = (el: HTMLElement): [number, number] => {
-  const selection = el.ownerDocument.getSelection();
-  const offset = (node: Node | null, at: number) => {
-    if (!node || !el.contains(node)) return caretOffset(el);
-    const range = el.ownerDocument.createRange();
+  const selection = document.getSelection();
+  const offset = (node: Node | null | undefined, at = 0) => {
+    if (!node || !el.contains(node)) return null;
+    const range = document.createRange();
     range.selectNodeContents(el);
     range.setEnd(node, at);
     return range.toString().length;
   };
-  return [
-    offset(selection?.anchorNode ?? null, selection?.anchorOffset ?? 0),
-    offset(selection?.focusNode ?? null, selection?.focusOffset ?? 0),
-  ];
+  const anchor = offset(selection?.anchorNode, selection?.anchorOffset) ?? el.textContent!.length;
+  return [anchor, offset(selection?.focusNode, selection?.focusOffset) ?? anchor];
 };
 
 const placeSelection = (el: HTMLElement, anchor: number, head = anchor) => {
@@ -278,11 +291,12 @@ const placeCaret = (el: HTMLElement, offset: number) => placeSelection(el, offse
 
 const hasHeader = (t: T.Table) => t.lines[0]!.cells.some((cell) => cell.text.length > 0);
 const firstRow = (t: T.Table) => (hasHeader(t) ? 0 : 1);
-const shapeOf = (t: T.Table) => `${T.rowCount(t)}x${width(t)}:${firstRow(t)}`;
+const shapeOf = (t: T.Table) => `${T.rowCount(t)}x${T.width(t)}:${firstRow(t)}`;
 const renderedDocuments = new WeakMap<HTMLElement, Text>();
 /** The height a table was last drawn with, handed from widget to widget while its shape stays. */
 type DrawnHeight = { shape: string; height: number | null };
 const drawnHeights = new WeakMap<HTMLElement, DrawnHeight>();
+const paddingLeft = (element: HTMLElement | null) => (element ? Number.parseFloat(getComputedStyle(element).paddingLeft) : 0);
 /**
  * How far the grid may reach left of the text: its grip gutter and the first
  * cell's padding sit there, so cell text lines up with the paragraphs. It
@@ -290,13 +304,16 @@ const drawnHeights = new WeakMap<HTMLElement, DrawnHeight>();
  */
 const bleed = (view: EditorView, wrap: HTMLElement): number => {
   const content = view.contentDOM;
-  const line = content.querySelector<HTMLElement>(".cm-line");
-  const cell = wrap.querySelector<HTMLElement>(".k2b-ste-cell");
-  const wanted =
-    Number.parseFloat(getComputedStyle(wrap).paddingLeft) +
-    (cell ? Number.parseFloat(getComputedStyle(cell).paddingLeft) : 0) -
-    (line ? Number.parseFloat(getComputedStyle(line).paddingLeft) : 0);
-  const start = content.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(content).paddingLeft);
+  // A plain line: one of a list or a quote is indented. Without any, an empty one says where the text begins.
+  let line = content.querySelector<HTMLElement>(':scope > [class="cm-line"]');
+  const probe = line ? null : wrap.appendChild(document.createElement("div"));
+  if (probe) {
+    probe.className = "cm-line";
+    line = probe;
+  }
+  const wanted = paddingLeft(wrap) + paddingLeft(wrap.querySelector(".k2b-ste-cell")) - paddingLeft(line);
+  probe?.remove();
+  const start = content.getBoundingClientRect().left + paddingLeft(content);
   let limit = 0;
   for (let element = content.parentElement; element; element = element.parentElement)
     if (getComputedStyle(element).overflowX !== "visible") {
@@ -305,7 +322,9 @@ const bleed = (view: EditorView, wrap: HTMLElement): number => {
     }
   return Math.max(0, Math.min(wanted, Math.floor(start - limit)));
 };
-const measureScroll = (view: EditorView, wrap: HTMLElement) =>
+/** The size at which a grid last got rid of an old scrollbar. */
+const settled = new WeakMap<HTMLElement, string>();
+const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
   view.requestMeasure({
     key: wrap,
     read: () => ({
@@ -317,12 +336,25 @@ const measureScroll = (view: EditorView, wrap: HTMLElement) =>
     }),
     write: ({ left, width, total, bleed, height }) => {
       if (!wrap.isConnected) return;
+      const size = `${[width, total, height]}`;
+      if (total <= width && settled.get(wrap) !== size) {
+        // When a grid fits again, WebKit can leave the lines below moved down by the height of the scrollbar that is gone.
+        // Nothing in the grid tells, so every new size makes it lay out once without a scrollbar.
+        settled.set(wrap, size);
+        wrap.style.overflowX = "hidden";
+        void wrap.offsetHeight;
+        wrap.style.overflowX = "";
+        measureScroll(view, wrap);
+      }
       const drawn = drawnHeights.get(wrap);
       // A hidden editor has no height to remember.
       if (drawn && height > 0) drawn.height = height;
       wrap.toggleAttribute("data-scrolled", left > 0);
       wrap.toggleAttribute("data-more", left + width < total - 1);
+      if (wrap.style.getPropertyValue("--k2b-ste-bleed") === `${bleed}px`) return;
       wrap.style.setProperty("--k2b-ste-bleed", `${bleed}px`);
+      // The grid has another width now, so its height and its scrollbar can be others too.
+      measureScroll(view, wrap);
     },
   });
 
@@ -354,6 +386,8 @@ class GridWidget extends WidgetType {
     drawnHeights.set(wrap, this.drawn);
     setEditable(wrap, !this.readOnly, view);
     measureScroll(view, wrap);
+    // Text in the final font can be narrower, and nothing else would measure the grid again.
+    void document.fonts?.ready.then(() => measureScroll(view, wrap));
     return wrap;
   }
   override updateDOM(dom: HTMLElement, view: EditorView) {
@@ -434,8 +468,10 @@ const sources = new WeakMap<HTMLElement, SourceSession>();
 /** A local source draft for one table. Invalid drafts never replace shared text.
  * Collaborative structure changes require the host's confirmed anchored action. */
 export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
+  if (view.state.readOnly || sources.has(wrap)) return;
+  closeTitle(view);
   const table = currentTable(view, wrap);
-  if (!table || view.state.readOnly || sources.has(wrap)) return;
+  if (!table) return;
   const host = view.state.facet(tableHost);
   const en = textEditorMessages.resolve(["en"]).t;
   const labels = host?.sourceLabels?.() ?? {
@@ -508,14 +544,11 @@ export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
   };
   const parsed = () => {
     const draft = source.state.doc.toString();
-    const tables = T.findTables(draft);
+    const scan = scanTables(draft);
+    const { tables } = scan;
+    const issues = tableIssues(scan);
     const next = tables[0];
-    return next &&
-      tables.length === 1 &&
-      next.from === 0 &&
-      next.to === draft.length &&
-      !T.inspectTableStructure(draft).extraCells &&
-      !T.inspectTableStructure(draft).missingSeparator
+    return next && tables.length === 1 && next.from === 0 && next.to === draft.length && !issues.extraCells && !issues.missingSeparator
       ? next
       : null;
   };
@@ -716,27 +749,31 @@ export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
 };
 
 const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
-  wrap.dataset.readonly = on ? "0" : "1";
+  // While the document opens, the grid keeps the look and the room of one that can be edited.
+  const looksEditable = on || view.state.facet(tableHost)?.settling?.() === true;
   const source = sources.get(wrap);
   if (source && source.editor.state.readOnly !== (!on || source.pending))
     source.editor.dispatch({ effects: source.readOnly.reconfigure(EditorState.readOnly.of(!on || source.pending)) });
   wrap.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip, .k2b-ste-table-add button").forEach((button) => {
     const structure = view.state.facet(tableHost)?.structure;
-    button.disabled = !on || (button.classList.contains("k2b-ste-addColumn") && !!structure && !structure.available());
-    button.hidden = !on;
+    // A row can already be asked for while the document opens: the host keeps the press until then.
+    const usable = button.classList.contains("k2b-ste-addRow") ? looksEditable : on;
+    button.disabled = !usable || (button.classList.contains("k2b-ste-addColumn") && !!structure && !structure.available());
+    button.hidden = !looksEditable;
   });
-  wrap.querySelector("table")?.setAttribute("aria-readonly", String(!on));
+  const grid = wrap.querySelector("table");
+  const readonly = looksEditable ? "0" : "1";
+  if (wrap.dataset.readonly !== readonly) wrap.dataset.readonly = readonly;
+  // The rest stays until this changes. A new grid does not have it yet.
+  if (grid?.getAttribute("aria-readonly") === String(!on)) return;
+  grid?.setAttribute("aria-readonly", String(!on));
   wrap.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => {
     cell.setAttribute("aria-readonly", String(!on));
     if (!on) {
       cell.contentEditable = "false";
       // Losing edit access must restore presentation and detach the mutable
       // cell baseline before later remote updates reconcile the document.
-      if (cell.dataset.editing === "1") {
-        cell.dataset.editing = "0";
-        const table = currentTable(view, wrap);
-        if (table) renderCell(view, cell, cell.dataset.raw ?? "", table, Number(cell.dataset.r), Number(cell.dataset.c));
-      }
+      if (cell.dataset.editing === "1") restoreCell(view, cell);
       if (syncs.get(view)?.el === cell) syncs.delete(view);
       if (missingCells.get(view)?.el === cell) missingCells.delete(view);
     } else {
@@ -753,10 +790,9 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   });
 };
 
-/** Grid width: the widest row, so text beyond the header's columns stays visible (never hidden). */
-const width = (t: T.Table) => t.lines.reduce((width, line) => Math.max(width, line.cells.length), t.columns);
+/** As wide as the widest row, so text beyond the header's columns stays visible (never hidden). */
 const cells = (t: T.Table) => {
-  const columns = width(t);
+  const columns = T.width(t);
   return Array.from({ length: T.rowCount(t) }, (_, r) => Array.from({ length: columns }, (_, c) => T.gridLine(t, r)?.cells[c]?.text ?? ""));
 };
 
@@ -766,98 +802,106 @@ const focusCell = (el: HTMLElement, offset: number) => {
   placeCaret(el, offset);
 };
 
-const buildGrid = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
-  const table = document.createElement("table");
+type GridText = Pick<TableHost, "cellLabel" | "actionLabel">;
+
+/**
+ * A grid's table and its add buttons. `page` draws the cells of a page without a browser: they have their content and
+ * the same box, and none of what only editing needs.
+ */
+const gridHtml = (t: T.Table, text: GridText | null, page?: (raw: string, row: number, column: number) => string): string => {
   const grid = cells(t);
-  wrap.dataset.header = String(hasHeader(t));
-  grid.forEach((row, r) => {
-    if (r < firstRow(t)) return;
-    const tr = document.createElement("tr");
-    tr.dataset.r = String(r);
-    row.forEach((raw, c) => {
-      const td = document.createElement(r === 0 ? "th" : "td");
-      td.style.textAlign = t.align[c] ?? "left";
+  const label = (action: Parameters<NonNullable<TableHost["actionLabel"]>>[0], fallback: string) =>
+    escapeHtml(text?.actionLabel?.(action) ?? fallback);
+  // Grips sit in the gutters outside the grid and stay out of the Tab order; Shift+F10 is the key path.
+  // Full icon names: icon subsets keep only the names that appear in the bundle.
+  const grip = (kind: "rowMenu" | "columnMenu", c: number) =>
+    page
+      ? ""
+      : `<button type="button" tabindex="-1" class="k2b-ste-grip k2b-ste-${kind}" data-c="${c}" aria-label="${label(kind, kind === "rowMenu" ? "Row menu" : "Column menu")}" aria-haspopup="menu"><i class="ti ${kind === "rowMenu" ? "ti-grip-vertical" : "ti-grip-horizontal"}" aria-hidden="true"></i></button>`;
+  const rows = grid.map((row, r) => {
+    if (r < firstRow(t)) return "";
+    const tag = r === 0 ? "th" : "td";
+    const drawn = row.map((raw, c) => {
       // A cell beyond the header's columns: email renderers drop it, so it is marked for review.
-      if (c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c) td.dataset.extra = "1";
-      const cell = document.createElement("div");
-      cell.className = "k2b-ste-cell";
-      cell.dataset.r = String(r);
-      cell.dataset.c = String(c);
-      cell.dataset.raw = raw;
-      cell.contentEditable = "plaintext-only";
-      if (cell.contentEditable !== "plaintext-only") cell.contentEditable = "true";
-      cell.spellcheck = true;
-      cell.tabIndex = -1;
-      cell.setAttribute("role", "textbox");
+      const extra = c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c ? ' data-extra="1"' : "";
+      const placeholder = r === 1 && c === 0 && !raw ? ` data-placeholder="${label("emptyCell", "Type or paste cells")}"` : "";
+      const name = text?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`;
+      // Exactly one grid entry point; internal movement uses the cell keys.
+      const entry = r === firstRow(t) && c === 0 ? 0 : -1;
       // The cell menu has no button; screen readers announce its key.
-      cell.setAttribute("aria-keyshortcuts", "Shift+F10");
-      cell.setAttribute(
-        "aria-label",
-        view.state.facet(tableHost)?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`,
-      );
-      if (r === 1 && c === 0 && !raw)
-        cell.dataset.placeholder = view.state.facet(tableHost)?.actionLabel?.("emptyCell") ?? "Type or paste cells";
-      renderCell(view, cell, raw, t, r, c);
-      wire(view, cell, wrap);
-      td.setAttribute("role", r === 0 ? "columnheader" : "gridcell");
-      td.append(cell);
-      // Grips sit in the gutters outside the grid and stay out of the Tab order; Shift+F10 is the key path.
-      const grip = (kind: "rowMenu" | "columnMenu") => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.tabIndex = -1;
-        button.className = `k2b-ste-grip k2b-ste-${kind}`;
-        button.dataset.c = String(c);
-        button.setAttribute(
-          "aria-label",
-          view.state.facet(tableHost)?.actionLabel?.(kind) ?? (kind === "rowMenu" ? "Row menu" : "Column menu"),
-        );
-        button.setAttribute("aria-haspopup", "menu");
-        // Full icon names: icon subsets keep only the names that appear in the bundle.
-        button.innerHTML = `<i class="ti ${kind === "rowMenu" ? "ti-grip-vertical" : "ti-grip-horizontal"}" aria-hidden="true"></i>`;
-        button.onmousedown = (event) => event.preventDefault();
-        button.onclick = () => {
-          cell.focus({ preventScroll: true });
-          wrap.dispatchEvent(
-            new CustomEvent("k2b-ste-cell-menu", {
-              bubbles: true,
-              detail: { cell, anchor: button, scope: kind === "rowMenu" ? "row" : "column" },
-            }),
-          );
-        };
-        td.append(button);
-      };
-      if (c === 0) grip("rowMenu");
-      if (r === firstRow(t)) grip("columnMenu");
-      tr.append(td);
+      const editing = page
+        ? ""
+        : ` data-r="${r}" data-c="${c}" data-raw="${escapeHtml(raw)}" spellcheck="true" tabindex="${entry}" role="textbox" aria-keyshortcuts="Shift+F10" aria-label="${escapeHtml(name)}"`;
+      const role = page ? "" : ` role="${r === 0 ? "columnheader" : "gridcell"}"`;
+      return `<${tag} style="text-align: ${t.align[c] ?? "left"}"${extra}${role}><div class="k2b-ste-cell"${editing}${placeholder}>${page?.(raw, r, c) ?? ""}</div>${c === 0 ? grip("rowMenu", c) : ""}${r === firstRow(t) ? grip("columnMenu", c) : ""}</${tag}>`;
     });
-    tr.setAttribute("role", "row");
-    table.append(tr);
+    return page ? `<tr>${drawn.join("")}</tr>` : `<tr data-r="${r}" role="row">${drawn.join("")}</tr>`;
   });
-  table.setAttribute("role", "grid");
-  // Exactly one grid entry point; internal movement uses the cell keys.
-  const first = table.querySelector<HTMLElement>(".k2b-ste-cell");
-  if (first) first.tabIndex = 0;
-  const footer = document.createElement("div");
-  footer.className = "k2b-ste-table-add";
+  const plus = '<i class="ti ti-plus" aria-hidden="true"></i>';
+  const row = label("addRow", "Row");
+  // The parser of a page puts rows into a table body of its own.
+  return `<table${page ? "" : ' role="grid"'}><tbody>${rows.join("")}</tbody></table><div class="k2b-ste-table-add"><button type="button" class="k2b-ste-addRow" aria-label="+ ${row}">${plus}${row}</button><button type="button" class="k2b-ste-addColumn"${page ? " disabled" : ""} aria-label="${label("addColumn", "Column")}">${plus}</button></div>`;
+};
+
+/**
+ * The grid as a page without a browser shows it, for `tablesIn` of the same text. `editable` keeps the room of the add
+ * buttons in a text the person may write in; they work once the editor has taken over.
+ */
+export const tableGridHtml = (
+  t: T.Table,
+  options: { editable: boolean; locale: string; cellHtml: (raw: string, table: T.Table, row: number, column: number) => string },
+): string => {
+  const text = textEditorMessages.resolve([options.locale]).t;
+  const html = gridHtml(
+    t,
+    { cellLabel: (row, column, name) => text.cellLabel({ row, column, name }), actionLabel: (action) => text[action] },
+    (raw, row, column) => options.cellHtml(raw, t, row, column),
+  );
+  return `<div class="k2b-ste-table" data-header="${hasHeader(t)}" data-readonly="${options.editable ? 0 : 1}">${html}</div>`;
+};
+
+/** What the bar above the editor says about the tables of `doc`, for a page without a browser; `null` when all are sound. */
+export const tableCheck = (doc: string, locale: string): { text: string; detail: string; action: string } | null => {
+  const { extraCells, missingSeparator } = T.inspectTableStructure(doc);
+  if (!extraCells && !missingSeparator) return null;
+  const { t } = textEditorMessages.resolve([locale]);
+  return missingSeparator
+    ? { text: t.checkTable, detail: t.checkSeparatorDetail, action: t.reviewMarkdown }
+    : { text: t.checkTable, detail: t.checkTableDetail, action: t.completeColumns };
+};
+
+const buildGrid = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
+  const template = document.createElement("template");
+  template.innerHTML = gridHtml(t, view.state.facet(tableHost));
+  const fragment = document.importNode(template.content, true);
+  wrap.dataset.header = String(hasHeader(t));
+  fragment.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => {
+    cell.contentEditable = "plaintext-only";
+    if (cell.contentEditable !== "plaintext-only") cell.contentEditable = "true";
+    renderCell(view, cell, cell.dataset.raw ?? "", t, Number(cell.dataset.r), Number(cell.dataset.c));
+    wire(view, cell, wrap);
+    cell.parentElement!.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip").forEach((button) => {
+      button.onmousedown = (event) => event.preventDefault();
+      button.onclick = () => {
+        cell.focus({ preventScroll: true });
+        wrap.dispatchEvent(
+          new CustomEvent("k2b-ste-cell-menu", {
+            bubbles: true,
+            detail: { cell, anchor: button, scope: button.classList.contains("k2b-ste-rowMenu") ? "row" : "column" },
+          }),
+        );
+      };
+    });
+  });
   for (const action of ["addRow", "addColumn"] as const) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `k2b-ste-${action}`;
-    const label = view.state.facet(tableHost)?.actionLabel?.(action) ?? (action === "addRow" ? "Row" : "Column");
-    button.innerHTML = '<i class="ti ti-plus" aria-hidden="true"></i>';
-    if (action === "addRow") button.append(label);
-    button.setAttribute("aria-label", action === "addRow" ? `+ ${label}` : label);
+    const button = fragment.querySelector<HTMLButtonElement>(`.k2b-ste-table-add .k2b-ste-${action}`)!;
     button.onmousedown = (event) => event.preventDefault();
     button.onclick = () => {
       const current = currentTable(view, wrap);
       if (current)
         runTableAction(view, current.from, T.rowCount(current) - 1, current.columns - 1, action === "addRow" ? "rowBelow" : "colRight");
     };
-    footer.append(button);
   }
-  const fragment = document.createDocumentFragment();
-  fragment.append(table, footer);
   return fragment;
 };
 
@@ -868,11 +912,21 @@ const patchGrid = (view: EditorView, t: T.Table, dom: HTMLElement, refreshPresen
     const c = Number(el.dataset.c);
     const raw = grid[r]?.[c] ?? "";
     const parent = el.parentElement as HTMLElement;
-    parent.style.textAlign = t.align[c] ?? "left";
-    el.setAttribute("aria-label", view.state.facet(tableHost)?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`);
-    if (c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c) parent.dataset.extra = "1";
-    else delete parent.dataset.extra;
-    if (el.dataset.raw === raw && !(refreshPresentation && view.state.facet(tableHost)?.renderCell)) return;
+    const align = t.align[c] ?? "left";
+    if (parent.style.textAlign !== align) parent.style.textAlign = align;
+    const label = view.state.facet(tableHost)?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`;
+    if (el.getAttribute("aria-label") !== label) el.setAttribute("aria-label", label);
+    const extra = c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c;
+    parent.toggleAttribute("data-extra", extra);
+    if (el.dataset.raw === raw) {
+      if (!refreshPresentation || !view.state.facet(tableHost)?.renderCell) return;
+      // The host may read more than this cell, so every result is made again. Only another one changes the page.
+      if (el.dataset.editing !== "1") {
+        const next = el.cloneNode(false) as HTMLElement;
+        renderCell(view, next, raw, t, r, c);
+        if (next.isEqualNode(el)) return;
+      }
+    }
     el.dataset.raw = raw;
     if (el.dataset.editing === "1") {
       // The focused cell is refreshed after the update, with mapped caret (see `followChanges`).
@@ -883,7 +937,13 @@ const patchGrid = (view: EditorView, t: T.Table, dom: HTMLElement, refreshPresen
   });
 };
 
-const dispatchChanges = (view: EditorView, changes: T.Change[], structural = false, selection?: { anchor: number; head: number }) => {
+const dispatchChanges = (
+  view: EditorView,
+  changes: T.Change[],
+  structural = false,
+  selection?: { anchor: number; head: number },
+  joinsUndo = false,
+) => {
   if (!changes.length || view.state.readOnly) return false;
   const length = view.state.doc.length + changes.reduce((n, c) => n + c.insert.length - (c.to - c.from), 0);
   if (length > (view.state.facet(tableHost)?.maxLength ?? Infinity)) {
@@ -898,7 +958,8 @@ const dispatchChanges = (view: EditorView, changes: T.Change[], structural = fal
       changes: [...changes].sort((a, b) => a.from - b.from).map((change) => ({ ...change, insert: Text.of(change.insert.split("\n")) })),
       selection,
       annotations: structural ? isolateHistory.of("full") : undefined,
-      userEvent: structural ? "input.table.structure" : "input.type.table",
+      // CodeMirror's own history joins this event to the step before it, however long ago that was.
+      userEvent: joinsUndo ? "input.type.compose" : structural ? "input.table.structure" : "input.type.table",
     });
   } finally {
     targeted.delete(view);
@@ -907,14 +968,74 @@ const dispatchChanges = (view: EditorView, changes: T.Change[], structural = fal
   return true;
 };
 
+const titlesOf = (table: T.Table) => (table.lines[0]?.cells ?? []).map((cell) => T.displayCell(cell.text));
+
+/** Call before a change of the person's own in this cell. */
+const openTitle = (view: EditorView, { table, r, c, cell }: Hit) => {
+  const host = view.state.facet(tableHost);
+  if (r !== 0 || !host?.formulas) return;
+  const open = titleEdits.get(view);
+  if (open && cellAtPos(view.state, open.at)?.cell.from === cell.from) return;
+  const title = titlesOf(table)[c] ?? "";
+  titleEdits.set(view, { at: cell.from, title, last: title, start: table, shown: new Set(), closeUndo: host.groupUndo?.() });
+};
+
+/** Whether this person has changed the title and not left it, so that the next change belongs to the same step. */
+const titleChanged = (view: EditorView): boolean => {
+  const edit = titleEdits.get(view);
+  return !!edit && edit.last !== edit.title;
+};
+
+/**
+ * Finds the column again after a change. A table action may write the title of a neighbor where this one stood; then the
+ * column is where its title went. When that is not certain the edit ends, and the formulas keep a name that shows an error.
+ */
+const followTitle = (view: EditorView, edit: TitleEdit, before: EditorState, changes: ChangeDesc) => {
+  const old = cellAtPos(before, edit.at);
+  const hit = cellAtPos(view.state, changes.mapPos(edit.at, 1));
+  const line = old?.table.lines[0];
+  if (!old || !line || !hit || hit.r !== 0) return titleEdits.delete(view);
+  const titles = titlesOf(hit.table);
+  const others = titlesOf(old.table).filter((_, column) => column !== old.c);
+  const count = (list: readonly string[], title: string) => list.filter((other) => other === title).length;
+  const edge = line.leadingPipe ? line.pipes[old.c] : old.c === 0 ? undefined : line.pipes[old.c - 1];
+  const removed = edge !== undefined && changes.mapPos(edge, 1, MapMode.TrackAfter) === null;
+  let column = hit.c;
+  const title = titles[column] ?? "";
+  if (removed || (title !== edit.last && count(titles, title) - 1 < count(others, title))) {
+    if (count(titles, edit.last) <= count(others, edit.last)) return titleEdits.delete(view);
+    column = titles.indexOf(edit.last);
+  }
+  edit.at = hit.table.lines[0]!.cells[column]!.from;
+  edit.last = titles[column]!;
+  edit.shown.add(edit.last);
+};
+
+/** Formulas name a column by its title, so they take over the new one once it is complete. */
+const closeTitle = (view: EditorView): boolean => {
+  const edit = titleEdits.get(view);
+  if (!edit) return false;
+  const joinsUndo = titleChanged(view);
+  titleEdits.delete(view);
+  const hit = cellAtPos(view.state, edit.at);
+  const rename = view.state.facet(tableHost)?.formulas?.rename;
+  if (!rename || hit?.r !== 0 || view.state.readOnly) return false;
+  if (!dispatchChanges(view, rename(hit.table, hit.c, edit), false, undefined, joinsUndo)) return false;
+  edit.closeUndo?.();
+  return true;
+};
+
+/** Closes the title unless its cell still has the focus, for example after a redraw or while another window is in front. */
+const leaveTitle = (view: EditorView) => {
+  const edit = titleEdits.get(view);
+  if (edit && elementOf(view, cellAtPos(view.state, edit.at)) !== view.dom.ownerDocument.activeElement) closeTitle(view);
+};
+
 const recoverMissingCell = (view: EditorView, el: HTMLElement) => {
   const input = el.textContent ?? "";
   if (input) view.state.facet(tableHost)?.onRecovery(input);
   view.state.facet(tableHost)?.onError("cellRemoved");
-  el.dataset.editing = "0";
-  const wrap = el.closest<HTMLElement>(".k2b-ste-table");
-  const table = wrap && currentTable(view, wrap);
-  if (table) renderCell(view, el, el.dataset.raw ?? "", table, Number(el.dataset.r), Number(el.dataset.c));
+  restoreCell(view, el);
   el.blur();
 };
 
@@ -987,8 +1108,11 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   const position = (offset: number) =>
     remoteAfterLocal.mapPos(localSet.mapPos(sync.baseFrom, -1) + (localMap.offsets[offset] ?? localRaw.length), 1);
   const selection = { anchor: position(anchorOffset), head: position(headOffset) };
+  const writing = document.activeElement === el;
   sync.committing = true;
-  const accepted = dispatchChanges(view, changes, false, selection);
+  const joinsUndo = titleChanged(view);
+  openTitle(view, hit);
+  const accepted = dispatchChanges(view, changes, false, selection, joinsUndo && titleChanged(view));
   sync.committing = false;
   if (!accepted) {
     view.state.facet(tableHost)?.onRecovery(next);
@@ -999,22 +1123,17 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   // Keep the focused input's full extent, including a just-typed trailing space.
   // The Markdown parser trims padding and cannot distinguish it from that space.
   const raw = view.state.sliceDoc(from, to);
-  const current = cellAtPos(view.state, from);
-  const index = current ? tablesIn(view.state).findIndex((table) => table.from === current.table.from) : -1;
-  const currentWrap = findWrap(view, index);
-  const target = current && currentWrap && cellAt(currentWrap, current.r, current.c);
+  const target = elementOf(view, cellAtPos(view.state, from));
   if (!target) {
     syncs.delete(view);
+    // The key ended the row, as `~~~` does, or erasing its only letter. The person writes on in the text, at the caret.
+    if (writing) view.focus();
     return;
   }
   // Composition deferred reconciliation. Even a connected element may now
   // occupy another column after a same-size structural edit.
   if (target !== el) {
-    if (el.isConnected) {
-      el.dataset.editing = "0";
-      const oldTable = currentTable(view, wrap);
-      if (oldTable) renderCell(view, el, el.dataset.raw ?? "", oldTable, Number(el.dataset.r), Number(el.dataset.c));
-    }
+    if (el.isConnected) restoreCell(view, el);
     focusCell(target, 0);
   }
   target.dataset.raw = raw;
@@ -1036,6 +1155,8 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
 /** After every update: track changes for the focused cell, refresh it, or refocus it after a rebuild. */
 const followChanges = EditorView.updateListener.of((update) => {
   const view = update.view;
+  const title = titleEdits.get(view);
+  if (title && update.docChanged) followTitle(view, title, update.startState, update.changes.desc);
   const sync = syncs.get(view);
   const missing = missingCells.get(view);
   if (missing && !missing.changed && update.docChanged) {
@@ -1055,9 +1176,7 @@ const followChanges = EditorView.updateListener.of((update) => {
   sync.refocusSelection = null;
   const hit = cellAtPos(view.state, sync.desc.mapPos(sync.baseFrom, 1));
   if (!hit) return;
-  const index = tablesIn(view.state).findIndex((t) => t.from === hit.table.from);
-  const wrap = findWrap(view, index);
-  const el = wrap && cellAt(wrap, hit.r, hit.c);
+  const el = elementOf(view, hit);
   if (!el) return;
   const survives = cellSurvives(sync);
   const from = survives ? sync.desc.mapPos(sync.baseFrom, -1) : hit.cell.from,
@@ -1068,23 +1187,29 @@ const followChanges = EditorView.updateListener.of((update) => {
     const at = mapped.offsets.findIndex((n) => n >= pos - from);
     return at < 0 ? mapped.text.length : at;
   };
-  if (el !== sync.el && sync.el.isConnected) {
-    sync.el.dataset.editing = "0";
-    const oldWrap = sync.el.closest<HTMLElement>(".k2b-ste-table");
-    const oldTable = oldWrap && currentTable(view, oldWrap);
-    if (oldTable) renderCell(view, sync.el, sync.el.dataset.raw ?? "", oldTable, Number(sync.el.dataset.r), Number(sync.el.dataset.c));
-  }
+  if (el !== sync.el && sync.el.isConnected) restoreCell(view, sync.el);
   el.dataset.stale = "0";
+  const next: [number, number] = [offset(anchor), offset(head)];
   if (hadFocus) {
-    focusCell(el, 0);
     el.dataset.raw = raw;
-    el.textContent = mapped.text;
-    placeSelection(el, offset(anchor), offset(head));
+    // After a click the browser has already put the caret there; setting it again would lay out the page for nothing.
+    if (document.activeElement !== el || el.childElementCount || el.textContent !== mapped.text || `${selected}` !== `${next}`) {
+      el.dataset.editing = "1";
+      el.textContent = mapped.text;
+      placeSelection(el, ...next);
+    }
   }
   resync(view, el, { from, to, text: raw });
   const current = syncs.get(view);
-  if (current) current.selection = [offset(anchor), offset(head)];
+  if (current) current.selection = next;
 });
+
+/** The one cell of a grid that Tab enters. */
+const enterCell = (wrap: HTMLElement, el: HTMLElement) => {
+  if (!el.tabIndex) return;
+  wrap.querySelectorAll<HTMLElement>('.k2b-ste-cell[tabindex="0"]').forEach((cell) => (cell.tabIndex = -1));
+  el.tabIndex = 0;
+};
 
 const move = (view: EditorView, wrap: HTMLElement, r: number, c: number, edge: "start" | "end" = "end") => {
   const index = active.get(view)?.index ?? -1;
@@ -1093,7 +1218,7 @@ const move = (view: EditorView, wrap: HTMLElement, r: number, c: number, edge: "
   if (el) {
     focusCell(el, edge === "start" ? 0 : T.displayCell(el.dataset.raw ?? "").length);
     if (target) {
-      target.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => (cell.tabIndex = cell === el ? 0 : -1));
+      enterCell(target, el);
       const bounds = target.getBoundingClientRect();
       const box = el.getBoundingClientRect();
       const frozen = c > 0 ? (target.querySelector("tr > :first-child")?.getBoundingClientRect().width ?? 0) : 0;
@@ -1105,7 +1230,7 @@ const move = (view: EditorView, wrap: HTMLElement, r: number, c: number, edge: "
 
 /** Source identities, never visual row indexes, decide menu and shortcut boundaries. */
 const actionAllowed = (t: T.Table, r: number, c: number, action: MenuAction): boolean => {
-  if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= T.rowCount(t) || c < 0 || c >= width(t)) return false;
+  if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= T.rowCount(t) || c < 0 || c >= T.width(t)) return false;
   switch (action) {
     case "rowAbove":
     case "deleteRow":
@@ -1211,6 +1336,32 @@ const focusTableTarget = (view: EditorView, target: TableTarget | null) => {
     wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-focus", { bubbles: true, detail: { cell: selected } }));
 };
 
+/** How long an action waits for the server to have the title that was typed just before it. */
+const SENT_WITHIN_MS = 3_000;
+
+/** The server plans an action only in a text it knows, so an action right after a changed title waits for that. */
+const whenSent = (view: EditorView, index: number, r: number, c: number, action: MenuAction, options: { follow?: boolean }) => {
+  const read = () => {
+    const table = tablesIn(view.state)[index];
+    return table && { from: table.from, source: view.state.sliceDoc(table.from, table.to) };
+  };
+  const before = read()?.source;
+  const until = Date.now() + SENT_WITHIN_MS;
+  const focused = view.dom.ownerDocument.activeElement;
+  const check = () => {
+    const host = view.state.facet(tableHost);
+    if (!host?.structure || !view.dom.isConnected) return;
+    const table = read();
+    // Another change came first: the row and column may be others now, and the person can press the keys again.
+    if (!table || table.source !== before) return host.onError("structureFailed");
+    const follow = options.follow !== false && view.dom.ownerDocument.activeElement === focused;
+    if (host.structure.available()) runTableAction(view, table.from, r, c, action, { follow });
+    else if (Date.now() < until) setTimeout(check, 50);
+    else host.onError("structureUnavailable");
+  };
+  setTimeout(check, 50);
+};
+
 /** Structural actions also work in source mode, without a mounted table widget. */
 export const runTableAction = (
   view: EditorView,
@@ -1221,11 +1372,15 @@ export const runTableAction = (
   /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
   options: { follow?: boolean } = {},
 ) => {
+  const titled = titleChanged(view);
+  // The formulas take over a changed title first, so the action moves formulas that name their columns.
+  closeTitle(view);
   const tables = tablesIn(view.state);
   const index = tables.findIndex((table) => table.from === tableFrom);
   const t = tables[index];
   if (!t || view.state.readOnly || !actionAllowed(t, r, c, action)) return;
   const host = view.state.facet(tableHost);
+  if (titled && host?.structure && !host.structure.available()) return whenSent(view, index, r, c, action, options);
   // F3 A: only an append at the end is safe without the server.
   if (host?.structure && !(action === "rowBelow" && r === T.rowCount(t) - 1)) {
     if (!host.structure.available()) {
@@ -1276,24 +1431,26 @@ export const runTableAction = (
     }
     return;
   }
-  const ops: Record<MenuAction, () => T.Change[]> = {
-    completeColumns: () => T.completeColumns(t),
-    rowAbove: () => T.insertRow(t, Math.max(0, r - 1)),
-    rowBelow: () => T.insertRow(t, r),
-    colLeft: () => T.insertColumn(t, c),
-    colRight: () => T.insertColumn(t, c + 1),
-    deleteRow: () => T.deleteRow(t, r),
-    deleteCol: () => T.deleteColumn(t, c),
-    moveRowUp: () => T.moveRow(view.state.doc.toString(), t, r, r - 1),
-    moveRowDown: () => T.moveRow(view.state.doc.toString(), t, r, r + 1),
-    moveColLeft: () => T.moveColumn(t, c, c - 1),
-    moveColRight: () => T.moveColumn(t, c, c + 1),
-    toggleHeader: () => T.toggleHeader(view.state.doc.toString(), t),
-    deleteTable: () => T.deleteTable(t),
-    alignLeft: () => T.setAlign(t, c, "left"),
-    alignCenter: () => T.setAlign(t, c, "center"),
-    alignRight: () => T.setAlign(t, c, "right"),
+  const ops: Record<MenuAction, (source: string, t: T.Table) => T.Change[]> = {
+    completeColumns: (_, t) => T.completeColumns(t),
+    rowAbove: (_, t) => T.insertRow(t, Math.max(0, r - 1)),
+    rowBelow: (_, t) => T.insertRow(t, r),
+    colLeft: (_, t) => T.insertColumn(t, c),
+    colRight: (_, t) => T.insertColumn(t, c + 1),
+    deleteRow: (_, t) => T.deleteRow(t, r),
+    deleteCol: (_, t) => T.deleteColumn(t, c),
+    moveRowUp: (source, t) => T.moveRow(source, t, r, r - 1),
+    moveRowDown: (source, t) => T.moveRow(source, t, r, r + 1),
+    moveColLeft: (_, t) => T.moveColumn(t, c, c - 1),
+    moveColRight: (_, t) => T.moveColumn(t, c, c + 1),
+    toggleHeader: (source, t) => T.toggleHeader(source, t),
+    deleteTable: (_, t) => T.deleteTable(t),
+    alignLeft: (_, t) => T.setAlign(t, c, "left"),
+    alignCenter: (_, t) => T.setAlign(t, c, "center"),
+    alignRight: (_, t) => T.setAlign(t, c, "right"),
   };
+  const step = T.stepOf(t, action, r, c);
+  const { cells, structure } = T.planWithCells(view.state.doc.toString(), t, (step && host?.formulas?.move(t, step)) ?? [], ops[action]);
   const next = {
     moveRowUp: [r - 1, c],
     moveRowDown: [r + 1, c],
@@ -1307,7 +1464,7 @@ export const runTableAction = (
     deleteRow: [Math.max(1, r - 1), c],
     deleteCol: [r, Math.max(0, c - 1)],
   } as Record<string, [number, number]>;
-  if (!dispatchChanges(view, ops[action](), true) || options.follow === false) return;
+  if (!dispatchChanges(view, [...cells, ...structure], true) || options.follow === false) return;
   if (action === "deleteTable") {
     active.delete(view);
     syncs.delete(view);
@@ -1370,6 +1527,8 @@ const pasteGrid = (view: EditorView, wrap: HTMLElement, startR: number, startC: 
       apply(T.setCellText(t, startR + i, startC + j, T.escapeCell(grid[i]![j] ?? "")));
     }
   }
+  const target = T.gridLine(initial, startR)?.cells[startC];
+  if (target) openTitle(view, { table: initial, r: startR, c: startC, cell: target });
   const changes: T.Change[] = [];
   composed.iterChanges((from, to, _newFrom, _newTo, insert) =>
     changes.push({ from: initial.from + from, to: initial.from + to, insert: insert.toString() }),
@@ -1380,6 +1539,8 @@ const pasteGrid = (view: EditorView, wrap: HTMLElement, startR: number, startC: 
 const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   const pos = () => ({ r: Number(el.dataset.r), c: Number(el.dataset.c) });
   el.addEventListener("focus", () => {
+    // A redraw can lose the header cell without a blur.
+    if (titleEdits.has(view)) queueMicrotask(() => leaveTitle(view));
     const grid = wrap.querySelector("table");
     if (grid && !grid.hasAttribute("data-sized")) {
       const widths = Array.from(grid.rows[0]?.cells ?? []).map((cell) => cell.getBoundingClientRect().width);
@@ -1397,7 +1558,7 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
       }
     }
     active.set(view, { index: tableIndex(view, wrap), ...pos(), composing: false });
-    wrap.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => (cell.tabIndex = cell === el ? 0 : -1));
+    enterCell(wrap, el);
     wrap.dataset.activeR = el.dataset.r;
     wrap.dataset.activeC = el.dataset.c;
     // Without hover, a phone shows the grips of the focused cell's row and column.
@@ -1407,11 +1568,7 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     if (view.state.readOnly) {
       // A read-only cell selects rendered text; it never enters source editing.
       // Keyboard entry may have prepared editable text before focusing it.
-      if (el.dataset.editing === "1") {
-        el.dataset.editing = "0";
-        const table = currentTable(view, wrap);
-        if (table) renderCell(view, el, el.dataset.raw ?? "", table, Number(el.dataset.r), Number(el.dataset.c));
-      }
+      if (el.dataset.editing === "1") restoreCell(view, el);
       syncs.delete(view);
       missingCells.delete(view);
       wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-focus", { bubbles: true, detail: { cell: el } }));
@@ -1443,16 +1600,16 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     if (sync?.el === el) sync.selection = selectionOffsets(el);
     el.dataset.editing = "0";
     queueMicrotask(() => {
+      // Also when the view changed to the source and the grid is gone.
+      leaveTitle(view);
       // Chromium blurs a focused cell while CodeMirror removes its widget.
       // Wait for that update before consulting CodeMirror's DOM mapping. A
       // removed widget has no mapping in the newly configured source view.
       if (!wrap.isConnected) return;
       const focused = el.ownerDocument.activeElement;
-      const table = currentTable(view, wrap);
       // Read-only focus never changed presentation. Replacing it on blur would
       // detach the text nodes held by the person's native selection.
-      if (table && !view.state.readOnly && el.dataset.editing !== "1")
-        renderCell(view, el, el.dataset.raw ?? "", table, Number(el.dataset.r), Number(el.dataset.c));
+      if (!view.state.readOnly && el.dataset.editing !== "1") restoreCell(view, el);
       if (!wrap.contains(focused)) {
         delete wrap.dataset.activeR;
         wrap.querySelectorAll<HTMLElement>(".k2b-ste-columnMenu[data-current]").forEach((grip) => delete grip.dataset.current);
@@ -1472,6 +1629,8 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     const act = active.get(view);
     if (act) act.composing = false;
     commitCell(view, el, wrap);
+    // WebKit can end a composition after the cell lost the focus.
+    leaveTitle(view);
   });
   el.addEventListener("beforeinput", (event) => {
     if (view.state.readOnly) {
@@ -1711,18 +1870,13 @@ export const formatActiveCell = (view: EditorView, name: InlineFormat): boolean 
   materialized.compose(formatted.changes).iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() }));
   const selection = formatted.state.selection.main;
   missingCells.delete(view);
+  if (T.gridLine(table, act.r)?.cells[act.c]) openTitle(view, { table, r: act.r, c: act.c, cell });
   if (sync) sync.committing = true;
   const accepted = dispatchChanges(view, changes, true, selection);
   if (sync) sync.committing = false;
   if (!accepted) return true;
   const hit = cellAtPos(view.state, selection.head);
-  const currentWrap =
-    hit &&
-    findWrap(
-      view,
-      tablesIn(view.state).findIndex((t) => t.from === hit.table.from),
-    );
-  const target = hit && currentWrap && cellAt(currentWrap, hit.r, hit.c);
+  const target = elementOf(view, hit);
   if (target && hit) {
     focusCell(target, 0);
     placeSelection(
@@ -1876,6 +2030,7 @@ export const tableGrid = (): Extension => [
         view.dom.ownerDocument.removeEventListener("selectionchange", selection);
         syncs.delete(view);
         missingCells.delete(view);
+        titleEdits.delete(view);
         active.delete(view);
         view.state.facet(tableHost)?.onCellSelection?.(null);
       },

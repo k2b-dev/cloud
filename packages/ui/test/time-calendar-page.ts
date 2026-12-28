@@ -4,9 +4,17 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../scripts/v2-island-css";
 import { launchBrowser, pageErrors, settled, waitInPage } from "./browser";
 import { bundleV2Entry } from "./v2-bundle";
 import type { CalendarScene } from "./v2-time-calendar.fixture";
+
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 
 /** Pages with one time calendar, drawn by the server and taken over by the browser, for every browser test of it. */
 export type CalendarPages = {
@@ -18,10 +26,12 @@ export type CalendarPages = {
   ) => Promise<void>;
   close: () => Promise<void>;
 };
-type Size = { width: number; height?: number; touch?: boolean; reducedMotion?: "reduce" };
+type Size = { width: number; height?: number; touch?: boolean; reducedMotion?: "reduce"; dark?: boolean };
 
-const styles = ["v2.css", "time-calendar/time-calendar.css"];
-/** The trial views and the icons, whose font is not part of the library. */
+/**
+ * The trial views and the icons, whose font is not part of the library. Before the calendar is measured the page gives the
+ * weeks their height and cuts off those that do not fit, as the real ones do it.
+ */
 const trial = `
   html, body { height: 100%; margin: 0 }
   #root { height: 100% }
@@ -30,7 +40,12 @@ const trial = `
   .trial-pages[data-axis="y"] { flex-direction: column }
   .trial-pages > div { flex: 0 0 100% }
   .trial-rows { flex: 1; overflow: hidden; margin-top: 28px }
-  .trial-rows > div { box-sizing: border-box; height: var(--row, 100px); border-top: 1px solid var(--k2-line); transform: translateY(var(--shift, 0)) }`;
+  .trial-rows > div { box-sizing: border-box; height: var(--row, 100px); border-top: 1px solid var(--k2-line); transform: translateY(var(--shift, 0)) }
+  .k2-tcal:not([data-measured]) .trial-rows > div { height: round(down, calc((100cqh - 84px) / var(--fit, var(--month, 6)) + 0.01px), 1px) }
+  @container k2-tcal (height < 612px) { .trial-rows { --month: 5 } }
+  @container k2-tcal (height < 484px) { .trial-rows { --month: 4 } }
+  @container k2-tcal (height < 404px) { .trial-rows { --month: 3 } }
+  @container k2-tcal (height < 324px) { .trial-rows { --month: 2 } }`;
 
 export const calendarPages = async (): Promise<CalendarPages> => {
   const folder = mkdtempSync(resolve(tmpdir(), "k2-time-calendar-"));
@@ -42,9 +57,9 @@ export const calendarPages = async (): Promise<CalendarPages> => {
   ]);
   await Bun.write(file, serverCode);
   const server: { render: (scene: CalendarScene) => string; script: string } = await import(file);
-  const css = styles.map((name) => readFileSync(resolve(import.meta.dir, "../src/v2", name), "utf8")).join("\n");
+  const css = shippedV2Sheet(resolve(import.meta.dir, ".."));
   return {
-    async open(scene, { width, height = 820, touch = false, reducedMotion }, run, { early } = {}) {
+    async open(scene, { width, height = 820, touch = false, reducedMotion, dark = false }, run, { early } = {}) {
       const page = await browser.newPage({
         viewport: { width, height },
         hasTouch: touch,
@@ -56,7 +71,7 @@ export const calendarPages = async (): Promise<CalendarPages> => {
       const errors = pageErrors(page);
       try {
         await page.setContent(
-          `<!doctype html><html lang="${scene.locale ?? "de"}"><head><meta name="viewport" content="width=device-width">${server.script}<style>${css}${trial}</style></head>
+          `<!doctype html><html lang="${scene.locale ?? "de"}"${dark ? ' class="dark"' : ""}><head><meta name="viewport" content="width=device-width">${server.script}<style>${css}${trial}</style></head>
            <body class="k2-ui"><div id="root">${server.render(scene)}</div></body></html>`,
         );
         await page.evaluate(likeTrackpad);
@@ -81,6 +96,45 @@ export const calendarPages = async (): Promise<CalendarPages> => {
       rmSync(folder, { recursive: true, force: true });
     },
   };
+};
+
+/** What axe finds wrong in the calendar as it stands. Targets that match `low` are smaller than it wants by design. */
+export const axeFaults = async (page: Page, low: string): Promise<string[]> => {
+  if (!(await page.evaluate(() => "axe" in window))) await page.addScriptTag({ content: axeSource });
+  return page.evaluate(async (low) => {
+    // The face of the slider is cut out of a box as wide as all steps. axe does not see the cut and measures every word on
+    // that box. As in the first picture of the server, the chosen step gets the color itself, and the others lie on the track.
+    const slider = document.querySelector(".k2-tcal-slider[data-placed]")!;
+    slider.removeAttribute("data-placed");
+    const result = await window.axe!.run(document.querySelector("#root")!, {
+      elementRef: true,
+      // It wants the words in the order they stand on the screen. A name here begins with the title or the whole weekday.
+      rules: { "label-content-name-mismatch": { enabled: false } },
+      resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+    });
+    slider.setAttribute("data-placed", "");
+    return result.violations.flatMap(({ id, nodes }) =>
+      nodes
+        .filter(({ element }) => !(id === "target-size" && element?.matches(low)))
+        .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
+    );
+  }, low);
+};
+
+/** The same in the light and in the dark theme, where every target has to be large enough. */
+export const axeFaultsInBothThemes = async (page: Page): Promise<string[]> => {
+  const found: string[] = [];
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((name) => {
+      document.body.setAttribute("data-theme", name);
+      document.body.style.background = "var(--k2-surface)";
+    }, theme);
+    // Some parts fade to their new color, and axe would measure one in between.
+    await settled(page);
+    found.push(...(await axeFaults(page, ":not(*)")).map((fault) => `${theme} ${fault}`));
+  }
+  return found;
 };
 
 /**
@@ -189,32 +243,3 @@ export const swingUnevenly = (page: Page, target: string, ways: readonly number[
       { target, ways, gaps },
     ),
   );
-
-const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
-
-/** What axe finds on the page, in the light and in the dark theme. */
-export const axeFindings = async (page: Page): Promise<string[]> => {
-  await page.addScriptTag({ content: axeSource });
-  const found: string[] = [];
-  for (const theme of ["light", "dark"]) {
-    await page.evaluate((name) => {
-      document.body.setAttribute("data-theme", name);
-      document.body.style.background = "var(--k2-surface)";
-    }, theme);
-    // Some parts fade to their new color, and axe would measure one in between.
-    await settled(page);
-    const here = await page.evaluate(async (name) => {
-      const { violations } = await (window as unknown as { axe: typeof axeCore }).axe.run(document.querySelector("#root")!, {
-        // It wants the words in the order they stand on the screen. A name here begins with the title and ends with the time.
-        rules: { "label-content-name-mismatch": { enabled: false } },
-        resultTypes: ["violations"],
-        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-      });
-      return violations.flatMap(({ id, nodes }) =>
-        nodes.map(({ html, failureSummary }) => `${name} ${id}: ${html.slice(0, 160)} ${failureSummary}`),
-      );
-    }, theme);
-    found.push(...here);
-  }
-  return found;
-};

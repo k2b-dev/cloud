@@ -124,7 +124,7 @@ const Phone = (props: ViewProps) => {
     const takeOver = () => {
       if (band?.take()) calendar.take();
     };
-    scroller.addEventListener("wheel", takeOver, { passive: true });
+    const unwatch = calendar.moves(() => band?.brake());
     scroller.addEventListener("touchstart", takeOver, { passive: true });
     props.ready({
       show(how) {
@@ -153,12 +153,15 @@ const Phone = (props: ViewProps) => {
         const width = Math.min(7 - inRow, day + days - begin) * column;
         return new DOMRect(band.box().left + left + inRow * column, band.edgeOfRow(row), width, band.rowHeight());
       },
+      layerOf: ({ day }) =>
+        scroller.querySelector<HTMLElement>(`[data-week="${keyOfDay(startOfWeek(day, calendar.weekStart()))}"]`) ?? undefined,
       rollAt(at, { time }) {
         const by = band?.rollAt(at, time, calendar.columns().left) ?? 0;
         if (by) calendar.roll(by);
         return by !== 0;
       },
       reveal({ day }) {
+        calendar.begin();
         if (!band) return;
         const week = startOfWeek(day, calendar.weekStart());
         const [top, count] = [band.leadsTo(), calendar.weeks()];
@@ -167,10 +170,17 @@ const Phone = (props: ViewProps) => {
         band.place(to);
         calendar.arrive(to, true);
       },
-      finish: () => band?.finish(),
+      finish: (there) => band?.finish(there),
+      wheel: {
+        rolls(by) {
+          takeOver();
+          return band?.rolls(by) ?? false;
+        },
+      },
     });
     onCleanup(() => {
       cancelStock();
+      unwatch();
       band?.dispose();
     });
   });

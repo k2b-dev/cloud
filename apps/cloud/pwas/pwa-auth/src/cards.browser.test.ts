@@ -283,7 +283,7 @@ describe("Cloud cards", () => {
         const box = (await reload.boundingBox())!;
         expect([box.width, box.height]).toEqual([44, 44]);
         const before = await cards(page);
-        await page.evaluate(() => window.recheckAnswer(1200, "idle"));
+        await page.evaluate(() => window.holdRecheck("idle"));
         await reload.click();
         // The check's own state, not global settledness: the button's hover fade may still run.
         await page.waitForFunction(() => document.querySelector(".auth-status__reload")?.hasAttribute("data-busy"));
@@ -297,6 +297,7 @@ describe("Cloud cards", () => {
         // A second tap while it checks sends nothing more.
         await reload.click();
         expect(await page.evaluate(() => window.rechecks)).toBe(1);
+        await page.evaluate(() => window.finishRecheck!());
         await page.locator(".auth-status", { hasText: "Alles erledigt." }).first().waitFor();
         expect(await page.locator(".auth-status__reload").count()).toBe(0);
       } finally {
@@ -444,7 +445,7 @@ describe("Cloud cards", () => {
               await save(page, "action-sheet");
             }
             if (scenario === "error") {
-              await page.evaluate(() => window.recheckAnswer(60_000, "error"));
+              await page.evaluate(() => window.holdRecheck("error"));
               await page.locator(".auth-status__reload").click();
               await save(page, "error-checking");
               await page.locator(".auth-cloud-info").first().click();

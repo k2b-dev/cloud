@@ -108,6 +108,7 @@ import pendingExample from "./pending";
 import periodPanelExample from "./period-panel";
 import periodPickerExample from "./period-picker";
 import pickerExample from "./picker";
+import pictureExample from "./picture";
 import popoverExample from "./popover";
 import presetsExample from "./presets";
 import previewExample from "./preview";
@@ -146,7 +147,6 @@ import ticksExample from "./ticks";
 import tileButtonExample from "./tile-button";
 import tilesExample from "./tiles";
 import tilesCardExample from "./tiles-card";
-import timeCalendarExample from "./time-calendar";
 import timeInputExample from "./time-input";
 import toastExample from "./toast";
 import toolsExample from "./tools";
@@ -267,6 +267,7 @@ export const showcases: Readonly<Record<string, AnyShowcase>> = {
   "period-panel": periodPanelExample,
   "period-picker": periodPickerExample,
   picker: pickerExample,
+  picture: pictureExample,
   popover: popoverExample,
   presets: presetsExample,
   preview: previewExample,
@@ -305,7 +306,6 @@ export const showcases: Readonly<Record<string, AnyShowcase>> = {
   "tile-button": tileButtonExample,
   tiles: tilesExample,
   "tiles-card": tilesCardExample,
-  "time-calendar": timeCalendarExample,
   "time-input": timeInputExample,
   toast: toastExample,
   tools: toolsExample,

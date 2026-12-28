@@ -13,6 +13,7 @@ import {
   type ProgressValue,
   parseProgressValue,
 } from "../formula";
+import { escapeHtml } from "./_lib/escape-html";
 import { parseNoteLink } from "./lib/heading-anchors";
 import { prettyTableMessages } from "./pretty-table-messages";
 
@@ -42,8 +43,8 @@ const NOTE_LINK_RE = /\[([^\]]+)\]\((note:\/\/[0-9a-zA-Z]{6}(?:#[^)\s]*)?)\)/g;
 const MARKDOWN_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+|tel:[^)\s]+|(?![a-zA-Z][a-zA-Z\d+.-]*:|\/\/)[^)\s]+)\)/g;
 const INLINE_CODE_RE = /`([^`\n]+)`/g;
 const ISO_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-export const escapeHtml = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export { escapeHtml };
 
 const alignClass = (align: PrettyTableAlign): string => {
   if (align === "right") return " md-align-right";
@@ -157,6 +158,31 @@ export const formatFormulaError = (error: EvalError, locale?: string): string =>
         return t.circularReference({ name });
       case "PARSE_ERROR":
         return t.parseError;
+      case "NEEDS_FUNCTION":
+        return t.needsFunction({ name });
+      case "OWN_CELL":
+        return t.ownCell({ name });
+      case "OUT_OF_TABLE":
+        return t.outOfTable({ name });
+      case "REF_GONE":
+        return t.referenceGone;
+      case "SIZE_MISMATCH":
+        return t.sizeMismatch({ name });
+      case "NOT_A_DATE":
+        // A message without a quoted text is about a result outside the calendar.
+        return error.message.includes('"') ? t.notADate({ name }) : t.dateOutOfRange;
+      case "EMPTY_DATE":
+        return t.emptyDate;
+      case "TOO_LONG":
+        return t.tooLong;
+      case "TOO_DEEP":
+        return t.tooDeep;
+      case "RANGE_TOO_LARGE":
+        return t.rangeTooLarge({ name });
+      case "RESULT_TOO_LONG":
+        return t.resultTooLong;
+      case "TOO_COMPLEX":
+        return t.tooComplex({ name });
     }
   })();
   return error.suggestion ? `${message}\n→ ${t.suggestion({ value: error.suggestion })}` : message;

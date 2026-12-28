@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
-import { axeFindings, type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
+import { axeFaultsInBothThemes, type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
 import type { TimeCalendarLoad } from "./types";
@@ -428,8 +428,8 @@ test("the list passes axe, light and dark, and nothing sticks out on a narrow pa
       const over = await page.locator(".k2-tcal-list").evaluate((list) => list.scrollWidth - list.clientWidth);
       expect({ width, over }).toEqual({ width, over: 0 });
     }
-    expect(await axeFindings(page)).toEqual([]);
+    expect(await axeFaultsInBothThemes(page)).toEqual([]);
     await page.setViewportSize(WIDE);
-    expect(await axeFindings(page)).toEqual([]);
+    expect(await axeFaultsInBothThemes(page)).toEqual([]);
   });
 }, 60_000);

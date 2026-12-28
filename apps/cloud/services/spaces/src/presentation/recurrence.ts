@@ -1,5 +1,5 @@
 import { type DateContext, dates, i18n } from "@k2b/stdlib";
-import type { Recurrence } from "../contracts";
+import type { Recurrence, UpdateItem } from "../contracts";
 
 export type RecurrencePreset = "never" | "daily" | "weekly" | "monthly" | "yearly" | "custom";
 export type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly";
@@ -196,7 +196,7 @@ const parseRrule = (rrule: string) =>
       .map(([key, value]) => [key.toUpperCase(), value]),
   );
 
-export const recurrenceToFormState = (recurrence: Recurrence | null | undefined, dateConfig?: DateContext): RecurrenceFormState => {
+export const recurrenceToFormState = (recurrence: UpdateItem["recurrence"], dateConfig?: DateContext): RecurrenceFormState => {
   if (!recurrence?.rrule) return emptyRecurrenceState();
   const parts = parseRrule(recurrence.rrule);
   const frequency = (FREQ_TO_PRESET[parts.FREQ ?? ""] ?? "weekly") as RecurrenceFrequency;

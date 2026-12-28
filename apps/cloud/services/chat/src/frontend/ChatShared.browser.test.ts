@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, marksOnceOver, pageErrors, recordMarks } from "../../../../../../packages/ui/test/browser";
 import { chatTestNow, nora, pinPageClock, startChatHarness, tobias, viewer } from "./ChatWorkspace.browser-fixture";
 
 let harness: Awaited<ReturnType<typeof startChatHarness>>;
@@ -211,8 +211,11 @@ describe("Shared in the chat's info", () => {
       await section.getByRole("button", { name: "Images", exact: true }).click();
       await section.getByText("Nothing for this filter.", { exact: true }).waitFor();
       await section.getByRole("button", { name: "All", exact: true }).click();
+      await page.evaluate(recordMarks, { selector: ".k2b-virtual-feed__item[data-highlighted]", name: "data-key" });
       await section.locator(".chat-shared__row", { hasText: "Delivery cooling shelves" }).click();
-      await page.locator(".k2b-virtual-feed__item[data-highlighted]", { hasText: "Here is the task:" }).waitFor();
+      const marks = await marksOnceOver(page, { lasting: 1_000 });
+      const task = await page.locator(".k2b-virtual-feed__item", { hasText: "Here is the task:" }).getAttribute("data-key");
+      expect(marks).toEqual([task!]);
       expect(errors).toEqual([]);
     } finally {
       await page.context().close();

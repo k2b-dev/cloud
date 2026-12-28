@@ -828,9 +828,13 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
         },
         "item.delete": {
           title: "Element Space löschen",
-          description: "Löschen Sie eine Aufgabe oder ein Ereignis dauerhaft von einem beschreibbaren Space.",
+          description:
+            "Eine Aufgabe oder einen Termin eines beschreibbaren Space endgültig löschen. Die itemId einer Serie ohne occurrence löscht alle ihre Termine. Für ein Datum oder den Rest einer Serie occurrence mit der recurrenceId des Termins aus spaces.event.agenda übergeben; eine Bitte um einen Termin an einem Tag ist scope this. Ein einzeln geänderter Termin löscht nur sich selbst.",
           input: {
             itemId: "Aufgabe oder Ereignis ID, zurückgegeben durch Elementsuche/Liste/Lesen oder ein spaces.item ref.",
+            occurrence: "Termine einer Serie, die gelöscht werden. Weglassen für Aufgaben, einzelne Termine oder die ganze Serie.",
+            "occurrence.recurrenceId": "recurrenceId des Termins, wie spaces.event.agenda sie liefert.",
+            "occurrence.scope": "this löscht nur diesen Termin, following diesen und alle späteren.",
           },
         },
         "item.reference.add": {

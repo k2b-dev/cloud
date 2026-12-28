@@ -239,6 +239,8 @@ Use it for the picture of the open item at the top of its details, such as the f
 
 The preview keeps its shape in every state, so the page does not move. Its icon shows while the picture loads, when it fails and when there is none, so always pass a fitting `icon`. `label` describes the picture for screen readers. `emptyText` shows only when you pass no `image`.
 
+`count` puts a number of photos on the bottom right corner, across from `kind`, such as "6 photos". Pass the finished words, so your app decides the language and the plural. Screen readers hear it with `label`. It stays while the picture loads or fails, and is left out while `emptyText` shows. The number stands in white on a dark, slightly transparent gray, the same in light and dark mode and in every app, not in `color`. While a number shows, `kind` has the same ground, so both labels match.
+
 <Props of="Preview" />
 
 ### Lightbox
@@ -278,6 +280,8 @@ import { Lightbox } from "@k2b/ui/v2";
 | CSV, TSV, XLSX | `src` or `load` with the original bytes, as Base64 when the encoding matters |
 | Text, Markdown, code | `load`, together with `renderers` |
 | A view that is already on your page | `content` |
+
+**A file that is made again:** give the item of every version the same `stateOf`, an identity of your own that no other file has. The shown version stays, with its page, place, zoom and rotation, until the newer one is drawn. After 400 ms a thin line at the top edge shows that it loads. Without `stateOf` a new item is another file. [Preview a draft](/en/ui/content/media#preview-a-draft) shows an example.
 
 **Loading:** pass the `signal` that each loader receives to your request, so that closing or switching files stops it. A failed load offers **Retry**.
 
@@ -407,7 +411,7 @@ Put it in a [Popover](/en/ui/v2/actions-and-menus/popover) or a [Dialog](/en/ui/
 
 ### Calendar
 
-Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar). To zoom between weeks and a month use a [TimeCalendar](/en/ui/v2/content/time-calendar).
+Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar).
 
 Your app holds the `month` and loads the events for all visible weeks, which include days of the months before and after. Pass `today` from the server in the same `timeZone`.
 
@@ -452,28 +456,6 @@ Use it to hide something most people do not need, such as the answer to a questi
 - **A section that folds:** `inline` draws the title as the head of a section, with the arrow beside it. In a detail column the arrow shows on hover and on keyboard focus; a touch screen always shows it.
 
 <Props of="Disclosure" />
-
-### TimeCalendar
-
-Use it when people plan: they look at two weeks or a whole month, zoom in without losing the day they look at, and roll through the year without pages. Give it a place with a fixed height, such as a [Pane](/en/ui/v2/frame/pane). For a plain month of appointments that becomes a list in a narrow place use a [Calendar](/en/ui/v2/content/calendar).
-
-It shows 2, 3 and 4 weeks and the month so far. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
-
-Creating, moving, copying and changing the length of events, the menus and the commands follow. The table already lists `onCreate`, `createKinds`, `onCreateMore`, `onMove`, `onCopy`, `onResize`, `eventMenu`, `freeMenu`, `onCommandsChange` and `controller`, but they do nothing yet.
-
-#### Details
-
-- **Where it stands:** `place` says where it opens. From there it moves by itself and calls `onPlaceChange` once it rests. Put that into the address: `push` for another step, `replace` for everything else. A new `place` moves it, such as after Back.
-- **Now:** pass the server's clock as `now`, so that server and browser draw the same today. `timeZone` is the zone of the days and times.
-- **Open an event:** a click shows a small card with title, time and place. "Open" in it calls `onOpen` or follows `href`. With `card={false}` the click opens at once. Give every event an `href`, so that Ctrl and the middle button open a new tab. Set `open` to the ID of the open one.
-- **Many events:** what does not fit is counted as "+n more", and that opens a list of the whole day.
-- **Load as people roll:** `onNeed` asks for days that `load` does not name yet. The days stand at once and the events come later. Name a failed range as `failed`; the calendar says so beside the title and offers "Retry".
-- **A short first page:** leave events of a full day out and say how many in `omitted`. The list of that day gets the rest from `loadDay`.
-- **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on it calls `onCheck`. The ring changes at once. When the promise resolves, it stays until your `events` show the change, also when other events arrive before that. If the promise is rejected, it goes back and the message of the error shows.
-- **Signs:** `repeats`, `busy` (only the time is visible), up to three `dots` and a `flag`. `color` takes any hex color and stays readable in light and dark.
-- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month. The space bar lists the day or checks a task off. Enter shows the card. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step.
-
-<Props of="TimeCalendar TimeCalendarEvent TimeCalendarPlace TimeCalendarLoad" />
 
 ## Not in v2 yet
 

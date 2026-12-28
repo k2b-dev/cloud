@@ -1,6 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   type Accessor,
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -71,6 +72,9 @@ const loadPdfView = () =>
     },
   ));
 
+/** Inputs that Enter presses, like a button. In any other input, and in a select, it submits the form. */
+const PRESSED = /^(?:button|submit|reset|image|file|color)$/;
+
 type Kind = "image" | "pdf" | "office" | "video" | "audio" | "text" | "content" | "table" | "none";
 /** What loads, what is drawn, and what could not load. */
 type StageState = "loading" | "ready" | "failed";
@@ -80,6 +84,8 @@ const PULL_CLOSE = 110;
 const MEDIA_SEEK = 5;
 /** A video shows without the facts of its picture after this wait. */
 const VIDEO_FACTS_MS = 1000;
+/** A newer state that takes longer than this shows a thin line meanwhile, as in `PdfViewer`. */
+const NEWER_QUIET_MS = 400;
 /** A renewed video address that held this long may be renewed again when it runs out (as in `VideoPlayer`). */
 const RENEWED_GRACE_MS = 10_000;
 const SPREADSHEET = /\.(xlsx?|ods|csv)$/i;
@@ -111,6 +117,19 @@ const kindOf = (item: LightboxItem, full: boolean): Kind => {
   if (kind === "pdf") return item.src || item.load ? "pdf" : "none";
   if (kind && item.load) return full ? "text" : "none";
   return "none";
+};
+/** These keep the shown state of a file until a newer one is drawn; the others start anew with it. */
+const LASTING: readonly Kind[] = ["image", "pdf", "office", "table", "text"];
+/** Two items in a row are states of one file only when the application says so; an equal name or address says nothing. */
+const sameFile = (one: LightboxItem | undefined, other: LightboxItem) => Boolean(other.stateOf) && one?.stateOf === other.stateOf;
+/** The file on the stage, through all its states. */
+type StagedFile = {
+  position: number;
+  kind: Kind;
+  place: ReadingPlace;
+  /** The state a person sees, which every command takes; a newer one takes its place once it is drawn. */
+  item: Accessor<LightboxItem>;
+  show: (item: LightboxItem) => void;
 };
 /** A PDF or a file shown as one has pages. */
 const paged = (kind: Kind) => kind === "pdf" || kind === "office";
@@ -226,18 +245,44 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     if (props.embedded && props.index === undefined) setLocalIndex(next);
     props.onIndexChange?.(next);
   };
-  const item = () => props.items[index()];
-  const kind = createMemo((): Kind => {
-    const shown = item();
-    return shown ? kindOf(shown, full()) : "none";
+  /** What the caller passes for this place now. */
+  const newest = () => props.items[index()];
+  let latest: LightboxItem | undefined;
+  // A new file mounts its own stage. A newer state of the shown file keeps the stage, the scale and the place.
+  const file = createMemo((before: StagedFile | undefined): StagedFile | undefined => {
+    const next = newest();
+    const previous = latest;
+    latest = next;
+    if (!next) return;
+    const position = index();
+    const nextKind = kindOf(next, full());
+    const newer = before?.position === position && LASTING.includes(nextKind) && sameFile(previous, next);
+    if (before?.kind === nextKind && (next === previous || newer)) {
+      before.position = position;
+      places.set(next, before.place);
+      return before;
+    }
+    const [item, setItem] = createSignal(next);
+    return { position, kind: nextKind, place: place(next), item, show: (state) => setItem(() => state) };
   });
+  const item = () => file()?.item();
+  const kind = () => file()?.kind ?? "none";
+  /** What `onShown` named last. */
+  let named: LightboxItem | undefined;
+  const name = (drawn: LightboxItem | undefined) => {
+    named = drawn;
+    props.onShown?.(drawn);
+  };
+  const [waiting, setWaiting] = createSignal(false);
+  const late = createDelayedLoading(waiting, { delay: NEWER_QUIET_MS, minimum: 0 });
   /** The shown video or audio element, once the file plays on the stage. */
   const playing = () =>
     kind() === "video" || kind() === "audio" ? (stage?.querySelector<HTMLMediaElement>("video, audio") ?? null) : null;
   createEffect(
-    on(item, (active, previous) => {
-      if (previous && state() === "ready") Object.assign(place(previous), { zoom: zoom(), angle: angle() });
-      const saved = active && place(active);
+    on(file, (active, previous) => {
+      if (previous && state() === "ready") Object.assign(previous.place, { zoom: zoom(), angle: angle() });
+      const saved = active?.place;
+      setWaiting(false);
       setPdf(undefined);
       fitImage = undefined;
       setSource(undefined);
@@ -328,6 +373,16 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     if (dialog.open) dialog.close();
     returnFocus(opener, openerRing);
     props.onClose();
+  };
+
+  /**
+   * The dialog stands where the caller put it, so inside an application's form the fields in here belong to that form.
+   * It gets no Enter from them: every field, also one added later, keeps its own work and submits nothing.
+   */
+  const keepFromOuterForm = (event: KeyboardEvent) => {
+    const { target, key } = event;
+    const submits = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && !PRESSED.test(target.type));
+    if (key === "Enter" && submits && target.form?.contains(dialog)) event.preventDefault();
   };
 
   // A key belongs to the Lightbox while focus is inside it, or on the page with no other dialog open above it.
@@ -700,6 +755,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         // a press on the message leaves it, or the press would land beside the file and close the viewer
         if (event.target instanceof Element && !event.target.matches(".k2-lightbox-status")) setProblem("");
       }}
+      onKeyDown={keepFromOuterForm}
       onMouseDown={stagePress}
       onTouchStart={touchStart}
       onTouchMove={touchMove}
@@ -859,52 +915,62 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       </div>
       <div class="k2-lightbox-main">
         <div ref={stage} class="k2-lightbox-stage" tabIndex={-1}>
-          {/* Keyed by position and item: each file mounts its own stage and starts its own loading. */}
-          <Show keyed when={item()}>
-            {(shown) => (
+          {/* Each file mounts its own stage and starts its own loading; its newer states stay on it. */}
+          <Show keyed when={file()}>
+            {(staged) => (
               <Show
-                when={shown.content}
+                when={staged.item().content}
                 fallback={
-                  <Show keyed when={kind()}>
-                    {(shownKind) => (
-                      <LightboxStage
-                        item={shown}
-                        kind={shownKind}
-                        compact={props.compact}
-                        views={views}
-                        zoom={zoom}
-                        angle={angle()}
-                        place={place(shown)}
-                        initialFit={props.initialFit}
-                        initialPages={props.initialPages ?? (props.embedded ? "closed" : "auto")}
-                        point={() => point}
-                        onOpen={props.onOpen && !expanded() ? () => props.onOpen?.() : undefined}
-                        onScale={setZoom}
-                        onFit={(fit) => {
-                          fitImage = fit;
-                        }}
-                        onPdf={setPdf}
-                        onPages={setPages}
-                        onPage={(index) => {
-                          setPage(index);
-                          props.onPageChange?.(index + 1);
-                        }}
-                        onSource={setSource}
-                        onState={(next) => {
-                          setState(next);
-                          if (next === "failed" && expanded() && document.activeElement === document.body && dialog.open)
-                            stage.focus({ preventScroll: true });
-                        }}
-                      />
-                    )}
-                  </Show>
+                  <LightboxStage
+                    item={newest() ?? staged.item()}
+                    shown={staged.item()}
+                    kind={staged.kind}
+                    compact={props.compact}
+                    views={views}
+                    zoom={zoom}
+                    angle={angle()}
+                    place={staged.place}
+                    initialFit={props.initialFit}
+                    initialPages={props.initialPages ?? (props.embedded ? "closed" : "auto")}
+                    point={() => point}
+                    onOpen={props.onOpen && !expanded() ? () => props.onOpen?.() : undefined}
+                    onScale={setZoom}
+                    onFit={(fit) => {
+                      fitImage = fit;
+                    }}
+                    onPdf={setPdf}
+                    onPages={setPages}
+                    onPage={(index) => {
+                      setPage(index);
+                      props.onPageChange?.(index + 1);
+                    }}
+                    onSource={setSource}
+                    onShown={staged.show}
+                    onSettled={name}
+                    onWaiting={setWaiting}
+                    onState={(next) => {
+                      // the state after a failure shows again as the person left the file
+                      if (next === "failed" && state() === "ready") Object.assign(staged.place, { zoom: zoom(), angle: angle() });
+                      setState(next);
+                      // a state of another kind has nothing to stand on while it loads: the one before is gone
+                      if (next === "loading" && named) name(undefined);
+                      if (next === "failed" && expanded() && document.activeElement === document.body && dialog.open)
+                        stage.focus({ preventScroll: true });
+                    }}
+                  />
                 }
               >
-                {(content) => <div class="k2-lightbox-view">{content()()}</div>}
+                {(content) => {
+                  onMount(() => name(staged.item()));
+                  return <div class="k2-lightbox-view">{content()()}</div>;
+                }}
               </Show>
             )}
           </Show>
         </div>
+        <Show when={late()}>
+          <span class="k2-lightbox-newer" aria-hidden="true" />
+        </Show>
         <Show when={problem()}>
           <span class="k2-lightbox-status" role="alert">
             {problem()}
@@ -975,9 +1041,17 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   );
 };
 
-/** One file on the stage: it loads, and shows a placeholder after a short wait, a failure with retry, or the file. */
+/** One attempt to load one state of the file; `stop` ends its requests and releases its addresses. */
+type Load = { item: LightboxItem; stop: AbortController; value?: Blob | string };
+
+/**
+ * One file on the stage: it loads, and shows a placeholder after a short wait, a failure with retry, or the file. A newer
+ * `item` is a newer state of the file: it loads behind the shown one, which stays until the newer one is drawn.
+ */
 const LightboxStage = (props: {
   item: LightboxItem;
+  /** The state on the stage; `item` while a file loads for the first time. */
+  shown: LightboxItem;
   kind: Kind;
   compact?: boolean;
   /** Loads the text renderer; a text file is "none" without it. */
@@ -996,6 +1070,12 @@ const LightboxStage = (props: {
   onPage: (page: number) => void;
   /** The address the browser reads for a picture, video or audio file, and for a PDF that only the browser opens. */
   onSource: (address: string | undefined) => void;
+  /** This state shows now, drawn or with its failure. */
+  onShown: (item: LightboxItem) => void;
+  /** This state is drawn; `undefined` for a failure. */
+  onSettled?: (item: LightboxItem | undefined) => void;
+  /** A newer state is on its way behind the shown one. */
+  onWaiting: (waiting: boolean) => void;
   onState: (state: StageState) => void;
 }): JSX.Element => {
   const t = useLightboxMessages();
@@ -1006,14 +1086,60 @@ const LightboxStage = (props: {
   const placeholder = createDelayedLoading(() => state() === "loading");
   createEffect(() => props.onState(state()));
   const [table, setTable] = createSignal<typeof import("./lightbox-table")>();
-  const [document_, setDocument] = createSignal<Blob | null>(null);
+  const [text, setText] = createSignal<typeof import("./lightbox-text")>();
   /** The PDF for the browser's own viewer: it draws what is too large here and asks for the password of a protected one. */
   const [original, setOriginal] = createSignal<{ url: string; why: "too-large" | "protected" }>();
   const [Pdf, setPdf] = createSignal<PdfView | null>(null);
+  /** What is drawn, or a newer state that a view below draws behind it. The shown load again stops that. */
+  const [given, setGiven] = createSignal<Load>();
+  const document_ = () => {
+    const value = given()?.value;
+    return value instanceof Blob ? value : null;
+  };
   // The address the browser reads; a resolver runs once per attempt, so a retry asks for a fresh signed address.
-  const [source, setSource] = createSignal<string | null>(null);
-  const failed = () => setState("failed");
-  const ready = () => setState("ready");
+  const source = () => {
+    const value = given()?.value;
+    return typeof value === "string" ? value : null;
+  };
+  let content!: HTMLDivElement;
+  let shown: Load | undefined;
+  /** The newest load while it is not shown: it is under way, or it failed. */
+  let next: Load | undefined;
+  /** How far down a text was read, for its newer states. */
+  const reading = { top: 0 };
+  const settle = (load: Load, end: StageState, before: Load | undefined) => {
+    const held = content.closest("dialog")?.contains(document.activeElement);
+    batch(() => {
+      props.onShown(load.item);
+      props.onSource(typeof load.value === "string" ? load.value : undefined);
+      props.onWaiting(false);
+      setState(end);
+    });
+    if (before !== load) before?.stop.abort();
+    // a failure takes the pages and the tools away, but not the keys
+    if (held && document.activeElement === document.body) content.parentElement?.focus({ preventScroll: true });
+    props.onSettled?.(end === "ready" ? load.item : undefined);
+  };
+  const failed = () => {
+    const load = next ?? shown;
+    if (!load) return;
+    const before = shown;
+    next = load;
+    shown = undefined;
+    settle(load, "failed", before);
+  };
+  // A view reports about what it was given last. While a newer state still loads, the shown one has nothing to say.
+  const drawn = () => {
+    const load = next;
+    if (!load || given() !== load) return;
+    const before = shown;
+    shown = load;
+    next = undefined;
+    settle(load, "ready", before);
+  };
+  const broken = () => {
+    if (!next || given() === next) failed();
+  };
   const sign = () => fileSign(props.item);
   const download = () => {
     if (props.item.downloadUrl)
@@ -1038,78 +1164,96 @@ const LightboxStage = (props: {
     return { title: t().failed, hint: !props.compact && (props.item.downloadUrl || props.item.onDownload) ? t().failedHint : undefined };
   };
 
-  // Each attempt owns a signal: moving on, closing, or trying again stops what the previous one still loads.
-  let loading = new AbortController();
-  onCleanup(() => loading.abort());
-  const signal = () => loading.signal;
+  // Each attempt owns a signal: moving on, closing, trying again, or a newer state stops what the previous one still loads.
+  onCleanup(() => {
+    shown?.stop.abort();
+    next?.stop.abort();
+  });
   const pdfFailed = (reason: PdfFailure) => {
+    const load = given();
     const data = document_();
-    if (reason !== "failed" && props.kind === "pdf" && data) {
-      const url = URL.createObjectURL(data);
-      signal().addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
-      setOriginal({ url, why: reason });
-      props.onSource(url);
-    }
+    if (reason === "failed" || props.kind !== "pdf" || !load || !data || (next && next !== load)) return broken();
+    const url = URL.createObjectURL(data);
+    load.stop.signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+    setOriginal({ url, why: reason });
     failed();
+    props.onSource(url);
   };
-  const resolveSource = (): Promise<string | null> => {
-    const src = props.item.src;
-    return typeof src === "function" ? src(signal()) : Promise.resolve(src ?? null);
-  };
+  const resolveSource = ({ item: { src }, stop }: Load): Promise<string | null> =>
+    typeof src === "function" ? src(stop.signal) : Promise.resolve(src ?? null);
+  const renewSource = async () => (shown ? resolveSource(shown) : null);
 
   // Addresses, PDFs from bytes and preview PDFs load here; the viewers then draw them.
   createEffect(
-    on(attempt, () => {
-      loading.abort();
-      loading = new AbortController();
-      const request = loading.signal;
-      const settle =
-        <T,>(then: (value: T) => void) =>
-        (value: T) => {
-          if (!request.aborted) then(value);
+    on(
+      () => [props.item, attempt()] as const,
+      ([item]) => {
+        next?.stop.abort();
+        next = undefined;
+        if (shown) setGiven(shown);
+        props.onWaiting(Boolean(shown) && shown?.item !== item);
+        if (shown?.item === item) return;
+        const load: Load = { item, stop: new AbortController() };
+        next = load;
+        const request = load.stop.signal;
+        const settled =
+          <T,>(then: (value: T) => void) =>
+          (value: T) => {
+            if (!request.aborted) then(value);
+          };
+        const fail = () => {
+          if (!request.aborted) failed();
         };
-      const fail = () => {
-        if (!request.aborted) failed();
-      };
-      setViews(null);
-      setState(props.kind === "none" ? "ready" : "loading");
-      setDocument(null);
-      setOriginal(undefined);
-      setSource(null);
-      props.onSource(undefined);
-      if (props.kind === "none") return;
-      if (props.kind === "table") {
-        import("./lightbox-table").then(
-          settle((module) => setTable(module)),
-          fail,
-        );
-        readFile(props.item, request, true).then(settle(setDocument), fail);
-        return;
-      }
-      if (props.kind === "text" && props.views)
-        props.views().then(
-          settle((loaded: LightboxRenderers) => setViews(() => loaded)),
-          fail,
-        );
-      if (props.kind === "pdf" || props.kind === "office")
-        loadPdfView().then(
-          settle((view: PdfView) => setPdf(() => view)),
-          fail,
-        );
-      if (props.kind === "office" && props.item.preview) props.item.preview(signal()).then(settle(setDocument), fail);
-      else if (props.kind === "pdf") readFile(props.item, request, false).then(settle(setDocument), fail);
-      else if (props.item.src)
-        resolveSource().then(
-          settle((value: string | null) => {
-            if (!value) return failed();
-            setSource(value);
-            props.onSource(value);
-            // the video shows its own loading; the frame is ready as soon as it has an address
-            if (props.kind === "video") ready();
-          }),
-          fail,
-        );
-    }),
+        const give = settled((value: Blob | string) => {
+          load.value = value;
+          setGiven(load);
+        });
+        if (!shown) {
+          setViews(null);
+          setState(props.kind === "none" ? "ready" : "loading");
+          setGiven(undefined);
+          setOriginal(undefined);
+          props.onShown(item);
+          props.onSource(undefined);
+        }
+        // its details are all there is to show
+        if (props.kind === "none") return props.onSettled?.(item);
+        if (props.kind === "table") {
+          import("./lightbox-table").then(
+            settled((module) => setTable(module)),
+            fail,
+          );
+          readFile(item, request, true).then(give, fail);
+          return;
+        }
+        if (props.kind === "text") {
+          setGiven(load);
+          props.views?.().then(
+            settled((loaded: LightboxRenderers) => setViews(() => loaded)),
+            fail,
+          );
+          import("./lightbox-text").then(settled(setText), fail);
+        }
+        if (props.kind === "pdf" || props.kind === "office")
+          loadPdfView().then(
+            settled((view: PdfView) => setPdf(() => view)),
+            fail,
+          );
+        if (props.kind === "office" && item.preview) item.preview(request).then(give, fail);
+        else if (props.kind === "pdf") readFile(item, request, false).then(give, fail);
+        else if (item.src)
+          resolveSource(load).then(
+            settled((value: string | null) => {
+              if (!value) return failed();
+              give(value);
+              if (!shown) props.onSource(value);
+              // the video shows its own loading; the frame is ready as soon as it has an address
+              if (props.kind === "video") drawn();
+            }),
+            fail,
+          );
+      },
+    ),
   );
 
   /*
@@ -1124,7 +1268,7 @@ const LightboxStage = (props: {
     });
 
   return (
-    <div class="k2-lightbox-content" data-state={state()}>
+    <div ref={content} class="k2-lightbox-content" data-state={state()}>
       <Show when={state() === "failed"}>
         <div class="k2-lightbox-notice" role="alert">
           <Icon name={sign().icon} color={sign().color} />
@@ -1142,7 +1286,15 @@ const LightboxStage = (props: {
               )}
             </Show>
             <Show when={props.kind !== "office" && !original()}>
-              <Button variant="secondary" icon="refresh" onClick={() => setAttempt((value) => value + 1)}>
+              <Button
+                variant="secondary"
+                icon="refresh"
+                onClick={() => {
+                  // the button leaves with the error, and the keys stay in the viewer
+                  content.parentElement?.focus({ preventScroll: true });
+                  setAttempt((value) => value + 1);
+                }}
+              >
                 {t().retry}
               </Button>
             </Show>
@@ -1162,7 +1314,8 @@ const LightboxStage = (props: {
             {(src) => (
               <LightboxImage
                 src={src()}
-                name={props.item.name}
+                state={given()}
+                name={props.shown.name}
                 zoom={props.zoom}
                 angle={props.angle}
                 place={props.place}
@@ -1170,8 +1323,8 @@ const LightboxStage = (props: {
                 onOpen={props.onOpen}
                 onScale={props.onScale}
                 onFit={props.onFit}
-                onReady={ready}
-                onError={failed}
+                onReady={drawn}
+                onError={broken}
               />
             )}
           </Match>
@@ -1182,7 +1335,7 @@ const LightboxStage = (props: {
                   <Dynamic
                     component={View()}
                     data={data()}
-                    title={props.item.name}
+                    title={props.shown.name}
                     scale={props.zoom()}
                     angle={props.angle}
                     place={props.place}
@@ -1191,9 +1344,9 @@ const LightboxStage = (props: {
                     initialPage={props.item.page}
                     onScale={props.onScale}
                     onPdf={props.onPdf}
-                    onReady={(drawn: { pages: number }) => {
-                      props.onPages(drawn.pages);
-                      ready();
+                    onReady={({ pages }: { pages: number }) => {
+                      props.onPages(pages);
+                      drawn();
                     }}
                     onPage={props.onPage}
                     onError={pdfFailed}
@@ -1207,9 +1360,9 @@ const LightboxStage = (props: {
               <LightboxVideo
                 src={src()}
                 name={props.item.name}
-                renew={typeof props.item.src === "function" ? resolveSource : undefined}
+                renew={typeof props.item.src === "function" ? renewSource : undefined}
                 onShown={focusMedia}
-                onError={failed}
+                onError={broken}
               />
             )}
           </Match>
@@ -1224,8 +1377,8 @@ const LightboxStage = (props: {
                   controls
                   preload="metadata"
                   aria-label={props.item.name}
-                  onLoadedMetadata={ready}
-                  onError={failed}
+                  onLoadedMetadata={drawn}
+                  onError={broken}
                 />
               </div>
             )}
@@ -1235,39 +1388,26 @@ const LightboxStage = (props: {
               <Dynamic
                 component={loaded().default}
                 menu={Menu}
-                workbook={workbook(props.item)}
+                workbook={workbook(given()?.item ?? props.item)}
                 data={document_()!}
-                name={props.item.name}
-                onReady={ready}
-                onError={failed}
+                name={props.shown.name}
+                onReady={drawn}
+                onError={broken}
               />
             )}
           </Match>
-          <Match when={props.kind === "text" && views()}>
-            {(loaded) => {
-              const FileView = loaded().FileView;
-              return (
-                <article class="k2-lightbox-text" style={{ "--k2-lightbox-scale": String(props.zoom()) }}>
-                  <FileView
-                    variant="plain"
-                    file={props.item.file ?? { path: props.item.name }}
-                    load={() => {
-                      const request = signal();
-                      return props.item.load!(request).then(
-                        (content) => {
-                          if (!request.aborted) ready();
-                          return content;
-                        },
-                        (error: unknown) => {
-                          if (!request.aborted) failed();
-                          throw error;
-                        },
-                      );
-                    }}
-                  />
-                </article>
-              );
-            }}
+          <Match when={props.kind === "text" && text() && views()}>
+            {(loaded) => (
+              <Dynamic
+                component={text()!.default}
+                view={loaded().FileView}
+                load={given()!}
+                scale={props.zoom()}
+                reading={reading}
+                onReady={drawn}
+                onError={failed}
+              />
+            )}
           </Match>
           <Match when={props.kind === "none"}>
             <div class="k2-lightbox-notice">

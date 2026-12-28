@@ -35,7 +35,16 @@ const withItem = async (state: string, run: (tab: Page, server: { item: SpaceIte
       if (route.request().method() !== "PATCH") return server.item;
       const body: UpdateItem = route.request().postDataJSON();
       server.writes.push(body);
-      const { expectedTitle, expectedDescription, addAssigneeIds = [], removeAssigneeIds = [], tagIds, assigneeIds, ...fields } = body;
+      const {
+        expectedTitle,
+        expectedDescription,
+        addAssigneeIds = [],
+        removeAssigneeIds = [],
+        tagIds,
+        assigneeIds,
+        recurrence,
+        ...fields
+      } = body;
       if (expectedTitle !== undefined && expectedTitle !== server.item.title) return conflict("TITLE_CONFLICT");
       if (expectedDescription !== undefined && expectedDescription !== server.item.description) return conflict("DESCRIPTION_CONFLICT");
       const ids = assigneeIds ?? (server.item.assignees ?? []).map(({ id }) => id);
@@ -43,6 +52,10 @@ const withItem = async (state: string, run: (tab: Page, server: { item: SpaceIte
       server.item = {
         ...server.item,
         ...fields,
+        // The days taken out of a series stay: the form does not send them.
+        ...(recurrence === undefined
+          ? {}
+          : { recurrence: recurrence && { ...recurrence, exdate: recurrence.exdate ?? server.item.recurrence?.exdate ?? [] } }),
         assignees: people.filter(({ id }) => kept.has(id)),
         ...(tagIds ? { tags: tags.filter(({ id }) => tagIds.includes(id)) } : {}),
       };
@@ -144,7 +157,7 @@ const placeChanges: Change[] = [
   },
 ];
 /** Start, end, whole days and repetition are one entry, so each of them brings all four. */
-const timeChanges = (rule: SpaceItem["recurrence"]): Change[] => [
+const timeChanges = (rule: UpdateItem["recurrence"]): Change[] => [
   {
     name: "end",
     act: (tab) => write(tab, "Ende", "time", "12:00"),
@@ -157,7 +170,7 @@ const timeChanges = (rule: SpaceItem["recurrence"]): Change[] => [
       startsAt: "2027-01-13T23:00:00.000Z",
       endsAt: "2027-01-14T23:00:00.000Z",
       allDay: true,
-      recurrence: rule && { ...rule, dtstart: "2027-01-13T23:00:00.000Z", exdate: ["2027-01-27T23:00:00.000Z"] },
+      recurrence: rule && { ...rule, dtstart: "2027-01-13T23:00:00.000Z" },
     },
   },
   {
@@ -170,13 +183,12 @@ const timeChanges = (rule: SpaceItem["recurrence"]): Change[] => [
       recurrence: {
         rrule: rule ? "FREQ=DAILY;UNTIL=20270325T225959Z" : "FREQ=DAILY",
         dtstart: startsAt,
-        exdate: rule?.exdate ?? [],
       },
     },
   },
 ];
 /** The rule as the form writes it: a series without weekdays repeats on the one of its start. */
-const seriesRule = { ...recurrence!, rrule: "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270325T225959Z" };
+const seriesRule = { rrule: "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270325T225959Z", dtstart: recurrence!.dtstart };
 
 /** The other person changes everything, also what the form of this kind does not show. */
 const others: Partial<SpaceItem> = {
@@ -238,6 +250,7 @@ describe("the form saves what the person changed in it", () => {
             item: {
               ...theirs,
               ...fields,
+              ...(fields.recurrence ? { recurrence: { ...fields.recurrence, exdate: theirs.recurrence?.exdate ?? [] } } : {}),
               assignees,
               ...(tagIds ? { tags: tags.filter(({ id }) => tagIds.includes(id)) } : {}),
             } as SpaceItem,

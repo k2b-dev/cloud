@@ -1,7 +1,8 @@
-import { createComputed, createEffect, on } from "solid-js";
+import { createComputed, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { addMonths, type Day, dayOfKey, partsOfDay, startOfWeek } from "./days";
+import { addMonths, clamp, type Day, dayOfKey, partsOfDay, startOfWeek } from "./days";
+import type { Editing } from "./editing";
 import { stepBeside } from "./steps";
 import type { TimeCalendarStep } from "./types";
 import type { Point } from "./zoom";
@@ -16,7 +17,7 @@ const isTyping = (target: EventTarget | null) =>
  * The keys of the calendar while the focus is in it. Nothing here works while someone types or a small window is open, and
  * with Ctrl or ⌘ they belong to the browser.
  */
-export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks) => {
+export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks, editing: Pick<Editing, "keys" | "open">) => {
   let pointer: Point | undefined;
   const moved = (event: PointerEvent) => {
     pointer = event.pointerType === "mouse" ? { x: event.clientX, y: event.clientY } : undefined;
@@ -29,12 +30,18 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     root.dataset.pointer = "";
   };
 
-  const dayCell = (day: Day) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(day)}"]`);
+  /** Where the keyboard stands for a day: the day itself, and in the hours the chosen hour of the chosen day. */
+  const dayCell = (day: Day) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(day)}"][tabindex]`);
+  /** A pointer that rests on the title, a button or the names of the days means no day: then the chosen one counts. */
+  const isOnPicture = ({ x, y }: Point) => {
+    const below = document.elementFromPoint(x, y)?.closest(".k2-tcal-area, .k2-tcal-weekdays");
+    return !!below && below.matches(".k2-tcal-area") && root.contains(below);
+  };
   const zoom = (by: 1 | -1) => {
     // The step beside the one that open zooming comes to rest at.
     calendar.endZoom();
     const next = stepBeside(calendar.step(), calendar.offered(), by);
-    if (next) calendar.open(next, pointer && { at: pointer });
+    if (next) calendar.open(next, pointer && isOnPicture(pointer) ? { at: pointer } : {});
   };
   const everywhere = (key: string): (() => void) | undefined => {
     if (key === "+") return () => zoom(-1);
@@ -104,6 +111,32 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     dayCell(to)?.focus({ preventScroll: true });
     return true;
   };
+  /** Where the keyboard stands in the hours: the chosen hour of the chosen day. */
+  const hourCell = () => root.querySelector<HTMLElement>(".k2-tcal-area [data-hour]");
+  /** Keys in day and week: the arrows go by day and hour, on the hour itself or on an entry of the chosen day. */
+  const inHours = (event: KeyboardEvent, target: HTMLElement): boolean => {
+    const cursor = hourCell();
+    const id = target.dataset.entry;
+    if (!cursor || calendar.view() !== "hours" || (target !== cursor && id === undefined && target.dataset.more === undefined))
+      return false;
+    const way = WAY[event.key];
+    const page = event.key === "PageUp" ? -1 : event.key === "PageDown" ? 1 : 0;
+    if (way !== undefined || page) {
+      const [days, hours] = page ? [page * (calendar.step() === "day" ? 1 : 7), 0] : Math.abs(way!) === 1 ? [way!, 0] : [0, way! / 7];
+      const day = calendar.day() + days;
+      const minute = clamp(Number(cursor.dataset.hour) + hours, 0, 23) * 60;
+      calendar.handle()?.reveal({ day, ...(!page && { minute }) });
+      calendar.choose(day);
+      cursor.focus({ preventScroll: true });
+      return true;
+    }
+    if (event.key !== " ") return false;
+    const entry = id === undefined ? undefined : clicks.entryOf(id);
+    if (target === cursor) clicks.listDay(clicks.keyOf(calendar.day()));
+    else if (entry && (entry.task || entry.event.done !== undefined)) clicks.check(entry.id);
+    else target.click();
+    return true;
+  };
   const down = (event: KeyboardEvent) => {
     if (isTyping(event.target)) return;
     delete root.dataset.pointer;
@@ -112,11 +145,14 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
       event.preventDefault();
       event.stopPropagation();
     };
+    // It stands in front of the window for something new, when both are open.
     if (calendar.window()) {
       // An entry without an address is no link, so the browser does not press it.
       if (event.key === "Enter" || event.key === " ") pressEntry(event);
       return;
     }
+    if (editing.open()) return;
+    if (editing.keys(event)) return done();
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
     if (inBand(event, event.target) || inYear(event, event.target)) return done();
     if ((event.key === "Enter" || event.key === " ") && pressEntry(event)) return;
@@ -125,17 +161,16 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     if (!run) return;
     done();
     run();
-    clicks.refocus();
   };
   /**
    * After every change of the place a focused day is the chosen one, or the one where the Tab key stops when someone only
    * rolled past the chosen day. So the next key counts for what the picture shows, whatever led there. An entry keeps the
-   * focus while someone only rolls and it still shows.
+   * focus while someone only rolls and it still shows. `id`: the entry that had it before.
    */
-  const follow = (chose: boolean) => {
+  const follow = (chose: boolean, id: string | undefined) => {
+    // Its week, year or view is gone. An entry can stand in the new picture as well.
+    if (!document.activeElement || document.activeElement === document.body) clicks.nearest(id, undefined)?.focus({ preventScroll: true });
     const focused = document.activeElement;
-    // Its week, year or view is gone.
-    if (!focused || focused === document.body) return clicks.anyDay()?.focus({ preventScroll: true });
     const cell = focused instanceof HTMLElement && root.contains(focused) && focused.closest<HTMLElement>(".k2-tcal-area [data-day]");
     if (!cell) return;
     const entry = focused.dataset.entry === undefined ? undefined : clicks.entryOf(focused.dataset.entry);
@@ -143,9 +178,12 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     const [first, last] = [entry?.first ?? own, entry?.last ?? own];
     const [{ from, to }, chosen] = [calendar.visible(), calendar.day()];
     const shows = chosen >= from && chosen < to;
-    if (shows && first <= chosen && last >= chosen) return;
-    if ((!shows || (entry && !chose)) && first < to && last >= from) return;
-    (shows ? dayCell(chosen) : clicks.anyDay())?.focus({ preventScroll: true });
+    // The hours keep the page that leaves beside the new one, hidden from everyone.
+    if (!focused.closest("[aria-hidden]")) {
+      if (shows && first <= chosen && last >= chosen) return;
+      if ((!shows || (entry && !chose)) && first < to && last >= from) return;
+    }
+    (shows ? dayCell(chosen) : clicks.nearest(undefined, undefined))?.focus({ preventScroll: true });
   };
   // It hears of the change before anything is drawn anew, while the day that leaves still has the focus.
   createComputed(
@@ -153,7 +191,10 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
       [calendar.visible, calendar.day, calendar.view],
       ([, day], before) => {
         const chose = before?.[1] !== day;
-        if (root.querySelector(".k2-tcal-area")?.contains(document.activeElement)) queueMicrotask(() => follow(chose));
+        const focused = document.activeElement;
+        if (!(focused instanceof HTMLElement) || !root.querySelector(".k2-tcal-area")?.contains(focused)) return;
+        const { entry } = focused.dataset;
+        queueMicrotask(() => follow(chose, entry));
       },
       { defer: true },
     ),
@@ -166,32 +207,11 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     else event.target.click();
     return true;
   };
-  // An entry that new data puts on another day is another element there. The focus goes along.
-  let focused: string | undefined;
-  const entered = (event: FocusEvent) => {
-    focused = event.target instanceof HTMLElement && event.target.closest(".k2-tcal-area") ? event.target.dataset.entry : undefined;
-  };
-  const gone = (event: FocusEvent) => {
-    if (event.relatedTarget || !document.hasFocus()) focused = undefined;
-  };
-  createEffect(
-    on(
-      calendar.index,
-      () => {
-        if (focused !== undefined && document.activeElement === document.body) clicks.find(focused)?.focus({ preventScroll: true });
-      },
-      { defer: true },
-    ),
-  );
-  root.addEventListener("focusin", entered);
-  root.addEventListener("focusout", gone);
   root.addEventListener("keydown", down);
   root.addEventListener("pointermove", moved);
   root.addEventListener("pointerleave", left);
   root.addEventListener("pointerdown", pressed, true);
   return () => {
-    root.removeEventListener("focusin", entered);
-    root.removeEventListener("focusout", gone);
     root.removeEventListener("keydown", down);
     root.removeEventListener("pointermove", moved);
     root.removeEventListener("pointerleave", left);

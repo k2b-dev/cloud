@@ -19,9 +19,11 @@ export type Extent = { readonly day: Day; readonly days?: number; readonly from?
 export type ViewHandle = {
   /**
    * Brings `calendar.from()` to its place, which is set already. `glide` only when it is near; a view that cannot glide
-   * jumps. In the hours `minute` is the time to scroll to as well. A motion under way is taken over from where it is.
+   * jumps. In the hours `minute` is the time to scroll to as well, and "now" the place where they open today. A motion
+   * under way is taken over from where it is.
+   * With `jump` the view also takes the height of its rows or hours anew: a movement that ended just now can have left another.
    */
-  show: (how: "glide" | "jump", minute?: number) => void;
+  show: (how: "glide" | "jump", minute?: number | "now") => void;
   /**
    * The place under a point of the window. Outside of the days this is the closest one, or nothing with `exact`, which a
    * click and the "+" under the pointer need.
@@ -29,6 +31,11 @@ export type ViewHandle = {
   spotAt: (at: Point, exact?: boolean) => Spot | undefined;
   /** Where an extent is drawn, in px of the window: its first piece when it goes over several rows, nothing outside. */
   rectOf: (extent: Extent) => DOMRect | undefined;
+  /**
+   * The element that a mark on an extent belongs into, so that it goes along with the picture and lies below the entries:
+   * the day for a time, and for days the row that `rectOf` answers with. Without it nothing is marked in this view.
+   */
+  layerOf?: (extent: Extent) => HTMLElement | undefined;
   /**
    * Something is held at this point: rolls on when it is close to an edge (`edge.ts`). Called in every frame; true when
    * the picture moved, so that the target is worked out again.

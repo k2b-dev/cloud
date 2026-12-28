@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
-import { axeFindings, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
+import { axeFaultsInBothThemes, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, monthOfDay } from "./days";
 import { wordsFor } from "./words";
@@ -413,7 +413,7 @@ test("the phone passes axe, light and dark", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true }), PHONE, async (page) => {
     for (const key of ["2027-03-10", "2027-03-11"]) {
       await day(page, key).click();
-      expect(await axeFindings(page)).toEqual([]);
+      expect(await axeFaultsInBothThemes(page)).toEqual([]);
     }
   });
 }, 40_000);

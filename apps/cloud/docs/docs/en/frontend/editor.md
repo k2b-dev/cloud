@@ -441,6 +441,24 @@ The preview helpers `inline-syntax`, `math-syntax`, `fade-scroll-margins`,
 under `@k2b/editor/markdown/` to keep read-only previews and print independent
 of the full extension set.
 
+### Draw the first view on the server
+
+`renderStaticRows(state, end)` from `@k2b/editor/markdown` draws a CodeMirror
+state as HTML without a browser. It uses the same decorations as the editor, so
+the text does not move when the editor takes its place. Each row carries its
+source line in `data-line`. The result ends before the first widget that only a
+browser can draw.
+
+Build the state with the same extensions as the editor. View plugins draw
+nothing on a server, so add `staticHighlighting(classes)`, `staticLigatures()`
+and `staticTables(options)` in their place. A widget of the application extends
+`HtmlWidget`: its `html()` returns one element as a string, and `connect()` adds
+the handlers in the browser. Pass every value from the text through
+`escapeHtml()`.
+
+Bound the text before you draw it. The first screens are enough, however long
+the document is.
+
 ## Keep a note in context
 
 Notebooks offers Edit and Book. Book sends the article, navigation, and chapter
@@ -487,6 +505,31 @@ A cell that holds a number the evaluator cannot read for certain gives a
 `NON_NUMERIC` error, never a partial number. Its `unread` field has the cell's
 text, column name and body row. `formulaErrorText(source, error)` is the text
 for the failed cell; put the full message into its title.
+
+A formula names columns by title and cells by address, such as `B4`, `D2:D5`,
+`E` and `E:E`. A title wins over an address. The first row below the header is
+row 2. A formula has limits for its length, its depth, the size of a range and
+the amount of reading in one table. Beyond a limit the result is an error.
+
+`@k2b/editor/formula-references` keeps formulas on their cells while a table
+changes. It has no user interface and runs in the browser and on the server.
+`moveTableFormulas(table, step)` takes a parsed table from
+`@k2b/ui/text-editor/model` and one `TableStep`: an insertion, a removal, a
+move or a sorting of rows or columns. It returns the edits in the text before
+the step. `renameTableColumn(table, column, { title, start, shown })` returns
+the edits after one person has changed the title of a column: `title` is what it
+was before, `start` the table at that moment, and `shown` every title since.
+
+An editor with formulas passes the `formulas` of
+`createNotebookTablePresentation` to its table host, next to `renderCell`. The
+grid then calls them for its own actions, and formulas take over a new title
+when the person who changed it leaves the cell. Pass `groupUndo` too when the
+undo steps are in Yjs: it opens an undo step and returns the function that
+closes it, so one undo takes back the title and the formulas. For a plain
+`UndoManager` that is `groupUndoSteps(undoManager)` from `@k2b/editor/collab`.
+Without `formulas`, as in Mail, the text of the other cells stays as it is. A server that plans table actions for a
+shared document passes the same function, see
+[formulas in shared tables](/en/docs/data/shared-text-table-actions#keep-formulas-on-their-cells).
 
 `@k2b/editor/chart-schema` exports the same portable chart schemas and types
 without loading renderers. Use it for server validation and generated contracts.

@@ -14,6 +14,7 @@ const states = {
   ...fixtures.machineStates,
 };
 const state = new URL(location.href).searchParams.get("state") ?? "ablagen";
+const locale = new URL(location.href).searchParams.get("lang") ?? "de";
 const fixture =
   state === "aktivitaet-grenzen" || state === "aktivitaet-lang" ? "aktivitaet" : state === "maschinen-liste" ? "maschinen" : state;
 const data = (states[fixture.replace(/-seiten$/, "") as keyof typeof states] ?? fixtures.storageStates.ablagen!)();
@@ -66,14 +67,14 @@ if (state === "aktivitaet-lang" && data.view === "activity" && data.initial) {
 }
 render(
   () => (
-    <LocaleProvider locale="de">
+    <LocaleProvider locale={locale}>
       <FilesAdmin
         nav={{
           title: "Administration",
           icon: "settings",
           groups: [{ label: "Einstellungen je App", items: [{ label: "Dateien", icon: "folder", href: "/admin/filesv2", current: true }] }],
         }}
-        clock={{ now: fixtures.fixtureNow, dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }}
+        clock={{ now: fixtures.fixtureNow, dateConfig: { locale, timeZone: "Europe/Berlin" } }}
         data={data}
       />
     </LocaleProvider>

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 
 // Row heights, the toast rail's corner, scrolling and touch hit areas need a real layout engine.
 const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
@@ -565,6 +565,88 @@ describe("upload panel in a browser", () => {
     });
   }
 });
+
+for (const lang of ["en", "de"] as const) {
+  for (const [name, options] of [
+    ["phone", phone],
+    ["desktop", desktop],
+  ] as const) {
+    test(`the one line of a failed row says the cause of a taken name as a whole sentence (${lang}, ${name})`, async () => {
+      const tab = await open(options, "light", lang);
+      try {
+        const reasons = await tab.evaluate(() => [window.uploads.taken(), window.uploads.taken(`Summer_party_${"2026_".repeat(12)}`)]);
+        await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(0, 3))})`);
+        await expand(tab);
+        for (const reason of reasons) await run(tab, `window.uploads.fail(${JSON.stringify(reason)})`);
+        await settled(tab);
+        const rows = await tab.$$eval(".filesv2-upload-row__reason", (lines) =>
+          lines.map((line) => {
+            const text = line.firstChild!;
+            const width = (from: number, to: number) => {
+              const range = document.createRange();
+              range.setStart(text, from);
+              range.setEnd(text, to);
+              return range.getBoundingClientRect().width;
+            };
+            const end = text.textContent!.indexOf(".") + 1;
+            // behind the sentence there is room for the space and the three points that stand for the rest
+            return { reason: text.textContent, whole: width(0, end) + 16 <= line.clientWidth, height: line.closest("li")!.offsetHeight };
+          }),
+        );
+        expect(rows).toEqual(reasons.map((reason) => ({ reason, whole: true, height: name === "phone" ? 44 : 36 })));
+        if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/reasons-${name}-${lang}.png` });
+      } finally {
+        await tab.context().close();
+      }
+    });
+  }
+}
+
+for (const [name, options] of [
+  ["phone", phone],
+  ["desktop", desktop],
+] as const) {
+  test(`no button moves when a file of a short list fails, and a list after a cancelled one starts afresh (${name})`, async () => {
+    const tab = await open(options);
+    const height = name === "phone" ? 44 : 36;
+    /** Every button of the panel by its name, and the one under a resting mouse. */
+    const buttons = async () => {
+      await settled(tab);
+      return tab.$$eval(".filesv2-upload button", (all) =>
+        all
+          .filter((button) => button.checkVisibility())
+          .map((button) => {
+            const { left, top } = button.getBoundingClientRect();
+            return { name: button.getAttribute("aria-label"), left, top, hovered: button.matches(":hover") };
+          }),
+      );
+    };
+    const heights = () => tab.$$eval(".filesv2-upload-row", (rows) => rows.map((row) => row.getBoundingClientRect().height));
+    try {
+      await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(0, 4))})`);
+      await expand(tab);
+      if (name === "desktop") await pointAt(tab, ".filesv2-upload__toggle");
+      const before = await buttons();
+      await run(tab, "window.uploads.fail(window.uploads.taken())");
+      const first = await buttons();
+      expect(first.filter((button) => !button.name!.startsWith("Try again: "))).toEqual(before);
+      if (name === "desktop") await pointAt(tab, ".filesv2-upload-row button");
+      const resting = await buttons();
+      await run(tab, "window.uploads.fail(window.uploads.taken())");
+      expect(await buttons()).toEqual(expect.arrayContaining(resting));
+      expect(await heights()).toEqual([height, height, height, height]);
+
+      await tab.click(".filesv2-upload__action");
+      await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(4, 8))})`);
+      await expand(tab);
+      await settled(tab);
+      expect(await tab.textContent(".filesv2-upload__count")).toBe("0 of 4 files");
+      expect(await heights()).toEqual([height, height, height, height]);
+    } finally {
+      await tab.context().close();
+    }
+  });
+}
 
 test("a long upload's byte-based ETA fits in the summary line without moving controls and disappears while offline", async () => {
   const tab = await open(phone, "light", "de", true);
