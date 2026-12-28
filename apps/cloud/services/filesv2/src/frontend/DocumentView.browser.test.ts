@@ -107,7 +107,7 @@ const api = (url: URL, request: { method: string; body: string | null }): unknow
   return undefined;
 };
 
-/** The office editor's side of the conversation. `hold` keeps it loading until a test releases it. */
+/** The office editor's side of the conversation. It keeps loading until a test calls `release()`. */
 const officeEditor = `<!doctype html><meta charset="utf-8"><body style="margin:0;font:14px sans-serif;background:#e4e4e7">
 <div id="bar" style="display:flex;justify-content:space-between;padding:8px 12px;background:#fff"><span>Datei Bearbeiten Format</span></div>
 <div style="margin:24px auto;width:min(80%,640px);height:70vh;background:#fff"></div>
@@ -126,9 +126,6 @@ const officeEditor = `<!doctype html><meta charset="utf-8"><body style="margin:0
     post("App_LoadingStatus", { Status: "Document_Loaded" });
   };
   window.release = load;
-  addEventListener("message", (event) => {
-    if (JSON.parse(event.data).MessageId === "Host_PostmessageReady" && !window.top.name.includes("hold")) load();
-  });
   post("App_LoadingStatus", { Status: "Frame_Ready" });
 </script>`;
 
@@ -161,7 +158,7 @@ const WIDTHS = [
   [1440, 900],
   [390, 844],
 ] as const;
-const nav = '[data-k2-part="Nav"], .k2-ws-side';
+const around = '[data-k2-part="Nav"], .k2-ws-side, .k2b-app-workspace__head';
 const frame = ".filesv2-editor iframe";
 const back = (page: Page) => page.getByRole("button", { name: "Zurück zum Ordner", exact: true });
 
@@ -191,12 +188,18 @@ const search = (page: Page) => new URL(page.url()).search;
 const historyLength = (page: Page) => page.evaluate(() => history.length);
 const scroller = (page: Page) => page.locator(".filesv2-browser__scroll");
 const row = (page: Page, name: string) => page.locator('[role="row"]', { hasText: name }).first();
+/** Opens a document from the list: a double click, on a phone a tap and "Edit" in the file's details. */
+const openFromList = async (page: Page, name: string, phone: boolean) => {
+  if (!phone) return row(page, name).dblclick();
+  await row(page, name).click();
+  await page.getByRole("button", { name: "Bearbeiten", exact: true }).click();
+};
 const shoot = async (page: Page, name: string, width: number) => {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}-light-${width}.png`) });
 };
-/** The document fills the workspace from edge to edge, and nothing of Files stands around it. */
+/** The document fills the workspace from edge to edge (up to its hairline), and nothing of Files stands around it. */
 const expectWholeWorkspace = async (page: Page) => {
   const found = await page.evaluate((selector) => {
     const box = (element: Element) => {
@@ -205,14 +208,15 @@ const expectWholeWorkspace = async (page: Page) => {
     };
     const main = document.querySelector("main.layout-content-main")!;
     const document_ = main.querySelector('.k2b-app-workspace__main, [class*="filesv2-editor"]')!;
+    const [outer, inner] = [box(main), box(document_)];
     return {
-      nav: [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length).length,
-      main: box(main),
-      document: box(document_),
-      radius: getComputedStyle(document_).borderTopLeftRadius,
+      // the sidebar, the phone's Files bar, and the row with the page trail
+      around: [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length).length,
+      gap: Math.max(...outer.map((edge, index) => Math.abs(edge - inner[index]!))),
     };
-  }, nav);
-  expect(found).toEqual({ nav: 0, main: found.main, document: found.main, radius: "0px" });
+  }, around);
+  expect(found.around).toBe(0);
+  expect(found.gap).toBeLessThanOrEqual(1);
 };
 const escapeKeepsIt = async (page: Page) => {
   const before = page.url();
@@ -229,13 +233,31 @@ const scrolledList = async (page: Page, name: string) => {
   await settled(page);
   return { search: search(page), top: await scroller(page).evaluate((element) => element.scrollTop) };
 };
-const expectSameList = async (page: Page, name: string, list: { search: string; top: number }) => {
-  await row(page, name).waitFor();
-  await page.waitForFunction((top) => Math.abs(document.querySelector(".filesv2-browser__scroll")!.scrollTop - top) <= 1, list.top);
+/**
+ * The list is back as it was: the same pages, sort and scroll position, with the file selected. A phone returns to the
+ * selected file's details, from where the document was opened, and the list stands behind them.
+ */
+const expectSameList = async (page: Page, name: string, list: { search: string; top: number }, phone: boolean) => {
+  await page.waitForFunction(() => !location.search.includes("view=edit"));
   expect(new URLSearchParams(search(page)).get("pages")).toBe("2");
   expect(new URLSearchParams(search(page)).get("file")).toBe(`${folderPath}/${name}`);
-  expect(await row(page, name).getAttribute("aria-selected")).toBe("true");
+  if (phone) {
+    await page.getByRole("button", { name: "Bearbeiten", exact: true }).waitFor();
+    await leaveDetails(page);
+  } else expect(await row(page, name).getAttribute("aria-selected")).toBe("true");
+  await row(page, name).waitFor();
+  // a phone's list stood behind the details while the document was opened: it comes back with the file in view
+  if (phone)
+    await page.waitForFunction((file) => {
+      const view = document.querySelector(".filesv2-browser__scroll")!;
+      const found = [...view.querySelectorAll('[role="row"]')].find((element) => element.textContent?.includes(file))!;
+      const [outer, inner] = [view.getBoundingClientRect(), found.getBoundingClientRect()];
+      return view.scrollTop > 200 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+    }, name);
+  else await page.waitForFunction((top) => Math.abs(document.querySelector(".filesv2-browser__scroll")!.scrollTop - top) <= 1, list.top);
 };
+/** A phone's way from a file's details to the list behind them: the link that names the folder. */
+const leaveDetails = (page: Page) => page.getByRole("link", { name: folderPath, exact: true }).first().click();
 
 for (const [width, height] of WIDTHS) {
   const phone = width < 600;
@@ -249,7 +271,7 @@ for (const [width, height] of WIDTHS) {
           expect(list.top).toBeGreaterThan(200);
           await shoot(page, `list-${name}`, width);
           const entries = await historyLength(page);
-          await row(page, name).dblclick();
+          await openFromList(page, name, phone);
           await page.frameLocator(frame).locator("#bar").waitFor();
           // while it loads: the one way back is Cloud's
           await back(page).waitFor();
@@ -271,7 +293,7 @@ for (const [width, height] of WIDTHS) {
           // the editor's own button, and on a phone, where it has none, Back of the browser
           if (phone) await page.goBack();
           else await close.click();
-          await expectSameList(page, name, list);
+          await expectSameList(page, name, list, phone);
           expect(await page.title()).toBe(folderPath);
           // one entry for the document, none for closing it: Back now leaves the folder's view, not into the document
           expect(await historyLength(page)).toBe(entries + 1);
@@ -289,10 +311,10 @@ for (const [width, height] of WIDTHS) {
       try {
         await visit(page, addressOf({ sort: "name", direction: "asc" }));
         const list = await scrolledList(page, "Bericht.odt");
-        await row(page, "Bericht.odt").dblclick();
+        await openFromList(page, "Bericht.odt", phone);
         await page.frameLocator(frame).locator("#bar").waitFor();
         await page.goBack();
-        await expectSameList(page, "Bericht.odt", list);
+        await expectSameList(page, "Bericht.odt", list, phone);
         await page.goForward();
         await page.locator(frame).waitFor();
         await page.reload();
@@ -316,9 +338,10 @@ for (const [width, height] of WIDTHS) {
       const { page, context, errors } = await open(width, height);
       try {
         await visit(page, addressOf({ q: "Kalk" }));
-        await row(page, "Kalkulation.ods").dblclick();
+        await openFromList(page, "Kalkulation.ods", phone);
         await back(page).waitFor();
         await back(page).click();
+        if (phone) await leaveDetails(page);
         await row(page, "Kalkulation.ods").waitFor();
         expect(new URLSearchParams(search(page)).get("q")).toBe("Kalk");
         expect(errors).toEqual([]);
@@ -345,10 +368,13 @@ for (const [width, height] of WIDTHS) {
         // on a phone the shell's bar leads up to the folder; from a large screen on the page has its own button
         if (phone) await page.locator(".layout-header-up").click();
         else await back(page).click();
-        await row(page, "Vorlage.odt").waitFor();
+        await page.waitForFunction(() => !location.search.includes("view=edit"));
         expect(new URLSearchParams(search(page)).get("file")).toBe(`${folderPath}/Vorlage.odt`);
         expect(search(page)).not.toContain("view=edit");
         expect(await historyLength(page)).toBe(entries);
+        // the folder itself; "Vorlage.odt" stands on its second page
+        if (phone) await leaveDetails(page);
+        await page.getByRole("button", { name: /Mehr laden/ }).waitFor();
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -360,20 +386,18 @@ for (const [width, height] of WIDTHS) {
       try {
         await visit(page, addressOf({}));
         await page.getByRole("button", { name: /Mehr laden/ }).click();
-        await row(page, "Gesperrt.odt").dblclick();
-        await page
-          .getByText("Der Editor konnte nicht geöffnet werden.")
-          .or(page.getByText("Die Ablage ist nicht erreichbar."))
-          .first()
-          .waitFor();
-        await shoot(page, "failure", width);
-        await back(page).click();
-        await row(page, "Gesperrt.odt").waitFor();
+        // from the list the list stays, with the message
+        await openFromList(page, "Gesperrt.odt", phone);
+        await page.getByText("Die Ablage ist nicht erreichbar.").first().waitFor();
+        expect(search(page)).not.toContain("view=edit");
         await visit(page, documentAddress("Gesperrt.odt"));
         await page.getByRole("button", { name: "Erneut versuchen" }).waitFor();
         await expectWholeWorkspace(page);
+        await shoot(page, "failure", width);
         await back(page).click();
-        await row(page, "Gesperrt.odt").waitFor();
+        await page.waitForFunction(() => !location.search.includes("view=edit"));
+        if (phone) await leaveDetails(page);
+        await page.getByRole("button", { name: /Mehr laden/ }).waitFor();
         expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
       } finally {
         await context.close();
@@ -385,8 +409,8 @@ for (const [width, height] of WIDTHS) {
       try {
         await visit(page, addressOf({ sort: "name", direction: "asc" }));
         const list = await scrolledList(page, "Notizen.md");
-        await row(page, "Notizen.md").dblclick();
-        const editor = page.locator(".filesv2-editor, main").locator('[contenteditable="true"], textarea').first();
+        await openFromList(page, "Notizen.md", phone);
+        const editor = page.getByRole("textbox", { name: "Notizen.md" });
         await editor.waitFor();
         await expectWholeWorkspace(page);
         expect(await page.title()).toBe("Notizen.md");
@@ -400,7 +424,7 @@ for (const [width, height] of WIDTHS) {
         await dialog.getByRole("button", { name: "Abbrechen" }).click();
         await dialog.waitFor({ state: "detached" });
         expect(search(page)).toContain("view=edit");
-        expect(await editor.textContent()).toContain("Neu.");
+        expect(await editor.inputValue()).toContain("Neu.");
         // the editor's own close button asks the same, also after a question it answered with staying
         const close = page.getByRole("button", { name: "Schließen", exact: true });
         await close.click();
@@ -409,7 +433,7 @@ for (const [width, height] of WIDTHS) {
         await dialog.waitFor({ state: "detached" });
         await close.click();
         await dialog.getByRole("button", { name: "Bestätigen" }).click();
-        await expectSameList(page, "Notizen.md", list);
+        await expectSameList(page, "Notizen.md", list, phone);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -427,7 +451,7 @@ test("a sidebar narrowed to its signs is as narrow after the document as before"
     expect(await side()).toBe(56);
     await row(page, "Aufmaß 10.pdf").waitFor();
     await page.getByRole("button", { name: /Mehr laden/ }).click();
-    await row(page, "Bericht.odt").dblclick();
+    await openFromList(page, "Bericht.odt", false);
     await back(page).waitFor();
     await back(page).click();
     await row(page, "Bericht.odt").waitFor();

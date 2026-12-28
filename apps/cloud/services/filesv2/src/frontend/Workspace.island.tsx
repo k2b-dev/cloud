@@ -456,7 +456,8 @@ export default function Workspace(props: {
       layout.handleUp((href) => {
         const url = new URL(href, window.location.origin);
         if (url.pathname !== "/app/filesv2") return false;
-        if (currentView() === "edit" && isDocumentFolder(url)) closeDocument();
+        // the way up of a document opened by its address can name the document itself, as this tab last saw that folder
+        if (currentView() === "edit" && (isDocumentFolder(url) || url.searchParams.get("file") === documentPlace().path)) closeDocument();
         else void go(`${url.pathname}${url.search}`);
         return true;
       }),
@@ -575,7 +576,12 @@ export default function Workspace(props: {
       workspace.rememberSource(source);
       commitHistory(source, { replace: true, scroll: "manual", viewTransition: false });
     }
-    void go(editorUrl(snapshot().directory!.base.id, entry.path), false, undefined, { state: { [OPENED_HERE]: true }, scrollSnapshot });
+    const target = editorUrl(snapshot().directory!.base.id, entry.path);
+    void go(target, false, undefined, { state: { [OPENED_HERE]: true }, scrollSnapshot }).then(() => {
+      // the list's notice stands behind a phone's file details: the failure has to be seen there too
+      const failed = workspace.failure();
+      if (failed?.source === target) toast.error(failed.message, { title: b().editorNotOpened });
+    });
   };
   let closing = false;
   /**
@@ -588,13 +594,13 @@ export default function Workspace(props: {
     if (!closing) window.history.back();
     closing = true;
   };
-  onMount(() => {
-    const arrived = () => {
-      closing = false;
-    };
-    window.addEventListener("popstate", arrived, { capture: true });
-    onCleanup(() => window.removeEventListener("popstate", arrived, { capture: true }));
-  });
+  onMount(() =>
+    onCleanup(
+      listenPopState(() => {
+        closing = false;
+      }),
+    ),
+  );
   // The shell shows the folder path, or the open document below its folder, and follows every in-page navigation.
   createEffect(
     on(
@@ -627,9 +633,12 @@ export default function Workspace(props: {
       {b().backToFolder}
     </Button>
   );
+  // The document takes the whole workspace: no head row with the page trail stands above it.
   const editorView = () => (
-    <AppWorkspace mobileSurface="flush">
+    <AppWorkspace mobileSurface="flush" head={false}>
       <FilesPhoneNav {...navigation()} />
+      {/* the head held the page's heading */}
+      <Show when={snapshot().editor}>{(launch) => <h1 class="sr-only">{launch().entry.name}</h1>}</Show>
       <AppWorkspace.Content>
         <Show
           when={snapshot().editor}

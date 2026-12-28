@@ -279,6 +279,7 @@ export const browserMessages = i18n.define({
       editorExternalWrites:
         "Changes made outside this editor cannot be protected by atomic conflict checks here. Avoid editing this file in other applications at the same time.",
       editorFailed: "The editor could not be opened.",
+      editorNotOpened: "Not opened",
       backToFolder: "Back to folder",
       kindImage: "Image",
       sort: "Sort by",
@@ -647,6 +648,7 @@ export const browserMessages = i18n.define({
         "Änderungen außerhalb dieses Editors können hier nicht atomar vor Überschreiben geschützt werden. Bearbeite diese Datei nicht gleichzeitig in anderen Anwendungen.",
       editorFailed: "Der Editor konnte nicht geöffnet werden.",
       backToFolder: "Zurück zum Ordner",
+      editorNotOpened: "Nicht geöffnet",
       kindImage: "Bild",
       sort: "Sortieren nach",
       folderPath: "Pfad zu diesem Ordner",

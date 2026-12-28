@@ -1,7 +1,7 @@
+import { installPageTrailRuntime } from "@k2b/cloud/ssr/page-trail-runtime";
 import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { installPageTrailRuntime } from "../../../../../../packages/cloud/src/ssr/page-trail-runtime";
 import Workspace from "./Workspace.island";
 import type { WorkspaceSnapshot } from "./workspace-state";
 
