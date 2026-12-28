@@ -78,6 +78,8 @@ export const CHANGEOVER_STEPS: Step[] = [
       // constraints of the tables stay on, and one message at the end wakes everybody.
       await tx`ALTER TABLE auth.service_accounts DISABLE TRIGGER USER`.simple();
       await tx`ALTER TABLE auth.service_account_credentials DISABLE TRIGGER USER`.simple();
+      // Without numbers about these tables, such as right after a restore, Postgres may compare every account with every key.
+      await tx`ANALYZE auth.service_accounts, auth.service_account_credentials`.simple();
       // The table belongs to another application, which may never have run here.
       const [oauth] = await tx<{ exists: boolean }[]>`SELECT to_regclass('oauth.clients') IS NOT NULL AS exists`;
       await tx`CREATE TEMP TABLE changeover_clients(id UUID PRIMARY KEY) ON COMMIT DROP`.simple();
