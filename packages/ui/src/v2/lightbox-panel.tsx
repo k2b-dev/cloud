@@ -14,6 +14,17 @@ type PanelProps = {
   children: JSX.Element;
 };
 
+/**
+ * Safari gives a pressed button no focus. It takes it here before it answers, so the arrow keys go on from it and never
+ * turn to the next file.
+ */
+const focusPressed = {
+  capture: true,
+  handleEvent({ target }: MouseEvent) {
+    if (target instanceof Element) target.closest<HTMLElement>("button")?.focus({ preventScroll: true });
+  },
+};
+
 /** The head with the tabs or the title and the way to close, and the content under it. */
 const Parts = (props: PanelProps & { below?: boolean }): JSX.Element => {
   const t = useLightboxMessages();
@@ -31,7 +42,7 @@ const Parts = (props: PanelProps & { below?: boolean }): JSX.Element => {
     <>
       <div class="k2-lightbox-panel-head">
         <Show when={props.tab} fallback={<b id={`${id}-details`}>{t().details}</b>}>
-          <div class="k2-lightbox-panel-tabs" role="tablist" aria-label={t().details} on:keydown={step}>
+          <div class="k2-lightbox-panel-tabs" role="tablist" aria-label={t().details} on:keydown={step} on:click={focusPressed}>
             <For each={TABS}>
               {(tab) => (
                 <button
@@ -59,6 +70,7 @@ const Parts = (props: PanelProps & { below?: boolean }): JSX.Element => {
       <div
         class="k2-lightbox-panel-body"
         id={id}
+        on:click={focusPressed}
         {...{ role: props.tab ? "tabpanel" : "group", "aria-labelledby": `${id}-${props.tab ?? "details"}` }}
       >
         {props.children}

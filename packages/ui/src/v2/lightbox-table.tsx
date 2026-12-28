@@ -85,6 +85,8 @@ function measureColumns(data: Sheet["data"], count: number, display: (value: unk
 
 export default function TablePreview(props: {
   menu: typeof Menu;
+  /** The small viewer has no panel for the settings. */
+  compact?: boolean;
   workbook: boolean;
   name: string;
   /** Another one is a newer state of the table: the shown rows stay until it is read. */
@@ -228,6 +230,14 @@ export default function TablePreview(props: {
     first();
     frame.querySelector(`.k2-lightbox-tabs > button:nth-child(${index + 1})`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
+  const settings = (table: NonNullable<ReturnType<typeof csv>>) => ({
+    menu: props.menu,
+    format: format(),
+    found: { separator: table.delimiter, charset: text()?.encoding ?? "" },
+    onFormat: change,
+  });
+  /** Once the found format did not fit, the small viewer keeps both settings for this file: nothing jumps after a choice. */
+  const offered = createMemo<boolean>((before) => before || Boolean(props.compact && csv()?.warning), false);
   const Settings: TableSettings = (own) => (
     <Show
       when={csv()}
@@ -244,12 +254,9 @@ export default function TablePreview(props: {
     >
       {(table) => (
         <TableFormat
-          menu={props.menu}
-          format={format()}
-          found={{ separator: table().delimiter, charset: text()?.encoding ?? "" }}
+          {...settings(table())}
           text={asText()}
           status={status()}
-          onFormat={change}
           onText={(text) => {
             setAsText(text);
             restore();
@@ -274,6 +281,9 @@ export default function TablePreview(props: {
   const rowCount = () => <span class="k2-lightbox-rows">{t().rows({ count: sheet()?.data.length ?? 0 })}</span>;
   return (
     <div ref={frame} class="k2-lightbox-table">
+      <Show when={offered() && csv()}>
+        {(table) => <TableFormat {...settings(table())} status={status() || (table().warning ? t().formatProblem : "")} />}
+      </Show>
       <Show when={asText() && text()}>
         {(read) => (
           <pre class="k2-lightbox-source" tabIndex={0} role="document" aria-label={props.name}>
@@ -386,8 +396,11 @@ export default function TablePreview(props: {
                                   title={value}
                                   tabIndex={marked() ? 0 : -1}
                                   onFocus={() => setSelected({ column: i, row: row.index })}
-                                  // Safari gives a pressed button no focus
-                                  onClick={() => setSelected({ column: i, row: row.index })}
+                                  onClick={(e) => {
+                                    // Safari gives a pressed button no focus, and the arrow keys go on from here
+                                    e.currentTarget.focus({ preventScroll: true });
+                                    setSelected({ column: i, row: row.index });
+                                  }}
                                   onKeyDown={(e) => {
                                     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
                                       e.preventDefault();
@@ -441,7 +454,7 @@ export default function TablePreview(props: {
         </div>
       </Show>
       {/* the settings that help stand in the panel, which can be closed */}
-      <Show when={!asText() && csv()?.warning}>
+      <Show when={!props.compact && !asText() && csv()?.warning}>
         <div class="k2-lightbox-tabs">
           <span class="k2-lightbox-rows" role="status">
             {t().formatProblem}

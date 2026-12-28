@@ -56,6 +56,9 @@ const result = await Bun.build({
       latin: { name: "Furniture.csv", src: "/furniture.csv" },
       words: { name: "Typed.csv", load: async () => ({ encoding: "utf8", mediaType: "text/csv", content: "a;b\\n1;2" }), file: { path: "Typed.csv", size: 999 } },
       stand: { name: "Plan.pdf", file: { path: "Plan.pdf.png", mediaType: "image/png" }, src: "/meadow.png" },
+      own: { name: "Meadow.webp", file: { path: "Meadow.webp.webp", mediaType: "image/webp", size: 73400320 }, src: "/meadow.png" },
+      film: { name: "Film.webm", src: "/visit.webm", file: { path: "Film.webm", size: 73400320 } },
+      quote: { name: "Quote.csv", src: "/quote.csv" },
       chart: { name: "Sales by month", meta: "Chart", content: () => {
         const box = document.createElement("div");
         box.innerHTML = "<input aria-label='Note'><button>Reset</button>";
@@ -194,6 +197,7 @@ const bodies: Record<string, { body: Uint8Array | string; type: string }> = {
   "stock.xlsx": { body: stock, type: "application/octet-stream" },
   "register.xlsx": { body: register, type: "application/octet-stream" },
   "prices.csv": { body: prices, type: "text/csv" },
+  "quote.csv": { body: 'Name;Note\nTable;"round\nChair;oak', type: "text/csv" },
   "furniture.csv": { body: Buffer.from("Name;Count\nMöbel;14\n\nBänke;3", "latin1"), type: "text/csv" },
   "meadow.png": { body: meadow(1200, 800), type: "image/png" },
   "visit.webm": { body: readFileSync(resolve(ui, "test/media/landscape-320x180.webm")), type: "video/webm" },
@@ -222,12 +226,14 @@ type Options = {
   dark?: boolean;
   /** The files answer only once this settles. */
   hold?: Promise<void>;
+  /** Only this file waits for `hold`. */
+  held?: string;
   /** The width of the place of an embedded viewer. */
   pane?: number;
   /** What this browser remembers of the CSV files. */
   remembered?: string;
 };
-const load = async ({ files, search = "", width = 1440, phone, dark, hold, pane, remembered }: Options): Promise<Page> => {
+const load = async ({ files, search = "", width = 1440, phone, dark, hold, held, pane, remembered }: Options): Promise<Page> => {
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
     reducedMotion: "reduce",
@@ -241,7 +247,7 @@ const load = async ({ files, search = "", width = 1440, phone, dark, hold, pane,
     const path = new URL(route.request().url()).pathname.slice(1);
     const file = bodies[path];
     if (file) {
-      await hold;
+      if (!held || held === path) await hold;
       return route.fulfill({ body: typeof file.body === "string" ? file.body : Buffer.from(file.body), contentType: file.type });
     }
     if (path === "missing.pdf") return route.fulfill({ status: 404, body: "" });
@@ -430,6 +436,92 @@ describe("the place of the file and of the panel", () => {
       await settled(page);
       expect(await panel(page).count()).toBe(0);
       expect(await infoButton(page).count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+});
+
+describe("the small viewer asks to check the settings of a table", () => {
+  for (const pane of [420, 1000])
+    test(`and offers both above it, at ${pane} px`, async () => {
+      const page = await load({ files: "quote,prices", search: "&embedded&compact", pane });
+      const row = page.locator(".k2-lightbox-format");
+      const field = (name: string) => row.getByRole("button", { name });
+      try {
+        await ready(page);
+        expect(await row.getByRole("status").textContent()).toBe("Check the delimiter and encoding.");
+        expect(await page.getByText("Check the delimiter and encoding.").count()).toBe(1);
+        expect(await field("Delimiter").textContent()).toBe("Delimiter: Automatic · Semicolon");
+        expect(await field("Encoding").textContent()).toBe("Encoding: Automatic · UTF-8");
+        await settled(page);
+        const [above, grid, place] = await Promise.all([
+          row.boundingBox(),
+          page.locator(".k2-lightbox-grid").boundingBox(),
+          viewer(page).boundingBox(),
+        ]);
+        expect(above!.y + above!.height).toBeLessThanOrEqual(grid!.y);
+        expect(above!.width).toBeLessThanOrEqual(place!.width);
+        expect(await row.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        await shot(page, `compact-settings-${pane}`);
+        await field("Delimiter").click();
+        await page.getByRole("menuitemradio", { name: "Comma" }).click();
+        await page.getByRole("menu").waitFor({ state: "detached" });
+        expect(await field("Delimiter").textContent()).toBe("Delimiter: Comma");
+        expect(await page.locator("[data-cell='0:0']").textContent()).toBe("Name;Note");
+        // a table that reads well has nothing above it
+        await page.evaluate(() => localStorage.clear());
+        await page.evaluate(() => (window as unknown as { showFile: (index: number) => void }).showFile(1));
+        await page.locator("[data-cell='0:1']").getByText("1001").waitFor();
+        expect(await row.count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    });
+});
+
+/** Safari on a Mac gives a pressed button no focus: it goes to the nearest place around it that takes one. */
+describe("the arrow keys go on from a pressed button that got no focus", () => {
+  const safari = (page: Page) =>
+    page.evaluate(() =>
+      window.addEventListener(
+        "mousedown",
+        (event) => {
+          const button = event.target instanceof Element ? event.target.closest("button") : null;
+          if (!button) return;
+          event.preventDefault();
+          button.parentElement?.closest<HTMLElement>("[tabindex]")?.focus();
+        },
+        true,
+      ),
+    );
+  const name = (page: Page) => page.locator(".k2-lightbox-name b").textContent();
+
+  test("a small page, a tab, the view of a CSV file and a cell of a table", async () => {
+    const page = await load({ files: "offer,prices,photo" });
+    try {
+      await ready(page);
+      await safari(page);
+      await small(page, 3).click();
+      await currentIs(page, 3);
+      await page.keyboard.press("ArrowRight");
+      expect(await name(page)).toBe("Offer.pdf");
+      await currentIs(page, 4);
+      await panel(page).getByRole("tab", { name: "Details" }).click();
+      await page.keyboard.press("ArrowLeft");
+      expect(await name(page)).toBe("Offer.pdf");
+      expect(await panel(page).getByRole("tab", { selected: true }).textContent()).toBe("Pages");
+      await page.evaluate(() => (window as unknown as { showFile: (index: number) => void }).showFile(1));
+      await ready(page);
+      await page.locator("[data-cell='1:2']").click();
+      await page.keyboard.press("ArrowRight");
+      expect(await name(page)).toBe("Prices.csv");
+      expect(await page.locator("[data-cell='2:2']").getAttribute("aria-pressed")).toBe("true");
+      await panel(page).getByRole("radio", { name: "Text" }).click();
+      await page.locator(".k2-lightbox-source").waitFor();
+      await page.keyboard.press("ArrowLeft");
+      expect(await name(page)).toBe("Prices.csv");
+      await page.locator("[data-cell='0:0']").waitFor();
     } finally {
       await page.context().close();
     }
@@ -771,6 +863,43 @@ describe("the facts", () => {
     }
   });
 
+  for (const [late, held] of [
+    ["clip", "visit.webm"],
+    ["tone", "signal.wav"],
+  ] as const)
+    test(`a late answer of ${held} says nothing about the file that shows now`, async () => {
+      let answer = () => {};
+      const hold = new Promise<void>((done) => {
+        answer = done;
+      });
+      const page = await load({ files: `${late},photo`, hold, held });
+      try {
+        const media = page.locator("video, audio");
+        await media.waitFor();
+        const read = media.evaluate(
+          (element) =>
+            new Promise<void>((done) =>
+              element.addEventListener("loadedmetadata", () => requestAnimationFrame(() => done()), { once: true }),
+            ),
+        );
+        // the listener stands before the file leaves
+        await media.evaluate(() => {});
+        await page.evaluate(() => (window as unknown as { showFile: (index: number) => void }).showFile(1));
+        await ready(page);
+        const before = await fact(page);
+        expect(before[0]).toBe("1200 × 800 px");
+        answer();
+        await read;
+        await settled(page);
+        expect(await fact(page)).toEqual(before);
+        expect(await page.locator(".k2-lightbox-name b").textContent()).toBe("Meadow.png");
+        expect(await page.locator(".k2-lightbox-picture img").count()).toBe(1);
+      } finally {
+        answer();
+        await page.context().close();
+      }
+    });
+
   test("every kind says what it knows, and leaves out what it does not", async () => {
     const files = {
       archive: ["Archive", "12 MB"],
@@ -786,6 +915,10 @@ describe("the facts", () => {
       words: ["2 rows · 2 columns", "CSV · 999 B"],
       // a picture of the file says nothing about the file
       stand: ["PDF"],
+      // also when both are of one kind, and the size of the file does not keep its picture away
+      own: ["Image", "70 MB"],
+      // a video streams, so its size keeps nothing away
+      film: ["320 × 180 px", expect.stringMatching(/^Video · (Length \d+:\d\d · )?70 MB$/)],
     };
     const page = await load({ files: Object.keys(files).join(",") });
     try {
@@ -794,7 +927,9 @@ describe("the facts", () => {
         await ready(page);
         // pages come first
         if (name === "minutes") await panel(page).getByRole("tab", { name: "Details" }).click();
-        if (name === "clip") await page.waitForFunction(() => document.querySelector(".k2-lightbox-facts dd")?.textContent?.includes("px"));
+        if (name === "own") expect(await page.locator(".k2-lightbox-picture img").count()).toBe(1);
+        if (name === "clip" || name === "film")
+          await page.waitForFunction(() => document.querySelector(".k2-lightbox-facts dd")?.textContent?.includes("px"));
         expect([name, await fact(page)]).toEqual([name, expected]);
         if (name === "mystery") expect(await panel(page).locator("dt").allTextContents()).toEqual(["File"]);
       }

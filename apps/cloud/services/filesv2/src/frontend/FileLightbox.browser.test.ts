@@ -461,6 +461,25 @@ describe("Files in the Lightbox", () => {
     }
   });
 
+  test("the details of a video say its size, and a large one still plays", async () => {
+    const { tab } = await start(desktop);
+    try {
+      for (const [size, words] of [
+        [files["Clip.webm"]![1].length, "20.6 KB"],
+        [70 * 1024 * 1024, "70 MB"],
+      ] as const) {
+        await tab.evaluate((size) => window.preview.open([{ name: "Clip.webm", size }], "Clip.webm", {}), size);
+        const file = tab.locator(".k2-lightbox-facts [data-file]");
+        await file.getByText("320 × 180 px").waitFor();
+        expect(await file.locator("dd").last().textContent()).toEndWith(` · ${words}`);
+        await tab.keyboard.press("Escape");
+        await tab.locator("dialog.k2-lightbox").waitFor({ state: "detached" });
+      }
+    } finally {
+      await tab.context().close();
+    }
+  });
+
   test("a file without a preview offers Download in its place", async () => {
     const { tab } = await start(desktop);
     try {

@@ -39,6 +39,16 @@ export const tabler = (icon: string): string | undefined =>
     .find((token) => token.startsWith("ti-"))
     ?.slice(3);
 
+/**
+ * What is shown is a picture or text made of the file, such as one of a preview service: its path has another ending than
+ * the name, or one more. It says nothing about the file itself.
+ */
+export const standIn = ({ name, file }: LightboxItem): boolean => {
+  const path = file?.path ?? "";
+  const [named, drawn] = [fileViewExtension(name), fileViewExtension(path)];
+  return Boolean(named && drawn) && (named !== drawn || path.slice(path.lastIndexOf("/") + 1).startsWith(`${name}.`));
+};
+
 /** The sign of a file by its name and media type. A type without a colour here takes the glyph of `fileIcons`. */
 export const fileSign = (item: LightboxItem): FileSign => {
   const path = item.file?.path ?? item.name;

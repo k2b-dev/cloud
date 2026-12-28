@@ -17452,6 +17452,45 @@
   margin: 0;
   color: var(--k2-subtle);
 }
+/* the small viewer has no panel: the two settings stand above a table that was not read well */
+.k2-ui .k2-lightbox-format[data-row] {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  margin: 0;
+  padding: 6px 14px;
+  border-top: 0;
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-lightbox-format[data-row] > .k2-lightbox-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.k2-ui .k2-lightbox-format[data-row] > .k2-lightbox-field > .k2-btn {
+  height: 31px;
+  padding: 0 7px;
+  border: var(--k2-hairline);
+  border-radius: 7px;
+}
+.k2-ui .k2-lightbox-format[data-row] > p {
+  min-height: 0;
+  font: var(--k2-t-meta);
+}
+@container k2-lightbox (width <= 880px) {
+  .k2-ui .k2-lightbox-format[data-row] > .k2-lightbox-field {
+    display: grid;
+    flex: 1;
+    gap: 3px;
+  }
+  .k2-ui .k2-lightbox-format[data-row] > p {
+    flex: 1 0 100%;
+  }
+}
 /* a swipe down over the content closes the sheet too, once the content is at its top */
 .k2-ui .k2-lightbox-below :is(.k2-lightbox-details, .k2-lightbox-pages) {
   overscroll-behavior: auto;

@@ -546,6 +546,8 @@ describe("the approved file on the reception wash", () => {
         const facts = tab.locator("dialog.k2-lightbox .k2-lightbox-facts");
         await facts.waitFor();
         expect(await facts.locator("dt").allInnerTexts()).toEqual(["Datei"]);
+        // the size is the one the page names already, and the pixels would be those of the preview
+        expect(await facts.locator("dd").allInnerTexts()).toEqual(["PDF", expect.stringMatching(/^[\d,]+ MB$/)]);
         expect(await facts.innerText()).not.toContain(share.sharedBy!);
         expect(errors).toEqual([]);
       } finally {

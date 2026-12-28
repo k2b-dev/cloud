@@ -5,7 +5,7 @@ import { useLocale } from "../intl/locale";
 import { Icon } from "./icon";
 import type { LightboxFact, LightboxItem } from "./lightbox";
 import { useLightboxMessages } from "./lightbox-frame-messages";
-import { type FileSign, tabler } from "./lightbox-sign";
+import { type FileSign, standIn, tabler } from "./lightbox-sign";
 
 /** What a file says about itself once it is read; what stays unknown is left out. */
 export type LightboxMeasure = {
@@ -43,19 +43,14 @@ export const LightboxFacts = (props: {
 }): JSX.Element => {
   const t = useLightboxMessages();
   const locale = useLocale();
-  /** What is shown is a picture of the file, such as one of a preview service: it says nothing about the file itself. */
-  const standIn = () => {
-    const [named, drawn] = [props.item.name, props.item.file?.path ?? ""].map(fileViewExtension);
-    return Boolean(named && drawn && named !== drawn);
-  };
-  const measure = () => (standIn() ? {} : props.measure);
+  const measure = () => (standIn(props.item) ? {} : props.measure);
   const kind = () => {
     if (props.item.content) return;
-    const path = standIn() ? props.item.name : (props.item.file?.path ?? props.item.name);
+    const path = standIn(props.item) ? props.item.name : (props.item.file?.path ?? props.item.name);
     return (
       TABLES[fileViewExtension(path)] ??
       fileKindLabel(
-        { name: path.slice(path.lastIndexOf("/") + 1), mediaType: standIn() ? undefined : props.item.file?.mediaType },
+        { name: path.slice(path.lastIndexOf("/") + 1), mediaType: standIn(props.item) ? undefined : props.item.file?.mediaType },
         locale(),
       )
     );
@@ -80,7 +75,7 @@ export const LightboxFacts = (props: {
     return size && t().millimetres(size);
   };
   /** The measure, or its empty line while it is on its way. A file without one starts with its kind. */
-  const lead = () => words() ?? (props.awaited && !standIn() ? "\u00a0" : (kind() ?? props.item.name));
+  const lead = () => words() ?? (props.awaited && !standIn(props.item) ? "\u00a0" : (kind() ?? props.item.name));
   const rest = () =>
     [
       lead() === kind() ? undefined : kind(),

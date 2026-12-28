@@ -31,7 +31,7 @@ import { LightboxImage } from "./lightbox-image";
 import { LightboxPanel, LightboxSheet, type PanelTab } from "./lightbox-panel";
 import { printSurface } from "./lightbox-paper";
 import type { PdfControls, PdfFacts, PdfFailure } from "./lightbox-pdf";
-import { fileSign, tabler } from "./lightbox-sign";
+import { fileSign, standIn, tabler } from "./lightbox-sign";
 import type { TableMeasure, TableSettings } from "./lightbox-table";
 import {
   clampZoom,
@@ -117,7 +117,10 @@ const kindOf = (item: LightboxItem, full: boolean): Kind => {
   if (item.content) return "content";
   if (item.file?.size === 0) return "none";
   const file = item.file ?? { path: item.name };
-  const kind = getFileViewPreviewKind(file);
+  const { path, mediaType } = file;
+  // a video streams, and the size of a file says nothing about a picture that stands in for it
+  const unbounded = standIn(item) || getFileViewPreviewKind({ path, mediaType }) === "video";
+  const kind = getFileViewPreviewKind(unbounded ? { path, mediaType } : file);
   if (
     (item.src || item.load) &&
     (kind === "delimited-text" || (workbook(item) && (file.size ?? 0) >= 0 && (file.size ?? 0) <= workbookBytes))
@@ -1294,9 +1297,12 @@ const LightboxStage = (props: {
   };
 
   // Each attempt owns a signal: moving on, closing, trying again, or a newer state stops what the previous one still loads.
+  // A video or sound that left still answers, and has nothing to say about the file that shows now.
   onCleanup(() => {
     shown?.stop.abort();
     next?.stop.abort();
+    shown = undefined;
+    next = undefined;
   });
   const pdfFailed = (reason: PdfFailure) => {
     const load = given();
@@ -1494,7 +1500,7 @@ const LightboxStage = (props: {
                 name={props.item.name}
                 renew={typeof props.item.src === "function" ? renewSource : undefined}
                 onShown={focusMedia}
-                onMeasure={props.onMeasure}
+                onMeasure={(measure) => shown && props.onMeasure(measure)}
                 onError={broken}
               />
             )}
@@ -1521,6 +1527,7 @@ const LightboxStage = (props: {
               <Dynamic
                 component={loaded().default}
                 menu={Menu}
+                compact={props.compact}
                 workbook={workbook(given()?.item ?? props.item)}
                 data={document_()!}
                 name={props.shown.name}

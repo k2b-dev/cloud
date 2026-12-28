@@ -1,4 +1,4 @@
-import { For, type JSX } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import { useLightboxMessages } from "./lightbox-frame-messages";
 import type { Menu } from "./menu";
 import { SegmentedControl } from "./segmented";
@@ -36,18 +36,18 @@ export function TableSheets(props: {
   );
 }
 
-/** The separator, the encoding and the view of a CSV file. */
+/** The separator, the encoding and the view of a CSV file; without `onText` only the first two, in a row above the table. */
 export function TableFormat(props: {
   /** From the frame, which draws its own menus with it. */
   menu: typeof Menu;
   format: CsvFormat;
   /** What the file is read with now: the choice, or what `auto` found. */
   found: CsvFormat;
-  text: boolean;
+  text?: boolean;
   /** What became of the last change, for a moment. */
   status: string;
   onFormat: (format: CsvFormat) => void;
-  onText: (text: boolean) => void;
+  onText?: (text: boolean) => void;
 }): JSX.Element {
   const t = useLightboxMessages();
   const label = (key: string) =>
@@ -72,22 +72,26 @@ export function TableFormat(props: {
     </div>
   );
   return (
-    <div class="k2-lightbox-format" role="group" aria-label={t().format}>
-      {choice("separator", t().delimiter, separators, props.text)}
+    <div class="k2-lightbox-format" data-row={props.onText ? undefined : ""} role="group" aria-label={t().format}>
+      {choice("separator", t().delimiter, separators, props.text ?? false)}
       {choice("charset", t().encoding, encodings, false)}
-      <div class="k2-lightbox-field">
-        <span aria-hidden="true">{t().view}</span>
-        <SegmentedControl
-          wide
-          label={t().view}
-          value={props.text ? "text" : "table"}
-          onChange={(value) => props.onText(value === "text")}
-          options={[
-            { value: "table", label: t().asTable },
-            { value: "text", label: t().asText },
-          ]}
-        />
-      </div>
+      <Show when={props.onText}>
+        {(onText) => (
+          <div class="k2-lightbox-field">
+            <span aria-hidden="true">{t().view}</span>
+            <SegmentedControl
+              wide
+              label={t().view}
+              value={props.text ? "text" : "table"}
+              onChange={(value) => onText()(value === "text")}
+              options={[
+                { value: "table", label: t().asTable },
+                { value: "text", label: t().asText },
+              ]}
+            />
+          </div>
+        )}
+      </Show>
       <p role="status">{props.status}</p>
     </div>
   );

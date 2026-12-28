@@ -72,8 +72,7 @@ function fileSource(
   const content = (signal: AbortSignal) => readContent(baseId, entry.path, signal, failed, intent);
   const readAddress = async (signal: AbortSignal) => heldAddress(await (await content(signal)).blob(), signal);
   return {
-    // A video streams through range requests, so its size never bounds the preview.
-    file: kind === "video" ? { path: entry.path, mediaType: previewFile(entry).mediaType } : previewFile(entry),
+    file: previewFile(entry),
     src: table
       ? readAddress
       : kind === "pdf"
