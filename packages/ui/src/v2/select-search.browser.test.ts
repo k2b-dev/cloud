@@ -1174,7 +1174,7 @@ for (const width of [1440, 390])
     test(`${title}, ${width} px: a double click on what a search found takes it once, and nobody else`, async () => {
       const touch = width === 390;
       await withPage({ scene: which.scene, width, touch }, async (page) => {
-        const { holds, find, again } = await enter(page, which);
+        const { input, holds, find, again } = await enter(page, which);
         const expected = await holds();
         let next = 0;
         for (const answer of which.local ? [0] : [0, 40, 400])
@@ -1192,6 +1192,10 @@ for (const width of [1440, 390])
             if (gap === "with the rows") await again(name);
             else if (gap) await page.waitForTimeout(gap);
             await pressAt(page, touch, at);
+            await settled(page);
+            // Without a pause the press can come in the frame before the longer list stands in its place. It lands beside
+            // the list then, which closes, and takes nobody either.
+            if (gap === 0 && which.scene !== "picker" && !(await list(page).count())) await input.click();
             await again(name);
             await settled(page);
             expected.push(name);
@@ -1207,6 +1211,7 @@ for (const width of [1440, 390])
       const { holds, find, again } = await enter(page, staying.line);
       await pressAt(page, touch, await find("Ida Haas"));
       await again("Ida Haas");
+      await settled(page);
       const [second, third] = [
         await middle(page.getByRole("option", { name: "Ada Conrad", exact: true })),
         await middle(page.getByRole("option", { name: "Ada Engel", exact: true })),
@@ -1238,6 +1243,7 @@ test("the row a person pressed down on counts, also when other rows come before 
     await page.mouse.up();
     expect(await holds()).toEqual(["Ada Falk"]);
     // whoever goes to another row before letting go has changed their mind
+    await settled(page);
     const other = await middle(page.getByRole("option", { name: "Ada Brandt", exact: true }));
     await page.mouse.move(other.x, other.y);
     await page.mouse.down();
@@ -1257,7 +1263,7 @@ for (const width of [1440, 390])
       return seed % count;
     };
     await withPage({ scene: "line", width, touch }, async (page) => {
-      const { holds, find, again } = await enter(page, staying.line);
+      const { input, holds, find, again } = await enter(page, staying.line);
       const chosen = new Set<string>();
       const toggle = (name: string) => {
         if (!chosen.delete(name)) chosen.add(name);
@@ -1276,6 +1282,9 @@ for (const width of [1440, 390])
           if (twice) {
             if (gap) await page.waitForTimeout(gap);
             await pressAt(page, touch, at);
+            await settled(page);
+            // the press came beside the list, see above
+            if (!(await list(page).count())) await input.click();
           }
           await again(label);
           await settled(page);
@@ -1284,6 +1293,7 @@ for (const width of [1440, 390])
           // rests until a new press in that place means the new row
           await page.waitForTimeout(550);
         } else {
+          await settled(page);
           const row = page.getByRole("option").nth(below(Math.min(await visibleCount(page.getByRole("option")), 8)));
           did = (await row.getAttribute("aria-label"))!;
           await pressAt(page, touch, await middle(row));

@@ -762,6 +762,8 @@ const searchFor = async (page: Page, field: Locator, name: string, first: string
   await field.fill(name);
   await option(page, name).click();
   await option(page, first).waitFor();
+  // half a second long a press in the place of the row just taken still means that one
+  await page.waitForTimeout(550);
 };
 const contact = directory[250]!;
 
@@ -891,6 +893,9 @@ const doubleClicks = async (page: Page, view: View, field: Locator, names: reado
     const pause = [0, 80, 150, 300][index % 4]!;
     if (pause) await page.waitForTimeout(pause);
     await press();
+    await settled(page);
+    // without a pause the press can land beside the list, in the frame before it stands in its place: that closes it
+    if (!pause && !(await page.getByRole("listbox").count())) await field.click();
     await option(page, first).waitFor();
     expect(await field.getAttribute("placeholder")).toBe(names.slice(0, index + 1).join(", "));
   }
@@ -902,7 +907,9 @@ for (const view of [desktop, phone]) {
   test(`${view.width} px: a double click on a person found adds them once and nobody else to the new chat`, async () => {
     const { page, dialog, people, startChat, errors, close } = await open(view);
     try {
-      const found = directory.slice(120, 132);
+      // others at each width: a chat with exactly the same people would be found instead
+      const from = view === desktop ? 120 : 140;
+      const found = directory.slice(from, from + 12);
       await doubleClicks(
         page,
         view,

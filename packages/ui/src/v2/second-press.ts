@@ -5,9 +5,9 @@
  */
 const AGAIN_MS = 500;
 
-type Press = { row?: Element; box?: DOMRect; late: boolean };
+type Press = { row?: HTMLElement; box?: DOMRect; late: boolean; moved?: boolean };
 
-const rowOf = ({ target }: Event) => (target instanceof Element && target.closest('[role="option"]')) || undefined;
+const rowOf = ({ target }: Event) => (target instanceof Element && target.closest<HTMLElement>('[role="option"]')) || undefined;
 const inside = (box: DOMRect | undefined, { clientX, clientY }: MouseEvent) =>
   !!box && clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom;
 
@@ -28,23 +28,31 @@ export const watchPresses = () => {
   const cancel = () => {
     down = undefined;
   };
-  const click = (event: MouseEvent) => {
-    // a key, or the click passed on below
-    if (!event.isTrusted || !down) return;
-    const pressed = down;
-    down = undefined;
-    const late = pressed.late || (!!last && event.detail > 1);
-    const moved = pressed.row !== rowOf(event);
-    if (late || moved) event.stopPropagation();
-    if (late) return;
+  const take = (pressed: Press) => {
     last = undefined;
     taken = pressed;
-    // the rows moved during the press: let go in the same place, it still means the row it began on
-    if (moved && inside(pressed.box, event) && pressed.row?.isConnected && pressed.row instanceof HTMLElement) pressed.row.click();
+  };
+  // Other rows came during the press. Let go in the same place, it still means the row it began on. A mouse says so with
+  // `pointerup`, as a row that moved gets no click; a finger's `pointerup` stays with its row, and its click does not.
+  const release = (event: MouseEvent) => {
+    if (!down || down.moved || down.row === rowOf(event)) return;
+    down.moved = true;
+    if (down.late || !inside(down.box, event) || !down.row?.isConnected) return;
+    take(down);
+    down.row.click();
+  };
+  const click = (event: MouseEvent) => {
+    // a key, or the click of `release`
+    if (!event.isTrusted || !down) return;
+    release(event);
+    if (down.moved || down.late || (last && event.detail > 1)) event.stopPropagation();
+    else take(down);
+    down = undefined;
   };
   return {
     watch: (list: HTMLElement) => {
       list.addEventListener("pointerdown", press, true);
+      list.addEventListener("pointerup", release, true);
       list.addEventListener("pointercancel", cancel, true);
       list.addEventListener("click", click, true);
     },

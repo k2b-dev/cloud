@@ -89,10 +89,7 @@ const budgets = [
   // screen (#6950, +412 B) and the dialogs for keys, tools and accounts (#7086, +68 B). The finished pull requests that
   // follow add 938 B, nearly all of it sentences: files written in pieces (#7098) 578 B, the dialogs of #7099, #7104
   // and #7096 together 360 B. Two more KiB, 1,219 B headroom.
-  // Measured 2026-12-28 in the checks of #7152: 3,513,885 B (main bd53784b34 before it: 3,513,135 B, 209 B below the
-  // limit), +750 B in the shared fields and buttons for "New chat": a field that stays one line and remembers whom it
-  // showed, and a button that keeps its width. One more KiB, 483 B headroom.
-  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3432 },
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3431 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },

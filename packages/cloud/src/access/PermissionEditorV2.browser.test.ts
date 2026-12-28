@@ -292,6 +292,8 @@ describe("the permission editor on v2", () => {
               }
               if (origin !== "Filled") await press(name, true);
               await option("First Group").waitFor();
+              // half a second long a press in the place of the row just taken still means that one
+              if (origin === "Found") await tab.waitForTimeout(550);
               const face = await press(name, false);
               expect(await press(name, true)).toBe(face);
               // and the same once the list was closed in between
