@@ -1070,6 +1070,230 @@ suiteFor(
       expect(await stateOf(code)).toEqual({ status: "disabled", owner: id });
     });
 
+    type Account = { id: string; token?: string };
+    const rowOf = async (db: TransactionSQL | typeof sql, values: Record<string, unknown>) => {
+      const [row] = await db<{ id: string }[]>`INSERT INTO auth.service_accounts ${db(values)} RETURNING id`;
+      return row!.id;
+    };
+    const atShelf = (id: string) => ({ kind: "resource_bound", app_id: SHELVES, resource_type: "shelf", resource_id: id });
+    const withKey = async (db: TransactionSQL | typeof sql, values: Record<string, unknown>): Promise<Account> => {
+      const id = await rowOf(db, { name: "Late", ...values });
+      const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: id, name: "Late", scopes: null }, { db });
+      if (!key.ok) throw new Error(key.error.message);
+      return { id, token: key.data.token };
+    };
+    const change = async (tx: TransactionSQL, { id }: Account, values: Record<string, unknown>) => {
+      const changed = await tx`UPDATE auth.service_accounts SET ${tx(values)} WHERE id = ${id}::uuid`;
+      return changed.count;
+    };
+    const waiting = { status: "waiting", awaits_app: true };
+    const takenOver = { status: "active", awaits_app: false };
+
+    /** Every way on which an account can come to an object. `before` is committed, `run` races with the end of the object. */
+    const comings: Record<
+      string,
+      {
+        before?: (id: string, other: string) => Promise<Account>;
+        run: (tx: TransactionSQL, id: string, account: Account) => Promise<unknown>;
+      }
+    > = {
+      "added as active": { run: (tx, id) => withKey(tx, atShelf(id)) },
+      "added as waiting, then active": {
+        run: async (tx, id) => {
+          const account = await withKey(tx, { ...atShelf(id), ...waiting });
+          await change(tx, account, takenOver);
+          return account;
+        },
+      },
+      "added as disabled, then enabled": {
+        run: async (tx, id) => {
+          const account = await withKey(tx, { ...atShelf(id), status: "disabled" });
+          await change(tx, account, { status: "active" });
+          const principal = { type: "service_account" as const, serviceAccountId: account.id };
+          const elsewhere = await shelf();
+          expect((await createAccess({ principal, permission: "write", object: shelfRef(elsewhere) }, tx)).ok).toBe(true);
+          return account;
+        },
+      },
+      "moved while active": {
+        before: (_, other) => withKey(sql, atShelf(other)),
+        run: (tx, id, account) => change(tx, account, { resource_id: id }),
+      },
+      "moved while disabled, then enabled": {
+        before: (_, other) => withKey(sql, { ...atShelf(other), status: "disabled" }),
+        run: async (tx, id, account) => {
+          await change(tx, account, { resource_id: id });
+          await change(tx, account, { status: "active" });
+        },
+      },
+      "moved by the application": {
+        before: (id) => withKey(sql, { ...atShelf(id), app_id: SENSORS }),
+        run: (tx, _, account) => change(tx, account, { app_id: SHELVES }),
+      },
+      "moved by the type": {
+        before: (id) => withKey(sql, { ...atShelf(id), resource_type: "box" }),
+        run: (tx, _, account) => change(tx, account, { resource_type: "shelf" }),
+      },
+      "moved by a statement that also names the owner": {
+        before: (_, other) => withKey(sql, atShelf(other)),
+        run: (tx, id, account) => change(tx, account, { resource_id: id, owned_by_id: id }),
+      },
+      // An account of Code without its Code belongs to the object that its name says.
+      "moved by the kind": {
+        before: async (id) => ({ id: await rowOf(sql, { name: `code:shelves.shelf:${id}`, kind: "standalone" }) }),
+        run: (tx, _, account) => change(tx, account, { kind: "code" }),
+      },
+      "moved by the name": {
+        before: async (_, other) => ({ id: await rowOf(sql, { name: `code:shelves.shelf:${other}`, kind: "code" }) }),
+        run: (tx, id, account) => change(tx, account, { name: `code:shelves.shelf:${id}` }),
+      },
+      "moved and enabled by ON CONFLICT DO UPDATE": {
+        before: (_, other) => withKey(sql, { ...atShelf(other), status: "disabled" }),
+        run: (tx, id, account) => tx`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${account.id}::uuid, 'Late', 'standalone')
+          ON CONFLICT (id) DO UPDATE SET resource_id = ${id}, status = 'active'`,
+      },
+    };
+    const comingNames = Object.keys(comings);
+    const activeAt = async (id: string) => {
+      const [row] = await sql<{ active: number }[]>`SELECT count(*)::int AS active FROM auth.service_accounts
+        WHERE owned_by_type = ${shelfRef(id).type} AND owned_by_id = ${id} AND status <> 'disabled'`;
+      return row!.active;
+    };
+    /** Whether `work` stands still at a lock or comes to its end. */
+    const waitsOrEnds = async (work: Promise<unknown>) => {
+      let settled = false;
+      const settle = () => {
+        settled = true;
+      };
+      void work.then(settle, settle);
+      while (!settled) {
+        const [row] = await sql<{ waits: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock') AS waits`;
+        if (row!.waits) return "waits";
+        await Bun.sleep(5);
+      }
+      return "ends";
+    };
+    const outcomeOf = (work: Promise<unknown>) =>
+      work.then(
+        () => "done",
+        (error: Error & { constraint?: string }) => error.constraint ?? error.message,
+      );
+    /** The object ends in a transaction that stays open until `finish()`. */
+    const openEnd = async (id: string) => {
+      const reached = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      const ended = as(SHELVES, () =>
+        sql.begin(async (tx) => {
+          await resourceEnded(tx, shelfRef(id));
+          reached.resolve();
+          await go.promise;
+        }),
+      );
+      await reached.promise;
+      return () => {
+        go.resolve();
+        return ended;
+      };
+    };
+
+    test.each(comingNames)("the end waits for an account that is %s, and ends it", async (name) => {
+      const { before, run } = comings[name]!;
+      const [id, other] = [await shelf(), await shelf()];
+      let account = (await before?.(id, other)) ?? { id: "" };
+      let ended = Promise.resolve();
+      await sql.begin(async (tx) => {
+        const added = await run(tx, id, account);
+        if (!before) account = added as Account;
+        ended = deleteShelf(id);
+        expect(await waitsOrEnds(ended)).toBe("waits");
+      });
+      await ended;
+      expect(await activeAt(id)).toBe(0);
+      if (account.token) expect(await signsIn(account.token)).toBe(false);
+    });
+
+    test.each(comingNames)("while the object ends, an account that is %s waits and is refused", async (name) => {
+      const { before, run } = comings[name]!;
+      const [id, other] = [await shelf(), await shelf()];
+      const account = (await before?.(id, other)) ?? { id: "" };
+      const was = before && (await stateOf(account.id));
+      const finish = await openEnd(id);
+      const late = outcomeOf(sql.begin((tx) => run(tx, id, account)));
+      expect(await waitsOrEnds(late)).toBe("waits");
+      await finish();
+      expect(await late).toBe("service_account_object_ended");
+      expect(await activeAt(id)).toBe(0);
+      if (before) expect(await stateOf(account.id)).toEqual(was!);
+    });
+
+    /** Accounts that are at the object already and become active there. */
+    const enablings: Record<string, { before: (id: string) => Promise<Account>; values: Record<string, unknown>; late: string }> = {
+      "a disabled account": {
+        before: (id) => withKey(sql, { ...atShelf(id), status: "disabled" }),
+        values: { status: "active" },
+        late: "done",
+      },
+      "a waiting account": { before: (id) => withKey(sql, { ...atShelf(id), ...waiting }), values: takenOver, late: "done" },
+      // This one stays in the table until Core deletes the Code.
+      "the disabled account of a Code": {
+        before: async (id) => {
+          const code = await insertCodeAccount(`${shelfRef(id).type}:${id}`);
+          await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${code.id}::uuid`;
+          return code;
+        },
+        values: { status: "active" },
+        late: "service_account_object_ended",
+      },
+    };
+    test.each(Object.keys(enablings))("enabling %s and the end of its object do not block each other", async (name) => {
+      const { before, values, late } = enablings[name]!;
+      const first = await shelf();
+      const enabled = await before(first);
+      let ended = Promise.resolve();
+      await sql.begin(async (tx) => {
+        // The row is held before the end begins, as `serviceAccounts.setStatus()` does it. The end has its lock and waits.
+        await tx`SELECT 1 FROM auth.service_accounts WHERE id = ${enabled.id}::uuid FOR UPDATE`;
+        ended = deleteShelf(first);
+        expect(await waitsOrEnds(ended)).toBe("waits");
+        expect(await change(tx, enabled, values)).toBe(1);
+      });
+      await ended;
+      expect(await activeAt(first)).toBe(0);
+
+      const second = await shelf();
+      const tooLate = await before(second);
+      const finish = await openEnd(second);
+      const outcome = outcomeOf(sql.begin((tx) => change(tx, tooLate, values)));
+      expect(await waitsOrEnds(outcome)).toBe("waits");
+      await finish();
+      expect(await outcome).toBe(late);
+      expect(await activeAt(second)).toBe(0);
+      for (const { token } of [enabled, tooLate]) if (token) expect(await signsIn(token)).toBe(false);
+    });
+
+    test("an object with a Code ends, and the account of the Code stays disabled", async () => {
+      const id = await shelf();
+      const code = await insertCodeAccount(`${shelfRef(id).type}:${id}`);
+      await deleteShelf(id);
+      expect(await stateOf(code.id)).toEqual({ status: "disabled", owner: id });
+    });
+
+    test.each(LEVELS)("an account that is or becomes disabled can be added, moved and changed in %s", async (level) => {
+      const [id, other] = [await shelf(), await shelf()];
+      const active = await withKey(sql, atShelf(id));
+      const moved = await withKey(sql, { ...atShelf(other), status: "disabled" });
+      // An account that is still active at an ended object, as an older version could leave it.
+      await sql`INSERT INTO auth.ended_resources (type, id) VALUES (${shelfRef(id).type}, ${id})`;
+      const added = await inLevel(level, async (tx) => {
+        await change(tx, active, { status: "disabled" });
+        await change(tx, active, { name: "New name", status: "disabled" });
+        await change(tx, moved, { resource_id: id });
+        return rowOf(tx, { ...atShelf(id), name: "Off", status: "disabled" });
+      });
+      for (const account of [active.id, moved.id, added]) expect(await stateOf(account)).toEqual({ status: "disabled", owner: id });
+    });
+
     test.each(LEVELS)("the name, the picture, the title and switching off stay possible in %s", async (level) => {
       const id = await shelf();
       const { account } = await createWithKey(`${SHELF_ROUTES}/${id}`);

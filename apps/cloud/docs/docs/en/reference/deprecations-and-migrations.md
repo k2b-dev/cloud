@@ -140,7 +140,8 @@ Core converts at the same start. See
 
 A program that writes `auth.service_accounts` itself can keep its statements. The
 database now refuses a `code` account whose name does not contain its owner, and a
-row whose old and new columns contradict each other. See
+row whose old and new columns contradict each other. It also refuses an active account
+at an object [that has ended](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object). See
 [API surface](/en/docs/reference/api-surface) for the new fields of `ServiceAccount`.
 
 ## Cloud's deployment files are in one folder

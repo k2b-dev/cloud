@@ -241,7 +241,11 @@ The rules for both functions:
   `READ COMMITTED`. The same applies when you add an account to an object, move it
   to another object, or enable it again, because an older view of the data does not
   show that the object has ended. This is a mistake in your application, so do not
-  try again.
+  try again. An account that stays or becomes disabled can change in every level.
+- Statements of your own on `auth.service_accounts` follow the same rules. After the end
+  no account at the object can be active or become active. A disabled one can still be
+  added, moved and changed. If you add or move an account, `resourceEnded()` waits until
+  your transaction is over and then ends the account too.
 - Only the application of the object can call them. They throw for a type of another
   application.
 - Both throw `AccessMutationBusyError` if someone changes the object or one of its

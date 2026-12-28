@@ -9,10 +9,12 @@ import type { SQL } from "bun";
  * An older Core writes its own text of its functions again at every start. So each rule here stands in a function and a
  * trigger with a name that no release before had, and it does not rely on a newer text of an older function.
  *
- * - `auth.ended_resources` keeps that an object has ended. A new account at it is refused, whichever app or Core asks, and
- *   a disabled one stays disabled. The writer and the end of the object take the same lock on type and id, so one of them
- *   sees the other. The check reads with the rights of its owner: whoever may add an account needs no right on the table.
- * - A rule that looks for what somebody else may have added meanwhile refuses every level except READ COMMITTED.
+ * - `auth.ended_resources` keeps that an object has ended. No account can be or become active there, whichever app or Core
+ *   asks. A disabled one can be added, moved and changed. Whoever adds or moves an account, also a disabled one, takes the
+ *   same lock on type and id as the end of the object, so one of them sees the other. The check reads with the rights of
+ *   its owner: whoever may add an account needs no right on the table.
+ * - A rule that looks for what somebody else may have added meanwhile refuses every level except READ COMMITTED. It does
+ *   not refuse an account that stays or becomes disabled.
  * - An account that an app looks after gets no key and no "Manage". Exempt from the first is the account with which an app
  *   itself signs in. The accounts of Code are among them, so the triggers `code_access_permission` and
  *   `code_access_transition` of an older Core say nothing more. This Core writes them no longer; where one stands, it stays.
@@ -34,13 +36,17 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     DECLARE added boolean := TG_OP = 'INSERT' OR (NEW.owned_by_type, NEW.owned_by_id) IS DISTINCT FROM (OLD.owned_by_type, OLD.owned_by_id);
     BEGIN
       -- An older view of the data does not show an end that came after it.
-      IF (added OR OLD.status = 'disabled') AND current_setting('transaction_isolation') <> 'read committed' THEN
+      IF NEW.status <> 'disabled' AND (added OR OLD.status = 'disabled')
+        AND current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'Adding, moving or enabling an account of an object needs a READ COMMITTED transaction' USING ERRCODE = '25000';
       END IF;
+      -- Also for a disabled account, because the same transaction can enable it. Enabling takes no lock here: whoever enables
+      -- holds the row already, and the end holds this lock while it waits for the row, so they would block each other.
       IF added THEN
         PERFORM pg_advisory_xact_lock_shared(${objectLockKeySql("NEW.owned_by_type", "NEW.owned_by_id")});
       END IF;
-      IF EXISTS (SELECT 1 FROM auth.ended_resources ended WHERE ended.type = NEW.owned_by_type AND ended.id = NEW.owned_by_id) THEN
+      IF NEW.status <> 'disabled' AND EXISTS (SELECT 1 FROM auth.ended_resources ended
+        WHERE ended.type = NEW.owned_by_type AND ended.id = NEW.owned_by_id) THEN
         RAISE EXCEPTION 'The object of this account no longer exists' USING ERRCODE = '23514', CONSTRAINT = '${OBJECT_ENDED_CONSTRAINT}';
       END IF;
       RETURN NEW;
@@ -83,12 +89,13 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       RETURN NEW;
     END $$ LANGUAGE plpgsql`)
     .simple();
-  // Named to run after service_account_facts, which fills the owner for a writer that knows only the older columns.
+  // Named to run after service_account_facts, which fills the owner for a writer that knows only the older columns. So the
+  // list has every column from which that one takes an owner that is an object; for Code these are the kind and the name.
   await replaceTrigger(
     db,
     "auth.service_accounts",
     "service_account_object_ended",
-    "CREATE TRIGGER service_account_object_ended BEFORE INSERT OR UPDATE OF status, owned_by_type, owned_by_id, app_id, resource_type, resource_id ON auth.service_accounts FOR EACH ROW WHEN (((new.owned_by_type IS NOT NULL) AND (new.owned_by_type <> 'cloud.app'::text) AND (new.status <> 'disabled'::text))) EXECUTE FUNCTION auth.refuse_account_of_ended_object()",
+    "CREATE TRIGGER service_account_object_ended BEFORE INSERT OR UPDATE OF status, owned_by_type, owned_by_id, kind, name, app_id, resource_type, resource_id ON auth.service_accounts FOR EACH ROW WHEN (((new.owned_by_type IS NOT NULL) AND (new.owned_by_type <> 'cloud.app'::text))) EXECUTE FUNCTION auth.refuse_account_of_ended_object()",
   );
   // The older trigger service_account_credential_owner runs first and locks the account, so it cannot become a managed one
   // in between.
