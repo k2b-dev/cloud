@@ -10,11 +10,12 @@ import {
 } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
 import {
-  actorCredentialScopeCeiling,
   codeAccountPresenter,
   createPermissionContext,
+  credentialScopeCeiling,
   getEffectivePermissions,
   grantRule,
+  hasCredentialScope,
   type PermissionLevel,
   type RequestAuthority,
   userFromActor,
@@ -55,7 +56,9 @@ export class CodeOwnerUnavailableError extends Error {}
 export const codeCredentialCeiling = ({ authority }: CodeContext): PermissionLevel => {
   const credential = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
   if (credential === "session" || credential === "mandate") return "write";
-  const ceiling = actorCredentialScopeCeiling(authority, "core");
+  // Only a key can be without a limit. Everything else, also a credential that nobody knows, has the scopes of the call.
+  if (credential === "api_key") return (["write", "read"] as const).find((level) => hasCredentialScope(authority, "core", level)) ?? "none";
+  const ceiling = credentialScopeCeiling({ credentialKind: "oauth", scopes: authority.scopes }, "core");
   return ceiling === "admin" ? "write" : ceiling;
 };
 
