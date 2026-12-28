@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -342,6 +342,8 @@ test("a queue entry with a merge commit is compared with the state right before 
   };
   try {
     run(root, ["git", "init", "-q", "--initial-branch=main", "origin"]);
+    // The step runs its fetch through this script, which every checkout holds.
+    cpSync(join(workspaceRoot, ".github/retry.sh"), join(origin, ".github/retry.sh"), { recursive: true });
     commit("start");
     git("branch", "line/next");
     git("branch", "feature");

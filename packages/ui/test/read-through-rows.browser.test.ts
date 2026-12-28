@@ -188,20 +188,25 @@ test(`${browserName}: reading through a table names a row that the rows in view 
   });
 }, 30_000);
 
-test(`${browserName}: reading through a table names the row it waited for in vain`, async () => {
-  for (const count of [ROWS + 1, -1, null]) {
+// Each page waits its whole second in vain, so each is a test with a time limit of its own (#7158).
+for (const count of [ROWS + 1, -1, null]) {
+  test(`${browserName}: reading through a table names the row it waited for in vain, with a count of ${count}`, async () => {
     await open({ overscan: 3, count }, async (view, tab) => {
       tab.setDefaultTimeout(1000);
       await takeOut(view, "tr");
       expect(await failure(notes(view))).toStartWith("readThroughRows: row 2 of the table was not seen");
     });
-  }
-  // a count that names rows the table does not have
+  }, 30_000);
+}
+
+test(`${browserName}: reading through a table names the row it waited for in vain, with a count of rows it does not have`, async () => {
   await open({ overscan: 3, count: 71 }, async (view, tab) => {
     tab.setDefaultTimeout(1000);
     expect(await failure(notes(view))).toStartWith("readThroughRows: row 62 of the table was not seen");
   });
-  // a page that brings no frame
+}, 30_000);
+
+test(`${browserName}: reading through a table names the row it waited for in vain, on a page that brings no frame`, async () => {
   await open({}, async (view, tab) => {
     tab.setDefaultTimeout(1000);
     await tab.evaluate(() => {

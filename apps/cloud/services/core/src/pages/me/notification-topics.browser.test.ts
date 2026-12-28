@@ -129,13 +129,13 @@ test("notification topics keep required and excluded channels, undo a refusal an
     const toggle = page.getByRole("switch", { name: "Neue Mail · Signal" });
     await toggle.focus();
     await page.keyboard.press("Space");
-    await page.getByText("Notification preference could not be saved.").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Notification preference could not be saved.").waitFor();
     expect(await toggle.isChecked()).toBe(false);
     const confirmed = page.waitForResponse("**/api/me/notifications/preferences");
     await toggle.focus();
     await page.keyboard.press("Space");
     await confirmed;
-    await page.getByText("Notification preference saved.").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Notification preference saved.").waitFor();
     expect(await toggle.isChecked()).toBe(true);
     expect(data.definitions[0]?.selectedChannels).toEqual(["browser", "signal"]);
     await input.fill("fehl");

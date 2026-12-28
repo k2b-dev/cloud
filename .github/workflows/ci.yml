@@ -51,6 +51,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # A download that stays below 500 kB/s for 20 seconds is given up. A connection sometimes drips at
+  # about 100 kB/s for many minutes, while the next one is as fast as usual. Only `git fetch` is retried:
+  # that of actions/checkout, at most three times, and one through .github/retry.sh. A job that loads
+  # contents later (`filter`, sparse checkout, a script or an action that uses Git over the network) must
+  # load them in the fetch instead, or set both to "0" for that step. Every workflow with a checkout sets
+  # both; the ci-checkout rule checks them.
+  GIT_HTTP_LOW_SPEED_LIMIT: "500000"
+  GIT_HTTP_LOW_SPEED_TIME: "20"
   BUN_VERSION: 1.4.4
   TEST_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
@@ -95,7 +103,6 @@ jobs:
           # PR selection needs the real merge base, even after the base branch advances.
           # Other events keep the parent for the release-commit fallback.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
-          filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -126,7 +133,7 @@ jobs:
           if [[ "$EVENT" == "pull_request" ]]; then
             BASE=$(git merge-base "$BASE" "$TARGET") || { all; exit 0; }
           else
-            git fetch --quiet --depth=1 origin "$BASE" || { all; exit 0; }
+            .github/retry.sh git fetch --quiet --depth=1 origin "$BASE" || { all; exit 0; }
           fi
           # A moved file counts at its old and its new path: whatever used the old one may break.
           changed=$(git diff --name-only --no-renames "$BASE" "$TARGET") || { all; exit 0; }
@@ -1286,9 +1293,6 @@ jobs:
     steps:
       - if: github.event_name == 'merge_group'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: scripts/review-lock.ts
-          sparse-checkout-cone-mode: false
       - if: github.event_name == 'merge_group'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

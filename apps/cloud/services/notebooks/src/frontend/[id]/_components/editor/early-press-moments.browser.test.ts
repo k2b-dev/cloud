@@ -715,7 +715,7 @@ for (const [what, goesOn] of [
       await settle(page);
       if (goesOn) {
         await page.locator(".cm-line").filter({ hasText: "vor dem Ende" }).nth(20).click();
-        await page.getByText("Not carried out").waitFor();
+        await page.locator("[data-k2b-toast-container]").getByText("Not carried out").waitFor();
         await scrollToTop(page);
         expect(await page.locator(".nb-tag-picker").count()).toBe(0);
       } else {
