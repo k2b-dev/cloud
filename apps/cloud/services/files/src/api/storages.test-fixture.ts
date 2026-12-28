@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AuthContext, auth, type PermissionLevel, type Principal } from "@k2b/cloud/server";
+import { type AuthContext, auth, type PermissionLevel, type Principal, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -13,6 +13,15 @@ import api from ".";
 const server = new Hono<AuthContext>()
   .use(requireAppAccess(app.meta, async () => new Response("denied", { status: 403 })))
   .route("/api/files", api);
+
+/** The same behind a real HTTP server with the idle limit of a running application, for tests of connections. */
+export const listen = () =>
+  Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+    fetch: (incoming, connection) => server.fetch(incoming, connection),
+  });
 
 export type Caller = { id: string; name: string; principal: Principal; headers: Record<string, string> };
 export type Level = Exclude<PermissionLevel, "none">;

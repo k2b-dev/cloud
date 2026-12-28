@@ -243,7 +243,31 @@ export const proxyRequest = async (
         REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
       );
     };
-    const body = req.body?.pipeThrough(new TransformStream({ flush: raiseTimeout }));
+    const upload = req.body?.getReader();
+    // The normal idle limit is for a client that sends nothing although the app wants more. While the app is still busy
+    // with the bytes it has, for example because its storage is slow, the client can do nothing and must not be cut off.
+    const allowClient = (seconds: number) => {
+      if (waitingForHeaders) timeout(req, seconds);
+    };
+    const body =
+      upload &&
+      new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            allowClient(REQUEST_IDLE_TIMEOUT_SECONDS);
+            const next = await upload.read();
+            if (next.done) {
+              raiseTimeout();
+              controller.close();
+              return;
+            }
+            allowClient(CLIENT_WAIT_SECONDS);
+            controller.enqueue(next.value);
+          },
+          cancel: (reason) => upload.cancel(reason),
+        },
+        { highWaterMark: 0 },
+      );
     // Ask the app to close successful bodyless responses, reducing TIME_WAIT
     // pressure on gateway source ports. Simultaneous closes can still retain it.
     if (!body) fwdHeaders.set("Connection", "close");
@@ -327,6 +351,7 @@ export const proxyRequest = async (
       headers.set("X-Gateway-Ms", ms.toFixed(1));
     }
 
+    const attachment = /^attachment(?:;|$)/i.test(headers.get("Content-Disposition") ?? "");
     let responseBody = compressBody(
       req,
       proxyRes,
@@ -334,13 +359,7 @@ export const proxyRequest = async (
       !!publicTarget && !fwdHeaders.has("Cookie") && !fwdHeaders.has("Authorization"),
       !!publicTarget,
     );
-    if (
-      codeRoute &&
-      responseBody &&
-      Number.isSafeInteger(fileDeadline) &&
-      fileDeadline > 0 &&
-      /^attachment(?:;|$)/i.test(headers.get("Content-Disposition") ?? "")
-    ) {
+    if (codeRoute && responseBody && Number.isSafeInteger(fileDeadline) && fileDeadline > 0 && attachment) {
       // Core bounds this transfer with the admitted run deadline. A quiet CSV source must not hit the normal idle timer.
       timeout(req, 0);
       const reader = responseBody.getReader();
@@ -390,6 +409,12 @@ export const proxyRequest = async (
         },
         { highWaterMark: 0 },
       );
+    } else if (responseBody && attachment) {
+      // A person on a slow line, or a paused download, takes nothing for longer than the normal idle limit while the
+      // buffers in between are full. Nobody can tell when the last bytes have left, so the limit is never put back;
+      // instead the client connection ends with the download.
+      timeout(req, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
+      headers.set("Connection", "close");
     }
     return new Response(responseBody, {
       status: proxyRes.status,

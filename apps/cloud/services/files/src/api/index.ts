@@ -329,7 +329,11 @@ const app = new Hono<AuthContext>()
       };
       if (size === 0 || c.req.method === "HEAD") return c.body(null, status, answer);
       const content = await patiently(c, file.data.read({ start, endExclusive }));
-      return content.ok ? c.body(content.data, status, answer) : respond(c, content);
+      if (!content.ok) return respond(c, content);
+      // A reader may be slow or pause. It is gone when nothing moves for this long. Nobody can tell when the last bytes have
+      // left, so the limit is never put back; instead the connection ends with the answer.
+      setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
+      return c.body(content.data, status, { ...answer, Connection: "close" });
     },
   )
   .put(

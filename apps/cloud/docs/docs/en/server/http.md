@@ -5,7 +5,7 @@ section: Server
 order: 220
 description: Validate a Hono endpoint, publish its contract, and use its typed browser client.
 tags: [server, hono, validation, clients]
-updated: 2026-12-16
+updated: 2026-12-28
 ---
 
 # Build typed HTTP APIs
@@ -175,6 +175,9 @@ JavaScript timer ends that header wait with `504 upstream_timeout`; it starts
 immediately for a bodyless request and after the upload otherwise. The gateway
 keeps its client connection at Bun's 255-second maximum while waiting, leaving
 time to deliver that answer. Upload time is not part of the header budget.
+During an upload the gateway closes the client connection after 10 seconds
+without bytes only when the app is ready for more. While the app is still busy
+with the bytes it has, the client connection waits as long as after the upload.
 Code routes separately require the upload to finish within 240 seconds.
 
 A GET that computes silently for longer than the app's 10-second idle timeout
@@ -201,7 +204,8 @@ router.get("/report", async (c) => {
 Call `setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS)` (10) in `finally`
 once the handler starts answering, including error responses. Bun retains a
 raised timeout on the keep-alive socket after the response, so every raise
-must be restored. The helper and both constants, `REQUEST_IDLE_TIMEOUT_SECONDS`
+must be restored, except when the connection ends with the answer (see
+[Let a download take its time](#let-a-download-take-its-time)). The helper and both constants, `REQUEST_IDLE_TIMEOUT_SECONDS`
 and `REQUEST_IDLE_TIMEOUT_MAX_SECONDS` (240), are public server exports.
 
 The helper does nothing outside Bun's HTTP server, such as in `app.request()`
@@ -214,6 +218,27 @@ when the stream ends, errors or is cancelled, so a keep-alive connection
 returns to the normal timeout. This changes the app-server connection; an
 external proxy can still apply its own idle timeout. Hosted Code downloads
 also suspend the gateway timer while their admitted run remains active.
+
+### Let a download take its time
+
+A person on a slow line, or a paused download, can take no bytes for longer
+than 10 seconds while the buffers on the way are full. The server then closes
+the connection and the file arrives cut off. In the handler of a download,
+raise the timeout when you return the stream, and end the connection with the
+answer instead of restoring the timeout. The end of your stream is too early
+to restore it, because the last bytes may still wait for the reader:
+
+```ts
+setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
+return c.body(stream, 200, {
+  "Content-Disposition": 'attachment; filename="report.csv"',
+  Connection: "close",
+});
+```
+
+A reader who takes nothing for about 240 seconds is still disconnected. The
+gateway does the same on its side for every answer with
+`Content-Disposition: attachment`.
 
 ## Export the final router type
 
