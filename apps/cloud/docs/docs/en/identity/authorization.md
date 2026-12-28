@@ -791,7 +791,7 @@ list, people and accounts of the organization show their avatar; groups, Code's 
 and the audiences show a mark in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Service accounts**,
-**Service accounts of Code**, **API keys**, **General**, and inherited access. One add
+**Code accounts**, **API keys**, **General**, and inherited access. One add
 field (a person with a plus, "Add a person, group or service account", "Add …" on the
 phone) adds a person, group or service account by name or an account of Code by its exact
 handle; the level for new entries stands beside the field as "as View" and is
@@ -900,8 +900,8 @@ the rest.
 
 Settings open the dialog from a summary instead of a second list:
 `AccessSummary` from `@k2b/cloud/access/ui` shows a few faces and one line such
-as "3 people, groups and service accounts · All signed-in people: off · 1 service
-account of Code". It counts each principal once, at its strongest grant, and leaves out
+as "3 people, groups and service accounts · All signed-in people: off · 1 Code
+account". It counts each principal once, at its strongest grant, and leaves out
 a part without entries. API keys keep their own section. The faces open the
 full list with each level. Pass the same `allowedLevels`, `effectiveEntries`, and
 `allowAuthenticated` as to the dialog, so the levels read in the app's words,

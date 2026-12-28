@@ -68,7 +68,8 @@ const key = (owner: Account, id: string, name: string): Overview => ({
   revokedAt: null,
   revokedBy: null,
   serviceAccount: owner,
-  owner: { type: "resource", appId: owner.appId ?? "", resourceType: owner.resourceType ?? "", resourceId: owner.resourceId ?? "" },
+  waitsForApp: false,
+  owner: { kind: "resource", ref: { type: `${owner.appId}.${owner.resourceType}`, id: owner.resourceId ?? "" } },
 });
 
 /** The record of one resource-bound account, its keys read through the stubbed service; returns the page's markup. */

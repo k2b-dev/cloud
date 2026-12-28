@@ -26,7 +26,7 @@ export const PHONE_ID = (index: number) => `77777777-7777-4777-8777-${String(ind
 type Full = Omit<UserRecordView, "area"> &
   Pick<OverviewArea, "facts" | "sshFingerprints" | "linux" | "activity"> &
   Pick<GroupsArea, "memberships" | "managed"> &
-  Pick<KeysArea, "keys" | "modelsAvailable" | "timeZone"> & {
+  Pick<KeysArea, "keys" | "timeZone"> & {
     directCount: number;
     allCount: number;
     memberGroupIds: string[];
@@ -144,7 +144,6 @@ const sample = (): Full => {
     managed: [group(4, "Aushilfen", "Wochenendkräfte im Laden"), group(11, "Praktikum", "Praktikantinnen und Praktikanten")],
     memberGroupIds: memberships.map((entry) => entry.id),
     keys: { keys: organizationKeys, total: organizationKeys.length, page: 1 },
-    modelsAvailable: true,
     timeZone: "Europe/Berlin",
     signInDevices: [
       { id: DEVICE_ID(1), name: "Pixel 8", assisted: true, paired: "01.09.2026, 10:00", lastUsed: null },
@@ -342,7 +341,7 @@ export const fixtureRecord = (
       },
     };
   }
-  if (tab === "keys") return { ...head, area: { tab, keys: full.keys, modelsAvailable: full.modelsAvailable, timeZone: full.timeZone } };
+  if (tab === "keys") return { ...head, area: { tab, keys: full.keys, timeZone: full.timeZone } };
   if (tab === "devices")
     return {
       ...head,

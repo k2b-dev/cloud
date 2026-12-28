@@ -26,6 +26,7 @@ const entries = (
     { principal: { type: "user", userId: "user" }, displayName: longName },
     { principal: { type: "service_account", serviceAccountId: "agent" }, displayName: longName, serviceAccountKind: "agent" },
     { principal: { type: "service_account", serviceAccountId: "bound" }, displayName: longName, serviceAccountKind: "resource_bound" },
+    { principal: { type: "service_account", serviceAccountId: "code" }, displayName: longName, serviceAccountKind: "code" },
     { principal: { type: "public" } },
   ] satisfies Omit<AccessEntry, "id" | "permission" | "createdAt">[]
 ).map((entry, index): AccessEntry => ({ id: `access-${index}`, permission: "read", createdAt: "2026-09-30T00:00:00.000Z", ...entry }));
@@ -139,10 +140,12 @@ describe("PermissionEditor rows in a browser", () => {
       expect(row.overflow).toBeLessThanOrEqual(0);
     }
     // A short label stays whole next to a long name.
-    expect(rows[1]!.parts).toEqual([
+    expect(rows[3]!.parts).toEqual([
       { text: longName, whole: false },
-      { text: "(Service account)", whole: true },
+      { text: "(Code)", whole: true },
     ]);
+    // A label that needs more than its share is cut like the name, and the row keeps its height.
+    expect(rows[1]!.parts.map((part) => part.text)).toEqual([longName, "(Dienstkonto)"]);
   });
 
   test("show every name and label in full when there is room", async () => {

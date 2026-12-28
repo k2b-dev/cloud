@@ -51,7 +51,7 @@ export default function ResourceScreen(props: Props) {
   const words = useApiKeyMessages();
   const switchDeed = useAccountSwitch();
   const active = () => props.account.status === "active";
-  const status = () => ({ active: t().active, disabled: t().accountDisabled, waiting: r().waiting })[props.account.status];
+  const status = () => ({ active: t().active, disabled: words().disabled, waiting: r().waiting })[props.account.status];
   return (
     <Workspace sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}>
       <Pane label={r().resourceKind} scrollKey="accounts-resource-record">

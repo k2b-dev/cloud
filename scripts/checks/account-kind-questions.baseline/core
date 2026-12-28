@@ -36,6 +36,5 @@ apps/cloud/services/core/src/migrate/core/service-account-changeover.ts | 4
 apps/cloud/services/core/src/migrate/core/service-account-facts.ts | 9
 apps/cloud/services/core/src/pages/admin/ai/BudgetsScreen.tsx | 1
 apps/cloud/services/core/src/pages/admin/apps/page.tsx | 1
-apps/cloud/services/core/src/pages/admin/groups/group-deeds.tsx | 1
 apps/cloud/services/core/src/pages/admin/groups/page.tsx | 1
-apps/cloud/services/core/src/pages/admin/people/page.tsx | 2
+apps/cloud/services/core/src/pages/admin/people/page.tsx | 1

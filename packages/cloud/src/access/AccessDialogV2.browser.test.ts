@@ -146,7 +146,7 @@ describe("the access dialog on v2", () => {
           ["People", "Mia Hoffmann"],
           ["People", "Jonas Weber"],
           ["Groups", "Logistik"],
-          ["Service accounts(?! of Code)", "Lagerbot"],
+          ["Service accounts", "Lagerbot"],
         ] as const)
           await row(dialog.getByRole("region", { name: new RegExp(`^${section}`) }), name)
             .first()
@@ -248,12 +248,12 @@ describe("the access dialog on v2", () => {
     try {
       await dialog.getByRole("searchbox").fill("code-7k2q9m4xwt");
       await dialog.getByRole("button", { name: /Code von Protokolle Vorstand/ }).click();
-      // Code never manages: it starts with Edit and lands under the service accounts of Code
-      await row(dialog.getByRole("region", { name: /^Service accounts of Code/ }), "Code von Protokolle Vorstand")
+      // Code never manages: it starts with Edit and lands under the Code accounts
+      await row(dialog.getByRole("region", { name: /^Code accounts/ }), "Code von Protokolle Vorstand")
         .getByText("New")
         .waitFor();
       await dialog.getByRole("searchbox").fill("zz");
-      await dialog.getByText("Service accounts of Code are found only by their exact handle", { exact: false }).waitFor();
+      await dialog.getByText("Code accounts are found only by their exact handle", { exact: false }).waitFor();
     } finally {
       await context.close();
     }
@@ -763,7 +763,7 @@ describe("the access dialog on v2", () => {
         // a code account by its handle, in the same field
         await dialog.getByRole("searchbox").fill("code-7k2q9m4xwt");
         await dialog.getByRole("button", { name: /Code von Protokolle Vorstand/ }).click();
-        const services = dialog.getByRole("region", { name: /^Dienstkonten von Code/ });
+        const services = dialog.getByRole("region", { name: /^Code-Konten/ });
         await row(services, "Code von Protokolle Vorstand").waitFor();
 
         // staged: marks and what changes; the search field keeps its height

@@ -179,7 +179,7 @@ suite("local group recipient policy", () => {
       (${`Active ${suffix}`}, 'agent', 'active', NULL, NULL, NULL, NULL),
       (${`Former ${suffix}`}, 'standalone', 'active', NULL, NULL, NULL, NULL),
       (${`App ${suffix}`}, 'resource_bound', 'active', NULL, ${`app-${suffix}`}, 'cloud.app', ${`app-${suffix}`}),
-      (${`code:demo:${suffix}`}, 'code', 'active', NULL, NULL, NULL, NULL)
+      (${`code:demo.box:${suffix}`}, 'code', 'active', NULL, NULL, NULL, NULL)
       RETURNING id, kind, status`;
     const ofOrganization = (account: (typeof accounts)[number]) =>
       account.status === "active" && (account.kind === "agent" || account.kind === "standalone");

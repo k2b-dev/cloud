@@ -486,8 +486,8 @@ describe("the account list on v2", () => {
     } finally {
       await people.context.close();
     }
-    // a service account of an object names the object, and its row opens its record; the address from before works
-    const keys = await open(wide, "/app/accounts/users?kind=api-key");
+    // a service account of an object names the object, and its row opens its record
+    const keys = await open(wide, "/app/accounts/users?kind=object");
     try {
       expect(await names(keys.tab)).toEqual(["Formular Auftrag annehmen", "Import Buchhaltung", "Kalender-Abo Werkstatt"]);
       const link = keys.tab.locator("[data-k2-part=Table] tbody tr td:first-child a").first();

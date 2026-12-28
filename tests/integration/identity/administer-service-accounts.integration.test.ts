@@ -252,7 +252,7 @@ suiteFor(
       INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
       VALUES (${`app-${++number}`}, 'resource_bound', ${`shelf${number}`}, 'cloud.app', ${`shelf${number}`}) RETURNING id`;
     const [code] = await sql<{ id: string }[]>`
-      INSERT INTO auth.service_accounts (name, kind, status) VALUES (${`code:demo:${++number}`}, 'code', 'disabled') RETURNING id`;
+      INSERT INTO auth.service_accounts (name, kind, status) VALUES (${`code:demo.box:${++number}`}, 'code', 'disabled') RETURNING id`;
     for (const [id, reason] of [
       [app!.id, "SERVICE_ACCOUNT_OF_APP"],
       [code!.id, "SERVICE_ACCOUNT_OF_CODE"],

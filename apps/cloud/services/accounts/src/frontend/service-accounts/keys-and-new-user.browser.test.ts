@@ -622,12 +622,15 @@ describe("an account's API keys and directory access as record sections", () => 
         // a refusal says why, and the menu offers the deed again
         await disable();
         await tab.getByText("Der Server antwortet gerade nicht.").waitFor();
-        const reread = tab.waitForRequest((request) => new URL(request.url()).pathname === record);
+        // The page is read again after each change; the harness loads it anew, which also takes the notice away.
+        const disabled = tab.waitForEvent("load");
         await disable();
-        await reread;
+        await disabled;
+        await settled(tab);
+        const enabled = tab.waitForEvent("load");
         await tab.getByRole("button", { name: "Aktionen für Kalender-Abgleich" }).click();
         await tab.getByRole("menuitem", { name: "Konto aktivieren" }).click();
-        await tab.getByText("Laptop Jana aktiviert").waitFor();
+        await enabled;
         expect(answers.posts).toEqual([
           { path: `/api/admin/identity/service-accounts/${PERSONAL_ACCOUNT_IDS[0]}`, body: { status: "disabled" } },
           { path: `/api/admin/identity/service-accounts/${PERSONAL_ACCOUNT_IDS[0]}`, body: { status: "disabled" } },

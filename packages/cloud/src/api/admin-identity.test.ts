@@ -464,7 +464,8 @@ describe("identity key administration", () => {
     const overview = {
       ...credentialResult.data.credential,
       serviceAccount: serviceAccountResult.data,
-      owner: { type: "resource" as const, appId: "mail", resourceType: "cloud.app", resourceId: "mail" },
+      waitsForApp: false,
+      owner: { kind: "resource" as const, ref: { type: "cloud.app", id: "mail" } },
     };
     const revoked: string[] = [];
     const routes = createAdminIdentityRoutes(

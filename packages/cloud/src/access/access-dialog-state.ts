@@ -213,7 +213,6 @@ export function createAccessDialogState(
               principal: row.principal,
               displayName: row.display.displayName || undefined,
               groupLabel: row.display.groupLabel,
-              serviceAccountKind: row.display.serviceAccountKind,
             },
             locale(),
           );

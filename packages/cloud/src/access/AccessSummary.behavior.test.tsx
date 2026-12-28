@@ -42,7 +42,7 @@ describe("AccessSummary", () => {
     const ui = await renderSummary("de", { entries: [mia, logistik, lagerbot, code("4"), apiKey] });
     try {
       // An object's account belongs to its API keys, which have their own section.
-      expect(ui.line()).toBe("3 Personen, Gruppen und Dienstkonten · Alle angemeldeten Personen: aus · 1 Dienstkonto von Code");
+      expect(ui.line()).toBe("3 Personen, Gruppen und Dienstkonten · Alle angemeldeten Personen: aus · 1 Code-Konto");
       // The faces open the full list with each level, so nobody opens the editor only to read it.
       expect(ui.listed()).toEqual(["Mia HoffmannVerwalten", "LogistikBearbeiten", "LagerbotDienstkontoAnsehen"]);
       const trigger = ui.dom.root.querySelector<HTMLButtonElement>("button.k2b-avatar-stack__trigger")!;
@@ -60,7 +60,7 @@ describe("AccessSummary", () => {
   test("an app without All signed-in people leaves General out of the line", async () => {
     const ui = await renderSummary("de", { entries: [mia, logistik, code("4")], allowAuthenticated: false });
     try {
-      expect(ui.line()).toBe("2 Personen, Gruppen und Dienstkonten · 1 Dienstkonto von Code");
+      expect(ui.line()).toBe("2 Personen, Gruppen und Dienstkonten · 1 Code-Konto");
     } finally {
       ui.cleanup();
     }
@@ -92,7 +92,7 @@ describe("AccessSummary", () => {
   test("a part without entries is left out, and two service accounts read in the plural", async () => {
     const ui = await renderSummary("de", { entries: [mia, code("4"), code("5")] });
     try {
-      expect(ui.line()).toBe("1 Person, Gruppe oder Dienstkonto · Alle angemeldeten Personen: aus · 2 Dienstkonten von Code");
+      expect(ui.line()).toBe("1 Person, Gruppe oder Dienstkonto · Alle angemeldeten Personen: aus · 2 Code-Konten");
     } finally {
       ui.cleanup();
     }

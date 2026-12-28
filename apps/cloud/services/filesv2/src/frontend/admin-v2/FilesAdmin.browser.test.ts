@@ -187,7 +187,7 @@ const places: Record<string, [motif: string, ...words: string[]]> = {
   "uploads-leer": ["done", "Keine ungeklärten Uploads."],
   "vorlagen-leer": ["welcome", "Für neue Dateien kannst du eine Vorlage anlegen."],
   "vorlagen-kein-treffer": ["search", "Keine Vorlage passt zu „Lieferschein“. Du kannst die Suche leeren."],
-  "maschinen-leer": ["welcome", "Für einen Agenten oder ein Dienstkonto kannst du eine eigene Ablage erstellen."],
+  "maschinen-leer": ["welcome", "Für ein Dienstkonto kannst du eine eigene Ablage erstellen."],
   "aktivitaet-leer": ["filter", "Kein Eintrag passt zu diesen Filtern. Du kannst die Filter zurücksetzen."],
   "aktivitaet-weiter": ["search", "Bisher passt nichts, du kannst aber ältere Einträge laden."],
   "aktivitaet-fehler": ["error", "Die Aktivität konnte nicht geladen werden. Erneut versuchen"],

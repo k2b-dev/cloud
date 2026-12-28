@@ -550,7 +550,6 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
           principal: entry.principal,
           displayName: entry.displayName,
           groupLabel: entry.groupLabel,
-          serviceAccountKind: entry.serviceAccountKind,
         },
         locale(),
       );
