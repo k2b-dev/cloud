@@ -175,12 +175,15 @@ suite("Files and folders that change at the same time", () => {
     const { store, has } = memoryStore();
     const signal = new AbortController().signal;
     let copies = 0;
+    // The deletion comes later after a lost copy and earlier after a finished one, so on every machine the rounds stay
+    // around the moment when both happen at once.
+    let wait = 0;
     for (let round = 0; round < 40; round++) {
       const original = await addFile(caller, storage, { name: `original ${round}` }, incomingOf("content"), store);
       if (!original.ok) throw new Error(original.error.message);
       const [copied] = await Promise.all([
         copy(caller, original.data.id, { folderId: storage, name: `copy ${round}` }),
-        Bun.sleep(round % 8).then(async () => {
+        Bun.sleep(wait).then(async () => {
           await sql`DELETE FROM files.entries WHERE id = ${original.data.id}::uuid`;
           // As if the delay were over at once, which is the hardest case.
           await sql`UPDATE files.content_deletions SET due_at = now()`;
@@ -188,6 +191,7 @@ suite("Files and folders that change at the same time", () => {
         }),
         sweepContents({ signal }, store),
       ]);
+      wait = Math.max(0, copied.ok ? wait - 3 : wait + 5);
       if (copied.ok) {
         copies++;
         const [content] = await contentsOf(copied.data.id);
