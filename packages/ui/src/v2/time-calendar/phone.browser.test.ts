@@ -580,7 +580,7 @@ for (const step of ["month", "week", "day", "list"] as const) {
 /** The list or the hours scrolled down to `to`, with the card of the first event that shows. */
 const cardFurtherDown = async (page: Page, to: number, scrolls = ".k2-tcal-list") => {
   const list = page.locator(scrolls);
-  await list.evaluate((one, to) => one.scrollTo(0, to), to);
+  await list.evaluate((one, top) => one.scrollTo({ top }), to);
   await page.waitForTimeout(400);
   await list.evaluate((one) => {
     const { top } = one.getBoundingClientRect();
