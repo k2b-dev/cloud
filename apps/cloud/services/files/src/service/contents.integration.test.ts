@@ -1,0 +1,564 @@
+import { afterAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { storage as objectStorage, sql } from "@k2b/cloud";
+import { measureSingleConnectionSql } from "../../../../../../scripts/fixtures/single-connection-sql";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { bytesOf, copyEntry, createFile, createFolder, namesIn, replaceFile, useObjectStorage } from "../api/entries.test-fixture";
+import {
+  activityOf,
+  type Caller,
+  createAccount,
+  createPerson,
+  createStorageOf,
+  identify,
+  request,
+  send,
+} from "../api/storages.test-fixture";
+import { type ContentStore, contentKey, contentStore, sweepContents } from "./contents";
+import { contentsOf, incomingOf, memoryStore, queued, wait } from "./contents.test-fixture";
+import { createFile as createFileIn, openFile, replaceFile as replaceFileIn } from "./files";
+import { createFingerprint } from "./fingerprint";
+
+if (testInfra.database && testInfra.nats && testInfra.valkey && testInfra.s3) {
+  const database = await useMigratedDatabase("files_contents");
+  afterAll(() => database.drop());
+}
+await import("../../../../../../scripts/fixtures/authorization-preload");
+
+setDefaultTimeout(60_000);
+const suite = suiteFor("s3", "database", "nats", "valkey");
+
+const setUp = async () => {
+  const owner = await createPerson();
+  return { owner, caller: await identify(owner), storage: (await createStorageOf(owner)).id };
+};
+const signal = () => new AbortController().signal;
+const sweep = (contents?: Parameters<typeof sweepContents>[1]) => sweepContents({ signal: signal() }, contents);
+const download = (caller: Caller, id: string, headers: Record<string, string> = {}) =>
+  request(caller, `/entries/${id}/content`, { headers });
+const pattern = (size: number) => Uint8Array.from({ length: size }, (_, index) => (index * 7 + (index >> 12)) % 256);
+/** The object storage of the tests with one part of it changed. */
+const storeWith = (change: (file: ReturnType<ContentStore["file"]>) => Partial<ReturnType<ContentStore["file"]>>): ContentStore => ({
+  file(key) {
+    const file = contentStore.file(key);
+    return {
+      write: (data, options) => file.write(data, options),
+      stat: () => file.stat(),
+      stream: (options) => file.stream(options),
+      delete: () => file.delete(),
+      ...change(file),
+    };
+  },
+});
+/** A body that waits in the middle until something else has happened. */
+const interrupted = (between: () => Promise<unknown>, end: "completes" | "breaks" = "completes") => ({
+  length: 8,
+  body: new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(bytesOf("half"));
+      await between();
+      if (end === "breaks") return controller.error(new Error("The connection broke"));
+      controller.enqueue(bytesOf("half"));
+      controller.close();
+    },
+  }),
+});
+
+suite("Contents of files", () => {
+  useObjectStorage();
+  beforeEach(async () => {
+    await sql`DELETE FROM files.content_deletions`;
+  });
+
+  test("an uploaded file is in object storage exactly as it was sent, with the documented fingerprint", async () => {
+    const { owner, storage } = await setUp();
+    // Two parts of a fingerprint, so also two parts in object storage.
+    for (const [name, content] of [
+      ["empty", new Uint8Array()],
+      ["small", bytesOf("some text")],
+      ["large", pattern(9 * 1024 ** 2 + 5)],
+    ] as const) {
+      const file = await createFile(owner, storage, name, content);
+      const expected = createFingerprint();
+      expected.add(content);
+      expect({ size: file.version!.size, fingerprint: file.version!.fingerprint }).toEqual(expected.finish());
+      const answer = await download(owner, file.id);
+      expect(answer.status).toBe(200);
+      expect(answer.headers.get("content-length")).toBe(String(content.byteLength));
+      expect(Bun.hash(await answer.arrayBuffer())).toBe(Bun.hash(content));
+    }
+    // Nothing waits for its deletion: each note was taken back with the version.
+    expect(await queued()).toEqual([]);
+  });
+
+  test("a break at any step leaves no file, and what arrived is deleted a day later", async () => {
+    const { owner, caller, storage } = await setUp();
+    const abort = new AbortController();
+    const cases: Record<string, { run: () => Promise<unknown>; code: string; stored: boolean }> = {
+      "before the upload": {
+        run: () =>
+          createFileIn(
+            caller,
+            storage,
+            { name: "x" },
+            incomingOf("content"),
+            storeWith(() => ({ write: () => Promise.reject(new Error("no answer")) })),
+          ),
+        code: "STORE_UNAVAILABLE",
+        stored: false,
+      },
+      "the connection breaks in the middle": {
+        run: () =>
+          createFileIn(
+            caller,
+            storage,
+            { name: "x" },
+            interrupted(async () => {}, "breaks"),
+          ),
+        code: "INCOMPLETE",
+        stored: false,
+      },
+      "the sender goes away in the middle": {
+        run: () =>
+          createFileIn(
+            { ...caller, signal: abort.signal },
+            storage,
+            { name: "x" },
+            interrupted(async () => abort.abort()),
+          ),
+        code: "INCOMPLETE",
+        stored: false,
+      },
+      "less arrives than announced": {
+        run: () => createFileIn(caller, storage, { name: "x" }, { ...incomingOf("content"), length: 100 }),
+        code: "INCOMPLETE",
+        stored: true,
+      },
+      "object storage has less than it got": {
+        run: () =>
+          createFileIn(
+            caller,
+            storage,
+            { name: "x" },
+            incomingOf("content"),
+            storeWith((file) => ({ stat: async () => ({ ...(await file.stat()), size: 3 }) })),
+          ),
+        code: "INCOMPLETE",
+        stored: true,
+      },
+      "object storage does not answer after the upload": {
+        run: () =>
+          createFileIn(
+            caller,
+            storage,
+            { name: "x" },
+            incomingOf("content"),
+            storeWith(() => ({ stat: () => Promise.reject(new Error("no answer")) })),
+          ),
+        code: "STORE_UNAVAILABLE",
+        stored: true,
+      },
+      "somebody takes the name meanwhile": {
+        run: () =>
+          createFileIn(
+            caller,
+            storage,
+            { name: "taken" },
+            interrupted(() => createFolder(owner, storage, "taken")),
+          ),
+        code: "NAME_TAKEN",
+        stored: true,
+      },
+      "the upload takes longer than a day": {
+        run: async () => {
+          const result = await createFileIn(
+            caller,
+            storage,
+            { name: "x" },
+            incomingOf("content"),
+            storeWith((file) => ({
+              async stat() {
+                const stat = await file.stat();
+                await sql`UPDATE files.content_deletions SET attempts = 1, last_error = 'Error'`;
+                return stat;
+              },
+            })),
+          );
+          return result;
+        },
+        code: "EXPIRED",
+        stored: true,
+      },
+    };
+    for (const [name, { run, code, stored }] of Object.entries(cases)) {
+      const activity = (await activityOf(storage)).filter((row) => row.action === "file.created").length;
+      expect({ name, result: await run() }).toMatchObject({ name, result: { ok: false, error: { code } } });
+      expect((await namesIn(owner, storage)).filter((entry) => entry !== "taken")).toEqual([]);
+      expect((await activityOf(storage)).filter((row) => row.action === "file.created")).toHaveLength(activity);
+      const [note, ...others] = await queued();
+      expect(others).toEqual([]);
+      const object = objectStorage.file(contentKey(note!.content_id));
+      expect({ name, stored: await object.exists() }).toEqual({ name, stored });
+      // Not at once: object storage may still be busy with a request that nobody waits for any more.
+      expect(await sweep()).toEqual({ deleted: 0, kept: 0, failed: 0 });
+      await wait(1);
+      expect(await sweep()).toEqual({ deleted: 1, kept: 0, failed: 0 });
+      expect(await object.exists()).toBeFalse();
+      expect(await queued()).toEqual([]);
+    }
+  });
+
+  test("a failure inside the transaction undoes everything, and the content is deleted", async () => {
+    const { owner, caller, storage } = await setUp();
+    const file = await createFile(owner, storage, "a.txt", "one");
+    await sql.unsafe(`
+      CREATE FUNCTION files.refuse_activity() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'broken'; END $$;
+      CREATE TRIGGER refuse_activity BEFORE INSERT ON files.activity FOR EACH ROW EXECUTE FUNCTION files.refuse_activity();`);
+    try {
+      await expect(createFileIn(caller, storage, { name: "b.txt" }, incomingOf("two"))).rejects.toThrow("broken");
+      await expect(replaceFileIn(caller, file.id, { version: file.version!.id }, incomingOf("two"))).rejects.toThrow("broken");
+    } finally {
+      await sql.unsafe("DROP FUNCTION files.refuse_activity() CASCADE");
+    }
+    expect(await namesIn(owner, storage)).toEqual(["a.txt"]);
+    expect((await send(owner, "GET", `/entries/${file.id}`)).body).toEqual(file);
+    expect(await queued()).toHaveLength(2);
+    await wait(1);
+    expect(await sweep()).toMatchObject({ deleted: 2 });
+  });
+
+  test("a process that is killed after the upload leaves a note, and the content is deleted", async () => {
+    const { owner, caller, storage } = await setUp();
+    const { signal: _, ...known } = caller;
+    const child = Bun.spawn(
+      [process.execPath, `${import.meta.dir}/contents-killed.test-fixture.ts`, JSON.stringify({ caller: known, folderId: storage })],
+      {
+        env: { ...process.env },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    await child.exited;
+    expect({ signal: child.signalCode, error: child.signalCode ? "" : await new Response(child.stderr).text() }).toEqual({
+      signal: "SIGKILL",
+      error: "",
+    });
+    const [note] = await queued();
+    const object = objectStorage.file(contentKey(note!.content_id));
+    expect(await object.text()).toBe("never seen");
+    expect(await namesIn(owner, storage)).toEqual([]);
+    await wait(1);
+    expect(await sweep()).toEqual({ deleted: 1, kept: 0, failed: 0 });
+    expect(await object.exists()).toBeFalse();
+  });
+
+  test("a file is replaced only by somebody who has seen its current version", async () => {
+    const { owner, caller, storage } = await setUp();
+    const file = await createFile(owner, storage, "a.txt", "one");
+    const second = await replaceFile(owner, file, "two");
+    const late = await send(owner, "PUT", `/entries/${file.id}/content?version=${file.version!.id}`, bytesOf("three"));
+    expect(late).toEqual({
+      status: 409,
+      body: { code: "VERSION_CONFLICT", message: expect.stringContaining("has changed"), current: second.version },
+    });
+    // Refused before the upload, so nothing waits for its deletion.
+    expect(await queued()).toEqual([]);
+    expect((await send(owner, "PUT", `/entries/${file.id}/content?version=no-id`, bytesOf("x"))).status).toBe(400);
+    expect((await send(owner, "PUT", `/entries/${file.id}/content`, bytesOf("x"))).status).toBe(400);
+
+    // Two at once, both of which have seen the current version: each upload waits until the other one has arrived too.
+    let arrived = 0;
+    const both = Promise.withResolvers<void>();
+    const together = async () => {
+      if (++arrived === 2) both.resolve();
+      await both.promise;
+    };
+    const results = await Promise.all(
+      [1, 2].map(() => replaceFileIn(caller, file.id, { version: second.version!.id }, interrupted(together))),
+    );
+    const winner = results.find((result) => result.ok);
+    const loser = results.find((result) => !result.ok);
+    expect(winner?.ok && winner.data.version!.id).toBeString();
+    expect(loser).toMatchObject({ ok: false, error: { code: "VERSION_CONFLICT", params: { current: winner?.ok && winner.data.version } } });
+    expect(await contentsOf(file.id)).toHaveLength(3);
+    expect(await queued()).toHaveLength(1);
+    expect((await activityOf(storage)).filter((row) => row.action === "file.replaced")).toHaveLength(2);
+  });
+
+  test("a file that is too large is refused, with an announced length before anything is stored", async () => {
+    const { owner, caller, storage } = await setUp();
+    const limit = 32 * 1024 ** 2;
+    const announced = await request(owner, `/entries/${storage}/files?name=big`, {
+      method: "POST",
+      headers: { "content-length": String(limit + 1) },
+      body: "x",
+    });
+    expect({ status: announced.status, body: await announced.json() }).toEqual({
+      status: 413,
+      body: { code: "TOO_LARGE", message: expect.stringContaining("larger than 32 MB") },
+    });
+    expect(await queued()).toEqual([]);
+    const silent = await createFileIn(caller, storage, { name: "big" }, { body: new Blob([pattern(limit + 1)]).stream(), length: null });
+    expect(silent).toMatchObject({ ok: false, error: { code: "TOO_LARGE", status: 413 } });
+    expect(
+      await createFileIn(caller, storage, { name: "fits" }, { body: new Blob([pattern(limit)]).stream(), length: null }),
+    ).toMatchObject({
+      ok: true,
+      data: { version: { size: limit } },
+    });
+    expect(await namesIn(owner, storage)).toEqual(["fits"]);
+  });
+
+  test("a permission that goes while the bytes arrive ends the upload without a file", async () => {
+    const { owner, storage } = await setUp();
+    for (const [level, code] of [
+      [null, "NOT_FOUND"],
+      ["read", "FORBIDDEN"],
+    ] as const) {
+      const writer = await createPerson();
+      const granted = await send(owner, "POST", `/storages/${storage}/access`, { principal: writer.principal, permission: "write" });
+      const path = `/storages/${storage}/access/${granted.body.id}`;
+      const file = await createFile(owner, storage, `file ${code}`, "one");
+      const withdraw = () => (level ? send(owner, "PATCH", path, { permission: level }) : send(owner, "DELETE", path));
+      const restore = () =>
+        level
+          ? send(owner, "PATCH", path, { permission: "write" })
+          : send(owner, "POST", `/storages/${storage}/access`, { principal: writer.principal, permission: "write" });
+      const caller = await identify(writer);
+      const before = await namesIn(owner, storage);
+      expect(await createFileIn(caller, storage, { name: "new" }, interrupted(withdraw))).toMatchObject({ error: { code } });
+      expect((await restore()).status).toBeLessThan(300);
+      const [entry] = await sql<{ id: string }[]>`
+        SELECT access_id AS id FROM files.storage_access link JOIN auth.access entry ON entry.id = link.access_id
+        WHERE storage_id = ${storage}::uuid AND entry.user_id = ${writer.id}::uuid`;
+      const again = `/storages/${storage}/access/${entry!.id}`;
+      const replaced = await replaceFileIn(
+        caller,
+        file.id,
+        { version: file.version!.id },
+        interrupted(() => (level ? send(owner, "PATCH", again, { permission: level }) : send(owner, "DELETE", again))),
+      );
+      expect(replaced).toMatchObject({ error: { code } });
+      expect(await namesIn(owner, storage)).toEqual(before);
+      expect((await send(owner, "GET", `/entries/${file.id}`)).body).toEqual(file);
+    }
+  });
+
+  test("a download is never a page of Cloud, whatever its name and content", async () => {
+    const { owner, storage } = await setUp();
+    for (const name of ["page.html", 'a "quoted" name.svg', "Übersicht 📄.txt", "it's (a) 100% *star*;.txt", "x\\y"]) {
+      const file = await createFile(owner, storage, name, "<script>alert(1)</script>");
+      const answer = await download(owner, file.id);
+      const disposition = answer.headers.get("content-disposition")!;
+      expect(disposition).toStartWith('attachment; filename="');
+      expect(decodeURIComponent(disposition.split("filename*=UTF-8''")[1]!)).toBe(name);
+      expect(Object.fromEntries(answer.headers)).toMatchObject({
+        "content-type": "application/octet-stream",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox",
+        "cross-origin-resource-policy": "same-origin",
+        "referrer-policy": "no-referrer",
+        "cache-control": "private, no-store, no-transform",
+        etag: `"${file.version!.id}"`,
+      });
+      expect(await answer.text()).toBe("<script>alert(1)</script>");
+    }
+  });
+
+  test("a part of a file is read by its range", async () => {
+    const { owner, storage } = await setUp();
+    const file = await createFile(owner, storage, "digits", "0123456789");
+    const ask = async (headers: Record<string, string>, id = file.id) => {
+      const answer = await download(owner, id, headers);
+      return [answer.status, answer.headers.get("content-range"), answer.headers.get("content-length"), await answer.text()];
+    };
+    expect(await ask({ range: "bytes=2-4" })).toEqual([206, "bytes 2-4/10", "3", "234"]);
+    expect(await ask({ range: "bytes=7-" })).toEqual([206, "bytes 7-9/10", "3", "789"]);
+    expect(await ask({ range: "bytes=-1" })).toEqual([206, "bytes 9-9/10", "1", "9"]);
+    expect(await ask({ range: "bytes=10-" })).toEqual([416, "bytes */10", null, ""]);
+    expect(await ask({ range: "bytes=0-1,3-4" })).toEqual([200, null, "10", "0123456789"]);
+    expect(await ask({ range: "bytes=2-4", "if-range": `"${file.version!.id}"` })).toEqual([206, "bytes 2-4/10", "3", "234"]);
+    // A download that goes on after somebody replaced the file starts from the beginning.
+    await replaceFile(owner, file, "abcdefghij");
+    expect(await ask({ range: "bytes=2-4", "if-range": `"${file.version!.id}"` })).toEqual([200, null, "10", "abcdefghij"]);
+    const empty = await createFile(owner, storage, "empty", "");
+    expect(await ask({}, empty.id)).toEqual([200, null, "0", ""]);
+    expect(await ask({ range: "bytes=0-" }, empty.id)).toEqual([416, "bytes */0", null, ""]);
+    const head = await request(owner, `/entries/${file.id}/content`, { method: "HEAD" });
+    expect([head.status, head.headers.get("content-length"), await head.text()]).toEqual([200, "10", ""]);
+  });
+
+  test("no answer to anyone names an address of the object storage", async () => {
+    const { owner, storage } = await setUp();
+    const account = await createAccount();
+    await send(owner, "POST", `/storages/${storage}/access`, { principal: account.principal, permission: "write" });
+    const endpoint = new URL(process.env.CLOUD_TEST_S3_ENDPOINT!);
+    for (const caller of [owner, account]) {
+      const file = await createFile(caller, storage, `file of ${caller.name}`, "content");
+      const [{ content_id: contentId } = { content_id: "" }] = await sql<{ content_id: string }[]>`
+        SELECT content_id FROM files.versions WHERE entry_id = ${file.id}::uuid`;
+      for (const path of [`/entries/${file.id}`, `/entries/${storage}/children`, `/entries/${file.id}/content`]) {
+        const answer = await request(caller, path);
+        expect(answer.status).toBe(200);
+        const said = JSON.stringify([...answer.headers]) + (await answer.text());
+        for (const secret of [endpoint.host, "X-Amz", contentId, process.env.CLOUD_TEST_S3_BUCKET!]) expect(said).not.toContain(secret);
+      }
+    }
+  });
+
+  test("an object storage that does not answer is an error before the first byte", async () => {
+    const { owner, caller, storage } = await setUp();
+    const file = await createFile(owner, storage, "a.txt", "one");
+    await objectStorage.file(contentKey((await contentsOf(file.id))[0]!)).delete();
+    const answer = await download(owner, file.id);
+    expect({ status: answer.status, body: await answer.json() }).toEqual({
+      status: 503,
+      body: { code: "CONTENT_UNAVAILABLE", message: expect.stringContaining("does not answer") },
+    });
+    const opened = await openFile(caller, file.id);
+    expect(opened.ok && (await opened.data.read({ start: 0, endExclusive: 3 }))).toMatchObject({ ok: false });
+  });
+
+  test("readers and senders that take their time hold no connection to the database", async () => {
+    const { owner, caller, storage } = await setUp();
+    const file = await createFile(owner, storage, "large", pattern(9 * 1024 ** 2));
+    // With one connection for everything, a request that kept it would stop the next one.
+    await measureSingleConnectionSql(async () => {
+      const slow = Promise.withResolvers<void>();
+      const upload = createFileIn(
+        caller,
+        storage,
+        { name: "slow" },
+        interrupted(() => slow.promise),
+      );
+      const readers = [];
+      for (let index = 0; index < 3; index++) {
+        const opened = await openFile(caller, file.id);
+        if (!opened.ok) throw new Error("Opening failed");
+        const content = await opened.data.read({ start: 0, endExclusive: 9 * 1024 ** 2 });
+        if (!content.ok) throw new Error("Reading failed");
+        const reader = content.data.getReader();
+        await reader.read();
+        readers.push(reader);
+      }
+      const [row] = await sql<{ open: number }[]>`
+        SELECT COUNT(*)::int AS open FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'`;
+      expect(row?.open).toBe(0);
+      slow.resolve();
+      expect((await upload).ok).toBeTrue();
+      await Promise.all(readers.map((reader) => reader.cancel()));
+    });
+  });
+});
+
+suite("Contents that nobody needs", () => {
+  useObjectStorage();
+  beforeEach(async () => {
+    await sql`DELETE FROM files.content_deletions`;
+  });
+  const drop = (id: string) => sql`DELETE FROM files.entries WHERE id = ${id}::uuid`;
+
+  test("a content goes after the delay of the operator, and only when no version uses it", async () => {
+    const { owner, storage } = await setUp();
+    const file = await createFile(owner, storage, "a.txt", "one");
+    const copy = await copyEntry(owner, file.id, { folderId: storage, name: "b.txt" });
+    const [content] = await contentsOf(file.id);
+    const object = objectStorage.file(contentKey(content!));
+
+    await drop(file.id);
+    expect(await queued()).toEqual([{ content_id: content!, due_at: null, attempts: 0, last_error: null }]);
+    expect(await sweep()).toEqual({ deleted: 0, kept: 0, failed: 0 });
+    // The date is fixed now: 30 days after the version went.
+    const [row] = await sql<
+      { days: number }[]
+    >`SELECT (EXTRACT(EPOCH FROM due_at - queued_at) / 86400)::int AS days FROM files.content_deletions`;
+    expect(row?.days).toBe(30);
+    await wait(30);
+    expect(await sweep()).toEqual({ deleted: 0, kept: 1, failed: 0 });
+    expect(await object.text()).toBe("one");
+
+    await drop(copy.id);
+    await wait(29);
+    expect(await sweep()).toEqual({ deleted: 0, kept: 0, failed: 0 });
+    // Until here, a database restored from a backup finds everything it names.
+    expect(await object.text()).toBe("one");
+    await wait(1);
+    expect(await sweep()).toEqual({ deleted: 1, kept: 0, failed: 0 });
+    expect(await object.exists()).toBeFalse();
+    expect(await queued()).toEqual([]);
+  });
+
+  test("a content that lost several versions waits for the last one", async () => {
+    const { owner, storage } = await setUp();
+    const file = await createFile(owner, storage, "a.txt", "one");
+    const copy = await copyEntry(owner, file.id, { folderId: storage, name: "b.txt" });
+    const { store, objects } = memoryStore();
+    const [content] = await contentsOf(file.id);
+    objects.set(contentKey(content!), new Uint8Array(3));
+    await drop(file.id);
+    await sweep(store);
+    await wait(20);
+    await drop(copy.id);
+    // The first date has come, and the second one is not even set yet.
+    await sql`UPDATE files.content_deletions SET due_at = now() WHERE due_at IS NOT NULL`;
+    expect(await sweep(store)).toEqual({ deleted: 0, kept: 1, failed: 0 });
+    expect(objects.size).toBe(1);
+    await wait(30);
+    expect(await sweep(store)).toEqual({ deleted: 1, kept: 0, failed: 0 });
+    expect(objects.size).toBe(0);
+  });
+
+  const due = async (count: number) => {
+    const ids = Array.from({ length: count }, () => crypto.randomUUID());
+    await sql`INSERT INTO files.content_deletions (content_id, due_at) SELECT id, now() FROM UNNEST(${sql.array(ids, "uuid")}::uuid[]) id`;
+    return ids;
+  };
+
+  test("a deletion that fails stays queued with its error, and each try waits longer", async () => {
+    await due(1);
+    const broken = { file: () => ({ delete: () => Promise.reject(new TypeError("no answer")) }) };
+    for (const [index, minutes] of [1, 5, 30, 120, 720, 720].entries()) {
+      expect(await sweep(broken)).toEqual({ deleted: 0, kept: 0, failed: 1 });
+      const [row] = await sql<{ attempts: number; last_error: string; minutes: number }[]>`
+        SELECT attempts, last_error, round(EXTRACT(EPOCH FROM due_at - now()) / 60)::int AS minutes FROM files.content_deletions`;
+      expect(row).toEqual({ attempts: index + 1, last_error: "TypeError", minutes });
+      expect(await sweep(broken)).toEqual({ deleted: 0, kept: 0, failed: 0 });
+      await sql`UPDATE files.content_deletions SET due_at = now()`;
+    }
+    expect(await sweep()).toEqual({ deleted: 1, kept: 0, failed: 0 });
+  });
+
+  test("an aborted run leaves the rest as it was", async () => {
+    await due(20);
+    const stop = new AbortController();
+    const stopping = {
+      file: () => ({
+        delete: async () => {
+          stop.abort();
+        },
+      }),
+    };
+    expect(await sweepContents({ signal: stop.signal }, stopping)).toEqual({ deleted: 8, kept: 0, failed: 0 });
+    const left = await queued();
+    expect(left).toHaveLength(12);
+    expect(left.every((row) => row.attempts === 0 && row.last_error === null)).toBeTrue();
+    expect(await sweepContents({ signal: stop.signal }, stopping)).toEqual({ deleted: 0, kept: 0, failed: 0 });
+  });
+
+  test("two runs at the same time share the work", async () => {
+    const ids = await due(250);
+    const tried: string[] = [];
+    const slow = {
+      file: (key: string) => ({
+        delete: async () => {
+          tried.push(key);
+          await Bun.sleep(1);
+        },
+      }),
+    };
+    const runs = await Promise.all([sweep(slow), sweep(slow)]);
+    // One of them may find only locked rows and stop, so a third run takes what is left.
+    const last = await sweep(slow);
+    expect(runs[0].deleted + runs[1].deleted + last.deleted).toBe(250);
+    expect(tried.sort()).toEqual(ids.map(contentKey).sort());
+  });
+});

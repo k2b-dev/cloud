@@ -1,0 +1,129 @@
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
+import { sql } from "@k2b/cloud";
+import { bindPlatformClients, createSql, redis } from "../../../../../../packages/cloud/src/runtime/clients";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { bytesOf, changeEntry, copyEntry, createFile, createFolder, replaceFile, useObjectStorage } from "./entries.test-fixture";
+import { createAccount, createGroup, createPerson, createStorageOf, request, send } from "./storages.test-fixture";
+
+if (testInfra.database && testInfra.nats && testInfra.valkey && testInfra.s3) {
+  const database = await useMigratedDatabase("files_entries_costs");
+  afterAll(() => database.drop());
+}
+await import("../../../../../../scripts/fixtures/authorization-preload");
+
+setDefaultTimeout(60_000);
+const suite = suiteFor("s3", "database", "nats", "valkey");
+
+/** Files in a folder, written to the database at once. */
+const fillWith = (storage: string, folder: string, count: number) => sql`
+  WITH file AS (SELECT gen_random_uuid() AS id, gen_random_uuid() AS version_id, position FROM generate_series(1, ${count}::int) position),
+  entries AS (
+    INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
+    SELECT id, ${storage}::uuid, ${folder}::uuid, 'file ' || position, version_id FROM file
+  )
+  INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
+  SELECT id, version_id, gen_random_uuid(), 3, sha256('') FROM file`;
+
+suite("What files and folders cost the database", () => {
+  useObjectStorage();
+
+  test("each request sends a small number of statements, sign-in and permissions included", async () => {
+    const [owner, member, account] = [await createPerson(), await createPerson(), await createAccount()];
+    const team = await createGroup([member]);
+    const { id: storage } = await createStorageOf(owner, [
+      { principal: team.principal, permission: "write" },
+      { principal: account.principal, permission: "write" },
+    ]);
+    const { id: other } = await createStorageOf(owner, [
+      { principal: team.principal, permission: "write" },
+      { principal: account.principal, permission: "write" },
+    ]);
+    // The numbers do not depend on how much there is.
+    await fillWith(storage, (await createFolder(owner, storage, "Many")).id, 1000);
+    const meter = await meterSql();
+    try {
+      const counts: Record<string, Record<string, number>> = {};
+      for (const [kind, caller] of [
+        ["person", member],
+        ["service account", account],
+      ] as const) {
+        const folder = await createFolder(caller, storage, kind);
+        await fillWith(storage, folder.id, 200);
+        const file = await createFile(caller, folder.id, "a.txt");
+        const count = async (run: () => Promise<{ status: number }>) =>
+          (
+            await meter.during(async () => {
+              expect((await run()).status).toBeLessThan(300);
+            })
+          ).length;
+        counts[kind] = {
+          "open a folder": await count(() => send(caller, "GET", `/entries/${folder.id}/children?limit=200`)),
+          "get an entry": await count(() => send(caller, "GET", `/entries/${file.id}`)),
+          download: await count(() => request(caller, `/entries/${file.id}/content`)),
+          upload: await count(() => send(caller, "POST", `/entries/${folder.id}/files?name=b.txt`, bytesOf("small"))),
+          replace: await count(() => send(caller, "PUT", `/entries/${file.id}/content?version=${file.version!.id}`, bytesOf("small"))),
+          "create a folder": await count(() => send(caller, "POST", `/entries/${folder.id}/folders`, { name: "New" })),
+          rename: await count(() => send(caller, "PATCH", `/entries/${file.id}`, { name: "c.txt" })),
+          "copy a folder": await count(() => send(caller, "POST", `/entries/${folder.id}/copy`, { folderId: other })),
+          "move a folder to another storage": await count(() =>
+            send(caller, "PATCH", `/entries/${folder.id}`, { folderId: other, name: `${kind} 2` }),
+          ),
+        };
+      }
+      // The reached numbers, not the limits, so that every statement more is noticed. Limits: 10 to open a folder, 20 to upload.
+      expect(counts).toEqual({ person: {}, "service account": {} } as never);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("no action on a small folder reads a whole table", async () => {
+    const owner = await createPerson();
+    const { id: storage } = await createStorageOf(owner);
+    const { id: other } = await createStorageOf(owner);
+    await fillWith(other, (await createFolder(owner, other, "Many")).id, 20_000);
+    const folder = await createFolder(owner, storage, "Small");
+    const file = await createFile(owner, folder.id, "a.txt");
+    await sql`ANALYZE files.entries, files.versions, files.storages`;
+    // PostgreSQL counts the scans of a connection itself, those of references and triggers too. One connection has them all.
+    const pool = createSql({ max: 1 });
+    const restore = bindPlatformClients({ sql: pool, redis });
+    const scans = async () => {
+      await sql`SELECT pg_stat_force_next_flush()`;
+      return Object.fromEntries(
+        (
+          await sql<{ relname: string; whole: number; indexed: number }[]>`
+            SELECT relname, seq_scan::int AS whole, idx_scan::int AS indexed FROM pg_stat_user_tables
+            WHERE schemaname = 'files' AND relname IN ('entries', 'versions')`
+        ).map(({ relname, whole, indexed }) => [relname, { whole, indexed }]),
+      );
+    };
+    try {
+      const before = await scans();
+      const actions: Record<string, () => Promise<unknown>> = {
+        list: () => send(owner, "GET", `/entries/${folder.id}/children`),
+        "find a name": () => send(owner, "GET", `/entries/${folder.id}/children?name=a.txt`),
+        "create a folder": () => createFolder(owner, folder.id, "New"),
+        upload: () => createFile(owner, folder.id, "b.txt"),
+        replace: () => replaceFile(owner, file, "new"),
+        rename: () => changeEntry(owner, folder.id, { name: "Smaller" }),
+        copy: () => copyEntry(owner, folder.id, { folderId: storage, name: "Copy" }),
+        "move to another storage": () => changeEntry(owner, folder.id, { folderId: other }),
+      };
+      let last = before;
+      for (const [action, run] of Object.entries(actions)) {
+        await run();
+        const now = await scans();
+        const whole = Object.entries(now).flatMap(([table, { whole }]) => (whole > (last[table]?.whole ?? 0) ? [table] : []));
+        expect({ action, whole }).toEqual({ action, whole: [] });
+        // The counters do count.
+        expect(now.entries!.indexed).toBeGreaterThan(last.entries!.indexed);
+        last = now;
+      }
+    } finally {
+      restore();
+      await pool.close();
+    }
+  });
+});

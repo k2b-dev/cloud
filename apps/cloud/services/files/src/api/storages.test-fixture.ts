@@ -20,15 +20,22 @@ type Answer = { status: number; body: any };
 
 const unique = () => crypto.randomUUID().slice(0, 8);
 
+/** A request as it is, for tests that look at headers and bytes. */
+export const request = async (caller: Caller, path: string, init: RequestInit = {}): Promise<Response> =>
+  server.request(`https://cloud.example.test/api/files${path}`, {
+    ...init,
+    headers: { "x-forwarded-for": uniqueCallerAddress(), ...caller.headers, ...Object.fromEntries(new Headers(init.headers)) },
+  });
+
+/** Sends bytes as they are, and everything else as JSON. */
 export const send = async (caller: Caller, method: string, path: string, body?: unknown): Promise<Answer> => {
-  const response = await server.request(`https://cloud.example.test/api/files${path}`, {
+  const response = await request(caller, path, {
     method,
-    headers: {
-      "x-forwarded-for": uniqueCallerAddress(),
-      ...caller.headers,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined
+      ? {}
+      : body instanceof Uint8Array
+        ? { body: new Blob([new Uint8Array(body)]), headers: { "content-type": "application/octet-stream" } }
+        : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
   });
   const text = await response.text();
   return { status: response.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };
