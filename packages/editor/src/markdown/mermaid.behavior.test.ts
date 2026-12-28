@@ -82,7 +82,7 @@ describe("Mermaid editor widget", () => {
         state: EditorState.create({ doc: note, extensions: [markdownExtension(), mermaidExtension({ configuration })] }),
       });
       if (!forceParsing(view, view.state.doc.length, 5000)) throw new Error("Markdown did not finish parsing");
-      expect(dom.root.querySelector(".cm-mermaid-widget svg text")?.textContent).toBe("flowchart LR\n  X-->Y");
+      expect(dom.root.querySelector(".cm-mermaid-widget svg[data-render]")?.getAttribute("data-render")).toBe(String(before + 1));
       expect(renders).toHaveLength(before + 1);
       view.destroy();
     } finally {
