@@ -272,10 +272,10 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
             onMerge={(merged) => {
               const theirs = current().current;
               const known = base().requestHeaderNames;
-              // after this conflict no typed key or header goes to another provider with this ID or to their address before
-              // the person has read about it; an address that both changed is a choice above
-              const moved = providerMoved(base(), theirs);
-              const unseen = moved === "address" && draft().baseUrl === draftOf(base()).baseUrl;
+              // after this conflict no typed key or header follows to a provider the person has not seen; the choice above
+              // has shown their address when both changed it
+              const addressShown = draft().baseUrl !== draftOf(base()).baseUrl;
+              const moved = providerMoved(addressShown ? { ...base(), baseUrl: theirs.baseUrl } : base(), theirs);
               const secret = Boolean(key().trim()) || headers().some((row) => row.value);
               setConflict(null);
               // the headers the other person added or removed are theirs, those typed or removed here stay
@@ -290,8 +290,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
               ]);
               setBase(theirs);
               setDraft(merged);
-              if (moved === "replaced" && secret) setError({ title: t().secretsNotSaved, reason: t().providerReplaced });
-              else if (unseen && secret) refuse({ baseUrl: t().addressMoved });
+              if (moved && secret) setError({ title: t().secretsNotSaved, reason: t().checkProvider });
               else void save(merged, theirs.revision);
             }}
             onDiscard={() => {

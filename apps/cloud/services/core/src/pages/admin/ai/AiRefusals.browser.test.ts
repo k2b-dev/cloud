@@ -415,7 +415,7 @@ for (const [size, lang] of [
     await detail().locator('input[type="password"]').first().fill("demo-key");
     await save().click();
     await page.getByRole("button", { name: t.conflictMerge, exact: true }).click();
-    await seen(field(detail(), t.baseUrl).getByRole("alert").getByText(t.addressMoved, { exact: true }), save());
+    await seen(page.getByRole("alert").getByText(t.checkProvider, { exact: true }), save());
     expect(await detail().getByRole("textbox", { name: t.baseUrl }).inputValue()).toBe(theirs);
     expect(sent).toHaveLength(1);
     answer = internal;
@@ -435,14 +435,15 @@ for (const [size, lang] of [
     await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
     expect(sent.at(-1)).toMatchObject({ revision: 5, baseUrl: mine });
 
-    // another provider with this ID waits as well: with the same address and type, and when both changed the address,
-    // because that choice does not say that it is another one
+    // another type, or another provider with this ID, waits as well: with the same address, and when both changed the
+    // address, because that choice does not say that it is another provider
     await page.route("**/api/admin/core/ai/providers/cortecs/headers", respond);
     const createdAt = "2026-10-28T09:00:00.000Z";
     for (const step of [
       { secret: "key", address: null, change: { createdAt, dataBoundary: "restricted" } },
       { secret: "header", address: null, change: { createdAt } },
       { secret: "key", address: mine, change: { createdAt, baseUrl: third } },
+      { secret: "key", address: null, change: { type: "vllm" } },
     ]) {
       await goto("sec=providers&p=cortecs&pane=conn&state=headers");
       const secrets = detail().locator('input[type="password"]');
@@ -452,7 +453,7 @@ for (const [size, lang] of [
       answer = conflict({ ...provider, requestHeaderNames: ["X-Demo"], revision: 4, ...step.change });
       await save().click();
       await merge.click();
-      await seen(page.getByRole("alert").getByText(t.providerReplaced, { exact: true }), save());
+      await seen(page.getByRole("alert").getByText(t.checkProvider, { exact: true }), save());
       expect({ step, requests: sent.length }).toEqual({ step, requests: 1 });
       expect(await detail().getByText(t.boundaryRestricted, { exact: true }).count()).toBe(step.change.dataBoundary ? 1 : 0);
       // the person has read it, so the next "Save" goes on with the other provider
