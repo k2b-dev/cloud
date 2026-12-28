@@ -9,7 +9,7 @@ import { eventTone, toneOf, toneStyle } from "./tones";
 /** Whether an entry has a ring that checks it off, and whether this reader may press it. */
 export const hasRing = ({ event, task }: Entry): boolean => (task || event.done !== undefined) && !event.busy;
 export const canCheck = (calendar: Calendar, entry: Entry): boolean =>
-  hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false;
+  hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false && !calendar.isMade(entry.id);
 
 /** A task whose time has come. One for a whole day has until that day is over. */
 export const isOverdue = (calendar: Calendar, entry: Entry): boolean =>
@@ -26,6 +26,7 @@ export const entryName = (calendar: Calendar, entry: Entry): string => {
     isOverdue(calendar, entry) && words.overdue,
     repeats && words.repeats,
     !busy && flag?.label,
+    calendar.isMade(entry.id) && words.saving,
   ]
     .filter(Boolean)
     .join(", ");
@@ -142,6 +143,7 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-done={props.entry.event.done ? "" : undefined}
         data-overdue={overdue() ? "" : undefined}
         data-open={calendar.isOpen(props.entry.id) ? "" : undefined}
+        data-saving={calendar.isMade(props.entry.id) ? "" : undefined}
         href={href()}
         role={href() === undefined ? "button" : undefined}
         aria-label={name()}

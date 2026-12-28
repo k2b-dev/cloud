@@ -102,7 +102,11 @@ const isFlat = (height: number) => height < 36;
 const heightOf = ({ from, to }: { from: number; to: number }, hourHeight: number) =>
   Math.max(leastAt(hourHeight), Math.round((to * hourHeight) / 60) - Math.round((from * hourHeight) / 60) - 1 - 2 * gapAt(hourHeight));
 
-const contentOf = (entry: Entry, height: number): Pick<HourItem, "lines" | "narrowLines" | "place" | "tiny"> => {
+/** What a block of this height has room for. */
+export const contentOf = (
+  entry: { task: boolean; event: { busy?: boolean; lines?: readonly string[] } },
+  height: number,
+): Pick<HourItem, "lines" | "narrowLines" | "place" | "tiny"> => {
   if (entry.task || isFlat(height)) return { lines: 0, narrowLines: 0, place: false, tiny: !entry.task && height < 18 };
   const lines = Math.floor((height - 6) / 16);
   const place = lines >= 4 && !entry.event.busy && !!entry.event.lines?.[0];
