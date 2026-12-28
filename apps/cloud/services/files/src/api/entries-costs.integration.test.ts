@@ -30,6 +30,22 @@ const nestInto = (storage: string, folder: string, count: number) => sql`
   INSERT INTO files.entries (id, storage_id, parent_id, name)
   SELECT gen_random_uuid(), ${storage}::uuid, ${folder}::uuid, 'folder ' || position FROM generate_series(1, ${count}::int) position`;
 
+/** Rows and entries of indexes that were read so far, those of references and triggers too. Needs one connection for everything. */
+const rowsRead = async () => {
+  await sql`SELECT pg_stat_force_next_flush()`;
+  const [row] = await sql<{ rows: number }[]>`
+    SELECT SUM(seq_tup_read + idx_tup_fetch)::float8 + (
+      SELECT SUM(idx_tup_read) FROM pg_stat_user_indexes WHERE schemaname = 'files' AND relname IN ('entries', 'versions')
+    )::float8 AS rows FROM pg_stat_user_tables WHERE schemaname = 'files' AND relname IN ('entries', 'versions')`;
+  return row!.rows;
+};
+/** Removes a storage for good, with everything in it. */
+const removeForGood = async (storage: string, entries: number) => {
+  await sql`DELETE FROM files.storages WHERE id = ${storage}::uuid`;
+  const removed = await maintainStorages({ now: new Date(), signal: new AbortController().signal, heartbeat: async () => {} });
+  expect(removed).toMatchObject({ entries, failed: 0 });
+};
+
 suite("What files and folders cost the database", () => {
   useObjectStorage();
 
@@ -157,6 +173,20 @@ suite("What files and folders cost the database", () => {
     });
   });
 
+  test("removing a storage with a very full folder does not read all of it for each other folder", async () => {
+    const owner = await createPerson();
+    const { id: storage } = await createStorageOf(owner);
+    const [files, folders] = [20_000, 300];
+    await fillWith(storage, (await createFolder(owner, storage, "Many")).id, files);
+    await nestInto(storage, (await createFolder(owner, storage, "Nested")).id, folders);
+    await sql`ANALYZE files.entries, files.versions, files.storages`;
+    await withSingleConnectionSql(async () => {
+      const before = await rowsRead();
+      await removeForGood(storage, files + folders + 3);
+      expect(((await rowsRead()) - before) / (files + folders)).toBeLessThan(60);
+    });
+  });
+
   // As after an import into a new storage: the statistics are there, and the storage is not in them.
   for (const [state, others] of [
     ["knows only other storages", 20_000],
@@ -167,38 +197,29 @@ suite("What files and folders cost the database", () => {
       await sql`DELETE FROM files.storages`;
       await sql`DELETE FROM files.entries`;
       const { id: known } = await createStorageOf(owner);
+      const createStorages = async () =>
+        [(await createStorageOf(owner)).id, (await createStorageOf(owner)).id, (await createStorageOf(owner)).id] as const;
+      const empty = others > 0 ? null : await createStorages();
       // Long names make the index with the names more expensive than any other, so the database takes another one if it can.
       if (others > 0) await fillWith(known, (await createFolder(owner, known, "Known")).id, others, "long name ".repeat(15));
       await sql`ALTER TABLE files.entries SET (autovacuum_enabled = false)`;
       await sql`ALTER TABLE files.versions SET (autovacuum_enabled = false)`;
       await sql`VACUUM FULL ANALYZE files.entries, files.versions, files.storages`;
-      const [from, to, copies] = [(await createStorageOf(owner)).id, (await createStorageOf(owner)).id, (await createStorageOf(owner)).id];
+      const [from, to, copies] = empty ?? (await createStorages());
       const folder = await createFolder(owner, from, "Large");
       const files = 3000;
       await fillWith(from, folder.id, files);
       await withSingleConnectionSql(async () => {
-        const read = async () => {
-          await sql`SELECT pg_stat_force_next_flush()`;
-          const [row] = await sql<{ rows: number }[]>`
-          SELECT SUM(seq_tup_read + idx_tup_fetch)::float8 + (
-            SELECT SUM(idx_tup_read) FROM pg_stat_user_indexes WHERE schemaname = 'files' AND relname IN ('entries', 'versions')
-          )::float8 AS rows FROM pg_stat_user_tables WHERE schemaname = 'files' AND relname IN ('entries', 'versions')`;
-          return row!.rows;
-        };
         const actions: Record<string, () => Promise<unknown>> = {
           copy: () => copyEntry(owner, folder.id, { folderId: copies }),
           "move to another storage": () => changeEntry(owner, folder.id, { folderId: to }),
           "move back": () => changeEntry(owner, folder.id, { folderId: from }),
-          "remove for good": async () => {
-            await sql`DELETE FROM files.storages WHERE id = ${from}::uuid`;
-            const removed = await maintainStorages({ now: new Date(), signal: new AbortController().signal, heartbeat: async () => {} });
-            expect(removed).toMatchObject({ entries: files + 2, failed: 0 });
-          },
+          "remove for good": () => removeForGood(from, files + 2),
         };
-        let last = await read();
+        let last = await rowsRead();
         for (const [action, run] of Object.entries(actions)) {
           await run();
-          const now = await read();
+          const now = await rowsRead();
           // Looking through the storage for each file would read millions.
           const perFile = (now - last) / files;
           expect(perFile, action).toBeGreaterThan(1);
