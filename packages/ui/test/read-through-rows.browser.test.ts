@@ -20,7 +20,13 @@ type Table = {
 };
 
 /** A table that draws only the rows in and near its view. */
-const table = ({ draws = "frame", slow = 0, overscan = 0, passed = HEIGHT, leftOut = 0 }: Table) => `<style>.view{height:240px;overflow:auto}
+const table = ({
+  draws = "frame",
+  slow = 0,
+  overscan = 0,
+  passed = HEIGHT,
+  leftOut = 0,
+}: Table) => `<style>.view{height:240px;overflow:auto}
 table{border-collapse:collapse;width:100%}thead{position:sticky;top:0}
 tr{height:var(--h,${HEIGHT}px)}td,th{padding:0;background:white;line-height:5px;font-size:5px}</style>
 <div class="view"><table aria-rowcount="${ROWS + 1}"><thead><tr><th>Row</th></tr></thead><tbody></tbody></table></div>
