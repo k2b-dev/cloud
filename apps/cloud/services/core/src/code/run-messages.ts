@@ -14,7 +14,8 @@ export const codeRunMessages = i18n.define({
       mandateMismatch: "The approval of this Code version no longer applies",
       retryExhausted: "Automatic retry limit reached",
       wallClockLimit: "Time limit reached",
-      memoryLimit: "Runner memory limit reached",
+      memoryLimit:
+        "The script needed more memory than a run has (128 MiB by default). Keep less data at once, for example pass on rows one by one.",
       stalled: "Runner stopped responding",
       resultUnknown: "Call result is unknown. It may have completed.",
       previousScheduleRunning: "Skipped, previous run is still running",
@@ -30,7 +31,8 @@ export const codeRunMessages = i18n.define({
       mandateMismatch: "Die Freigabe dieser Code-Version gilt nicht mehr",
       retryExhausted: "Limit für automatische Wiederholungen erreicht",
       wallClockLimit: "Zeitlimit erreicht",
-      memoryLimit: "Speicherlimit des Runners erreicht",
+      memoryLimit:
+        "Das Skript brauchte mehr Speicher, als ein Lauf hat (standardmäßig 128 MiB). Halte weniger Daten gleichzeitig, gib zum Beispiel Zeilen einzeln weiter.",
       stalled: "Runner antwortet nicht mehr",
       resultUnknown: "Aufrufergebnis ist unbekannt. Der Aufruf könnte abgeschlossen sein.",
       previousScheduleRunning: "Übersprungen, vorheriger Lauf läuft noch",

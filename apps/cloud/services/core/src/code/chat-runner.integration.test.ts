@@ -19,7 +19,11 @@ import { callChatJob, createChatRunnerRoutes } from "./chat-runner";
 import { claimCodeJob, completeCodeJob, fenceCodeJob, heartbeatCodeJob, reconcileCodeJobs } from "./runner-jobs";
 import { codeSettings } from "./settings";
 
-suiteFor("database", "nats")("chat runner mailbox fencing", () => {
+suiteFor(
+  "database",
+  "nats",
+  "valkey",
+)("chat runner mailbox fencing", () => {
   let runtime: Awaited<ReturnType<typeof startProcessSync>>;
   let authorization: ReturnType<typeof spyOn<typeof execution, "authorizeCodeExecution">>;
   let database: Awaited<ReturnType<typeof useFreshDatabase>>;

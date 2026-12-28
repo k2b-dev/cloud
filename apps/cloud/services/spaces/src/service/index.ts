@@ -208,6 +208,7 @@ export const spacesService = {
     replayCreate: items.replayCreate,
     update: items.update,
     splitRecurring: items.splitRecurring,
+    removeRecurrence: items.removeRecurrence,
     remove: items.remove,
     move: items.move,
     setCompleted: items.setCompleted,
