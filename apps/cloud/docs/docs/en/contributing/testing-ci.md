@@ -983,6 +983,29 @@ with the minified islands in Chromium and WebKit. For now it only reports each
 median with the runner, the browser version, and the commit. Its budget comes from
 at least five of these nightly runs: their largest median times 1.1.
 
+The `notebook-typing` job types and clicks in a short and a long made-up note, in
+the minified editor in Chromium and WebKit. It prints the median of a key in the
+text, a key in a table cell, a click into a cell, and the opening of a column menu
+and of the menu after `/`, and the tasks over 50 ms while typing. The limits at the
+top of `typing-budget.test-fixture.ts` hold two kinds of values:
+
+- The work of a key, and the time without an answer that every tenth key exceeds in the
+  calmest of three runs. Both are multiples of the work of a key in bare CodeMirror,
+  which types the same keys beside each run. A busy machine slows both down, so only a
+  slower editor changes the ratio much.
+- The steps of a click and of each menu: changes to the editor, carets set, whole
+  notes read, blocks drawn, and controls measured. Their times are printed only,
+  because a slower machine changes them as much as a slower editor does.
+
+The limits of the steps let the current editor pass and the older, slower one fail. The
+limits of a key hold what is reached so far: they notice when a key gets slower, but the
+older editor stays within them. For a new limit, measure both editors in the same run, on
+a quiet and on a busy machine, and set it between all values of the two if they do not
+overlap. The gate holds the work of a key: `typing-work.browser.test.ts`
+counts its changes to the editor, whole reads, and redrawn blocks. A key changes the
+editor once and draws no table again. The other blocks are still drawn again when they
+move, and each kind of block still reads the note.
+
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact
 when certification fails, as the pull request Grids job does. Read these

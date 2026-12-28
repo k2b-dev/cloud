@@ -19,10 +19,11 @@ export type Extent = { readonly day: Day; readonly days?: number; readonly from?
 export type ViewHandle = {
   /**
    * Brings `calendar.from()` to its place, which is set already. `glide` only when it is near; a view that cannot glide
-   * jumps. In the hours `minute` is the time to scroll to as well. A motion under way is taken over from where it is.
+   * jumps. In the hours `minute` is the time to scroll to as well, and "now" the place where they open today. A motion
+   * under way is taken over from where it is.
    * With `jump` the view also takes the height of its rows or hours anew: a movement that ended just now can have left another.
    */
-  show: (how: "glide" | "jump", minute?: number) => void;
+  show: (how: "glide" | "jump", minute?: number | "now") => void;
   /**
    * The place under a point of the window. Outside of the days this is the closest one, or nothing with `exact`, which a
    * click and the "+" under the pointer need.
