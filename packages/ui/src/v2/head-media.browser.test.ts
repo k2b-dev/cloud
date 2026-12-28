@@ -722,7 +722,7 @@ test("a setting stands with its value beside its name, and an unsaved change say
 test("the settings page keeps its change count and both actions in view across the split", async () => {
   await withPage("settings", async (page) => {
     const bar = page.getByRole("region", { name: "Unsaved changes" });
-    await bar.getByText("1 change", { exact: true }).waitFor();
+    await bar.filter({ hasText: "1 change open" }).waitFor();
     for (const width of [1440, 1024, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
@@ -765,7 +765,7 @@ test("the settings page keeps the same draft when the account switches move betw
       await bar.waitFor({ state: "detached" });
       const guests = page.getByRole("switch", { name: "Guests" });
       await guests.locator("..").tap();
-      await bar.getByText("1 change", { exact: true }).waitFor();
+      await bar.filter({ hasText: "1 change open" }).waitFor();
       expect(await guests.isChecked()).toBe(false);
       await page.setViewportSize({ width: 1440, height: 900 });
       await settled(page);
