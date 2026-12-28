@@ -7,6 +7,7 @@ import { browserName, launchBrowser, pageErrors, settled } from "../../test/brow
 import { emptyPageFixture, pdfFixture, scanFixture, whiteScanFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
 import { explained, recordVideos } from "../../test/video-events";
+import type { LightboxItem } from "./lightbox";
 
 // #6121: the v2 Lightbox. A page offers it with its shell; the frame loads when one opens, from the shipped browser
 // build with its chunks, as in an app. It draws pictures, video, audio, content and PDFs itself (#6153), a PDF's pages
@@ -86,6 +87,8 @@ const result = await Bun.build({
       { name: "Chart.png", src: async () => { window.renewed++; return ${JSON.stringify(dot)}; } },
       { name: "Sketch.png", src: async () => picture("#93c5fd", 400, 300) },
       { name: "Voice.wav", src: "/tone.wav", newTab: false });
+    // files whose server answers with an SVG; the test names them
+    if (query.has("drawings")) items.splice(0, items.length, ...JSON.parse(query.get("drawings")).map((item) => ({ ...item, src: "/drawing" })));
     // an address that opens once
     if (query.has("once")) items.splice(0, items.length, { name: "Voice.wav", src: async () => {
       if (window.renewed++) throw new Error("offline");
@@ -266,6 +269,11 @@ const load = async ({
     if (path === "doc.pdf") await hold;
     if (path === "locked.pdf") return route.fulfill({ body: locked, contentType: "application/pdf" });
     if (path === "tone.wav") return route.fulfill({ body: tone, contentType: "audio/wav" });
+    if (path === "drawing")
+      return route.fulfill({
+        body: "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'><circle cx='200' cy='150' r='90'/></svg>",
+        contentType: "image/svg+xml",
+      });
     if (path === "missing.png") return route.fulfill({ status: 403, body: "" });
     if (path === "workbook.xlsx") return route.fulfill({ body: Buffer.from(workbook) });
     if (path === "large.csv") return route.fulfill({ body: Buffer.alloc(2 * 1024 * 1024 + 1, 65) });
@@ -2104,6 +2112,47 @@ describe("the functions of the viewer", () => {
       await page.locator('.k2-lightbox-thumb[data-k2-tip="Voice.wav"]').click();
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
       expect(await button.count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a file that can be an SVG by its path, name or type gets no tab, whatever follows a # or a ?", async () => {
+    const names = [
+      "drawing.svg",
+      "drawing.SVG#1",
+      "drawing.svg?token=1",
+      "drawing.svg#a.png",
+      "drawing.svg?name=a.png",
+      "drawing.SVG?x=1.webp",
+      "drawing.svg#1.png?2",
+      "folder/drawing.svg?next=/a.png",
+      "Drawings #1/drawing.svg",
+    ];
+    const kept: LightboxItem[] = [
+      ...names.map((name) => ({ name })),
+      ...names.map((path) => ({ name: "Drawing", file: { path } })),
+      ...[...names, "drawing.svg#1.2"].map((path) => ({ name: "Drawing", file: { path, mediaType: "image/png" } })),
+      ...names.map((path) => ({ name: "Drawing", file: { path, mediaType: "application/octet-stream" } })),
+      ...["image/svg+xml", "Image/SVG+XML; charset=utf-8"].map((mediaType) => ({ name: "Drawing", file: { path: "blob/42", mediaType } })),
+    ];
+    // a picture made of an SVG, and names that only have a # or the letters
+    const opened: LightboxItem[] = [
+      { name: "Logo.svg", file: { path: "Logo.svg.png" } },
+      { name: "Meadow #1.png" },
+      { name: "Drawing", file: { path: "svg #1/Offer svg?.png" } },
+    ];
+    const items = [...kept, ...opened];
+    const page = await load({ search: `?drawings=${encodeURIComponent(JSON.stringify(items))}` });
+    try {
+      const button = page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" });
+      const offered: string[] = [];
+      for (const [at, { name, file }] of items.entries()) {
+        await page.evaluate((next) => (Reflect.get(window, "showFile") as (index: number) => void)(next), at);
+        await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
+        if (await button.count()) offered.push(file?.path ?? name);
+      }
+      expect(offered).toEqual(["Logo.svg.png", "Meadow #1.png", "svg #1/Offer svg?.png"]);
     } finally {
       await page.context().close();
     }

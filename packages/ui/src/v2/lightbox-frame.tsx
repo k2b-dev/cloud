@@ -151,9 +151,14 @@ const paged = (kind: Kind) => kind === "pdf" || kind === "office";
 const MEASURED: readonly Kind[] = ["image", "pdf", "office", "video", "audio", "table"];
 /** Pictures and pages have tools for their scale. A text scales by the keys alone; tables and media fit the view. */
 const zoomable = (kind: Kind) => kind === "image" || paged(kind);
-/** An SVG opened as a page of its own could run scripts, so it gets no "Open in new tab". */
-const scripted = (item: LightboxItem) =>
-  fileViewExtension(item.file?.path ?? item.name) === "svg" || item.file?.mediaType?.startsWith("image/svg") === true;
+/** A drawing of lines has no pixels of its own. */
+const vector = (item: LightboxItem) =>
+  fileViewExtension(item.file?.path ?? item.name) === "svg" || /^\s*image\/svg/i.test(item.file?.mediaType ?? "");
+/**
+ * An SVG opened as a page of its own could run scripts, so it gets no "Open in new tab". A "#" or "?" is part of a name or
+ * begins what follows an address, and nobody can tell which: "drawing.svg#a.png" counts as an SVG here, whatever it ends in.
+ */
+const scripted = (item: LightboxItem) => vector(item) || /\.svg[?#]/i.test(item.file?.path ?? item.name);
 const DATA = /^data:/i;
 /** A picture, video or sound in a data address. The type has no "+", so an SVG is none of them. */
 const MEDIA_DATA = /^data:((?:image|video|audio)\/[\w.-]+);base64,/i;
@@ -804,7 +809,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   /** The size of a picture, the pages, the length or the rows still come with the file. */
   const measureAwaited = () => {
     const current = item();
-    return state() === "loading" && !!current && MEASURED.includes(kind()) && !scripted(current);
+    return state() === "loading" && !!current && MEASURED.includes(kind()) && !vector(current);
   };
   /** The pages or the details; `onChosen` runs once a person has chosen a page or a sheet. */
   const panelBody = (onChosen?: () => void) => (
@@ -1462,7 +1467,7 @@ const LightboxStage = (props: {
                 onOpen={props.onOpen}
                 onScale={props.onScale}
                 onFit={props.onFit}
-                onReady={(picture) => drawn(scripted(props.item) ? {} : picture)}
+                onReady={(picture) => drawn(vector(props.item) ? {} : picture)}
                 onError={broken}
               />
             )}

@@ -60,6 +60,7 @@ const result = await Bun.build({
       scan: { name: "Scan.tiff", file: { path: "Scan.tiff.webp", mediaType: "image/webp", size: 73400320 }, src: "/meadow.png" },
       ...Object.fromEntries(["Angebot #12.pdf", "Was nun?.docx", "Wiese #3.tiff"].map((name, at) => ["drawn-" + at,
         { name, file: { path: name + ".webp", mediaType: "image/webp", size: 31457280 }, src: "/meadow.png" }])),
+      traced: { name: "Logo.svg#2.png", src: "/meadow.png" },
       numbered: { name: "Prices #2.csv", src: "/prices.csv", file: { path: "Budget #1/Prices #2.csv", size: 7 } },
       converted: { name: "Comparison with data.csv", preview, file: { path: "comparison.docx" } },
       calculated: { name: "Costs", preview, file: { path: "Budget #1/costs.ods" } },
@@ -949,6 +950,8 @@ describe("the facts", () => {
       "drawn-1": ["Document", "30 MB"],
       "drawn-2": ["TIFF", "30 MB"],
       numbered: ["247 rows · 7 columns", expect.stringMatching(/^CSV · [\d.]+ KB$/)],
+      // it gets no tab, because it could be an SVG, but the ending says it is a picture with pixels
+      traced: ["1200 × 800 px", "Image"],
       // a name for people says nothing about the file
       "voice-de": ["Length 0:01", "Audio · 40 KB"],
       "voice-en": ["Length 0:01", "Audio · 40 KB"],
