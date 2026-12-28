@@ -8,6 +8,8 @@ export type RuntimeHooks = {
   files?: { path: string; size: number; type: string }[];
   work?: (state: WorkState) => void;
   pending?: (count: number) => void;
+  /** Whether Cloud is storing a file that the script writes in pieces. */
+  writingFile?: (writing: boolean) => void;
   log: (level: string, text: string) => void;
   error: (message: string) => void;
   output: (value: unknown) => void;

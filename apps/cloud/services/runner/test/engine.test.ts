@@ -2,6 +2,7 @@
 import "./test-kit.engine.test";
 import "./jobs.engine.test";
 import "./chat-job.engine.test";
+import "./pieces.engine.test";
 import { test as bunTest, expect } from "bun:test";
 import { CODE_OUTPUT_OPERATION, generateCodeSdk } from "@k2b/cloud/code";
 import { WorkerdEngine } from "../src/engine";
