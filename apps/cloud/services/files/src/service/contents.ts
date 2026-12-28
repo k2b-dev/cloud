@@ -16,7 +16,8 @@ export const contentKey = (contentId: string) => `contents/${contentId}`;
 /**
  * Writes down that a content is about to arrive, before its first byte does. If the process ends anywhere after that,
  * the content is deleted a day later. Storing the version takes the note back in the same transaction (`claimContent`).
- * A day is far longer than an upload can take, so a request that object storage finishes late leaves nothing behind.
+ * An upload may take longer than a day. Then a deletion finds nothing yet and removes the note, so every upload that ends
+ * without a version writes a new one (`upload`). That day also covers a request that object storage finishes late.
  */
 export const announceContent = async (contentId: string): Promise<void> => {
   await sql`INSERT INTO files.content_deletions (content_id, due_at) VALUES (${contentId}::uuid, now() + interval '1 day')`;

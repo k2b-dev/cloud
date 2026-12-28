@@ -30,7 +30,7 @@ import {
 } from "../permissions";
 import { recordActivity } from "./activity";
 import { refuse } from "./messages";
-import { transaction } from "./transaction";
+import { transaction, useIndexes } from "./transaction";
 
 type Db = typeof sql;
 
@@ -203,7 +203,8 @@ export const lockStorage = async (tx: Db, id: string): Promise<LockedStorage | n
 
 /**
  * The one way a manager changes a storage. Strangers are refused first and lock nothing. The permission is read again
- * once the storage is locked, so that a manager who lost it while waiting is refused too. My files refuses every change.
+ * once the storage is locked, and so are the account and its credential, so that a manager who lost one of them while
+ * waiting is refused too. My files refuses every change.
  */
 export const changeStorage = async <T>(
   caller: StorageCaller,
@@ -221,6 +222,8 @@ export const changeStorage = async <T>(
     if (!storage) return storageNotFound();
     const current = await requireStorage(caller, storage.id, "admin", tx);
     if (!current.ok) return current;
+    const still = await caller.stillAdmitted(tx);
+    if (!still.ok) return still;
     if (storage.personal) return personalStorageRefused();
     return change(tx, storage);
   });
@@ -317,6 +320,8 @@ export const administerStorage = async <T>(
     if (!(await isAdministrator(caller.authority, tx))) return fail(err.forbidden());
     const storage = await lockStorage(tx, canonicalId(id));
     if (!storage) return storageNotFound();
+    const still = await caller.stillAdmitted(tx);
+    if (!still.ok) return still;
     const changed = await change(tx, storage);
     if (!changed.ok) return changed;
     const [own] = await getEffectivePermissions(
@@ -383,8 +388,8 @@ const lockStorages = async (tx: Db, locks: readonly { storageId: string; lock: S
   const strongest = new Map<string, StorageLock>();
   for (const { storageId, lock } of locks) if (lock && strongest.get(storageId) !== "rearranges") strongest.set(storageId, lock);
   for (const [id, lock] of [...strongest].sort(([left], [right]) => (left < right ? -1 : 1))) {
-    if (lock === "rearranges") await tx`SELECT 1 FROM files.storages WHERE id = ${id}::uuid FOR UPDATE`;
-    else await tx`SELECT 1 FROM files.storages WHERE id = ${id}::uuid FOR SHARE`;
+    if (lock === "rearranges") await tx`SELECT ${useIndexes()} FROM files.storages WHERE id = ${id}::uuid FOR UPDATE`;
+    else await tx`SELECT ${useIndexes()} FROM files.storages WHERE id = ${id}::uuid FOR SHARE`;
   }
 };
 
@@ -401,17 +406,19 @@ const isLostVersion = (error: unknown): boolean =>
 /**
  * The one way to change files and folders. Strangers are refused first and lock nothing. Once the storages are locked,
  * everything is read again: an account that lost its permission while it waited is refused, and when an entry is in
- * another storage by now, the action starts over with the locks of that one. The permission is read once more after the change,
- * because a large one takes seconds and an account can lose a group without a lock on the storage. What a refusal has
- * written by then is undone with the transaction.
+ * another storage by now, the action starts over with the locks of that one. After the change, right before it is stored,
+ * the account, its credential, its access to Files, and the permission are read once more: an upload takes hours and a
+ * large move seconds, and all of these can end without a lock on the storage. What a refusal has written by then is undone
+ * with the transaction. `admission` spares the first look for a caller who was admitted already and has done more since then.
  */
 export const changeEntries = async <T>(
   caller: StorageCaller,
   wanted: readonly WantedEntry[],
   change: (tx: Db, entries: TreeEntry[]) => Promise<Result<T>>,
+  admission?: TreeEntry[],
 ): Promise<Result<T>> => {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    const admitted = await requireEntries(caller, wanted);
+    const admitted = admission && attempt === 0 ? ok(admission) : await requireEntries(caller, wanted);
     if (!admitted.ok) return admitted;
     const seen = admitted.data;
     try {

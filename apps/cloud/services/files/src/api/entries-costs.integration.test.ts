@@ -25,6 +25,10 @@ const fillWith = (storage: string, folder: string, count: number, name = "file")
   )
   INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
   SELECT id, version_id, gen_random_uuid(), 3, sha256('') FROM file`;
+/** Empty subfolders of a folder. */
+const nestInto = (storage: string, folder: string, count: number) => sql`
+  INSERT INTO files.entries (id, storage_id, parent_id, name)
+  SELECT gen_random_uuid(), ${storage}::uuid, ${folder}::uuid, 'folder ' || position FROM generate_series(1, ${count}::int) position`;
 
 suite("What files and folders cost the database", () => {
   useObjectStorage();
@@ -80,10 +84,10 @@ suite("What files and folders cost the database", () => {
           download: 5,
           upload: 18,
           replace: 16,
-          "create a folder": 14,
-          rename: 13,
-          "copy a folder": 13,
-          "move a folder to another storage": 14,
+          "create a folder": 16,
+          rename: 15,
+          "copy a folder": 15,
+          "move a folder to another storage": 16,
         },
         "service account": {
           "open a folder": 6,
@@ -91,10 +95,10 @@ suite("What files and folders cost the database", () => {
           download: 6,
           upload: 19,
           replace: 17,
-          "create a folder": 15,
-          rename: 14,
-          "copy a folder": 14,
-          "move a folder to another storage": 15,
+          "create a folder": 17,
+          rename: 16,
+          "copy a folder": 16,
+          "move a folder to another storage": 17,
         },
       });
     } finally {
@@ -109,6 +113,9 @@ suite("What files and folders cost the database", () => {
     await fillWith(other, (await createFolder(owner, other, "Many")).id, 20_000);
     const folder = await createFolder(owner, storage, "Small");
     const file = await createFile(owner, folder.id, "a.txt");
+    // In a storage whose few folders are very full, the database expects as much in every other folder, also in empty ones.
+    const [nested, shelf] = [await createFolder(owner, other, "Nested"), await createFolder(owner, other, "Shelf")];
+    await nestInto(other, nested.id, 30);
     await sql`ANALYZE files.entries, files.versions, files.storages`;
     const scans = async () => {
       await sql`SELECT pg_stat_force_next_flush()`;
@@ -132,6 +139,10 @@ suite("What files and folders cost the database", () => {
         rename: () => changeEntry(owner, folder.id, { name: "Smaller" }),
         copy: () => copyEntry(owner, folder.id, { folderId: storage, name: "Copy" }),
         "move to another storage": () => changeEntry(owner, folder.id, { folderId: other }),
+        "move subfolders within a storage": () => changeEntry(owner, nested.id, { folderId: shelf.id }),
+        "copy subfolders": () => copyEntry(owner, nested.id, { folderId: storage, name: "Nested copy" }),
+        "move subfolders to another storage": () => changeEntry(owner, nested.id, { folderId: storage }),
+        "move subfolders back": () => changeEntry(owner, nested.id, { folderId: other }),
       };
       let last = before;
       for (const [action, run] of Object.entries(actions)) {
@@ -146,48 +157,54 @@ suite("What files and folders cost the database", () => {
     });
   });
 
-  test("a large folder costs as much as it holds, also while the database has no statistics about its storage", async () => {
-    const owner = await createPerson();
-    const { id: known } = await createStorageOf(owner);
-    // Long names make the index with the names more expensive than any other, so the database takes another one if it can.
-    await fillWith(known, (await createFolder(owner, known, "Known")).id, 20_000, "long name ".repeat(15));
-    // As after an import into a new storage: the statistics are there, and the storage is not in them.
-    await sql`ALTER TABLE files.entries SET (autovacuum_enabled = false)`;
-    await sql`ALTER TABLE files.versions SET (autovacuum_enabled = false)`;
-    await sql`ANALYZE files.entries, files.versions, files.storages`;
-    const [from, to, copies] = [(await createStorageOf(owner)).id, (await createStorageOf(owner)).id, (await createStorageOf(owner)).id];
-    const folder = await createFolder(owner, from, "Large");
-    const files = 3000;
-    await fillWith(from, folder.id, files);
-    await withSingleConnectionSql(async () => {
-      const read = async () => {
-        await sql`SELECT pg_stat_force_next_flush()`;
-        const [row] = await sql<{ rows: number }[]>`
+  // As after an import into a new storage: the statistics are there, and the storage is not in them.
+  for (const [state, others] of [
+    ["knows only other storages", 20_000],
+    ["knows only empty storages", 0],
+  ] as const)
+    test(`a large folder costs as much as it holds, also while the database ${state}`, async () => {
+      const owner = await createPerson();
+      await sql`DELETE FROM files.storages`;
+      await sql`DELETE FROM files.entries`;
+      const { id: known } = await createStorageOf(owner);
+      // Long names make the index with the names more expensive than any other, so the database takes another one if it can.
+      if (others > 0) await fillWith(known, (await createFolder(owner, known, "Known")).id, others, "long name ".repeat(15));
+      await sql`ALTER TABLE files.entries SET (autovacuum_enabled = false)`;
+      await sql`ALTER TABLE files.versions SET (autovacuum_enabled = false)`;
+      await sql`VACUUM FULL ANALYZE files.entries, files.versions, files.storages`;
+      const [from, to, copies] = [(await createStorageOf(owner)).id, (await createStorageOf(owner)).id, (await createStorageOf(owner)).id];
+      const folder = await createFolder(owner, from, "Large");
+      const files = 3000;
+      await fillWith(from, folder.id, files);
+      await withSingleConnectionSql(async () => {
+        const read = async () => {
+          await sql`SELECT pg_stat_force_next_flush()`;
+          const [row] = await sql<{ rows: number }[]>`
           SELECT SUM(seq_tup_read + idx_tup_fetch)::float8 + (
             SELECT SUM(idx_tup_read) FROM pg_stat_user_indexes WHERE schemaname = 'files' AND relname IN ('entries', 'versions')
           )::float8 AS rows FROM pg_stat_user_tables WHERE schemaname = 'files' AND relname IN ('entries', 'versions')`;
-        return row!.rows;
-      };
-      const actions: Record<string, () => Promise<unknown>> = {
-        copy: () => copyEntry(owner, folder.id, { folderId: copies }),
-        "move to another storage": () => changeEntry(owner, folder.id, { folderId: to }),
-        "move back": () => changeEntry(owner, folder.id, { folderId: from }),
-        "remove for good": async () => {
-          await sql`DELETE FROM files.storages WHERE id = ${from}::uuid`;
-          const removed = await maintainStorages({ now: new Date(), signal: new AbortController().signal, heartbeat: async () => {} });
-          expect(removed).toMatchObject({ entries: files + 2, failed: 0 });
-        },
-      };
-      let last = await read();
-      for (const [action, run] of Object.entries(actions)) {
-        await run();
-        const now = await read();
-        // Looking through the storage for each file would read millions.
-        const perFile = (now - last) / files;
-        expect(perFile, action).toBeGreaterThan(1);
-        expect(perFile, action).toBeLessThan(60);
-        last = now;
-      }
+          return row!.rows;
+        };
+        const actions: Record<string, () => Promise<unknown>> = {
+          copy: () => copyEntry(owner, folder.id, { folderId: copies }),
+          "move to another storage": () => changeEntry(owner, folder.id, { folderId: to }),
+          "move back": () => changeEntry(owner, folder.id, { folderId: from }),
+          "remove for good": async () => {
+            await sql`DELETE FROM files.storages WHERE id = ${from}::uuid`;
+            const removed = await maintainStorages({ now: new Date(), signal: new AbortController().signal, heartbeat: async () => {} });
+            expect(removed).toMatchObject({ entries: files + 2, failed: 0 });
+          },
+        };
+        let last = await read();
+        for (const [action, run] of Object.entries(actions)) {
+          await run();
+          const now = await read();
+          // Looking through the storage for each file would read millions.
+          const perFile = (now - last) / files;
+          expect(perFile, action).toBeGreaterThan(1);
+          expect(perFile, action).toBeLessThan(60);
+          last = now;
+        }
+      });
     });
-  });
 });

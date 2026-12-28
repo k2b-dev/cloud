@@ -82,8 +82,8 @@ export const migrate = async (): Promise<void> => {
       version_id uuid,
       created_at timestamptz NOT NULL DEFAULT now(),
       -- The order of the columns in these two matters. Of all indexes only the second one begins with the storage, so the
-      -- database cannot look for the children of a folder by reading the whole storage. It would do that for every row that
-      -- moves or goes, as long as its statistics do not know a new storage.
+      -- database does not look for the children of a folder by reading the whole storage. It would do that for every row
+      -- that moves or goes, as long as its statistics do not know a new storage.
       CONSTRAINT entries_place UNIQUE (id, storage_id),
       -- The same as one name in each folder, because everything in a folder is in the storage of the folder.
       CONSTRAINT entries_one_name UNIQUE (storage_id, parent_id, name),
@@ -168,6 +168,17 @@ export const migrate = async (): Promise<void> => {
     "create_top_folder",
     "CREATE TRIGGER create_top_folder AFTER INSERT ON files.storages FOR EACH ROW EXECUTE FUNCTION files.create_top_folder()",
   );
+  // Statistics from a time when each storage held one entry make the database look for an entry by reading its whole
+  // storage. With this it always expects a tenth of the table there, and takes the index with the IDs.
+  if (
+    (
+      await sql`
+        SELECT 1 FROM pg_attribute WHERE attrelid = 'files.entries'::regclass AND attname = 'storage_id' AND 'n_distinct=10' = ANY(attoptions)`
+    ).length === 0
+  )
+    await withTableLock(sql, ["files.entries"], (tx) =>
+      tx`ALTER TABLE files.entries ALTER COLUMN storage_id SET (n_distinct = 10)`.simple(),
+    );
   // Storages from before there were folders. From the trigger on, none is without one.
   await sql`
     INSERT INTO files.entries (id, storage_id)

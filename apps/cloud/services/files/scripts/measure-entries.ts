@@ -7,6 +7,7 @@ import { loadavg } from "node:os";
 import { sql } from "@k2b/cloud";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { accounts } from "@k2b/cloud/services";
+import { ok } from "@k2b/stdlib";
 import { useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { MAX_COPIED_ENTRIES, MAX_MOVED_ENTRIES } from "../src/contracts";
 import type { StorageCaller } from "../src/permissions";
@@ -81,7 +82,8 @@ try {
     credentialKind: "session",
     scopes: [],
   };
-  const caller: StorageCaller = { authority, locale: "en" };
+  // Nobody signs in here, so the last question to the platform, two short statements for each change, is not in the times.
+  const caller: StorageCaller = { authority, locale: "en", stillAdmitted: async () => ok() };
   const newStorage = async (name: string) => (await must(storagesService.create(caller, { name }))).id;
   const newFolder = async (parent: string, name: string) => (await must(createFolder(caller, parent, { name }))).id;
   const analyze = () => sql`ANALYZE files.entries, files.versions, files.storages, files.activity`;
@@ -111,13 +113,24 @@ try {
     await measure(`List a folder with ${size} entries, all pages`, () => pages(inner!.id));
   }
   await measure("Rename a folder with 99,000 entries in it", (run) => must(changeEntry(caller, large, { name: `Large ${run}` })));
+  const [nested, shelves] = [
+    await newFolder(storage, "Nested"),
+    [await newFolder(storage, "Shelf 1"), await newFolder(storage, "Shelf 2")],
+  ];
+  await sql`
+    INSERT INTO files.entries (id, storage_id, parent_id, name)
+    SELECT gen_random_uuid(), ${storage}::uuid, ${nested}::uuid, 'folder ' || number FROM generate_series(1, 20000) number`;
+  await analyze();
+  await measure("Move a folder with 20,000 subfolders within its storage", (run) =>
+    must(changeEntry(caller, nested, { folderId: shelves[run % 2] })),
+  );
   const walk = (folder: string): Promise<void> => pages(folder, walk);
   await measure("Read a whole tree of 99,000 entries, page by page", () => walk(large));
   const counted: StorageCaller = {
     ...caller,
     authority: { ...authority, actor: { kind: "user", user: { ...user, roles: [...user.roles, "admin"] } } },
   };
-  await measure("Count the files of a storage with 110,000 entries", () => must(storagesService.administration.usage(counted, storage)));
+  await measure("Count the files of a storage with 130,000 entries", () => must(storagesService.administration.usage(counted, storage)));
 
   await fill(storage, large, MAX_COPIED_ENTRIES - 99_001, 1000, "last folder");
   await analyze();

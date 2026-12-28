@@ -20,12 +20,13 @@ type Answer = { status: number; body: any };
 
 const unique = () => crypto.randomUUID().slice(0, 8);
 
-/** A request as it is, for tests that look at headers and bytes. */
-export const request = async (caller: Caller, path: string, init: RequestInit = {}): Promise<Response> =>
-  server.request(`https://cloud.example.test/api/files${path}`, {
-    ...init,
-    headers: { "x-forwarded-for": uniqueCallerAddress(), ...caller.headers, ...Object.fromEntries(new Headers(init.headers)) },
-  });
+/** A request as it is, for tests that look at headers and bytes. `connection` stands for the server that answers it. */
+export const request = async (caller: Caller, path: string, init: RequestInit = {}, connection?: object): Promise<Response> =>
+  server.request(
+    `https://cloud.example.test/api/files${path}`,
+    { ...init, headers: { "x-forwarded-for": uniqueCallerAddress(), ...caller.headers, ...Object.fromEntries(new Headers(init.headers)) } },
+    connection,
+  );
 
 /** Sends bytes as they are, and everything else as JSON. */
 export const send = async (caller: Caller, method: string, path: string, body?: unknown): Promise<Answer> => {

@@ -74,7 +74,7 @@ const incoming = (c: Context): Incoming => {
   return { body: c.req.raw.body, length: length === undefined ? null : Number(length) };
 };
 
-/** For work that is silent for longer than an ordinary request may be, such as storing a file or moving a large folder. */
+/** For work that is silent for longer than an ordinary request may be, such as waiting for object storage or moving a large folder. */
 const patiently = async <T>(c: Context, work: Promise<T>): Promise<T> => {
   setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
   try {
@@ -328,7 +328,7 @@ const app = new Hono<AuthContext>()
         ...(range ? { "Content-Range": `bytes ${start}-${endExclusive - 1}/${size}` } : {}),
       };
       if (size === 0 || c.req.method === "HEAD") return c.body(null, status, answer);
-      const content = await file.data.read({ start, endExclusive });
+      const content = await patiently(c, file.data.read({ start, endExclusive }));
       return content.ok ? c.body(content.data, status, answer) : respond(c, content);
     },
   )

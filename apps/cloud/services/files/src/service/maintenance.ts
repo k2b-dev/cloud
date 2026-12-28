@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import { KEPT_DAYS } from "../contracts";
 import { recordActivity } from "./activity";
+import { useIndexes } from "./transaction";
 
 const log = logger("files:maintenance");
 const BATCH = 500;
@@ -71,15 +72,17 @@ const removeEntriesWithoutStorage = async ({ signal, heartbeat }: MaintenanceRun
     try {
       for (let found = ENTRY_BATCH; found > 0; ) {
         if (signal.aborted) return;
-        found = (
-          await sql`
+        found = await sql.begin(async (tx) => {
+          await tx`SELECT ${useIndexes()}`;
+          const removed = await tx`
             DELETE FROM files.entries WHERE id = ANY(ARRAY(
               SELECT entry.id FROM files.entries entry
               WHERE entry.storage_id = ${id}::uuid AND NOT EXISTS (
                 SELECT 1 FROM files.entries inside WHERE inside.storage_id = ${id}::uuid AND inside.parent_id = entry.id OFFSET 0)
               LIMIT ${ENTRY_BATCH}))
-            RETURNING id`
-        ).length;
+            RETURNING id`;
+          return removed.length;
+        });
         result.entries += found;
         await heartbeat();
       }

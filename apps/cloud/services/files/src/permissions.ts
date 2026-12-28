@@ -7,21 +7,32 @@ import {
   createPermissionContext,
   getLocale,
   grantRule,
+  isRequestCredentialCurrent,
   type PermissionLevel,
   type RequestAuthority,
   respond,
   userFromActor,
 } from "@k2b/cloud/server";
-import { accounts, serviceAccountUsesOwnGrants, toPgUuidArray } from "@k2b/cloud/services";
+import { accounts, canUseApp, serviceAccountUsesOwnGrants, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { app } from "./config";
 import { refuse } from "./service/messages";
 
 export const FILES_APP_ID = "files";
 
 /** Who asks, with the credential they ask with. */
-export type StorageCaller = { authority: RequestAuthority; locale: string; signal?: AbortSignal };
+export type StorageCaller = {
+  authority: RequestAuthority;
+  locale: string;
+  signal?: AbortSignal;
+  /**
+   * Whether a new request of this caller would still get in: the account, the credential, and the access to Files. The
+   * platform decides that. A change asks before it commits, on its own connection.
+   */
+  stillAdmitted(tx: typeof sql): Promise<Result<void>>;
+};
 export type StorageLevel = Exclude<PermissionLevel, "none">;
 
 /** The one answer for everything a caller may not know about. Never say more, such as that a storage is deleted. */
@@ -118,12 +129,14 @@ export const requireEntries = async (
   return ok(entries);
 };
 
-/** Reads once more, in one statement, whether the caller has the permission in the storages that `requireEntries` found. */
+/** Reads once more, right before a change is stored, whether the caller gets in and has the permission in the storages that `requireEntries` found. */
 export const requireStillAllowed = async (
   caller: StorageCaller,
   storages: readonly { storageId: string; minimum: StorageLevel }[],
   db: typeof sql,
 ): Promise<Result<void>> => {
+  const admitted = await caller.stillAdmitted(db);
+  if (!admitted.ok) return admitted;
   const context = createPermissionContext(caller.authority, { app: FILES_APP_ID, db, signal: caller.signal });
   await context.requireMany(
     storageGrant,
@@ -174,8 +187,15 @@ export const admitCaller: MiddlewareHandler<AuthContext> = auth.readOnlyMiddlewa
   await next();
 });
 
-export const callerOf = (c: Context<AuthContext>): StorageCaller => ({
-  authority: auth.getAuthority(c),
-  locale: getLocale(c),
-  signal: c.req.raw.signal,
-});
+export const callerOf = (c: Context<AuthContext>): StorageCaller => {
+  const [authority, locale, signal] = [auth.getAuthority(c), getLocale(c), c.req.raw.signal];
+  return {
+    authority,
+    locale,
+    signal,
+    async stillAdmitted(tx) {
+      if (!(await isRequestCredentialCurrent(c, { db: tx }))) return refuse(locale, "SIGNED_OUT");
+      return (await canUseApp(authority, app.meta, { db: tx, signal })) ? ok() : refuse(locale, "NO_ACCESS");
+    },
+  };
+};

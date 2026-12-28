@@ -2,7 +2,7 @@ import { ObjectWriteError, sql } from "@k2b/cloud";
 import { coreSettings, logger } from "@k2b/cloud/services";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import { type Entry, MAX_REQUEST_BYTES } from "../contracts";
-import { canonicalId, requireEntries, type StorageCaller } from "../permissions";
+import { canonicalId, requireEntries, type StorageCaller, type TreeEntry } from "../permissions";
 import { changeEntries } from "./access";
 import { activityOfOne, entryState } from "./activity";
 import { announceContent, type ContentStore, claimContent, contentKey, contentStore } from "./contents";
@@ -33,11 +33,13 @@ const sizeLimit = async () => Math.min(MAX_REQUEST_BYTES, await coreSettings.get
  * SHA-256 of every request it gets, and the size is compared here with what arrived and with what was announced. Holds
  * no connection to the database while the bytes flow.
  */
-const receive = async (caller: StorageCaller, incoming: Incoming, contents: ContentStore): Promise<Result<StoredContent>> => {
-  const limit = await sizeLimit();
-  if (incoming.length !== null && incoming.length > limit) return refuse(caller.locale, "TOO_LARGE", { bytes: limit });
-  const contentId = crypto.randomUUID();
-  await announceContent(contentId);
+const receive = async (
+  caller: StorageCaller,
+  contentId: string,
+  incoming: Incoming,
+  limit: number,
+  contents: ContentStore,
+): Promise<Result<StoredContent>> => {
   const fingerprint = createFingerprint();
   const reader = (incoming.body ?? new Blob([]).stream()).getReader();
   let broken = false;
@@ -74,6 +76,42 @@ const receive = async (caller: StorageCaller, incoming: Incoming, contents: Cont
   return ok({ contentId, size, fingerprint: value });
 };
 
+/**
+ * The one way a content arrives: receives it, and has `store` write the version that names it, into the folder or the file
+ * the caller was admitted to. Whatever ends this without a version, the content is noted for its deletion again, because
+ * the first note may be gone by then. One note too many does no harm: a content that a version uses stays.
+ */
+const upload = async (
+  caller: StorageCaller,
+  admitted: TreeEntry,
+  incoming: Incoming,
+  contents: ContentStore,
+  store: (tx: typeof sql, target: TreeEntry, content: StoredContent) => Promise<Result<Entry>>,
+): Promise<Result<Entry>> => {
+  const limit = await sizeLimit();
+  if (incoming.length !== null && incoming.length > limit) return refuse(caller.locale, "TOO_LARGE", { bytes: limit });
+  const contentId = crypto.randomUUID();
+  await announceContent(contentId);
+  let stored = false;
+  try {
+    const content = await receive(caller, contentId, incoming, limit, contents);
+    if (!content.ok) return content;
+    const result = await changeEntries(
+      caller,
+      [{ id: admitted.id, minimum: "write", lock: "adds" }],
+      async (tx, [target]) => (target ? store(tx, target, content.data) : refuse(caller.locale, "NOT_FOUND")),
+      [admitted],
+    );
+    stored = result.ok;
+    return result;
+  } finally {
+    if (!stored)
+      await announceContent(contentId).catch((error: unknown) => {
+        log.error("Noting the content of an ended upload for its deletion failed; only its first note is left", { contentId, error });
+      });
+  }
+};
+
 /** Creates a file with its first version. A name that exists is refused, before any byte is stored when it is known then. */
 export const createFile = async (
   caller: StorageCaller,
@@ -90,11 +128,7 @@ export const createFile = async (
   if (!seen) return refuse(caller.locale, "NOT_FOUND");
   const expected = await placeIn(sql, caller.locale, seen, { name: name.data });
   if (!expected.ok) return expected;
-  const content = await receive(caller, incoming, contents);
-  if (!content.ok) return content;
-  const { contentId, size, fingerprint } = content.data;
-  return changeEntries(caller, [{ id: folderId, minimum: "write", lock: "adds" }], async (tx, [folder]) => {
-    if (!folder) return refuse(caller.locale, "NOT_FOUND");
+  return upload(caller, seen, incoming, contents, async (tx, folder, { contentId, size, fingerprint }) => {
     const place = await placeIn(tx, caller.locale, folder, { name: name.data });
     if (!place.ok) return place;
     const [id, versionId] = [Bun.randomUUIDv7(), Bun.randomUUIDv7()];
@@ -139,11 +173,7 @@ export const replaceFile = async (
   if (!seen?.version_id) return refuse(caller.locale, "NOT_A_FILE");
   const expected = canonicalId(input.version);
   if (seen.version_id !== expected) return versionConflict(caller.locale, presentEntry(seen));
-  const content = await receive(caller, incoming, contents);
-  if (!content.ok) return content;
-  const { contentId, size, fingerprint } = content.data;
-  return changeEntries(caller, [{ id, minimum: "write", lock: "adds" }], async (tx, [file]) => {
-    if (!file) return refuse(caller.locale, "NOT_FOUND");
+  return upload(caller, seen, incoming, contents, async (tx, file, { contentId, size, fingerprint }) => {
     const versionId = Bun.randomUUIDv7();
     const before = entryState({ ...file, version_id: expected });
     const after = entryState({ ...file, version_id: versionId });

@@ -1,4 +1,4 @@
-import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
@@ -7,7 +7,18 @@ import { contentsOf, incomingOf, memoryStore } from "../service/contents.test-fi
 import { createFolder as addFolder, changeEntry as change, copyEntry as copy } from "../service/entries";
 import { createFile as addFile, replaceFile as replace } from "../service/files";
 import { brokenEntries, changeEntry, createFile, createFolder, namesIn, useObjectStorage } from "./entries.test-fixture";
-import { type Caller, createGroup, createPerson, createStorageOf, identify, send } from "./storages.test-fixture";
+import {
+  type Caller,
+  createAccount,
+  createDelegate,
+  createGroup,
+  createPerson,
+  createStorageOf,
+  expirePerson,
+  identify,
+  lockPerson,
+  send,
+} from "./storages.test-fixture";
 
 if (testInfra.database && testInfra.nats && testInfra.valkey && testInfra.s3) {
   const database = await useMigratedDatabase("files_entries_races");
@@ -130,6 +141,90 @@ suite("Files and folders that change at the same time", () => {
     }
   });
 
+  describe("what lets an account in goes while its change is being written, and nothing of the change stays", () => {
+    /** Each way in which a new request is not let in any more, and the answer to it. */
+    const ends: Record<string, { code: string; caller: () => Promise<Caller>; end: (caller: Caller) => Promise<unknown> }> = {
+      "the person is locked": { code: "SIGNED_OUT", caller: () => createPerson(), end: lockPerson },
+      "the account of the person ends": { code: "SIGNED_OUT", caller: () => createPerson(), end: expirePerson },
+      "the person signs out": {
+        code: "SIGNED_OUT",
+        caller: () => createPerson(),
+        end: ({ id }) => sql`UPDATE auth.session_families SET revoked_at = now() WHERE user_id = ${id}::uuid`,
+      },
+      "the service account is disabled": {
+        code: "SIGNED_OUT",
+        caller: () => createAccount(),
+        end: ({ id }) => sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${id}::uuid`,
+      },
+      "the key is revoked": {
+        code: "SIGNED_OUT",
+        caller: () => createAccount(),
+        end: ({ id }) =>
+          sql`UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now() WHERE service_account_id = ${id}::uuid`,
+      },
+      "the person behind a personal key is locked": {
+        code: "SIGNED_OUT",
+        caller: async () => createDelegate(await createPerson()),
+        end: lockPerson,
+      },
+      "the access to the application is withdrawn": {
+        code: "NO_ACCESS",
+        caller: () => createPerson(),
+        end: () => sql`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES ('files', now())`,
+      },
+    };
+    afterEach(() => sql`DELETE FROM auth.app_access_state WHERE app_id = 'files'`);
+
+    for (const [name, { code, caller, end }] of Object.entries(ends)) {
+      test(name, async () => {
+        const { owner, storages } = await setUp(2);
+        const [from, to] = storages as [string, string];
+        const [folder, target] = [await createFolder(owner, from, "Folder"), await createFolder(owner, to, "Target")];
+        const near = await createFolder(owner, from, "Near");
+        const file = await createFile(owner, folder.id, "a.txt");
+        const ids = sql.array([folder.id, target.id, near.id, file.id], "uuid");
+        const actions: Record<string, (writer: Caller) => ReturnType<typeof send>> = {
+          upload: (writer) => send(writer, "POST", `/entries/${folder.id}/files?name=new.txt`, new Uint8Array(5)),
+          replace: (writer) => send(writer, "PUT", `/entries/${file.id}/content?version=${file.version!.id}`, new Uint8Array(5)),
+          "create a folder": (writer) => send(writer, "POST", `/entries/${folder.id}/folders`, { name: "New" }),
+          rename: (writer) => send(writer, "PATCH", `/entries/${folder.id}`, { name: "New name" }),
+          "move within the storage": (writer) => send(writer, "PATCH", `/entries/${folder.id}`, { folderId: near.id }),
+          "move to another storage": (writer) => send(writer, "PATCH", `/entries/${folder.id}`, { folderId: target.id }),
+          copy: (writer) => send(writer, "POST", `/entries/${folder.id}/copy`, { folderId: target.id }),
+        };
+        const state = () => sql`
+          SELECT entry.*, (SELECT COUNT(*)::int FROM files.versions) AS versions, (SELECT COUNT(*)::int FROM files.activity) AS activity
+          FROM files.entries entry WHERE storage_id = ANY(${sql.array(storages, "uuid")}::uuid[]) ORDER BY id`;
+        const writers = await Promise.all(Object.keys(actions).map(caller));
+        for (const { principal } of writers)
+          for (const storage of storages)
+            expect((await send(owner, "POST", `/storages/${storage}/access`, { principal, permission: "write" })).status).toBe(201);
+        const before = [...(await state())];
+        for (const [index, [action, run]] of Object.entries(actions).entries()) {
+          const writer = writers[index]!;
+          // The change has asked for every permission and waits in the middle of writing.
+          const [answer] = await inLockOrder(
+            (holder) => holder`SELECT 1 FROM files.entries WHERE id = ANY(${ids}::uuid[]) FOR UPDATE`,
+            [
+              () => run(writer),
+              async () => {
+                await end(writer);
+                return { status: 0, body: {} };
+              },
+            ],
+          );
+          expect({ action, status: answer!.status, code: answer!.body.code }).toEqual({
+            action,
+            status: code === "NO_ACCESS" ? 403 : 401,
+            code,
+          });
+          expect([...(await state())]).toEqual(before);
+          await sql`DELETE FROM auth.app_access_state WHERE app_id = 'files'`;
+        }
+      });
+    }
+  });
+
   test("a copy to another storage does not hold up the storage it reads", async () => {
     const { owner, storages } = await setUp(3);
     const [from, to, third] = storages as [string, string, string];
@@ -169,36 +264,55 @@ suite("Files and folders that change at the same time", () => {
     }
   });
 
-  test("the last version of a content goes while somebody copies it: every copy keeps its content", async () => {
+  test("a version that goes while somebody copies it waits for the copy, and the copy keeps its content", async () => {
     const { owner, storage } = await setUp();
     const caller = await identify(owner);
     const { store, has } = memoryStore();
-    const signal = new AbortController().signal;
-    let copies = 0;
-    // The deletion comes later after a lost copy and earlier after a finished one, so on every machine the rounds stay
-    // around the moment when both happen at once.
-    let wait = 0;
-    for (let round = 0; round < 40; round++) {
-      const original = await addFile(caller, storage, { name: `original ${round}` }, incomingOf("content"), store);
-      if (!original.ok) throw new Error(original.error.message);
-      const [copied] = await Promise.all([
-        copy(caller, original.data.id, { folderId: storage, name: `copy ${round}` }),
-        Bun.sleep(wait).then(async () => {
-          await sql`DELETE FROM files.entries WHERE id = ${original.data.id}::uuid`;
+    const target = await createFolder(owner, storage, "Target");
+    const original = await addFile(caller, storage, { name: "a.txt" }, incomingOf("content"), store);
+    if (!original.ok) throw new Error(original.error.message);
+    const { id } = original.data;
+    const [content] = await contentsOf(id);
+    const steps: string[] = [];
+    // The copy has read the version and waits, still open, for the folder it goes to. Only then the original goes.
+    const [copied] = await inLockOrder(
+      (holder) => holder`SELECT 1 FROM files.entries WHERE id = ${target.id}::uuid FOR UPDATE`,
+      [
+        async () => {
+          const result = await copy(caller, id, { folderId: target.id });
+          steps.push("copied");
+          return result;
+        },
+        async () => {
+          await sql`DELETE FROM files.entries WHERE id = ${id}::uuid`;
+          steps.push("removed");
           // As if the delay were over at once, which is the hardest case.
           await sql`UPDATE files.content_deletions SET due_at = now()`;
-          await sweepContents({ signal }, store);
-        }),
-        sweepContents({ signal }, store),
-      ]);
-      wait = Math.max(0, copied.ok ? wait - 3 : wait + 5);
-      if (copied.ok) {
-        copies++;
-        const [content] = await contentsOf(copied.data.id);
-        expect(has(content!)).toBeTrue();
-      } else expect(copied.error.code).toBe("NOT_FOUND");
-    }
-    expect(copies).toBeGreaterThan(0);
+          await sweepContents({ signal: new AbortController().signal }, store);
+          return null;
+        },
+      ],
+    );
+    expect(steps).toEqual(["copied", "removed"]);
+    if (!copied?.ok) throw new Error("The copy was refused");
+    expect(await contentsOf(copied.data.id)).toEqual([content!]);
+    expect(has(content!)).toBeTrue();
+  });
+
+  test("a version that is going while somebody copies it is not copied", async () => {
+    const { owner, storage } = await setUp();
+    const caller = await identify(owner);
+    const target = await createFolder(owner, storage, "Target");
+    const folder = await createFolder(owner, storage, "Folder");
+    const [first, second] = [await createFile(owner, folder.id, "a.txt"), await createFile(owner, folder.id, "b.txt")];
+    // The copy still sees the file and waits for its version, which then is gone.
+    const removing = (id: string) => (holder: typeof sql) => holder`DELETE FROM files.entries WHERE id = ${id}::uuid`;
+    const [whole] = await inLockOrder(removing(first.id), [() => copy(caller, folder.id, { folderId: target.id })]);
+    if (!whole?.ok) throw new Error("The copy was refused");
+    expect(await namesIn(owner, whole.data.id)).toEqual(["b.txt"]);
+    const [alone] = await inLockOrder(removing(second.id), [() => copy(caller, second.id, { folderId: target.id })]);
+    expect(alone).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    expect(await namesIn(owner, target.id)).toEqual(["Folder"]);
   });
 
   test("many random actions in three storages at once: no deadlock, and the tree is whole at the end", async () => {

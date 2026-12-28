@@ -9,6 +9,8 @@ export const refusalMessages = i18n.define({
     en: {
       NOT_FOUND: "This file or folder does not exist, or you have no access to it.",
       FORBIDDEN: "Changing files and folders in this storage is not possible, because you may only read there.",
+      SIGNED_OUT: "This failed, because your sign-in has ended in the meantime. Nothing was changed. Sign in again.",
+      NO_ACCESS: "This failed, because you may no longer use the application Files. Nothing was changed. Ask an administrator.",
       NAME_EMPTY: "This name is not possible, because it has no visible characters. Enter a name.",
       NAME_SLASH: "This name is not possible, because it contains a slash (/). Use another character.",
       NAME_DOTS: 'The names "." and ".." are not possible, because they stand for folders. Enter another name.',
@@ -38,6 +40,9 @@ export const refusalMessages = i18n.define({
     de: {
       NOT_FOUND: "Diese Datei oder dieser Ordner existiert nicht, oder du hast keinen Zugriff darauf.",
       FORBIDDEN: "Dateien und Ordner in dieser Ablage zu ändern ist nicht möglich, weil du dort nur lesen darfst.",
+      SIGNED_OUT: "Das ist fehlgeschlagen, weil deine Anmeldung inzwischen beendet ist. Es wurde nichts geändert. Melde dich neu an.",
+      NO_ACCESS:
+        "Das ist fehlgeschlagen, weil du die Anwendung Dateien nicht mehr verwenden darfst. Es wurde nichts geändert. Frage die Administration.",
       NAME_EMPTY: "Dieser Name ist nicht möglich, weil er keine sichtbaren Zeichen hat. Gib einen Namen ein.",
       NAME_SLASH: "Dieser Name ist nicht möglich, weil er einen Schrägstrich (/) enthält. Verwende ein anderes Zeichen.",
       NAME_DOTS: "Die Namen „.“ und „..“ sind nicht möglich, weil sie für Ordner stehen. Gib einen anderen Namen ein.",
@@ -76,6 +81,8 @@ type Code = keyof Messages;
 const statuses: Record<Code, ServiceError["status"]> = {
   NOT_FOUND: 404,
   FORBIDDEN: 403,
+  SIGNED_OUT: 401,
+  NO_ACCESS: 403,
   NAME_EMPTY: 400,
   NAME_SLASH: 400,
   NAME_DOTS: 400,
