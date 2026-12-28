@@ -58,3 +58,15 @@ export const isProviderBusy = (error: unknown): boolean => error instanceof Mail
 
 /** How long a read after a lost answer may take, while the person waits for it and can do nothing else. */
 export const LOST_ANSWER_READ_MS = 30_000;
+
+/**
+ * Ends the wait for `read` when `signal` does. WebKit can leave an aborted `fetch` neither answered nor failed, so the
+ * time limit of a read has to end the wait itself.
+ */
+export const endedBy = <T>(signal: AbortSignal, read: Promise<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const end = () => reject(signal.reason);
+    signal.addEventListener("abort", end, { once: true });
+    if (signal.aborted) end();
+    void read.then(resolve, reject).finally(() => signal.removeEventListener("abort", end));
+  });

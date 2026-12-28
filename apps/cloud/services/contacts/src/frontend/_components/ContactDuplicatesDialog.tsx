@@ -53,11 +53,13 @@ type Fate = "merged" | "not merged" | "unclear";
 const readFate = async (bookId: string, match: ContactDuplicateMatch, signal: AbortSignal): Promise<Fate> => {
   const [first, second] = await Promise.all(
     [match.first, match.second].map(async (listed) => {
-      const response = await apiClient.books[":bookId"].contacts[":contactId"]
+      const read = apiClient.books[":bookId"].contacts[":contactId"]
         .$get({ param: { bookId, contactId: listed.id } }, { init: { signal } })
-        .catch(() => undefined);
-      if (response?.status === 404) return { listed, now: null };
-      return { listed, now: response?.ok ? await response.json().catch(() => undefined) : undefined };
+        .then(async (response) => {
+          if (response.status === 404) return null;
+          return response.ok ? await response.json() : undefined;
+        });
+      return { listed, now: await endedBy(signal, read).catch(() => undefined) };
     }),
   );
   if (!first || !second || first.now === undefined || second.now === undefined) return "unclear";
@@ -72,6 +74,18 @@ const readFate = async (bookId: string, match: ContactDuplicateMatch, signal: Ab
 };
 
 const LOST_ANSWER_READ_MS = 30_000;
+
+/**
+ * Ends the wait for `read` when `signal` does. WebKit can leave an aborted `fetch` neither answered nor failed, so the
+ * time limit of a read has to end the wait itself.
+ */
+const endedBy = <T,>(signal: AbortSignal, read: Promise<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const end = () => reject(signal.reason);
+    signal.addEventListener("abort", end, { once: true });
+    if (signal.aborted) end();
+    void read.then(resolve, reject).finally(() => signal.removeEventListener("abort", end));
+  });
 
 /** What the review did to the book: merged contacts, or perhaps did, where the server gave no answer. */
 type ReviewOutcome = "merged" | "unclear" | undefined;
@@ -104,9 +118,13 @@ function DuplicateReviewDialog(props: { bookId: string; close: (outcome: ReviewO
       // The dialog cannot be closed while it reads again after a merge, so such a read ends by itself: "Retry reload".
       // The first read may take as long as a large book needs.
       const signal = sent().size > 0 ? AbortSignal.any([abortSignal, AbortSignal.timeout(LOST_ANSWER_READ_MS)]) : abortSignal;
-      const response = await apiClient.books[":bookId"].contacts.duplicates.$get({ param: { bookId } }, { init: { signal } });
-      if (!response.ok) throw new Error(await readErrorMessage(response, t().inspectDuplicatesFailed));
-      const list = await response.json();
+      const request = apiClient.books[":bookId"].contacts.duplicates
+        .$get({ param: { bookId } }, { init: { signal } })
+        .then(async (response) => {
+          if (!response.ok) throw new Error(await readErrorMessage(response, t().inspectDuplicatesFailed));
+          return response.json();
+        });
+      const list = await endedBy(signal, request);
       // what became of the pairs that were sent and are gone comes together with the list that says they are gone
       const still = new Set(list.map(pairKey));
       const gone = [...sent()].filter((key) => !still.has(key) && fates().get(key) !== "merged");

@@ -185,6 +185,21 @@ const holdReadLimits = (page: Page) =>
       for (const controller of open.splice(0)) controller.abort(new DOMException("The time ran out", "TimeoutError"));
     };
   });
+/**
+ * From now on, a read under `path` that can be ended gets no answer and no failure, however it is ended: WebKit leaves
+ * an aborted `fetch` like that now and then.
+ */
+const neverSettles = (page: Page, path: string) =>
+  page.evaluate((path) => {
+    const real = window.fetch.bind(window);
+    window.fetch = Object.assign(
+      (input: RequestInfo | URL, init?: RequestInit) =>
+        init?.signal && (init.method ?? "GET") === "GET" && String(input).includes(path)
+          ? new Promise<Response>(() => {})
+          : real(input, init),
+      { preconnect: window.fetch.preconnect },
+    );
+  }, path);
 const shoot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -1067,14 +1082,7 @@ test("a draft that cannot be read again says so, and nothing more is attached be
 }, 60_000);
 
 test("a read of the draft that never gets an answer ends, and the composer is free again", async () => {
-  let holding = false;
-  // settled by each read that is held, which then never gets an answer
-  let asked = Promise.withResolvers<void>();
-  const server = composerServer(["answer lost"], async (route, path) => {
-    if (!holding || path !== "/drafts/Draft1" || route.request().method() !== "GET") return false;
-    asked.resolve();
-    return true;
-  });
+  const server = composerServer(["answer lost"]);
   const { page, dialog, invite, attach, cancel, errors, close } = await openComposer(views[0]!, server.answer);
   const reading = page.getByRole("status").getByText("Liest den Entwurf neu …");
   const unread = page.getByText("der Entwurf konnte nicht neu gelesen werden.");
@@ -1083,12 +1091,10 @@ test("a read of the draft that never gets an answer ends, and the composer is fr
     await invite();
     await attach.click();
     await dialog.getByRole("status").getByText(uncertain).waitFor();
-    holding = true;
+    await neverSettles(page, "/drafts/Draft1");
     await cancel();
     // after "Cancel", and once more when the dialog is asked for
     for (const read of [1, 2]) {
-      await asked.promise;
-      asked = Promise.withResolvers<void>();
       await reading.waitFor();
       await runOut.evaluate((run) => run());
       await unread.waitFor();
@@ -1106,15 +1112,7 @@ test("a read of the draft that never gets an answer ends, and the composer is fr
 
 test("a look into the Space that never gets an answer ends, and the dialog can be closed", async () => {
   const space = calendar({ arrives: true, frozen: true });
-  let holding = false;
-  const asked = Promise.withResolvers<void>();
-  const { page, dialog, errors, close } = await open(views[0]!, {
-    answer: async (route, path) => {
-      if (!holding || path !== "/calendar-events" || route.request().method() !== "GET") return space.answer(route, path);
-      asked.resolve();
-      return true;
-    },
-  });
+  const { page, dialog, errors, close } = await open(views[0]!, { answer: space.answer });
   try {
     await dialog.getByText("Abstimmung Messestand").first().waitFor();
     const runOut = await holdReadLimits(page);
@@ -1124,9 +1122,9 @@ test("a look into the Space that never gets an answer ends, and the dialog can b
     const unclear = dialog.getByRole("status").getByText("Es ist nicht sicher, ob der Termin angelegt wurde.");
     await attach.click();
     await unclear.waitFor();
-    holding = true;
+    await neverSettles(page, "/calendar-events");
     await attach.click();
-    await asked.promise;
+    await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor();
     await runOut.evaluate((run) => run());
     await unclear.waitFor();
     await dialog.getByRole("button", { name: "Abbrechen" }).click();

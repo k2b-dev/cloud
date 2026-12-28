@@ -257,7 +257,8 @@ describe("The review of duplicates", () => {
             const path = new URL(request.url).pathname;
             const hangs = held === "the list" ? path.endsWith("/duplicates") : /\/contacts\/(Keep|Gone)01$/.test(path);
             if (!tried || !hangs) return answered(input, init);
-            return new Promise<Response>((_, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason)));
+            // as WebKit leaves an aborted `fetch` now and then: neither answered nor failed
+            return new Promise<Response>(() => {});
           },
           { preconnect: previousFetch.preconnect },
         );

@@ -70,7 +70,7 @@ import {
 } from "../../contracts";
 import { mailSharedDraftMessages } from "../../lib/draft-document-client";
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
-import { LOST_ANSWER_READ_MS, readApiError, readApiFailure } from "./api-response";
+import { endedBy, LOST_ANSWER_READ_MS, readApiError, readApiFailure } from "./api-response";
 import MailComposerAttachments from "./MailComposerAttachments";
 import { newCalendarInvitationTries, openMailComposerCalendarDialog } from "./MailComposerCalendarDialog";
 import MailComposerEditor from "./MailComposerEditor";
@@ -839,9 +839,10 @@ export default function MailComposer(props: {
       setReadingInvitation(true);
       // an answer that never comes must not keep the composer closed: it ends as a failed read does
       const signal = AbortSignal.timeout(LOST_ANSWER_READ_MS);
-      const latest = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"]
+      const read = apiClient.mailboxes[":mailboxId"].drafts[":draftId"]
         .$get({ param: { mailboxId: props.mailboxId, draftId: current.id } }, { init: { signal } })
-        .then(async (response) => (response.ok ? await response.json() : undefined))
+        .then(async (response) => (response.ok ? await response.json() : undefined));
+      const latest = await endedBy(signal, read)
         .catch(() => undefined)
         .finally(() => setReadingInvitation(false));
       if (disposed) return;

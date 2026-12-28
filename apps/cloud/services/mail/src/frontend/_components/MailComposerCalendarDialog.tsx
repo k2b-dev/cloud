@@ -19,7 +19,7 @@ import { createEffect, createMemo, createSignal, type JSX, onCleanup, Show } fro
 import { apiClient } from "../../api/client";
 import type { CalendarEvent } from "../../app-integration-contracts";
 import type { MailDraft } from "../../contracts";
-import { isUnanswered, LOST_ANSWER_READ_MS, NEVER_SENT, readApiError, readApiFailure } from "./api-response";
+import { endedBy, isUnanswered, LOST_ANSWER_READ_MS, NEVER_SENT, readApiError, readApiFailure } from "./api-response";
 import { mailComposerMessages } from "./mail-composer-messages";
 
 const TITLE_MAX = 200;
@@ -164,13 +164,11 @@ function MailComposerCalendarDialog(props: {
     }
     // the server gives no answer under this ID any more, so the calendar says whether the event is there
     for (const version of versions) {
-      const events = await apiClient.mailboxes[":mailboxId"]["calendar-events"]
-        .$get(
-          { param: { mailboxId: props.mailboxId }, query: { spaceId: version.spaceId } },
-          { init: { signal: AbortSignal.any([signal, AbortSignal.timeout(LOST_ANSWER_READ_MS)]) } },
-        )
-        .then(async (response) => (response.ok ? await response.json() : undefined))
-        .catch(() => undefined);
+      const limit = AbortSignal.any([signal, AbortSignal.timeout(LOST_ANSWER_READ_MS)]);
+      const read = apiClient.mailboxes[":mailboxId"]["calendar-events"]
+        .$get({ param: { mailboxId: props.mailboxId }, query: { spaceId: version.spaceId } }, { init: { signal: limit } })
+        .then(async (response) => (response.ok ? await response.json() : undefined));
+      const events = await endedBy(limit, read).catch(() => undefined);
       if (!events) throw new Error(t().eventCreateUnclear);
       const event = events.find((candidate) => sameEvent(candidate, version));
       if (event) return found(event, version);
