@@ -272,7 +272,8 @@ share what one of them made, also after a key has ended. This covers:
 - repeated requests with the same idempotency key, see
   [Retry an Action safely](/en/docs/platform/capabilities#retry-an-action-safely)
 - saved SQL queries and runs in Grids
-- drafts and comments in Mail
+- drafts and comments in Mail, the lock on a draft, sent messages that count as
+  their own, and the events that concern them
 - comments on notes
 - claimed tasks in Spaces
 - a running SQL query in Pulse, which any of them can cancel
@@ -288,6 +289,8 @@ Some things do not follow this rule yet:
 
 - Undo of a move in Mail works across the keys of a person. The browser and the
   keys cannot undo each other's moves.
+- In Spaces, the browser asks before a person goes on with a task that their key
+  claimed, and a person cannot edit a comment that their key wrote.
 - A repeated request that saves an alert rule in Pulse is found across the keys,
   but not between the browser and a key.
 - Only the key that confirmed a permanent removal in Grids can retry it. Only the

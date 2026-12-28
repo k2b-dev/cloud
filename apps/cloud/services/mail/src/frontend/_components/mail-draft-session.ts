@@ -543,8 +543,7 @@ export const createMailDraftSession = (options: {
         if (result.kind === "held") {
           const current = await readCurrentLease(currentDraft);
           if (options.isDisposed() || controller.signal.aborted || generation !== heartbeatGeneration) return "cancelled";
-          const sameActor = current?.holder.kind === options.currentActor.kind && current.holder.id === options.currentActor.id;
-          if (!current || (sameActor && Date.now() < deadline)) {
+          if (!current || (current.own && Date.now() < deadline)) {
             // An unreadable/released lease is not proof of another editor. Bound retries to one heartbeat.
             const remaining = (current ? deadline : startedAt + LEASE_HEARTBEAT_MS) - Date.now();
             if (remaining <= 0) {
@@ -762,8 +761,7 @@ export const createMailDraftSession = (options: {
     // Reading never reserves the draft. Recovery happens once, before input;
     // acquiring later must not reload a handoff journal over this tab's typing.
     const currentLease = await readCurrentLease(currentDraft);
-    const occupied =
-      currentLease && (currentLease.holder.kind !== options.currentActor.kind || currentLease.holder.id !== options.currentActor.id);
+    const occupied = currentLease && !currentLease.own;
     if (options.isDisposed()) return null;
     markSaved(draftEditableContent(currentDraft));
     setDraft(currentDraft);
@@ -1178,7 +1176,7 @@ export const createMailDraftSession = (options: {
     if (!waitingForConnection && Date.now() - lastInputAt > LEASE_HEARTBEAT_MS) {
       // Live mailbox traffic may detect a takeover, but never renew an idle reader.
       const current = await readCurrentLease(currentDraft);
-      if (current && (current.holder.kind !== options.currentActor.kind || current.holder.id !== options.currentActor.id)) {
+      if (current && !current.own) {
         stopHeartbeat();
         setLease(null);
         await reportLeaseConflict(currentDraft, serializedContent() !== lastSavedContent || pendingSave ? "lost" : "occupied", current);

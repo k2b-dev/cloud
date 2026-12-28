@@ -1721,7 +1721,7 @@ export const listActivity = async (params: {
       AND ${activityFeedCondition({
         kinds: params.kinds,
         actorId: params.actorId,
-        concernsPrincipalId: params.mine ? personalPrincipal(params.context).id : null,
+        concerns: params.mine ? personalPrincipal(params.context) : null,
       })}
       AND (${cursor.data ?? null}::bigint IS NULL OR activity.id < ${cursor.data ?? null}::bigint)
     ORDER BY activity.id DESC

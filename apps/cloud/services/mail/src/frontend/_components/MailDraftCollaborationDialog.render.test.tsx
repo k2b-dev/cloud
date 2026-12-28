@@ -22,6 +22,7 @@ const lease: DraftLease = {
     displayName: "Ada Lovelace",
     avatarHash: "avatar-revision",
   },
+  own: false,
   acquiredAt: "2026-08-18T12:00:00.000Z",
   expiresAt: "2026-08-18T12:00:30.000Z",
 };
@@ -30,27 +31,27 @@ const dateConfig = { locale: "en", timeZone: "UTC" };
 
 describe("MailDraftCollaborationDialog", () => {
   test("distinguishes the current user's other tab", () => {
-    const copy = mailDraftCollaborationCopy({ lease, reason: "occupied" }, { kind: "user", id: lease.holder.id });
+    const copy = mailDraftCollaborationCopy({ lease: { ...lease, own: true }, reason: "occupied" });
     expect(copy.title).toBe("Draft open in another tab");
     expect(copy.status).toBe("You are editing this draft in another tab.");
     expect(copy.takeoverLabel).toBe("Edit in this tab");
   });
 
   test("explains when the current user's lease was taken over", () => {
-    const copy = mailDraftCollaborationCopy({ lease, reason: "lost" }, { kind: "user", id: lease.holder.id });
+    const copy = mailDraftCollaborationCopy({ lease: { ...lease, own: true }, reason: "lost" });
     expect(copy.description).toContain("Another tab or window took over editing");
     expect(copy.takeoverLabel).toBe("Edit in this tab");
   });
 
   test("names another collaborator and explains the safe takeover consequence", () => {
-    const copy = mailDraftCollaborationCopy({ lease, reason: "occupied" }, { kind: "user", id: "20000000-0000-4000-8000-000000000002" });
+    const copy = mailDraftCollaborationCopy({ lease, reason: "occupied" });
     expect(copy.title).toBe("Ada Lovelace is editing this draft");
     expect(copy.description).toContain("makes their editor read-only");
     expect(copy.takeoverLabel).toBe("Take over");
   });
 
   test("after takeover, explains recovery before offering reading or taking over", () => {
-    const copy = mailDraftCollaborationCopy({ lease, reason: "lost" }, { kind: "user", id: "20000000-0000-4000-8000-000000000002" });
+    const copy = mailDraftCollaborationCopy({ lease, reason: "lost" });
     expect(copy.status).toContain("Ada Lovelace");
     expect(copy.description).toContain("Your input stays here for copying or recovery.");
     expect(copy.description).toContain("You can keep reading or take over again.");
@@ -58,10 +59,7 @@ describe("MailDraftCollaborationDialog", () => {
   });
 
   test("falls back safely when holder details are unavailable", () => {
-    const copy = mailDraftCollaborationCopy(
-      { lease: null, reason: "occupied" },
-      { kind: "user", id: "20000000-0000-4000-8000-000000000002" },
-    );
+    const copy = mailDraftCollaborationCopy({ lease: null, reason: "occupied" });
     expect(copy).toMatchObject({
       title: "Draft open elsewhere",
       status: "This draft is currently being edited elsewhere.",
@@ -74,7 +72,6 @@ describe("MailDraftCollaborationDialog", () => {
     const html = renderToString(() =>
       createComponent(MailDraftCollaborationDialog, {
         conflict: { lease, reason: "occupied" },
-        currentActor: { kind: "user", id: "20000000-0000-4000-8000-000000000002" },
         dateConfig,
         close: (choice) => choices.push(choice),
       }),
@@ -90,7 +87,7 @@ describe("MailDraftCollaborationDialog", () => {
     expect(choices).toEqual([]);
   });
 
-  test("recognizes the same service account session by actor kind and id", () => {
+  test("a person's own program is not shown as somebody else", () => {
     const serviceLease: DraftLease = {
       ...lease,
       holder: {
@@ -101,24 +98,17 @@ describe("MailDraftCollaborationDialog", () => {
       },
     };
 
-    const copy = mailDraftCollaborationCopy(
-      { lease: serviceLease, reason: "occupied" },
-      { kind: "service_account", id: serviceLease.holder.id },
-    );
+    const copy = mailDraftCollaborationCopy({ lease: { ...serviceLease, own: true }, reason: "occupied" });
     expect(copy.title).toBe("Draft open in another tab");
     expect(copy.takeoverLabel).toBe("Edit in this tab");
 
-    const userWithSameId = mailDraftCollaborationCopy(
-      { lease: serviceLease, reason: "occupied" },
-      { kind: "user", id: serviceLease.holder.id },
-    );
-    expect(userWithSameId.title).toBe("Mail automation is editing this draft");
+    const foreign = mailDraftCollaborationCopy({ lease: serviceLease, reason: "occupied" });
+    expect(foreign.title).toBe("Mail automation is editing this draft");
 
     // The service account shows its robot in a square, never a person's initials.
     const html = renderToString(() =>
       createComponent(MailDraftCollaborationDialog, {
         conflict: { lease: serviceLease, reason: "occupied" },
-        currentActor: { kind: "user", id: "20000000-0000-4000-8000-000000000002" },
         dateConfig,
         close: () => {},
       }),

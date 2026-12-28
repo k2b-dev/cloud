@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { type StoredActor, serviceAccounts } from "@k2b/cloud/services";
 import type { MailActivityKind } from "../mail-activity-kinds";
 
 /** A send settled: sent, partly sent, unclear, failed, or sent without its Sent copy. It names its conversation. */
@@ -71,8 +72,11 @@ export type MailActivityFeedFilter = {
   kinds?: readonly MailActivityKind[];
   /** Only events this principal caused. */
   actorId?: string | null;
-  /** Only events that concern this principal: theirs, ones that assign or unassign them, and ones on conversations assigned to them. */
-  concernsPrincipalId?: string | null;
+  /**
+   * Only events that concern this principal: theirs, ones that assign or unassign them, and ones on conversations
+   * assigned to them. What a person's programs did with all their rights is theirs too.
+   */
+  concerns?: StoredActor | null;
 };
 
 /** The feed filter as one condition on `activity`, applied before the page limit. */
@@ -83,9 +87,9 @@ export const activityFeedCondition = (filter: MailActivityFeedFilter) => {
       AND (${kinds.map(kindCondition).reduce((left, right) => sql`${left} OR ${right}`)})`
     : sql`TRUE`;
   const byActor = filter.actorId ? sql`activity.actor_id = ${filter.actorId}::uuid` : sql`TRUE`;
-  const principal = filter.concernsPrincipalId ?? null;
-  const concerns = principal
-    ? sql`(activity.actor_id = ${principal}::uuid
+  const principal = filter.concerns?.id;
+  const concerns = filter.concerns
+    ? sql`((activity.actor_kind, activity.actor_id) IN ${serviceAccounts.ownActorsSql(filter.concerns)}
         OR ${assigneesAt("before")} @> ${JSON.stringify([principal])}::text::jsonb
         OR ${assigneesAt("after")} @> ${JSON.stringify([principal])}::text::jsonb
         OR EXISTS (

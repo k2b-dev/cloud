@@ -14,7 +14,6 @@ export default function MailDraftRecoveryNotice(props: {
   mailboxId: string;
   draftId: string;
   revision: number;
-  currentActor: { kind: "user" | "service_account"; id: string };
   available?: boolean;
   onOpen: (draft: MailDraft) => void;
 }) {
@@ -42,17 +41,9 @@ export default function MailDraftRecoveryNotice(props: {
       if (signal.aborted || intent.draftId !== props.draftId || intent.mailboxId !== props.mailboxId) return cancel();
       const failure = copies.error();
       if (failure) throw failure;
-      const eligible = (copies.data() ?? []).filter((copy) => {
-        const creator = copy.createdBy;
-        return (
-          copy.refusedDeviceInput &&
-          (!copy.restoredAt || copy.openedDraftId) &&
-          ((creator.kind === "user" && props.currentActor.kind === "user" && creator.userId === props.currentActor.id) ||
-            (creator.kind === "service_account" &&
-              props.currentActor.kind === "service_account" &&
-              creator.serviceAccountId === props.currentActor.id))
-        );
-      });
+      const eligible = (copies.data() ?? []).filter(
+        (copy) => copy.own && copy.refusedDeviceInput && (!copy.restoredAt || copy.openedDraftId),
+      );
       let copy = eligible[0];
       if (!copy) throw new Error(t().noRecoveryCopies);
       if (eligible.length > 1) {

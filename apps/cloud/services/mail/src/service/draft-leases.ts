@@ -81,10 +81,12 @@ const holderFromContext = (context: MailRequestContext): DraftLeaseHolder => {
   };
 };
 
+const sameSignIn = (current: DraftLeaseHolder, asking: DraftLeaseHolder): boolean =>
+  current.kind === asking.kind && current.id === asking.id;
+
 /** A person and the programs with all their rights are one holder, like the tabs and devices of a person. */
 const sameHolder = async (current: DraftLeaseHolder, asking: DraftLeaseHolder): Promise<boolean> =>
-  (current.kind === asking.kind && current.id === asking.id) ||
-  serviceAccounts.isOwnActor(await serviceAccounts.ownActors(asking), current.kind, current.id);
+  sameSignIn(current, asking) || serviceAccounts.isOwnActor(await serviceAccounts.ownActors(asking), current.kind, current.id);
 
 const resolveAuthorizedDraft = async (params: {
   context: MailRequestContext;
@@ -162,8 +164,9 @@ const currentValidEntry = async (mailboxId: string, draftId: string) => {
   return null;
 };
 
-const mapLease = (entry: { value: DraftLeaseEntry; updatedAt: Date }): DraftLease => ({
+const mapLease = (entry: { value: DraftLeaseEntry; updatedAt: Date }, own: boolean): DraftLease => ({
   holder: entry.value.holder,
+  own,
   acquiredAt: new Date(entry.value.acquiredAt).toISOString(),
   expiresAt: new Date(Math.min(entry.updatedAt.getTime() + DRAFT_LEASE_TTL_MS, Date.parse(entry.value.lock.expiresAt))).toISOString(),
 });
@@ -177,7 +180,7 @@ export const getDraftLease = async (params: {
   if (!draft.ok) return draft;
   return withLeaseState(draft.data, async () => {
     const entry = await currentValidEntry(params.mailboxId, draft.data);
-    return ok(entry ? mapLease(entry) : null);
+    return ok(entry ? mapLease(entry, await sameHolder(entry.value.holder, holderFromContext(params.context))) : null);
   });
 };
 
@@ -196,7 +199,9 @@ export const acquireDraftLease = async (params: {
     if (current) {
       // Ownership belongs to a person, including their tabs, popouts and devices.
       // Each editor still saves against its own revision; a shared token never bypasses CAS.
-      if (await sameHolder(current.value.holder, holder)) {
+      // A person who takes over from their own program becomes the holder, and the program has to ask again.
+      const own = await sameHolder(current.value.holder, holder);
+      if (own && (!params.takeover || sameSignIn(current.value.holder, holder))) {
         const lock = restoreLock(current.value.lock);
         if (!(await leaseMutex().extend(lock, { ttlMs: DRAFT_LEASE_TTL_MS }))) {
           await leaseStore().delete({ tenantId: draft.data, key: "lease" });
@@ -211,7 +216,7 @@ export const acquireDraftLease = async (params: {
             lock: storeLock(lock),
           },
         });
-        return ok({ ...mapLease(entry), token: current.value.token });
+        return ok({ ...mapLease(entry, true), token: current.value.token });
       }
       if (!params.takeover) {
         return leaseError(DRAFT_LEASE_ERROR_CODES.HELD, `This draft is being edited by ${current.value.holder.displayName}`);
@@ -248,7 +253,7 @@ export const acquireDraftLease = async (params: {
         `;
         mailLive.wake();
       }
-      return ok({ ...mapLease(entry), token });
+      return ok({ ...mapLease(entry, true), token });
     } catch (error) {
       if (stored)
         await leaseStore()
@@ -343,7 +348,7 @@ export const heartbeatDraftLease = async (params: {
     }
     lease.lock = storeLock(lock);
     const entry = await leaseStore().upsert({ tenantId: draft.data, key: "lease", value: lease });
-    return ok({ ...mapLease(entry), token: lease.token });
+    return ok({ ...mapLease(entry, true), token: lease.token });
   });
 };
 

@@ -10,6 +10,7 @@ const lease: AcquiredDraftLease = {
     displayName: "Mail User",
     avatarHash: null,
   },
+  own: true,
   acquiredAt: "2026-07-29T15:00:00.000Z",
   expiresAt: "2026-07-29T15:00:30.000Z",
 };

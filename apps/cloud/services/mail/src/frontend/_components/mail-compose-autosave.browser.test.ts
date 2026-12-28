@@ -103,6 +103,7 @@ let restoreOverlapsSave = false;
 const leaseAnswer = () => ({
   token: lease?.token,
   holder: { kind: "user", id: lease?.holderId ?? "Usr001", displayName: lease?.holderId ? "Grace" : "Ada", avatarHash: null },
+  own: !lease?.holderId,
   acquiredAt: now,
   expiresAt: "2026-10-11T11:00:00.000Z",
 });
@@ -156,6 +157,7 @@ const server = Bun.serve({
         baseRevision: stored.revision,
         content: draftEditableContentInputSchema.strip().parse(stored),
         createdBy: { kind: "user", userId: "Usr001" },
+        own: true,
         createdAt: now,
         restoredAt: null,
         resultingRevision: null,
@@ -205,6 +207,7 @@ const server = Bun.serve({
               baseRevision: input.expectedRevision,
               content: input.draft,
               createdBy: { kind: "user", userId: "Usr001" },
+              own: true,
               createdAt: now,
               restoredAt: null,
               resultingRevision: null,
@@ -496,6 +499,7 @@ test("server recovery waits for an in-flight autosave and accepts its confirmed 
     baseRevision: 1,
     content: { ...draftEditableContentInputSchema.strip().parse(stored), body: "Selected recovery text" },
     createdBy: { kind: "user", userId: "Usr001" },
+    own: true,
     createdAt: now,
     restoredAt: null,
     resultingRevision: null,

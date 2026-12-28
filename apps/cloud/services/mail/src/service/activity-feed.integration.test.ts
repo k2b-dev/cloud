@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import type { MailActivityKind } from "../mail-activity-kinds";
@@ -54,7 +55,7 @@ suite("mail mailbox event feed", () => {
 
   const event = async (input: {
     action: string;
-    actor?: { kind: "user" | "workflow" | "system"; id: string | null };
+    actor?: { kind: "user" | "service_account" | "workflow" | "system"; id: string | null };
     conversationId?: string | null;
     metadata?: Record<string, unknown>;
     targetType?: string;
@@ -241,6 +242,52 @@ suite("mail mailbox event feed", () => {
     expect(colleagueMine.map((item) => item.action).sort()).toEqual(["conversation.collaboration_updated", "conversation.comment_created"]);
     expect(colleagueMine.find((item) => item.action === "conversation.collaboration_updated")?.conversationSubject).toBe("Return label");
     expect(await items(contextFor(owner), { kinds: all, mine: true })).toEqual([]);
+  });
+
+  test("what a person did in the browser and with a key concerns them in both, and nobody else", async () => {
+    const account = await serviceAccounts.createUserDelegated({ name: `Feed key ${suffix}`, delegatedUserId: colleague.id });
+    const delegatedUser = await accounts.users.get({ id: colleague.id });
+    if (!account.ok || !delegatedUser) throw new Error("Missing personal key fixture");
+    const key: MailRequestContext = {
+      actor: {
+        kind: "service_account",
+        serviceAccount: account.data,
+        delegatedUser,
+        scopes: [],
+        unscoped: true,
+        credentialId: account.data.id,
+      },
+      accessSubject: { type: "user", userId: colleague.id },
+      requestId: contextFor(colleague).requestId,
+    };
+    const inBrowser = await event({ action: "conversation.comment_created", actor: { kind: "user", id: colleague.id } });
+    const withKey = await event({
+      action: "conversation.comment_created",
+      actor: { kind: "service_account", id: account.data.id },
+    });
+    const own = [inBrowser, withKey];
+    const mine = async (context: MailRequestContext) =>
+      (await items(context, { mine: true })).filter((item) => own.includes(item.id)).map(({ id, actor }) => [id, actor.kind]);
+    const both = [
+      [withKey, "service_account"],
+      [inBrowser, "user"],
+    ];
+    try {
+      expect(await mine(contextFor(colleague))).toEqual(both);
+      expect(await mine(key)).toEqual(both);
+      expect(await mine(contextFor(writer))).toEqual([]);
+      // Whose an event is gives no right to the mailbox.
+      const setAccess = (permission: "none" | "write") => sql`UPDATE auth.access SET permission = ${permission}::auth.permission_level
+        WHERE user_id = ${colleague.id}::uuid AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+      await setAccess("none");
+      try {
+        for (const context of [contextFor(colleague), key]) expect((await feed(context, { mine: true })).ok).toBeFalse();
+      } finally {
+        await setAccess("write");
+      }
+    } finally {
+      await sql`DELETE FROM mail.activity_events WHERE id = ANY(${own}::bigint[])`;
+    }
   });
 
   test("filters run before the page limit and the cursor pages them without gaps across filter changes", async () => {

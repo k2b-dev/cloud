@@ -420,12 +420,13 @@ const mapDraft = (row: DbDraft): MailDraft => ({
   updatedAt: toIso(row.updated_at),
 });
 
-const mapRecoveryCopy = (row: DbRecoveryCopy): DraftRecoveryCopy => ({
+const mapRecoveryCopy = (row: DbRecoveryCopy & { own: boolean }): DraftRecoveryCopy => ({
   id: row.id,
   draftId: row.draft_id,
   baseRevision: Number(row.base_revision),
   content: parseRecord(row.content),
   createdBy: actorFromColumns(row.creator_kind, row.creator_id),
+  own: row.own,
   createdAt: toIso(row.created_at),
   restoredAt: row.restored_at ? toIso(row.restored_at) : null,
   resultingRevision: row.resulting_revision === null ? null : Number(row.resulting_revision),
@@ -2811,8 +2812,10 @@ export const listDraftRecoveryCopies = async (params: {
 }): Promise<Result<DraftRecoveryCopy[]>> => {
   const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "read");
   if (!allowed.ok) return allowed;
-  const rows = await sql<DbRecoveryCopy[]>`
-    SELECT ${recoveryColumns()}
+  const actor = mutableActor(params.context);
+  const rows = await sql<(DbRecoveryCopy & { own: boolean })[]>`
+    SELECT ${recoveryColumns()},
+      ${actor ? sql`(recovery.creator_kind, recovery.creator_id) IN ${ownActors(actor)} IS TRUE` : sql`FALSE`} AS own
     FROM mail.draft_recovery_copies recovery
     JOIN mail.drafts draft ON draft.id = recovery.draft_id
     WHERE recovery.draft_id = ${params.draftId}::uuid
