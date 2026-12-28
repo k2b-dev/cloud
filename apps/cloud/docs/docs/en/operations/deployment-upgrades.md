@@ -167,6 +167,13 @@ you removed long ago can stand there too. To enable a disabled account:
 cld admin service-accounts enable <account-id> --yes
 ```
 
+### If an older Core starts by mistake
+
+Stop it and start the new Core again. The older Core creates the index
+`uniq_service_accounts_user_delegated` again if every person has at most one personal API
+key. Creating a second one then fails with a database error until the new Core has
+started, because only its start removes the index.
+
 ### Go back
 
 Stop all applications, restore the backup and start the previous release. Everything

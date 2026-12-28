@@ -160,10 +160,11 @@ Only a person who has `admin` at the object right now can use these routes:
 - **Someone who cannot see the object** gets the same `404` as for an object that
   does not exist.
 - **A service account** gets `403`, whatever level it has.
-- **A personal API key** can list and rename accounts, change their level and create
-  accounts without a key. A new level stays when the personal key ends. The key
-  cannot create, replace or delete a key, and it cannot delete an account
-  (`API_KEY_CANNOT_CHANGE_KEYS`).
+- **A personal API key** can list and rename accounts, change their level up to
+  `admin`, and create accounts without a key. It cannot create, replace or delete a
+  key, and it cannot delete an account (`API_KEY_CANNOT_CHANGE_KEYS`). A new level
+  stays when the personal key ends. If somebody else got hold of such a key, also
+  check the levels of the accounts after you revoke it.
 - **Accounts that Cloud or your application manages** can only be read
   (`SERVICE_ACCOUNT_MANAGED`).
 
@@ -175,8 +176,9 @@ writes one entry to the audit log, with the person who made it.
 
 ### What a new key can enter
 
-The key enters every application that is open to all signed-in people. There it
-gets only what is public or shared with its account. It never enters an
+The key enters every application that is open to all signed-in people, also one with
+`noGuests()` when a guest created the key. There it gets only what is public or shared
+with its account. It never enters an
 application for administrators, and it enters an application with a list only if
 its account is on that list. See [app access](/en/docs/identity/app-access).
 
