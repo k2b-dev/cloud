@@ -61,13 +61,6 @@ const ROOM_TRIGGERS: RoomTrigger[] = [
     on: "INSERT OR DELETE OR UPDATE OF expires_at, revoked_at",
     run: "enqueue_room_access_deadline",
   },
-  // Every update, because another trigger of the table may fill the owner. The function leaves all other accounts alone.
-  {
-    table: "auth.service_accounts",
-    name: "room_own_account_deadline",
-    on: "INSERT OR DELETE OR UPDATE",
-    run: "enqueue_room_access_deadline",
-  },
   { table: "settings.entries", name: "room_setting_changed", on: "INSERT OR DELETE OR UPDATE", run: "enqueue_room_setting_changed" },
   {
     table: "auth.signing_keys",
@@ -77,6 +70,40 @@ const ROOM_TRIGGERS: RoomTrigger[] = [
     run: "enqueue_room_signer_changed",
   },
   { table: "auth.signing_keys", name: "room_signer_deleted", on: "DELETE", run: "enqueue_room_signer_changed" },
+];
+
+/** Tables with a row for one person, whose changes also concern the accounts of that person with rights of their own. */
+const PERSON_TABLES = new Set(
+  ["users", "user_ipa_data", "user_groups_v2", "ipa_user_effective_groups", "group_manager_users_v2", "access", "legal_acceptances"].map(
+    (table) => `auth.${table}`,
+  ),
+);
+
+/**
+ * What an account of a person with rights of its own needs beside the triggers above. An older Core writes its own text of
+ * the functions above again at every start, and its triggers too. So nothing here uses or changes one of those functions:
+ * its text would then be too old for the trigger, and a write that has nothing to do with these accounts would fail.
+ */
+const OWN_ACCOUNT_TRIGGERS: RoomTrigger[] = [
+  ...ROOM_TRIGGERS.filter(({ table, run }) => !run && PERSON_TABLES.has(table)).map((trigger) => ({
+    ...trigger,
+    name: trigger.name.replace("room_", "room_own_"),
+    run: "enqueue_own_accounts_changed",
+  })),
+  {
+    table: "auth.users",
+    name: "room_own_accounts_deadline",
+    on: "UPDATE OF account_expires",
+    when: "(old.account_expires IS DISTINCT FROM new.account_expires)",
+    run: "enqueue_own_account_deadline",
+  },
+  // Every update, because another trigger of the table may fill the owner. The function leaves all other accounts alone.
+  {
+    table: "auth.service_accounts",
+    name: "room_own_account_deadline",
+    on: "INSERT OR DELETE OR UPDATE",
+    run: "enqueue_own_account_deadline",
+  },
 ];
 
 /**
@@ -115,17 +142,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
             WHEN TG_TABLE_NAME = 'service_accounts' THEN jsonb_build_object('serviceAccountId', item->>'id')
             WHEN item->>'service_account_id' IS NOT NULL THEN jsonb_build_object('serviceAccountId', item->>'service_account_id')
             ELSE NULL END;
-          IF subject IS NOT NULL THEN
-            PERFORM auth.publish_room_identity(subject);
-            -- What the accounts of a person with rights of their own reach also depends on the person. A listener knows
-            -- only the account and never its owner, so the change is told for each account. A session belongs to the
-            -- person alone.
-            IF subject ? 'userId' AND TG_TABLE_NAME <> 'session_families' THEN
-              FOR candidate IN SELECT id FROM auth.service_accounts
-                WHERE owned_by_user_id = (subject->>'userId')::uuid AND account_access = 'own' LOOP
-                PERFORM auth.publish_room_identity(jsonb_build_object('serviceAccountId', candidate.id));
-              END LOOP;
-            END IF;
+          IF subject IS NOT NULL THEN PERFORM auth.publish_room_identity(subject);
           ELSE
             -- Structural group/grant changes resolve affected principals once at
             -- the source. A group-free grant applies to all accounts.
@@ -149,49 +166,72 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         END LOOP;
         RETURN NULL;
       END $$`.simple();
-    // Replaces the one future invalidation of a subject; without a deadline it only cancels.
-    await tx`CREATE OR REPLACE FUNCTION auth.schedule_identity_deadline(event_key text, subject jsonb, deadline timestamptz)
+    await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_access_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
+      DECLARE deadline timestamptz; event_id uuid; event_key text;
+      BEGIN
+        IF TG_TABLE_NAME = 'users' THEN
+          IF TG_OP <> 'DELETE' THEN deadline := NEW.account_expires; END IF;
+          event_key := 'identity.deadline.account:' || COALESCE(NEW.id, OLD.id)::text;
+        ELSE
+          IF TG_OP <> 'DELETE' AND NEW.revoked_at IS NULL THEN deadline := NEW.expires_at; END IF;
+          event_key := 'identity.deadline.session:' || COALESCE(NEW.sid, OLD.sid)::text;
+          IF TG_OP = 'DELETE' OR NEW.revoked_at IS NOT NULL THEN
+            DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND ordering_key LIKE 'identity.deadline.%'
+              AND ordering_key = 'identity.deadline.idle:' || COALESCE(NEW.sid, OLD.sid)::text;
+          END IF;
+        END IF;
+        DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND ordering_key LIKE 'identity.deadline.%' AND ordering_key = event_key;
+        IF deadline IS NOT NULL THEN
+          event_id := gen_random_uuid();
+          PERFORM events.enqueue(event_id, 'core', 'live', event_key,
+            jsonb_build_object('v', 1, 'k', event_key, 'd', jsonb_build_object('type', 'identity.access.changed', 'userId', CASE WHEN TG_TABLE_NAME = 'users' THEN to_jsonb(NEW)->>'id' ELSE to_jsonb(NEW)->>'user_id' END, 'sid', CASE WHEN TG_TABLE_NAME = 'session_families' THEN to_jsonb(NEW)->>'sid' ELSE NULL END)));
+          UPDATE events.outbox SET attempts = 1, next_attempt_at = GREATEST(clock_timestamp(), deadline) WHERE id = event_id;
+        END IF;
+        RETURN NULL;
+      END $$`.simple();
+    // What the accounts of a person with rights of their own reach also depends on the person. A listener knows only the
+    // account and never its owner, so the change is told for each account.
+    await tx`CREATE OR REPLACE FUNCTION auth.enqueue_own_accounts_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+      DECLARE person text := CASE TG_TABLE_NAME WHEN 'users' THEN 'id' ELSE 'user_id' END; old_row jsonb; new_row jsonb; account record;
+      BEGIN
+        IF TG_OP <> 'INSERT' THEN old_row := to_jsonb(OLD); END IF;
+        IF TG_OP <> 'DELETE' THEN new_row := to_jsonb(NEW); END IF;
+        IF old_row = new_row THEN RETURN NULL; END IF;
+        FOR account IN SELECT id FROM auth.service_accounts
+          WHERE owned_by_user_id IN ((old_row->>person)::uuid, (new_row->>person)::uuid) AND account_access = 'own' LOOP
+          PERFORM auth.publish_room_identity(jsonb_build_object('serviceAccountId', account.id));
+        END LOOP;
+        RETURN NULL;
+      END $$`.simple();
+    // Replaces the one future invalidation of an account; without a deadline it only cancels.
+    await tx`CREATE OR REPLACE FUNCTION auth.schedule_own_account_deadline(account uuid, deadline timestamptz)
       RETURNS void LANGUAGE plpgsql AS $$
-      DECLARE event_id uuid := gen_random_uuid();
+      DECLARE event_id uuid := gen_random_uuid(); event_key text := 'identity.deadline.service-account:' || account::text;
       BEGIN
         DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND ordering_key LIKE 'identity.deadline.%' AND ordering_key = event_key;
         IF deadline IS NOT NULL THEN
           PERFORM events.enqueue(event_id, 'core', 'live', event_key,
-            jsonb_build_object('v', 1, 'k', event_key, 'd', jsonb_build_object('type', 'identity.access.changed') || subject));
+            jsonb_build_object('v', 1, 'k', event_key, 'd', jsonb_build_object('type', 'identity.access.changed', 'serviceAccountId', account)));
           UPDATE events.outbox SET attempts = 1, next_attempt_at = GREATEST(clock_timestamp(), deadline) WHERE id = event_id;
         END IF;
       END $$`.simple();
-    await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_access_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
+    // An account with rights of its own ends with its person, and its listeners know only the account.
+    await tx`CREATE OR REPLACE FUNCTION auth.enqueue_own_account_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
       DECLARE deadline timestamptz; account record; is_own boolean; was_own boolean;
       BEGIN
         IF TG_TABLE_NAME = 'users' THEN
-          IF TG_OP <> 'DELETE' THEN deadline := NEW.account_expires; END IF;
-          PERFORM auth.schedule_identity_deadline('identity.deadline.account:' || COALESCE(NEW.id, OLD.id)::text,
-            jsonb_build_object('userId', COALESCE(NEW.id, OLD.id)), deadline);
-          -- An account with rights of its own ends with its person, and its listeners know only the account.
-          IF TG_OP = 'UPDATE' AND OLD.account_expires IS DISTINCT FROM NEW.account_expires THEN
-            FOR account IN SELECT id FROM auth.service_accounts WHERE owned_by_user_id = NEW.id AND account_access = 'own' LOOP
-              PERFORM auth.schedule_identity_deadline('identity.deadline.service-account:' || account.id::text,
-                jsonb_build_object('serviceAccountId', account.id), deadline);
-            END LOOP;
-          END IF;
-        ELSIF TG_TABLE_NAME = 'service_accounts' THEN
-          is_own := TG_OP <> 'DELETE' AND NEW.owned_by_user_id IS NOT NULL AND NEW.account_access = 'own';
-          was_own := TG_OP <> 'INSERT' AND OLD.owned_by_user_id IS NOT NULL AND OLD.account_access = 'own';
-          IF NOT is_own AND NOT was_own THEN RETURN NULL; END IF;
-          IF is_own AND was_own AND OLD.owned_by_user_id = NEW.owned_by_user_id THEN RETURN NULL; END IF;
-          -- The lock lets a change of the date that runs at the same time wait, so that it finds this account.
-          IF is_own THEN SELECT account_expires INTO deadline FROM auth.users WHERE id = NEW.owned_by_user_id FOR SHARE; END IF;
-          PERFORM auth.schedule_identity_deadline('identity.deadline.service-account:' || COALESCE(NEW.id, OLD.id)::text,
-            jsonb_build_object('serviceAccountId', COALESCE(NEW.id, OLD.id)), deadline);
-        ELSE
-          IF TG_OP <> 'DELETE' AND NEW.revoked_at IS NULL THEN deadline := NEW.expires_at; END IF;
-          IF TG_OP = 'DELETE' OR NEW.revoked_at IS NOT NULL THEN
-            PERFORM auth.schedule_identity_deadline('identity.deadline.idle:' || COALESCE(NEW.sid, OLD.sid)::text, '{}'::jsonb, NULL);
-          END IF;
-          PERFORM auth.schedule_identity_deadline('identity.deadline.session:' || COALESCE(NEW.sid, OLD.sid)::text,
-            jsonb_build_object('userId', COALESCE(NEW.user_id, OLD.user_id), 'sid', COALESCE(NEW.sid, OLD.sid)), deadline);
+          FOR account IN SELECT id FROM auth.service_accounts WHERE owned_by_user_id = NEW.id AND account_access = 'own' LOOP
+            PERFORM auth.schedule_own_account_deadline(account.id, NEW.account_expires);
+          END LOOP;
+          RETURN NULL;
         END IF;
+        is_own := TG_OP <> 'DELETE' AND NEW.owned_by_user_id IS NOT NULL AND NEW.account_access = 'own';
+        was_own := TG_OP <> 'INSERT' AND OLD.owned_by_user_id IS NOT NULL AND OLD.account_access = 'own';
+        IF NOT is_own AND NOT was_own THEN RETURN NULL; END IF;
+        IF is_own AND was_own AND OLD.owned_by_user_id = NEW.owned_by_user_id THEN RETURN NULL; END IF;
+        -- The lock lets a change of the date that runs at the same time wait, so that it finds this account.
+        IF is_own THEN SELECT account_expires INTO deadline FROM auth.users WHERE id = NEW.owned_by_user_id FOR SHARE; END IF;
+        PERFORM auth.schedule_own_account_deadline(COALESCE(NEW.id, OLD.id), deadline);
         RETURN NULL;
       END $$`.simple();
     await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_setting_changed() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -205,7 +245,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_signer_changed() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN PERFORM auth.publish_room_identity('{}'::jsonb); RETURN NULL; END $$`.simple();
     // Before the first deadlines below: their tables stay locked, so no session slips in between.
-    for (const { table, name, on, when, run = "enqueue_identity_access_changed" } of ROOM_TRIGGERS) {
+    for (const { table, name, on, when, run = "enqueue_identity_access_changed" } of [...ROOM_TRIGGERS, ...OWN_ACCOUNT_TRIGGERS]) {
       const condition = when ? ` WHEN (${when})` : "";
       await replaceTrigger(
         tx,

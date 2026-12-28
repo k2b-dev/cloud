@@ -935,11 +935,10 @@ export const migrate = async (): Promise<void> => {
       IF auth.is_managed_without_keys(account) THEN
         RAISE EXCEPTION 'An app manages this account, so it cannot hold credentials' USING ERRCODE = '23514';
       END IF;
-      -- An account of a person with rights of its own has no kind, so the answer can be unknown. Only a yes counts.
-      IF NEW.kind = 'app_key' AND (
+      IF NEW.kind = 'app_key' AND NOT (
         account.kind = 'resource_bound' AND account.resource_type = 'cloud.app'
         AND account.resource_id = account.app_id
-      ) IS NOT TRUE THEN
+      ) THEN
         RAISE EXCEPTION 'App keys require a cloud.app account' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
@@ -951,9 +950,9 @@ export const migrate = async (): Promise<void> => {
     CREATE OR REPLACE FUNCTION auth.check_service_account_credential_transition() RETURNS trigger AS $$
     BEGIN
       IF EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = NEW.id AND (
-        NEW.kind = 'code' OR auth.is_managed_without_keys(NEW) OR (c.kind = 'app_key' AND (
+        NEW.kind = 'code' OR auth.is_managed_without_keys(NEW) OR (c.kind = 'app_key' AND NOT (
           NEW.kind = 'resource_bound' AND NEW.resource_type = 'cloud.app' AND NEW.resource_id = NEW.app_id
-        ) IS NOT TRUE)
+        ))
       )) THEN
         RAISE EXCEPTION 'Account credentials do not match its kind or binding' USING ERRCODE = '23514';
       END IF;
@@ -965,6 +964,39 @@ export const migrate = async (): Promise<void> => {
       ON auth.service_accounts
       FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_transition();
   `.simple();
+  // An account of a person with rights of its own has no kind, so the two checks above cannot say that it is not the account
+  // of an app. An older Core writes its text of them again at every start, so this stands in functions of its own.
+  await sql`
+    CREATE OR REPLACE FUNCTION auth.refuse_app_key_without_kind() RETURNS trigger AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id AND kind IS NULL) THEN
+        RAISE EXCEPTION 'App keys require a cloud.app account' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE FUNCTION auth.refuse_no_kind_with_app_key() RETURNS trigger AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = NEW.id AND kind = 'app_key') THEN
+        RAISE EXCEPTION 'Account credentials do not match its kind or binding' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `.simple();
+  // Runs after service_account_credential_owner, which locks the account, so its kind cannot change in between.
+  await replaceTrigger(
+    sql,
+    "auth.service_account_credentials",
+    "service_account_credential_without_kind",
+    "CREATE TRIGGER service_account_credential_without_kind BEFORE INSERT OR UPDATE OF service_account_id, kind ON auth.service_account_credentials FOR EACH ROW WHEN ((new.kind = 'app_key'::text)) EXECUTE FUNCTION auth.refuse_app_key_without_kind()",
+  );
+  await replaceTrigger(
+    sql,
+    "auth.service_accounts",
+    "service_account_without_kind_transition",
+    "CREATE TRIGGER service_account_without_kind_transition BEFORE UPDATE OF kind ON auth.service_accounts FOR EACH ROW WHEN ((new.kind IS NULL)) EXECUTE FUNCTION auth.refuse_no_kind_with_app_key()",
+  );
   await migrateAppMigration();
   await migrateAppBootstrap();
   await enrollDevelopmentAppKeys(sql);
