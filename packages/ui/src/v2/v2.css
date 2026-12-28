@@ -17487,6 +17487,7 @@
   font: var(--k2-t-meta);
 }
 .k2-ui .k2-lightbox-format[data-row] > .k2-lightbox-field > .k2-btn {
+  width: auto;
   height: 31px;
   padding: 0 7px;
   border: var(--k2-hairline);
@@ -17501,6 +17502,9 @@
     display: grid;
     flex: 1;
     gap: 3px;
+  }
+  .k2-ui .k2-lightbox-format[data-row] > .k2-lightbox-field > .k2-btn {
+    width: 100%;
   }
   .k2-ui .k2-lightbox-format[data-row] > p {
     flex: 1 0 100%;

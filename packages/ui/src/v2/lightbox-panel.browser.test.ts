@@ -463,6 +463,14 @@ describe("the small viewer asks to check the settings of a table", () => {
         expect(above!.y + above!.height).toBeLessThanOrEqual(grid!.y);
         expect(above!.width).toBeLessThanOrEqual(place!.width);
         expect(await row.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        // each label, menu and sentence has its own place
+        const parts = await row.evaluate((element) =>
+          [...element.querySelectorAll(".k2-lightbox-field > *, p")].map((part) => part.getBoundingClientRect().toJSON()),
+        );
+        expect(parts.length).toBe(5);
+        for (const [at, a] of parts.entries())
+          for (const b of parts.slice(at + 1))
+            expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top).toBe(true);
         await shot(page, `compact-settings-${pane}`);
         await field("Delimiter").click();
         await page.getByRole("menuitemradio", { name: "Comma" }).click();
