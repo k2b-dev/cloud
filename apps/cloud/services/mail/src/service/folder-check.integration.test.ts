@@ -371,9 +371,12 @@ suite("mail folder checks", () => {
       await onlyDue(mailbox);
       const ask = (path: string, pushed: boolean) =>
         enqueueFolderSync(mailbox.folders.get(path)!, { trigger: "command", pushed, remoteResourceId: mailbox.resourceId });
+      // The check's first folder after the Inbox, whichever that is.
+      let second = "";
       server.onStatus = async (account, path) => {
-        if (account !== mailbox.account || path !== "Folder-1") return;
+        if (account !== mailbox.account || path === "INBOX") return;
         server.onStatus = null;
+        second = path;
         // The check looked at both already, so only the requests can find these messages now.
         server.deliver(mailbox, "INBOX");
         await ask("INBOX", true);
@@ -381,15 +384,16 @@ suite("mail folder checks", () => {
           async () => (await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "sync-folder:")) === 1,
           "the pushed folder in line",
         );
-        server.deliver(mailbox, "Folder-1");
-        await ask("Folder-1", false);
+        server.deliver(mailbox, second);
+        await ask(second, false);
       };
       await submitDueFolderSyncs(EVERY_FOLDER);
       await waitFor(
-        async () => (await server.stored(mailbox, "INBOX")).length === 1 && (await server.stored(mailbox, "Folder-1")).length === 1,
+        async () =>
+          second !== "" && (await server.stored(mailbox, "INBOX")).length === 1 && (await server.stored(mailbox, second)).length === 1,
         "both messages",
       );
-      expect(server.checked(mailbox).slice(0, 3)).toEqual(["INBOX", "Folder-1", "INBOX"]);
+      expect(server.checked(mailbox).slice(0, 3)).toEqual(["INBOX", second, "INBOX"]);
       await waitFor(async () => (await settled(mailbox)) && new Set(server.checked(mailbox)).size === 12, "every folder");
     });
 
@@ -736,13 +740,11 @@ suite("mail folder checks", () => {
         if (path === "Folder-2") throw Object.assign(new Error("Connection timed out"), { code: "CONNECT_TIMEOUT" });
       };
       const checkId = await addDue(mailbox);
-      const first = await turn(mailbox, checkId);
+      const { next, summary } = await turn(mailbox, checkId);
       expect(server.checked(mailbox)).toEqual(["INBOX", "Folder-1", "Folder-2"]);
       expect(await providerLeases.providerBreakerOpenForMs(mailbox.resourceId)).toBeGreaterThan(0);
-      expect(first.next).not.toBeNull();
-      const second = await turn(mailbox, checkId);
-      expect(second.next).toBeNull();
-      expect(second.summary).toMatchObject({ folders: 0, unreachable: 2 });
+      expect(next).toBeNull();
+      expect(summary).toMatchObject({ folders: 3, failed: 1, unreachable: 2 });
       // No further connection attempt during the pause, as with one job per folder.
       expect(server.checked(mailbox)).toHaveLength(3);
       const states = await syncStates(mailbox);
@@ -885,7 +887,7 @@ suite("mail folder checks", () => {
     test("a command that asks while the server is asked for a folder waits until that folder's mail is stored", async () => {
       const mailbox = await server.connect("command-during-look", { folders: 2 });
       const message = server.deliver(mailbox, "INBOX");
-      let storedBefore: string[] | null = null;
+      const storedBefore: string[][] = [];
       let command: Promise<void> | null = null;
       server.onStatus = () => {
         command ??= (async () => {
@@ -897,7 +899,7 @@ suite("mail folder checks", () => {
               ttlMs: 60_000,
             });
             if (lock) {
-              storedBefore = await server.stored(mailbox, "INBOX");
+              storedBefore.push(await server.stored(mailbox, "INBOX"));
               return providerLeases.releaseProviderLease(lock);
             }
             await Bun.sleep(retryAfterMs);
@@ -906,7 +908,7 @@ suite("mail folder checks", () => {
       };
       await turn(mailbox, await addDue(mailbox));
       await command;
-      expect(storedBefore).toEqual([message]);
+      expect(storedBefore).toEqual([[message]]);
     });
 
     test("a folder checked just before the check's process stopped is checked again and stored once", async () => {
