@@ -341,6 +341,7 @@ const leanBudget =
   67 +
   323 +
   1_067 +
+  22 /* `still` on Input, which Nav's search brings: 72 607 bytes without it, 72 666 with it, measured 27.12.2026 */ +
   100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
   636 +
   63 +
@@ -528,9 +529,10 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // 23.12.2026 for the flat viewer: shell 14,280 B, frame 70,423 B (type signs, the picture surface with its own scale
 // menu, the file list, tools in the head or on a strip of their own). With the motif of a frame that failed to load
 // (1.8 KB) and the tip of its button (715 B) the shell measured 16,817 B the same day. Measured 24.12.2026 with its place
-// above an open dialog (#6703): frame 73,985 B.
+// above an open dialog (#6703): frame 73,985 B. Measured 27.12.2026 with Enter in its fields kept from a form around
+// the viewer (#7032): frame 77,940 B, 245 B of it for that rule.
 const lightboxShellBudget = Math.ceil(16_817 * 1.1);
-const lightboxFrameBudget = Math.ceil(73_985 * 1.05);
+const lightboxFrameBudget = Math.ceil(77_940 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
   "content/file-view-preview.ts",

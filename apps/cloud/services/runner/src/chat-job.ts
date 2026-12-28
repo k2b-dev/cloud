@@ -1,7 +1,8 @@
-import { CODE_CHECK_LIMITS } from "@k2b/cloud/code";
+import { CODE_CHECK_LIMITS, CODE_FILE_PIECES_OPERATION } from "@k2b/cloud/code";
 import { ChatRunInputSchema } from "@k2b/cloud/code/chat-run";
 import type { RunnerBridge, RunnerConfig, RunnerJobLease, RunnerJobResult, RunnerLease } from "@k2b/cloud/code/runner";
 import type { RunnerEngine } from "./engine";
+import { createRunnerPieces } from "./pieces";
 
 /** Uses the same isolated workerd engine and pool slots as lasting Code. No turn credential reaches Code. */
 export async function executeChatJob(
@@ -9,7 +10,7 @@ export async function executeChatJob(
   input: string,
   config: RunnerConfig,
   engine: RunnerEngine,
-  bridge: Pick<RunnerBridge, "jobCall">,
+  bridge: Pick<RunnerBridge, "jobCall" | "pieces">,
   signal: AbortSignal,
 ): Promise<RunnerJobResult> {
   if (Buffer.byteLength(input) > job.inputBytes || job.inputBytes > CODE_CHECK_LIMITS.requestBytes)
@@ -34,17 +35,17 @@ export async function executeChatJob(
     heartbeatMs: job.heartbeatMs,
     input: { context: request.context, files: request.files },
   };
+  const proof = { jobId: job.jobId, generation: job.generation, leaseKey: job.leaseKey };
+  const pieces = createRunnerPieces(bridge, proof, signal, config.retryMs);
   try {
     await engine.load(
       lease,
       request.bundle,
       config,
       async (operation, input) => {
-        const result = await bridge.jobCall!(
-          { jobId: job.jobId, generation: job.generation, leaseKey: job.leaseKey, id: crypto.randomUUID(), operation, input },
-          signal,
-        );
-        return result;
+        // The turn host sees the finished file, not its pieces.
+        if (operation === CODE_FILE_PIECES_OPERATION) return pieces(input);
+        return bridge.jobCall!({ ...proof, id: crypto.randomUUID(), operation, input }, signal);
       },
       signal,
       request.modules,

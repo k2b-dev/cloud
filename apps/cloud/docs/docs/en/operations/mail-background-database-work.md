@@ -5,7 +5,7 @@ section: Operations
 order: 1162
 description: Check Mail sync history growth, background cleanup and disk reuse.
 tags: [mail, operations, database]
-updated: 2026-12-20
+updated: 2026-12-27
 ---
 
 # Mail background database work
@@ -174,7 +174,7 @@ PostgreSQL version. Mail never runs `VACUUM FULL` automatically.
 | `mail.automation_log` | The minute Mail worker, after 30 days; rows linked to a resumable workflow remain. |
 | `mail.workflow_effect_order`, `workflow_effect_claim` | The same worker removes old ordering rows after the audit window; pending dispatch or active sibling runs keep the ordering. Claims cascade with ordering. |
 | `logging.entries` | Core queues cleanup every five minutes; default age 30 days, 10,000-row batches and a bounded pass. |
-| `logging.trace_spans`, `trace_events`, `run_minutes` | The same Core job drains age batches, then enforces the configured trace payload budget (default 30 days and 1 GiB). Open spans remain; events cascade with spans. |
+| `logging.trace_spans`, `trace_events`, `run_minutes` | The same Core job removes completed rows by age (default 30 days) in batches. A second Core job, `app:traces:size`, checks the size limit (default 1 GiB) once an hour. Open spans remain; events cascade with spans. |
 | `workflows.event`, `event_delivery` | Core sweeps at startup and every six hours: after 30 days from dispatch/failure, clear payloads and delete deliveries in batches; preserve slim cause/deduplication rows and resumable work. |
 | `workflows.run`, `step_outcome` | No automatic age cleanup for execution payloads; workflow deletion cascades. Follow-up: [execution payload retention #3150](https://github.com/k2b-dev/cloud/issues/3150). |
 | Pulse samples, events, state changes, rollups | Nightly `pulse:retention` at 03:17 UTC advances through bases in jobs; raw metric partitions drop only after all rows expire and replay/checkpoint guards permit it. ClickHouse TTL handles events, state changes, rollups and sensitive fields. Defaults: raw 30 days, rollups 365 days, sensitive fields 24 hours. Current states are durable state. |

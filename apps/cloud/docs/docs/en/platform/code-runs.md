@@ -40,12 +40,13 @@ The following limits apply:
 | Script bundle | `core.code.bundle_bytes`, default 4 MiB; helper modules also count toward the job limit |
 | Elapsed time | `core.code.wall_clock_ms`, default and maximum 300 seconds, including queueing and approval waits; progress does not extend it |
 | Memory and liveness | The runner's process-memory limit and workerd watchdog |
-| Bridge messages | 256 KiB per request and response, including JSON envelopes and base64 file bytes; larger file transfers fail visibly even when within the selected-file budget |
-| Calls | `core.code.calls_per_run`, default 200; script RPCs, logs, progress and terminal messages all consume this budget; exhaustion reports `code_job_call_limit` |
+| Bridge messages | 256 KiB per request and response, including JSON envelopes and base64 file bytes; larger file transfers fail visibly even when within the selected-file budget. [Write a large file in pieces](/en/docs/platform/code-files-and-pages#write-a-large-file-in-pieces) for more. |
+| Calls | `core.code.calls_per_run`, default 200; script RPCs, logs, progress and terminal messages all consume this budget; exhaustion reports `code_job_call_limit`. A file in pieces counts as one call. |
 | Admission | The shared runner slots and `core.code.job_pending` / `core.code.concurrency_per_owner` job limits |
 
 The existing script startup watchdog also stops an initial run that stays
 silent for 15 seconds without progress or a host request, after queue admission.
+It pauses while the script writes a file in pieces.
 The existing ceiling of 32 pending host messages bounds the isolate transport. Inspect output is
 still truncated at 16,000 characters and keeps the latest 20 log entries.
 Captured exports and views retain the existing 64-item and file-size budgets.

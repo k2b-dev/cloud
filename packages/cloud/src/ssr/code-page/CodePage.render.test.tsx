@@ -470,7 +470,7 @@ describe("Code page: runs (Bild 22)", () => {
   });
   test.each([
     ["wall_clock_limit", "Zeitlimit erreicht"],
-    ["memory_limit", "Speicherlimit des Runners erreicht"],
+    ["memory_limit", "Das Skript brauchte mehr Speicher, als ein Lauf hat (standardmäßig 128 MiB)."],
     ["stalled", "Runner antwortet nicht mehr"],
     ["lease_lost", "Runner-Verbindung verloren. Prüfe die gespeicherten Aufrufe"],
     ["failed", null],

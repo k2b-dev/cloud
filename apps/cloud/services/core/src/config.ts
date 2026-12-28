@@ -29,6 +29,7 @@ export const app = defineApp({
       "/_internal/code/runner/complete",
       "/_internal/code/runner/output",
       "/_internal/code/runner/file",
+      "/_internal/code/runner/pieces",
       "/_internal/code/runner/job-input",
       "/_internal/code/runner/job-call",
       "/auth/continue",

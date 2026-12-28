@@ -38,7 +38,8 @@ const tools = () => {
       names: key(cal.from()),
       shows: rows[0]?.row.dataset.week,
       weeks: rows.length,
-      off: Math.round((rows[0]?.box.top ?? 0) - edge.top),
+      // `+ 0`: a hair above its place rounds to -0, which is not equal to 0.
+      off: Math.round((rows[0]?.box.top ?? 0) - edge.top) + 0,
     };
   };
   /** The range that the application heard of before `ranges` was emptied. */

@@ -25,7 +25,8 @@ import {
 } from "../../test/pdf/collection";
 import { changes, expected } from "../../test/pdf/compare";
 import { concat, latin1, RawPdf } from "../../test/pdf/raw-pdf";
-import { readPdfjs } from "../../test/pdf/readers";
+import { readPdfjs, withoutIds } from "../../test/pdf/readers";
+import { compareObjects } from "../../test/pdf/walk";
 import { einvoice } from "../finance";
 import { type PdfError, type PdfFile, type PdfOptions, type PdfResult, pdf } from ".";
 import { Pace, Source } from "./source";
@@ -57,6 +58,8 @@ const frameOf = async (bytes: Uint8Array) => {
   return { Catalog: count("Catalog"), Page: count("Page") };
 };
 
+/** The library that the comparison of objects reads with takes two numbers of this file for one. */
+const UNCOMPARED: ReadonlySet<string> = new Set(["packed-without-space"]);
 describe("every function on every file of the collection", () => {
   for (const [name, original] of files)
     test(name, async () => {
@@ -65,7 +68,10 @@ describe("every function on every file of the collection", () => {
         const { bytes, notices } = await change.run();
         expect({ change: change.name, ...(await frameOf(bytes)) }).toEqual({ change: change.name, Catalog: 1, Page: change.picks.length });
         const read = await readPdfjs(bytes);
-        expect({ change: change.name, ...read }).toEqual({ change: change.name, ...expected(change, notices, read) });
+        expect({ change: change.name, ...withoutIds(read) }).toEqual({ change: change.name, ...expected(change, notices, read) });
+        const pages = change.picks.map(([index]) => index);
+        const problems = UNCOMPARED.has(name) ? [] : await compareObjects(original, bytes, pages, notices);
+        expect({ change: change.name, problems }).toEqual({ change: change.name, problems: [] });
       }
       expect(original).toEqual(before);
     });
@@ -538,6 +544,7 @@ describe("limits, page numbers and cancelling", () => {
     [/^[0-9a-f\s\0]*$/i, "", "0", "x"],
     [/startxref\s+(\d+)/g, "startxref", " ", "x"],
     [/\d\s+obj\b/, "1", " ", "x"],
+    [/\/([^\s()<>[\]{}/%]+)/g, "/", "a", ""],
   ];
   /** Runs the work for a text and for one of twice the length. With the square of the length it would take four times as long. */
   const grows = async (label: string, work: (count: number) => unknown) => {
@@ -804,10 +811,10 @@ describe("a form that lists a field below another field", () => {
     draft.pdf.set(part, body);
     draft.page({ annotations: [`${part} 0 R`] });
     const file = draft.build(`/AcroForm << /Fields [${parent} 0 R ${body}] >>`);
-    const before = (await readPdfjs(file)).fields;
+    const before = withoutIds(await readPdfjs(file)).fields;
     for (const result of [await pdf.rotatePages(file, { degrees: 90 }), await pdf.reorderPages(file, [1])]) {
       if (!result.ok) throw new Error(result.error.message);
-      expect((await readPdfjs(result.data.bytes)).fields).toEqual(before);
+      expect(withoutIds(await readPdfjs(result.data.bytes)).fields).toEqual(before);
     }
   });
   test("stays when a page shows the field", async () => {

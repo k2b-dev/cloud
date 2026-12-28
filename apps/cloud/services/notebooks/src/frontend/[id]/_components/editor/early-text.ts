@@ -23,7 +23,7 @@ const TABLE_ROW = /^[ \t]*\|/;
 /** The parser looks at every open bracket of a paragraph once for each link in it. More than so many take far too long. */
 const MOST_BRACKETS = 2000;
 /** What stands before the first paragraph with more open brackets than any text has. */
-export const beforeBrackets = (text: string): string => {
+const beforeBrackets = (text: string): string => {
   let end = 0;
   for (const paragraph of text.split("\n\n")) {
     if (paragraph.split("[").length > MOST_BRACKETS) return text.slice(0, Math.max(0, end - 2));

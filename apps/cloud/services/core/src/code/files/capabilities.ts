@@ -1,36 +1,63 @@
-import { CODE_FILE_LIMITS, CodeChartDescriptionSchema } from "@k2b/cloud/code";
-import { CAPABILITY_MAX_REQUEST_BYTES, type CapabilityExecutionContext, type CapabilityQueryDefinition } from "@k2b/cloud/contracts";
+import { CODE_FILE_LIMITS, CodeChartDescriptionSchema, type CodeFilePieces, csvWriter } from "@k2b/cloud/code";
+import {
+  CAPABILITY_MAX_REQUEST_BYTES,
+  type CapabilityExecutionContext,
+  type CapabilityQueryDefinition,
+  type CapabilityStream,
+} from "@k2b/cloud/contracts";
 import { getGotenbergConfig, renderHtmlToPdfWithConfig } from "@k2b/cloud/services";
 import { chartRenderOptions, drawChart } from "@k2b/editor/charts";
 import { err } from "@k2b/stdlib";
 import { datev, sepa } from "@k2b/stdlib/finance";
 import { writeOds } from "hucre/ods";
 import { z } from "zod";
-import { cacheGeneratedFile, readGeneratedFile, reserveGeneratedFile } from "./cache";
-import { chartInput, csvInput, datevInput, odsInput, pdfInput, sepaInput, textInput } from "./contracts";
+import { cacheGeneratedFile, claimPieces, readGeneratedFile, reserveGeneratedFile } from "./cache";
+import { chartInput, csvInput, datevInput, odsInput, pdfInput, rowsCsvInput, sepaInput, textInput, textPiecesInput } from "./contracts";
 
 const encode = (value: string) => new TextEncoder().encode(value);
-export const renderCsv = (input: z.infer<typeof csvInput>, locale: string) => {
-  const delimiter = input.delimiter ?? ";";
-  const decimal = delimiter === "," ? "." : new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === "decimal")!.value;
-  const columns = [...new Set(input.rows.flatMap((row) => Object.keys(row)))];
-  const cell = (value: string | number | boolean | null | undefined) => {
-    let text = value === null || value === undefined ? "" : typeof value === "number" ? String(value).replace(".", decimal) : String(value);
-    if (/^[\s\uFEFF]*[=+\-@\t\r]/u.test(text) && typeof value !== "number") text = `'${text}`;
-    return /["\r\n]/.test(text) || text.includes(delimiter) ? `"${text.replaceAll('"', '""')}"` : text;
-  };
-  return encode(
-    `${input.bom === false ? "" : "\uFEFF"}${[columns.map(cell).join(delimiter), ...input.rows.map((row) => columns.map((name) => cell(row[name])).join(delimiter))].join("\r\n")}\r\n`,
-  );
+export const csvDecimal = (locale: string) =>
+  new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === "decimal")!.value;
+export const renderCsv = ({ rows, ...format }: z.infer<typeof csvInput>, locale: string) => {
+  const csv = csvWriter({ ...format, columns: [...new Set(rows.flatMap((row) => Object.keys(row)))] }, csvDecimal(locale));
+  return encode(`${csv.header}${rows.map(csv.row).join("")}`);
 };
-const generatedFileStore = { reserve: reserveGeneratedFile, put: cacheGeneratedFile, read: readGeneratedFile };
+const textMediaType = (value: string) => {
+  const match = value
+    .trim()
+    .match(/^(text\/(?:plain|csv|markdown)|application\/(?:xml|json))(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(utf-8|"utf-8"))?$/i);
+  if (!match?.[1])
+    throw {
+      code: "CODE_FILE_MEDIA_TYPE",
+      message:
+        "Use text/plain, text/csv, text/markdown, application/xml or application/json, optionally with charset=utf-8. The file is encoded as UTF-8.",
+      status: 415,
+    };
+  return `${match[1].toLowerCase()}${match[2] ? "; charset=utf-8" : ""}`;
+};
+/** What the call that ends a file in pieces would refuse, known before its first piece is written. */
+export function checkPiecesInput(
+  capability: Extract<CodeFilePieces, { op: "open" }>["capability"],
+  input: Record<string, unknown>,
+): { code: string; status: number; message?: string } | null {
+  const text = capability === "core.file.text.from-pieces.v1";
+  const parsed = (text ? textPiecesInput.omit({ pieces: true }) : rowsCsvInput.omit({ rows: true })).safeParse(input);
+  if (!parsed.success) return { code: "bad_input", status: 400 };
+  try {
+    if ("mediaType" in parsed.data) textMediaType(String(parsed.data.mediaType));
+    return null;
+  } catch (error) {
+    const refusal = z.object({ code: z.string(), status: z.number(), message: z.string() }).parse(error);
+    return { ...refusal, code: refusal.code.toLowerCase() };
+  }
+}
+const generatedFileStore = { reserve: reserveGeneratedFile, put: cacheGeneratedFile, claim: claimPieces, read: readGeneratedFile };
 export function createGeneratedFileQueries(store = generatedFileStore) {
-  function generatedFileQuery<S extends z.ZodType<{ name: string }>>(
+  function fileQuery<S extends z.ZodType<{ name: string }>>(
     title: string,
     description: string,
     input: S,
     mediaType: string | ((input: z.output<S>) => string),
-    render: (input: z.output<S>, context: CapabilityExecutionContext) => Promise<Uint8Array> | Uint8Array,
+    produce: (input: z.output<S>, mediaType: string, context: CapabilityExecutionContext) => Promise<CapabilityStream>,
   ): CapabilityQueryDefinition<S, z.ZodObject<{ generated: z.ZodBoolean }>> {
     return {
       title,
@@ -49,34 +76,36 @@ export function createGeneratedFileQueries(store = generatedFileStore) {
         const parsed = input.safeParse(raw);
         if (!parsed.success) return { ok: false, error: { code: "BAD_INPUT", message: "Invalid file generation input.", status: 400 } };
         const outputType = typeof mediaType === "string" ? mediaType : mediaType(parsed.data);
-        const reservation = await store.reserve(context);
-        const bytes = await render(parsed.data, context);
-        return {
-          ok: true,
-          data: { data: { generated: true }, stream: await store.put(bytes, parsed.data.name, outputType, context, reservation) },
-        };
+        return { ok: true, data: { data: { generated: true }, stream: await produce(parsed.data, outputType, context) } };
       },
     };
   }
+  const generatedFileQuery = <S extends z.ZodType<{ name: string }>>(
+    title: string,
+    description: string,
+    input: S,
+    mediaType: string | ((input: z.output<S>) => string),
+    render: (input: z.output<S>, context: CapabilityExecutionContext) => Promise<Uint8Array> | Uint8Array,
+  ) =>
+    fileQuery(title, description, input, mediaType, async (parsed, outputType, context) => {
+      const reservation = await store.reserve(context);
+      const bytes = await render(parsed, context);
+      return store.put(bytes, parsed.name, outputType, context, reservation);
+    });
   return {
     "file.text.from-text.v1": generatedFileQuery(
       "Create text file",
       "Encode valid Unicode text as a temporary UTF-8 file. Returns a read stream; saving or sending is a separate Action.",
       textInput,
-      (input) => {
-        const match = input.mediaType
-          .trim()
-          .match(/^(text\/(?:plain|csv|markdown)|application\/(?:xml|json))(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(utf-8|"utf-8"))?$/i);
-        if (!match?.[1])
-          throw {
-            code: "CODE_FILE_MEDIA_TYPE",
-            message:
-              "Use text/plain, text/csv, text/markdown, application/xml or application/json, optionally with charset=utf-8. The file is encoded as UTF-8.",
-            status: 415,
-          };
-        return `${match[1].toLowerCase()}${match[2] ? "; charset=utf-8" : ""}`;
-      },
+      (input) => textMediaType(input.mediaType),
       (input) => encode(input.text),
+    ),
+    "file.text.from-pieces.v1": fileQuery(
+      "Create text file in pieces",
+      "For scripts: write text that arrives piece by piece as one temporary UTF-8 file, larger than one call may be. Returns a read stream.",
+      textPiecesInput,
+      (input) => textMediaType(input.mediaType),
+      (input, mediaType, context) => store.claim(input.pieces, input.name, mediaType, context),
     ),
     "file.pdf.render.v1": generatedFileQuery(
       "Create PDF",
@@ -100,6 +129,13 @@ export function createGeneratedFileQueries(store = generatedFileStore) {
       csvInput,
       "text/csv",
       (input, context) => renderCsv(input, context.locale),
+    ),
+    "file.sheet.rows-to-csv.v1": fileQuery(
+      "Create CSV in pieces",
+      "For scripts: write rows that arrive one by one as one temporary CSV, in the format of file.sheet.to-csv.v1. Returns a read stream.",
+      rowsCsvInput,
+      "text/csv",
+      (input, mediaType, context) => store.claim(input.rows, input.name, mediaType, context),
     ),
     "file.sheet.to-ods.v1": generatedFileQuery(
       "Create spreadsheet",

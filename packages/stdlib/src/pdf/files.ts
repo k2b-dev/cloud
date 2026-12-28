@@ -36,6 +36,13 @@ export const streamsOf = (source: Source, file: PDFDict, related = false): PDFRe
   return streams;
 };
 
+/** Files that the document names under `AF`: a list, or a single file as some programs write it. */
+export const associatedFiles = (source: Source): PDFObject[] => {
+  const AF = name("AF");
+  const found = source.entry(source.catalog, AF, "array", "dictionary");
+  return found instanceof PDFDict ? [source.catalog.get(AF)!] : source.array(found);
+};
+
 /** Files that the document itself lists. */
 const listedFiles = (source: Source): Names => {
   const files: Names = new Map();
@@ -43,22 +50,28 @@ const listedFiles = (source: Source): Names => {
     const dict = source.dict(value);
     if (dict && source.hasFile(dict)) files.set(dict, fileName(source, dict) ?? fallback);
   };
-  const names = source.dict(source.catalog.get(name("Names")));
+  const names = source.part("Names");
   for (const [key, value] of source.tree(names?.get(name("EmbeddedFiles")), "Names")) add(value, source.text(key) ?? "");
-  for (const value of source.array(source.catalog.get(name("AF")))) add(value);
+  for (const value of associatedFiles(source)) add(value);
   return files;
 };
 
 /** The page of a tag: its own or that of the first tag inside it. `known` keeps what was found for other tags. */
-export const pageOfTag = (source: Source, value: PDFObject | undefined, known: Map<PDFDict, PDFRef | undefined>): PDFRef | undefined => {
-  const tag = source.dict(value);
+export const pageOfTag = (
+  source: Source,
+  value: PDFObject | undefined,
+  known: Map<PDFDict, PDFRef | undefined>,
+  depth = 0,
+): PDFRef | undefined => {
+  // How deep a program can go differs from browser to browser.
+  const tag = depth < 1000 ? source.dict(value) : undefined;
   if (!tag || known.has(tag)) return tag && known.get(tag);
   known.set(tag, undefined);
   let page: PDFObject | undefined = tag.get(PG);
   const kids = tag.get(K);
   if (!(page instanceof PDFRef))
     for (const kid of source.get(kids) instanceof PDFArray ? source.array(kids) : [kids]) {
-      page = pageOfTag(source, kid, known);
+      page = pageOfTag(source, kid, known, depth + 1);
       if (page) break;
     }
   const found = page instanceof PDFRef ? page : undefined;

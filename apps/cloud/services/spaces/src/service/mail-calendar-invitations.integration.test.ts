@@ -20,6 +20,7 @@ import {
   CalendarInvitationResponseCommitCapabilityInputSchema,
   CalendarInvitationResponsePrepareInputSchema,
 } from "../capability-contracts";
+import { type FixtureEvent, invitationText, spacesEvents } from "./calendar-file.test-fixture";
 
 // Spaces owns the invitation parser. Run with its aliases and Mail's isolated database/Sync fixture.
 import "../../../mail/test/integration-preload";
@@ -252,6 +253,61 @@ suite("Mail Exchange invitations through the Spaces capability contract", () => 
           error: { status: 400, message: "Die Zeitzonendefinition der Kalendereinladung ist ungültig." },
         });
       }
+    }
+  });
+
+  const morning = { startsAt: "2027-01-04T08:00:00Z", endsAt: "2027-01-04T09:00:00Z" };
+  const wholeDay = { startsAt: "2027-01-04T23:00:00Z", endsAt: "2027-01-05T22:59:59.999Z", allDay: true };
+  test.each<[string, FixtureEvent]>([
+    ["single event", morning],
+    ["daily event", { ...morning, rrule: "FREQ=DAILY;COUNT=5" }],
+    ["weekly event", { ...morning, rrule: "FREQ=WEEKLY" }],
+    ["weekly event with days", { ...morning, rrule: "FREQ=WEEKLY;BYDAY=SU,MO,WE;UNTIL=20270630T215959Z" }],
+    ["event on Sunday and Monday of every second week", { ...morning, rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO" }],
+    ["monthly event", { ...morning, rrule: "FREQ=MONTHLY" }],
+    ["yearly event", { ...morning, rrule: "FREQ=YEARLY" }],
+    ["all-day event", wholeDay],
+    ["weekly all-day event", { ...wholeDay, rrule: "FREQ=WEEKLY;UNTIL=20270630T215959Z" }],
+    ["all-day event on Sunday and Tuesday of every second week", { ...wholeDay, rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,TU" }],
+    ["monthly all-day event", { ...wholeDay, rrule: "FREQ=MONTHLY" }],
+    ["yearly all-day event", { ...wholeDay, rrule: "FREQ=YEARLY" }],
+  ])("takes the invitation, update and cancellation that Spaces sends for a %s", async (name, event) => {
+    const timeZone = "Europe/Berlin";
+    const uid = `${name.replaceAll(" ", "-")}@spaces.cloud`;
+    const attendees = [{ name: "Fixture Attendee", address: "attendee@example.test" }];
+    const later = (date: string) => new Date(Date.parse(date) + 7 * 86_400_000).toISOString();
+    const moved = { ...event, startsAt: later(event.startsAt), endsAt: later(event.endsAt) };
+    const send = (sent: FixtureEvent, sequence: number, method: "request" | "cancel" = "request") =>
+      message(invitationText(timeZone, sent, { uid, sequence, method, attendees }));
+    const saved = async () => {
+      const [item] = await sql<{ starts_at: Date; ends_at: Date; all_day: boolean; recurrence_rrule: string | null }[]>`
+        SELECT item.starts_at, item.ends_at, item.all_day, item.recurrence_rrule
+        FROM spaces.items item JOIN spaces.calendar_invitation_sources link ON link.item_id = item.id
+        WHERE link.calendar_uid = ${uid}`;
+      if (!item) throw new Error("Missing imported event");
+      const read = { startsAt: item.starts_at.toISOString(), endsAt: item.ends_at.toISOString(), allDay: item.all_day };
+      const zone = item.all_day ? "UTC" : timeZone;
+      return spacesEvents(zone, { ...read, rrule: item.recurrence_rrule ?? undefined }, "2027-01-01", "2029-01-01");
+    };
+    const sentDates = (sent: FixtureEvent) => spacesEvents(timeZone, sent, "2027-01-01", "2029-01-01");
+
+    setSystemTime(new Date(at));
+    try {
+      const request = await send(event, 0);
+      expect(value(await importToSpace({ ...request, spaceId: spacePublicId }))).toMatchObject({ outcome: "created" });
+      expect(await saved()).toEqual(sentDates(event));
+      for (const participationStatus of ["accepted", "tentative", "declined"] as const)
+        expect(
+          value(await createResponseDraft({ ...request, participationStatus, idempotencyKey: crypto.randomUUID() })).attachments,
+        ).toHaveLength(1);
+
+      expect(value(await importToSpace({ ...(await send(moved, 1)), spaceId: spacePublicId }))).toMatchObject({ outcome: "updated" });
+      expect(await saved()).toEqual(sentDates(moved));
+
+      const cancellation = await send(moved, 2, "cancel");
+      expect(value(await importToSpace({ ...cancellation, spaceId: spacePublicId }))).toMatchObject({ outcome: "cancelled" });
+    } finally {
+      setSystemTime();
     }
   });
 
