@@ -1,11 +1,12 @@
 import { ObjectWriteError, sql } from "@k2b/cloud";
 import { coreSettings, logger } from "@k2b/cloud/services";
+import { withNetworkDeadline } from "@k2b/cloud/services/network-transport";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import { type Entry, MAX_REQUEST_BYTES } from "../contracts";
 import { canonicalId, requireEntries, type StorageCaller, type TreeEntry } from "../permissions";
 import { changeEntries } from "./access";
 import { activityOfOne, entryState } from "./activity";
-import { announceContent, type ContentStore, claimContent, contentKey, contentStore } from "./contents";
+import { ANSWER_MS, announceContent, type ContentStore, claimContent, contentKey, contentStore, noAnswer } from "./contents";
 import { placeIn, presentEntry, written } from "./entries";
 import { createFingerprint } from "./fingerprint";
 import { refuse } from "./messages";
@@ -62,7 +63,7 @@ const receive = async (
   let stored: number;
   try {
     await file.write(source, { type: "application/octet-stream", maxBytes: limit, signal: caller.signal });
-    stored = (await file.stat()).size;
+    stored = (await withNetworkDeadline(contents.answerMs ?? ANSWER_MS, caller.signal, noAnswer(), () => file.stat())).size;
   } catch (error) {
     if (error instanceof ObjectWriteError && error.code === "storage_write_too_large")
       return refuse(caller.locale, "TOO_LARGE", { bytes: limit });
@@ -233,11 +234,17 @@ export const openFile = async (caller: StorageCaller, id: string, contents = con
     versionId,
     size,
     async read(range) {
+      // Ends the wait for the first byte only. After it, the bytes may take as long as the reader needs.
+      const silent = new AbortController();
+      const timer = setTimeout(() => silent.abort(noAnswer()), contents.answerMs ?? ANSWER_MS);
+      const signal = caller.signal ? AbortSignal.any([caller.signal, silent.signal]) : silent.signal;
       try {
-        return ok(await started(contents.file(contentKey(contentId)).stream({ range, signal: caller.signal })));
+        return ok(await started(contents.file(contentKey(contentId)).stream({ range, signal })));
       } catch (error) {
         if (!caller.signal?.aborted) log.error("Reading the content of a file failed", { fileId: id, versionId, error });
         return refuse(caller.locale, "CONTENT_UNAVAILABLE");
+      } finally {
+        clearTimeout(timer);
       }
     },
   });

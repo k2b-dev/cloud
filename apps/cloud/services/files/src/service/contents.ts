@@ -1,15 +1,28 @@
 import { sql, storage } from "@k2b/cloud";
 import { coreSettings, logger, type ObjectStoreFile } from "@k2b/cloud/services";
+import { withNetworkDeadline } from "@k2b/cloud/services/network-transport";
 
 const log = logger("files:contents");
 
-const DELETION_BATCH = 100;
-const DELETION_CONCURRENCY = 8;
-const DELETION_BATCHES_PER_RUN = 10;
+/** A batch is deleted at the same time. It is small, because everything in it counts as tried before the first deletion. */
+const DELETION_BATCH = 8;
+const DELETION_BATCHES_PER_RUN = 125;
 const RETRY_MINUTES = [1, 5, 30, 120, 720];
 
-/** Where contents are: this application's private area of the object storage. Tests put a broken one in its place. */
-export type ContentStore = { file(key: string): Pick<ObjectStoreFile, "write" | "stat" | "stream" | "delete"> };
+/**
+ * How long object storage may be silent before a request to it counts as failed: until the first byte of a content, and
+ * until the answer to a question or a deletion. Well below the 240 seconds a request may take (`patiently`), so the person
+ * gets a message. It says nothing about how long the bytes of a content may flow.
+ */
+export const ANSWER_MS = 30_000;
+export const noAnswer = () => new DOMException("Object storage did not answer in time.", "TimeoutError");
+
+type StoreOf<Operation extends keyof ObjectStoreFile> = { file(key: string): Pick<ObjectStoreFile, Operation>; answerMs?: number };
+/**
+ * Where contents are: this application's private area of the object storage. Tests put a broken one in its place, and wait
+ * less for it (`answerMs`).
+ */
+export type ContentStore = StoreOf<"write" | "stat" | "stream" | "delete">;
 export const contentStore: ContentStore = storage;
 export const contentKey = (contentId: string) => `contents/${contentId}`;
 
@@ -24,8 +37,8 @@ export const announceContent = async (contentId: string): Promise<void> => {
 };
 
 /**
- * The part of a statement that takes the note back, with one row when the content is safe to use. There is none when the
- * deletion has begun, also when it failed: then nobody knows whether the content is still there.
+ * The part of a statement that takes the note back, with one row when the content is safe to use. There is none when a
+ * deletion has begun, however it ended: `beginDeletions` commits the attempt before object storage hears of it.
  */
 export const claimContent = (contentId: string) =>
   sql`DELETE FROM files.content_deletions WHERE content_id = ${contentId}::uuid AND attempts = 0 RETURNING content_id`;
@@ -40,76 +53,87 @@ const setDates = async (): Promise<void> => {
   await sql`UPDATE files.content_deletions SET due_at = queued_at + make_interval(days => ${days}::int) WHERE due_at IS NULL`;
 };
 
+type Note = { id: string; content_id: string };
+const idsOf = (notes: Note[]) =>
+  sql.array(
+    notes.map((note) => note.id),
+    "text",
+  );
+const removeNotes = (db: typeof sql, notes: Note[]) => db`DELETE FROM files.content_deletions WHERE id = ANY(${idsOf(notes)}::bigint[])`;
+
 /**
- * Deletes the contents that are due, that no version uses, and that no later row keeps longer, in bounded batches. Each
- * version that goes adds its own row and with it a later date: a backup from before the last one went needs the content
- * for the full delay after that. A deletion that fails stays queued with its error and is tried again, each time later.
+ * Takes the next notes that are due. Those whose content a version uses, or a later note keeps longer, are removed. The
+ * others get their attempt and the date of the next one. When this is committed, `claimContent` no longer takes them, so
+ * no version can come to use a content that is about to go, also when the run dies before it can say how it ended.
  *
  * A copy that adds a version to a content at the same moment holds the version it copies until it is stored
  * (`copyEntry`). So the one statement below, which sees one state, always finds the old version, the new one, or both.
  */
+const beginDeletions = () =>
+  sql.begin(async (tx) => {
+    const rows = await tx<Note[]>`
+      SELECT id::text, content_id FROM files.content_deletions WHERE due_at <= now()
+      ORDER BY due_at, id LIMIT ${DELETION_BATCH} FOR UPDATE SKIP LOCKED`;
+    if (rows.length === 0) return { taken: 0, kept: 0, begun: [] };
+    const ids = [...new Set(rows.map((row) => row.content_id))];
+    const used = new Set(
+      (
+        await tx<{ content_id: string }[]>`
+          SELECT content_id FROM files.versions WHERE content_id = ANY(${sql.array(ids, "uuid")}::uuid[])
+          UNION
+          SELECT content_id FROM files.content_deletions
+          WHERE content_id = ANY(${sql.array(ids, "uuid")}::uuid[]) AND (due_at IS NULL OR due_at > now())`
+      ).map((row) => row.content_id),
+    );
+    const begun = rows.filter((row) => !used.has(row.content_id));
+    await removeNotes(
+      tx,
+      rows.filter((row) => used.has(row.content_id)),
+    );
+    await tx`
+      UPDATE files.content_deletions SET attempts = attempts + 1, last_error = NULL, due_at = now() + make_interval(
+        mins => (${sql.array(RETRY_MINUTES.map(String), "text")}::int[])[LEAST(attempts + 1, ${RETRY_MINUTES.length}::int)])
+      WHERE id = ANY(${idsOf(begun)}::bigint[])`;
+    return { taken: rows.length, kept: used.size, begun };
+  });
+
+/**
+ * Deletes the contents that are due, that no version uses, and that no later row keeps longer, in bounded batches. Each
+ * version that goes adds its own row and with it a later date: a backup from before the last one went needs the content
+ * for the full delay after that. A deletion that fails, or whose end nobody wrote down, is tried again, each time later.
+ * No transaction is open while object storage works.
+ */
 export const sweepContents = async (
   input: { signal: AbortSignal; heartbeat?: () => Promise<unknown> },
-  contents: { file(key: string): Pick<ObjectStoreFile, "delete"> } = contentStore,
+  contents: StoreOf<"delete"> = contentStore,
 ) => {
   let deleted = 0;
   let kept = 0;
   let failed = 0;
   if (!input.signal.aborted) await setDates();
+  // After an abort, the contents that were not begun stay queued as they were and are due again in the next run.
   for (let batch = 0; batch < DELETION_BATCHES_PER_RUN && !input.signal.aborted; batch++) {
     await input.heartbeat?.();
-    const claimed = await sql.begin(async (tx) => {
-      const rows = await tx<{ id: string; content_id: string; attempts: number }[]>`
-        SELECT id::text, content_id, attempts FROM files.content_deletions WHERE due_at <= now()
-        ORDER BY due_at, id LIMIT ${DELETION_BATCH} FOR UPDATE SKIP LOCKED`;
-      if (rows.length === 0) return 0;
-      const ids = [...new Set(rows.map((row) => row.content_id))];
-      const used = new Set(
-        (
-          await tx<{ content_id: string }[]>`
-            SELECT content_id FROM files.versions WHERE content_id = ANY(${sql.array(ids, "uuid")}::uuid[])
-            UNION
-            SELECT content_id FROM files.content_deletions
-            WHERE content_id = ANY(${sql.array(ids, "uuid")}::uuid[]) AND (due_at IS NULL OR due_at > now())`
-        ).map((row) => row.content_id),
-      );
-      const errors = new Map<string, string>();
-      const unused = ids.filter((id) => !used.has(id));
-      const tried = new Set<string>();
-      for (let start = 0; start < unused.length && !input.signal.aborted; start += DELETION_CONCURRENCY) {
-        const group = unused.slice(start, start + DELETION_CONCURRENCY);
-        for (const id of group) tried.add(id);
-        await Promise.all(
-          group.map((id) =>
-            contents
-              .file(contentKey(id))
-              .delete()
-              .catch((error: unknown) => {
-                errors.set(id, error instanceof Error ? error.name : "delete_failed");
-              }),
-          ),
-        );
-      }
-      kept += used.size;
-      deleted += tried.size - errors.size;
-      failed += errors.size;
-      // After an abort, contents that were not tried stay queued as they were and are due again in the next run.
-      const done = rows.filter((row) => used.has(row.content_id) || (tried.has(row.content_id) && !errors.has(row.content_id)));
-      const retry = rows.flatMap((row) => {
-        const error = errors.get(row.content_id);
-        return error ? [{ id: row.id, error, minutes: RETRY_MINUTES[Math.min(row.attempts, RETRY_MINUTES.length - 1)] ?? 720 }] : [];
-      });
-      await tx`DELETE FROM files.content_deletions WHERE id = ANY(${sql.array(
-        done.map((row) => row.id),
-        "text",
-      )}::bigint[])`;
-      for (const { id, error, minutes } of retry)
-        await tx`
-          UPDATE files.content_deletions SET attempts = attempts + 1, last_error = ${error}, due_at = now() + make_interval(mins => ${minutes}::int)
-          WHERE id = ${id}::bigint`;
-      return rows.length;
-    });
-    if (claimed < DELETION_BATCH) break;
+    const { taken, kept: used, begun } = await beginDeletions();
+    kept += used;
+    const gone: Note[] = [];
+    const errors: { notes: Note[]; error: string }[] = [];
+    await Promise.all(
+      [...Map.groupBy(begun, (note) => note.content_id)].map(async ([id, notes]) => {
+        try {
+          await withNetworkDeadline(contents.answerMs ?? ANSWER_MS, undefined, noAnswer(), () => contents.file(contentKey(id)).delete());
+          gone.push(...notes);
+          deleted++;
+        } catch (error) {
+          errors.push({ notes, error: error instanceof Error ? error.name : "delete_failed" });
+          failed++;
+        }
+      }),
+    );
+    await removeNotes(sql, gone);
+    for (const { notes, error } of errors)
+      await sql`UPDATE files.content_deletions SET last_error = ${error} WHERE id = ANY(${idsOf(notes)}::bigint[])`;
+    if (taken < DELETION_BATCH) break;
   }
   if (failed > 0) log.error("Deleting contents from object storage failed; a later run tries them again", { failed });
   return { deleted, kept, failed };

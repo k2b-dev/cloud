@@ -13,7 +13,7 @@ import {
   request,
   send,
 } from "../api/storages.test-fixture";
-import { type ContentStore, contentKey, contentStore, sweepContents } from "./contents";
+import { ANSWER_MS, type ContentStore, contentKey, contentStore, sweepContents } from "./contents";
 import { contentsOf, incomingOf, memoryStore, queued, wait } from "./contents.test-fixture";
 import { createFile as createFileIn, openFile, replaceFile as replaceFileIn } from "./files";
 import { createFingerprint } from "./fingerprint";
@@ -68,6 +68,20 @@ const interrupted = (between: () => Promise<unknown>, end: "completes" | "breaks
       },
     }),
   };
+};
+/** Runs the fixture of the same name until it dies. */
+const killed = async (work: Record<string, unknown>) => {
+  const child = Bun.spawn([process.execPath, `${import.meta.dir}/contents-killed.test-fixture.ts`, JSON.stringify(work)], {
+    // The fixtures of the child take its database from here.
+    env: { ...process.env, CLOUD_TEST_DATABASE_URL: process.env.DATABASE_URL },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  await child.exited;
+  expect({ signal: child.signalCode, error: child.signalCode ? "" : await new Response(child.stderr).text() }).toEqual({
+    signal: "SIGKILL",
+    error: "",
+  });
 };
 
 suite("Contents of files", () => {
@@ -233,6 +247,87 @@ suite("Contents of files", () => {
     }
   });
 
+  test("an upload that takes nearly a day is stored, although the cleanup runs meanwhile", async () => {
+    const { owner, caller, storage } = await setUp();
+    const file = await createFile(owner, storage, "a.txt", "one");
+    const late = storeWith((stored) => ({
+      async stat() {
+        const answer = await stored.stat();
+        await sql`UPDATE files.content_deletions SET due_at = now() + interval '1 minute'`;
+        expect(await sweep()).toEqual({ deleted: 0, kept: 0, failed: 0 });
+        return answer;
+      },
+    }));
+    const created = await createFileIn(caller, storage, { name: "b.txt" }, incomingOf("two"), late);
+    const replaced = await replaceFileIn(caller, file.id, { version: file.version!.id }, incomingOf("three"), late);
+    if (!created.ok || !replaced.ok) throw new Error("An upload was refused");
+    expect(await queued()).toEqual([]);
+    expect(await sweep()).toEqual({ deleted: 0, kept: 0, failed: 0 });
+    expect(await (await download(owner, created.data.id)).text()).toBe("two");
+    expect(await (await download(owner, file.id)).text()).toBe("three");
+  });
+
+  test("no version uses a content that the cleanup deletes, also when the cleanup never writes down that it did", async () => {
+    const { owner, caller, storage } = await setUp();
+    const file = await createFile(owner, storage, "a.txt", "one");
+    // Each deletes the overdue content of an upload that has everything in object storage, but no version yet.
+    const cleanups: Record<string, (ended: Promise<unknown>) => Promise<unknown>> = {
+      "loses its connections to the database": () =>
+        sweep({
+          file: (key) => ({
+            async delete() {
+              await contentStore.file(key).delete();
+              await sql`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()`;
+            },
+          }),
+        }).catch(() => {}),
+      "is killed": () => killed({}),
+      "is still at it when the upload ends": async (ended) => {
+        const gone = Promise.withResolvers<void>();
+        const running = sweep({
+          file: (key) => ({
+            async delete() {
+              await contentStore.file(key).delete();
+              gone.resolve();
+              await ended;
+            },
+          }),
+        });
+        await gone.promise;
+        return { running };
+      },
+    };
+    for (const [name, cleanup] of Object.entries(cleanups))
+      for (const [kind, run] of [
+        ["create", (store: ContentStore) => createFileIn(caller, storage, { name: "x" }, incomingOf("content"), store)],
+        ["replace", (store: ContentStore) => replaceFileIn(caller, file.id, { version: file.version!.id }, incomingOf("content"), store)],
+      ] as const) {
+        const ended = Promise.withResolvers<void>();
+        let object: ReturnType<typeof objectStorage.file> | undefined;
+        let cleaning: unknown;
+        const overdue = storeWith((stored) => ({
+          async stat() {
+            const answer = await stored.stat();
+            object = objectStorage.file(contentKey((await queued())[0]!.content_id));
+            await wait(2);
+            cleaning = await cleanup(ended.promise);
+            expect(await object.exists()).toBeFalse();
+            return answer;
+          },
+        }));
+        const result = await run(overdue);
+        ended.resolve();
+        await (cleaning as { running?: Promise<unknown> } | undefined)?.running;
+        expect({ name, kind, result }).toMatchObject({ name, kind, result: { ok: false, error: { code: "EXPIRED" } } });
+        expect(await namesIn(owner, storage)).toEqual(["a.txt"]);
+        expect(await (await download(owner, file.id)).text()).toBe("one");
+        // Whatever note is left, a later run finishes the work.
+        await wait(2);
+        expect(await sweep()).toMatchObject({ kept: 0, failed: 0 });
+        expect(await queued()).toEqual([]);
+      }
+  });
+
   test("a content whose deletion has begun is not used, also when the deletion failed", async () => {
     const { owner, caller, storage } = await setUp();
     const begun = storeWith((file) => ({
@@ -269,20 +364,7 @@ suite("Contents of files", () => {
   test("a process that is killed after the upload leaves a note, and the content is deleted", async () => {
     const { owner, caller, storage } = await setUp();
     const { signal: _, ...known } = caller;
-    const child = Bun.spawn(
-      [process.execPath, `${import.meta.dir}/contents-killed.test-fixture.ts`, JSON.stringify({ caller: known, folderId: storage })],
-      {
-        // The fixtures of the child take its database from here.
-        env: { ...process.env, CLOUD_TEST_DATABASE_URL: process.env.DATABASE_URL },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    await child.exited;
-    expect({ signal: child.signalCode, error: child.signalCode ? "" : await new Response(child.stderr).text() }).toEqual({
-      signal: "SIGKILL",
-      error: "",
-    });
+    await killed({ caller: known, folderId: storage });
     const [note] = await queued();
     const object = objectStorage.file(contentKey(note!.content_id));
     expect(await object.text()).toBe("never seen");
@@ -606,6 +688,23 @@ suite("Contents that nobody needs", () => {
     expect(await sweepContents({ signal: stop.signal }, stopping)).toEqual({ deleted: 0, kept: 0, failed: 0 });
   });
 
+  test("no transaction is open while object storage deletes, and what was begun counts as tried", async () => {
+    await due(9);
+    const seen: unknown[] = [];
+    const watched = {
+      file: () => ({
+        async delete() {
+          const [row] = await sql`
+            SELECT (SELECT COUNT(*)::int FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%') AS open,
+              (SELECT COUNT(*)::int FROM files.content_deletions WHERE attempts = 0) AS untouched`;
+          seen.push({ ...row });
+        },
+      }),
+    };
+    expect(await sweep(watched)).toEqual({ deleted: 9, kept: 0, failed: 0 });
+    expect(seen).toEqual([...Array(8).fill({ open: 0, untouched: 1 }), { open: 0, untouched: 0 }]);
+  });
+
   test("two runs at the same time share the work", async () => {
     const ids = await due(250);
     const tried: string[] = [];
@@ -669,5 +768,105 @@ suite("An object storage that takes long to answer", () => {
       const { status, body } = await response.then(async (got) => ({ status: got.status, body: (await got.json()) as { code: string } }));
       expect({ path, status, code: body.code, seconds }).toEqual({ path, status: 503, code, seconds: 10 });
     }
+  });
+});
+
+suite("An object storage that never answers", () => {
+  // It accepts every connection. With an upload it goes along, so that the question after it is the first to wait.
+  const asked: string[] = [];
+  let sends = "";
+  const silent = Bun.serve({
+    port: 0,
+    idleTimeout: 0,
+    async fetch(request) {
+      asked.push(request.method);
+      if (request.method === "PUT") return new Response(null, { headers: { etag: '"1"' } });
+      if (request.method === "GET" && sends) {
+        const [first, ...rest] = sends;
+        const range = { "content-range": `bytes 0-${sends.length - 1}/${sends.length}`, "content-length": String(sends.length) };
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(bytesOf(first!));
+            await Bun.sleep(4 * answerMs);
+            controller.enqueue(bytesOf(rest.join("")));
+            controller.close();
+          },
+        });
+        return new Response(body, { status: 206, headers: range });
+      }
+      return new Promise<Response>(() => {});
+    },
+  });
+  silent.unref();
+  afterAll(() => silent.stop(true));
+  useObjectStorage({ "storage.endpoint": `http://127.0.0.1:${silent.port}` });
+  beforeEach(async () => {
+    asked.length = 0;
+    sends = "";
+    await sql`DELETE FROM files.content_deletions`;
+  });
+  const answerMs = 250;
+  const impatient: ContentStore = { file: (key) => contentStore.file(key), answerMs };
+  const existing = async (storage: string, size: number) => {
+    const [id, version] = [crypto.randomUUID(), crypto.randomUUID()];
+    await sql`
+      WITH entry AS (
+        INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
+        VALUES (${id}::uuid, ${storage}::uuid, ${storage}::uuid, 'a.txt', ${version}::uuid)
+      )
+      INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
+      VALUES (${id}::uuid, ${version}::uuid, gen_random_uuid(), ${size}::bigint, sha256(''))`;
+    return { id, version };
+  };
+
+  test("the limit lies between a slow answer and the end of the request", () => {
+    expect(ANSWER_MS).toBeGreaterThan(15_000);
+    expect(ANSWER_MS).toBeLessThanOrEqual(60_000);
+    expect(contentStore.answerMs ?? ANSWER_MS).toBe(ANSWER_MS);
+  });
+
+  test("a download, whole or in part, ends with a message", async () => {
+    const { caller, storage } = await setUp();
+    const { id } = await existing(storage, 3);
+    // Without a signal of the caller too, as for somebody who waits patiently.
+    const { signal: _, ...alone } = caller;
+    for (const reader of [caller, alone])
+      for (const range of [
+        { start: 0, endExclusive: 3 },
+        { start: 1, endExclusive: 2 },
+      ]) {
+        const opened = await openFile(reader, id, impatient);
+        if (!opened.ok) throw new Error("Opening failed");
+        expect(await opened.data.read(range)).toMatchObject({ ok: false, error: { code: "CONTENT_UNAVAILABLE", status: 503 } });
+      }
+    expect(asked).toEqual(["GET", "GET", "GET", "GET"]);
+  });
+
+  test("a download that has begun is not cut off, however slowly it goes on", async () => {
+    const { caller, storage } = await setUp();
+    sends = "content";
+    const { id } = await existing(storage, sends.length);
+    const opened = await openFile(caller, id, impatient);
+    const content = opened.ok && (await opened.data.read({ start: 0, endExclusive: sends.length }));
+    if (!content || !content.ok) throw new Error("Reading failed");
+    expect(await new Response(content.data).text()).toBe(sends);
+  });
+
+  test("an upload and a replacement that arrived completely end with a message, and leave a note", async () => {
+    const { owner, caller, storage } = await setUp();
+    const { id, version } = await existing(storage, 3);
+    const refused = { ok: false, error: { code: "STORE_UNAVAILABLE", status: 503 } };
+    expect(await createFileIn(caller, storage, { name: "b.txt" }, incomingOf("two"), impatient)).toMatchObject(refused);
+    expect(await replaceFileIn(caller, id, { version }, incomingOf("two"), impatient)).toMatchObject(refused);
+    expect(asked).toEqual(["PUT", "HEAD", "PUT", "HEAD"]);
+    expect(await namesIn(owner, storage)).toEqual(["a.txt"]);
+    expect(new Set((await queued()).map((note) => note.content_id)).size).toBe(2);
+  });
+
+  test("a deletion counts as failed and is tried again", async () => {
+    await sql`INSERT INTO files.content_deletions (content_id, due_at) VALUES (gen_random_uuid(), now())`;
+    expect(await sweep(impatient)).toEqual({ deleted: 0, kept: 0, failed: 1 });
+    expect(asked).toEqual(["DELETE"]);
+    expect(await queued()).toMatchObject([{ attempts: 1, last_error: "TimeoutError" }]);
   });
 });
