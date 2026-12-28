@@ -1561,7 +1561,8 @@ a popover: they keep the text edge there, as a field does. Put them in
 `Inline wrap` to share a line.
 Give it a `label`, optional `description` and one of `icon`, `visual` or
 `picture` (above the words, drawn from `Picture`; every tile of the group has
-one or none has).
+one or none has). A `description` that can change names its other sentence in
+`reserve`, so the tile keeps its height.
 Destinations use `href`, optionally `onNavigate` and `current`. Actions
 use `onClick` and may expose `pressed`.
 
@@ -1706,7 +1707,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
-  server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
+  server's page on, and grows with its words up to ten lines, then scrolls;
+  with `still` it keeps its `rows` and scrolls inside, for a short note in a
+  dialog where nothing may move), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
   `onKeyDown` (Enter to search, Escape to clear; while
   `isComposingKey(event)` from `@k2b/stdlib/browser` is true, Enter
   belongs to the input method and must not search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
@@ -2016,7 +2019,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   technology. `cards` (one to choose) shows options that need a line each
   to tell them apart, such as the template of a new base, as cards two to
   a row: an option adds `mark` (`{ icon, color }`, 28 px) and `meta` (a
-  quiet line that wraps, never cut); the point stands at the card's end and
+  quiet line that wraps, never cut; where an option below can change that line,
+  the other line goes in `reserve`, so the card keeps its height); the point stands at the card's end and
   the chosen card has the accent's edge. On the phone the cards are one
   list of 56 px rows, the chosen row tinted. They stay radio points: one Tab
   stop, arrows move, the form sends the value. An option's `picture`
@@ -2838,7 +2842,12 @@ spacing and level-three section headings.
   middle, in the shape of `UnsavedBar` (across the pane on the phone, where
   the floating main action gives way). Put it last in the `Pane` of the list, also while
   nothing is chosen: its room stays at the end of the list, so nothing
-  moves when it comes. Below 600 px of the pane the actions keep their
+  moves when it comes. A column of a split fades its end while more lies
+  below. While entries are chosen, the column at whose bottom the bar stands
+  does not fade, so the bar keeps its colour: the list's own column, or the
+  column around the pane or split that holds the list. Deeper nesting, such
+  as a split in a split inside a column, still fades the bar.
+  Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
   deed that destroys stands best in `more`, `danger`, and asks first; on the solid
   bar an action with `danger` keeps the bar's ink and is red in the "…". While

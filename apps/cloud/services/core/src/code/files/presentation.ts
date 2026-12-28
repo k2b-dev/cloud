@@ -11,6 +11,17 @@ export const generatedFilePresentation = {
       text: "Text für die unveränderte UTF-8-Ausgabe ohne zusätzliches Byte-Reihenfolge-Zeichen.",
     },
   },
+  "file.text.from-pieces.v1": {
+    title: "Textdatei in Stücken erstellen",
+    description:
+      "Für Skripte: Text, der Stück für Stück ankommt, als eine vorübergehende UTF-8-Datei schreiben, auch größer als ein einzelner Aufruf.",
+    input: {
+      name: outputName,
+      mediaType:
+        "text/plain, text/csv, text/markdown, application/xml oder application/json; optional charset=utf-8. Die Datei wird als UTF-8 kodiert.",
+      pieces: "Textstücke in ihrer Reihenfolge. Ein Skript übergibt einen Generator oder eine Liste; das SDK speichert die Stücke zuerst.",
+    },
+  },
   "file.pdf.render.v1": {
     title: "PDF erstellen",
     description: "Offline-HTML als vorübergehende PDF-Datei erzeugen. Speichern oder Senden ist eine eigene Action.",
@@ -38,6 +49,17 @@ export const generatedFilePresentation = {
     input: {
       name: outputName,
       rows: "Zeilen aus einfachen Zellen; die Spalten folgen der Reihenfolge ihres ersten Auftretens.",
+      delimiter: "Spaltentrenner; ohne Angabe Semikolon. Bei Komma als Trenner verwenden Dezimalzahlen einen Punkt.",
+      bom: "UTF-8-Byte-Reihenfolge-Markierung am Dateianfang ausgeben; ohne Angabe aktiviert.",
+    },
+  },
+  "file.sheet.rows-to-csv.v1": {
+    title: "CSV in Stücken erstellen",
+    description:
+      "Für Skripte: Zeilen, die einzeln ankommen, als eine vorübergehende CSV-Datei schreiben, im Format von file.sheet.to-csv.v1.",
+    input: {
+      name: outputName,
+      rows: "CSV-Zeilen in ihrer Reihenfolge. Ein Skript übergibt einen Generator oder eine Liste; das SDK speichert die Zeilen zuerst.",
       delimiter: "Spaltentrenner; ohne Angabe Semikolon. Bei Komma als Trenner verwenden Dezimalzahlen einen Punkt.",
       bom: "UTF-8-Byte-Reihenfolge-Markierung am Dateianfang ausgeben; ohne Angabe aktiviert.",
     },

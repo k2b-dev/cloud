@@ -2,7 +2,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { type DecorateBody, escapeHtml, makeOpener, mapHtmlText, TAG_REGEX } from "@k2b/editor/markdown";
 import { swapPage } from "@k2b/ssr/nav";
-import type { TableHost } from "@k2b/ui/text-editor";
+import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
 import type { Table } from "@k2b/ui/text-editor/model";
 import { tagTone } from "../../../lib/tag-tone";
 import { notebookWorkspaceMessages } from "../../[id]/messages";
@@ -28,8 +28,11 @@ export const tagOccurrences = (text: string, excluded: (from: number, to: number
   return found;
 };
 
-/** Where a tag inside a rendered block stands in the note: the tag's own start and the block of text around it. */
-type TagSource = { from: number; start: number; end: number };
+/**
+ * Where a tag inside a rendered block stands: from the start of the block's text, and how long that text is. A notice is
+ * drawn again when it moves, so it also says where it starts in the note. A table cell stays drawn and is looked up.
+ */
+type TagSource = { offset: number; length: number; start?: number };
 
 const messages = (locale: string) => notebookWorkspaceMessages.resolve([locale]).t;
 const buttonHtml = (name: string, label: string, icon: string, text = "") =>
@@ -43,7 +46,7 @@ export const tagGroupEndHtml = (locale: string) => `<span class="k2-ui nb-inline
 export const inlineTagHtml = (notebookId: string, tag: string, locale: string, group?: readonly string[], source?: TagSource) => {
   const t = messages(locale);
   const place = source
-    ? ` data-from="${source.from}" data-start="${source.start}" data-end="${source.end}"${group ? ` data-group="${escapeHtml(group.join(" "))}"` : ""}`
+    ? `${source.start === undefined ? "" : ` data-from="${source.start + source.offset}"`} data-offset="${source.offset}" data-length="${source.length}"${group ? ` data-group="${escapeHtml(group.join(" "))}"` : ""}`
     : "";
   return `<span class="k2-ui nb-inline-tag" contenteditable="false" data-tone="${tagTone(tag)}"${place}><a class="cm-tag-pill" href="/app/notebooks/${escapeHtml(notebookId)}/tags/${encodeURIComponent(tag)}" title="${escapeHtml(t.showNotesWithTag({ tag }))}">#${escapeHtml(tag)}</a>${buttonHtml("cm-tag-remove", t.removeInlineTag({ tag }), "x")}${group ? addTagHtml(locale) : ""}</span>`;
 };
@@ -61,8 +64,17 @@ const connectButton = (el: HTMLButtonElement, action: () => void) => {
   };
 };
 
-/** The tag's link and its remove button. A tag of the text itself passes its editor; one in a rendered block finds it. */
-export const connectInlineTag = (span: HTMLElement, notebookId: string, tag: string, editor?: EditorView) => {
+/**
+ * The tag's link and its remove button. A tag of the text itself passes its editor; one in a rendered block finds it. A
+ * tag in a table cell passes where the text of its cell starts now.
+ */
+export const connectInlineTag = (
+  span: HTMLElement,
+  notebookId: string,
+  tag: string,
+  source?: EditorView | ((view: EditorView) => number | undefined),
+) => {
+  const editor = source instanceof EditorView ? source : undefined;
   const link = span.querySelector<HTMLAnchorElement>("a.cm-tag-pill")!;
   const open = () => void swapPage(link.href);
   if (editor) makeOpener(link, editor, open);
@@ -80,16 +92,19 @@ export const connectInlineTag = (span: HTMLElement, notebookId: string, tag: str
   }
 
   // The decoration may have moved since it was created. Resolve its current
-  // source only on activation. A rendered block is rebuilt when its source moves.
+  // source only on activation. A notice is rebuilt when its source moves.
   const current = () => {
     const root = span.closest<HTMLElement>(".cm-editor");
     const view = root && EditorView.findFromDOM(root);
     if (!view || !span.isConnected || view.state.readOnly) return;
     const { doc } = view.state;
-    const from = editor ? view.posAtDOM(span) : Number(span.dataset.from);
+    const offset = editor ? 0 : Number(span.dataset.offset);
+    const start = editor ? view.posAtDOM(span) : typeof source === "function" ? source(view) : Number(span.dataset.from) - offset;
+    if (start === undefined) return;
+    const from = start + offset;
     const to = from + tag.length + 1;
     if (doc.sliceString(from, to).toLowerCase() !== "#" + tag) return;
-    const bounds = editor ? doc.lineAt(from) : { from: Number(span.dataset.start), to: Number(span.dataset.end) };
+    const bounds = editor ? doc.lineAt(from) : { from: start, to: start + Number(span.dataset.length) };
     return { view, doc, from, to, bounds };
   };
   connectButton(span.querySelector<HTMLButtonElement>(".cm-tag-remove")!, () => {
@@ -125,36 +140,40 @@ export const connectAddTag = (
 // A notice and an unfocused cell are block widgets. Work on the already
 // rendered text, keeping formatting, links and code intact. The source, not
 // the displayed width of an escaped pipe or a bold span, gives the offsets.
+const drawTags = (notebookId: string, locale: string, body: string, raw: string, start?: number): string => {
+  if (!raw.includes("#")) return body;
+  const protectedSpans = Array.from(raw.matchAll(/`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)/g));
+  const occurrences = tagOccurrences(raw, (from) => protectedSpans.some((m) => m.index <= from && from < m.index + m[0].length));
+  // A table cell links its tags already; here the tag takes the link's place.
+  const plain = body.replace(/<a [^>]*class="cm-tag-pill[^"]*"[^>]*>([^<]*)<\/a>/g, "$1");
+  const found: string[] = [];
+  const html = mapHtmlText(plain, /^<(?:code|a)[\s>]/, (text) => {
+    let drawn = "";
+    let last = 0;
+    for (const m of text.matchAll(TAG_REGEX)) {
+      const at = m.index + m[1]!.length;
+      const name = m[2]!.toLowerCase();
+      const match = occurrences[found.push(name) - 1];
+      if (match?.name !== name) continue;
+      drawn +=
+        escapeHtml(text.slice(last, at)) +
+        inlineTagHtml(notebookId, name, locale, match.group, { offset: match.from, length: raw.length, start });
+      last = at + name.length + 1;
+    }
+    return last ? drawn + escapeHtml(text.slice(last)) : null;
+  });
+  // An unsupported rendering must never edit a different occurrence.
+  return found.length === occurrences.length && found.every((name, i) => name === occurrences[i]!.name) ? html : body;
+};
+
+const connectTags = (notebookId: string, body: HTMLElement, cellStart?: (view: EditorView) => number | undefined) => {
+  for (const span of body.querySelectorAll<HTMLElement>(".nb-inline-tag"))
+    connectInlineTag(span, notebookId, span.querySelector(".cm-tag-pill")!.textContent!.slice(1), cellStart);
+};
+
 export const tagBody = (notebookId: string, locale: () => string): DecorateBody => ({
-  html: (body, raw, start) => {
-    if (!raw.includes("#")) return body;
-    const protectedSpans = Array.from(raw.matchAll(/`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)/g));
-    const occurrences = tagOccurrences(raw, (from) => protectedSpans.some((m) => m.index <= from && from < m.index + m[0].length));
-    // A table cell links its tags already; here the tag takes the link's place.
-    const plain = body.replace(/<a [^>]*class="cm-tag-pill[^"]*"[^>]*>([^<]*)<\/a>/g, "$1");
-    const found: string[] = [];
-    const html = mapHtmlText(plain, /^<(?:code|a)[\s>]/, (text) => {
-      let drawn = "";
-      let last = 0;
-      for (const m of text.matchAll(TAG_REGEX)) {
-        const at = m.index + m[1]!.length;
-        const name = m[2]!.toLowerCase();
-        const match = occurrences[found.push(name) - 1];
-        if (match?.name !== name) continue;
-        drawn +=
-          escapeHtml(text.slice(last, at)) +
-          inlineTagHtml(notebookId, name, locale(), match.group, { from: start + match.from, start, end: start + raw.length });
-        last = at + name.length + 1;
-      }
-      return last ? drawn + escapeHtml(text.slice(last)) : null;
-    });
-    // An unsupported rendering must never edit a different occurrence.
-    return found.length === occurrences.length && found.every((name, i) => name === occurrences[i]!.name) ? html : body;
-  },
-  connect: (body) => {
-    for (const span of body.querySelectorAll<HTMLElement>(".nb-inline-tag"))
-      connectInlineTag(span, notebookId, span.querySelector(".cm-tag-pill")!.textContent!.slice(1));
-  },
+  html: (body, raw, start) => drawTags(notebookId, locale(), body, raw, start),
+  connect: (body) => connectTags(notebookId, body),
 });
 
 type CellPresentation = {
@@ -162,18 +181,24 @@ type CellPresentation = {
   connectCell: (element: HTMLElement) => void;
 };
 
+const cellIn = (table: Table, row: number, column: number) => table.lines[row === 0 ? 0 : row + 1]?.cells[column];
+
 /** A table's cells with the note's tags, as HTML and as the grid's `renderCell`. */
 export const taggedCells = (notebookId: string, locale: () => string, cells: CellPresentation) => {
-  const tags = tagBody(notebookId, locale);
   const cellHtml = (raw: string, table: Table, row: number, column: number) => {
     const html = cells.cellHtml(raw, table, row, column);
-    const cell = raw.startsWith("=") ? undefined : table.lines[row === 0 ? 0 : row + 1]?.cells[column];
-    return cell ? tags.html(html, raw, cell.from) : html;
+    return !raw.startsWith("=") && cellIn(table, row, column) ? drawTags(notebookId, locale(), html, raw) : html;
   };
   const renderCell: NonNullable<TableHost["renderCell"]> = (element, raw, table, row, column) => {
     element.innerHTML = cellHtml(raw, table, row, column);
     cells.connectCell(element);
-    tags.connect(element);
+    // Every edit asks for the cell again, and an equal one stays. An edit may have moved it, so its place is looked up.
+    connectTags(notebookId, element, (view) => {
+      const wrap = element.closest<HTMLElement>(".k2b-ste-table");
+      const start = wrap && view.posAtDOM(wrap);
+      const drawn = tablesIn(view.state).find(({ from }) => from === start);
+      return drawn && cellIn(drawn, row, column)?.from;
+    });
   };
   return { cellHtml, renderCell };
 };

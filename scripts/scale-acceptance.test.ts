@@ -24,7 +24,7 @@ import {
   SCALED_APPS,
   scaleKeySecrets,
 } from "./scale-acceptance";
-import { appIds } from "./workspace";
+import { releasedAppIds } from "./workspace";
 
 test("the scale Notebooks client speaks the current generation-fenced room protocol", () => {
   const { ClientMessageSchema } = createSharedTextRoomSchemas({ ...notebooksYjs, documentId: z.string() });
@@ -271,7 +271,7 @@ describe("scale acceptance configuration", () => {
     expect(dockerEnvironment({})).toEqual({});
   });
   test("selected apps and gateway belong to this workspace", () => {
-    for (const app of ["gateway", ...SCALED_APPS]) expect(appIds()).toContain(app);
+    for (const app of ["gateway", ...SCALED_APPS]) expect(releasedAppIds()).toContain(app);
     expect(SCALED_APPS).toEqual(["core", "mail", "chat", "notebooks"]);
   });
 });

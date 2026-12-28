@@ -101,8 +101,10 @@ describe("built-in Capability presentation", () => {
       "file.finance.datev.v1",
       "file.finance.sepa.v1",
       "file.pdf.render.v1",
+      "file.sheet.rows-to-csv.v1",
       "file.sheet.to-csv.v1",
       "file.sheet.to-ods.v1",
+      "file.text.from-pieces.v1",
       "file.text.from-text.v1",
     ]);
 

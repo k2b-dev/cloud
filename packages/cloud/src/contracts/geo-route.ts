@@ -12,7 +12,9 @@ export const GeoRouteOptionsSchema = z
       .optional()
       .describe("Preferences, not prohibitions; tolls/highways require car. Each preference costs extra."),
   })
-  .strict();
+  .strict()
+  // The route, its legs and its changes carry options; projections publish them once under `$defs`.
+  .meta({ id: "GeoRouteOptions" });
 export const GeoRouteStopSchema = z
   .object({
     id: stopId,

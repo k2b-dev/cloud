@@ -103,6 +103,11 @@ const drawn = (page: Page, count: number) =>
   page.waitForFunction((count) => document.querySelectorAll(".pdf-grid img").length >= count, count, { timeout: 30_000 });
 
 /** As the shortcut itself decides between the two keys. */
+/**
+ * The notices with this text, wherever the tool writes them. A search by the text alone also finds, for a moment, the copy
+ * that only a screen reader gets, and two matches end the test.
+ */
+const noticeText = (page: Page, text: string | RegExp) => page.locator('.k2-toasts, [data-k2-part="Notice"]').getByText(text);
 const undoKey = async (page: Page) => ((await page.evaluate(() => /mac/i.test(navigator.userAgent))) ? "Meta+z" : "Control+z");
 
 const save = async (page: Page) => {
@@ -447,8 +452,7 @@ test("what was downloaded is not called lost, until the pages change again", asy
     await openLetters(page, open);
     await save(page);
     await download(page);
-    // the toast, which a screen reader also hears
-    await page.getByText("PDF downloaded").first().waitFor();
+    await noticeText(page, "PDF downloaded").waitFor();
     const warns = () =>
       page.evaluate(() => {
         const event = new Event("beforeunload", { cancelable: true });
@@ -498,7 +502,7 @@ test("of several files none opens, a file that is no PDF is named, and the open 
       await page.getByRole("button", { name: "Close" }).click();
     }
     await drop(page, [photo]);
-    await page.getByText("photo.jpg is not a PDF file.").waitFor();
+    await noticeText(page, "photo.jpg is not a PDF file.").waitFor();
     expect(await order(page)).toBe("a2 a1 a3 a4 a5");
     // the change is still there to be taken back
     await page.getByRole("button", { name: "Undo" }).click();
@@ -546,10 +550,10 @@ test("a protected or broken file is named while the open one stays, and a form k
     await open("form.pdf", await fixtures.form("FORM"));
     await tiles(page).first().waitFor();
     await open("secret.pdf", await fixtures.protectedByPassword());
-    await page.getByText(/^secret\.pdf opens only with a password/).waitFor();
+    await noticeText(page, /^secret\.pdf opens only with a password/).waitFor();
     await open("cut.pdf", await fixtures.cutOff());
-    await page.getByText(/^cut\.pdf is damaged or cut off/).waitFor();
-    expect(await page.getByText(/^secret\.pdf/).count()).toBe(0);
+    await noticeText(page, /^cut\.pdf is damaged or cut off/).waitFor();
+    expect(await noticeText(page, /^secret\.pdf/).count()).toBe(0);
     expect(await order(page)).toBe("form1");
     await tiles(page).first().focus();
     await page.keyboard.press("r");
@@ -1102,7 +1106,7 @@ test("another file, a cancel, an error and a save leave nothing open", async () 
     await page.getByRole("button", { name: "Cancel" }).click();
     await comesTo(page, oneFile(5));
     await open("cut.pdf", await fixtures.cutOff());
-    await page.getByText(/^cut\.pdf is damaged/).waitFor();
+    await noticeText(page, /^cut\.pdf is damaged/).waitFor();
     await comesTo(page, oneFile(5));
     await tiles(page).first().focus();
     await page.keyboard.press("r");
@@ -1136,7 +1140,8 @@ const namesWhole = async (page: Page, part: string, where: string) => {
     const found: string[] = [];
     let written = 0;
     for (const element of document.querySelectorAll<HTMLElement>("body *")) {
-      if (!element.checkVisibility() || element.closest("script, style")) continue;
+      // the copy of a notice that only a screen reader gets is written nowhere
+      if (!element.checkVisibility() || element.closest("script, style, [data-k2b-live], [data-ui-sdk-announcer]")) continue;
       const own =
         element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement
           ? element.value
@@ -1169,7 +1174,7 @@ test("long names without a space stand whole on a phone, in every notice, with t
     await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, init }, async ({ page, open }) => {
       const notice = async (start: string, bytes: Uint8Array, text: string) => {
         await open(long(start, length), bytes);
-        await page.getByText(text).waitFor();
+        await noticeText(page, text).waitFor();
         await settled(page);
         await namesWhole(page, `${start}_`, `${length}: ${text}`);
         expect((await measureV2Layout(page)).problems, `${length}: ${text}`).toEqual([]);
@@ -1182,7 +1187,7 @@ test("long names without a space stand whole on a phone, in every notice, with t
       await notice("Geheim", await fixtures.protectedByPassword(), "opens only with a password");
       await notice("Absturz", await fixtures.words(["A1"]), "could not be processed. Try again.");
       await drop(page, [{ name: long("Foto", length).replace(".pdf", ".jpg"), type: "image/jpeg" }]);
-      await page.getByText("is not a PDF file").waitFor();
+      await noticeText(page, "is not a PDF file").waitFor();
       await settled(page);
       await namesWhole(page, "Foto_", `${length}: no PDF`);
       await tiles(page).first().focus();
@@ -1226,7 +1231,7 @@ test("nothing is cut off and the grid starts and ends where the other parts do",
           await page.keyboard.press("Escape");
           // the same for what comes with a refused file and in the save dialog
           await open("cut.pdf", await fixtures.cutOff());
-          await page.getByText(/^cut\.pdf is damaged/).waitFor();
+          await noticeText(page, /^cut\.pdf is damaged/).waitFor();
           await settled(page);
           await fingerSized(page, `${where} refused file`);
           await save(page);
@@ -1351,7 +1356,7 @@ test("while something stands in front of the pages, no key changes them", async 
     await page.getByRole("button", { name: "Search tools" }).first().hover();
     await page.locator(".k2-tip").filter({ hasText: "Search tools" }).waitFor();
     await drop(page, [{ name: "photo.jpg", type: "image/jpeg" }]);
-    await page.getByText("photo.jpg is not a PDF file.").waitFor();
+    await noticeText(page, "photo.jpg is not a PDF file.").waitFor();
     await page.keyboard.press(key);
     expect(await order(page)).toBe("a1 a2 a3 a4 a5");
   });

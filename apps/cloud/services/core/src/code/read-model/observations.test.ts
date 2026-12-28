@@ -12,7 +12,11 @@ import { describeRunFailure, presentRunObservations } from "./run";
 test("persisted runner outcomes name their cause in de/en without repeating a generic failure", () => {
   for (const [outcome, de, en] of [
     ["wall_clock_limit", "Zeitlimit erreicht", "Time limit reached"],
-    ["memory_limit", "Speicherlimit des Runners erreicht", "Runner memory limit reached"],
+    [
+      "memory_limit",
+      "Das Skript brauchte mehr Speicher, als ein Lauf hat (standardmäßig 128 MiB). Halte weniger Daten gleichzeitig, gib zum Beispiel Zeilen einzeln weiter.",
+      "The script needed more memory than a run has (128 MiB by default). Keep less data at once, for example pass on rows one by one.",
+    ],
     ["stalled", "Runner antwortet nicht mehr", "Runner stopped responding"],
     [
       "lease_lost",

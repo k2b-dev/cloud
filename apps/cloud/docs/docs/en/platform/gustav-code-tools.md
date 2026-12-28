@@ -167,18 +167,19 @@ async function as with other script runs:
 import { grids, sheet } from "@sdk";
 
 export default async () => {
-  const { data } = await grids.base("00000000-0000-4000-8000-0000000000b1").records.list({
+  const { data, page } = await grids.base("00000000-0000-4000-8000-0000000000b1").records.list({
     table: "orders",
-    limit: 50,
+    limit: 200,
   });
-  if (data.matching > data.rows.length) throw new Error("Select a smaller export or read on with offset.");
+  if (page?.hasMore) throw new Error("Select a smaller export or read on with the cursor.");
   return sheet.toCsv(data.rows.map(row => ({ name: row.name })));
 };
 ```
 
 Replace the fictional base and table with discovered sources. This example
-exports at most 50 records. For a larger export, read further pages with
-`offset` within a deliberate page and record budget. Query methods return domain
+exports at most 200 records. For a larger export,
+[read on with the cursor](/en/docs/platform/code-sdk#read-a-whole-grids-table)
+within a deliberate page and record budget. Query methods return domain
 `data` and optional `page`; an Action returns its domain data directly. `sheet` uses the existing runtime spreadsheet helpers. Writes
 still use the normal capability permissions and approval dialogs.
 
