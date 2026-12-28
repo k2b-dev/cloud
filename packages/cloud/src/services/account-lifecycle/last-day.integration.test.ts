@@ -227,7 +227,8 @@ suiteFor(
           if (path === "full sync") await syncFromIpa();
           else expect(await syncUser(uid)).toMatchObject({ status: "expired" });
         });
-      const far = "2026-07-16T23:59:59.000Z";
+      // far for the real clock too: the key and its sign-in are made with it
+      const far = "2099-07-16T23:59:59.000Z";
 
       test.each([
         ["at noon", "2025-12-27T12:00:00Z", "20251227110000Z", "2025-12-27T11:00:00.000Z"],
