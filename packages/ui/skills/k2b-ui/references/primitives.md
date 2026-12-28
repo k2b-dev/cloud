@@ -2863,9 +2863,16 @@ spacing and level-three section headings.
   does not fade, so the bar keeps its colour: the list's own column, or the
   column around the pane or split that holds the list. Deeper nesting, such
   as a split in a split inside a column, still fades the bar.
-  Below 600 px of the pane the `primary`
-  action keeps only its symbol too; what has no room goes into "…" from the
-  end, before `more`. A deed that destroys stands best in `more`, `danger`, and
+  The `primary`
+  action keeps its words at every width, also on the phone. What has no room
+  gives way in this order: the other actions go into "…" from the end, before
+  `more`, then "Select all", then the words of the `primary` action are cut
+  with an ellipsis; they stay its name and its tip. The count stays also
+  where the words hold the number. Where the list's column does not scroll by
+  itself (on the phone, a `Pane side` column that wraps under the list, a list
+  in a scrolling column), the bar stays at the bottom of what is visible while
+  entries are chosen, also with the list scrolled out of view, above other
+  floating bars there. The app needs no CSS for it. A deed that destroys stands best in `more`, `danger`, and
   asks first; on the bar its symbol is red. While
   an action is busy the views and filters rest in place. Keep the same
   `createCollectionSelection` across views. Its optional `scope` returns the
