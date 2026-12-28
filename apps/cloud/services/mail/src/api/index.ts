@@ -4304,7 +4304,7 @@ const adminApi = new Hono<MailApiContext>()
         security.resolveReport({
           context: requestContext(c),
           reportId: c.req.valid("param").reportId,
-          ...(await internalInput(c, c.req.valid("json"))),
+          ...c.req.valid("json"),
         }),
       ),
   )
