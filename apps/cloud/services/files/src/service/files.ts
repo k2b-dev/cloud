@@ -6,17 +6,7 @@ import { type Entry, MAX_REQUEST_BYTES } from "../contracts";
 import { canonicalId, requireEntries, type StorageCaller, type TreeEntry } from "../permissions";
 import { changeEntries } from "./access";
 import { activityOfOne, entryState } from "./activity";
-import {
-  ANSWER_MS,
-  announceContent,
-  type ContentStore,
-  claimContent,
-  contentKey,
-  contentStore,
-  noAnswer,
-  PIECE_BYTES,
-  PIECES_AHEAD,
-} from "./contents";
+import { ANSWER_MS, announceContent, type ContentStore, claimContent, contentKey, contentStore, noAnswer } from "./contents";
 import { placeIn, presentEntry, written } from "./entries";
 import { createFingerprint } from "./fingerprint";
 import { refuse } from "./messages";
@@ -211,50 +201,22 @@ export const replaceFile = async (
   });
 };
 
-/**
- * A part of a content, from object storage piece by piece. Each piece comes completely, within its own time, before the
- * reader gets any of it, and the next ones while they still take it. So no connection to object storage waits for a person,
- * and nothing limits how long the person takes. The first piece is there before this returns, so an object storage that
- * does not answer is an error and not half a download.
- */
-const inPieces = async (
-  contents: ContentStore,
-  contentId: string,
-  { start, endExclusive }: { start: number; endExclusive: number },
-  signal: AbortSignal | undefined,
-): Promise<ReadableStream<Uint8Array>> => {
-  const file = contents.file(contentKey(contentId));
-  const over = new AbortController();
-  const wanted = signal ? AbortSignal.any([signal, over.signal]) : over.signal;
-  const pieces: Promise<Uint8Array>[] = [];
-  let from = start;
-  const request = (ahead: number) => {
-    for (; pieces.length < ahead && from < endExclusive; from += PIECE_BYTES) {
-      const range = { start: from, endExclusive: Math.min(from + PIECE_BYTES, endExclusive) };
-      const piece = withNetworkDeadline(contents.answerMs ?? ANSWER_MS, wanted, noAnswer(), (signal) =>
-        new Response(file.stream({ range, signal })).bytes(),
-      );
-      // Its failure is heard when its turn comes, and until then nobody waits for it.
-      piece.catch(() => {});
-      pieces.push(piece);
-    }
-  };
-  request(1);
-  await pieces[0];
+/** Waits for the first bytes, so that an object storage that does not answer is an error and not half a download. */
+const started = async (stream: ReadableStream<Uint8Array>): Promise<ReadableStream<Uint8Array>> => {
+  const reader = stream.getReader();
+  const first = await reader.read();
   return new ReadableStream<Uint8Array>(
     {
-      async pull(controller) {
-        try {
-          const piece = await pieces.shift();
-          request(PIECES_AHEAD);
-          if (piece) controller.enqueue(piece);
-          if (pieces.length === 0) controller.close();
-        } catch (error) {
-          over.abort(error);
-          throw error;
-        }
+      start(controller) {
+        if (first.done) controller.close();
+        else controller.enqueue(first.value);
       },
-      cancel: (reason) => over.abort(reason),
+      async pull(controller) {
+        const next = await reader.read();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      },
+      cancel: (reason) => reader.cancel(reason),
     },
     { highWaterMark: 0 },
   );
@@ -272,11 +234,17 @@ export const openFile = async (caller: StorageCaller, id: string, contents = con
     versionId,
     size,
     async read(range) {
+      // Ends the wait for the first byte only. After it, the bytes may take as long as the reader needs.
+      const silent = new AbortController();
+      const timer = setTimeout(() => silent.abort(noAnswer()), contents.answerMs ?? ANSWER_MS);
+      const signal = caller.signal ? AbortSignal.any([caller.signal, silent.signal]) : silent.signal;
       try {
-        return ok(await inPieces(contents, contentId, range, caller.signal));
+        return ok(await started(contents.file(contentKey(contentId)).stream({ range, signal })));
       } catch (error) {
         if (!caller.signal?.aborted) log.error("Reading the content of a file failed", { fileId: id, versionId, error });
         return refuse(caller.locale, "CONTENT_UNAVAILABLE");
+      } finally {
+        clearTimeout(timer);
       }
     },
   });
