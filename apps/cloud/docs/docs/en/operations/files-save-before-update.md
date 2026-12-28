@@ -263,10 +263,18 @@ Watch for this in the lists:
   shown the same way. Without an `identityId`, a folder lies on the file server, but
   Cloud cannot open it by its name, for example because the name is
   [not UTF-8](#names-that-are-not-utf-8).
-- **`orphaned`.** A folder without a matching account. It can hold files, so save it
+- **The same address twice.** Several folders share it, and it opens at most one of
+  them. On the file server this happens with
+  [names that are not UTF-8](#names-that-are-not-utf-8). Rename them and list the
+  storages again.
+- **`orphaned`, `unassigned` or `legacy`.** The folder is there, but Files gives it to
+  nobody now, for example because the account is gone. It can hold files, so save it
   too.
 - **`retired`.** Files no longer uses this storage. If somebody archived it, it stands
   in the list of archives. If its folder is still there, save it like any other.
+- **An archive with the `state` `pending`.** The storage is still being archived, and
+  the address of the archive does not work yet. Finish this in the Files
+  administration, and list the archives again.
 - **`conflict` or `unknown`.** Cloud found a contradiction or could not check the
   storage. The `reason` says more. Look at it in the Files administration.
 - **A name with a colon or a [control character](#names-with-control-characters).** No

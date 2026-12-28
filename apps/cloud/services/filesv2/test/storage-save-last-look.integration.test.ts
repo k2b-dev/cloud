@@ -60,9 +60,10 @@ suiteFor(
     const person = await cloud.person("named");
     await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
     const homes = `/data/freeipa/${cloud.prefix}/users`;
-    await onDisk(`cd ${homes}; mkdir max 'max ' ' max' 'back\\slash'; ln -s max link
-      printf kurz > max/x.txt; printf hinten > 'max /x.txt'; printf vorn > ' max/x.txt'`);
-    for (const [name, content] of Object.entries({ max: "kurz", "max ": "hinten", " max": "vorn" })) {
+    await cloud.person("unused");
+    await onDisk(`cd ${homes}; mkdir max 'max ' ' max' unused 'back\\slash' $'one\\344' $'two\\344' $'two\\357\\277\\275'; ln -s max link
+      printf kurz > max/x.txt; printf hinten > 'max /x.txt'; printf vorn > ' max/x.txt'; printf frei > unused/x.txt`);
+    for (const [name, content] of Object.entries({ max: "kurz", "max ": "hinten", " max": "vorn", unused: "frei" })) {
       const folder = newFolder();
       expect(await get(`cloud/users/${name}:/`, folder)).toMatchObject({ exitCode: 0, stderr: "" });
       expect(await readFile(join(folder, "files/x.txt"), "utf8")).toBe(content);
@@ -75,7 +76,7 @@ suiteFor(
       .trimEnd()
       .split("\n");
     expect(lists).toHaveLength(7);
-    const names: string[] = [];
+    const rows: { name: string; status?: string; identityId?: string | null; baseId?: string | null }[] = [];
     const switchedOff: string[] = [];
     for (const line of lists) {
       const args = line.replace("cld --profile work filesv2 ", "").split(" ");
@@ -89,12 +90,19 @@ suiteFor(
         }
         expect(listed.exitCode).toBe(0);
         expect(page.issue ?? null).toBeNull();
-        names.push(...page.items.map((item: { name: string }) => item.name));
+        rows.push(...page.items);
         next = page.next;
       }
     }
     expect(switchedOff).toEqual(lists.filter((line) => line.includes("--storage freeipa")));
-    for (const name of ["named", "max", "max ", " max"]) expect(names).toContain(name);
+    const names = rows.map((row) => row.name);
+    const row = (name: string) => rows.filter((item) => item.name === name);
+    expect(row("named")).toMatchObject([{ status: "existing" }]);
+    expect(row("unused")).toMatchObject([{ status: "unassigned" }]);
+    for (const name of ["max", "max ", " max"]) expect(row(name)).toMatchObject([{ status: "orphaned" }]);
+    // Names that are not UTF-8: one that Cloud cannot open, and two folders that arrive under the name of one.
+    expect(row("one\uFFFD")).toMatchObject([{ status: "missing", identityId: null, baseId: null }]);
+    expect(row("two\uFFFD")).toHaveLength(2);
     for (const name of ["back\\slash", "link"]) expect(names).not.toContain(name);
     const find = commands.find((command) => command.includes("-type l"))!;
     expect((await onDisk(find.replace("/path/to/storage", homes))).split("\n").sort()).toEqual([`${homes}/back\\slash`, `${homes}/link`]);

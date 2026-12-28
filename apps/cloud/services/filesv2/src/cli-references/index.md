@@ -706,8 +706,9 @@ Run the same command again after an interruption or to load what was named. Do n
 change the folder in between. A save sends one request for each file, so 100,000
 files need at least 28 minutes at the default limit. Earlier versions, trash,
 shares, public links, permissions, favorites and tags are not part of a save.
-Machine storage can only be read this way, not changed. The steps for all storages
-are in the documentation under "Save files before an update".
+Machine storage can only be read this way, not changed. No command saves all storages.
+How to list them, and what to watch for, is in the documentation under "Save files
+before an update".
 
 ### Create, archive, or retire a directory
 
