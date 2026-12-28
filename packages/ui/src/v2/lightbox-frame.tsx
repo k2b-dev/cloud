@@ -330,7 +330,12 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const narrow = () => !props.compact && width() > 0 && width() <= NARROW;
   const beside = () =>
     !props.compact && width() > NARROW && (choice() ?? (initialPages() === "open" || (initialPages() === "auto" && width() > ROOMY)));
-  createEffect(on(narrow, () => setSheet(false), { defer: true }));
+  // the sheet belongs to the narrow viewer; the first width is no change
+  createEffect(
+    on(width, (now, before) => {
+      if (before && before <= NARROW !== now <= NARROW) setSheet(false);
+    }),
+  );
   /** While a PDF loads, nobody knows how many pages it has; its tabs stand there already. */
   const listsPages = () => paged(kind()) && (state() === "loading" || (state() === "ready" && pages() > 1));
   const shownTab = () => (listsPages() ? tab() : undefined);
@@ -451,7 +456,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     if (plain && menuOpen(event.target)) return;
     // over the viewer the panel has the keys; core closes it on Escape
     if (sheet()) {
-      if (!plain || event.key !== "i") return;
+      if (!plain || event.key !== "i" || field(event.target)) return;
       event.preventDefault();
       return void setSheet(false);
     }

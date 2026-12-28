@@ -27,7 +27,7 @@ export type LightboxFact = {
   /** What the value says, such as "Changed by". */
   label: string;
   /**
-   * Text, or a function that draws the value, such as a name as a link. Leave it out while it is unknown: the viewer
+   * Text, or a function that draws the value, such as a link with `Text`. Leave it out while it is unknown: the viewer
    * then shows no line. A getter can supply a value that arrives later.
    */
   value?: string | (() => JSX.Element);

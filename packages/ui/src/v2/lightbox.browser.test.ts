@@ -2343,7 +2343,7 @@ describe("a form around the viewer hears nothing of it", () => {
             await page.getByRole("menu").waitFor({ state: "detached" });
           }
         else {
-          await enter(page, page.getByRole("button", { name: "Oak 2 rows" }));
+          await enter(page, page.locator(".k2-lightbox-sheets button").first());
           await enter(page, page.getByRole("button", { name: "Pine", exact: true }));
           await page.getByRole("table", { name: "Pine" }).waitFor();
         }

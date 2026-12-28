@@ -22,13 +22,13 @@ const result = await Bun.build({
     [entry]: `
     import { createSignal, Show } from "solid-js";
     import { createComponent, render } from "solid-js/web";
-    import { Button, Lightbox } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
+    import { Button, Lightbox, Text } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
     import { LocaleProvider } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
     const query = new URLSearchParams(location.search);
     const [author, setAuthor] = createSignal();
     window.arrive = () => setAuthor("Mira Sol");
     window.viewerClosed = 0;
-    const link = () => Object.assign(document.createElement("a"), { href: "#folder", textContent: "Projects / Farm shop" });
+    const link = () => createComponent(Text, { href: "#folder", children: "Projects / Farm shop" });
     const facts = query.get("lang") === "de"
       ? [{ label: "Geändert", value: "18. Dezember 2026 um 09:12", icon: "ti ti-calendar" },
          { label: "Geändert von", value: "Mira Sol", icon: "ti ti-pencil" },
@@ -282,12 +282,12 @@ const currentIs = (page: Page, number: number) =>
     (at) => document.querySelector('.k2-lightbox-pages [aria-current="page"]')?.getAttribute("data-page") === at,
     String(number - 1),
   );
-/** Where the document stands: its scale, and the page at the upper edge with the share of it that is scrolled away. */
+/** Where the document stands: its scale, and the page at the upper edge (a last strip of the one before does not count) with the share of it that is scrolled away. */
 const reading = (page: Page) =>
   page.locator(".k2-lightbox-pdf").evaluate((area) => {
     const top = area.getBoundingClientRect().top;
     const sheets = [...area.querySelectorAll<HTMLElement>("[data-pdf-page]")];
-    const sheet = sheets.find((element) => element.getBoundingClientRect().bottom > top) ?? sheets[0]!;
+    const sheet = sheets.find((element) => element.getBoundingClientRect().bottom > top + 24) ?? sheets[0]!;
     const box = sheet.getBoundingClientRect();
     return { page: Number(sheet.dataset.pdfPage), y: (top - box.top) / box.height, width: box.width };
   });
@@ -328,6 +328,8 @@ describe("the place of the file and of the panel", () => {
         const page = await load({ files: FOLDER, width, search: embedded ? "&embedded" : "" });
         try {
           await ready(page);
+          // the keys of a viewer in a page count while the focus is in it
+          if (embedded) await page.locator(".k2-lightbox-stage").focus();
           await settled(page);
           const wide = width > 880;
           const first = await places(page);
@@ -657,8 +659,8 @@ describe("the settings of a CSV file", () => {
     try {
       await ready(page);
       expect(await fact(page)).toEqual(["247 rows · 7 columns", expect.stringMatching(/^CSV · [\d.]+ KB$/)]);
-      expect(await field(page, "Delimiter").textContent()).toBe("Automatic · Semicolon");
-      expect(await field(page, "Encoding").textContent()).toBe("Automatic · UTF-8");
+      expect(await field(page, "Delimiter").textContent()).toBe("Delimiter: Automatic · Semicolon");
+      expect(await field(page, "Encoding").textContent()).toBe("Encoding: Automatic · UTF-8");
       // nothing stands above the table
       const [stage, table] = await Promise.all([page.locator(".k2-lightbox-main").boundingBox(), grid.boundingBox()]);
       expect(table!.y).toBe(stage!.y);
@@ -667,8 +669,8 @@ describe("the settings of a CSV file", () => {
       await cell.click();
       const top = await grid.evaluate((element) => element.scrollTop);
       await pick(page, "Encoding", "WINDOWS-1252");
-      expect(await field(page, "Delimiter").textContent()).toBe("Automatic · Semicolon");
-      expect(await field(page, "Encoding").textContent()).toBe("WINDOWS-1252");
+      expect(await field(page, "Delimiter").textContent()).toBe("Delimiter: Automatic · Semicolon");
+      expect(await field(page, "Encoding").textContent()).toBe("Encoding: WINDOWS-1252");
       await cell.waitFor();
       expect(await grid.evaluate((element) => element.scrollTop)).toBe(top);
       expect(await cell.getAttribute("aria-pressed")).toBe("true");
@@ -678,7 +680,7 @@ describe("the settings of a CSV file", () => {
       expect(await grid.evaluate((element) => element.scrollTop)).toBe(top);
       expect(await cell.getAttribute("aria-pressed")).toBe("true");
       await pick(page, "Delimiter", "Automatic");
-      expect(await field(page, "Delimiter").textContent()).toBe("Automatic · Semicolon");
+      expect(await field(page, "Delimiter").textContent()).toBe("Delimiter: Automatic · Semicolon");
       await page.locator("[data-cell='3:104']").click();
       await pick(page, "Delimiter", "Tab");
       // that column is gone
@@ -696,8 +698,8 @@ describe("the settings of a CSV file", () => {
     const text = page.locator(".k2-lightbox-source");
     try {
       await ready(page);
-      expect(await field(page, "Delimiter").textContent()).toBe("Semicolon");
-      expect(await field(page, "Encoding").textContent()).toBe("WINDOWS-1252");
+      expect(await field(page, "Delimiter").textContent()).toBe("Delimiter: Semicolon");
+      expect(await field(page, "Encoding").textContent()).toBe("Encoding: WINDOWS-1252");
       expect((await fact(page))[0]).toBe("3 rows · 2 columns");
       await panel(page).getByRole("radio", { name: "Text" }).click();
       expect(await text.textContent()).toBe("Name;Count\nMöbel;14\n\nBänke;3");
@@ -749,7 +751,7 @@ describe("the facts", () => {
 
   test("every kind says what it knows, and leaves out what it does not", async () => {
     const files = {
-      archive: ["ZIP", "12 MB"],
+      archive: ["Archive", "12 MB"],
       minutes: ["3 pages", "Document · 210 × 297 mm · 20 KB"],
       clip: ["320 × 180 px", expect.stringMatching(/^Video( · Length \d+:\d\d)?$/)],
       tone: ["Length 0:01", "Audio"],
@@ -768,6 +770,8 @@ describe("the facts", () => {
       for (const [at, [name, expected]] of Object.entries(files).entries()) {
         await page.evaluate((next) => (window as unknown as { showFile: (index: number) => void }).showFile(next), at);
         await ready(page);
+        // pages come first
+        if (name === "minutes") await panel(page).getByRole("tab", { name: "Details" }).click();
         if (name === "clip") await page.waitForFunction(() => document.querySelector(".k2-lightbox-facts dd")?.textContent?.includes("px"));
         expect([name, await fact(page)]).toEqual([name, expected]);
         if (name === "mystery") expect(await panel(page).locator("dt").allTextContents()).toEqual(["File"]);
@@ -945,20 +949,25 @@ describe("from below", () => {
     }
   });
 
-  test.if(browserName === "chromium")("a swipe down closes it and not the viewer", async () => {
+  /** A finger that goes down over the sheet, from `from` px below its top. */
+  const swipeDown = async (page: Page, from: number) => {
+    const box = (await panel(page).boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const at = (y: number) => [{ x: 120, y: box.y + from + y }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    for (let step = 1; step <= 8; step++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(step * 40) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  test.if(browserName === "chromium")("a swipe down closes it and not the viewer, over its head and over its content", async () => {
     const page = await load({ files: "photo", width: 390, phone: true });
     try {
       await ready(page);
-      await open(page);
-      const box = (await panel(page).boundingBox())!;
-      const cdp = await page.context().newCDPSession(page);
-      const at = (y: number) => [{ x: 120, y }];
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(box.y + 20) });
-      for (let step = 1; step <= 8; step++)
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(box.y + 20 + step * 45) });
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await closed(page);
-      expect(await viewerOpen(page)).toBe(true);
+      for (const from of [20, 160]) {
+        await open(page);
+        await swipeDown(page, from);
+        await closed(page);
+        expect(await viewerOpen(page)).toBe(true);
+      }
     } finally {
       await page.context().close();
     }
@@ -966,6 +975,32 @@ describe("from below", () => {
 });
 
 describe("how it looks", () => {
+  // forced colours drop backgrounds and shadows; WebKit has no such mode
+  test.if(browserName === "chromium")("forced colours still mark the page, the tab and the sheet", async () => {
+    const page = await load({ files: "offer,sheets", width: 1440 });
+    const line = (selector: string, pseudo?: string) =>
+      page.locator(selector).evaluate((element, of) => {
+        const style = getComputedStyle(element, of);
+        return of ? `${style.borderBottomWidth} ${style.borderBottomStyle}` : `${style.outlineWidth} ${style.outlineStyle}`;
+      }, pseudo);
+    try {
+      await page.emulateMedia({ forcedColors: "active" });
+      await ready(page);
+      await drawnInView(page);
+      await settled(page);
+      expect(await line('.k2-lightbox-pages [aria-current="page"] > span')).toBe("2px solid");
+      expect(await line('.k2-lightbox-panel-tabs [aria-selected="true"]', "::after")).toBe("2px solid");
+      await shot(page, "chromium-1440-forced-offer-open");
+      await page.keyboard.press("ArrowRight");
+      await ready(page);
+      await settled(page);
+      expect(await line('.k2-lightbox-sheets [aria-pressed="true"]')).toBe("2px solid");
+      await shot(page, "chromium-1440-forced-sheets-open");
+    } finally {
+      await page.context().close();
+    }
+  });
+
   const five = ["offer", "sheets", "prices", "photo", "archive"];
   for (const { width, phone, dark, lang } of [
     { width: 1440, lang: "de" },
@@ -1004,7 +1039,7 @@ describe("how it looks", () => {
             await page.evaluate(() => localStorage.clear());
           }
           if (phone) {
-            await page.keyboard.press("Escape");
+            await panel(page).locator(".k2-lightbox-panel-head > button").click();
             await panel(page).waitFor({ state: "detached" });
           }
         }

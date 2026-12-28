@@ -16405,6 +16405,12 @@
     translate: none !important;
   }
 }
+/* A swipe on the sheet scrolls its host. Core keeps every scroll inside a modal in the box it began in, and Chromium
+   takes the clipped sheet itself for such a box, so the swipe ended there and nothing moved. The host keeps the scroll
+   from the page. */
+.k2-ui [data-presentation="sheet"][data-driver="scroll-snap"] {
+  overscroll-behavior: auto;
+}
 /* On a small touch screen the dialog is a sheet (core's presentation "auto"): the whole width at the bottom, its top
    corners round, as high as its content up to most of the screen; a swipe down closes it. */
 .k2-ui .k2-dialog[data-presentation="sheet"] {
@@ -17447,6 +17453,10 @@
   margin: 0;
   color: var(--k2-subtle);
 }
+/* a swipe down over the content closes the sheet too, once the content is at its top */
+.k2-ui .k2-lightbox-below :is(.k2-lightbox-details, .k2-lightbox-pages) {
+  overscroll-behavior: auto;
+}
 /* a finger gets more room */
 .k2-ui .k2-lightbox-below .k2-lightbox-panel-head {
   height: 52px;
@@ -17459,7 +17469,8 @@
   height: 44px;
 }
 @media (forced-colors: active) {
-  .k2-ui :is(.k2-lightbox-sheets, .k2-lightbox-tabs) > button[aria-pressed="true"] {
+  .k2-ui .k2-lightbox-sheets > button[aria-pressed="true"],
+  .k2-ui .k2-lightbox-tabs > button[aria-pressed="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

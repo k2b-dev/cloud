@@ -123,12 +123,13 @@ const item: LightboxItem = {
   facts: [
     { label: "Changed", value: formatDate(file.changedAt), icon: "ti ti-calendar" },
     { label: "Changed by", value: file.author?.name, icon: "ti ti-pencil" },
-    { label: "Project", value: () => <a href={project.href}>{project.name}</a>, icon: "ti ti-folder" },
+    { label: "Project", value: () => <Text href={project.href}>{project.name}</Text>, icon: "ti ti-folder" },
   ],
 };
 ```
 
 - Write the values in the person's language and time zone, and pass only what this person may see. On a public page that is usually neither a name nor a folder.
+- For a link, draw the value with [Text](/en/ui/v2/content/text) and its `href`.
 - A fact without a `value` gets no line, so leave out what you do not know. A getter can supply a value that arrives later.
 - Do not repeat the kind, the size, or the number of pages. The viewer shows them itself.
 
@@ -339,7 +340,7 @@ Omitted labels use localized defaults; without `autoLoad`, `request` runs only a
 
 ## Accessibility
 
-The full-screen dialog takes its accessible name from the file. Focus moves to the preview and returns to the opener on close. Escape closes an overlay or restores an expanded pane. It first closes an open menu, and in a PDF then the search field or, on a narrow screen, the page list. An embedded viewer handles keys only while the focus is inside it.
+The full-screen dialog takes its accessible name from the file. Focus moves to the preview and returns to the opener on close. Escape closes an overlay or restores an expanded pane. It first closes an open menu, and in a PDF then the search field or, in a narrow viewer, the panel. An embedded viewer handles keys only while the focus is inside it.
 
 With focus on the preview, use the left and right arrow keys to switch files. Use `+` and `-` to zoom and `0` to return to actual size. For audio and video, the arrows seek and Space pauses or resumes the recording. `i` opens and closes the panel with the details. In the small pages of a PDF, the arrow keys, Home and End go through its pages. Use the file strip to switch files during playback. Text fields keep their editing keys.
 
