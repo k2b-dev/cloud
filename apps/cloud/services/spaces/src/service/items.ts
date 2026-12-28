@@ -2018,7 +2018,7 @@ export const create = async (params: {
       const requestKey = data.requestKey?.trim();
       const actor = params.actor ?? (createdBy ? { kind: "user" as const, id: createdBy } : systemActor);
       const keyed = requestKey !== undefined && ItemRequestKeySchema.safeParse(requestKey).success && actor.id && actor.kind !== "system";
-      if (keyed) {
+      if (keyed && actor.id) {
         // A person and the programs with all their rights share their request keys, so they wait for each other.
         const [owner] = await serviceAccounts.ownActors({ kind: actor.kind, id: actor.id }, tx);
         await tx`SELECT pg_advisory_xact_lock(hashtext('spaces.item-create'), hashtext(${`${owner.kind}:${owner.id}:${requestKey}`}))`;

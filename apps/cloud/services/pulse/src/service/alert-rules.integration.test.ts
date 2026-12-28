@@ -245,7 +245,7 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
     if (!byKey.ok) throw new Error(byKey.error.message);
     expect(await alertRules.save({ ...keyed, ...(await keyOf()) })).toEqual(byKey);
     // The browser keeps receipts of its own, because a stored key holds one id.
-    const inBrowser = await alertRules.save(keyed);
+    const inBrowser = await alertRules.save({ ...keyed, name: "In the browser" });
     if (!inBrowser.ok) throw new Error(inBrowser.error.message);
     expect(inBrowser.data.id).not.toBe(byKey.data.id);
     await sql`DELETE FROM pulse.alert_rules WHERE short_id IN (${byKey.data.id}, ${inBrowser.data.id})`;

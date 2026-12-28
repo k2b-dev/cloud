@@ -219,7 +219,7 @@ suiteFor(
     await add("OAuth everything", "Mia", "admin", await oauthSignIn(mia, ["openid", "read", "write", "admin"]));
     const own = await keyFor(await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: mia, createdBy: mia }));
     await add("own account", "Mia's program", "admin", own.headers);
-    const organization = await keyFor(await serviceAccounts.createStandalone({ name: `Organization ${++count}` }));
+    const organization = await keyFor(await serviceAccounts.createStandalone({ name: `Organization ${++count}`, kind: "agent" }));
     await add("organization", "organization", "admin", organization.headers);
     await add("Jonas", "Jonas", "admin", await browser(jonas));
   });

@@ -39,8 +39,9 @@ type RunBaseSqlInput = BaseSqlInput & {
 };
 /** Who may cancel a query. A person and the programs with all their rights share it. */
 const actorKey = async (actor: RequestActor) => {
-  const id = actor.kind === "user" ? actor.user.id : actor.serviceAccount.id;
-  const [owner] = await serviceAccounts.ownActors({ kind: actor.kind, id });
+  const [owner] = await serviceAccounts.ownActors(
+    actor.kind === "user" ? { kind: "user", id: actor.user.id } : { kind: "service_account", id: actor.serviceAccount.id },
+  );
   return `${owner.kind}:${owner.id}`;
 };
 const running = new Map<string, AbortController>();

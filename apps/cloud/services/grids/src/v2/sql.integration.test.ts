@@ -11,7 +11,7 @@ import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import v2SqlApi from "../api/v2-sql";
 import { testUuid } from "../integration-test-utils";
-import { type BaseCaller, grantBaseAccess } from "./access";
+import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
 import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase, getBase, listBases, openEngine } from "./bases";
 import { createRecord, deleteRecord } from "./records";
@@ -290,8 +290,11 @@ describe("Grids v2 SQL console", () => {
     must(await deleteSaved(id, saved.id, ben.caller));
     expect(status(await getSaved(id, saved.id, second))).toBe(404);
     // Whose a run is gives no right to the base.
-    await sql`DELETE FROM auth.access WHERE user_id = ${ben.user.id}::uuid`;
-    for (const caller of [second, ben.caller]) expect(status(await listRuns(id, caller))).not.toBe(200);
+    const [grant] = await sql<{ id: string }[]>`SELECT access.id FROM auth.access access
+      JOIN grids.base_access base ON base.access_id = access.id WHERE base.base_id = ${id}::uuid AND access.user_id = ${ben.user.id}::uuid`;
+    must(await revokeBaseAccess({ baseId: id, accessId: grant!.id, caller: anna.caller }));
+    // A new request: one request keeps the access that it has read.
+    for (const caller of [testCaller(second), testCaller(ben.caller)]) expect(status(await listRuns(id, caller))).toBe(404);
   });
 
   baseTest("the route answers an outcome, refuses a text over 16 KiB and keeps others out", async () => {

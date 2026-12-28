@@ -413,7 +413,6 @@ export const list = async (
   } catch {
     return fail(err.badInput(words(context).cursor));
   }
-  const writer = await writerOf(context);
   const { author } = parsed.data;
   const byAuthor =
     author === "me"
@@ -437,6 +436,7 @@ export const list = async (
       items: [],
       nextCursor: null,
     };
+    const writer = rows.length > 0 ? await writerOf(context) : [];
     for (const row of rows.slice(0, parsed.data.limit)) {
       context.signal.throwIfAborted();
       const item = await projectRoot(row, head, noteId, writer, access.data.canWrite);

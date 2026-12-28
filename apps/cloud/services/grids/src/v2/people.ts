@@ -22,13 +22,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const actorIdOf = (actor: RequestActor) =>
   actor.kind === "user" ? `account:${actor.user.id}` : `service_account:${actor.serviceAccount.id}`;
 
-/** Every identity whose things this actor may treat as its own: a person and the programs with all their rights share them. */
-export const ownActorIds = async (actor: RequestActor, db?: SQL): Promise<string[]> => {
-  const id = actor.kind === "user" ? actor.user.id : actor.serviceAccount.id;
-  return (await serviceAccounts.ownActors({ kind: actor.kind, id }, db)).map(
-    (own) => `${own.kind === "user" ? "account" : own.kind}:${own.id}`,
-  );
+const storedActor = (actor: RequestActor) => {
+  const [prefix = "", id = ""] = actorIdOf(actor).split(":");
+  return { kind: prefix === "account" ? "user" : prefix, id };
 };
+
+/** Every identity whose things this actor may treat as its own: a person and the programs with all their rights share them. */
+export const ownActorIds = async (actor: RequestActor, db?: SQL): Promise<string[]> =>
+  (await serviceAccounts.ownActors(storedActor(actor), db)).map((own) => `${own.kind === "user" ? "account" : own.kind}:${own.id}`);
+
+/** {@link ownActorIds} as a text array inside a query, which saves its statement: `owner = ANY(${ownActorIdsSql(actor)})`. */
+export const ownActorIdsSql = (actor: RequestActor) =>
+  sql`ARRAY(SELECT CASE own.kind WHEN 'user' THEN 'account' ELSE own.kind END || ':' || own.id
+    FROM ${serviceAccounts.ownActorsSql(storedActor(actor))} own)`;
 
 export type PersonRow = {
   id: string;
