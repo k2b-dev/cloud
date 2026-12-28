@@ -12,6 +12,7 @@ import {
   AiVariantPatchSchema,
   aiExtraBodyIssues,
   aiModelSupportsSlot,
+  hasBillableAiPricing,
 } from "@k2b/cloud/shared";
 import type { z } from "zod";
 import { connectionLost } from "../_area/failure";
@@ -20,11 +21,12 @@ import type { tokenDraft } from "./PriceFields";
 import { type AiAreaMessages, aiSlotLabel } from "./presentation";
 
 type PriceField = keyof ReturnType<typeof tokenDraft> | "audioPerSecond";
-type Input<Schema extends z.ZodType> = keyof z.input<Schema>;
+type Input<Schema extends z.ZodType> = Schema extends z.ZodType ? keyof z.input<Schema> : never;
 /** What stands at which field of a form. Empty: nothing the server would refuse. */
 export type Refused<Field extends string> = Partial<Record<Field, string>>;
 export type ModelRefused = Refused<Input<typeof AiModelInputSchema> | PriceField>;
-export type VariantRefused = Refused<Input<typeof AiVariantInputSchema> | PriceField>;
+/** `model` is what only the page of the model can correct. */
+export type VariantRefused = Refused<Input<typeof AiVariantInputSchema> | PriceField | "model">;
 
 /**
  * What a field accepts, in the reader's words. Each field of the server's schema has a line, so a new one asks for its
@@ -77,21 +79,27 @@ const extraBodyWords = (t: AiAreaMessages, body: unknown) => {
   return words[issue.problem];
 };
 
-/** Checks what a form is about to send with the server's own schema, and says at each field what it accepts. */
+/**
+ * Checks what a form is about to send with the server's own schema, and says at each field what it accepts. A field
+ * without words is left to the server, whose answer then stands in the general line.
+ */
 const refusedBy = <Field extends string>(
   t: AiAreaMessages,
   schema: z.ZodType,
   words: Record<Field, string | null>,
   value: Record<string, unknown>,
 ) => {
-  const refused: Partial<Record<string, string>> = {};
+  const refused: Record<string, string> = {};
   for (const { path } of schema.safeParse(value).error?.issues ?? []) {
     const field = String(path[0]);
     if (field === "pricing") {
       for (const [key, price] of Object.entries(value.pricing ?? {}))
         if (!AiPriceSchema.safeParse(price).success) refused[key] = t.priceInvalid;
     } else if (field === "extraBody") refused.extraBody = extraBodyWords(t, value.extraBody);
-    else if (field in words) refused[field] = words[field as Field] ?? undefined;
+    else {
+      const said = field in words ? words[field as Field] : null;
+      if (said) refused[field] = said;
+    }
   }
   return refused;
 };
@@ -115,6 +123,23 @@ export const aiProviderRuns = (provider: Pick<AiProvider, "type"> & Partial<Pick
   return kind === "live-transcription" ? provider.type === "vllm-realtime" : ["openai", "openai-compatible"].includes(provider.type);
 };
 
+/**
+ * The limits a chat model with a price still needs, by the rule of `validateAiCatalogModel`: the model itself and each of
+ * its variants needs a context window, which only the model has, and an output limit of its own or of the model.
+ */
+export const missingLimits = (
+  model: Pick<AiModel, "kind" | "contextWindow"> & Partial<Pick<AiModel, "maxOutputTokens" | "outputTokenLimit" | "pricing">>,
+  variants: readonly Pick<AiModelVariant, "maxOutputTokens" | "pricing">[] = [],
+) => {
+  const billed = [{ maxOutputTokens: null, pricing: null }, ...variants].filter(
+    (own) => model.kind === "chat" && hasBillableAiPricing(own.pricing ?? model.pricing),
+  );
+  return {
+    contextWindow: billed.length > 0 && !model.contextWindow,
+    maxOutputTokens: billed.some((own) => !(own.maxOutputTokens ?? model.maxOutputTokens ?? model.outputTokenLimit)),
+  };
+};
+
 type ModelPatch = z.input<typeof AiModelPatchSchema> & Pick<AiModel, "kind" | "capabilities" | "contextWindow">;
 
 /** What the server would refuse about a stored model, by its schema and by the rules of the model catalog. */
@@ -126,18 +151,19 @@ export const modelRefused = (
     variants: readonly AiModelVariant[];
     /** The classes and tools this model or a variant of it is set for. */
     slots: readonly AiModelSlot[];
-    /** Whether a price asks for a limit that no field and no provider names. */
-    limitsMissing: boolean;
+    /** The output limit the provider names, which counts where none is entered. */
+    outputTokenLimit?: number | null;
   },
 ): ModelRefused => {
   const { kind } = patch;
   const audio = kind === "transcription" || kind === "live-transcription";
   const unsupported = stored.slots.filter((slot) => !aiModelSupportsSlot(slot, { kind, capabilities: patch.capabilities }));
+  const missing = missingLimits({ ...patch, outputTokenLimit: stored.outputTokenLimit }, stored.variants);
   const own = kind !== "chat" && stored.variants.some((one) => one.slug !== "standard" || (audio ? one.pricing : one.maxOutputTokens));
   return {
     ...(kind === "decision" && !patch.contextWindow ? { contextWindow: t.contextMissing } : {}),
-    ...(stored.limitsMissing && !patch.contextWindow ? { contextWindow: t.limitMissing } : {}),
-    ...(stored.limitsMissing && !patch.maxOutputTokens ? { maxOutputTokens: t.limitMissing } : {}),
+    ...(missing.contextWindow ? { contextWindow: t.limitMissing } : {}),
+    ...(missing.maxOutputTokens ? { maxOutputTokens: t.limitMissing } : {}),
     ...(unsupported.length
       ? {
           [stored.slots.every((slot) => aiModelSupportsSlot(slot, { kind, capabilities: ["vision", "live-transcription"] }))
@@ -155,39 +181,87 @@ export const modelRefused = (
 export const newModelRefused = (t: AiAreaMessages, model: z.input<typeof AiModelInputSchema>): ModelRefused =>
   refusedBy(t, AiModelInputSchema, modelWords(t), model);
 
-/** What the server would refuse about a variant; a new one has a `slug`. */
+type VariantPatch = z.input<typeof AiVariantPatchSchema> & Partial<Pick<AiModelVariant, "maxOutputTokens" | "pricing">>;
+
+/** What the server would refuse about a variant of a stored model; a new one has a `slug`. */
 export const variantRefused = (
   t: AiAreaMessages,
-  variant: z.input<typeof AiVariantPatchSchema> & { slug?: string },
-  taken: readonly string[] = [],
-): VariantRefused => ({
-  ...refusedBy(t, variant.slug === undefined ? AiVariantPatchSchema : AiVariantInputSchema, variantWords(t), variant),
-  ...(variant.slug !== undefined && taken.includes(variant.slug) ? { slug: t.variantNameInvalid } : {}),
-});
+  variant: VariantPatch & { slug?: string },
+  model: Pick<AiModel, "kind" | "contextWindow" | "maxOutputTokens" | "outputTokenLimit" | "pricing"> & {
+    variants: readonly Pick<AiModelVariant, "slug">[];
+  },
+): VariantRefused => {
+  const missing = missingLimits({
+    ...model,
+    pricing: variant.pricing ?? model.pricing,
+    maxOutputTokens: variant.maxOutputTokens ?? model.maxOutputTokens,
+  });
+  const own = variant.slug !== undefined || variant.reasoningEffort || variant.extraBody || variant.pricing || variant.maxOutputTokens;
+  return {
+    ...(missing.contextWindow ? { model: t.variantNeedsContext } : {}),
+    ...(model.kind !== "chat" && own ? { model: t.variantNeedsChat } : {}),
+    ...(missing.maxOutputTokens ? { maxOutputTokens: t.limitMissing } : {}),
+    ...refusedBy(t, variant.slug === undefined ? AiVariantPatchSchema : AiVariantInputSchema, variantWords(t), variant),
+    ...(model.variants.some((one) => one.slug === variant.slug) ? { slug: t.variantNameInvalid } : {}),
+  };
+};
 
 /**
- * The field an answer of the server names first ("extraBody.model: …"), in the words of this form. The form checks the
- * same rules before it sends, so this is what only a newer server refuses.
+ * What an answer of the server says at a field: only what a person can correct there and what these words are true for.
+ * The form checks every rule it has words for before it sends. So a refused field without such words here is a rule only
+ * the server knows, and `failureReason` says it.
  */
-const refusedByServer = <Field extends string>(
-  t: AiAreaMessages,
-  failure: unknown,
-  words: Record<Field, string | null>,
-): Partial<Record<string, string>> | undefined => {
-  if (!(failure instanceof AiAdminError)) return undefined;
-  if (failure.code === "MALFORMED_IMAGE" && "icon" in words) return { icon: t.iconUploadFailed };
-  const [, field = "", rest = ""] = /^([A-Za-z]+)((?:\.[^\s:]+)*): /.exec(failure.reason ?? "") ?? [];
-  if (field === "extraBody" && rest) return { extraBody: t.extraParamsRefused({ p: rest.slice(1) }) };
-  if (field === "pricing" && rest) return { [rest.slice(1)]: t.priceInvalid };
-  const said = field in words ? words[field as Field] : undefined;
-  return said ? { [field]: said } : undefined;
+const refusedByServer = (t: AiAreaMessages, failure: unknown): { extraBody: string } | undefined => {
+  const p = failure instanceof AiAdminError ? /^extraBody\.([^\s:]+): /.exec(failure.reason ?? "")?.[1] : undefined;
+  return p ? { extraBody: t.extraParamsRefused({ p }) } : undefined;
 };
 export const modelRefusedByServer = (t: AiAreaMessages, failure: unknown): ModelRefused | undefined =>
-  refusedByServer(t, failure, modelWords(t));
+  failure instanceof AiAdminError && failure.code === "MALFORMED_IMAGE" ? { icon: t.iconUploadFailed } : refusedByServer(t, failure);
 export const variantRefusedByServer = (t: AiAreaMessages, failure: unknown): VariantRefused | undefined =>
-  failure instanceof AiAdminError && failure.code === "id_taken"
-    ? { slug: t.variantNameInvalid }
-    : refusedByServer(t, failure, variantWords(t));
+  failure instanceof AiAdminError && failure.code === "id_taken" ? { slug: t.variantNameInvalid } : refusedByServer(t, failure);
+
+/** What a person calls the fields of these forms. */
+const fieldLabels = (
+  t: AiAreaMessages,
+): Record<
+  Exclude<Input<typeof AiModelInputSchema | typeof AiVariantInputSchema | typeof AiProviderPatchSchema> | PriceField, "position" | "logo">,
+  string
+> => ({
+  id: t.modelId,
+  slug: t.variantId,
+  label: t.name,
+  type: t.type,
+  baseUrl: t.baseUrl,
+  dataBoundary: t.dataBoundary,
+  providerModel: t.providerModelId,
+  description: t.description,
+  hint: t.hint,
+  kind: t.kind,
+  capabilities: t.caps,
+  contextWindow: t.ctx,
+  maxOutputTokens: t.maxOut,
+  outputTokenLimit: t.maxOut,
+  temperature: t.temperature,
+  reasoningEffort: t.thinkingLevel,
+  extraBody: t.extraParams,
+  maxLoadedTools: t.toolLoaded,
+  maxToolRounds: t.toolRounds,
+  pricing: t.prices,
+  inputPerMillion: t.inPrice,
+  outputPerMillion: t.outPrice,
+  cacheReadPerMillion: t.cachedInput,
+  cacheWritePerMillion: t.cacheWrite,
+  audioPerSecond: t.priceSecond,
+  icon: t.iconLabel,
+  enabled: t.active,
+  showInPicker: t.showInPicker,
+});
+const fieldLabel = (t: AiAreaMessages, field: string) => new Map(Object.entries(fieldLabels(t))).get(field) ?? field;
+/** The first refused field with its name, for a form that does not show that field. */
+export const refusedWithName = (t: AiAreaMessages, fields: Refused<string>) => {
+  const [field = "", words = ""] = Object.entries(fields)[0] ?? [];
+  return `${fieldLabel(t, field)}: ${words}`;
+};
 
 /**
  * Why a step failed that no field can say: the lost connection in the reader's words, a known reason, or else what the
@@ -200,7 +274,13 @@ export const failureReason = (t: AiAreaMessages, failure: unknown): string | und
     if (failure.code === "boundary_fixed") return t.boundaryFixed;
     if (failure.code === "access_invalid") return t.accessGone;
     if (failure.code === "restricted_boundary") return t.kindNotHere;
-    return failure.status < 500 ? failure.reason : undefined;
+    if (failure.status >= 500) return undefined;
+    // the server names a field by its technical name: "pricing.inputPerMillion: Too small, label: Too small"
+    return failure.reason?.replace(
+      /(^|, )([A-Za-z]+)(?:\.([^\s:,]+))?: /g,
+      (_, before: string, field: string, part: string | undefined) =>
+        `${before}${fieldLabel(t, field === "pricing" && part ? part : field)}: `,
+    );
   }
   return connectionLost(failure);
 };

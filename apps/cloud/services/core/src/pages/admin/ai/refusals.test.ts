@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import type { AiModel, AiModelVariant, AiProvider } from "@k2b/cloud/shared";
+import {
+  type AiModel,
+  AiModelInputSchema,
+  type AiModelVariant,
+  type AiProvider,
+  AiProviderPatchSchema,
+  AiVariantInputSchema,
+} from "@k2b/cloud/shared";
+import { MOST } from "../_area/failure";
 import { AiAdminConflict, AiAdminError } from "./client";
 import { aiAreaMessages } from "./messages";
 import {
@@ -8,6 +16,7 @@ import {
   modelRefusedByServer,
   newModelRefused,
   providerRefused,
+  refusedWithName,
   variantRefused,
   variantRefusedByServer,
 } from "./refusals";
@@ -23,9 +32,10 @@ const patch = (over: Partial<AiModel> = {}) => ({
   contextWindow: null,
   ...over,
 });
-const free = { provider: provider("openai-compatible"), variants: [], slots: [], limitsMissing: false };
+const free = { provider: provider("openai-compatible"), variants: [], slots: [] };
 
 test("a value the schema of a model refuses is said at its field, in both languages and without a technical name", () => {
+  const limits = { contextWindow: 8000, maxOutputTokens: 4000 };
   const cases: [over: Partial<AiModel>, field: string, en: string][] = [
     [{ label: "" }, "label", "Enter a name."],
     [{ providerModel: "" }, "providerModel", "Enter the provider model ID."],
@@ -40,8 +50,16 @@ test("a value the schema of a model refuses is said at its field, in both langua
     [{ extraBody: { options: { temperature: 1 } } }, "extraBody", "Cloud sets “options.temperature” itself. Remove it."],
     [{ extraBody: { constructor: {} } }, "extraBody", "“constructor” is not possible as a name. Remove it."],
     [{ extraBody: { text: "a".repeat(9000) } }, "extraBody", "These parameters are too long. At most 8 KiB fit."],
-    [{ pricing: { inputPerMillion: 1, outputPerMillion: 1_000_001 } }, "outputPerMillion", "Enter 0 to 1,000,000 with at most 6 decimals."],
-    [{ pricing: { inputPerMillion: 0.0000001, outputPerMillion: 1 } }, "inputPerMillion", "Enter 0 to 1,000,000 with at most 6 decimals."],
+    [
+      { pricing: { inputPerMillion: 1, outputPerMillion: 1_000_001 }, ...limits },
+      "outputPerMillion",
+      "Enter 0 to 1,000,000 with at most 6 decimals.",
+    ],
+    [
+      { pricing: { inputPerMillion: 0.0000001, outputPerMillion: 1 }, ...limits },
+      "inputPerMillion",
+      "Enter 0 to 1,000,000 with at most 6 decimals.",
+    ],
     [{ icon: { kind: "image", dataUrl: "data:image/png;base64,".padEnd(28_001, "a") } }, "icon", t.iconUploadFailed],
   ];
   for (const [over, field, en] of cases) {
@@ -80,27 +98,68 @@ test("a stored provider and a variant say it at their fields too", () => {
   expect(providerRefused(t, { ...stored, baseUrl: "ftp://ki.example.org" }, true)).toEqual({ baseUrl: t.addressInvalidHelp });
   expect(providerRefused(t, { ...stored, baseUrl: null }, true)).toEqual({ baseUrl: t.addressInvalidHelp });
   expect(providerRefused(t, { ...stored, baseUrl: null }, false)).toEqual({});
-  expect(variantRefused(t, { label: "Quick", reasoningEffort: "Very High", maxOutputTokens: 0 })).toEqual({
+  const model = { kind: "chat" as const, contextWindow: null, maxOutputTokens: null, pricing: null, variants: [] };
+  const taken = { ...model, variants: [{ slug: "standard" }, { slug: "quick" }] };
+  expect(variantRefused(t, { label: "Quick", reasoningEffort: "Very High", maxOutputTokens: 0 }, model)).toEqual({
     reasoningEffort: t.effortInvalid,
     maxOutputTokens: t.countInvalid,
   });
-  expect(variantRefused(t, { label: "你好", slug: "" })).toEqual({ slug: t.variantNameInvalid });
-  expect(variantRefused(t, { label: "Quick", slug: "quick" }, ["standard", "quick"])).toEqual({ slug: t.variantNameInvalid });
+  expect(variantRefused(t, { label: "你好", slug: "" }, model)).toEqual({ slug: t.variantNameInvalid });
+  expect(variantRefused(t, { label: "Quick", slug: "quick" }, taken)).toEqual({ slug: t.variantNameInvalid });
 });
 
-test("an answer of the server that names a field stands there, and every other reason follows the general sentence", () => {
-  const answer = (reason: string, status = 400, code?: string) => new AiAdminError(reason, status, code, reason);
-  expect(modelRefusedByServer(t, answer("extraBody.foo: This parameter is owned by Cloud."))).toEqual({
-    extraBody: "“foo” is not accepted. Change or remove it.",
-  });
-  expect(modelRefusedByServer(t, answer("temperature: Too big: expected number to be <=2"))).toEqual({ temperature: t.temperatureInvalid });
-  expect(modelRefusedByServer(t, answer("pricing.inputPerMillion: Too big"))).toEqual({ inputPerMillion: t.priceInvalid });
+test("a price of its own asks for the context window of the model, and a stored other type for the page of the model", () => {
+  const price = { inputPerMillion: 1, outputPerMillion: 2 };
+  const model = { kind: "chat" as const, contextWindow: null, maxOutputTokens: 32_768, pricing: null, variants: [{ slug: "standard" }] };
+  const own = { label: "Quick", slug: "quick", pricing: price };
+  for (const t of [words("en"), words("de")]) {
+    expect(variantRefused(t, own, model)).toEqual({ model: t.variantNeedsContext });
+    expect(variantRefused(t, own, { ...model, maxOutputTokens: null })).toEqual({
+      model: t.variantNeedsContext,
+      maxOutputTokens: t.limitMissing,
+    });
+    expect(variantRefused(t, own, { ...model, kind: "decision", contextWindow: 8000 })).toEqual({ model: t.variantNeedsChat });
+    // the line above the buttons shows this many signs
+    for (const line of [t.variantNeedsContext, t.variantNeedsChat]) expect(line.length).toBeLessThanOrEqual(MOST);
+  }
+  expect(variantRefused(t, own, { ...model, maxOutputTokens: null, outputTokenLimit: 4096, contextWindow: 8000 })).toEqual({});
+  expect(variantRefused(t, { ...own, pricing: null }, model)).toEqual({});
+});
+
+const answer = (reason: string, status = 400, code?: string) => new AiAdminError(reason, status, code, reason);
+
+test("whatever field an answer of the server names, a form says it: at a field with words that are true, or in the general line", () => {
+  // the fields a person knows are named in the language of the page; only the order of variants has no field anywhere
+  const fields = { ...AiModelInputSchema.shape, ...AiVariantInputSchema.shape, ...AiProviderPatchSchema.shape };
+  for (const field of [...Object.keys(fields), "somethingNew", "constructor"]) {
+    const refused = answer(`${field}: Invalid input`);
+    expect([field, modelRefusedByServer(t, refused), variantRefusedByServer(t, refused)]).toEqual([field, undefined, undefined]);
+    const said = failureReason(t, refused);
+    expect(said).toEndWith(": Invalid input");
+    const unnamed = ["position", "logo", "somethingNew", "constructor"].includes(field);
+    expect({ field, technical: said === `${field}: Invalid input` }).toEqual({ field, technical: unnamed });
+  }
+  expect(failureReason(words("de"), answer("pricing: Invalid input, icon.dataUrl: Too big: expected string"))).toBe(
+    "Preise: Invalid input, Symbol: Too big: expected string",
+  );
+  expect(failureReason(t, answer("pricing.inputPerMillion: Too small: expected number to be >=0"))).toBe(
+    "Input: Too small: expected number to be >=0",
+  );
+  expect(failureReason(t, answer("A new rule: of the server."))).toBe("A new rule: of the server.");
+  const parameter = answer("extraBody.foo: This parameter is owned by Cloud.");
+  for (const refused of [modelRefusedByServer(t, parameter), variantRefusedByServer(t, parameter)])
+    expect(refused).toEqual({ extraBody: "“foo” is not accepted. Change or remove it." });
   expect(modelRefusedByServer(t, answer("Malformed PNG image.", 422, "MALFORMED_IMAGE"))).toEqual({ icon: t.iconUploadFailed });
   expect(variantRefusedByServer(t, answer("This ID is already in use.", 400, "id_taken"))).toEqual({ slug: t.variantNameInvalid });
-  for (const unknown of ["A new rule of the server.", "kind: Something new", "somethingElse: Invalid"]) {
-    expect(modelRefusedByServer(t, answer(unknown))).toBeUndefined();
-    expect(failureReason(t, answer(unknown))).toBe(unknown);
-  }
+});
+
+test("a refused field the form has no words for never counts as said there", () => {
+  // the provider's list names this limit, and no form shows it
+  expect(newModelRefused(t, { ...patch(), id: "demo", outputTokenLimit: 1.5 })).toStrictEqual({});
+  expect(refusedWithName(t, { contextWindow: t.countInvalid })).toBe("Context window: Enter a whole number above 0.");
+});
+
+test("a reason a person knows has words of its own, and a failure of the server names none", () => {
   expect(failureReason(t, answer("Internal server error", 500))).toBeUndefined();
   expect(failureReason(t, answer("Model or provider no longer exists.", 404, "model_not_found"))).toBe(t.entryGone);
   expect(failureReason(t, answer("User not found", 400, "access_invalid"))).toBe(t.accessGone);

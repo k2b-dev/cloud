@@ -70,6 +70,12 @@ test("a refused provider or model is answered with the field it is about, which 
       await send("PATCH", "/models/demo", { revision: 1, extraBody: { model: "x" } }),
       "extraBody.model: This parameter is owned by Cloud; use the model profile fields instead.",
     ],
+    // a price names only the pricing as a whole on a model, and the price itself on a variant
+    [await send("PATCH", "/models/demo", { revision: 1, pricing: { inputPerMillion: -1, outputPerMillion: 1 } }), "pricing: Invalid input"],
+    [
+      await send("PATCH", "/variants/demo", { revision: 1, pricing: { inputPerMillion: -1, outputPerMillion: 1 } }),
+      "pricing.inputPerMillion: Too small: expected number to be >=0",
+    ],
   ] as const) {
     expect(answer.status).toBe(400);
     expect(await answer.json()).toEqual({ message: says });

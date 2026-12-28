@@ -102,7 +102,7 @@ export const aiFixtureCatalog = (): AiFixtureCatalog => ({
       description: "Kurze Antworten, schnell",
       capabilities: ["tools", "vision"],
     }),
-    model({ id: "llama", providerId: "cortecs", label: "Llama", description: "", enabled: false, pricing: null }),
+    model({ id: "llama", providerId: "cortecs", label: "Llama", description: "", enabled: false, pricing: null, contextWindow: null }),
     model({
       id: "claude",
       providerId: "openrouter",

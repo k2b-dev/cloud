@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiModelCatalog } from "@k2b/cloud/ai/admin";
-import { type AiModelPricing, type AiProvider, AiProviderTypeSchema, hasBillableAiPricing } from "@k2b/cloud/shared";
+import { type AiModelPricing, type AiProvider, AiProviderTypeSchema } from "@k2b/cloud/shared";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../../scripts/fixtures/test-infra";
 import { aiAreaMessages } from "./messages";
-import { modelRefused } from "./refusals";
+import { modelRefused, variantRefused } from "./refusals";
 
 const admin = "c3000000-0000-4000-8000-000000000011";
 const t = aiAreaMessages.resolve(["en"]).t;
@@ -49,12 +49,65 @@ databaseSuite()("Administration › KI: what the form of a model refuses (integr
             for (const pricing of prices[kind.endsWith("transcription") ? "audio" : "text"]) {
               const capabilities = kind === "transcription" || kind === "live-transcription" ? [kind] : [];
               const model = { label: "Demo", providerModel: "vendor/demo", kind, capabilities, contextWindow, maxOutputTokens, pricing };
-              const limitsMissing = kind === "chat" && hasBillableAiPricing(pricing) && !(contextWindow && maxOutputTokens);
-              const form = Object.keys(modelRefused(t, model, { provider, variants: [], slots: [], limitsMissing })).length > 0;
+              const form = Object.keys(modelRefused(t, model, { provider, variants: [], slots: [] })).length > 0;
               const about = { provider: provider.id, kind, contextWindow, maxOutputTokens, pricing };
               expect({ ...about, refused: form }).toEqual({ ...about, refused: await refusedByServer(provider, { ...model, id: "demo" }) });
               compared++;
             }
     expect(compared).toBeGreaterThan(300);
+  }, 60_000);
+
+  test("and what the dialog of a variant refuses about its model, its limit and its price", async () => {
+    const provider = providers.find((one) => one.type === "openai-compatible")!;
+    const free = { inputPerMillion: 0, outputPerMillion: 0 };
+    const priced = { inputPerMillion: 1, outputPerMillion: 2 };
+    let stored = 0;
+    let compared = 0;
+    for (const kind of ["chat", "decision", "transcription"] as const)
+      for (const contextWindow of [null, 8000])
+        for (const limits of [{}, { maxOutputTokens: 4000 }, { outputTokenLimit: 4000 }])
+          for (const pricing of kind === "transcription" ? prices.audio : prices.text) {
+            const capabilities = kind === "transcription" ? [kind] : [];
+            const input = {
+              id: `demo-${stored++}`,
+              label: "Demo",
+              providerModel: "vendor/demo",
+              kind,
+              capabilities,
+              contextWindow,
+              pricing,
+            };
+            // only a model the catalog takes can get a variant
+            const [model] = await aiModelCatalog.createModels(provider.id, [{ ...input, ...limits }], admin).catch(() => []);
+            if (!model) continue;
+            const { variants } = await aiModelCatalog.modelDetail(model.id);
+            for (const own of [null, free, priced])
+              for (const maxOutputTokens of [null, 2000]) {
+                const variant = { label: "Quick", pricing: own, maxOutputTokens };
+                const refusedNew =
+                  Object.keys(variantRefused(t, { ...variant, slug: `quick-${compared}` }, { ...model, variants })).length > 0;
+                const refusedStored = Object.keys(variantRefused(t, variant, { ...model, variants })).length > 0;
+                const refused = (step: Promise<unknown>) =>
+                  step.then(
+                    () => false,
+                    (error: { code?: string }) => {
+                      expect(error.code).toBe("invalid_configuration");
+                      return true;
+                    },
+                  );
+                const about = { kind, contextWindow, limits, pricing, own, maxOutputTokens };
+                expect({ ...about, refusedNew, refusedStored }).toEqual({
+                  ...about,
+                  refusedNew: await refused(aiModelCatalog.createVariant(model.id, { ...variant, slug: `quick-${compared}` }, admin)),
+                  refusedStored: await refused(
+                    aiModelCatalog
+                      .variant(model.id)
+                      .then((standard) => aiModelCatalog.updateVariant(model.id, variant, standard.revision, admin)),
+                  ),
+                });
+                compared++;
+              }
+          }
+    expect(compared).toBeGreaterThan(100);
   }, 60_000);
 });

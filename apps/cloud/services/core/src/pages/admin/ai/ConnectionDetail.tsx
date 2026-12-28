@@ -10,7 +10,7 @@ import { aiProviderState, aiProviderTypeInfo, aiProviderTypeLabel } from "./pres
 import { aboutAddress, BoundaryField, HeaderRows } from "./provider-dialogs";
 import { AiProviderNotice } from "./provider-notice";
 import { AiProviderDetailSchema } from "./read-shapes";
-import { failureReason, providerRefused } from "./refusals";
+import { failureReason, providerRefused, refusedWithName } from "./refusals";
 import { type HeaderRow, headerChange, type RefusedHeader } from "./request-headers";
 
 type Draft = { label: string; baseUrl: string; dataBoundary: AiProvider["dataBoundary"]; enabled: boolean };
@@ -48,7 +48,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
   const [refused, setRefused] = createSignal<Partial<Record<ProviderField, string>>>({});
   const refuse = (fields: Partial<Record<ProviderField, string>>) => {
     setRefused(fields);
-    revealField(Object.values(fields));
+    revealField(Object.values(fields), () => setError({ title: t().saveFailed, reason: refusedWithName(t(), fields) }));
   };
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiProvider> | null>(null);
   let keyField: HTMLInputElement | HTMLTextAreaElement | undefined;

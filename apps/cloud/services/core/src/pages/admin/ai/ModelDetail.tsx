@@ -49,7 +49,7 @@ import { aiAreaMessages } from "./messages";
 import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderState, aiSlotLabel, isAiModelClass } from "./presentation";
 import { AiProviderNotice } from "./provider-notice";
-import { failureReason, type ModelRefused, modelRefused, modelRefusedByServer } from "./refusals";
+import { failureReason, type ModelRefused, missingLimits, modelRefused, modelRefusedByServer, refusedWithName } from "./refusals";
 import { effortLabel } from "./variants";
 
 export type AiModelDetailData = AiModel & { variants: AiModelVariant[]; access?: { entries: AccessEntry[]; revision: number } };
@@ -212,16 +212,8 @@ export default function ModelDetail(props: {
     setRefused(fields);
     if (ADVANCED.some((field) => fields[field])) setAdvanced(true);
     if (fields.icon) setIconChoice("image");
-    // an audio model hides fields it still sends, so the notice names the one that is refused
-    const hidden = Object.entries({
-      contextWindow: t().ctx,
-      maxOutputTokens: t().maxOut,
-      temperature: t().temperature,
-      maxLoadedTools: t().toolLoaded,
-      maxToolRounds: t().toolRounds,
-    }).find(([field]) => audio() && fields[field as keyof ModelRefused]);
-    if (hidden) setError({ title: t().saveFailed, reason: `${hidden[1]}: ${fields[hidden[0] as keyof ModelRefused]}` });
-    else revealField(Object.values(fields));
+    // an audio model hides fields it still sends
+    revealField(Object.values(fields), () => setError({ title: t().saveFailed, reason: refusedWithName(t(), fields) }));
   };
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelDetailData> | null>(null);
 
@@ -238,17 +230,8 @@ export default function ModelDetail(props: {
         : tokenPricing(value);
   const incompletePrice = () => draft().priced && !pricing(draft());
   const limitsMissing = () => {
-    const value = draft();
-    if (value.kind !== "chat") return false;
-    const priced = hasBillableAiPricing(pricing(value));
-    const missing = (output: number | null | undefined) =>
-      !value.contextWindow || !(output ?? value.maxOutputTokens ?? base().outputTokenLimit);
-    return (
-      (priced && missing(null)) ||
-      base().variants.some(
-        (variant) => (variant.pricing ? hasBillableAiPricing(variant.pricing) : priced) && missing(variant.maxOutputTokens),
-      )
-    );
+    const missing = missingLimits({ ...draft(), pricing: pricing(draft()), outputTokenLimit: base().outputTokenLimit }, base().variants);
+    return missing.contextWindow || missing.maxOutputTokens;
   };
   const unit = () => props.accountingUnit ?? "";
   const update = (patch: Partial<Draft>) => {
@@ -315,7 +298,7 @@ export default function ModelDetail(props: {
         provider: props.provider,
         variants: current.variants,
         slots: (Object.keys(props.assignments) as AiModelSlot[]).filter((slot) => ids.includes(props.assignments[slot] ?? "")),
-        limitsMissing: limitsMissing(),
+        outputTokenLimit: current.outputTokenLimit,
       });
       if (Object.keys(fields).length) return refuse(fields);
 

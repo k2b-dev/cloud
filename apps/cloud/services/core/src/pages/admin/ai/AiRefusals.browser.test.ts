@@ -152,19 +152,17 @@ for (const [size, lang] of [
     await detail().getByRole("radio", { name: t.kindChat }).check();
     expect(sent).toEqual([]);
 
-    // only the server knows this rule: its answer stands at the field it names
-    for (const [message, words] of [
-      ["extraBody.foo: Refused by a newer server.", t.extraParamsRefused({ p: "foo" })],
-      ["temperature: Too big: expected number to be <=1", t.temperatureInvalid],
-      ["pricing.inputPerMillion: Too big", t.priceInvalid],
-    ] as const) {
-      answer = refusal(message);
-      await name.scrollIntoViewIfNeeded();
-      await save().click();
-      await seen(page.getByRole("alert").getByText(words, { exact: true }), save());
-      expect(await page.getByText(message).count()).toBe(0);
-    }
-    await eachGeneral(() => save().click(), save());
+    // only the server knows these rules: a parameter stands at its field, and any other field is named in the notice,
+    // whether the form shows it or not
+    answer = refusal("extraBody.foo: Refused by a newer server.");
+    await name.scrollIntoViewIfNeeded();
+    await save().click();
+    await seen(page.getByRole("alert").getByText(t.extraParamsRefused({ p: "foo" }), { exact: true }), save());
+    await eachGeneral(() => save().click(), save(), [
+      { answer: refusal("pricing: Invalid input"), reason: `${t.prices}: Invalid input` },
+      { answer: refusal("somethingNew: Invalid input"), reason: "somethingNew: Invalid input" },
+      ...general,
+    ]);
 
     // someone else saved first: the choice comes into sight, and going on keeps what was typed
     const model = catalog.models[0]!;
@@ -394,6 +392,34 @@ for (const [size, lang] of [
     expect(errors).toEqual([]);
   });
 
+  test(`at ${size.width} px, ${lang}: what stands on another page or in a hidden field is said too, and nothing is sent`, async () => {
+    await page.route("**/api/admin/core/ai/models/llama**", respond);
+    await goto("sec=providers&p=cortecs&m=llama");
+    // a price of its own asks for the context window, which only the page of the model has
+    await button(detail(), t.addVariant).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox").first().fill("Kurz");
+    await dialog.getByText(t.ownPrices, { exact: true }).click();
+    await dialog.getByRole("spinbutton", { name: t.inPrice, exact: true }).fill("1");
+    await dialog.getByRole("spinbutton", { name: t.outPrice, exact: true }).fill("2");
+    const places = await dialogPlaces(dialog);
+    const press = button(dialog, t.save);
+    await press.click();
+    await seen(dialog.locator(".k2-fswap [role=none]:not(:disabled)").getByText(t.variantNeedsContext, { exact: true }), press);
+    await dialog.locator(".k2-dialog-body").evaluate((element, top) => element.scrollTo(0, top), places.scrolled);
+    expect(await dialogPlaces(dialog)).toEqual(places);
+    await button(dialog, t.cancel).click();
+    await dialog.waitFor({ state: "detached" });
+    // an audio model hides the context window it still sends
+    await detail().getByRole("spinbutton", { name: t.ctx }).fill("-1");
+    await detail().getByRole("radio", { name: t.kindAudio }).check();
+    await toEnd();
+    await save().click();
+    await seen(page.getByRole("alert").filter({ hasText: `${t.ctx}: ${t.countInvalid}` }), save());
+    expect(sent).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   test(`at ${size.width} px, ${lang}: a variant says every refusal in sight and the dialog keeps its place`, async () => {
     await page.route("**/api/admin/core/ai/models/gpt-oss-120b/variants", respond);
     await goto("sec=providers&p=cortecs&m=gpt-oss-120b");
@@ -411,6 +437,10 @@ for (const [size, lang] of [
     for (const [next, said] of [
       [internal, t.saveFailed],
       [newRule, `${t.saveFailedShort}: A new rule of the server.`],
+      // the switches for an own price and an own limit are off, and a thinking level from the list has no room for words
+      [refusal("pricing: Invalid input"), `${t.saveFailedShort}: ${t.prices}: Invalid input`],
+      [refusal("maxOutputTokens: Invalid input"), `${t.saveFailedShort}: ${t.maxOut}: Invalid input`],
+      [refusal("reasoningEffort: Invalid input"), `${t.saveFailedShort}: ${t.thinkingLevel}: Invalid input`],
       ["lost", lost],
     ] as const) {
       answer = next;

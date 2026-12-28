@@ -29,7 +29,7 @@ import { createSignal, Show } from "solid-js";
 import { useClearCache } from "../_area/clear-cache";
 import { FailedLine } from "../_area/FailedLine";
 import { connectionLost, withReason } from "../_area/failure";
-import { revealError } from "../_area/reveal-error";
+import { revealError, revealField } from "../_area/reveal-error";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
 
@@ -210,6 +210,21 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
     revealError(() => failedLine);
   };
 
+  /** What stands at a field the server refuses. */
+  const fieldWords = () => ({
+    title: t().titleTooLong,
+    body: t().bodyTooLong,
+    publishedAt: t().publishDateInvalid,
+    expiresAt: t().expiryTooEarly,
+  });
+  /** Says it at the field, or in the general line with this reason when no field in view does. */
+  const refuse = (fields: Refused, general: string, reason?: string) => {
+    setRefused(fields);
+    const words = fieldWords();
+    const said = (["title", "body", "publishedAt", "expiresAt"] as const).filter((name) => fields[name]).map((name) => words[name]);
+    revealField(said, () => fail(withReason(general, reason ?? said[0])));
+  };
+
   /** The general sentence with its reason: the lost connection, an entry that is gone, or what the server says. */
   const reasoned = (general: string, failure: unknown) => {
     if (!(failure instanceof Refusal)) return connectionLost(failure) ?? general;
@@ -223,13 +238,14 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
       setTried(true);
       const value = intent.draft;
       setError(null);
-      if (!value.title.trim() || !value.body.trim()) return void revealError();
+      const current = intent.entry;
+      const general = current ? t().updateFailed : t().createFailed;
+      if (!value.title.trim() || !value.body.trim()) return revealField([t().required], () => fail(general));
 
       const fields = refusedFields(value);
       setRefused(fields);
-      if (Object.values(fields).some(Boolean)) return void revealError();
+      if (Object.values(fields).some(Boolean)) return refuse(fields, general);
 
-      const current = intent.entry;
       try {
         const payload = {
           kind: value.kind,
@@ -254,17 +270,14 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
         if (!response.ok) {
           const answer = await refusal(response);
           const fields = refusedByServer(answer);
-          if (fields) {
-            setRefused(fields);
-            return void revealError();
-          }
+          if (fields) return refuse(fields, general, answer.message);
           throw answer;
         }
         toast(current ? t().updated : t().created, { status: "ok" });
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        fail(reasoned(current ? t().updateFailed : t().createFailed, failure));
+        fail(reasoned(general, failure));
         throw failure;
       }
     },
@@ -420,7 +433,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               name="title"
               label={t().title}
               hint={t().titleDescription}
-              error={refused().title ? t().titleTooLong : required(draft().title)}
+              error={refused().title ? fieldWords().title : required(draft().title)}
               required
             >
               <Input value={draft().title} disabled={busy()} onInput={(value) => change({ title: value })} />
@@ -429,7 +442,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               name="body"
               label={t().body}
               hint={t().bodyDescription}
-              error={refused().body ? t().bodyTooLong : required(draft().body)}
+              error={refused().body ? fieldWords().body : required(draft().body)}
               required
             >
               <Input multiline rows={4} value={draft().body} disabled={busy()} onInput={(value) => change({ body: value })} />
@@ -453,7 +466,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 name="publishedAt"
                 label={t().publishDate}
                 hint={t().publishDateDescription}
-                error={refused().publishedAt ? t().publishDateInvalid : undefined}
+                error={refused().publishedAt ? fieldWords().publishedAt : undefined}
                 empty={t().publishNow}
                 value={draft().publishedAt}
                 timeZone={props.timeZone}
@@ -464,7 +477,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 name="expiresAt"
                 label={t().expiryDate}
                 hint={t().expiryDateDescription}
-                error={refused().expiresAt ? t().expiryTooEarly : undefined}
+                error={refused().expiresAt ? fieldWords().expiresAt : undefined}
                 empty={t().noEnd}
                 value={draft().expiresAt}
                 timeZone={props.timeZone}

@@ -768,7 +768,7 @@ export function AddModelsDialog(props: {
         const shown = said.id ?? (providerModel === manualId().trim() ? said.contextWindow : undefined);
         if (!shown) return fail(`${providerModel}: ${Object.values(said)[0]}`);
         setError(t().checkMarked);
-        return revealField([shown]);
+        return revealField([shown], () => fail(`${providerModel}: ${shown}`));
       }
       try {
         const created = await readAiAdmin<{ models: { id: string }[] }>(

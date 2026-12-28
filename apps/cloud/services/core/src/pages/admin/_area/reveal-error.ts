@@ -18,10 +18,16 @@ export const revealError = (at?: () => HTMLElement | undefined) =>
     shown.scrollIntoView({ block: "nearest" });
   });
 
-/** Brings the first field into view that says one of these words, on a page where other fields and notices may speak too. */
-export const revealField = (words: readonly (string | undefined)[]) =>
-  revealError(() =>
-    [...document.querySelectorAll<HTMLElement>('[data-k2-part="Field"] [role="alert"]')].find((alert) =>
-      words.includes(alert.textContent?.trim()),
-    ),
-  );
+/**
+ * Brings the first field into view that says one of these words, on a page where other fields and notices may speak too.
+ * A form may hide the field, or have none for it. Then `unseen` runs, which says the words where the whole form speaks,
+ * so no refused step ends in silence.
+ */
+export const revealField = (words: readonly (string | undefined)[], unseen: () => void) =>
+  revealError(() => {
+    const field = [...document.querySelectorAll<HTMLElement>('[data-k2-part="Field"] [role="alert"]')].find(
+      (alert) => words.includes(alert.textContent?.trim()) && alert.checkVisibility(),
+    );
+    if (!field) unseen();
+    return field;
+  });

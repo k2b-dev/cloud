@@ -1,11 +1,4 @@
-import {
-  type AiModel,
-  type AiModelSlot,
-  type AiModelVariant,
-  type AiProvider,
-  AiVariantSchema,
-  hasBillableAiPricing,
-} from "@k2b/cloud/shared";
+import { type AiModel, type AiModelSlot, type AiModelVariant, type AiProvider, AiVariantSchema } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { announce, Button, Check, Dialog, Disclosure, Facts, Field, Input, Notice, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
@@ -17,7 +10,7 @@ import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
 import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderTypeInfo, aiSlotLabel } from "./presentation";
-import { failureReason, type VariantRefused, variantRefused, variantRefusedByServer } from "./refusals";
+import { failureReason, refusedWithName, type VariantRefused, variantRefused, variantRefusedByServer } from "./refusals";
 
 const EFFORTS = ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const CUSTOM = "__custom";
@@ -88,12 +81,18 @@ export function VariantDialog(props: {
   let failedLine: HTMLDivElement | undefined;
   const [refused, setRefused] = createSignal<VariantRefused>({});
   const [advanced, setAdvanced] = createSignal(false);
+  const fail = (words: string) => {
+    setError(words);
+    announce(words, { assertive: true });
+    revealError(() => failedLine);
+  };
   /** Says at its field what the server would refuse, and brings the first of them into view. */
   const refuse = (fields: VariantRefused) => {
     setRefused(fields);
     if (fields.extraBody) setAdvanced(true);
-    // the ID follows from the name, which is what a person can change
-    revealField(Object.values(fields));
+    if (fields.model) return fail(fields.model);
+    // the output limit and the prices stand here only while the variant has its own
+    revealField(Object.values(fields), () => fail(withReason(t().saveFailedShort, refusedWithName(t(), fields))));
   };
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelVariant> | null>(null);
   const close = (open: boolean) => {
@@ -157,14 +156,8 @@ export function VariantDialog(props: {
       setError("");
       const current = intent.base;
       const slug = aiSlug(value.label);
-      const taken = props.model.variants.map((variant) => variant.slug);
-      const fields = variantRefused(t(), current ? json : { ...json, slug }, taken);
-      // a price of its own needs both limits, and only this one stands here
-      const billed = hasBillableAiPricing(json.pricing ?? props.model.pricing);
-      if (billed && !(json.maxOutputTokens ?? props.model.maxOutputTokens ?? props.model.outputTokenLimit)) {
-        if (!value.ownOut) update({ ownOut: true });
-        fields.maxOutputTokens ??= t().limitMissing;
-      }
+      const fields = variantRefused(t(), current ? json : { ...json, slug }, props.model);
+      if (fields.maxOutputTokens && !value.ownOut) update({ ownOut: true });
       setRefused(fields);
       if (Object.keys(fields).length) return refuse(fields);
       try {
@@ -197,10 +190,7 @@ export function VariantDialog(props: {
         else if (fields) refuse(fields);
         else {
           const reason = failureReason(t(), failure);
-          const words = connectionLost(failure) ?? (reason ? withReason(t().saveFailedShort, reason) : t().saveFailed);
-          setError(words);
-          announce(words, { assertive: true });
-          revealError(() => failedLine);
+          fail(connectionLost(failure) ?? (reason ? withReason(t().saveFailedShort, reason) : t().saveFailed));
         }
         throw failure;
       }
@@ -411,7 +401,7 @@ export function VariantDialog(props: {
           failedLine = element;
         }}
         words={error()}
-        known={[t().saveFailed]}
+        known={[t().saveFailed, t().variantNeedsContext, t().variantNeedsChat]}
       />
     </Dialog>
   );

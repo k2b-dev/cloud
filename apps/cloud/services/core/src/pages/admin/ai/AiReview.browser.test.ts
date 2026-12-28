@@ -955,7 +955,7 @@ test("editing a decision model preserves vision and token prices while clearing 
   await page.getByRole("radio", { name: "Decision", exact: true }).check();
   const vision = page.getByLabel("Reads images directly", { exact: true });
   if (!(await vision.isChecked())) await vision.check();
-  expect(await page.getByLabel(/^Context window/).isVisible()).toBe(true);
+  await page.getByLabel(/^Context window/).fill("8000");
   expect(await page.getByLabel("Tools", { exact: true }).count()).toBe(0);
   await save();
   await page.getByText("Synthetic decision rejection", { exact: true }).waitFor();
