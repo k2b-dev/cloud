@@ -778,13 +778,13 @@ describe("Admin › Mail › Security on v2", () => {
   }, 60_000);
 
   test("a failed decision on a report says what failed and why, and can be made again", async () => {
-    const page = await open(desktop, security());
+    // the decisions stand in the "⋯" of the opened report
+    const { reports } = securityProps();
+    if (!("rows" in reports)) throw new Error("Missing report fixtures");
+    const page = await open(desktop, security("reports", { open: reports.rows[0]!.report.id }));
     try {
-      await page
-        .getByRole("button", { name: /^Weitere Aktionen für / })
-        .first()
-        .click();
-      await page.getByRole("menuitem", { name: "Als Phishing bestätigen" }).click();
+      await page.getByRole("button", { name: /^Weitere Aktionen für / }).click();
+      await page.getByRole("menuitem", { name: "Phishing bestätigen" }).click();
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("Interne Notiz").fill("Geprüft");
       const confirm = dialog.getByRole("button", { name: "Bestätigen" });
