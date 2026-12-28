@@ -489,7 +489,7 @@ databaseSuite()("the changeover to one account for each API key", () => {
     const [deleted] = await sql<{ name: string }[]>`SELECT name FROM auth.deleted_service_accounts WHERE id = ${DELETED}::uuid`;
     expect(deleted?.name).toBe(NEUTRAL);
     expect((await audit.list({ filter: { search: TITLE } })).items).toEqual([]);
-    const renamed = await audit.list({ filter: { search: NEUTRAL } });
+    const renamed = await audit.list({ filter: { search: NEUTRAL, action: "service_account.create" } });
     expect(renamed.items.some((entry) => entry.target.id === account("spaces"))).toBe(true);
   });
 
@@ -662,9 +662,22 @@ databaseSuite()("the changeover to one account for each API key", () => {
     await insertAccount(uuid("a", 901), { name: "Personal", person: "ada", after: { status: "active" } }, 901);
     for (const n of [901, 902])
       await insertKey({ id: uuid("c", n), name: `Key ${n}`, token: `cld_${String(n).repeat(8)}_x`, hash: "sha256:x" }, uuid("a", 901), n);
+    // A key from after #6932 has an account of its own and no scopes. The conversion leaves both alone.
+    const [newAccount, newKey] = [uuid("a", 903), uuid("c", 903)];
+    await insertAccount(newAccount, { name: "Already new", person: "ada", after: { status: "active" } }, 903);
+    await insertKey({ id: newKey, name: "Already new", token: `cld_${"8".repeat(24)}_x`, hash: "sha256:x" }, newAccount, 903);
+    await sql`UPDATE auth.service_account_credentials SET scopes = NULL WHERE id = ${newKey}::uuid`;
+    const newRows = async () =>
+      (
+        await sql`SELECT a.xmin::text AS account, c.xmin::text AS key FROM auth.service_accounts a
+          JOIN auth.service_account_credentials c ON c.service_account_id = a.id WHERE a.id = ${newAccount}::uuid`
+      ).map((row: object) => ({ ...row }));
+    const untouched = await newRows();
+    expect(untouched).toHaveLength(1);
     await Promise.all([migrate(), migrate(), migrate()]);
+    expect(await newRows()).toEqual(untouched);
     expect(await entriesOf("service_account.create")).toHaveLength(1);
-    expect(await sql`SELECT id FROM auth.service_accounts WHERE owned_by_user_id = ${user("ada")}::uuid`).toHaveLength(2);
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE owned_by_user_id = ${user("ada")}::uuid`).toHaveLength(3);
 
     await reset();
     await sql`DELETE FROM code.codes`;

@@ -130,7 +130,7 @@ suite("Spaces live channel", () => {
     const unscoped = await serviceAccountCredentials.createApiToken({
       serviceAccountId: unscopedKey!.service_account_id,
       name: "live",
-      scopes: null,
+      scopes: [],
     });
     if (!unscoped.ok) throw new Error(unscoped.error.message);
     const unscopedHeaders = { authorization: `Bearer ${unscoped.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
