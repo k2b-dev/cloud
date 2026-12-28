@@ -238,6 +238,9 @@ const foreignVariables = new Set([
   "--scale-x",
   "--rotate",
   "--k2-bars-tall", // the height a floating bar really has, measured into its pane and workspace (bars-count.tsx)
+  "--k2-lightbox-commands", // the width of the commands bar, measured (lightbox-frame.tsx)
+  "--k2-lightbox-digits", // the longest count of the files, in digits (lightbox-strip.tsx)
+  "--k2-lightbox-slot", // the room of the tools bar, where the strip starts (lightbox-frame.tsx)
   "--k2-stack-column",
   "--k2-stack-menu", // an open phone menu lifts the toast region above its sheet (tray-stack.ts)
   "--k2-stack-rail", // the document toast and upload rail, when a workspace shares a page with it

@@ -2,6 +2,7 @@ import { createEffect, createUniqueId, For, type JSX, on, onCleanup, Show } from
 import { useDialog } from "./behavior/overlays";
 import { Button } from "./button";
 import { useLightboxMessages } from "./lightbox-frame-messages";
+import { tipText } from "./tips";
 
 export type PanelTab = "pages" | "details";
 const TABS: readonly PanelTab[] = ["pages", "details"];
@@ -50,6 +51,7 @@ const Parts = (props: PanelProps & { below?: boolean }): JSX.Element => {
                   role="tab"
                   id={`${id}-${tab}`}
                   aria-controls={id}
+                  data-k2-tip={tipText(t()[tab])}
                   aria-selected={props.tab === tab}
                   tabIndex={props.tab === tab ? 0 : -1}
                   onClick={() => props.onTab(tab)}

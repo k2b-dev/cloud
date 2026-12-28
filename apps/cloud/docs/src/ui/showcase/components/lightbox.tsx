@@ -77,12 +77,20 @@ const notes: LightboxItem = {
   }),
 };
 const drawingFile: LightboxItem = { name: "Stairs.dwg", meta: "1.8 MB", downloadUrl: "/files/stairs.dwg", facts };
+const folders = {
+  photos,
+  invoice: [invoice],
+  stock: [stock],
+  notes: [notes],
+  other: [drawingFile],
+  all: [...photos, invoice, stock, notes, drawingFile],
+};
 
 export default showcase(Lightbox, {
   lead: "Shows files large: over the whole page, or in a place of its own.",
   start: { open: true, file: "photos", embedded: true, compact: false },
   options: [
-    { name: "file", values: { photos: "Pictures", invoice: "PDF", stock: "Table", notes: "Text", other: "No preview" } },
+    { name: "file", values: { photos: "Pictures", invoice: "PDF", stock: "Table", notes: "Text", other: "No preview", all: "Every kind" } },
     { name: "embedded", label: "In a pane" },
     { name: "compact", label: "Without a head" },
   ],
@@ -93,7 +101,7 @@ export default showcase(Lightbox, {
     Text: { file: "notes" },
     "No preview": { file: "other" },
     "In details": { file: "invoice", compact: true },
-    "Over the page": { open: false, embedded: false },
+    "Over the page": { file: "all", open: false, embedded: false },
   },
   opens: "Open",
   classic: true,
@@ -101,10 +109,7 @@ export default showcase(Lightbox, {
   height: 560,
   example: (p) => {
     const [shown, setShown] = createSignal<number>();
-    const files =
-      p.file === "photos"
-        ? photos
-        : [p.file === "invoice" ? invoice : p.file === "stock" ? stock : p.file === "notes" ? notes : drawingFile];
+    const files = folders[p.file];
     return p.embedded ? (
       <Disclosure title="Attachments">
         <Canvas label="Attachments" height={420}>
