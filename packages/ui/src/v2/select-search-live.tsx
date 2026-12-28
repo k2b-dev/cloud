@@ -108,7 +108,15 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     return now?.kind === "list" ? now : undefined;
   };
   const options = createMemo(() => shown()?.options ?? []);
-  const items = createMemo((): ChoiceItem[] => options().map(({ value, label, disabled }) => ({ value, label, disabled })));
+  // An option that stays keeps its item, and with it its row: a press is not lost when an answer comes before it ends.
+  const items = createMemo(
+    (before: ChoiceItem[]) =>
+      options().map(
+        ({ value, label, disabled }) =>
+          before.find((item) => item.value === value && item.label === label && item.disabled === disabled) ?? { value, label, disabled },
+      ),
+    [],
+  );
   // one option with an icon gives every option its place, so the words of the list stand on one edge
   const room = () => options().some((option) => hasFace(option) && !option.face);
 
@@ -383,20 +391,20 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   );
 
   const Row = (choice: ChoiceItem) => {
-    const option = options().find(({ value }) => value === choice.value) ?? choice;
+    const option = createMemo((): SelectOption => options().find(({ value }) => value === choice.value) ?? choice);
     const ids = { description: createUniqueId(), meta: createUniqueId() };
     return (
       <combo.Item
         class="k2-mi"
-        value={option.value}
-        label={option.label}
-        disabled={option.disabled}
-        aria-label={option.label}
-        aria-describedby={describedBy(option, ids)}
+        value={choice.value}
+        label={choice.label}
+        disabled={choice.disabled}
+        aria-label={choice.label}
+        aria-describedby={describedBy(option(), ids)}
       >
-        <OptionBody option={option} room={room()} ids={ids} />
+        <OptionBody option={option()} room={room()} ids={ids} />
         <span class="k2-mi-tick" aria-hidden="true">
-          <Show when={values().includes(option.value)}>
+          <Show when={values().includes(choice.value)}>
             <Icon name="check" />
           </Show>
         </span>

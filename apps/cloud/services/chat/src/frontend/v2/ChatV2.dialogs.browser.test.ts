@@ -19,8 +19,6 @@ let browser: Browser;
 
 const lena = { id: "44444444-4444-4444-8444-444444444444", name: "Lena Hoffmann" };
 const jonas = { id: "55555555-5555-4555-8555-555555555555", name: "Jonas Keller" };
-const mira = { id: "77777777-7777-4777-8777-777777777777", name: "Mira Schulz" };
-const studio = { id: "66666666-6666-4666-8666-666666666666", name: "Studio group", size: 7 };
 
 const propsFor = (path: string) => {
   const url = new URL(path, "https://chat.test");
@@ -41,8 +39,6 @@ beforeAll(async () => {
   harness = await startChatHarness({ renderPage: shell.render });
   harness.addPerson(lena);
   harness.addPerson(jonas);
-  harness.addPerson(mira);
-  harness.addGroup(studio);
   browser = await launchBrowser({ serveShellCatalog: true });
   void viewer;
 }, 240_000);

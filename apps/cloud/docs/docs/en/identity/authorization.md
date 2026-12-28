@@ -597,7 +597,7 @@ one principal, its level, **Add**. The same rule for service accounts applies to
 
 In a dialog whose height must not change, pass `oneLine` with the words of the empty field, such as
 `oneLine="Choose people or groups"`. The picker is then one field: the names of the chosen principals stand in its one
-line, and its list opens with them and the first ten entries of the directory. Typing searches the directory from the
+line, and its list opens with them and the first entries of the directory. Typing searches the directory from the
 first letter. `noResults` says what the list shows when nothing matches. Not with `single`.
 
 ```tsx

@@ -90,7 +90,7 @@ export const newChatMessages = i18n.define({
       contactConflict: "An earlier attempt is still open. Open “New chat” in Chat to finish or cancel it there.",
       countFailed: "Counting the accounts failed.",
       countAgain: "Count again",
-      optionsFailed: "Loading who can find a channel failed.",
+      optionsFailed: "Loading the choices for “Who finds it?” failed.",
       loadAgain: "Load again",
     },
     de: {
@@ -172,7 +172,7 @@ export const newChatMessages = i18n.define({
       contactConflict: "Ein früherer Versuch ist noch offen. Öffne „Neuer Chat“ in Chat und beende ihn dort.",
       countFailed: "Konten zählen fehlgeschlagen.",
       countAgain: "Erneut zählen",
-      optionsFailed: "Laden fehlgeschlagen, wer Kanäle finden kann.",
+      optionsFailed: "Auswahl für „Wer findet ihn?“ laden fehlgeschlagen.",
       loadAgain: "Erneut laden",
     },
   },

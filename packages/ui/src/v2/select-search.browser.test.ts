@@ -204,6 +204,19 @@ test("people are searched: nothing opens or loads before the first letter, and a
   });
 }, 30_000);
 
+test("a press on an option takes it, also when the next answer comes before the press ends", async () => {
+  await withPage({ scene: "empty" }, async (page) => {
+    await search(page, "Zuständig", "ada", "Ada Alt");
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).hover();
+    await field(page, "Zuständig").pressSequentially(" a");
+    await page.mouse.down();
+    // the list answers the longer text while the button is down
+    await page.waitForFunction(() => document.querySelectorAll('[role="option"]').length === 1);
+    await page.mouse.up();
+    expect(await chips(page, "Zuständig")).toEqual(["Ada Alt"]);
+  });
+});
+
 test("Enter on a name that is chosen already never takes it out: the next match is marked, or none", async () => {
   await withPage({ scene: "empty" }, async (page) => {
     const said = (words: string) =>

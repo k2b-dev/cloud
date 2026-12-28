@@ -176,13 +176,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
         ? words().audienceGuest
         : !pending() && everyoneOff()
           ? words().everyoneOff
-          : tried() &&
-              lacks(
-                channel
-                  .entries()
-                  .map(() => "chosen")
-                  .join(),
-              )
+          : tried() && !pending() && noAudience()
             ? words().audienceMissing
             : undefined);
   const audienceHint = () => {
@@ -393,6 +387,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
       >
         <Field.Swap
           shown={chat.matches() ? "found" : "form"}
+          scroll="found"
           versions={{
             form: (
               <>

@@ -122,6 +122,11 @@ const pick = async (page: Page, field: Locator, names: readonly string[]) => {
   await field.click();
   for (const name of names) {
     await field.pressSequentially(name);
+    // the answer to the whole name: the ones before it change the length of the list, and so where the option stands
+    await page.waitForFunction((words) => {
+      const rows = [...document.querySelectorAll('[role="option"]')];
+      return rows.length > 0 && rows.every((row) => row.textContent?.includes(words));
+    }, name);
     await option(page, name).click();
   }
   await page.keyboard.press("Escape");
@@ -307,7 +312,16 @@ for (const view of [desktop, phone]) {
     }
   }, 60_000);
 
-  type Refusal = { status: number; code?: string; key?: string; message?: string; people?: string; audience?: string; words: string };
+  type Refusal = {
+    status: number;
+    code?: string;
+    key?: string;
+    message?: string;
+    people?: string;
+    audience?: string;
+    text?: string;
+    words: string;
+  };
   const refusals = (kind: "chat" | "channel"): Refusal[] => {
     const t = words("de");
     const common: Refusal[] = [
@@ -333,6 +347,8 @@ for (const view of [desktop, phone]) {
           { status: 400, key: "groupUnavailable", audience: t.audienceGone, words: t.takeOutGroup({ kind }) },
           { status: 400, key: "fullAccountGroups", audience: t.audienceGuest, words: t.askFullAccount },
           { status: 400, key: "authenticatedDiscoveryDisabled", audience: t.everyoneOff, words: t.chooseGroups },
+          { status: 400, key: "channelNameRequired", text: t.nameMissing, words: t.fillIn({ kind }) },
+          { status: 400, key: "channelPurposeRequired", text: t.aboutMissing, words: t.fillIn({ kind }) },
           ...common,
         ];
   };
@@ -389,7 +405,7 @@ for (const view of [desktop, phone]) {
           }).toEqual({
             answer: next.key ?? next.status,
             words: next.words,
-            field: wrong ? [wrong] : [],
+            field: [wrong ?? next.text ?? []].flat(),
             invalid: !!wrong,
             entries: filled,
             places: before,
@@ -533,45 +549,49 @@ for (const view of [desktop, phone]) {
     }
   }, 60_000);
 
-  test(`${at}: the chats that exist take the place of the form, and the dialog keeps its size`, async () => {
-    const person = view.width === 1440 ? directory[20]! : directory[21]!;
-    const chats = [0, 1, 2].map((index) => harness.addChat({ members: [person], count: 2 + index, end: harness.now() }));
-    const { page, dialog, people, name, startChat, status, t, errors, close } = await open(view);
-    try {
-      await pick(page, people, [person.name]);
-      await name.fill("Noch einer");
-      const before = await dialogPlaces(dialog);
-      await startChat.click();
-      await dialog.getByText(t.existingChats).waitFor();
-      const found = await dialogPlaces(dialog);
-      // the dialog and its content; the buttons in its foot are other ones
-      expect(found.parts.slice(0, 2)).toEqual(before.parts.slice(0, 2));
-      expect(await dialog.getByRole("radio").count()).toBe(0);
-      expect((await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' })).problems).toEqual([]);
-      await shoot(page, `existing-${view.width}`);
-      await dialog.getByRole("button", { name: t.back }).click();
-      expect(await dialogPlaces(dialog)).toEqual(before);
-      expect(await name.inputValue()).toBe("Noch einer");
-      await startChat.click();
-      // another one all the same: a refusal keeps the place, and says why beside the buttons
-      await page.route("**/api/chat/conversations", (route) =>
-        route.request().method() === "POST"
-          ? answer(route, { status: 403, code: "FORBIDDEN", key: "forbidden", words: "" })
-          : route.fallback(),
+  for (const count of [3, 10])
+    test(`${at}: the ${count} chats that exist take the place of the form, and the dialog keeps its size`, async () => {
+      const person = directory[(view.width === 1440 ? 20 : 30) + count]!;
+      const chats = Array.from({ length: count }, (_, index) =>
+        harness.addChat({ members: [person], count: 2 + index, end: harness.now() }),
       );
-      await dialog.getByRole("button", { name: t.createAnyway }).click();
-      await page.waitForFunction(() => document.querySelector(".k2-dialog-status")?.textContent);
-      expect(await saidBy(status)).toBe(t.forbidden({ kind: "chat" }));
-      expect((await dialogPlaces(dialog)).parts.slice(0, 2)).toEqual(before.parts.slice(0, 2));
-      await shoot(page, `existing-refused-${view.width}`);
-      await dialog.getByRole("button", { name: t.openExisting }).click();
-      await dialog.waitFor({ state: "hidden" });
-      await page.waitForURL(new RegExp(`/app/chat/c/(${chats.join("|")})$`));
-      expect(errors).toEqual([]);
-    } finally {
-      await close();
-    }
-  }, 60_000);
+      const { page, dialog, people, name, startChat, status, t, errors, close } = await open(view);
+      try {
+        await pick(page, people, [person.name]);
+        await name.fill("Noch einer");
+        const before = await dialogPlaces(dialog);
+        await startChat.click();
+        await dialog.getByText(t.existingChats).waitFor();
+        const found = await dialogPlaces(dialog);
+        // the dialog and its content; the buttons in its foot are other ones
+        expect(found.parts.slice(0, 2)).toEqual(before.parts.slice(0, 2));
+        expect(await dialog.getByRole("radio").count()).toBe(0);
+        expect(await dialog.getByRole("listitem").count()).toBe(count);
+        expect((await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' })).problems).toEqual([]);
+        await shoot(page, `existing-${count}-${view.width}`);
+        await dialog.getByRole("button", { name: t.back }).click();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await name.inputValue()).toBe("Noch einer");
+        await startChat.click();
+        // another one all the same: a refusal keeps the place, and says why beside the buttons
+        await page.route("**/api/chat/conversations", (route) =>
+          route.request().method() === "POST"
+            ? answer(route, { status: 403, code: "FORBIDDEN", key: "forbidden", words: "" })
+            : route.fallback(),
+        );
+        await dialog.getByRole("button", { name: t.createAnyway }).click();
+        await page.waitForFunction(() => document.querySelector(".k2-dialog-status")?.textContent);
+        expect(await saidBy(status)).toBe(t.forbidden({ kind: "chat" }));
+        expect((await dialogPlaces(dialog)).parts.slice(0, 2)).toEqual(before.parts.slice(0, 2));
+        await shoot(page, `existing-refused-${count}-${view.width}`);
+        await dialog.getByRole("button", { name: t.openExisting }).click();
+        await dialog.waitFor({ state: "hidden" });
+        await page.waitForURL(new RegExp(`/app/chat/c/(${chats.join("|")})$`));
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
 
   test(`in a window ${at} wide and 420 px high the content of "New chat" scrolls and its buttons stay in view`, async () => {
     const { page, dialog, channel, audience, about, name, createChannel, cancel, errors, close } = await open({ ...view, height: 420 });
