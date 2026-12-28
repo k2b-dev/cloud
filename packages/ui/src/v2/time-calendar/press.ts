@@ -1,4 +1,6 @@
+import { noteOpened } from "../../internal/open-layers";
 import type { Clock } from "./clock";
+import { isInFront, isShown } from "./layers";
 import type { Point } from "./zoom";
 
 /** Something the pointer lifted and now carries. */
@@ -24,7 +26,8 @@ export type Pressed = {
 
 const MOUSE_WAY = 4;
 const FINGER_HOLD = 380;
-const FINGER_WOBBLE = 9;
+/** A finger that holds still moves up to this many px. */
+export const FINGER_WOBBLE = 9;
 
 export type Press = {
   /** Something is carried right now. */
@@ -47,11 +50,21 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     target: EventTarget | null;
     pressed: Pressed;
     carried?: Carried;
+    /** Stands for what is carried in the order of all that opened. It is never in the page. */
+    layer?: Element;
     time: number;
     stop: () => void;
   };
   let state: State | undefined;
   let swallow = false;
+  /** A finger lifted something, so the browser must not make a tap of its press as well, which would move the focus. */
+  let lifted = false;
+  /** Stops waiting for the click that the browser owes for the last press. */
+  let owed: (() => void) | undefined;
+  const settle = () => {
+    owed?.();
+    owed = undefined;
+  };
 
   const finish = () => {
     const ended = state;
@@ -76,11 +89,14 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     current.stop();
     const carried = take(current.start, { finger: current.finger });
     swallow = true;
+    lifted = current.finger;
     if (!carried) {
       state = undefined;
       return;
     }
     current.carried = carried;
+    current.layer = document.createElement("i");
+    noteOpened(current.layer);
     current.time = clock.now();
     try {
       root.setPointerCapture(current.id);
@@ -93,7 +109,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
 
   const down = (event: PointerEvent) => {
     cancel();
+    settle();
     swallow = false;
+    lifted = false;
     // Ctrl and a click is the menu on a Mac and a new tab elsewhere
     if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey) return;
     const pressed = begin(event);
@@ -124,21 +142,28 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;
-    const { carried, pressed, start, finger, target } = finish()!;
+    const { carried, layer, pressed, start, finger, target } = finish()!;
     const at = { x: event.clientX, y: event.clientY };
-    if (carried) return carried.drop(at, { alt: event.altKey });
+    // What opened in front of it meanwhile is what the person goes on with.
+    if (carried && layer) return isInFront(layer) ? carried.drop(at, { alt: event.altKey }) : carried.cancel();
     if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
-    // Asked of the document, because a finger's events keep the element where it was set down. Only for the very same one
-    // every browser sends a click: none comes when a word in the entry was drawn again and the entry itself lies there, and
-    // Safari sends none either when that word only moved away.
-    if (document.elementFromPoint(at.x, at.y) === target) return;
-    swallow = true;
-    pressed.on.click();
+    const { click } = pressed.on;
+    const own = () => {
+      owed = undefined;
+      swallow = true;
+      click();
+    };
+    // Asked of the document, because a finger's events keep the element where it was set down. Safari sends no click when a
+    // word in the entry moved away and the entry itself lies there, and none either when only the text of the word changed.
+    // So the very same element gets the browser's click where it comes, which is at once, and otherwise this one.
+    if (document.elementFromPoint(at.x, at.y) === target) owed = clock.after(0, own);
+    else own();
   };
   const lost = (event: PointerEvent) => {
     if (state && event.pointerId === state.id) cancel();
   };
   const click = (event: MouseEvent) => {
+    settle();
     // A click of the keyboard has no count and always means what it says.
     if (!swallow || event.detail === 0) return;
     swallow = false;
@@ -146,7 +171,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     event.stopPropagation();
   };
   const escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !state?.carried) return;
+    // Something that opened meanwhile, such as a question of the page or a card, takes the key first.
+    if (event.key !== "Escape" || !state?.layer || !isShown(root) || !isInFront(state.layer)) return;
     event.preventDefault();
     event.stopPropagation();
     cancel();
@@ -157,6 +183,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const held = (event: Event) => {
     if (state?.carried && event.cancelable) event.preventDefault();
+  };
+  const untouched = (event: Event) => {
+    if (lifted && event.cancelable) event.preventDefault();
   };
   const menu = (event: Event) => {
     if (state?.finger) event.preventDefault();
@@ -170,12 +199,14 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   root.addEventListener("dragstart", native);
   root.addEventListener("contextmenu", menu);
   root.addEventListener("touchmove", held, { passive: false });
+  root.addEventListener("touchend", untouched, { passive: false });
   window.addEventListener("keydown", escape, true);
   return {
     carrying: () => state?.carried !== undefined,
     cancel,
     dispose() {
       cancel();
+      settle();
       root.removeEventListener("pointerdown", down);
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerup", up);
@@ -184,6 +215,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       root.removeEventListener("dragstart", native);
       root.removeEventListener("contextmenu", menu);
       root.removeEventListener("touchmove", held);
+      root.removeEventListener("touchend", untouched);
       window.removeEventListener("keydown", escape, true);
     },
   };

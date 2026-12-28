@@ -1,7 +1,8 @@
 import { text } from "@k2b/stdlib";
 import { fileKindLabel, toast } from "@k2b/ui";
-import type { LightboxAction, LightboxItem } from "@k2b/ui/v2";
-import type { FileEntry } from "../contracts";
+import type { LightboxAction, LightboxFact, LightboxItem } from "@k2b/ui/v2";
+import type { BaseSummary, FileEntry } from "../contracts";
+import { baseLabel } from "./base-label";
 import { contentLease, inlinePdfHref, previewFile, previewKind, readContent } from "./file-preview";
 import { loadPreview, previewSource, previewUrl } from "./preview-client";
 
@@ -24,6 +25,23 @@ export type FileLightboxMessages = {
   share: string;
   failed: string;
 };
+
+/**
+ * What Files says about a file in the details of the Lightbox: when and by whom it was changed, and its folder. The name
+ * stands only where the listing gave it, which is where this reader may see it. `changed` writes a date in the
+ * person's language and time zone.
+ */
+export const fileFacts = (
+  base: BaseSummary,
+  entry: FileEntry,
+  changed: (iso: string) => string,
+  t: { modified: string; modifiedBy: string; location: string; personal: string },
+  locale: string,
+): LightboxFact[] => [
+  { label: t.modified, value: changed(entry.modified), icon: "ti ti-calendar" },
+  { label: t.modifiedBy, value: entry.facts?.author?.name, icon: "ti ti-pencil" },
+  { label: t.location, value: [baseLabel(base, t, locale), ...entry.path.split("/").slice(0, -1)].join(" / "), icon: "ti ti-folder" },
+];
 
 const TEXT_KINDS = new Set(["markdown", "json", "delimited-text", "text"]);
 
@@ -54,8 +72,7 @@ function fileSource(
   const content = (signal: AbortSignal) => readContent(baseId, entry.path, signal, failed, intent);
   const readAddress = async (signal: AbortSignal) => heldAddress(await (await content(signal)).blob(), signal);
   return {
-    // A video streams through range requests, so its size never bounds the preview.
-    file: kind === "video" ? { path: entry.path, mediaType: previewFile(entry).mediaType } : previewFile(entry),
+    file: previewFile(entry),
     src: table
       ? readAddress
       : kind === "pdf"
