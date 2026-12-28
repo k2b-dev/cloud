@@ -2569,6 +2569,99 @@ suite("Spaces series removal", () => {
     expect(await invitations(space)).toEqual([[id, "cancel", uid]]);
   });
 
+  /** Adds an invitation file from Mail, for a half hour on 2 March. */
+  const addFromMail = async (
+    space: Board,
+    file: { uid: string; method: "REQUEST" | "REPLY" | "PUBLISH"; sequence?: number; rrule?: string; hour?: number },
+  ) => {
+    const hour = String(file.hour ?? 14).padStart(2, "0");
+    const result = await importCalendarInvitation({
+      input: {
+        mailboxId,
+        messageId: newShortId(),
+        spaceId: space.id,
+        calendar: [
+          "BEGIN:VCALENDAR",
+          "VERSION:2.0",
+          `METHOD:${file.method}`,
+          "BEGIN:VEVENT",
+          `UID:${file.uid}`,
+          `SEQUENCE:${file.sequence ?? 0}`,
+          `DTSTART:20270302T${hour}0000Z`,
+          `DTEND:20270302T${hour}3000Z`,
+          "SUMMARY:Changed",
+          ...(file.rrule ? [`RRULE:${file.rrule}`] : []),
+          "ORGANIZER:mailto:organizer@example.test",
+          "ATTENDEE;PARTSTAT=ACCEPTED:mailto:guest@example.test",
+          "END:VEVENT",
+          "END:VCALENDAR",
+          "",
+        ].join("\r\n"),
+        conversation: { ref: { type: "mail.conversation", id: "Conv01" }, label: "Planning" },
+      },
+      user: (await capabilityContext(space)).user,
+      requestAccess: testRequest(space.user.id),
+    });
+    if (!result.ok) throw new Error(result.error.message);
+    return result.data;
+  };
+
+  /** Every way that writes the record of an invitation, on the changed first date or on the item it goes into. */
+  test.each([
+    "sent",
+    "attached",
+    "sent again",
+    "answered before",
+    "answered after",
+    "published before",
+    "published after",
+    "added again before",
+    "added again after",
+  ])("the invitation of the changed first date, %s: every later one carries the ID the guests know", async (way) => {
+    const { space, id } = await prepared();
+    const own = await change(space, id, week(1), week(1, 14));
+    const uid = way === "attached" ? await attach(space, own) : await invite(space, own);
+    if (way === "sent again") expect(await invite(space, own)).toBe(uid);
+    const add = async () => {
+      const method = way.startsWith("answered") ? "REPLY" : way.startsWith("published") ? "PUBLISH" : "REQUEST";
+      const { outcome } = await addFromMail(space, { uid, method });
+      expect(outcome).toBe(method === "REQUEST" ? "unchanged" : "updated");
+    };
+    const added = /answered|published|added/u.test(way);
+    if (added && way.endsWith("before")) await add();
+
+    await stopRepeating(space, id);
+    if (added && way.endsWith("after")) await add();
+
+    expect(await calendar(space)).toHaveLength(3);
+    expect(await attach(space, id)).toBe(uid);
+    expect(await invite(space, id)).toBe(uid);
+    expect(await invite(space, id, "cancel")).toBe(uid);
+  });
+
+  test.each(["an organizer's update", "a cancelled invitation of its first date"])(
+    "an imported series after %s still goes out under its own ID",
+    async (after) => {
+      const space = await board();
+      // Sent from another Space or another Cloud: the organizer's ID ends like ours.
+      const series = { uid: "Other2@spaces.cloud", method: "REQUEST" as const, rrule: "FREQ=WEEKLY;COUNT=3", hour: 9 };
+      const { itemId: id } = await addFromMail(space, series);
+      const ownId = `${await shortId(id)}@spaces.cloud`;
+      if (after === "an organizer's update") {
+        expect((await addFromMail(space, { ...series, sequence: 1 })).outcome).toBe("updated");
+      } else {
+        const own = await change(space, id, week(1), week(1, 14));
+        await invite(space, own);
+        await invite(space, own, "cancel");
+        await stopRepeating(space, id);
+      }
+
+      expect(await attach(space, id)).toBe(ownId);
+      expect(await invite(space, id)).toBe(ownId);
+      expect(await invite(space, id, "cancel")).toBe(ownId);
+    },
+  );
+
   test("with an invitation for the series and one for its first date, nothing changes until the date's is cancelled", async () => {
     const { space, id } = await prepared();
     const own = await change(space, id, week(1), week(1, 14));
@@ -2600,7 +2693,7 @@ suite("Spaces series removal", () => {
         },
       }),
     );
-    expect(update).toMatchObject({ ok: false, status: 409, error: `The update was not added, ${reason} add it again.` });
+    expect(update).toMatchObject({ ok: false, status: 409, error: `The update was not added, ${reason} add the update again.` });
     for (const answer of [refused, update])
       if (!answer.ok) expect(spacesApiErrorMessage(409, "de", answer.error)).toContain("Sag die Einladung zum ersten Termin ab");
     expect(await calendar(space)).toHaveLength(5);

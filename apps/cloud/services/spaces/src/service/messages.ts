@@ -527,8 +527,8 @@ export const spacesApiErrorMessage = (status: number, locale?: string | null, ba
     "Title changed; reload and review the current title": "Der Titel wurde geändert. Lade die Aufgabe neu und prüfe den aktuellen Titel.",
     "The repetition was not turned off, because the series and its changed first date both have an invitation. Cancel the invitation of the first date, then save again.":
       "Die Wiederholung wurde nicht ausgeschaltet, weil die Serie und ihr geänderter erster Termin beide eine Einladung haben. Sag die Einladung zum ersten Termin ab und speichere dann noch einmal.",
-    "The update was not added, because the series and its changed first date both have an invitation. Cancel the invitation of the first date, then add it again.":
-      "Die Aktualisierung wurde nicht hinzugefügt, weil die Serie und ihr geänderter erster Termin beide eine Einladung haben. Sag die Einladung zum ersten Termin ab und füge sie dann noch einmal hinzu.",
+    "The update was not added, because the series and its changed first date both have an invitation. Cancel the invitation of the first date, then add the update again.":
+      "Die Aktualisierung wurde nicht hinzugefügt, weil die Serie und ihr geänderter erster Termin beide eine Einladung haben. Sag die Einladung zum ersten Termin ab und füge dann die Aktualisierung noch einmal hinzu.",
     "Request key was already used with different input": "Die Anfrage-Kennung gehört schon zu anderen Eingaben.",
     "The created item no longer exists": "Der angelegte Eintrag ist nicht mehr vorhanden.",
     "The created item is no longer in this Space": "Der angelegte Eintrag ist nicht mehr in diesem Space.",

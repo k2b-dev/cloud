@@ -548,7 +548,12 @@ const endSeries = async (
     WHERE item_id = ${own.id}::uuid
       AND NOT EXISTS (SELECT 1 FROM spaces.calendar_invitation_sources WHERE item_id = ${seriesId}::uuid)
   `;
-  await tx`UPDATE spaces.calendar_invitation_deliveries SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
+  // What was sent goes with its record. Deliveries of a record that stays behind would pass the series' record off as sent.
+  await tx`
+    UPDATE spaces.calendar_invitation_deliveries SET item_id = ${seriesId}::uuid
+    WHERE item_id = ${own.id}::uuid
+      AND NOT EXISTS (SELECT 1 FROM spaces.calendar_invitation_sources WHERE item_id = ${own.id}::uuid)
+  `;
   if (!params.keepAssignees) {
     await tx`DELETE FROM spaces.item_assignees WHERE item_id = ${seriesId}::uuid`;
     await tx`UPDATE spaces.item_assignees SET item_id = ${seriesId}::uuid WHERE item_id = ${own.id}::uuid`;
@@ -619,7 +624,7 @@ const firstDate = (
 /** Said when both the series and its changed first date have guests: one event can keep only one guest list. */
 const BOTH_INVITED = "because the series and its changed first date both have an invitation. Cancel the invitation of the first date, then";
 const INVITED_TWICE_ON_SAVE = `The repetition was not turned off, ${BOTH_INVITED} save again.`;
-const INVITED_TWICE_ON_UPDATE = `The update was not added, ${BOTH_INVITED} add it again.`;
+const INVITED_TWICE_ON_UPDATE = `The update was not added, ${BOTH_INVITED} add the update again.`;
 
 const invitedTwice = async (tx: SqlExecutor, seriesId: string, ownId: string): Promise<boolean> => {
   const [row] = await tx<{ count: number }[]>`

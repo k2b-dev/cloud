@@ -307,14 +307,16 @@ const findExisting = async (mailboxId: string, uid: string, db: SqlExecutor = sq
 };
 
 /**
- * The calendar ID the guests of an event know: the one its invitation went out under from here, else the event's own. A
- * record without a message was never imported from Mail, so only sending wrote its ID. That ID differs from the event's
- * own when a changed first date went into the item of its series. An imported record holds the organizer's ID, which can
- * look the same and is never taken for ours.
+ * The calendar ID the guests of an event know: the one Spaces sent for this item, else the event's own. Both ways of
+ * sending store the ID in the record and note a delivery, which answers and copies added from Mail do not change. That ID
+ * differs from the event's own when a changed first date went into the item of its series. Without a delivery the record
+ * holds the organizer's ID, which can look the same and is never taken for ours.
  */
 const invitationUid = async (db: SqlExecutor, itemId: string, publicId: string): Promise<string> => {
   const [source] = await db<{ calendar_uid: string }[]>`
-    SELECT calendar_uid FROM spaces.calendar_invitation_sources WHERE item_id = ${itemId}::uuid AND message_id IS NULL
+    SELECT source.calendar_uid FROM spaces.calendar_invitation_sources AS source
+    WHERE source.item_id = ${itemId}::uuid
+      AND EXISTS (SELECT 1 FROM spaces.calendar_invitation_deliveries AS delivery WHERE delivery.item_id = source.item_id)
   `;
   return source?.calendar_uid ?? buildSpaceCalendarUid(publicId);
 };
