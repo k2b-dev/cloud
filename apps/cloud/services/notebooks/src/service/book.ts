@@ -1,5 +1,6 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { type Authorized, authorizedId } from "@k2b/cloud/server";
+import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import { highlight } from "@k2b/stdlib";
 import { type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "../lib/book-renderer-messages";
@@ -146,10 +147,12 @@ const renderBookDocument = async (params: {
   bypassAccess?: boolean;
   geoCaller?: CapabilityCaller;
   pages?: ReadonlyMap<number, number>;
+  /** The beginning of `markdown` whose queries are asked; it ends between two blocks. Without it, all are. */
+  queriesIn?: string;
 }) => {
   const { markdown } = params;
   const [queryResults, references, mapState] = await Promise.all([
-    resolveBookQueries(params),
+    resolveBookQueries({ ...params, markdown: params.queriesIn ?? markdown }),
     resolveBookReferences(params),
     notebookMapState(params.markdown, params.geoCaller, params.bypassAccess),
   ]);
@@ -197,25 +200,41 @@ export const loadBookBlockPreview = async ({
   if (!note || note.notebookId !== notebookId) return { kind: "not_found" as const };
   if (params.markdown !== undefined && note.lockedAt) return { kind: "denied" as const };
   const markdown = (params.markdown ?? note.contentMd ?? "").replace(/\r\n?/g, "\n");
-  const { document, diagnostics: queryDiagnostics } = await renderBookDocument({
-    ...params,
-    notebookId,
-    noteId: note.id,
-    markdown,
-    linkMode: params.markdown === undefined ? "readonly" : "write",
-  });
+  const linkMode = params.markdown === undefined ? "readonly" : "write";
+  return { kind: "ok" as const, preview: await renderBlockPreview({ ...params, notebookId, noteId: note.id, markdown, linkMode }) };
+};
+
+/** A note's blocks as Book draws them for this reader, who may read the note: the caller has checked it. */
+const renderBlockPreview = async (params: Parameters<typeof renderBookDocument>[0]) => {
+  const { document, diagnostics: queryDiagnostics } = await renderBookDocument(params);
   const t = bookRendererMessages.resolve([params.locale]).t;
   const diagnostics = document.diagnostics.map((diagnostic) => ({
     line: diagnostic.line,
     message: `${t.invalidBlock({ line: diagnostic.line })} ${diagnostic.path}: ${notebookBlockDiagnosticMessage(diagnostic, params.locale)}`,
   }));
   return {
-    kind: "ok" as const,
-    preview: {
-      markdown,
-      blocks: document.blocks,
-      headings: document.headings.flatMap(({ id, line }) => (line === undefined ? [] : [{ id, line }])),
-      diagnostics: [...diagnostics, ...queryDiagnostics],
-    },
+    markdown: params.markdown,
+    blocks: document.blocks,
+    headings: document.headings.flatMap(({ id, line }) => (line === undefined ? [] : [{ id, line }])),
+    diagnostics: [...diagnostics, ...queryDiagnostics],
+  };
+};
+
+/**
+ * The blocks a note opens with (`early-view.ts`), from the note the page has read: the same drawing as
+ * `loadBookBlockPreview`, for the same reader. Blocks after `early` stay out, and the editor asks for the rest.
+ */
+export const loadEarlyBlocks = async (
+  proof: Authorized<NotebookPermissions["rule"], "read">,
+  rule: NotebookPermissions["rule"],
+  { early, ...params }: Omit<Parameters<typeof renderBookDocument>[0], "notebookId" | "queriesIn"> & { early: string },
+) => {
+  const preview = await renderBlockPreview({ ...params, notebookId: authorizedId(proof, rule, "read"), queriesIn: early });
+  const lines = early.split("\n").length;
+  const here = <Entry extends { line: number }>(entries: Entry[]) => entries.filter(({ line }) => line <= lines);
+  const blocks = here(preview.blocks);
+  return {
+    preview: { ...preview, blocks, diagnostics: here(preview.diagnostics) },
+    complete: extractNotebookDirectiveRanges(params.markdown).every(({ line }) => line <= lines),
   };
 };
