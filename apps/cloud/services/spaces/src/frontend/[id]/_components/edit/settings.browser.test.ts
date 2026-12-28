@@ -337,10 +337,13 @@ describe("a Space's settings on v2", () => {
               return { on: at?.getAttribute("aria-label") ?? at?.textContent ?? "", ring: at?.matches(":focus-visible") ?? false };
             });
           const press = async (target: ReturnType<typeof button>) => {
+            if (!key) return target.click();
             await target.focus();
-            if (key) await tab.keyboard.press("Enter");
-            else await target.click();
+            await tab.keyboard.press("Enter");
           };
+          // Not every browser gives a clicked button the focus, so with the mouse only the ring counts.
+          const focusOn = async (name: string) =>
+            expect(await focus()).toEqual(key ? { on: name, ring: true } : { on: expect.any(String), ring: false });
           /** Lets the server answer the running request, once the page has sent it. */
           const settle = async (count: number, said: string) => {
             while (asked < count) await tab.waitForTimeout(10);
@@ -357,17 +360,17 @@ describe("a Space's settings on v2", () => {
 
           await press(button("Create address"));
           await settle(1, "Creating the calendar address failed. Try again.");
-          expect(await focus()).toEqual({ on: "Create address", ring: key });
+          await focusOn("Create address");
           await press(button("Create address"));
           await settle(2, "Calendar address created");
-          expect(await focus()).toEqual({ on: "Copy: iCal address", ring: key });
+          await focusOn("Copy: iCal address");
           await copies("address-before");
 
           const renew = async (count: number, said: string) => {
             await press(button("Renew address"));
             await press(tab.getByRole("alertdialog").getByRole("button", { name: "Renew address", exact: true }));
             await settle(count, said);
-            expect(await focus()).toEqual({ on: "Renew address", ring: key });
+            await focusOn("Renew address");
           };
           await renew(3, "Renewing the calendar address failed. The current one still works. Try again.");
           await renew(4, "Calendar address renewed");
