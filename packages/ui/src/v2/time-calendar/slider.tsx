@@ -109,7 +109,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
 
   onMount(() => {
     props.ref({ lean });
-    calendar.endPull = end;
+    // A step that the pull itself opens does not end it.
+    onCleanup(calendar.moves(() => opening || end()));
     const watch = new ResizeObserver(() => root.clientWidth > 0 && measure());
     watch.observe(root);
     onCleanup(() => watch.disconnect());
@@ -148,6 +149,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     | { id: number; x: number; left: number; moving: boolean; release?: () => void; stretching?: boolean; step?: ScaleStep }
     | undefined;
   let swallow = false;
+  let opening = false;
   const down = (event: PointerEvent) => {
     swallow = false;
     if (event.button || !event.isPrimary || calendar.phone() || calendar.kept() || !widths()) return;
@@ -157,11 +159,11 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     if (!drag || event.pointerId !== drag.id) return;
     if (!drag.moving) {
       if (Math.abs(event.clientX - drag.x) < DRAG) return;
+      calendar.begin();
       drag.moving = true;
       drag.release = calendar.hold();
       swallow = true;
       root.setPointerCapture(drag.id);
-      calendar.begin();
     }
     const place = sliderPlace(event.clientX - drag.left - rim, slotsFor(undefined));
     const step = steps()[Math.round(place)]!;
@@ -181,7 +183,9 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       stretch.to(calendar.bandRoom() / weeks);
     } else if (step !== calendar.step() || drag.stretching) {
       drag.stretching = false;
+      opening = true;
       calendar.open(step);
+      opening = false;
     }
     lean(place);
   };

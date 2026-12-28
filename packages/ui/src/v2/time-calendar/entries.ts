@@ -142,6 +142,7 @@ export type EntryIndex = {
 
 const NONE: readonly Entry[] = [];
 
+/** Whether two things of an application hold the same, down to their last field. */
 const sameValue = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;

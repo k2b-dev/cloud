@@ -1,6 +1,6 @@
 import { clipboard } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Check, Choice, Dialog, Facts, Field, Notice, Text, useToast } from "@k2b/ui/v2";
+import { Button, Check, Choice, Code, Dialog, Facts, Notice, Picture, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { webcalUrl } from "../_components/venue-workspace/calendar-subscription";
@@ -58,7 +58,7 @@ export function CalendarSubscriptionDialog(props: { open: boolean; url: string; 
   );
 }
 
-/** The public page's link for staff: a scrollable page or the full-height display for a monitor, live or not. */
+/** The public page's link for staff: the page guests read and scroll or the display for a monitor, live or not. */
 export function PublicLinkDialog(props: { open: boolean; venueId: string; publicEnabled: boolean; close: () => void }) {
   const { t } = useVenueWords();
   const toast = useToast();
@@ -73,6 +73,7 @@ export function PublicLinkDialog(props: { open: boolean; venueId: string; public
   return (
     <Dialog
       title={t().publicPage}
+      wide
       open={props.open}
       onOpenChange={(open) => {
         if (!open) props.close();
@@ -95,30 +96,36 @@ export function PublicLinkDialog(props: { open: boolean; venueId: string; public
         </>
       }
     >
-      <Text>{t().displayIntro}</Text>
       <Show when={!props.publicEnabled}>
         <Notice tone="note" icon="world-off">
           {t().publicPageOffForStaff}
         </Notice>
       </Show>
-      <Field name="layout" label={t().pageLayout} hint={t().fullDisplayDescription}>
-        <Choice
-          name="layout"
-          options={[
-            { value: "scroll", label: t().scrollablePage },
-            { value: "full", label: t().fullDisplay },
-          ]}
-          value={height()}
-          onChange={(value) => {
-            const next = value === "full" ? "full" : "scroll";
-            setHeight(next);
-            if (next === "full") setRefresh(true);
-          }}
-        />
-      </Field>
-      <Field name="refresh" label={t().liveUpdates} hint={t().liveUpdatesDescription({ seconds: VENUE_PUBLIC_REFRESH_SECONDS })}>
-        <Check switch label={t().autoRefresh} checked={refresh()} onChange={setRefresh} />
-      </Field>
+      <Choice
+        name="layout"
+        label={t().pageLayout}
+        cards
+        options={[
+          { value: "scroll", label: t().scrollablePage, meta: t().scrollablePageDescription, picture: <Picture.Phone /> },
+          { value: "full", label: t().fullDisplay, meta: t().fullDisplayFits, picture: <Picture.Monitor /> },
+        ]}
+        value={height()}
+        onChange={(value) => {
+          const next = value === "full" ? "full" : "scroll";
+          setHeight(next);
+          if (next === "full") setRefresh(true);
+        }}
+      />
+      <Check
+        switch
+        label={t().autoRefresh}
+        description={t().autoRefreshDescription({ seconds: VENUE_PUBLIC_REFRESH_SECONDS })}
+        checked={refresh()}
+        onChange={setRefresh}
+      />
+      <Code label={t().pageAddress} copy={false}>
+        {link()}
+      </Code>
     </Dialog>
   );
 }

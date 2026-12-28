@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fileKindLabel } from "./FileTypeIcon";
+import { fileKindLabel } from "./file-kind";
 import { formatFileViewSize } from "./file-view-preview";
 
 describe("file kind and size labels", () => {

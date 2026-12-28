@@ -223,8 +223,13 @@ const declarationOf = (name: ts.Identifier, space: Space): ts.Node | undefined =
   return undefined;
 };
 
-/** Where v2's toast is imported from: `@k2b/ui/v2`, or `./toast` inside v2 itself (a part of v2 that reports a deed). */
-const v2Sources = (file: string) => (file.startsWith("packages/ui/src/v2/") ? ["@k2b/ui/v2", "./toast"] : ["@k2b/ui/v2"]);
+const V2_FOLDER = "packages/ui/src/v2";
+/** Where v2's toast is imported from: `@k2b/ui/v2`, or `v2/toast` inside v2 itself, by the path from the file's folder. */
+const v2Sources = (file: string) => {
+  if (!file.startsWith(`${V2_FOLDER}/`)) return ["@k2b/ui/v2"];
+  const path = relative(dirname(file), `${V2_FOLDER}/toast`);
+  return ["@k2b/ui/v2", path.startsWith(".") ? path : `./${path}`];
+};
 
 /** Whether this name, where it is used, is v2's own `exported` (`useToast` or `ShowToast`), also under an alias. */
 const isV2Export = (name: ts.Identifier, exported: "useToast" | "ShowToast", sources: readonly string[]): boolean => {
