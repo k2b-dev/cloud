@@ -12,6 +12,7 @@ const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 declare global {
   interface Window {
     axe?: typeof axeCore;
+    __furtherPages?: (() => void)[];
   }
 }
 let browser: Browser;
@@ -346,6 +347,26 @@ test(
   15000,
 );
 
+/**
+ * Keeps the recipe's further pages back until the test lets one go: it answers a request for one after 420 ms, and
+ * with this the test says when. To be called before the page mounts.
+ */
+const holdFurtherPages = () => {
+  const answers: (() => void)[] = [];
+  const timeout = window.setTimeout.bind(window);
+  window.setTimeout = Object.assign((handler: TimerHandler, delay?: number) => {
+    if (delay !== 420 || typeof handler !== "function") return timeout(handler, delay);
+    answers.push(() => handler());
+    return 0;
+  }, window.setTimeout);
+  window.__furtherPages = answers;
+};
+
+const orFail = (wait: Promise<unknown>, missing: string) =>
+  wait.catch((cause) => {
+    throw new Error(missing, { cause });
+  });
+
 for (const form of ["table", "tiles", "phone"])
   test(
     `the link of a group head keeps the keyboard focus when the next page arrives, in the ${form}`,
@@ -353,19 +374,26 @@ for (const form of ["table", "tiles", "phone"])
       example(
         "returns",
         async (page) => {
+          await page.addInitScript(holdFurtherPages);
+          await page.reload();
+          await mount(page);
           const link = page.getByRole("link", { name: "Anton Keller" });
-          // The next page waits for the clock, so it arrives while the link has the focus.
-          await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
-          await page.clock.pauseAt(new Date("2026-03-02T09:01:00Z"));
+          // Folding his group leaves nothing but its head in view, so the list asks for the next page.
           await button(page, "Anton Keller").press("Enter");
           if (form === "tiles") await button(page, "Tiles").click();
           await link.focus();
           const held = await link.elementHandle();
-          // In steps: the list asks for the page after a real frame, which one long step would not leave room for.
-          // It is here once it has drawn the head anew, and only then does the test prove anything.
-          while (await held!.evaluate((node) => node.isConnected)) await page.clock.runFor(100);
+          await orFail(
+            page.waitForFunction(() => window.__furtherPages?.length),
+            "The list asked for no further page",
+          );
+          await page.evaluate(() => window.__furtherPages!.shift()!());
+          // The head is drawn anew while its link has the focus. Without that this would prove nothing.
+          await orFail(
+            page.waitForFunction((node) => !node!.isConnected, held),
+            "The page arrived and the head kept its link",
+          );
           expect(await link.evaluate((node) => node === document.activeElement)).toBe(true);
-          await page.clock.resume();
           await page.keyboard.press("Enter");
           await detail(page, "Returns to Anton Keller").waitFor();
         },
