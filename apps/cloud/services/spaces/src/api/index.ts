@@ -3751,7 +3751,7 @@ const calendarFeed = new Hono().use(rateLimit({ keyBy: "ip" })).get(
           },
         },
       },
-      404: jsonResponse(z.object({ message: z.string() }), "The address opens no calendar"),
+      404: jsonResponse(ErrorResponseSchema, "The address opens no calendar"),
       429: jsonResponse(z.object({ message: z.string() }), "Too many requests from this network"),
     },
   }),
@@ -3763,7 +3763,7 @@ const calendarFeed = new Hono().use(rateLimit({ keyBy: "ip" })).get(
       baseUrl: () => coreSettings.get<string>("app.url"),
       signal: c.req.raw.signal,
     });
-    if (!calendar) return c.json({ message: "Calendar not found" }, 404);
+    if (!calendar) return respond(c, fail(err.notFound("Calendar")));
     return c.text(calendar.content, 200, {
       "Content-Type": "text/calendar; charset=utf-8",
       "Content-Disposition": calendar.disposition,

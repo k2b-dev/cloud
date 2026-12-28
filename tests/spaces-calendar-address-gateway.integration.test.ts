@@ -163,7 +163,7 @@ suiteFor(
   const refuses = async (secret: string) => {
     const expected = await answer(await send(feedPath(unknown)));
     expect(expected.status).toBe(404);
-    expect(expected.body).toBe('{"message":"Calendar not found"}');
+    expect(expected.body).toBe('{"message":"Calendar not found","code":"NOT_FOUND"}');
     expect(await answer(await send(feedPath(secret)))).toEqual(expected);
   };
 

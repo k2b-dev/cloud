@@ -25,6 +25,7 @@ import { SPACE_SWATCHES, spaceColorOptions } from "../../../_components/space-co
 import { SPACE_MARK_ICON } from "../../../_components/space-mark";
 import { useSpaceMessages } from "../../messages";
 import { type SpaceUserSettings, type ViewType, writeSpaceSettings } from "../settings/SpaceSettingsStore";
+import { useCalendarFeedMessages } from "./calendar-messages";
 import { PortRow, PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
@@ -161,7 +162,7 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
 
 /** The person's own iCal address of the Space: made on request, copied, renewed, and how calendar apps add it. */
 export function CalendarSection(props: { spaceId: string; icalToken: string | null; baseUrl: string }) {
-  const m = useSpaceMessages();
+  const m = useCalendarFeedMessages();
   const toast = useToast();
   const [token, setToken] = createSignal(props.icalToken);
   // A new address the person made elsewhere (another tab, another device) replaces the old one, which no longer works.

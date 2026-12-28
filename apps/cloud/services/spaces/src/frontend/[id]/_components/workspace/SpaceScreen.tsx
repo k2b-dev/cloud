@@ -282,6 +282,8 @@ export default function SpaceScreen(props: SpaceScreenProps) {
     return [
       ...main,
       ...(long ? [{ title: t.createMenuNew, items: commands }] : commands),
+      // Beside the ways to create an entry, the address would read as one more of them.
+      ...(!long && commands.length && links.length ? ["separator" as const] : []),
       ...(long ? [{ title: t.links, items: links }] : links),
       ...templates,
       ...(props.people.length
