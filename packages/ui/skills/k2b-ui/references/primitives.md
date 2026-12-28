@@ -1594,7 +1594,9 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
-  `Row` does this for its `action`), `flush` (a `ghost` or `text` button
+  `Row` does this for its `action`), `evenDigits` (words with
+  a day or number that changes while the button shows keep their width),
+  `flush` (a `ghost` or `text` button
   with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
   longest value even inside a wrapper that fits its contents),
@@ -2604,6 +2606,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   as a text button "From a file" beside the buttons of "New base";
   while the status has words they take its place. The phone's sheet leaves
   it out, so offer that task another way there.
+  `firstFocus` names the field that takes the focus where that is not the first
+  one, such as the name below a question that is answered already; the phone
+  still skips text fields.
   From the first press or key in it, a dialog keeps its top: content that
   grows (the part a choice shows) does not centre it again, it grows down.
   A dialog about one thing (a base to export, a field to change) carries
@@ -2833,7 +2838,12 @@ spacing and level-three section headings.
   middle, in the shape of `UnsavedBar` (across the pane on the phone, where
   the floating main action gives way). Put it last in the `Pane` of the list, also while
   nothing is chosen: its room stays at the end of the list, so nothing
-  moves when it comes. Below 600 px of the pane the actions keep their
+  moves when it comes. A column of a split fades its end while more lies
+  below. While entries are chosen, the column at whose bottom the bar stands
+  does not fade, so the bar keeps its colour: the list's own column, or the
+  column around the pane or split that holds the list. Deeper nesting, such
+  as a split in a split inside a column, still fades the bar.
+  Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
   deed that destroys stands best in `more`, `danger`, and asks first; on the solid
   bar an action with `danger` keeps the bar's ink and is red in the "…". While

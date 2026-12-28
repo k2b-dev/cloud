@@ -19,6 +19,7 @@ const rules = {
   chat: "signedIn",
   contacts: "noGuests",
   dashboard: "signedIn",
+  files: "signedIn",
   filesv2: "signedIn",
   "gateway-ops": "roles",
   grids: "noGuests",
@@ -35,7 +36,9 @@ const rules = {
   venue: "noGuests",
   weather: "signedIn",
 } satisfies Record<string, "signedIn" | "noGuests" | "roles">;
-const apps: AppMeta[] = await Promise.all(
+// An administrator can replace the rule of these with a list. The rule above holds for them until then.
+const listable = ["files"];
+const declared: AppMeta[] = await Promise.all(
   httpAppIds()
     .filter((id) => id !== "gateway")
     .map(async (id) => {
@@ -43,6 +46,10 @@ const apps: AppMeta[] = await Promise.all(
       return definition.app.meta;
     }),
 );
+const apps = declared.map((app): AppMeta => {
+  if (app.access?.kind !== "grants" || !app.access.until) return app;
+  return { ...app, access: { ...app.access.until, publicRoutes: app.access.publicRoutes } };
+});
 const person = (roles: Role[] = ["user"], guest = false, phone = false): RequestAuthority => {
   const projected = buildProjectedUser({
     id: "11111111-1111-4111-8111-111111111111",
@@ -352,8 +359,9 @@ const protectedPaths: Record<string, string[]> = {
   venue: ["/api/venue/venues", "/app/venue/private", "/api/venue/templates"],
 };
 
-test("every workspace built-in declares an intentional fixed policy; gateway remains a proxy", () => {
+test("every workspace built-in declares an intentional policy; gateway remains a proxy", () => {
   expect(apps.map((app) => app.id).sort()).toEqual(Object.keys(rules).sort());
+  expect(declared.filter((app) => app.access?.kind === "grants").map((app) => app.id)).toEqual(listable);
   expect(readFileSync(new URL("../../gateway/src/config.ts", import.meta.url), "utf8")).not.toContain("defineApp(");
 });
 

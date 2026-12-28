@@ -3823,7 +3823,6 @@ const icalApp = new Hono().get(
     const content = await spacesService.ical.generate({
       spaceId: space.id,
       baseUrl: await coreSettings.get<string>("app.url"),
-      dateConfig: getDateConfig(c),
     });
 
     return c.text(content, 200, {

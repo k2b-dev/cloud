@@ -34,7 +34,10 @@ const calendarAt = (
   const heard: string[] = [];
   const asked: { range: string; signal: AbortSignal }[] = [];
   const shown: string[] = [];
-  const [given, setPlace] = createSignal(place);
+  /** Only gives a place back. A place that the application wants to go to gets the next `go`. */
+  const [given, giveBack] = createSignal(place);
+  let go = 0;
+  const setPlace = (next: TimeCalendarPlace) => giveBack({ ...next, go: ++go });
   let hidden = false;
   const [load, setLoad] = createSignal<TimeCalendarLoad[] | undefined>(options.load ? [...options.load] : undefined);
   const [events, setEvents] = createSignal<readonly TimeCalendarEvent[]>(options.events ?? []);
@@ -109,6 +112,7 @@ const calendarAt = (
     resize,
     hide,
     setPlace,
+    giveBack,
     setLoad,
     setEvents,
     setNow,
@@ -175,7 +179,7 @@ test("the list goes back to the step it came from", () => {
 });
 
 test("a place from outside is shown and not told back, and the calendar's own one given back moves nothing", () => {
-  const { calendar, clock, heard, shown, setPlace, first } = calendarAt({ step: "week", date: "2027-03-17" });
+  const { calendar, clock, heard, shown, setPlace, giveBack, first } = calendarAt({ step: "week", date: "2027-03-17" });
   heard.length = 0;
   setPlace({ step: "month", date: "2027-05-05" });
   expect([calendar.step(), first(), shown]).toEqual(["month", "2027-04-26", ["jump 2027-04-26"]]);
@@ -187,7 +191,7 @@ test("a place from outside is shown and not told back, and the calendar's own on
   shown.length = 0;
   // Meanwhile someone paged on: the late answer of the application must not pull the calendar back.
   calendar.turn(1);
-  setPlace({ step: "month", date: "2027-06-01" });
+  giveBack({ step: "month", date: "2027-06-01" });
   expect([shown.length, first()]).toEqual([1, "2027-06-28"]);
 });
 
@@ -209,7 +213,7 @@ test("a place given back with what the application remembers moves nothing, in n
           {
             onPlaceChange: (place) => {
               const given = { ...place, ...add(page.first()) };
-              page.clock.after(late, () => page.setPlace(given));
+              page.clock.after(late, () => page.giveBack(given));
             },
           },
         );
@@ -397,19 +401,15 @@ test("a calendar that was moved before anyone knew its size stays where it was m
   expect([first(), day(), calendar.step()]).toEqual(["2027-08-30", "2027-09-22", "month"]);
 });
 
-test("a height or a time that is new moves the hours at once, and waits for them in another step", () => {
+test("a place that the application goes to brings its height and time along, also in a step that shows none", () => {
   const { calendar, clock, shown, setPlace } = calendarAt({ step: "week", date: "2027-03-17" });
   setPlace({ step: "week", date: "2027-03-17", hourHeight: 60, minute: 400 });
   expect([calendar.hourHeight(), calendar.minute, shown]).toEqual([60, 400, ["jump 2027-03-15"]]);
-  calendar.open("month");
-  clock.run(200);
-  shown.length = 0;
   setPlace({ step: "month", date: "2027-03-17", hourHeight: 80, minute: 300 });
-  expect([calendar.hourHeight(), calendar.minute, shown]).toEqual([80, 300, []]);
-  // Back to a place without its own beginning is a move, also after someone rolled on.
+  expect([calendar.hourHeight(), calendar.minute]).toEqual([80, 300]);
+  // The same place again after someone rolled on.
   calendar.roll(5);
   clock.run(200);
-  setPlace({ step: "month", date: "2027-03-17", from: keyOfDay(calendar.from()), hourHeight: 80, minute: 300 });
   shown.length = 0;
   setPlace({ step: "month", date: "2027-03-17", hourHeight: 80, minute: 300 });
   expect(shown).toEqual(["jump 2027-03-01"]);
@@ -766,7 +766,7 @@ test("copies of the events in a store, and its loaded days and place themselves,
   expect(asked.at(-1)!.range).toBe("2027-03-15 2027-03-29");
 
   heard.length = 0;
-  setStore("place", "date", "2027-05-05");
+  setStore("place", { date: "2027-05-05", go: 1 });
   clock.run(200);
   expect([first(), heard]).toEqual(["2027-05-03", ["shows 2027-05-03 2027-05-10"]]);
 });
@@ -791,7 +791,7 @@ test("everything given again as new objects with the same contents asks for noth
     expect(page.asked.length).toBeGreaterThan(0);
     for (let time = 0; time < 5; time++) {
       page.setNow(new Date("2027-03-10T09:24:00Z"));
-      page.setPlace(place());
+      page.giveBack(place());
       page.setEvents(events());
       page.setLoad(load());
       page.setInputs({

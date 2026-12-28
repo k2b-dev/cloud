@@ -265,7 +265,11 @@ const Weeks = (props: ViewProps) => {
         if (how === "glide") {
           band?.rollTo(calendar.from());
           fill();
-        } else band?.place(calendar.from());
+        } else if (band) {
+          // What moved until now can have left rows of another step, although the size is the same as before for a signal.
+          if (calendar.view() === "weeks") band.resize(calendar.band(), calendar.from());
+          band.place(calendar.from());
+        }
       },
       spotAt(at, exact) {
         if (!band) return undefined;

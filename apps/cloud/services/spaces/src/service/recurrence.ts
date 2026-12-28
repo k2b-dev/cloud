@@ -182,6 +182,13 @@ export const parseRecurrenceRule = (rrule: string): RecurrenceRule => {
   };
 };
 
+/**
+ * Whether a weekly rule gives other dates when weeks begin on `weekStart` instead of Sunday, as they do here. They do
+ * only when it leaves out weeks and the first day of the week separates its days, which include the day of the start.
+ */
+export const weekStartMatters = (rule: RecurrenceRule, days: number[], weekStart: number): boolean =>
+  rule.freq === "WEEKLY" && rule.interval > 1 && days.some((day) => day < weekStart) && days.some((day) => day >= weekStart);
+
 const zonedWeekday = (date: Date, context?: DateContext): number => {
   if (!context?.timeZone) return date.getDay();
   const key = dates.formatDateKey(date, context);
@@ -347,6 +354,26 @@ const recurrenceParts = (rrule: string): string[] =>
     .split(";")
     .map((part) => part.trim())
     .filter(Boolean);
+
+/**
+ * Many calendar programs always name the day their weeks begin on (`WKST`). Leaves it out of a rule that gives the same
+ * dates without it. Any other rule stays as it is, and is refused where it would be saved.
+ */
+export const withoutWeekStart = (rrule: string, startDay: number): string => {
+  const isWeekStart = (part: string) => /^WKST\s*=/iu.test(part);
+  const parts = recurrenceParts(rrule);
+  const [named, ...more] = parts.filter(isWeekStart);
+  const weekStart = WEEKDAY_INDEX[named?.split("=")[1]?.trim().toUpperCase() ?? ""];
+  if (weekStart === undefined || more.length > 0) return rrule;
+  const rest = parts.filter((part) => !isWeekStart(part)).join(";");
+  try {
+    const rule = parseRecurrenceRule(rest);
+    return weekStartMatters(rule, [startDay, ...(rule.byDay ?? [])], weekStart) ? rrule : rest;
+  } catch {
+    // The rule has another part that is refused, with its own reason.
+    return rrule;
+  }
+};
 
 const withoutRecurrenceBounds = (parts: string[]): string[] =>
   parts.filter((part) => !part.toUpperCase().startsWith("UNTIL=") && !part.toUpperCase().startsWith("COUNT="));

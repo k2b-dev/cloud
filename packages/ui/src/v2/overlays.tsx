@@ -66,6 +66,11 @@ export type DialogProps = {
    */
   footStart?: JSX.Element;
   /**
+   * The field that takes the focus first where that is not the first one, such as the name below the cards of a
+   * question that is answered already. On the phone a text field never does: the keyboard would cover the sheet.
+   */
+  firstFocus?: () => HTMLElement | undefined;
+  /**
    * The dialog's main action runs, such as a base being made: until it answers, nothing closes the dialog (Escape,
    * the close button, a press outside, a swipe), so its result, a new page or an error, has a place to show. The
    * screen keeps its own Cancel disabled as long.
@@ -116,7 +121,8 @@ const DialogRoot = (incoming: DialogProps) => {
   const first = (part: HTMLElement | undefined) =>
     [...(part?.querySelectorAll<HTMLElement>(focusable) ?? [])].find((element) => !phone() || !typed(element));
   const firstFocus = () => {
-    const target = first(body) ?? first(foot) ?? null;
+    const wanted = props.firstFocus?.();
+    const target = (wanted && !(phone() && typed(wanted)) ? wanted : first(body)) ?? first(foot) ?? null;
     // the first focus shows no ring unless a key opened the dialog; a text field keeps its own (the caret's place)
     if (target && !typed(target)) quietFocus(target);
     return target;

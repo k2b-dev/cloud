@@ -17,6 +17,7 @@ import { sql } from "@k2b/cloud";
 import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 import { fileIcons } from "@k2b/stdlib";
+import { type ImageSize, readImageSize } from "../lib/image-size";
 import { generateUniqueShortId } from "../lib/short-id";
 
 export type AttachmentKind = "image" | "file";
@@ -168,6 +169,27 @@ export const listByShortIds = async (params: { shortIds: string[]; notebookId?: 
       AND (${params.notebookId ?? null}::uuid IS NULL OR notebook_id = ${params.notebookId ?? null}::uuid)
   `;
   return rows.map(mapRow);
+};
+
+/** As far into a file as its size is looked for: a photo's profiles and previews stand before it. */
+const IMAGE_HEAD_BYTES = 64 * 1024;
+
+/** The sizes of images of one notebook, by short ID, read from the start of each file in one query. */
+export const imageSizes = async (params: { shortIds: string[]; notebookId: string }): Promise<Map<string, ImageSize>> => {
+  if (params.shortIds.length === 0) return new Map();
+  const rows = await sql<{ short_id: string; head: Uint8Array }[]>`
+    SELECT short_id, substring(content FROM 1 FOR ${IMAGE_HEAD_BYTES}) AS head
+    FROM notebooks.attachments
+    WHERE short_id = ANY(${toPgTextArray(params.shortIds)}::text[])
+      AND notebook_id = ${params.notebookId}::uuid
+      AND kind = 'image'
+  `;
+  return new Map(
+    rows.flatMap((row) => {
+      const size = readImageSize(row.head);
+      return size ? [[row.short_id, size] as const] : [];
+    }),
+  );
 };
 
 export const remove = async (params: { id: string }): Promise<void> => {
