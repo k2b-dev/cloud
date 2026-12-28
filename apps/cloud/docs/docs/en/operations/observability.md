@@ -5,7 +5,7 @@ section: Operations
 order: 1160
 description: Use logs, traces, metrics, and health data to operate Cloud applications.
 tags: [observability, health, logs]
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 
 # Observability
@@ -104,9 +104,9 @@ Upgrade Mail before the first size cleanup if its existing backfill history
 must be preserved: Mail imports the last 30 days of its retained backfill
 traces into its own activity journal. Traces already deleted cannot be imported.
 The backfill activity index builds concurrently in the background; journal
-writes and imports remain idempotent before it finishes. Avoid deploying across
-the cleanup slot (default `app.cleanup_schedule`: `0 4 * * *`) until Mail's
-import is complete.
+writes and imports remain idempotent before it finishes. Size cleanup runs at
+minute 17 of every hour: deploy soon after it, so that Mail's import is complete
+before the next one.
 
 Automatic Sync background runs now keep individual traces for failures,
 retries, and runs of at least 30 seconds. That threshold is Sync 7's default
@@ -134,21 +134,38 @@ aggregate write can lose counts; failures are logged and subsequent minutes
 recover normally. These counters are not accounting records. Explicit domain
 traces and diagnostic events are unchanged. See [Tracing](/en/docs/platform/tracing#automatic-background-diagnostics).
 
-Core's existing `app:logs:cleanup` job now owns trace and minute retention,
-even without Gateway Ops. It uses `logs.trace_retention_days` (default 30)
-and `logs.trace_max_bytes` (default 1 GiB) together: first remove expired
-records, then apply the live row payload budget. Size cleanup first removes
+Core owns trace and minute retention, even without Gateway Ops. Two jobs do it:
+
+| Job | Runs | Does |
+| --- | --- | --- |
+| `app:logs:cleanup` | Every five minutes | Removes log entries, traces, and minute rows that are older than their retention time (`logs.trace_retention_days`, default 30, for the last two) |
+| `app:traces:size` | Once an hour | Adds up the stored size and removes completed records until it fits `logs.trace_max_bytes` (default 1 GiB) |
+
+The size limit is only checked once an hour, so the tables can be larger in
+between. The default is meant for 1 GiB of new traces per day, of which an hour
+adds about 4 %. A size check that Core missed while it was stopped runs once
+when Core is back; a restart alone does not start one.
+
+Size cleanup first removes
 completed successes below 30 seconds that have no diagnostic events and no
 retry attempt. Only after those are gone does it remove the oldest remaining
 completed spans and minute counts. Failed, retried, and slow runs can therefore
 be removed before their day limit when their combined payload exceeds the budget.
-The default reserves one day's 1 GiB trace-growth budget;
-operators can raise it explicitly for their diagnostic history. Trace events
+Operators can raise the limit explicitly for their diagnostic history. Trace events
 count toward the budget and are deleted with their parent span. Minute rows
-share the same day and byte budget. Payload accounting visits adjacent physical
+share the same day and byte budget. The size of a row is what PostgreSQL stores
+for its columns, compressed values included. The check does not load values that
+PostgreSQL stores outside the row. Rows that expire within the next hour are left
+to `app:logs:cleanup`: they do not count, so that both jobs never remove the same
+size twice. Payload accounting visits adjacent physical
 heap-block ranges sized from the 10,000-row batch budget (34 blocks with 8-KiB
-Postgres pages), with a heartbeat and cancellation check per range. It does not
-fetch spans in random trace-ID order. Deletion batches remain at most 10,000 rows.
+Postgres pages), with a cancellation check per range. Deletion batches remain at
+most 10,000 rows. A check ends after an hour at the latest, and the next one goes on.
+
+Both jobs renew their claim in NATS every 24 seconds while they work, however
+large the tables are. If no renewal succeeds for 90 seconds, the run stops before
+another worker could take it over, and it is retried. Each failed renewal is
+logged as `Job claim renewal failed`.
 
 **First cleanup after upgrade:** an existing success history can greatly
 exceed 1 GiB. The cleanup discards routine success spans before spending the
@@ -167,8 +184,8 @@ relation files. Postgres reuses deleted pages; this cleanup does not shrink
 files. Open spans are preserved: elapsed time alone is not evidence of an
 expired worker lease. If open spans alone exceed the budget, Core warns and
 leaves them intact. Inspect worker state before removing orphaned diagnostics.
-Retention applies on the configured cleanup schedule, not synchronously on
-each insert; concurrent writes can exceed the budget until the next sweep.
+Retention applies on the schedules above, not synchronously on
+each insert; concurrent writes can exceed the budget until the next size check.
 
 ## Trace a request or operation
 
@@ -495,17 +512,18 @@ period.
 ## Retention and disk space
 
 Core's log-cleanup job runs every five minutes. `logs.retention_days` defaults
-to 30 days. Log deletes commit at most 10,000 rows per batch, renew the worker
-lease after each batch and yield after 30 seconds; the next tick resumes from
-the remaining rows. The same job then runs trace retention, described in
-[Tracing](/en/docs/platform/tracing). Gateway Ops cleans request telemetry in
+to 30 days. Log deletes commit at most 10,000 rows per batch and yield after 30
+seconds; the next tick resumes from the remaining rows. The same job then removes
+expired traces and minute rows. The size limit of traces has a job of its own that
+runs once an hour, see
+[trace retention](#background-success-counts-and-trace-retention). Gateway Ops cleans request telemetry in
 batches of the same size, with a 15-second pass budget per table.
 Telemetry statements have a 10-second server timeout and a one-second lock
 timeout; conflicting rows are skipped and retried on a later tick. No table
 rewrite runs automatically.
 
 In **Observability > Jobs**, inspect source `app:logs:cleanup` for logs and
-traces and `gateway:telemetry:cleanup` for request telemetry. Log progress is
+expired traces, `app:traces:size` for the size limit of traces, and `gateway:telemetry:cleanup` for request telemetry. Log progress is
 recorded under source `logging`; `complete: false` means the pass yielded with
 work remaining. Check that successive passes reduce the backlog; failed runs
 retain their error. Actual drain rate depends on storage, row size and

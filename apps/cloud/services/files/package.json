@@ -1,0 +1,23 @@
+{
+  "name": "@k2b/cloud-app-files",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "module": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
+    "test": "bun test --isolate"
+  },
+  "dependencies": {
+    "@k2b/cloud": "workspace:*",
+    "@k2b/stdlib": "workspace:*",
+    "hono": "catalog:",
+    "hono-openapi": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "AGPL-3.0-or-later"
+}

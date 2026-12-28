@@ -131,7 +131,7 @@ Domain Queries return `{ data, page? }`: read the operation's fields from
 input's `cursor`; absent `page` or `{ hasMore: false }` means stop. Streaming
 reads return `FileRef` directly, and Actions return their domain data directly.
 
-List queries return one page; `limit` is often at most 50. Narrow the query
+List queries return one page; `limit` is often at most 50 (Grids: 200). Narrow the query
 and choose a fixed maximum of pages or items. Every page spends one ordinary
 call; pagination never resets `code_call_limit`. Report a deliberately capped
 read as incomplete:
@@ -187,6 +187,42 @@ app.schedule({ cron: "0 6 * * 1", timeZone: "Europe/Berlin", name: "count-files"
 });
 export default app;
 ```
+
+## Read a whole Grids table
+
+`records.list` returns up to 200 records (20 by default). When the task needs
+every record, read on until `page.hasMore` is false:
+
+<!-- check: personal -->
+```ts
+import { app, grids } from "@sdk";
+
+const base = grids.base("00000000-0000-4000-8000-0000000000b1");
+
+app.schedule({ cron: "0 6 * * 1", timeZone: "Europe/Berlin", name: "count-orders", title: "Count orders" }, async () => {
+  const rows = [];
+  let cursor: string | undefined;
+  do {
+    const { data, page } = await base.records.list({ table: "orders", limit: 200, cursor });
+    if (data.tooLarge) throw new Error(`Record ${data.tooLarge} is too large to read`);
+    rows.push(...data.rows);
+    cursor = page?.hasMore ? page.nextCursor : undefined;
+  } while (cursor);
+  console.log(`Read ${rows.length} orders`);
+});
+export default app;
+```
+
+A page ends early when it would exceed 256 KiB: never compare `rows.length`
+with `limit`. `data.tooLarge` holds the ID of a record that is too large alone;
+`rows` is then empty and the next page goes on behind it. Stop or report the
+gap. Keep table, filters, search and sort unchanged, otherwise the cursor is
+refused with `INVALID_CURSOR`. Records changed by others neither repeat nor
+hide another one, but a record whose own sort value changes can appear twice
+or not at all: use the default order, or sort by `id` or `created_at`.
+20,000 ordinary records take about 100 calls. `offset` works only with a
+`limit` up to 50 and shifts when records are created; use it for pages a
+person turns.
 
 ## Dates and times
 

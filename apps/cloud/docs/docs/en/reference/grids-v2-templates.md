@@ -218,9 +218,11 @@ until a manager submits and approves an updated version.
 
 The public `grids.records.list` capability accepts the record page's bounded
 `filters` before counting and applying `offset`/`limit`: membership (`in`,
-including `null`), text (`contains`) and inclusive ranges (`min`/`max`). It keeps
-the existing limit of 50 rows, at most 20 filters and 200 membership values per
-filter. Its result includes `titles[field][recordId]` for references already
+including `null`), text (`contains`) and inclusive ranges (`min`/`max`). It takes
+at most 20 filters and 200 membership values per filter. A page with `offset`
+has at most 50 rows; a
+[page with a cursor](/en/apps/grids/automation#read-a-whole-grids-table) has up
+to 200. Its result includes `titles[field][recordId]` for references already
 resolved by the record page, alongside the existing people map. The inventory
 pages use these titles without per-row queries. These are additions to the
 Grids record capability contract; existing list inputs remain valid.
