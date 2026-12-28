@@ -1109,7 +1109,7 @@ describe("a heading and a foot among the facts", () => {
       await ready(page);
       const rows = () => list(page).locator("> div:not([data-heading])");
       const tops = () => rows().evaluateAll((all) => all.map((row) => row.getBoundingClientRect().top));
-      expect(await list(page).locator("[data-heading]").isVisible()).toBe(false);
+      await list(page).locator("[data-heading]").waitFor({ state: "hidden" });
       expect(await panel(page).ariaSnapshot()).not.toContain("Changed on Friday");
       expect(await foot(page).count()).toBe(0);
       const before = await tops();
