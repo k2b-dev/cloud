@@ -25,7 +25,7 @@ import { swipeDirection } from "./behavior/swipe";
 import { Button } from "./button";
 import { Icon } from "./icon";
 import type { LightboxItem, LightboxProps, LightboxRenderers } from "./lightbox";
-import { LightboxFacts, type LightboxMeasure } from "./lightbox-facts";
+import { crowdedPlaces, LightboxFacts, LightboxFoot, type LightboxMeasure } from "./lightbox-facts";
 import { useLightboxMessages } from "./lightbox-frame-messages";
 import { LightboxImage } from "./lightbox-image";
 import { LightboxPanel, LightboxSheet, type PanelTab } from "./lightbox-panel";
@@ -673,6 +673,12 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             `Lightbox: "${shown.name}" shows no preview: ${views ? "its view needs the stylesheet of @k2b/ui with a .k2b-ui ancestor" : "pass renderers={lightboxRenderers} from @k2b/ui"}.`,
           );
       });
+    if (DEV)
+      createEffect(() => {
+        const shown = item();
+        for (const place of shown ? crowdedPlaces(shown) : [])
+          console.warn(`Lightbox: "${shown!.name}" has two facts for the ${place}; the first stands there, the others stay rows.`);
+      });
     // In a pane it shows without being open: the browser gives an open dialog, also one that is no layer, the next
     // Escape, so a viewer that arrives under a dialog would take the key that closes it.
     if (!props.embedded) {
@@ -816,12 +822,15 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     <Show
       when={shownTab() === "pages"}
       fallback={
-        <div class="k2-lightbox-details">
-          <Show when={item()}>
-            {(shown) => <LightboxFacts item={shown()} sign={sign()} awaited={measureAwaited()} measure={measure()} />}
-          </Show>
-          <Show when={settings()}>{(Settings) => <Dynamic component={Settings()} onChosen={onChosen} />}</Show>
-        </div>
+        <>
+          <div class="k2-lightbox-details">
+            <Show when={item()}>
+              {(shown) => <LightboxFacts item={shown()} sign={sign()} awaited={measureAwaited()} measure={measure()} />}
+            </Show>
+            <Show when={settings()}>{(Settings) => <Dynamic component={Settings()} onChosen={onChosen} />}</Show>
+          </div>
+          <Show when={item()}>{(shown) => <LightboxFoot item={shown()} />}</Show>
+        </>
       }
     >
       <Show when={pdf()} fallback={<div class="k2-lightbox-pages" />}>

@@ -17391,9 +17391,30 @@
   color: var(--k2-subtle);
   font-weight: 400;
 }
-.k2-ui .k2-lightbox-facts > [data-file] > dt {
+.k2-ui .k2-lightbox-facts > [data-file] > dt,
+.k2-ui .k2-lightbox-facts[data-foot] > div > dt {
   position: absolute;
   clip-path: inset(50%);
+}
+/* the fact an application puts first: its value large, its label below, no icon */
+.k2-ui .k2-lightbox-facts > [data-heading] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.k2-ui .k2-lightbox-facts > [data-heading] > dd {
+  grid-area: 1 / 1;
+  font: 600 24px/30px var(--k2-font);
+}
+.k2-ui .k2-lightbox-facts > [data-heading] > dt {
+  grid-area: 2 / 1;
+}
+.k2-ui .k2-lightbox-facts > [data-awaited] {
+  visibility: hidden;
+}
+/* at the lower edge of the panel, below what scrolls */
+.k2-ui .k2-lightbox-facts[data-foot] {
+  flex: none;
+  padding-block: 12px;
+  border-top: var(--k2-hairline);
 }
 .k2-ui .k2-lightbox-sheets {
   display: grid;

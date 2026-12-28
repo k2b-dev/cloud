@@ -232,7 +232,11 @@ const start = async (options: BrowserContextOptions): Promise<Session> => {
   await tab.waitForFunction(() => !!window.preview);
   return { tab, errors, ...session };
 };
-const show = async (tab: Page, name: string, options: { editable?: boolean; readOnly?: boolean; author?: string } = {}) => {
+const show = async (
+  tab: Page,
+  name: string,
+  options: { editable?: boolean; readOnly?: boolean; author?: string; folder?: string } = {},
+) => {
   await tab.evaluate(([list, name, options]) => window.preview.open(list, name, options), [all, name, options] as const);
   await tab.locator("dialog.k2-lightbox[open]").waitFor();
 };
@@ -274,26 +278,78 @@ describe("Files in the Lightbox", () => {
     }
   });
 
-  test("the details say when and by whom a file was changed, and its folder; an unknown name has no line", async () => {
+  test("the details start with the day of the change and end with the folder; an unknown name has no line", async () => {
     const { tab } = await start(desktop);
     const facts = () => tab.locator(".k2-lightbox-panel dl > div:not([data-file])").allInnerTexts();
+    const foot = tab.locator(".k2-lightbox-panel [data-foot] dd");
     const lines = (all: string[]) => all.map((fact) => fact.split("\n").map((line) => line.trim()));
     try {
       await show(tab, "Archive.zip", { author: "Mira Sample" });
-      await tab.locator(".k2-lightbox-panel dl").waitFor();
+      await tab.locator(".k2-lightbox-panel [data-file]").waitFor();
       expect(lines(await facts())).toEqual([
-        ["Modified", "September 28, 2026 at 12:15 PM"],
+        ["Changed on Monday, 12:15 PM", "September 28, 2026"],
         ["Modified by", "Mira Sample"],
         ["Location", "Personal / Summer party"],
       ]);
       await tab.keyboard.press("Escape");
       await show(tab, "Archive.zip");
-      await tab.locator(".k2-lightbox-panel dl").waitFor();
-      expect(lines(await facts()).map(([label]) => label)).toEqual(["Modified", "Location"]);
+      await tab.locator(".k2-lightbox-panel [data-file]").waitFor();
+      expect(lines(await facts()).map(([label]) => label)).toEqual(["Changed on Monday, 12:15 PM", "Location"]);
+      expect(await foot.locator("[title]").getAttribute("title")).toBe("Personal / Summer party");
     } finally {
       await tab.context().close();
     }
   });
+
+  for (const [width, options] of [
+    [1440, desktop],
+    [390, phone],
+  ] as const)
+    test(`${width} px: a long folder path gives way at its start and keeps its order, with names from the right too`, async () => {
+      const { tab, errors } = await start(options);
+      const folder = [
+        "Associations and clubs of the region",
+        "Summer festival planning and budget",
+        "\u05d0\u05e8\u05db\u05d9\u05d5\u05df",
+        "\u0627\u0644\u0635\u0648\u0631",
+        "Riverside meadow",
+      ];
+      try {
+        await show(tab, "Archive.zip", { folder: folder.join("/"), author: "Mira Sample" });
+        if (width === 390) await tab.locator(".k2-lightbox-info button").click();
+        const foot = tab.locator('[data-k2-part="Lightbox.Panel"] [data-foot] dd > span');
+        await foot.waitFor();
+        await settled(tab);
+        const all = ["Personal", ...folder];
+        expect(await foot.getAttribute("title")).toBe(all.join(" / "));
+        expect(await foot.textContent()).toBe(all.join(" / "));
+        const { box, names } = await foot.evaluate((element) => ({
+          box: element.getBoundingClientRect().toJSON(),
+          names: [...element.querySelectorAll("bdi")].map((name) => name.getBoundingClientRect().toJSON()),
+        }));
+        // one line: the last folder is whole at the right, the first ones are cut off at the left
+        expect(box.height).toBeLessThan(30);
+        const last = names.at(-1)!;
+        expect(last.left).toBeGreaterThanOrEqual(box.left);
+        expect(last.right).toBeLessThanOrEqual(box.right + 1);
+        expect(names[0]!.right).toBeLessThanOrEqual(box.left);
+        // each name stands right of the one before it
+        for (const [at, name] of names.slice(1).entries()) expect(name.left).toBeGreaterThanOrEqual(names[at]!.right);
+        if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-long-path-light-${width}.png` });
+        await tab.keyboard.press("Escape");
+        if (width === 390) await tab.keyboard.press("Escape");
+        // a short path starts at the left, beside the icon
+        await show(tab, "Archive.zip");
+        if (width === 390) await tab.locator(".k2-lightbox-info button").click();
+        await foot.waitFor();
+        await settled(tab);
+        const [whole, first] = [await foot.boundingBox(), await foot.locator("bdi").first().boundingBox()];
+        expect(Math.abs(first!.x - whole!.x)).toBeLessThan(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
 
   test("text copies its content; Download runs Files' own download", async () => {
     const { tab } = await start(desktop);

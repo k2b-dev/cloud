@@ -37,6 +37,14 @@ const result = await Bun.build({
          { label: "Changed by", get value() { return author(); }, icon: "ti ti-pencil" },
          { label: "Folder", value: link, icon: "ti ti-folder" }];
     const preview = async (signal) => (await fetch("/converted.pdf", { signal })).blob();
+    const [changed, setChanged] = createSignal();
+    const [place, setPlace] = createSignal();
+    window.arriveAtPlaces = () => { setChanged("December 18, 2026"); setPlace("Projects / Farm shop"); };
+    const heading = { label: "Changed on Friday, 09:12", value: "December 18, 2026", icon: "ti ti-calendar", place: "heading" };
+    const foot = { label: "Folder", value: "Projects / Farm shop", icon: "ti ti-folder", place: "foot" };
+    const by = { label: "Changed by", value: "Mira Sol", icon: "ti ti-pencil" };
+    const placed = [by, foot, heading];
+    const archive = (name, facts) => ({ name, file: { path: name, size: 12582912 }, facts });
     const folder = {
       offer: { name: "Offer.pdf", src: "/offer.pdf", file: { path: "Offer.pdf", size: 7 }, facts },
       sheets: { name: "Calculation.xlsx", src: "/calculation.xlsx", facts },
@@ -83,6 +91,14 @@ const result = await Bun.build({
         return box;
       } },
       mystery: { name: "Notes", facts: [{ label: "Changed by", value: "" }, { label: "Folder" }] },
+      framed: archive("Framed.zip", placed),
+      crowded: archive("Many.zip", [...placed, ...Array.from({ length: 30 }, (_, n) => ({ label: "Fact " + (n + 1), value: "Value " + (n + 1) }))]),
+      bare: archive("Bare.zip", undefined),
+      twice: archive("Twice.zip", [heading, foot, { ...heading, label: "Second heading" }, { ...foot, label: "Second folder" }]),
+      awaiting: archive("Awaiting.zip", [
+        { ...heading, get value() { return changed(); } }, by, { ...foot, get value() { return place(); } },
+      ]),
+      placedPdf: { name: "Placed.pdf", src: "/offer.pdf", facts: placed },
     };
     const items = query.get("files").split(",").map((name) => folder[name]);
     const [index, setIndex] = createSignal(0);
@@ -976,6 +992,144 @@ describe("the facts", () => {
         expect([name, await fact(page)]).toEqual([name, expected]);
         if (name === "mystery") expect(await panel(page).locator("dt").allTextContents()).toEqual(["File"]);
       }
+    } finally {
+      await page.context().close();
+    }
+  });
+});
+
+describe("a heading and a foot among the facts", () => {
+  const list = (page: Page) => panel(page).locator(".k2-lightbox-details .k2-lightbox-facts");
+  const foot = (page: Page) => panel(page).locator("[data-foot]");
+  const box = async (locator: ReturnType<typeof panel>) => (await locator.boundingBox())!;
+  const details = async (width: number, files: string, height?: number) => {
+    const page = await load({ files, width, phone: width === 390 });
+    if (height) await page.setViewportSize({ width, height });
+    await ready(page);
+    if (width === 390) await infoButton(page).click();
+    await panel(page).waitFor();
+    await settled(page);
+    return page;
+  };
+
+  for (const width of [1440, 390])
+    test(`${width} px: the heading stands first and large, the foot at the lower edge, also with 30 facts and with none`, async () => {
+      const page = await details(width, "framed,crowded,bare");
+      const show = async (at: number) => {
+        await page.evaluate((next) => (window as unknown as { showFile: (index: number) => void }).showFile(next), at);
+        await ready(page);
+        await settled(page);
+      };
+      try {
+        const first = list(page).locator("> div").first();
+        expect(await list(page).locator("> div > dt").allTextContents()).toEqual(["Changed on Friday, 09:12", "Changed by", "File"]);
+        expect(await first.locator(".k2-icon").count()).toBe(0);
+        const [value, label] = [first.locator("dd"), first.locator("dt")];
+        const size = (locator: typeof value) => locator.evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+        expect(await size(value)).toBeGreaterThan(1.4 * (await size(label)));
+        expect((await box(label)).y).toBeGreaterThanOrEqual((await box(value)).y + (await box(value)).height - 1);
+        // a term and its value, and no heading; the foot says its label too
+        const names = await panel(page).ariaSnapshot();
+        expect(names).not.toContain("heading");
+        expect(names).toMatch(/term: Changed on Friday, 09:12\n\s*- definition: December 18, 2026/);
+        expect(names).toMatch(/term: Folder\n\s*- definition: Projects \/ Farm shop/);
+        const lower = async () => {
+          const [area, at] = [await box(panel(page)), await box(foot(page))];
+          expect(Math.abs(at.y + at.height - (area.y + area.height))).toBeLessThanOrEqual(1);
+          return at;
+        };
+        const few = await lower();
+        expect(await foot(page).evaluate((element) => !!element.closest(".k2-lightbox-details"))).toBe(false);
+        expect(await foot(page).evaluate((element) => getComputedStyle(element).borderTopStyle)).toBe("solid");
+        await shot(page, `places-${width}`);
+
+        await show(1);
+        const area = panel(page).locator(".k2-lightbox-details");
+        expect(await area.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+        expect(await lower()).toEqual(few);
+        await area.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+        expect(await lower()).toEqual(few);
+        await shot(page, `places-many-${width}`);
+
+        await show(2);
+        expect(await foot(page).count()).toBe(0);
+        expect(await list(page).locator("[data-heading]").count()).toBe(0);
+        expect(await list(page).locator("dt").allTextContents()).toEqual(["File"]);
+      } finally {
+        await page.context().close();
+      }
+    });
+
+  test("a window 420 px high keeps the foot and room to scroll above it", async () => {
+    for (const width of [1440, 390]) {
+      const page = await details(width, "crowded", 420);
+      try {
+        const [area, scrolled, at] = [
+          await box(panel(page)),
+          await box(panel(page).locator(".k2-lightbox-details")),
+          await box(foot(page)),
+        ];
+        expect(at.y + at.height).toBeLessThanOrEqual(area.y + area.height + 1);
+        expect(scrolled.height).toBeGreaterThan(100);
+      } finally {
+        await page.context().close();
+      }
+    }
+  });
+
+  test("of two facts for a place the first stands there, the other stays a row, and development says so", async () => {
+    const page = await load({ files: "bare,twice" });
+    const warnings: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "warning") warnings.push(message.text());
+    });
+    try {
+      await page.evaluate(() => (window as unknown as { showFile: (index: number) => void }).showFile(1));
+      await ready(page);
+      expect(await list(page).locator("> div > dt").allTextContents()).toEqual([
+        "Changed on Friday, 09:12",
+        "Second heading",
+        "Second folder",
+        "File",
+      ]);
+      expect(await list(page).locator("[data-heading]").count()).toBe(1);
+      expect(await foot(page).locator("dt").allTextContents()).toEqual(["Folder"]);
+      expect(warnings.filter((text) => text.startsWith("Lightbox:")).sort()).toEqual([
+        'Lightbox: "Twice.zip" has two facts for the foot; the first stands there, the others stay rows.',
+        'Lightbox: "Twice.zip" has two facts for the heading; the first stands there, the others stay rows.',
+      ]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a heading and a foot without a value show nothing, and their arrival moves no row", async () => {
+    const page = await load({ files: "awaiting" });
+    try {
+      await ready(page);
+      const rows = () => list(page).locator("> div:not([data-heading])");
+      const tops = () => rows().evaluateAll((all) => all.map((row) => row.getBoundingClientRect().top));
+      expect(await list(page).locator("[data-heading]").isVisible()).toBe(false);
+      expect(await panel(page).ariaSnapshot()).not.toContain("Changed on Friday");
+      expect(await foot(page).count()).toBe(0);
+      const before = await tops();
+      await page.evaluate(() => (window as unknown as { arriveAtPlaces: () => void }).arriveAtPlaces());
+      await foot(page).waitFor();
+      expect(await list(page).locator("[data-heading] dd").textContent()).toBe("December 18, 2026");
+      expect(await tops()).toEqual(before);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("the pages of a PDF have no foot", async () => {
+    const page = await load({ files: "placedPdf" });
+    try {
+      await ready(page);
+      await pages(page).waitFor();
+      expect(await foot(page).count()).toBe(0);
+      await panel(page).getByRole("tab", { name: "Details" }).click();
+      await foot(page).waitFor();
     } finally {
       await page.context().close();
     }
