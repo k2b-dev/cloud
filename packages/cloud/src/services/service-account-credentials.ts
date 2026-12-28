@@ -692,6 +692,11 @@ export const listOverview = async (config?: {
     automatic?: "hide" | "include";
     /** Whose keys an administrator lists. */
     owner?: AdminServiceAccountOwnerKind;
+    /**
+     * Also the accounts of people with rights of their own. Only for the administration: everybody else, an application
+     * included, leaves them out.
+     */
+    ownAccountsOfPeople?: "include";
     /** One stored kind, or several, for an app that lists the keys of its own objects. */
     serviceAccountKind?: ServiceAccountKind | readonly ServiceAccountKind[];
     credentialStatus?: ServiceAccountCredentialStatus;
@@ -715,11 +720,13 @@ export const listOverview = async (config?: {
       : { person: sql`sa.owned_by_user_id IS NOT NULL`, object: sql`sa.owned_by_type IS NOT NULL`, organization: organizationAccountSql() }[
           ownerFilter
         ];
-  // Nobody finds the accounts of a person with rights of their own in a list, also not an administrator. Whoever names one
-  // account gets its keys.
+  // The accounts of people with rights of their own stay out of a list that does not ask for them. Whoever names one account
+  // gets its keys.
   const kindMatches =
     kindFilter === undefined
-      ? sql`(${serviceAccountId}::uuid IS NOT NULL OR NOT ${ownAccountOfPersonSql()})`
+      ? config?.filter?.ownAccountsOfPeople === "include"
+        ? sql`TRUE`
+        : sql`(${serviceAccountId}::uuid IS NOT NULL OR NOT ${ownAccountOfPersonSql()})`
       : sql`sa.kind = ANY(${toPgTextArray(typeof kindFilter === "string" ? [kindFilter] : [...kindFilter])}::text[])`;
   const credentialStatus = config?.filter?.credentialStatus ?? null;
   const userId = config?.filter?.userId ?? null;
@@ -742,7 +749,7 @@ export const listOverview = async (config?: {
     LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
     WHERE c.kind = 'api_token' AND ${kindMatches} AND ${ownerMatches}
       AND (${credentialStatus}::text IS NULL OR c.status = ${credentialStatus})
-      AND (${userId}::uuid IS NULL OR sa.delegated_user_id = ${userId}::uuid)
+      AND (${userId}::uuid IS NULL OR sa.owned_by_user_id = ${userId}::uuid)
       AND (${serviceAccountId}::uuid IS NULL OR sa.id = ${serviceAccountId}::uuid)
       AND (${appId}::text IS NULL OR sa.app_id = ${appId})
       AND (${resourceType}::text IS NULL OR sa.resource_type = ${resourceType})
@@ -795,7 +802,7 @@ export const listOverview = async (config?: {
     LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
     WHERE c.kind = 'api_token' AND ${kindMatches} AND ${ownerMatches}
       AND (${credentialStatus}::text IS NULL OR c.status = ${credentialStatus})
-      AND (${userId}::uuid IS NULL OR sa.delegated_user_id = ${userId}::uuid)
+      AND (${userId}::uuid IS NULL OR sa.owned_by_user_id = ${userId}::uuid)
       AND (${serviceAccountId}::uuid IS NULL OR sa.id = ${serviceAccountId}::uuid)
       AND (${appId}::text IS NULL OR sa.app_id = ${appId})
       AND (${resourceType}::text IS NULL OR sa.resource_type = ${resourceType})

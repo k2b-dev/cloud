@@ -20,7 +20,7 @@ export type KeyPage = { keys: AccountKey[]; total: number; page: number; open?: 
 /** The filter the service reads a page of an owner's keys with, so the server's first page and the APIs agree. */
 export const keyFilter = (owner: KeyOwner) =>
   owner.kind === "person"
-    ? { userId: owner.userId, owner: "person" as const, credentialStatus: "active" as const }
+    ? { userId: owner.userId, owner: "person" as const, ownAccountsOfPeople: "include" as const, credentialStatus: "active" as const }
     : { serviceAccountId: owner.id };
 
 /** A page of keys from the service's overview items, formatted for the person. */

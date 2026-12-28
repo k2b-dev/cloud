@@ -8,7 +8,7 @@
 - `cld admin service-accounts` does everything: list, show, create, enable, disable, rotate the secret, keys and picture. `cld admin agents` is gone. Use `create`, `list` instead of `ls`, `disable` instead of `revoke`, `rotate-secret`, `keys` and `avatar` of the new command.
 - `cld accounts service-accounts list` and `revoke` are gone. Use `cld admin service-accounts keys list` without an account for the keys of all accounts, and `cld admin service-accounts keys revoke <account> <key>`.
 - A new key of the organization has no scopes and no choice "AI models only". The access of its account is its only limit. Until the OpenAI-compatible API accepts such keys, only personal keys open it.
-- Every list of keys names the account and its owner: a person, an object or the organization. An administrator can disable and enable the accounts of the organization, of people and of objects. An account that waits for its app goes on waiting.
+- Every list of keys names the account and its owner: a person, an object or the organization. An administrator can disable and enable the accounts of the organization, of people and of objects. The list of keys and the record of a person also show accounts of people with rights of their own; no search and no picker finds these. An account that waits for its app goes on waiting.
 - Only accounts of the organization can be members or managers of a group.
 - The administrator routes for service accounts refuse `kind`, `access` and `scopes`, and answer with `owner`. `GET /api/accounts/accounts` calls the kinds `person`, `organization` and `object`. Old addresses in Accounts still lead to the same account or list.
 

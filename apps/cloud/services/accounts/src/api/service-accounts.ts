@@ -60,6 +60,7 @@ const app = new Hono<AuthContext>()
         filter: {
           search: query.search,
           owner: query.owner,
+          ownAccountsOfPeople: "include",
           credentialStatus: query.status,
           userId: query.userId,
           serviceAccountId: query.serviceAccountId,

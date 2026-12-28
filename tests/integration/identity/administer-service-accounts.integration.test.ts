@@ -23,8 +23,10 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 await import("../../../scripts/fixtures/authorization-preload");
 
 const HOUR = 3_600_000;
-type Sort = "agent" | "standalone" | "person" | "object";
-const SORTS: readonly Sort[] = ["agent", "standalone", "person", "object"];
+/** `own` is an account of a person with rights of its own. */
+type Sort = "agent" | "standalone" | "person" | "own" | "object";
+const SORTS: readonly Sort[] = ["agent", "standalone", "person", "own", "object"];
+const ofPerson = (sort: Sort) => sort === "person" || sort === "own";
 
 suiteFor(
   "database",
@@ -71,6 +73,11 @@ suiteFor(
   /** An account of the sort with two keys. A person and an object have several keys only from before the changeover. */
   const account = async (sort: Sort, userId = adminId) => {
     const name = `Export ${++number}`;
+    if (sort === "own") {
+      const created = await serviceAccounts.createOwnOfPerson({ name, userId, createdBy: userId });
+      if (!created.ok) throw new Error(created.error.message);
+      return created.data.id;
+    }
     const [row] =
       sort === "person"
         ? await sql<{ id: string }[]>`
@@ -140,12 +147,12 @@ suiteFor(
 
   for (const sort of SORTS)
     test(`${sort}: one of two keys, then the account, then the account again`, async () => {
-      const owner = sort === "person" ? await person() : adminId;
+      const owner = ofPerson(sort) ? await person() : adminId;
       const id = await account(sort, owner);
       const [first, second] = [await key(id), await key(id)];
-      const other = await key(await account(sort, sort === "person" ? await person() : adminId));
+      const other = await key(await account(sort, ofPerson(sort) ? await person() : adminId));
       // OAuth signs in with an account of the organization or of an object, never with one of a person
-      const oauth = sort === "person" ? null : await oauthToken(id);
+      const oauth = ofPerson(sort) ? null : await oauthToken(id);
       const own = [first.token, second.token, ...(oauth ? [oauth.token] : [])];
       expect(await statuses([...own, other.token])).toEqual([...own.map(() => 204), 204]);
 
@@ -163,6 +170,8 @@ suiteFor(
       expect(enabled.status).toBe(200);
       expect(await enabled.json()).toMatchObject({ id, status: "active", waitsForApp: false });
       expect(await statuses([...own, other.token])).toEqual([401, ...own.slice(1).map(() => 204), 204]);
+      const audited = await sql<{ action: string }[]>`SELECT action FROM audit.events WHERE target_id = ${id} AND outcome = 'allowed'`;
+      expect(audited.map(({ action }) => action).sort()).toEqual(["service_account.disable", "service_account.enable"]);
     });
 
   test("the list of keys names the account and its owner for each key, and no kind and no scopes", async () => {
@@ -171,6 +180,7 @@ suiteFor(
       agent: { kind: "organization" },
       standalone: { kind: "organization" },
       person: { kind: "person", userId: mia },
+      own: { kind: "person", userId: mia },
       object: { kind: "resource", ref: { type: "boxes.box" } },
     } as const;
     for (const sort of SORTS) {

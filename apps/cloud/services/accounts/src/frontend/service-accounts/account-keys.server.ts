@@ -7,7 +7,7 @@ const KEY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** Whether a key belongs to the owner whose record asks for it; a key of another account is no key of this one. */
 const belongs = (credential: ServiceAccountCredentialOverview, owner: KeyOwner) =>
   owner.kind === "person"
-    ? credential.owner.kind === "person" && credential.owner.userId === owner.userId && credential.serviceAccount.access === "owner"
+    ? credential.owner.kind === "person" && credential.owner.userId === owner.userId
     : credential.serviceAccount.id === owner.id;
 
 /**

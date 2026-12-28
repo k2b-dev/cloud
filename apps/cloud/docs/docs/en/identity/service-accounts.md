@@ -602,7 +602,8 @@ The record of an account under **Accounts → Users** shows its API keys, and th
 a person shows the personal keys. `cld admin service-accounts keys list` shows the keys of
 all accounts at once. Each key names its account and the owner of the account:
 
-- a person,
+- a person, also for an account [with rights of its own](#an-account-of-a-person-with-rights-of-its-own),
+  which nobody but its person finds in a search or a picker,
 - an object, with its type and ID, because only its application knows the title,
 - or the organization.
 

@@ -32,7 +32,7 @@ const openPerson = async (
     Promise.all([
       serviceAccountCredentials.listOverview({
         pagination: { page: 1, perPage: KEYS },
-        filter: { userId: id, owner: "person", credentialStatus: "active" },
+        filter: { userId: id, owner: "person", ownAccountsOfPeople: "include", credentialStatus: "active" },
       }),
       serviceAccountCredentials.listOverview({
         pagination: { page: 1, perPage: KEYS },

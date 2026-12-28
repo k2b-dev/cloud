@@ -114,7 +114,9 @@ or relation filters:
 - anonymous and resource-bound callers cannot search identities.
 
 An account of a person with rights of its own appears only in the results of the
-person who owns it. Nobody else finds it, not even with its exact name or ID.
+person who owns it. Nobody else finds it, not even with its exact name or ID. Only the administration shows it to
+administrators, in the [list of keys](/en/docs/identity/service-accounts#see-every-key-and-its-owner)
+and on the record of the person.
 
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
