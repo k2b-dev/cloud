@@ -26,7 +26,7 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   <PhotoEditor
     photos={files().map((file) => ({ source: file, name: file.name }))}
     onSave={async ({ blob }, { photo, signal }) => {
-      const response = await fetch(addressOf(photo.source), { method: "PUT", body: blob, signal });
+      const response = await fetch(addressOf(photo.name), { method: "PUT", body: blob, signal });
       if (!response.ok) throw new Error("The photo could not be uploaded.");
     }}
     onClose={() => setFiles([])}
@@ -46,9 +46,13 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   `worker-src blob:`. A worker reads the photo again for a sharp crop or zoom. Where the
   policy forbids it, the browser reports a violation and the page reads the photo itself,
   so it stands still for a moment, noticeably in Safari.
-- **`photos` are the pictures to edit**, at least one. The editor opens the
-  first one. It tells photos apart by their `source`, so keep the same `File` or
-  `Blob` for the same photo.
+- **`photos` are the pictures to edit**, at least one. A photo is either there with
+  its file, as above, or the editor loads it when a person opens it, see
+  [A whole folder](#a-whole-folder). One list can hold both. The editor tells photos
+  that are there apart by their `source`, so keep the same `File` or `Blob` for the
+  same photo.
+- **`first` says which photo is open first**: its `source`, or the `id` of one that
+  the editor loads. Without it, or if `photos` does not have it, the first one is open.
 - **`onSave` stores the file.** `photo` says which photo it belongs to. Use it,
   and not the photo that was open last: a person may have gone on to another one
   by then. The editor waits for the promise and says so. If the promise rejects,
@@ -82,6 +86,67 @@ the language of the page.
 
 This version can crop, rotate, straighten, adjust, mark up, compare, and export.
 Redactions are part of the calculation, but the editor does not offer them yet.
+
+### A whole folder
+
+For a photo that is not loaded yet, pass an `id` and a way to load it instead of the
+`source`:
+
+```tsx
+<PhotoEditor
+  photos={entries().map((entry) => ({
+    id: entry.path,
+    name: entry.name,
+    load: async ({ signal }) => {
+      const response = await fetch(`/files/${entry.path}`, { signal });
+      if (!response.ok) throw new Error(`Status ${response.status}`);
+      return response.blob();
+    },
+    thumbnail: `/thumbnails/${entry.path}?version=${entry.version}`,
+    size: entry.size,
+  }))}
+  first={chosen().path}
+  onSave={async ({ blob }, { photo, signal }) => {
+    const response = await fetch(`/files/${photo.id}`, { method: "PUT", body: blob, signal });
+    if (!response.ok) throw new Error("The photo could not be stored.");
+  }}
+/>
+```
+
+- **`id` is what the editor tells the photo apart by**, such as its path. You can make
+  the list anew at any time, for example with the next page of a folder. As long as a
+  photo keeps its `id`, it keeps its edits.
+- **`load` is called when a person opens the photo**, and at no other time. The `signal`
+  ends when they go on to another photo first, or when the photo or the editor goes
+  away. If it rejects, the editor says so in the place of the photo and offers another
+  try. The person does not see the message of the error. If you had to convert the file,
+  resolve to `{ source, originalType }` with the media type of the chosen one.
+- **`thumbnail` is the address of a small picture.** The strip loads only those in sight
+  and a few beside them. While the photo loads, its small picture stands in its place.
+  It should show the whole photo. A square from the middle of the photo also stands at
+  the right place. Without an address, or when it fails, the place stays quiet. The
+  editor never loads a complete photo to make a small picture. It keeps no edits in it
+  either: a dot marks a photo that is not saved. Give the small picture another address
+  when the file changes.
+- **The page fetches the small pictures**, because only then Safari ends the request
+  for one that a person scrolled past. So the address has to be one that the page may
+  read: on its own origin, or on one that allows it. A Content Security Policy has to
+  allow `img-src blob:`. A small picture that comes back into view is fetched again, so
+  let the browser cache it.
+- **`size` is the width and the height of the photo** in pixels, as a person sees it:
+  for a camera held sideways, after the turn. With it, nothing moves when the photo
+  arrives. Without it, the editor takes the shape of the small picture and shows it as
+  large as its place allows. Only a photo with fewer pixels than its place then becomes
+  smaller when it arrives. Without a small picture either, the place is empty until
+  then.
+
+**What stays in the memory:** the file of the open photo, and the file of every photo
+with edits, steps to undo or redo, settings of its own for "Export", or a save that runs
+or failed. Such a photo keeps this file until the editor closes or the photo leaves
+`photos`, because its edits belong to exactly this file: after a save, the address may
+deliver the saved picture, and the edits would be applied twice. Every other photo is
+let go once the next one is open, and loaded again when a person comes back. A `source`
+that you pass stays in the memory as long as you keep it.
 
 ### Mark up
 
@@ -165,7 +230,8 @@ picture opens "Export", because the mistake is in the field there.
 With more than one photo, the editor shows a strip with a small picture of each.
 A ring marks the open photo, and a dot marks unsaved edits. Where the strip has
 no room beside the bar with the zoom, such as on a phone, the name of the photo
-opens a panel with all of them.
+opens a panel with all of them. Both have only the pictures in sight in the page, so a
+folder may have thousands of photos.
 
 - **Every photo keeps its edits** while another one is open, with its marks, all
   steps to undo, and the settings for its file. So going to another photo asks
