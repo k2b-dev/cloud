@@ -56,7 +56,7 @@ or raise the limit with new measurements.
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these two cases:
+these three cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -65,11 +65,40 @@ these two cases:
 - **The machine is too slow for browser tests.** The job stops during the browser
   warm-up with the message `This runner is too slow for browser tests, so no
   suite runs`, and no suite ran.
+- **The machine was too slow, and nothing is red.** The job ran into its limit
+  and has a log, one step took many times as long as in green runs, and no test
+  and no check of the job had failed by then.
 
-Start such a job again once, on the same commit. If it fails a second time, find
-out why before you start anything. A job that ran into its limit but has a log is
-not a lost machine: the log says where it stopped. A red test is never repeated.
-Nothing starts a job again by itself.
+  Prove this case first, with a comment in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685). Without this comment,
+  start nothing. It names:
+
+  - the run and the step;
+  - the measured time and the usual time. The usual time is what the same step
+    took in recent green runs, not an estimate;
+  - the calculation that without the lost time the job would have ended in time:
+    the usual time of the whole job plus the lost time is more than the limit of
+    the job.
+
+  Only time lost in steps that the change cannot affect counts, such as the
+  download of the repository. A slow step that runs code, tests or checks of the
+  repository does not prove the case alone, and its time does not go into the
+  calculation: the change may have made it slow or made it hang. If the
+  calculation does not work out, look for a hang in the change first. A job in
+  which something is red never counts, however slow the machine was.
+
+  In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
+  the download of the repository took 13 min 39 s instead of less than 25 s, so
+  more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
+  green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
+  21 minutes. All 131 checks that had run were green.
+
+In all three cases, start the job again once, on the same commit. Putting the
+pull request into the merge queue again after such a run is this one start; there
+is no second one behind it. If the job fails a second time, find out why before
+you start anything. A job that ran into its limit but has a log is not a lost
+machine: the log says where it stopped, and only the third case can fit it. A red
+test is never repeated. Nothing starts a job again by itself.
 
 ### Only reviewed commits land
 
