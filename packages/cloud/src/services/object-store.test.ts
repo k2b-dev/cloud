@@ -435,6 +435,55 @@ describe("object-store call budgets and cancellation", () => {
     }
   });
 
+  test.each(["stat", "delete"] as const)("%s fails with the same code with a signal as without one", async (operation) => {
+    let answer: { status: number; code: string } | "nothing" = "nothing";
+    const server = createServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", () => {
+        if (answer === "nothing") return socket.destroy();
+        const xml = operation === "stat" ? "" : `<Error><Code>${answer.code}</Code><Message>Refused</Message></Error>`;
+        socket.end(`HTTP/1.1 ${answer.status} Refused\r\nContent-Length: ${xml.length}\r\nConnection: close\r\n\r\n${xml}`);
+      });
+    });
+    const port = await new Promise<number>((resolve, reject) =>
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        if (address && typeof address === "object") resolve(address.port);
+        else reject(new Error("Missing port"));
+      }),
+    );
+    config["storage.endpoint"] = `http://127.0.0.1:${port}`;
+    const file = storage.file("refused.txt");
+    const codes = async () => {
+      const found: unknown[] = [];
+      for (const options of [undefined, { signal: new AbortController().signal }])
+        found.push(
+          await file[operation](options).then(
+            () => "no error",
+            (error: { code?: unknown }) => error.code,
+          ),
+        );
+      return found;
+    };
+    const both = (code: string) => [code, code];
+    // The answer to a HEAD has no body, so the store cannot say more than its status there.
+    const named = (code: string, status: string) => both(operation === "stat" ? status : code);
+    try {
+      answer = { status: 403, code: "InvalidAccessKeyId" };
+      expect(await codes()).toEqual(named("InvalidAccessKeyId", "UnknownError"));
+      answer = { status: 404, code: "NoSuchBucket" };
+      expect(await codes()).toEqual(named("NoSuchBucket", "NoSuchKey"));
+      answer = { status: 503, code: "SlowDown" };
+      expect(await codes()).toEqual(named("SlowDown", "UnknownError"));
+      answer = "nothing";
+      expect(await codes()).toEqual(both("ConnectionClosed"));
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    // Nobody listens there any more.
+    expect(await codes()).toEqual(both("ConnectionRefused"));
+  });
+
   test("a call may lower the operator budget and never raise it", async () => {
     const bodies: number[] = [];
     const server = Bun.serve({
