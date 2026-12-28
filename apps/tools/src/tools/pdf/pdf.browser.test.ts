@@ -1418,7 +1418,11 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
               if (box.width === 0 || getComputedStyle(button).visibility === "hidden") return false;
               return !button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
             });
-            return { notices: notices.length > 0, covered: covered.length, blocked: blocked.map((button) => button.outerHTML.slice(0, 80)) };
+            return {
+              notices: notices.length > 0,
+              covered: covered.length,
+              blocked: blocked.map((button) => button.outerHTML.slice(0, 80)),
+            };
           }),
           `${width}: ${text}`,
         ).toEqual({ notices: true, covered: 0, blocked: [] });
