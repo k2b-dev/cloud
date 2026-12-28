@@ -2081,16 +2081,25 @@ For mutation outcomes follow [Changes](data.md#changes).
   and keyboard focus only, on touch always.
 - `Lightbox` previews images, media, PDFs, CSV, TSV and XLSX files.
   Follow [preview geometry](#preview).
-  Import the component and its item, action and props types from
+  Import the component and its item, action, fact and props types from
   `@k2b/ui/v2`. Include `@k2b/ui/v2.css` even on a page using the full stylesheet.
   Pass `items`, `index`, `onIndexChange`, `onClose` and `renderers` for a
   full-screen viewer. In a touch workspace a photo uses the whole viewport.
   Swipe, use the arrows or tap the counter to pick a picture. Zooming in
   changes a drag to panning. A single picture has no paging controls.
   Metadata, file actions and embedded viewers keep the full file header.
-  The head is one flat line: the page column of a PDF, the type icon and
+  The head is one flat line: the type icon and
   the file name (it opens the file list and carries `meta` as its hint),
   the tools in the middle and the commands as icon buttons at the end.
+  One panel on the right, at the same place for every file, holds the pages
+  of a PDF, the sheets of a workbook, the settings of a CSV file and the
+  details of every file. Its button in the head and the key `i` toggle it, and
+  the person's choice holds until the viewer closes. It is open at first in a
+  viewer wider than 1120 px and closed in an embedded one; up to 880 px it
+  comes from below. Do not build a second place for such facts: pass `facts`
+  on the item (`label`, `value`, `icon`), such as who changed the file and
+  when, in the person's language and time zone and only what they may see.
+  The viewer adds kind, size and measure itself.
   On a phone and in a pane the tools stand on a strip of their own below.
   The "…" menu lists `item.actions` with their labels at any width and
   closes when one is chosen, so confirm its result with a toast. Set
@@ -2098,8 +2107,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   apart by space. An action with the icon `ti ti-external-link` replaces Open
   in new tab. Set `newTab: false` on an item its server only offers as a download.
   In a pane with a height, pass `embedded`, `items`
-  and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
-  list or `initialFit="page"` for the whole page. A pane expands and
+  and `renderers`. Use `initialPages="open"` or `"closed"` for the
+  panel at first or `initialFit="page"` for the whole page. A pane expands and
   restores without reloading. Use stable items and forward abort signals.
   For a file that is made again while it shows, such as a draft, pass a new
   item per version with the same `stateOf`, an identity no other file has.
@@ -2113,7 +2122,7 @@ For mutation outcomes follow [Changes](data.md#changes).
   reserve its height and add `compact`. Keep square edges and one strip of
   tools below, between two lines. Put **Open large preview** with
   `arrows-maximize` in the surrounding head. Use the same action for
-  `onOpen` on a fitted picture. `onPageChange` and the
+  `onOpen` on a fitted picture. `compact` has no panel. `onPageChange` and the
   item's `page` carry the page of a PDF from one view to the other.
   Serve the PDF engine, worker, and decoder modules emitted by the bundler
   with the app. A scan can contain up to 36 million pixels per image.

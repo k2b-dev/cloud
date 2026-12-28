@@ -1204,7 +1204,7 @@ test("embedded page keeps its document while expanding, rotating, jumping, searc
     expect(await page.getByRole("dialog").count()).toBe(0);
     await button("Full screen").click();
     expect(await page.getByRole("dialog").count()).toBe(1);
-    await button("Page thumbnails").click();
+    await button("Details").click();
     await page.locator('.k2-lightbox-pages [data-page="2"]').click();
     expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("3");
     await page.keyboard.press("Home");
@@ -1308,7 +1308,7 @@ test("CSV detects quoted fields, windows rows and remembers the chosen delimiter
     const count = await grid.locator("[data-virtual-index]").count();
     expect(count).toBeGreaterThan(0);
     expect(count).toBeLessThan(2000);
-    await page.getByRole("button", { name: /Delimiter/ }).click();
+    await page.getByRole("button", { name: "Delimiter: Automatic · Semicolon" }).click();
     await pick(page, "Tab");
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cloud.csv.v1") ?? "null")?.separator)).toBe("\t");
   } finally {
@@ -1358,7 +1358,7 @@ test("an XLSX opens from original bytes and switching sheets updates the table",
   const page = await load({ search: "?xlsx" });
   try {
     await page.getByRole("table", { name: "Oak" }).getByRole("button", { name: "A1 14" }).waitFor();
-    await page.getByRole("button", { name: "Pine" }).click();
+    await page.getByRole("button", { name: "Pine", exact: true }).click();
     await page.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 28" }).waitFor();
     expect(await page.getByRole("table", { name: "Oak" }).count()).toBe(0);
     // an amount keeps every decimal of the file, because the cell is also what copying takes
@@ -1460,8 +1460,10 @@ test("a touch gallery fits the whole picture and keeps controls within the viewp
     ]) {
       await page.setViewportSize(viewport);
       await settled(page);
+      // the panel stands beside the picture where there is room for both
+      const room = { ...viewport, width: viewport.width - (viewport.width > 1120 ? 316 : 0) };
       const box = await image.boundingBox();
-      expect(Math.max(box!.width / viewport.width, box!.height / viewport.height)).toBeCloseTo(1, 2);
+      expect(Math.max(box!.width / room.width, box!.height / room.height)).toBeCloseTo(1, 2);
       expect(await shown(page, ".k2-lightbox-thumb")).toBe(viewport.width >= 600 ? 3 : 0);
       for (const label of ["Previous file", "Next file", "Close", "Zoom in"]) {
         const bounds = await page.getByRole("button", { name: label, exact: true }).boundingBox();
@@ -1759,7 +1761,7 @@ describe("the look of the viewer", () => {
       expect((await look("3:1")).clipped).toBe(false);
       expect((await look("3:1")).width).toBeGreaterThan(200);
       expect((await look("0:1")).width).toBeLessThanOrEqual(121);
-      expect(await page.locator(".k2-lightbox-table").innerText()).toContain("3 rows");
+      expect(await page.locator(".k2-lightbox-facts").innerText()).toContain("3 rows · 4 columns");
       await cell("2:1").click();
       expect(await page.locator(".k2-lightbox-grid th[data-axis]").allInnerTexts()).toEqual(["C", "2"]);
     } finally {
@@ -1911,7 +1913,7 @@ describe("the functions of the viewer", () => {
       const jump = page.locator(".k2-lightbox-jump");
       const at = (n: number) =>
         page.waitForFunction((value) => document.querySelector<HTMLInputElement>(".k2-lightbox-jump")?.value === value, String(n));
-      // a wide viewer opens the column of small pages by itself; the shown page has a frame
+      // a wide viewer opens the panel with the small pages by itself; the shown page has a frame
       expect(await page.locator(".k2-lightbox-pages button").count()).toBe(4);
       await jump.fill("3");
       await jump.press("Enter");
@@ -2022,7 +2024,7 @@ describe("the functions of the viewer", () => {
     }
   });
 
-  test("the page column takes its width from the pages, which keep the fit they opened with", async () => {
+  test("the panel takes its width from the pages, which keep the fit they opened with", async () => {
     const page = await load({ search: "?index=1", width: 960 });
     try {
       await page.locator(".k2-lightbox-pdf[data-drawn]").waitFor();
@@ -2031,12 +2033,12 @@ describe("the functions of the viewer", () => {
       // the widest page, one on its side, stands in view as a whole
       const opened = await scale();
       expect(opened).toBeLessThan(100);
-      const column = page.getByRole("button", { name: "Page thumbnails" });
-      await column.click();
+      const panel = page.getByRole("button", { name: "Details", exact: true });
+      await panel.click();
       await settled(page);
       expect(await scale()).toBeLessThan(opened);
       expect(await page.locator(".k2-lightbox-pdf").evaluate((area) => area.scrollWidth - area.clientWidth)).toBe(0);
-      await column.click();
+      await panel.click();
       await settled(page);
       expect(await scale()).toBe(opened);
     } finally {
@@ -2279,12 +2281,13 @@ describe("a form around the viewer hears nothing of it", () => {
         await enter(page, page.locator(".k2-lightbox-jump"));
         expect(await jumped()).toBe("3");
 
-        // the column of pages: open beside a wide overlay already, closed in a pane
-        await press("Page thumbnails");
-        if (!(await page.locator(".k2-lightbox-pages").count())) await press("Page thumbnails");
+        // the panel: open beside a wide overlay already, closed in a pane
+        await press("Details");
+        if (!(await page.locator(".k2-lightbox-pages").count())) await press("Details");
         await enter(page, page.locator('.k2-lightbox-pages [data-page="1"]'));
         expect(await jumped()).toBe("2");
-        await press("Page thumbnails");
+        await enter(page, page.getByRole("tab", { name: "Details" }));
+        await press("Close details");
         const before = await percent(page);
         await press("Zoom in");
         expect(await percent(page)).not.toBe(before);
@@ -2340,7 +2343,8 @@ describe("a form around the viewer hears nothing of it", () => {
             await page.getByRole("menu").waitFor({ state: "detached" });
           }
         else {
-          await enter(page, page.getByRole("button", { name: "Pine" }));
+          await enter(page, page.getByRole("button", { name: "Oak 2 rows" }));
+          await enter(page, page.getByRole("button", { name: "Pine", exact: true }));
           await page.getByRole("table", { name: "Pine" }).waitFor();
         }
         await sweep(page);

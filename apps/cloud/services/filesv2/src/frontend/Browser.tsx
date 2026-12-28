@@ -921,14 +921,14 @@ export default function Browser(props: {
    */
   const [viewing, setViewing] = createSignal<{
     files: readonly FileEntry[];
-    base: string;
+    base: BaseSummary;
     start?: { path: string; page: number };
   } | null>(null);
   const [viewingIndex, setViewingIndex] = createSignal(0);
   const preview = (entry: FileEntry, page?: number) => {
     const files = visibleItems().filter((row) => !row.directory);
     const index = files.findIndex((row) => row.path === entry.path);
-    setViewing({ files: index >= 0 ? files : [entry], base: baseId(), start: page ? { path: entry.path, page } : undefined });
+    setViewing({ files: index >= 0 ? files : [entry], base: props.directory.base, start: page ? { path: entry.path, page } : undefined });
     setViewingIndex(Math.max(0, index));
   };
   const showInLightbox = (index: number) => {
@@ -2301,7 +2301,8 @@ export default function Browser(props: {
       <Show when={viewing()}>
         {(folder) => (
           <FolderPreview
-            baseId={folder().base}
+            base={folder().base}
+            dates={props.history?.env}
             files={folder().files}
             start={folder().start}
             index={viewingIndex()}

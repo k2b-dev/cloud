@@ -540,6 +540,13 @@ describe("the approved file on the reception wash", () => {
         expect(loaded.preview.y).toBe(server.preview.y);
         expect(loaded.layers).toEqual([]);
         await shoot(tab, `05-datei-${view.theme}-${view.width}`, false);
+        // Large, the details say only what the file is: a visitor learns neither who changed it nor where it lies.
+        await tab.getByRole("button", { name: "Große Vorschau öffnen" }).click();
+        if (view.width < 1121) await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "Angaben" }).click();
+        const facts = tab.locator("dialog.k2-lightbox .k2-lightbox-facts");
+        await facts.waitFor();
+        expect(await facts.locator("dt").allInnerTexts()).toEqual(["Datei"]);
+        expect(await facts.innerText()).not.toContain(share.sharedBy!);
         expect(errors).toEqual([]);
       } finally {
         release();

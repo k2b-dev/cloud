@@ -232,7 +232,7 @@ const start = async (options: BrowserContextOptions): Promise<Session> => {
   await tab.waitForFunction(() => !!window.preview);
   return { tab, errors, ...session };
 };
-const show = async (tab: Page, name: string, options: { editable?: boolean; readOnly?: boolean } = {}) => {
+const show = async (tab: Page, name: string, options: { editable?: boolean; readOnly?: boolean; author?: string } = {}) => {
   await tab.evaluate(([list, name, options]) => window.preview.open(list, name, options), [all, name, options] as const);
   await tab.locator("dialog.k2-lightbox[open]").waitFor();
 };
@@ -256,7 +256,7 @@ describe("Files in the Lightbox", () => {
       await show(tab, "README.md", { editable: true });
       await tab.locator(".k2b-content-markdown h1", { hasText: "Summer party 2026" }).waitFor();
       expect(await nameShown(tab)).toBe("README.md");
-      expect(await actions(tab)).toEqual(["Open", "Print", "Download", "More actions", "Close"]);
+      expect(await actions(tab)).toEqual(["Open", "Print", "Download", "More actions", "Details", "Close"]);
       // Files' own commands stand with their words in "…".
       await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
       expect(await tab.getByRole("menuitem").allInnerTexts()).toEqual(["Open", "Copy text", "Share publicly", "Download"]);
@@ -269,6 +269,27 @@ describe("Files in the Lightbox", () => {
       await show(tab, "README.md", { editable: true, readOnly: true });
       await tab.getByRole("button", { name: "Open read-only" }).waitFor();
       expect(errors).toEqual([]);
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  test("the details say when and by whom a file was changed, and its folder; an unknown name has no line", async () => {
+    const { tab } = await start(desktop);
+    const facts = () => tab.locator(".k2-lightbox-panel dl > div:not([data-file])").allInnerTexts();
+    const lines = (all: string[]) => all.map((fact) => fact.split("\n").map((line) => line.trim()));
+    try {
+      await show(tab, "Archive.zip", { author: "Mira Sample" });
+      await tab.locator(".k2-lightbox-panel dl").waitFor();
+      expect(lines(await facts())).toEqual([
+        ["Modified", "September 28, 2026 at 12:15 PM"],
+        ["Modified by", "Mira Sample"],
+        ["Location", "Personal / Summer party"],
+      ]);
+      await tab.keyboard.press("Escape");
+      await show(tab, "Archive.zip");
+      await tab.locator(".k2-lightbox-panel dl").waitFor();
+      expect(lines(await facts()).map(([label]) => label)).toEqual(["Modified", "Location"]);
     } finally {
       await tab.context().close();
     }
@@ -344,7 +365,7 @@ describe("Files in the Lightbox", () => {
       await show(tab, "Report.pdf");
       await tab.locator('.k2-lightbox [data-pdf-page="0"] img').waitFor();
       await tab.waitForFunction(() => document.querySelector(".k2-lightbox-page")?.textContent === "Page 1 / 3");
-      expect(await actions(tab)).toEqual(["Find in document", "Open in new tab", "Print", "Download", "More actions", "Close"]);
+      expect(await actions(tab)).toEqual(["Find in document", "Open in new tab", "Print", "Download", "More actions", "Details", "Close"]);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-pdf-light-1440.png` });
       await tab.locator(".k2-lightbox-stage").focus();
       await tab.keyboard.press("ArrowLeft");

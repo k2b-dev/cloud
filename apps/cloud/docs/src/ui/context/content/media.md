@@ -15,7 +15,7 @@ Use `ZoomPanViewport` when content has detail that does not fit its box, such as
 ## Import
 
 ```tsx
-import { Lightbox, type LightboxAction, type LightboxItem, type LightboxProps } from "@k2b/ui/v2";
+import { Lightbox, type LightboxAction, type LightboxFact, type LightboxItem, type LightboxProps } from "@k2b/ui/v2";
 import {
   type LightboxRenderers,
   lightboxRenderers,
@@ -38,7 +38,7 @@ import {
 
 ## Lightbox
 
-Import the viewer and its props, item, and action types from `@k2b/ui/v2`. When migrating from the package root, add the v2 stylesheet and choose `renderers` explicitly.
+Import the viewer and its props, item, fact, and action types from `@k2b/ui/v2`. When migrating from the package root, add the v2 stylesheet and choose `renderers` explicitly.
 
 For pictures, PDFs, video, audio, spreadsheets, or an existing view, pass `renderers={null}`. Include the icons and the v2 styles in the page stylesheet.
 
@@ -99,7 +99,38 @@ Forward the loader's `AbortSignal` to `fetch`. Switching files, closing, and ret
 
 Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. The **More actions** menu of the viewer lists them at any width. The menu closes when someone chooses an action, so confirm its result with a toast. Set `danger: true` on an action that destroys something, such as **Delete attachment**: it stands in red at the end of the menu, after a line. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
 
-With several files a strip at the bottom shows them in order and wraps from the last file to the first. The file name and the counter open the complete file list. A single file has no strip. The page column of a PDF navigates within the current file. **Open in new tab** requests a fresh URL when `src` is a function. A video whose URL expires does the same and plays on where it stopped. If the browser refuses that, the video waits there paused, and its controls offer Play. Set `newTab: false` on a file that your server offers only as a download. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
+With several files a strip at the bottom shows them in order and wraps from the last file to the first. The file name and the counter open the complete file list. A single file has no strip. The small pages of a PDF in the [panel](#panel) navigate within the current file. **Open in new tab** requests a fresh URL when `src` is a function. A video whose URL expires does the same and plays on where it stopped. If the browser refuses that, the video waits there paused, and its controls offer Play. Set `newTab: false` on a file that your server offers only as a download. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
+
+### Panel
+
+One panel on the right shows what fits the file. It has the same width and place for every file, also while a file loads or after it failed.
+
+| File | The panel shows |
+| --- | --- |
+| PDF with several pages | The tabs **Pages**, with small pictures of the pages, and **Details** |
+| Workbook | The sheets with their number of rows |
+| CSV, TSV | The delimiter, the encoding, and the view as a table or as text |
+| Every file | Its kind, its size, and its pages, pixels, length, or rows and columns, and the facts you add |
+
+The **Details** button in the head and the key `i` open and close it. In a viewer wider than 1120 px it is open at first. Set `initialPages` to `"open"` or `"closed"` to change that. An `embedded` viewer starts with it closed. Once a person opens or closes it, that choice holds for all files until the viewer closes. In a viewer up to 880 px wide the same content comes from below. A `compact` viewer has no panel.
+
+Add what your application knows about a file with `facts`, such as who changed it, when, and its folder. They stand before the facts of the viewer, in your order.
+
+```tsx
+const item: LightboxItem = {
+  name: file.name,
+  src: file.url,
+  facts: [
+    { label: "Changed", value: formatDate(file.changedAt), icon: "ti ti-calendar" },
+    { label: "Changed by", value: file.author?.name, icon: "ti ti-pencil" },
+    { label: "Project", value: () => <a href={project.href}>{project.name}</a>, icon: "ti ti-folder" },
+  ],
+};
+```
+
+- Write the values in the person's language and time zone, and pass only what this person may see. On a public page that is usually neither a name nor a folder.
+- A fact without a `value` gets no line, so leave out what you do not know. A getter can supply a value that arrives later.
+- Do not repeat the kind, the size, or the number of pages. The viewer shows them itself.
 
 ### Preview a draft
 
@@ -310,7 +341,7 @@ Omitted labels use localized defaults; without `autoLoad`, `request` runs only a
 
 The full-screen dialog takes its accessible name from the file. Focus moves to the preview and returns to the opener on close. Escape closes an overlay or restores an expanded pane. It first closes an open menu, and in a PDF then the search field or, on a narrow screen, the page list. An embedded viewer handles keys only while the focus is inside it.
 
-With focus on the preview, use the left and right arrow keys to switch files. Use `+` and `-` to zoom and `0` to return to actual size. For audio and video, the arrows seek and Space pauses or resumes the recording. Use the file strip to switch files during playback. Text fields keep their editing keys.
+With focus on the preview, use the left and right arrow keys to switch files. Use `+` and `-` to zoom and `0` to return to actual size. For audio and video, the arrows seek and Space pauses or resumes the recording. `i` opens and closes the panel with the details. In the small pages of a PDF, the arrow keys, Home and End go through its pages. Use the file strip to switch files during playback. Text fields keep their editing keys.
 
 `PdfViewer` names its page area with `title`. The pill's icons carry their names as tooltips and accessible names; the state actions are native buttons named by their visible labels. Keep `loadLabel` specific when several documents appear on one page. The loading state is a polite status and the error state an alert; when a document turns out not to be drawable, the viewer announces that politely. While a new document loads behind the shown pages, the viewer carries `aria-busy="true"`; the top line is decorative. While a placeholder shows, the viewer itself holds keyboard focus that would otherwise drop; once the first page is drawn, focus moves on to the pages.
 

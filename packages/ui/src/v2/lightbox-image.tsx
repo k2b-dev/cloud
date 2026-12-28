@@ -31,7 +31,8 @@ export const LightboxImage = (props: {
   onOpen?: () => void;
   onScale: (value: number) => void;
   onFit: (fit: (mode: FitMode) => void) => void;
-  onReady: () => void;
+  /** The picture is drawn; `pixels` is its own size, which an SVG does not have. */
+  onReady: (picture: { pixels?: { width: number; height: number } }) => void;
   onError: () => void;
 }): JSX.Element => {
   const [natural, setNatural] = createSignal<{ width: number; height: number }>();
@@ -138,7 +139,8 @@ export const LightboxImage = (props: {
           const zoom = newer ? props.zoom() : props.place.zoom;
           if (zoom === undefined || followsStart(props.place, zoom)) fit("start");
           else if (!newer) area.scrollTo(x, y);
-          props.onReady();
+          const { naturalWidth: width, naturalHeight: height } = next;
+          props.onReady({ pixels: width && height ? { width, height } : undefined });
         };
         next.onerror = () => {
           if (!left) props.onError();

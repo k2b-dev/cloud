@@ -9,7 +9,6 @@ export type ReadingPlace = {
   top?: number;
   /** The place in a PDF. */
   at?: PagePlace;
-  sidebar?: boolean;
   /** The zoom of the opening fit. While the file still has it, it follows the size of the view. */
   start?: number;
 };

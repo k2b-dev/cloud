@@ -1,12 +1,18 @@
 import { lightboxRenderers } from "@k2b/ui";
-import { Canvas, Disclosure, Lightbox, type LightboxItem, Tiles } from "@k2b/ui/v2";
+import { Canvas, Disclosure, Lightbox, type LightboxFact, type LightboxItem, Tiles } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { showcase } from "../showcase";
 
 /** Drawings stand in for the photos a server would send. */
 const drawing = (shapes: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 160 120">${shapes}</svg>`)}`;
-const photo = (name: string, src: string): LightboxItem => ({ name, meta: "800 × 600", src, thumbnail: src, downloadUrl: src });
+/** What the application knows about a file: the viewer adds its kind, size, and pages, pixels or rows. */
+const facts: LightboxFact[] = [
+  { label: "Changed", value: "12 January 2027, 09:40", icon: "ti ti-calendar" },
+  { label: "Changed by", value: "Mira Sample", icon: "ti ti-pencil" },
+  { label: "Folder", value: "Projects / Lake house", icon: "ti ti-folder" },
+];
+const photo = (name: string, src: string): LightboxItem => ({ name, meta: "800 × 600", src, thumbnail: src, downloadUrl: src, facts });
 const photos = [
   photo(
     "Lake house.svg",
@@ -46,11 +52,13 @@ trailer<</Root 1 0 R>>`;
 const invoice: LightboxItem = {
   name: "Invoice IN-1840.pdf",
   meta: "PDF",
+  facts,
   load: async () => ({ encoding: "utf8", content: pdf, mediaType: "application/pdf" }),
 };
 const stock: LightboxItem = {
   name: "Stock.csv",
   meta: "4 rows",
+  facts,
   load: async () => ({
     encoding: "utf8",
     content: "Article,Shelf,In stock,Price\nOak board,A 12,48,24.50\nHinge,C 03,320,1.90\nHandle,C 07,86,7.40\nWax,D 01,14,12.00\n",
@@ -60,6 +68,7 @@ const stock: LightboxItem = {
 const notes: LightboxItem = {
   name: "Notes.md",
   meta: "1 KB",
+  facts,
   load: async () => ({
     encoding: "utf8",
     content:
@@ -67,7 +76,7 @@ const notes: LightboxItem = {
     mediaType: "text/markdown",
   }),
 };
-const drawingFile: LightboxItem = { name: "Stairs.dwg", meta: "1.8 MB", downloadUrl: "/files/stairs.dwg" };
+const drawingFile: LightboxItem = { name: "Stairs.dwg", meta: "1.8 MB", downloadUrl: "/files/stairs.dwg", facts };
 
 export default showcase(Lightbox, {
   lead: "Shows files large: over the whole page, or in a place of its own.",
