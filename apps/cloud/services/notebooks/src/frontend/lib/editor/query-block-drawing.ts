@@ -14,7 +14,15 @@ export const notebookBlockDrawing = (notebookId: string) => ({
     const search = !readOnly && (!map.route || map.pins.length);
     return {
       key: source,
-      estimatedHeight: map.route && !map.pins.length ? 66 + 30 + 10 + 240 : 66 + 30 + 10 + 36 + 10 + 320 + 10 + 176,
+      title: map.title,
+      // The block's frame, its row of controls and the title; then the map itself, which is lower on a phone (app.css).
+      get estimatedHeight() {
+        const phone = window.innerWidth <= 600;
+        const frame = 94 + 30 + 10;
+        return map.route && !map.pins.length
+          ? frame + (phone ? 200 : 240)
+          : frame + (search ? 38 + 10 : 0) + (phone ? 230 : 320) + 10 + 176;
+      },
       // The authorized canonical response alone mounts map requests/edit controls.
       html: (status) => {
         let html = renderNotebookMapFigure(map, { locale, notebookId });

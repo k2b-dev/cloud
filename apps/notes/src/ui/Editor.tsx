@@ -78,7 +78,7 @@ export function NoteEditor(props: {
     });
   // Formula results are part of the table's first paint, so this stays out of the lazy presentation chunk.
   const tablePresentation = createNotebookTablePresentation({ locale: preferences.locale, renderInline });
-  // The Notebooks presentation: rendered lists, notices, images, links, formulas and diagrams; editing a block shows its source.
+  // The Notebooks presentation: rendered lists, notices, images, links, formulas and diagrams.
   type Loaded = { md: Presentation["md"]; previews: { extension: Extension; listener: Extension } };
   const [presentation, setPresentation] = createSignal<Loaded>();
   const owner = getOwner();

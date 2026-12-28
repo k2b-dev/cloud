@@ -344,6 +344,54 @@
   border-radius: var(--k2b-radius-control);
   pointer-events: none;
 }
+/* The row above a list of notes, a table of contents or a map: Retry or Reload, and the room of the source switch. */
+.cm-query-block-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  height: 1.75rem;
+  margin-bottom: 0.25rem;
+  padding-right: 2rem;
+}
+/* A block that is drawn in place of its source: the source switch rests at its top right corner. */
+.cm-drawn-block {
+  position: relative;
+  border-radius: var(--k2b-radius-control);
+}
+.cm-drawn-block__toggle {
+  position: absolute;
+  z-index: 10;
+  top: 0;
+  right: 0;
+}
+.cm-query-block-widget > .cm-drawn-block__toggle {
+  top: calc(1rem + 1px);
+  right: calc(0.5rem + 1px);
+}
+/* The formula stays in the middle of the text, and the switch never covers it. */
+.cm-katex-block {
+  padding-inline: 2.25rem;
+}
+.cm-mermaid-widget > .cm-drawn-block__toggle {
+  top: 0.5rem;
+  right: 0.5rem;
+}
+.k2b-ui .cm-mermaid-widget .k2b-zoom-pan__controls {
+  right: 2.5rem;
+}
+/* The block that the arrow keys or a click have reached. The frame takes no room. */
+.cm-focused .cm-drawn-block--marked:not(.cm-query-block-widget),
+.cm-focused .cm-drawn-block--marked.cm-query-block-widget::before {
+  outline: 2px solid var(--k2b-focus-ring);
+  outline-offset: 2px;
+}
+.cm-focused .cm-drawn-block--marked.cm-query-block-widget::before {
+  outline-offset: -1px;
+}
+/* The frame says where the person is; a caret in a corner of the block would say it again. */
+.cm-block-marked .cm-cursor-primary {
+  display: none !important;
+}
 /* The way back from a block's source rests on its first line and takes no room from the text. */
 .cm-block-source-line {
   position: relative;
@@ -399,6 +447,7 @@
   justify-content: flex-end;
   width: auto;
   min-width: 5.75rem;
+  padding-right: 2rem;
 }
 /* The table takes the drawing's place inside the same fixed frame and scrolls there. */
 .notebook-book-chart[data-view="table"] .notebook-book-chart__viewport > :not(.notebook-book-chart__table) {

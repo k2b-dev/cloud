@@ -409,6 +409,16 @@ into a block's source for the person, also in a read-only editor that cannot
 take focus, adds `placeMarkdownCaret.of()` to its transaction. The math extension expects the
 host to load KaTeX’s stylesheet and fonts.
 
+Data blocks, diagrams, formulas on lines of their own, and the blocks of
+`createBlockPreviews` stay drawn wherever the caret goes. A click or an arrow
+key selects the whole block and shows a frame around it; the next arrow key goes
+past it. Backspace after a block and Delete before it select it first, and a
+second press removes it. Text typed or pasted on a selected block goes to a new
+line below it. **Show source** on the block opens its source, which stays open
+until the person presses the button again or Escape. A source opened by typing
+the block, or by a search result inside it, closes when the caret leaves it.
+Which sources are open belongs to the view and never to the document.
+
 On iOS, CodeMirror uses the browser's native highlight for the main selection
 and draws selection handles. Other selections keep their editor highlights.
 
@@ -419,6 +429,7 @@ and draws selection handles. Other selections keep their editor highlights.
 | `imageExtension`, `linksExtension` | `resolveUrl(kind, ref)` resolves application schemes. `openImage(image, url, label)` and `openLink(url, ref, label)` keep previews and navigation in the host. Without callbacks, links use document navigation and images open their URL in a new tab. Unresolved custom schemes stay source. For an image, `resolveUrl` may return a `blob:` URL, such as one for an image stored in the browser; a `blob:` URL written into the text itself stays source. |
 | `imageExtension` | `foreignImagesAsLinks: true` renders images from other origins as links without fetching them. The default renders images as before. |
 | `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached SVGs are separated by configuration callback and theme. |
+| `dataBlocksExtension`, `katexExtension` | Optional locale for the name of the blocks and their **Show source** button; without it, the `lang` of the page. |
 | `infoBlocksExtension` | Pass the current locale for untitled notice labels. An optional second argument `(body, source, from) => void` can decorate the rendered body. The trimmed Markdown in `source` starts at offset `from` in the document. |
 | `namedBlocksExtension` | No options. The anchor line `@name` above a table, list, or other named block reads as a quiet label `name` until the caret enters that line. Data block anchors stay with `dataBlocksExtension` when the host adds it; without it they get the same label. |
 

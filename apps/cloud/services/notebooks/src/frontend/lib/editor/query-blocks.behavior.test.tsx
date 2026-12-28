@@ -188,13 +188,13 @@ describe("query block previews", () => {
       original.innerHTML = serverHtml;
       expect(
         [...widget.querySelectorAll(".notebook-book-chart__actions button")].map((button) => button.getAttribute("aria-label")),
-      ).toEqual(["Daten kopieren", "Als Tabelle", "Quelltext anzeigen"]);
+      ).toEqual(["Daten kopieren", "Als Tabelle"]);
       expect(widget.querySelector('[aria-label="Daten kopieren"]')).not.toBeNull();
       const toggle = widget.querySelector<HTMLButtonElement>('[aria-label="Als Tabelle"]')!;
       toggle.click();
       expect(toggle.getAttribute("aria-pressed")).toBe("true");
       expect(preview.querySelector(".notebook-book-chart__table table")).not.toBeNull();
-      // A person entering the source replaces the decoration and calls QueryBlockWidget.destroy().
+      // A person entering the source replaces the decoration and ends the block.
       app.view().dispatch({ selection: { anchor: markdown.indexOf(":::chart") }, effects: placeMarkdownCaret.of() });
       expect(widget.isConnected).toBe(false);
       expect(app.dom.root.querySelector(".notebook-book-chart__actions button")).toBeNull();

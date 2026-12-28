@@ -14,6 +14,7 @@ import { createSharedTextActionHistory } from "@k2b/cloud/browser/shared-text";
 import { isolateYjsHistory, remoteCursors } from "@k2b/editor/collab";
 import {
   createNotebookTablePresentation,
+  extractNotebookDirectiveRanges,
   listCommandsExtension,
   localChartPreviews,
   markdownEditorFocused,
@@ -194,7 +195,8 @@ function Harness() {
     onUnknown: (action) => setUnknown(action),
   });
 
-  // Charts draw from the note's own tables here; the application loads the same previews from its server.
+  // Charts draw from the note's own tables here, the other blocks from what the test brings by their source; the
+  // application loads the same previews from its server.
   const blockPreviews = createQueryBlockPreviews({
     notebookId: "Book01",
     noteId: "Note01",
@@ -203,8 +205,16 @@ function Harness() {
     view,
     enabled: rich,
     locale: () => locale,
-    load: async (markdown) =>
-      localChartPreviews(markdown ?? ytext.toString(), locale, notebookChartOptions, (diagnostic) => diagnostic.code),
+    load: async (markdown) => {
+      if (window.notePreviewsWait) await new Promise(() => {});
+      const text = markdown ?? ytext.toString();
+      const result = localChartPreviews(text, locale, notebookChartOptions, (diagnostic) => diagnostic.code);
+      for (const { from, to, line } of extractNotebookDirectiveRanges(text)) {
+        const html = window.noteDrawings?.[text.slice(from, to)];
+        if (html !== undefined) result.blocks.push({ line, html });
+      }
+      return result;
+    },
   });
 
   // Same order and modes as NoteEditor.tsx.
@@ -250,7 +260,7 @@ function Harness() {
           editor.imageExtension(notebookUrlOptions("Book01")),
           editor.listsExtension(notebookListOptions),
           editor.infoBlocksExtension(locale, decorateNotice),
-          editor.dataBlocksExtension(),
+          editor.dataBlocksExtension(locale),
           blockPreviews.extension,
           editor.namedBlocksExtension(),
           editor.linksExtension(notebookUrlOptions("Book01")),
@@ -262,8 +272,8 @@ function Harness() {
           editor.ligaturesExtension(notebookListOptions),
           editor.initialMarkdownDecorationRefreshExtension(),
           editor.pointerSelectionMarkdownRefreshExtension(),
-          editor.mermaidExtension(notebookMermaidOptions),
-          editor.katexExtension(),
+          editor.mermaidExtension({ ...notebookMermaidOptions, locale }),
+          editor.katexExtension(locale),
           editor.codeFontExtension(),
           editor.tagPillExtension("Book01", locale),
         ]
@@ -328,6 +338,18 @@ function Harness() {
             : [{ block: child?.className ?? "missing", top, height }];
         });
       },
+      estimates: () =>
+        view()!
+          .state.facet(EditorView.decorations)
+          .flatMap((set) => {
+            const heights: number[] = [];
+            if (typeof set !== "function")
+              for (let cursor = set.iter(); cursor.value; cursor.next()) {
+                const { widget } = cursor.value.spec;
+                if (widget?.block?.drawing) heights.push(widget.estimatedHeight);
+              }
+            return heights;
+          }),
       mounts: () => editorMounts,
       uploads: () => [...uploads],
       undo: async () => {
@@ -512,6 +534,8 @@ export type NoteHarness = {
   countWork: (typing: boolean) => () => EditorWork;
   /** Drawn blocks whose position or height differs from CodeMirror's height map, in whole pixels. */
   blockDrift: () => { block: string; top: number | null; height: number | null }[];
+  /** The height of each block that is drawn in place of its source, as the editor knows it before it is drawn. */
+  estimates: () => number[];
   mounts: () => number;
   uploads: () => string[];
   undo: () => Promise<void>;
@@ -537,6 +561,10 @@ declare global {
   interface Window {
     /** The note's text, when it is too long for the address. */
     noteText?: string;
+    /** What the server draws for a contents, query or map block, by the block's source. */
+    noteDrawings?: Record<string, string>;
+    /** The previews never arrive. */
+    notePreviewsWait?: boolean;
     /** Set with `?bare` instead of the Notebook editor. */
     bareEditor?: { placeCaret: (text: string) => void };
     editorTimes: { keys: typeof timeKeys; until: typeof timeUntil; watchTasks: typeof watchTasks };

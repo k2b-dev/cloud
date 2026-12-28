@@ -51,6 +51,7 @@ export function createQueryBlockPreviews(
               currentSource = insert;
               return true;
             },
+        true,
       );
     },
   });

@@ -1,8 +1,9 @@
 import type { BlockPreviewRange } from "@k2b/editor/markdown";
+import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import type { NoteBlockKind } from "../../../lib/editor/note-blocks";
 
-const directives: Record<BlockPreviewRange["type"], string> = {
+export const directives: Record<BlockPreviewRange["type"], string> = {
   toc: ":::toc\nmin-depth: 2\nmax-depth: 3\n:::",
   query: ":::query\nsource: notes\nscope: notebook\nlimit: 5\n:::",
   chart: ":::chart\ntype: bar\ntitle: Sales\ncolumns: [Month, Revenue]\nrows:\n  - [Jan, 1200]\n  - [Feb, 1400]\nx: Month\ny: Revenue\n:::",
@@ -55,3 +56,42 @@ export const blocksOf = (markdown: string, linkMode: "write" | "readonly" = "wri
 /** The one picture the note shows, 600 × 300. */
 export const PICTURE = "/api/notebooks/book01/attachments/Pict01/content?v=1";
 export const IMAGE_SIZES: Record<string, { width: number; height: number }> = { [PICTURE]: { width: 600, height: 300 } };
+
+/** What the server draws for each contents, query and map block of a note, by the block's source. */
+export const drawingsOf = (markdown: string): Record<string, string> => {
+  const ranges = extractNotebookDirectiveRanges(markdown).filter(({ type }) => type !== "chart");
+  const titles = ["Weekly plan", "Budget", "Kickoff"];
+  const { blocks } = renderNotebookBook({
+    markdown,
+    notebookId: "book01",
+    noteId: "note01",
+    locale: "en",
+    linkMode: "write",
+    queryResults: new Map(
+      ranges
+        .filter(({ type }) => type === "query")
+        .map(({ line }) => [
+          line,
+          {
+            columns: ["$title"],
+            items: titles.map((title, index) => ({
+              id: `Note0${index}`,
+              title,
+              href: `/app/notebooks/book01/notes/Note0${index}`,
+              values: { $title: title },
+            })),
+            total: titles.length,
+            limit: 5,
+            truncated: false,
+            diagnostics: [],
+          },
+        ]),
+    ),
+  });
+  return Object.fromEntries(
+    ranges.flatMap(({ from, to, line }) => {
+      const html = blocks.find((block) => block.line === line)?.html;
+      return html === undefined ? [] : [[markdown.slice(from, to), html]];
+    }),
+  );
+};

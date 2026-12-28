@@ -83,12 +83,9 @@ test("a local table and its formulas render a chart preview without a server", a
     expect(dom.root.querySelector(".cm-query-block-widget")).not.toBeNull();
     editor!.focus();
     await Bun.sleep(30);
-    // The person moves the caret into the chart's source.
+    // The caret of the person marks the chart, and never shows its source.
     editor!.dispatch({ selection: { anchor: markdown.indexOf("type: bar") }, userEvent: "select" });
-    expect(dom.root.querySelector(".cm-query-block-widget")).toBeNull();
-    editor!.contentDOM.blur();
-    await Bun.sleep(30);
-    expect(dom.root.querySelector(".cm-query-block-widget")).not.toBeNull();
+    expect(dom.root.querySelector(".cm-query-block-widget")!.classList.contains("cm-drawn-block--marked")).toBe(true);
   } finally {
     dispose();
     dom.cleanup();
@@ -128,11 +125,11 @@ test("the source switch sits with a chart's icons, and the way back is the same 
   const show = () => dom.root.querySelector<HTMLButtonElement>('button[aria-label="Show source"]');
   try {
     while (!dom.root.querySelector('[aria-label="Copy data"]')) await Bun.sleep(10);
-    const group = dom.root.querySelector(".notebook-book-chart__actions")!;
+    const group = dom.root.querySelector(".cm-query-block-widget")!;
     expect([...group.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Show source",
       "Copy data",
       "Show as table",
-      "Show source",
     ]);
     expect(show()!.getAttribute("aria-pressed")).toBe("false");
     expect(show()!.querySelector("i.ti-code")).not.toBeNull();

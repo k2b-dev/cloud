@@ -207,8 +207,10 @@ const harness = {
       if (typeof decorations === "function") continue;
       decorations.between(0, view!.state.doc.length, (_from, _to, decoration) => {
         const widget = decoration.spec.widget;
+        // One widget draws every block in place of its source; the class says which kind it is.
+        const drawn: string | undefined = widget?.block?.drawing?.className;
         if (widget instanceof WidgetType && widget.estimatedHeight >= 0)
-          estimates.push({ kind: widget.constructor.name, height: widget.estimatedHeight });
+          estimates.push({ kind: drawn?.split(" ")[0] ?? widget.constructor.name, height: widget.estimatedHeight });
       });
     }
     return estimates;

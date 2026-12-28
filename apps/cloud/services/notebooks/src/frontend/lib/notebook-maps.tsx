@@ -28,7 +28,15 @@ import { notebookMapMessages } from "../../lib/map-messages";
 import { openNoteLinkPrompt } from "../[id]/_components/search/openNoteSearchPrompt";
 
 type Edit = (document: GeoDocument) => boolean;
-type Props = { document: GeoDocument; state: NotebookMapState; notebookId: string; mode: string; onChange?: Edit };
+type Props = {
+  document: GeoDocument;
+  state: NotebookMapState;
+  notebookId: string;
+  mode: string;
+  onChange?: Edit;
+  /** A map that fails to load says so in the map's own room, so nothing below it moves. */
+  keepsRoom?: boolean;
+};
 
 type GeoFailure = { code: string; details?: unknown };
 function failureState(error: GeoFailure, state: NotebookMapState): NotebookMapState {
@@ -87,6 +95,7 @@ export function NotebookMap(props: Props) {
   const routeOnly = () => !!document().route && !document().pins.length;
   const blocked = () => mapBlocked(state());
   const showMap = () => !blocked() && !listMode();
+  const failedInPlace = () => !!props.keepsRoom && showMap() && !!state().failed;
   const active = createMemo(() => document().pins.find((pin) => pin.id === selected()));
   const lines = () => (document().route ? [{ id: "route", polyline6: document().route!.polyline6 }] : []);
   // The full map lists the pins with their links, then the route's stops.
@@ -155,7 +164,7 @@ export function NotebookMap(props: Props) {
       setError("");
     } else {
       setState((previous) => failureState(result.error, previous));
-      setError(t().failed);
+      if (!props.keepsRoom) setError(t().failed);
     }
   };
   onMount(() => {
@@ -347,6 +356,18 @@ export function NotebookMap(props: Props) {
     setSelected(pins[index]?.id);
     list.querySelectorAll<HTMLElement>("[data-pin-id]")[index]?.scrollIntoView({ block: "nearest" });
   };
+  const height = () => (routeOnly() ? (compact() ? 200 : 240) : compact() ? 230 : 320);
+  const Notice = () => (
+    <div class="notebook-map__notice" role="status">
+      {mapStateMessage(state(), locale())}{" "}
+      <Show when={state().canAdmin}>
+        <a href="/admin/settings?tab=places">{state().availability?.configured ? t().changeLimit : t().configure}</a>
+      </Show>
+      <Button size="xs" variant="text" disabled={availabilityPending()} onClick={() => void refreshAvailability()}>
+        {t().retry}
+      </Button>
+    </div>
+  );
   return (
     <>
       <figcaption class="notebook-map__header">
@@ -449,18 +470,15 @@ export function NotebookMap(props: Props) {
             </Show>
           </div>
         </Show>
-        <Show when={mapStateMessage(state(), locale())}>
-          <div class="notebook-map__notice" role="status">
-            {mapStateMessage(state(), locale())}{" "}
-            <Show when={state().canAdmin}>
-              <a href="/admin/settings?tab=places">{state().availability?.configured ? t().changeLimit : t().configure}</a>
-            </Show>
-            <Button size="xs" variant="text" disabled={availabilityPending()} onClick={() => void refreshAvailability()}>
-              {t().retry}
-            </Button>
+        <Show when={mapStateMessage(state(), locale()) && !failedInPlace()}>
+          <Notice />
+        </Show>
+        <Show when={failedInPlace()}>
+          <div class="notebook-map__placeholder" style={{ height: `${height()}px` }}>
+            <Notice />
           </div>
         </Show>
-        <Show when={showMap()}>
+        <Show when={showMap() && !failedInPlace()}>
           <div class="notebook-map__viewport">
             <MapTile
               label={t().openMap({ title: document().title, summary: mapTileSummary(document(), locale()) })}
@@ -488,13 +506,7 @@ export function NotebookMap(props: Props) {
                 />
               )}
             >
-              <CloudMap
-                still
-                height={routeOnly() ? (compact() ? 200 : 240) : compact() ? 230 : 320}
-                markers={mapMarkers(document())}
-                lines={lines()}
-                availability={state().availability}
-              />
+              <CloudMap still height={height()} markers={mapMarkers(document())} lines={lines()} availability={state().availability} />
             </MapTile>
           </div>
         </Show>
@@ -694,6 +706,7 @@ export function enhanceNotebookMaps(
   root: HTMLElement,
   locale: string,
   onChange?: (previous: GeoDocument, next: GeoDocument) => boolean,
+  keepsRoom = false,
 ): () => void {
   const cleanups: (() => void)[] = [];
   for (const figure of root.querySelectorAll<HTMLElement>("figure.notebook-map[data-map-document]:not([data-map-enhanced])")) {
@@ -711,6 +724,7 @@ export function enhanceNotebookMaps(
               state={state}
               notebookId={figure.dataset.notebook!}
               mode={figure.dataset.mapMode ?? "book"}
+              keepsRoom={keepsRoom}
               onChange={
                 onChange
                   ? (next) => {

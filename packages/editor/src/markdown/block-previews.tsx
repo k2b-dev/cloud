@@ -1,21 +1,12 @@
 import { setDiagnostics } from "@codemirror/lint";
-import { type EditorState, type Extension, type Range, StateEffect, StateField, type Text, type TransactionSpec } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { type EditorState, type Extension, StateEffect, StateField, type Text, type TransactionSpec } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { query, timed } from "@k2b/stdlib/solid";
-import { Button, IconButton } from "@k2b/ui";
+import { Button } from "@k2b/ui";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
-import {
-  blockWidgetLineNavigationExtension,
-  holdsDecorations,
-  markdownEditorFocused,
-  placeMarkdownCaret,
-  refreshesMarkdownDecorations,
-  revealedSelection,
-  selectionIntersectsRange,
-} from "./_lib/cursor-zone-field";
+import { type BlockDrawing, drawnBlocks, noteText, type SourceBlock } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
-import { HtmlWidget } from "./_lib/html-widget";
 import {
   chartBlockFrame,
   type MarkdownChartOptions,
@@ -25,6 +16,7 @@ import {
   renderNotebookChartFigure,
 } from "./lib/chart-blocks";
 import { renderedHeadingLine } from "./lib/heading-anchors";
+import { literalMarkdownLines } from "./lib/markdown-context";
 import { extractNotebookDirectiveRanges } from "./lib/query-blocks";
 import { enhanceNotebookCharts } from "./notebook-charts";
 
@@ -43,17 +35,19 @@ export type BlockPreviewMessages = Record<
 export type BlockPreviewPlaceholder = {
   /** Source identity used when deciding whether the existing widget can be kept. */
   key: string;
+  /** The block's own title, for its name. */
+  title?: string;
   estimatedHeight: number;
   html: (status: string) => string;
 };
-type BlockDrawing = {
+type PreviewDrawingOptions = {
   readOnly: boolean;
   charts: MarkdownChartOptions;
   messages: (locale: string) => BlockPreviewMessages;
   placeholder?: (block: BlockPreviewRange, source: string, locale: string, readOnly: boolean) => BlockPreviewPlaceholder | null;
   enhance?: (content: HTMLElement, view: EditorView, block: BlockPreviewRange, locale: string, source: string) => () => void;
 };
-export type BlockPreviewOptions = BlockDrawing & {
+export type BlockPreviewOptions = PreviewDrawingOptions & {
   source: Accessor<string>;
   /** The blocks of `initialMarkdown` the page already brought show at once. Where it brought all, none is asked for. */
   initial?: { result: BlockPreviewResult; complete: boolean };
@@ -81,91 +75,29 @@ type QueryPagerMemory = { focus: { key: string; index: number } | null; heights:
 
 const previewEffect = StateEffect.define<PreviewSnapshot>();
 
-/** The one switch between a block's preview and its source, in the preview's icon group and on the source's first line. */
-function SourceToggle(props: { label: string; pressed: boolean; onClick: () => void }) {
-  return (
-    <IconButton label={props.label} size="sm" variant="ghost" aria-pressed={props.pressed} onClick={props.onClick}>
-      <i class="ti ti-code" aria-hidden="true" />
-    </IconButton>
-  );
-}
-
-/** Rests on the revealed block's first line, without taking room from its text; pressing it brings the preview back. */
-class SourceToggleWidget extends WidgetType {
-  private dispose?: () => void;
-
-  constructor(private label: string) {
-    super();
-  }
-
-  override eq(other: WidgetType) {
-    return other instanceof SourceToggleWidget && other.label === this.label;
-  }
-
-  override toDOM(view: EditorView) {
-    const host = document.createElement("span");
-    host.className = "cm-block-source-toggle";
-    this.dispose = render(
-      () => (
-        <SourceToggle
-          label={this.label}
-          pressed
-          onClick={() => {
-            // Asked now: text above may have moved the block since.
-            const blocks = extractNotebookDirectiveRanges(view.state.doc.toString());
-            const at = view.posAtDOM(host);
-            const block = blocks.find(({ from, to }) => from <= at && at <= to);
-            const exit = block && blockExit(block, blocks, view.state.doc.length);
-            if (exit !== undefined) view.dispatch({ selection: { anchor: exit }, effects: placeMarkdownCaret.of() });
-            view.focus();
-          }}
-        />
-      ),
-      host,
-    );
-    host.addEventListener("mousedown", (event) => event.stopPropagation());
-    return host;
-  }
-
-  override destroy() {
-    this.dispose?.();
-  }
-  override ignoreEvent() {
-    return true;
-  }
-}
-
-class QueryBlockWidget extends HtmlWidget {
-  private dispose?: () => void;
-  private restoreCharts?: () => void;
-  private restoreMaps?: () => void;
-  private destroyed = false;
-  private content?: HTMLElement;
+class PreviewDrawing implements BlockDrawing {
+  readonly className = "cm-query-block-widget";
 
   constructor(
-    private options: BlockDrawing,
+    private options: PreviewDrawingOptions,
     private block: BlockPreviewRange,
     private source: string,
-    /** Tells the block from the others in the note, wherever it stands. */
-    private key: string,
     private snapshot: PreviewSnapshot,
-    private drawnBlocks: DrawnBlocks,
+    private latest: LatestDrawings,
     private drawing: string | undefined,
     private diagnostic?: string,
     private staleReadOnly = false,
     /** A chart's title, kind and drawn height from its source: the frame stands while its drawing loads or fails. */
     private chart: ChartFrame | null = null,
     private placeholder: BlockPreviewPlaceholder | null = null,
-  ) {
-    super();
-  }
+    /** How many headings contents will list, as long as they are not drawn. */
+    private headings = 0,
+  ) {}
 
   /** The place in the text is no part of it: text above moves the block, and its element stays with what is open in it. */
-  override eq(other: WidgetType) {
+  eq(other: PreviewDrawing) {
     return (
-      other instanceof QueryBlockWidget &&
       other.block.type === this.block.type &&
-      other.key === this.key &&
       other.drawing === this.drawing &&
       other.diagnostic === this.diagnostic &&
       other.staleReadOnly === this.staleReadOnly &&
@@ -175,12 +107,13 @@ class QueryBlockWidget extends HtmlWidget {
       other.chart?.subtitle === this.chart?.subtitle &&
       other.placeholder?.key === this.placeholder?.key &&
       other.chart?.height === this.chart?.height &&
+      other.headings === this.headings &&
       other.snapshot.failed === this.snapshot.failed &&
       other.snapshot.locale === this.snapshot.locale
     );
   }
 
-  override html() {
+  html() {
     const t = this.options.messages(this.snapshot.locale);
     const drawn = this.drawing !== undefined && !this.snapshot.failed ? this.drawing : null;
     const waiting = this.snapshot.failed ? t.failed : this.staleReadOnly ? t.savedChanged : t.loading;
@@ -198,20 +131,19 @@ class QueryBlockWidget extends HtmlWidget {
       content = status;
       quiet = ' role="status"';
     }
-    const body = `<div class="cm-query-block-preview notebook-book-content${quiet ? " text-sm text-dimmed" : ""}"${quiet}>`;
-    const toggle = `<button type="button" class="k2b-button k2b-icon-button" data-size="sm" data-variant="ghost" aria-label="${escapeHtml(t.showSource)}" aria-pressed="false"><span class="k2b-button__label"><i class="ti ti-code" aria-hidden="true"></i></span></button>`;
+    // A message stands in the room that the list takes.
+    const room = quiet ? ` style="min-height:${this.estimatedHeight - 66}px"` : "";
+    const body = `<div class="cm-query-block-preview notebook-book-content${quiet ? " text-sm text-dimmed" : ""}"${quiet}${room}>`;
     // A chart's title row already holds its icon group; any other block gets a row of its own above the preview.
-    const actions = '<div class="notebook-book-chart__actions"></div>';
-    const inside = content.includes(actions)
-      ? `${body}${content.replace(actions, () => actions.replace("</div>", () => `${toggle}</div>`))}</div>`
-      : `<div class="flex justify-end gap-1 mb-1">${toggle}</div>${body}${content}</div>`;
-    return `<div class="cm-query-block-widget" contenteditable="false" role="group" aria-label="${escapeHtml(t[this.block.type])}">${inside}</div>`;
+    const row = content.includes('<div class="notebook-book-chart__actions"></div>') ? "" : '<div class="cm-query-block-actions"></div>';
+    return `${row}${body}${content}</div>`;
   }
 
-  protected override connect(wrapper: HTMLElement, view: EditorView) {
-    /** Where the block stands now. */
-    const from = () => view.posAtDOM(wrapper);
+  connect(wrapper: HTMLElement, view: EditorView, from: () => number) {
     const { source } = this;
+    let connected = true;
+    let restoreCharts: (() => void) | undefined;
+    let restoreMaps: (() => void) | undefined;
     const block: BlockPreviewRange = {
       ...this.block,
       get from() {
@@ -226,27 +158,26 @@ class QueryBlockWidget extends HtmlWidget {
     };
     const t = this.options.messages(this.snapshot.locale);
     const content = wrapper.querySelector<HTMLElement>(".cm-query-block-preview")!;
-    const controls = content.querySelector<HTMLElement>(".notebook-book-chart__actions") ?? (wrapper.firstElementChild as HTMLElement);
+    const controls = wrapper.querySelector<HTMLElement>(".notebook-book-chart__actions, .cm-query-block-actions")!;
     controls.replaceChildren();
     if (this.drawing !== undefined && !this.snapshot.failed) {
       // A drawn chart gets the same tooltips, table and Copy data as in Book.
-      this.restoreCharts = enhanceNotebookCharts(content, this.snapshot.locale, this.options.charts);
+      restoreCharts = enhanceNotebookCharts(content, this.snapshot.locale, this.options.charts);
       // Host enhancements mount after CodeMirror attaches the preview (for example a themed map).
       queueMicrotask(() => {
-        if (this.destroyed || !content.isConnected) return;
-        this.restoreMaps = this.options.enhance?.(content, view, block, this.snapshot.locale, source);
+        if (!connected || !content.isConnected) return;
+        restoreMaps = this.options.enhance?.(content, view, block, this.snapshot.locale, source);
       });
     }
-    this.content = content;
     const memory = this.snapshot.pager;
     // A paged list never gets shorter while it stays open, so turning to a short last page moves nothing below it.
-    const height = memory.heights.get(this.key);
+    const height = memory.heights.get(source);
     if (height && content.querySelector(".notebook-query-pager")) content.style.minHeight = `${height}px`;
     if (content.querySelector(".notebook-query-pager")) {
       // The replaced widget records its focused button while the editor removes it, after this one is built.
       queueMicrotask(() => {
         const pending = memory.focus;
-        if (pending?.key !== this.key) return;
+        if (pending?.key !== source) return;
         memory.focus = null;
         // Focus returns only if it was lost with the old buttons; a reader who moved on keeps their place.
         const active = document.activeElement;
@@ -256,32 +187,26 @@ class QueryBlockWidget extends HtmlWidget {
         if (button?.isConnected) button.focus({ preventScroll: true });
       });
     }
-    const reveal = () => {
-      // A read-only note cannot take focus; the press itself places the caret.
-      view.dispatch({ selection: { anchor: block.from }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
-      view.focus();
-    };
-    this.dispose = render(
-      () => (
-        <>
-          {this.staleReadOnly && (
-            <Button size="xs" variant="ghost" onClick={() => window.location.reload()}>
-              {t.reload}
-            </Button>
-          )}
-          {this.snapshot.failed && (
-            <Button size="xs" variant="ghost" onClick={this.snapshot.retry}>
-              {t.retry}
-            </Button>
-          )}
-          <SourceToggle label={t.showSource} pressed={false} onClick={reveal} />
-        </>
-      ),
-      controls,
-    );
-    // Interactive preview content owns pointer events; never place the editor
-    // cursor through a rendered link or control underneath the widget.
-    wrapper.addEventListener("mousedown", (event) => event.stopPropagation());
+    const dispose =
+      this.staleReadOnly || this.snapshot.failed
+        ? render(
+            () => (
+              <>
+                {this.staleReadOnly && (
+                  <Button size="xs" variant="ghost" onClick={() => window.location.reload()}>
+                    {t.reload}
+                  </Button>
+                )}
+                {this.snapshot.failed && (
+                  <Button size="xs" variant="ghost" onClick={this.snapshot.retry}>
+                    {t.retry}
+                  </Button>
+                )}
+              </>
+            ),
+            controls,
+          )
+        : undefined;
     wrapper.addEventListener("click", (event) => {
       const pager = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-query-page]") : null;
       if (pager) {
@@ -299,8 +224,8 @@ class QueryBlockWidget extends HtmlWidget {
       if (!href?.startsWith("#")) return;
       event.preventDefault();
       event.stopPropagation();
-      const { result } = this.drawnBlocks;
-      const line = result && renderedHeadingLine(result, href.slice(1), view.state.doc.toString());
+      const { result } = this.latest;
+      const line = result && renderedHeadingLine(result, href.slice(1), noteText(view.state.doc));
       if (!line) {
         content.querySelector(".cm-query-heading-unavailable")?.remove();
         const status = document.createElement("p");
@@ -313,37 +238,39 @@ class QueryBlockWidget extends HtmlWidget {
       view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true });
       view.focus();
     });
+    return () => {
+      connected = false;
+      const pagerButtons = [...content.querySelectorAll<HTMLButtonElement>("button[data-query-page]")];
+      if (pagerButtons.length > 0) {
+        memory.heights.set(source, Math.max(memory.heights.get(source) ?? 0, content.offsetHeight));
+        const focused = pagerButtons.indexOf(document.activeElement as HTMLButtonElement);
+        if (focused >= 0) memory.focus = { key: source, index: focused };
+      }
+      dispose?.();
+      restoreCharts?.();
+      restoreMaps?.();
+    };
   }
 
-  protected override disconnect() {
-    this.destroyed = true;
-    const content = this.content;
-    const pagerButtons = content ? [...content.querySelectorAll<HTMLButtonElement>("button[data-query-page]")] : [];
-    if (content && pagerButtons.length > 0) {
-      const memory = this.snapshot.pager;
-      memory.heights.set(this.key, Math.max(memory.heights.get(this.key) ?? 0, content.offsetHeight));
-      const focused = pagerButtons.indexOf(document.activeElement as HTMLButtonElement);
-      if (focused >= 0) memory.focus = { key: this.key, index: focused };
-    }
-    this.dispose?.();
-    this.restoreCharts?.();
-    this.restoreMaps?.();
-  }
-  override ignoreEvent() {
-    return true;
-  }
-  override get estimatedHeight() {
+  get estimatedHeight() {
     // Widget margins, border and padding (34px), the title row beside the chart's 28px controls and the kind's fixed
     // frame (app.css).
     if (this.placeholder) return this.placeholder.estimatedHeight;
-    if (this.chart) return 34 + (this.chart.subtitle ? 44 : 28) + 8 + (this.chart.kind === "stat" ? 160 : 288);
+    if (this.chart) {
+      // Bars that need more room than the frame name it, in the placeholder and in the drawing.
+      const { height } = this.chart;
+      const own = typeof height === "number" ? height : Number(/--notebook-chart-height:([\d.]+)px/.exec(this.drawing ?? "")?.[1] ?? 0);
+      return 34 + (this.chart.subtitle ? 44 : 28) + 8 + (this.chart.kind === "stat" ? 160 : Math.max(288, own));
+    }
+    // Contents are lines of text: the widget's 34px, the 28px row of the source switch and the list's margins around them.
+    if (this.block.type === "toc") return 94 + 25.6 * Math.max(1, this.drawing?.match(/<li[ >]/g)?.length ?? this.headings);
     // Query tables have 14px / 21px text, 16px cell padding and row dividers;
     // the 28px source switch, widget padding/border and table spacing add 69px, the space around the frame 16px.
     // The truncated count paragraph inherits 16px / 1.6 text (25.6px) in
     // `.cm-query-block-preview.notebook-book-content` and 1rem block margins
     // from app.css. Its top margin collapses with the table's bottom margin,
     // so it adds one line plus one 16px margin: 41.6px.
-    const rows = this.snapshot.failed ? 0 : (this.drawing?.match(/<tr(?:\s|>)/g)?.length ?? 0);
+    const rows = this.drawing?.match(/<tr(?:\s|>)/g)?.length ?? 0;
     // The page buttons of a paged query add a 28px row and its 8px top margin.
     const countHeight = this.drawing?.includes('<p class="notebook-book-empty">')
       ? 41.6
@@ -354,29 +281,19 @@ class QueryBlockWidget extends HtmlWidget {
   }
 }
 
-type BlockState = { decorations: DecorationSet; sourceToggles: DecorationSet; snapshot: PreviewSnapshot; ranges: BlockPreviewRange[] };
-
-const sourceToggleLine = Decoration.line({ class: "cm-block-source-line" });
-
-/** The nearest place outside every block; a note that is one block alone has none, and its source stays open. */
-const blockExit = (block: BlockPreviewRange, blocks: BlockPreviewRange[], length: number) =>
-  [block.to + 1, block.from - 1].find(
-    (position) => position >= 0 && position <= length && !blocks.some((other) => position >= other.from && position <= other.to),
-  );
-
 /**
  * The last drawing of each block, by its source and its place among blocks with the same source: an edit elsewhere keeps
  * it until the new preview arrives, so nothing below it moves. `result` is the last one, also while the note's text is
  * ahead of it: a block that stays the same keeps its element, with a menu that is open there, and reads it from here.
  */
-type DrawnBlocks = { current: Map<string, string>; result?: BlockPreviewResult };
+type LatestDrawings = { current: Map<string, string>; result?: BlockPreviewResult };
 
-const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewSnapshot, drawnBlocks: DrawnBlocks): BlockState => {
-  const document = state.doc.toString();
+const findPreviews = (options: PreviewDrawingOptions, state: EditorState, next: PreviewSnapshot, latest: LatestDrawings): SourceBlock[] => {
+  const document = noteText(state.doc);
   const result = next.result?.markdown === document ? next.result : undefined;
-  const ranges: Range<Decoration>[] = [];
   const blocks = extractNotebookDirectiveRanges(document);
-  drawnBlocks.result = next.result;
+  const t = options.messages(next.locale);
+  latest.result = next.result;
   const seen = new Map<string, number>();
   const keys = blocks.map((block) => {
     const source = document.slice(block.from, block.to);
@@ -385,7 +302,7 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
     return `${nth} ${source}`;
   });
   if (result)
-    drawnBlocks.current = new Map(
+    latest.current = new Map(
       blocks.flatMap((block, index) => {
         // Without the right to write, only a chart stands beside the message that the saved note has changed.
         const html =
@@ -401,22 +318,27 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
     );
     return heights.get(line);
   };
-  const sourceToggles: Range<Decoration>[] = [];
-  for (const [index, block] of blocks.entries()) {
-    if (selectionIntersectsRange(revealedSelection(state)?.main, block.from, block.to)) {
-      const exit = blockExit(block, blocks, state.doc.length);
-      if (exit !== undefined) {
-        const line = state.doc.lineAt(block.from);
-        const label = options.messages(next.locale).showSource;
-        sourceToggles.push(
-          sourceToggleLine.range(line.from),
-          Decoration.widget({ widget: new SourceToggleWidget(label), side: 1 }).range(line.to),
-        );
-      }
-      continue;
+  let depths: number[] | undefined;
+  /** The headings between the two depths that a contents block names. */
+  const headingsIn = (source: string) => {
+    if (!depths) {
+      const literal = literalMarkdownLines(document);
+      depths = document
+        .split("\n")
+        .flatMap((line, index) => (literal.has(index) ? [] : (/^ {0,3}(#{1,6})[ \t]/.exec(line)?.[1]!.length ?? [])));
     }
+    const depth = (key: string, otherwise: number) =>
+      Number(new RegExp(`^${key}-depth[ \\t]*:[ \\t]*(\\d)`, "m").exec(source)?.[1] ?? otherwise);
+    const [min, max] = [depth("min", 1), depth("max", 6)];
+    return depths.filter((heading) => heading >= min && heading <= max).length;
+  };
+  return blocks.map((block, index) => {
     const source = document.slice(block.from, block.to);
-    const html = result?.blocks.find((entry) => entry.line === block.line)?.html ?? drawnBlocks.current.get(keys[index]!);
+    // The line is for Book's page buttons. Here it would draw a list again for every line that is written above it.
+    const html = (result?.blocks.find((entry) => entry.line === block.line)?.html ?? latest.current.get(keys[index]!))?.replace(
+      / data-query-line="\d+"/g,
+      "",
+    );
     const placeholder = options.placeholder?.(block, source, next.locale, state.readOnly) ?? null;
     const frame =
       block.type === "chart" ? chartBlockFrame(source.split("\n").slice(1, block.closed ? -1 : undefined), options.charts) : null;
@@ -427,46 +349,44 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
       .filter((entry) => entry.line >= block.line && entry.line <= state.doc.lineAt(block.to).number)
       .map((entry) => entry.message)
       .join("\n");
-    ranges.push(
-      Decoration.replace({
-        widget: new QueryBlockWidget(
-          options,
-          block,
-          source,
-          keys[index]!,
-          next,
-          drawnBlocks,
-          html,
-          (html === undefined && diagnostic) || undefined,
-          options.readOnly && !!next.result && !result,
-          chart,
-          placeholder,
-        ),
-        block: true,
-      }).range(block.from, block.to),
-    );
-  }
-  return {
-    decorations: Decoration.set(ranges, true),
-    sourceToggles: Decoration.set(sourceToggles, true),
-    snapshot: next,
-    ranges: blocks,
-  };
+    const title = chart?.title ?? placeholder?.title;
+    return {
+      from: block.from,
+      to: block.to,
+      source,
+      name: title ? `${t[block.type]}: ${title}` : t[block.type],
+      showSource: t.showSource,
+      drawing: new PreviewDrawing(
+        options,
+        block,
+        source,
+        next,
+        latest,
+        html,
+        (html === undefined && diagnostic) || undefined,
+        options.readOnly && !!next.result && !result,
+        chart,
+        placeholder,
+        block.type === "toc" && html === undefined ? headingsIn(source) : 0,
+      ),
+    };
+  });
 };
 
 /** The blocks of a page without a view: what the editor draws while its first result is `result`. */
-export const staticBlockPreviews = (options: BlockDrawing & { locale: string; result: BlockPreviewResult | undefined }): Extension =>
-  EditorView.decorations.compute(["doc"], (state) => {
-    const snapshot: PreviewSnapshot = {
-      result: options.result,
-      failed: false,
-      locale: options.locale,
-      retry: () => {},
-      turnPage: () => {},
-      pager: { focus: null, heights: new Map() },
-    };
-    return buildPreviews(options, state, snapshot, { current: new Map() }).decorations;
-  });
+export const staticBlockPreviews = (
+  options: PreviewDrawingOptions & { locale: string; result: BlockPreviewResult | undefined },
+): Extension => {
+  const snapshot: PreviewSnapshot = {
+    result: options.result,
+    failed: false,
+    locale: options.locale,
+    retry: () => {},
+    turnPage: () => {},
+    pager: { focus: null, heights: new Map() },
+  };
+  return drawnBlocks({ find: (state) => findPreviews(options, state, snapshot, { current: new Map() }) });
+};
 
 /** A person holds a button of a block down, or has opened one of its menus. */
 const blockInUse = (view: EditorView): boolean =>
@@ -525,32 +445,11 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     pager,
   });
   let snapshot: PreviewSnapshot = snapshotOf(options.initial?.result, false);
-  const drawnBlocks: DrawnBlocks = { current: new Map() };
-  const build = (state: EditorState, next: PreviewSnapshot) => buildPreviews(options, state, next, drawnBlocks);
-  const field = StateField.define<BlockState>({
-    create: (state) => build(state, snapshot),
-    update(value, tr) {
-      const effect = tr.effects.find((effect) => effect.is(previewEffect));
-      if (effect?.is(previewEffect)) return build(tr.state, effect.value);
-      if (tr.docChanged || refreshesMarkdownDecorations(tr)) return build(tr.state, value.snapshot);
-      if (holdsDecorations(tr)) return value;
-      if (
-        tr.selection &&
-        value.ranges.some(
-          (range) =>
-            selectionIntersectsRange(revealedSelection(tr.startState)?.main, range.from, range.to) !==
-            selectionIntersectsRange(revealedSelection(tr.state)?.main, range.from, range.to),
-        )
-      )
-        return build(tr.state, value.snapshot);
-      return value;
-    },
-    provide: (field) => [
-      markdownEditorFocused,
-      EditorView.decorations.from(field, (value) => value.decorations),
-      EditorView.decorations.from(field, (value) => value.sourceToggles),
-      EditorView.atomicRanges.of((view) => view.state.field(field).decorations),
-    ],
+  const latest: LatestDrawings = { current: new Map() };
+  /** What the blocks are drawn from, besides the text. */
+  const field = StateField.define<PreviewSnapshot>({
+    create: () => snapshot,
+    update: (value, tr) => tr.effects.findLast((effect) => effect.is(previewEffect))?.value ?? value,
   });
   /** Whether the note marks a line with a problem. */
   let marked = false;
@@ -575,7 +474,7 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
       queued = undefined;
       const specs: TransactionSpec[] = [];
       if (next.previews && view.state.field(field, false)) specs.push({ effects: previewEffect.of(snapshot) });
-      const diagnostics = snapshot.result?.markdown === view.state.doc.toString() ? snapshot.result.diagnostics : [];
+      const diagnostics = snapshot.result?.markdown === noteText(view.state.doc) ? snapshot.result.diagnostics : [];
       if (marked || diagnostics.length > 0) {
         marked = diagnostics.length > 0;
         specs.push(
@@ -601,8 +500,10 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
   return {
     extension: [
       field,
-      // The widget's box lives in app.css: the note's server preview reserves the same box for a chart.
-      blockWidgetLineNavigationExtension(field, (value) => value.decorations),
+      drawnBlocks({
+        find: (state) => findPreviews(options, state, state.field(field), latest),
+        changed: (tr) => tr.effects.some((effect) => effect.is(previewEffect)),
+      }),
     ],
     listener: EditorView.updateListener.of((event) => {
       if (!event.docChanged) return;

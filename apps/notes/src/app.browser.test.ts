@@ -509,13 +509,13 @@ describe("k2b notes · Produktions-SPA", () => {
     await openContext("block", true);
     await page.goto(origin);
     await page.waitForURL(/\/n\/[A-Za-z0-9]{22}$/);
-    const group = page.locator(".cm-query-block-widget .notebook-book-chart__actions");
+    const group = page.locator(".cm-query-block-widget").first();
     await group.getByRole("button", { name: "Daten kopieren", exact: true }).waitFor();
     const buttons = group.getByRole("button");
     expect(await buttons.evaluateAll((all) => all.map((button) => button.getAttribute("aria-label")))).toEqual([
+      "Quelltext anzeigen",
       "Daten kopieren",
       "Als Tabelle",
-      "Quelltext anzeigen",
     ]);
     const sizes = await Promise.all((await buttons.all()).map(box));
     expect(new Set(sizes.map((size) => `${size.width}×${size.height}×${size.y}`)).size).toBe(1);

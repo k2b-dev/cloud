@@ -1,26 +1,14 @@
-import { syntaxTree } from "@codemirror/language";
-import type { EditorState, Extension, Range } from "@codemirror/state";
-import { RangeSet } from "@codemirror/state";
-import { Decoration, type EditorView } from "@codemirror/view";
+import type { Extension } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import type { MermaidConfig } from "mermaid";
 import { createComponent, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import {
-  blockWidgetLineNavigationExtension,
-  type CursorZoneState,
-  cursorZoneStateField,
-  placeMarkdownCaret,
-  revealedSelection,
-  selectionIntersectsRange,
-} from "./_lib/cursor-zone-field";
+import { codeSpans } from "./_lib/code-spans";
+import { type BlockDrawing, drawnBlocks } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
-import { HtmlWidget } from "./_lib/html-widget";
-import { codeFenceLanguage } from "./lib/markdown-fences";
 import { MermaidEditorPreview, type MermaidPreviewState } from "./mermaid-preview";
 import { renderMermaid } from "./mermaid-render";
-import { markdownMessages } from "./messages";
-
-const pageLocale = () => (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
+import { markdownMessages, pageLocale } from "./messages";
 
 const isDarkTheme = () => document.documentElement.classList.contains("dark");
 
@@ -54,60 +42,34 @@ const evictOldestSvg = (globalSvgCache: Map<string, { svg: string; timestamp: nu
   if (oldestKey !== undefined) globalSvgCache.delete(oldestKey);
 };
 
-interface MermaidBlockParams {
-  code: string;
-  id: string;
-}
-
 /** Mermaid is most of an editor's code: it loads with the first diagram that has to be drawn. */
 const loadMermaid = async () => (await import("mermaid")).default;
 
-class MermaidWidget extends HtmlWidget {
-  private code: string;
-  private id: string;
-  private renderTimer: ReturnType<typeof setTimeout> | null = null;
-  private dispose?: () => void;
+/** Mermaid draws each diagram under a name of its own. */
+let drawings = 0;
+
+class DiagramDrawing implements BlockDrawing {
+  readonly className = "cm-mermaid-widget !m-0";
 
   constructor(
-    { code, id }: MermaidBlockParams,
-    private options: MermaidOptions,
-    private globalSvgCache: Map<string, { svg: string; timestamp: number }>,
-  ) {
-    super();
-    this.code = code;
-    this.id = `mermaid-${id}`;
-  }
+    private readonly code: string,
+    private readonly options: MermaidOptions,
+    private readonly globalSvgCache: Map<string, { svg: string; timestamp: number }>,
+  ) {}
 
-  override eq(other: MermaidWidget) {
+  eq(other: DiagramDrawing) {
     return other.code === this.code;
   }
 
   /** The frame has a fixed height, so the diagram arrives without moving the text below it. */
-  override html() {
+  html() {
     const { t } = markdownMessages.resolve([this.options.locale ?? pageLocale()]);
-    return `<div class="cm-mermaid-widget !m-0" contenteditable="false"><div class="rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] overflow-hidden" style="height: min(30vh, 400px); min-height: 200px"><div class="flex h-full items-center justify-center gap-2 p-4 text-gray-500"><i class="ti ti-loader animate-spin" aria-hidden="true"></i><span class="text-sm">${escapeHtml(t.loadingDiagram)}</span></div></div></div>`;
+    return `<div class="cm-mermaid-frame rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] overflow-hidden" style="height: min(30vh, 400px); min-height: 200px"><div class="flex h-full items-center justify-center gap-2 p-4 text-gray-500"><i class="ti ti-loader animate-spin" aria-hidden="true"></i><span class="text-sm">${escapeHtml(t.loadingDiagram)}</span></div></div>`;
   }
 
-  protected override connect(container: HTMLElement, view: EditorView) {
-    const edit = () => {
-      view.dispatch({ selection: { anchor: view.posAtDOM(container) }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
-      view.focus();
-    };
-    // At fit a press edits the source, as it always has. Zoomed in, a press
-    // may start a pan, so only a click without dragging edits.
-    const zoomedIn = () => container.querySelector(".k2b-zoom-pan[data-zoomed]") !== null;
-    const onControl = (event: Event) => event.target instanceof Element && event.target.closest("button") !== null;
-    container.onmousedown = (event) => {
-      if (onControl(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!zoomedIn()) edit();
-    };
-    container.onclick = (event) => {
-      if (!onControl(event) && zoomedIn()) edit();
-    };
-
-    const wrapper = container.firstElementChild as HTMLElement;
+  connect(container: HTMLElement, view: EditorView) {
+    const wrapper = container.querySelector<HTMLElement>(".cm-mermaid-frame")!;
+    const id = `mermaid-${++drawings}`;
     wrapper.replaceChildren();
 
     const cached = this.globalSvgCache.get(svgCacheKey(this.code));
@@ -116,74 +78,55 @@ class MermaidWidget extends HtmlWidget {
     // Bump the timestamp so the LRU reflects "recently used".
     if (cached) cached.timestamp = Date.now();
     const [state, setState] = createSignal<MermaidPreviewState>(cached ? { kind: "ready", svg: cached.svg } : { kind: "loading" });
-    this.dispose = render(
+    const dispose = render(
       () =>
         createComponent(MermaidEditorPreview, {
           state,
           title: () => this.options.title?.(view.state.doc.toString()) ?? null,
           configuration: this.options.configuration,
           locale: this.options.locale,
-          exportSvg: () => this.renderExportSvg(),
+          exportSvg: () => this.renderExportSvg(id),
         }),
       wrapper,
     );
-    // Only schedule the expensive mermaid.render (~50–200ms Dagre layout)
-    // when there is nothing cached to display.
-    if (!cached) this.debouncedRender(setState);
+    let connected = true;
+    const show = (next: MermaidPreviewState) => {
+      if (connected) setState(next);
+    };
+    // Only schedule the expensive mermaid.render (~50–200ms Dagre layout) when there is nothing cached to display, and
+    // not for a block that is gone again before the person pauses.
+    const timer = cached ? undefined : setTimeout(() => void this.renderDiagram(id, show), 500);
+    return () => {
+      connected = false;
+      clearTimeout(timer);
+      dispose();
+    };
   }
 
-  /** Called by CM when the widget's DOM is being removed (user
-   *  deleted the code block, scrolled it out of the viewport, or
-   *  the doc changed enough to invalidate the decoration). Without
-   *  this, the 500ms debounced timer keeps a reference to the
-   *  detached element and renders into a node that is no longer in
-   *  the document — wasted work that piles up on rapid edits. */
-  protected override disconnect() {
-    if (this.renderTimer) {
-      clearTimeout(this.renderTimer);
-      this.renderTimer = null;
-    }
-    this.dispose?.();
-    this.dispose = undefined;
-  }
-
-  private debouncedRender(setState: (state: MermaidPreviewState) => void) {
-    if (this.renderTimer) clearTimeout(this.renderTimer);
-
-    this.renderTimer = setTimeout(() => {
-      this.renderTimer = null;
-      void this.renderDiagram(setState);
-    }, 500);
-  }
-
-  private async renderDiagram(setState: (state: MermaidPreviewState) => void) {
+  private async renderDiagram(id: string, show: (state: MermaidPreviewState) => void) {
     try {
       const cacheKey = svgCacheKey(this.code);
-      const renderId = `${this.id}-${Date.now()}`;
+      const renderId = `${id}-${Date.now()}`;
       const { svg } = await renderMermaid(await loadMermaid(), this.options.configuration({ dark: isDarkTheme() }), renderId, this.code);
 
       this.globalSvgCache.set(cacheKey, { svg, timestamp: Date.now() });
 
       if (this.globalSvgCache.size > SVG_CACHE_MAX) evictOldestSvg(this.globalSvgCache);
 
-      if (this.dispose) setState({ kind: "ready", svg });
+      show({ kind: "ready", svg });
     } catch (error) {
-      if (this.dispose) setState({ kind: "error", message: error instanceof Error ? error.message : String(error) });
+      show({ kind: "error", message: error instanceof Error ? error.message : String(error) });
     }
   }
 
   /** Exports need SVG text labels: HTML labels (foreignObject) taint a canvas and
    *  render poorly outside a browser. */
-  private async renderExportSvg(): Promise<string> {
+  private async renderExportSvg(id: string): Promise<string> {
     const config = this.options.configuration({ dark: isDarkTheme() });
-    return (await renderMermaid(await loadMermaid(), { ...config, htmlLabels: false }, `${this.id}-export-${Date.now()}`, this.code)).svg;
+    return (await renderMermaid(await loadMermaid(), { ...config, htmlLabels: false }, `${id}-export-${Date.now()}`, this.code)).svg;
   }
 
-  override ignoreEvent() {
-    return true;
-  }
-
-  override get estimatedHeight() {
+  get estimatedHeight() {
     // The frame is min(30vh, 400px), with a 200px minimum; it includes its border.
     return Math.max(200, Math.min(window.innerHeight * 0.3, 400));
   }
@@ -196,51 +139,11 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
     svgCaches.set(options.configuration, globalSvgCache);
   }
   const cache = globalSvgCache;
-  const decorate = (state: EditorState): CursorZoneState => {
-    const decorations: Range<Decoration>[] = [];
-    const atomicDecorations: Range<Decoration>[] = [];
-    const ranges: { from: number; to: number }[] = [];
-    const cursor = revealedSelection(state)?.main;
-    let widgetId = 0;
-
-    syntaxTree(state).iterate({
-      enter: ({ type, from, to }) => {
-        if (type.name === "FencedCode") {
-          const text = state.doc.sliceString(from, to);
-          const lines = text.split("\n");
-          const language = codeFenceLanguage(lines[0] ?? "");
-
-          if (language === "mermaid") {
-            ranges.push({ from, to });
-            if (selectionIntersectsRange(cursor, from, to)) return false;
-            const code = lines.slice(1, -1).join("\n");
-            const decoration = Decoration.replace({
-              widget: new MermaidWidget(
-                {
-                  code,
-                  id: `${from}-${widgetId++}`,
-                },
-                options,
-                cache,
-              ),
-              block: true,
-            }).range(from, to);
-            decorations.push(decoration);
-            atomicDecorations.push(decoration);
-          }
-        }
-      },
-    });
-
-    return {
-      decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
-      atomicDecorations: atomicDecorations.length > 0 ? RangeSet.of(atomicDecorations, true) : Decoration.none,
-      ranges,
-      hasSyntax: ranges.length > 0,
-    };
-  };
-
-  const mermaidField = cursorZoneStateField(decorate);
-
-  return [mermaidField, blockWidgetLineNavigationExtension(mermaidField, (value) => value.atomicDecorations)];
+  const { diagram, showSource } = markdownMessages.resolve([options.locale ?? pageLocale()]).t;
+  return drawnBlocks({
+    find: (state) =>
+      codeSpans(state).fences.flatMap(({ from, to, language, source, code }) =>
+        language === "mermaid" ? [{ from, to, source, name: diagram, showSource, drawing: new DiagramDrawing(code, options, cache) }] : [],
+      ),
+  });
 };

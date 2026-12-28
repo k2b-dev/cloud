@@ -638,8 +638,8 @@ test("a press on a drawn block is not lost when the server brings another drawin
     expect(await contents.getByText("Lange Liste").count()).toBe(1);
     await page.mouse.up();
     await page.locator(".cm-line").filter({ hasText: ":::toc" }).waitFor();
-    // With the caret somewhere else, the block shows the new drawing.
-    await page.locator(".cm-line").filter({ hasText: "Ein Satz mit" }).click();
+    // The button closes the source again, and the block shows the new drawing.
+    await page.locator(".cm-block-source-toggle").getByRole("button").click();
     await contents.getByText("Kurze Liste").waitFor();
   } finally {
     answer();

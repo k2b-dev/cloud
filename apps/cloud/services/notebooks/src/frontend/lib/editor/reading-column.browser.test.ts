@@ -529,8 +529,8 @@ for (const height of [500, 800, 1440]) {
       for (const [kind, widget] of [
         ["cm-table-widget", "TableWidget"],
         ["cm-notice-card-widget", "InfoBlockWidget"],
-        ["cm-data-block-widget", "DataBlockWidget"],
-        ["cm-mermaid-widget", "MermaidWidget"],
+        ["cm-data-block-widget", "cm-data-block-widget"],
+        ["cm-mermaid-widget", "cm-mermaid-widget"],
       ]) {
         const actual = measurements.actual.filter((entry) => entry.kind === kind);
         const estimates = measurements.estimates.filter((entry) => entry.kind === widget);
@@ -611,7 +611,7 @@ for (const { rows, truncated } of [
         const harness = (window as unknown as { harness: ReadingColumnHarness }).harness;
         return {
           actual: harness.widgetHeights().find((entry) => entry.kind === "cm-query-block-widget")!.height,
-          estimate: harness.widgetEstimates().find((entry) => entry.kind === "QueryBlockWidget")!.height,
+          estimate: harness.widgetEstimates().find((entry) => entry.kind === "cm-query-block-widget")!.height,
         };
       });
       expect(result.estimate).toBeGreaterThanOrEqual(result.actual);

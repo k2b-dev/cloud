@@ -167,7 +167,12 @@ Type `/` on a blank line, filter the choices with text and press **Enter**
 to insert the highlighted item. **Esc** closes the menu.
 
 Type `:::` for a query, table of
-contents, or chart; choose **Show source** to edit a preview's settings.
+contents, or chart. These blocks, and maps, data blocks, formulas on lines of
+their own and diagrams, stay as they are when you click them or move past them.
+Choose **Show source** at the top right of a block to edit it, and the same
+button or **Esc** to close it again. With the keyboard, an arrow key selects the
+block, **Tab** reaches its buttons and **Esc** returns to the text. **Backspace**
+after a block or **Delete** before it selects it; press again to remove it.
 Invalid settings are marked at their source lines. Previewing a draft does
 not save it or change the saved data returned by queries.
 

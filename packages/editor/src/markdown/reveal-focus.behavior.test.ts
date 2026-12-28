@@ -48,21 +48,6 @@ describe("Markdown blocks render until the person edits in the editor", () => {
       source: ":::warning",
       extensions: async () => [(await import("./info-blocks")).infoBlocksExtension("en")],
     },
-    {
-      name: "Mermaid diagram",
-      doc: "```mermaid\nflowchart LR\n  A-->B\n```\n\nEnd",
-      source: "```mermaid",
-      extensions: async () => [(await import("./mermaid")).mermaidExtension({ configuration: () => ({}), title: () => "Flow" })],
-    },
-    {
-      name: "data block",
-      doc: "@numbers\n:::data\nweek: 3\n:::\n\nEnd",
-      source: ":::data",
-      extensions: async () => [
-        (await import("./named-blocks")).namedBlocksExtension(),
-        (await import("./data-blocks")).dataBlocksExtension(),
-      ],
-    },
   ];
 
   test.each(cases)(

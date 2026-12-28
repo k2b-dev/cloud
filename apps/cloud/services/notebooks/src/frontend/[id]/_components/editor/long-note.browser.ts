@@ -26,9 +26,16 @@ export const openNote = async (
   /** The text at the top of the page area. */
   at: string,
   viewport: { width: number; height: number },
-  { bare = false } = {},
+  { bare = false, drawings, wait = false }: { bare?: boolean; drawings?: Record<string, string>; wait?: boolean } = {},
 ) => {
   const page = await browser.newPage({ viewport });
+  await page.addInitScript(
+    ([drawings, wait]) => {
+      window.noteDrawings = drawings;
+      window.notePreviewsWait = wait;
+    },
+    [drawings, wait] as const,
+  );
   await page.addInitScript((text) => {
     window.noteText = text;
   }, note);
