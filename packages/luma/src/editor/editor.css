@@ -671,7 +671,7 @@
   }
 }
 /* "Save" gives up its sign first, and its word only where there is no room for it: on the smallest phones, and beside the tools. */
-@container luma-editor (width < 380px) {
+@container luma-editor (width < 390px) {
   .luma-store .k2-btn > .k2-icon {
     display: none;
   }

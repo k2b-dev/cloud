@@ -199,6 +199,7 @@ describe(`"Save" and "Export" (${browserName})`, () => {
     },
     "a slider under the pointer": async (page) => {
       await tab(page, "Adjust").click();
+      await settled(page);
       const { x, y, width, height } = (await page.getByRole("slider", { name: "Brightness" }).boundingBox())!;
       await drag(page, [x + width / 2, y + height / 2], [x + width * 0.8, y + height / 2]);
     },
