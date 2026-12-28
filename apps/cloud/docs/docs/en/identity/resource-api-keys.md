@@ -123,9 +123,9 @@ they differ. A `uuid` column also finds an ID in capitals, and an account
 with that spelling would not end with its object.
 
 Put rules of your application into `authorize`. For example, a source of
-measurements can be changed only while its base is active. A failed `Result` goes
-to the caller as it is, so return the level `none` first for someone who may not know that the
-object exists.
+measurements can be changed only while its base is active. Read the level first and
+return it if it is `none`. A failed `Result` goes to the caller as it is, so an
+earlier rule would tell a stranger that the object exists.
 
 Leave out `grants` if belonging to the object is the whole right, as for a source
 of measurements. Declare exactly one level then, and compare
@@ -165,6 +165,9 @@ Only a person who has `admin` at the object right now can use these routes:
   (`API_KEY_CANNOT_CHANGE_KEYS`).
 - **Accounts that Cloud or your application manages** can only be read
   (`SERVICE_ACCOUNT_MANAGED`).
+
+Every route can answer `409` if someone else changes the same object at that moment.
+The person can try again.
 
 An account keeps working after the person who created it is gone. Each change
 writes one entry to the audit log, with the person who made it.
@@ -235,8 +238,9 @@ The rules for both functions:
   `READ COMMITTED`.
 - Only the application of the object can call them. They throw for a type of another
   application.
-- `resourceEnded()` throws `AccessMutationBusyError` if someone changes one of the
-  accounts at the same time. Answer with `409`; the person can try again.
+- Both throw `AccessMutationBusyError` if someone changes the object or one of its
+  accounts at the same time. Do not catch it inside your transaction. Answer with
+  `409`; the person can try again.
 - Do not call `resourceEnded()` when your application only goes offline.
 
 Every application needs a test for this, because Cloud cannot notice a missing call.
@@ -278,7 +282,9 @@ for. Both must be types of your application. The account has no access at first.
 it what it needs with `createAccess()`, `write` at most. It never gets an API
 key, and it ends with its object.
 
-Pass `{ db: tx }` as the second argument to run in your own transaction. Never put
+Pass `{ db: tx }` as the second argument to run in your own transaction. Both functions
+throw `AccessMutationBusyError` if another transaction gets in the way. Let it end your
+transaction, and run the whole transaction again or answer with `409`. Never put
 the title of an object into the name, because the name
 [stays after the account is deleted](/en/docs/identity/service-accounts#after-an-account-is-deleted).
 

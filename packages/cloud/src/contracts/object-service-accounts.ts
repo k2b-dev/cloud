@@ -40,8 +40,9 @@ export type ObjectServiceAccountsDeclaration = {
   /**
    * Locks the object until the transaction ends and answers the level that this caller has at it now, read with `tx`, and
    * the id of the object as the table stores it. `null` stands for an object that does not exist or has ended. Only `admin`
-   * may go on, so apply here what else has to hold, such as an active parent: a failed result is answered as it is. The id
-   * in `object` comes from the request and can be any text. Call no other application and no network, because Cloud holds
+   * may go on, so apply here what else has to hold, such as an active parent. Read the level first and return it if it is
+   * `none`: a failed result is answered as it is, so it would tell a stranger that the object exists. The id in `object`
+   * comes from the request and can be any text. Call no other application and no network, because Cloud holds
    * locks meanwhile.
    */
   authorize: (

@@ -4,11 +4,12 @@ import { withTransaction } from "../_internal/sql-transaction";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
+import { AccessMutationBusyError } from "../server/services/access";
 import { decodeAccountCategoryEnabled } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
 import { hasReservedEmergencyUid } from "./accounts/identity";
 import { isUniqueViolation } from "./postgres";
-import { isObjectEndedError } from "./resource-end";
+import { isLockConflict, isObjectEndedError } from "./resource-end";
 
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
 export type ServiceAccountStatus = "active" | "disabled";
@@ -364,6 +365,7 @@ const insertResourceBound = async (params: ResourceBoundInput, claim: boolean, d
     if (isForeignKeyViolation(error)) return fail(err.notFound("Creator"));
     if (isUniqueViolation(error, MANAGED_UNIQUE_CONSTRAINT)) return null;
     if (isObjectEndedError(error)) return fail(err.notFound("Object"));
+    if (isLockConflict(error)) throw new AccessMutationBusyError();
     throw error;
   }
 };

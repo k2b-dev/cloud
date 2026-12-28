@@ -72,6 +72,7 @@ const errors = {
   401: jsonResponse(ErrorResponseSchema, "Nobody is signed in"),
   403: jsonResponse(ErrorResponseSchema, "The caller is not a person who manages the object, or this sign-in may not do it"),
   404: jsonResponse(ErrorResponseSchema, "The object, the account or the key does not exist, or the caller may not see the object"),
+  409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
 };
 const writeErrors = {
   ...errors,

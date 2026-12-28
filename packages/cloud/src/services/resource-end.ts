@@ -22,8 +22,17 @@ export const isObjectEndedError = (error: unknown): boolean => {
   return (constraint ?? constraint_name) === OBJECT_ENDED_CONSTRAINT;
 };
 
-/** Another transaction holds an account or the object: nothing is wrong, the whole change can run again. */
-export const isLockConflict = (error: unknown): boolean => ["55P03", "40P01"].includes(sqlState(error) ?? "");
+/** Another transaction got in the way: nothing is wrong, the whole transaction can run again. */
+export const isLockConflict = (error: unknown): boolean => ["55P03", "40P01", "40001"].includes(sqlState(error) ?? "");
+
+/** Says "Try again" instead of passing on the error of the database when another transaction got in the way. */
+export const busyOnLockConflict = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (error) {
+    throw isLockConflict(error) ? new AccessMutationBusyError() : error;
+  }
+};
 
 const ownObject = (ref: CloudResourceRef): CloudResourceRef => {
   const object = CloudResourceRefSchema.parse(ref);
@@ -35,7 +44,7 @@ const lockObject = async (tx: SQL, { type, id }: CloudResourceRef): Promise<void
   // Without it a statement would not see an account that was added while this one waited for the lock.
   const [transaction] = await tx<{ isolation: string }[]>`SELECT current_setting('transaction_isolation') AS isolation`;
   if (transaction?.isolation !== "read committed") throw new Error("The end of an object needs a READ COMMITTED transaction");
-  await tx.unsafe(`SELECT pg_advisory_xact_lock(${objectLockKeySql("$1::text", "$2::text")})`, [type, id]);
+  await busyOnLockConflict(() => tx.unsafe(`SELECT pg_advisory_xact_lock(${objectLockKeySql("$1::text", "$2::text")})`, [type, id]));
 };
 
 /**
@@ -53,7 +62,7 @@ export const resourceEnded = async (tx: TransactionSQL, ref: CloudResourceRef): 
   await lockObject(tx, object);
   await tx`INSERT INTO auth.ended_resources (type, id) VALUES (${object.type}, ${object.id}) ON CONFLICT DO NOTHING`;
   const [settings] = await tx<{ lock_timeout: string }[]>`SELECT current_setting('lock_timeout') AS lock_timeout`;
-  try {
+  await busyOnLockConflict(async () => {
     // A change of one of the accounts can hold it and wait for the object, which this transaction holds.
     await tx`SELECT set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
     await tx`SELECT 1 FROM auth.service_accounts WHERE owned_by_type = ${object.type} AND owned_by_id = ${object.id} ORDER BY id FOR UPDATE`;
@@ -64,10 +73,7 @@ export const resourceEnded = async (tx: TransactionSQL, ref: CloudResourceRef): 
       WHERE access.service_account_id = account.id AND account.owned_by_type = ${object.type} AND account.owned_by_id = ${object.id}`;
     await tx`DELETE FROM auth.service_accounts
       WHERE owned_by_type = ${object.type} AND owned_by_id = ${object.id} AND kind IS DISTINCT FROM 'code'`;
-  } catch (error) {
-    if (isLockConflict(error)) throw new AccessMutationBusyError();
-    throw error;
-  }
+  });
   await tx`SELECT set_config('lock_timeout', ${settings!.lock_timeout}, true)`;
   // Core finds the Code of the object itself, so this report does not depend on what the application declares.
   const reportId = crypto.randomUUID();

@@ -17,7 +17,7 @@ import { actorCredentialScopeCeiling } from "../server/credential-scope";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { clearServiceAccountAvatarIn, getServiceAccountAvatarState, updateServiceAccountAvatarIn } from "./accounts/avatar";
 import { audit } from "./audit";
-import { isObjectEndedError } from "./resource-end";
+import { busyOnLockConflict, isLockConflict, isObjectEndedError } from "./resource-end";
 import {
   authorizeKeyOwner,
   createApiKey,
@@ -177,6 +177,22 @@ const readAccounts = async (
 const readAccount = async (tx: TransactionSQL, type: ObjectServiceAccountType, object: ServiceAccountObject, id: string) =>
   (await readAccounts(tx, type, object, { id }))[0] ?? refuse(accountNotFound());
 
+const READ_ATTEMPTS = 3;
+/**
+ * A read waits for the lock on the object too, so Postgres can end it when two changes block each other. It has written
+ * nothing, so it runs again.
+ */
+const readAgain = <T>(read: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
+  busyOnLockConflict(async () => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await sql.begin(read);
+      } catch (error) {
+        if (attempt === READ_ATTEMPTS || !isLockConflict(error)) throw error;
+      }
+    }
+  });
+
 /** Reads in the transaction that locked the object, so the right to read cannot end in between. */
 const readWithObject = async <T>(
   type: ObjectServiceAccountType,
@@ -186,7 +202,7 @@ const readWithObject = async <T>(
 ): Promise<Result<T>> => {
   const person = personWhoAsks(type, caller);
   if (!person.ok) return person;
-  return sql.begin(async (tx) => {
+  return readAgain(async (tx) => {
     const allowed = await authorizeObject(tx, type, object, caller);
     return allowed.ok ? ok(await read(tx)) : allowed;
   });
@@ -205,7 +221,7 @@ type NewKey = { account: ObjectServiceAccount; key: { id: string; expiresAt: str
 const newKey = (credential: ServiceAccountCredential, token: string) => ({ id: credential.id, expiresAt: credential.expiresAt, token });
 
 const accountNow = (type: ObjectServiceAccountType, object: ServiceAccountObject, id: string) =>
-  sql.begin(async (tx) => (await readAccounts(tx, type, object, { id }))[0]);
+  readAgain(async (tx) => (await readAccounts(tx, type, object, { id }))[0]);
 
 const create = async (
   type: ObjectServiceAccountType,
@@ -425,6 +441,7 @@ const ownRefs = (params: ManagedServiceAccount) => {
  * it, every later one returns the same account, also a disabled one. It has rights of its own, so give it what it needs
  * with `createAccess()`, at most `write`. It never gets an API key, and it ends with its object.
  * Pass your transaction as `db` to create it together with something else; a refusal leaves that transaction usable.
+ * Throws `AccessMutationBusyError` when another transaction got in the way: run the whole transaction again.
  */
 export const ensureManagedServiceAccount = async (
   params: ManagedServiceAccount & {
@@ -462,14 +479,17 @@ export const ensureManagedServiceAccount = async (
     return known ? ok(known) : fail(err.conflict("The service account was removed at the same time. Try again."));
   };
   try {
-    return await withTransaction(options.db, run);
+    return await busyOnLockConflict(() => withTransaction(options.db, run));
   } catch (error) {
     if (isObjectEndedError(error)) return fail(err.notFound("Object"));
     throw error;
   }
 };
 
-/** Removes the account that `ensureManagedServiceAccount()` created, with its grants. Returns whether there was one. */
+/**
+ * Removes the account that `ensureManagedServiceAccount()` created, with its grants. Returns whether there was one. Throws
+ * `AccessMutationBusyError` like that function.
+ */
 export const removeManagedServiceAccount = async (params: ManagedServiceAccount, options: { db?: SQL } = {}): Promise<boolean> => {
   const { appId, owner, for: purpose } = ownRefs(params);
   const run = async (db: SQL): Promise<boolean> => {
@@ -490,8 +510,7 @@ export const removeManagedServiceAccount = async (params: ManagedServiceAccount,
     );
     return true;
   };
-  if (options.db) return run(options.db);
-  const removed = await sql.begin(run);
-  if (removed) wakeIdentityAccessChanged();
+  const removed = await busyOnLockConflict(() => withTransaction(options.db, run));
+  if (removed && !options.db) wakeIdentityAccessChanged();
   return removed;
 };

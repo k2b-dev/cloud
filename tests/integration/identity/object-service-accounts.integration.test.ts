@@ -616,6 +616,143 @@ suiteFor(
       }
     });
 
+    // One change holds the account and waits for the object, the deletion holds the object and waits for the account, and
+    // the read waits in between. Postgres ends the one that waited first, which is the read.
+    test.each([
+      ["the list", 200, "GET", "", undefined],
+      ["the picture", 200, "GET", "/avatar", undefined],
+      ["a new key", 201, "POST", "/key", {}],
+    ] as const)("%s survives two changes that block each other", async (_name, status, method, rest, body) => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const { account } = await create(path, "write", managerSession, null);
+      const reached = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      const ended = as(SHELVES, () =>
+        sql.begin(async (tx) => {
+          await tx`SELECT 1 FROM shelves WHERE id = ${id} FOR UPDATE`;
+          reached.resolve();
+          await go.promise;
+          await resourceEnded(tx, shelfRef(id));
+        }),
+      ).then(
+        () => "ended",
+        (error: unknown) => error,
+      );
+      await reached.promise;
+      const read = send(managerSession, method, rest ? `${path}/${account.id}${rest}` : path, body);
+      await untilSomebodyWaits();
+      const changed = send(managerSession, "PATCH", `${path}/${account.id}`, { level: "read" });
+      await untilSomebodyWaits(2);
+      go.resolve();
+      // Which of the two changes goes through is up to Postgres. If the object ended, the read finds nothing.
+      const outcome = await ended;
+      if (outcome !== "ended") expect(outcome).toBeInstanceOf(AccessMutationBusyError);
+      expect((await read).status).toBe(outcome === "ended" ? 404 : status);
+      expect([200, 404, 409]).toContain((await changed).status);
+    });
+
+    test("no route answers with an internal error when another change gets in the way", async () => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const { account, key } = await createWithKey(path);
+      const bare = (await create(path, "write", managerSession, null)).account;
+      const one = `${path}/${account.id}`;
+      const routes = [
+        ["GET", path, undefined, true],
+        ["GET", `${one}/avatar`, undefined, true],
+        ["POST", `${path}/${bare.id}/key`, {}, true],
+        ["POST", `${one}/key/${key.id}/replace`, {}, true],
+        ["POST", path, { name: "Late", level: "write", key: {} }, false],
+        ["POST", path, { name: "Late", level: "write" }, false],
+        ["PATCH", one, { name: "Late" }, false],
+        ["PUT", `${one}/avatar`, { use: "built" }, false],
+        ["DELETE", `${one}/avatar`, undefined, false],
+        ["DELETE", `${one}/key/${key.id}`, undefined, false],
+        ["DELETE", one, undefined, false],
+      ] as const;
+      let tries = 0;
+      const conflict = (state: string) => () => {
+        tries++;
+        return sql.unsafe(`DO $$ BEGIN RAISE EXCEPTION 'In the way' USING ERRCODE = '${state}'; END $$`);
+      };
+      const before = await listOf(path);
+      try {
+        // A deadlock, a lock that took too long, and a transaction that could not be put in an order.
+        for (const state of ["40P01", "55P03", "40001"])
+          for (const [method, route, body, reads] of routes) {
+            tries = 0;
+            whileLocked = conflict(state);
+            const response = await send(managerSession, method, route, body);
+            expect({ method, route, state, tries, ...(await refusedWith(response)) }).toEqual({
+              method,
+              route,
+              state,
+              tries: reads ? 3 : 1,
+              status: 409,
+              code: "CONFLICT",
+            });
+          }
+        // Once in the way: a read runs again and answers as always.
+        whileLocked = () => {
+          whileLocked = undefined;
+          return conflict("40P01")();
+        };
+        expect(await listOf(path)).toEqual(before);
+      } finally {
+        whileLocked = undefined;
+      }
+    });
+
+    /** `run` waits for what the other transaction holds, which then waits for a row of the first one. */
+    const blocked = async (hold: (tx: TransactionSQL) => Promise<unknown>, run: (tx: TransactionSQL) => Promise<unknown>) => {
+      const row = await shelf();
+      const held = Promise.withResolvers<void>();
+      const other = sql.begin(async (tx) => {
+        await hold(tx);
+        held.resolve();
+        await untilSomebodyWaits();
+        await tx`SELECT 1 FROM shelves WHERE id = ${row} FOR UPDATE`;
+      });
+      const outcome = await sql
+        .begin(async (tx) => {
+          await tx`SELECT 1 FROM shelves WHERE id = ${row} FOR UPDATE`;
+          await held.promise;
+          await run(tx);
+        })
+        .then(
+          () => "done",
+          (error: unknown) => error,
+        );
+      await other;
+      return outcome;
+    };
+    const ruleOf = (id: string) => ({ owner: shelfRef(id), for: { type: "shelves.rule", id: "1" } });
+    const keep = (id: string) => (tx: TransactionSQL) => ensureManagedServiceAccount({ ...ruleOf(id), name: "Rule" }, { db: tx });
+    const end = (id: string) => (tx: TransactionSQL) => resourceEnded(tx, shelfRef(id));
+    test.each([
+      ["resourceEnded()", keep, end],
+      ["resourceRestored()", keep, (id: string) => (tx: TransactionSQL) => resourceRestored(tx, shelfRef(id))],
+      ["ensureManagedServiceAccount()", end, keep],
+      [
+        "removeManagedServiceAccount()",
+        (id: string) => (tx: TransactionSQL) => tx`SELECT 1 FROM auth.service_accounts WHERE owned_by_id = ${id} FOR UPDATE`,
+        (id: string) => (tx: TransactionSQL) => removeManagedServiceAccount(ruleOf(id), { db: tx }),
+      ],
+      [
+        "createResourceBound()",
+        end,
+        (id: string) => (tx: TransactionSQL) =>
+          serviceAccounts.createResourceBound({ name: "Late", appId: SHELVES, resourceType: "shelf", resourceId: id }, tx),
+      ],
+    ])("%s tells the application that its transaction can run again", async (name, hold, run) => {
+      const id = await shelf();
+      await as(SHELVES, async () => {
+        if (name === "removeManagedServiceAccount()") await ensureManagedServiceAccount({ ...ruleOf(id), name: "Rule" });
+        expect(await blocked(hold(id), run(id))).toBeInstanceOf(AccessMutationBusyError);
+      });
+    });
+
     test("a person who loses the right to manage while creating creates nothing", async () => {
       const id = await shelf();
       const [entry] = await sql<{ id: string }[]>`SELECT a.id FROM shelf_access s JOIN auth.access a ON a.id = s.access_id
