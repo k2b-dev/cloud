@@ -222,11 +222,57 @@ suite("trace retention after upgrading a large success history", () => {
     const [bySize, byAge] = await Promise.all([trace.cleanup({ source, days: 30, maxBytes }), trace.cleanup({ source, days: 30 })]);
     // Each run skips what the other one holds; the next cleanup by age takes the rest.
     const rest = await trace.cleanup({ source, days: 30 });
+    // However the two meet, one check never removes too much.
+    expect(await keptBytes(source)).toBeGreaterThan(maxBytes - 2_000);
+    // What the other run takes while the check adds up can leave the rows over the limit. The next check ends at it.
+    const next = await trace.cleanup({ source, days: 30, maxBytes });
     const rows = await left(source);
-    expect(bySize + byAge + rest).toBe(48_000 - rows.spans - rows.minutes);
+    expect(bySize + byAge + rest + next).toBe(48_000 - rows.spans - rows.minutes);
     const bytes = await keptBytes(source);
     expect(bytes).toBeLessThanOrEqual(maxBytes);
     expect(bytes).toBeGreaterThan(maxBytes - 2_000);
+  });
+
+  /** A cleanup by age in a second process, which runs to its end while the caller stands still. */
+  const cleanupByAgeNow = (source: string, days: number) =>
+    Bun.spawnSync(
+      [
+        process.execPath,
+        "--eval",
+        `const { bindPlatformClients } = await import(${JSON.stringify(`${import.meta.dir}/../../runtime/clients`)});
+        const { trace } = await import(${JSON.stringify(`${import.meta.dir}/trace`)});
+        bindPlatformClients({ sql: new Bun.SQL(process.env.DATABASE_URL), redis: null });
+        await trace.cleanup(${JSON.stringify({ source, days })});
+        process.exit(0);`,
+      ],
+      { env: process.env, stderr: "inherit" },
+    ).exitCode;
+
+  test("a check never removes too much, at whatever moment the cleanup by age runs", async () => {
+    const source = "moment";
+    // A size check looks at its signal between its statements. Each round lets the other run in at one of these
+    // moments, until the check ends before the moment comes. Emptied tables keep the number of moments small.
+    for (let moment = 1; ; moment++) {
+      await sql`TRUNCATE logging.trace_spans, logging.trace_events, logging.run_minutes`;
+      await addAged(source, "expiring", 100, "29 days 23 hours 30 minutes");
+      await addAged(source, "kept", 100, "1 day");
+      const maxBytes = Math.floor((await keptBytes(source)) / 2);
+      const { signal } = new AbortController();
+      let looks = 0;
+      let exitCode: number | undefined;
+      spyOn(signal, "throwIfAborted").mockImplementation(() => {
+        // With one day less to keep, the other run already takes what expires within the hour.
+        if (++looks === moment) exitCode = cleanupByAgeNow(source, 29);
+      });
+      await trace.cleanup({ source, days: 30, maxBytes, signal });
+      if (looks < moment) break;
+      expect(exitCode).toBe(0);
+      expect(await keptBytes(source)).toBeGreaterThan(maxBytes - 2_000);
+      await trace.cleanup({ source, days: 30, maxBytes });
+      const bytes = await keptBytes(source);
+      expect(bytes).toBeLessThanOrEqual(maxBytes);
+      expect(bytes).toBeGreaterThan(maxBytes - 2_000);
+    }
   });
 
   test("a check that is stopped between batches keeps what is within the limit, and the next one goes on", async () => {
