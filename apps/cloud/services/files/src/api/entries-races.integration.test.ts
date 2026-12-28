@@ -273,19 +273,18 @@ suite("Files and folders that change at the same time", () => {
     if (!original.ok) throw new Error(original.error.message);
     const { id } = original.data;
     const [content] = await contentsOf(id);
-    const steps: string[] = [];
     // The copy has read the version and waits, still open, for the folder it goes to. Only then the original goes.
     const [copied] = await inLockOrder(
       (holder) => holder`SELECT 1 FROM files.entries WHERE id = ${target.id}::uuid FOR UPDATE`,
       [
-        async () => {
-          const result = await copy(caller, id, { folderId: target.id });
-          steps.push("copied");
-          return result;
-        },
+        () => copy(caller, id, { folderId: target.id }),
         async () => {
           await sql`DELETE FROM files.entries WHERE id = ${id}::uuid`;
-          steps.push("removed");
+          // It waited for the copy, so the version of the copy is there already.
+          const [row] = await sql<
+            { versions: number }[]
+          >`SELECT COUNT(*)::int AS versions FROM files.versions WHERE content_id = ${content!}::uuid`;
+          expect(row?.versions).toBe(1);
           // As if the delay were over at once, which is the hardest case.
           await sql`UPDATE files.content_deletions SET due_at = now()`;
           await sweepContents({ signal: new AbortController().signal }, store);
@@ -293,7 +292,6 @@ suite("Files and folders that change at the same time", () => {
         },
       ],
     );
-    expect(steps).toEqual(["copied", "removed"]);
     if (!copied?.ok) throw new Error("The copy was refused");
     expect(await contentsOf(copied.data.id)).toEqual([content!]);
     expect(has(content!)).toBeTrue();
