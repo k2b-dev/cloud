@@ -154,7 +154,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     if (editing.open()) return;
     if (editing.keys(event)) return done();
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
-    if (inBand(event, event.target) || inYear(event, event.target)) return done();
+    if (inBand(event, event.target) || inYear(event, event.target) || inHours(event, event.target)) return done();
     if ((event.key === "Enter" || event.key === " ") && pressEntry(event)) return;
     if (event.repeat || (event.shiftKey && event.key !== "+")) return;
     const run = everywhere(event.key.toLowerCase());
