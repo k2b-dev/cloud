@@ -38,6 +38,12 @@ const messages = i18n.define({
           : `${name ? `“${name}”` : "This picture"} has edits that are not saved yet.`,
       discardConfirm: "Discard",
       discardCancel: "Keep editing",
+      saveFirst: "Save changes?",
+      saveFirstText: ({ count, name }: Loss) => (count > 1 ? `${count} pictures are not saved yet.` : `“${name}” is not saved yet.`),
+      discardStops: ({ count, name }: Loss) =>
+        count > 1
+          ? `${count} other pictures are still being saved, and “Discard” stops that as well.`
+          : `“${name}” is still being saved, and “Discard” stops that as well.`,
       stopSaving: "Stop saving?",
       stopSavingText: ({ count, name }: Loss) =>
         count > 1 ? `${count} pictures are not stored yet.` : `${name ? `“${name}”` : "This picture"} is not stored yet.`,
@@ -58,23 +64,37 @@ const messages = i18n.define({
       pictureOpen: "open",
       pictureUnsaved: "not saved",
       pictureFailed: "could not be saved",
+      pictureNotExported: "could not be exported",
       savedOther: ({ name }: { name: string }) => `“${name}” is saved`,
+      exportedOther: ({ name }: { name: string }) => `“${name}” is exported`,
       startedOther: ({ name }: { name: string }) => `Download of “${name}” started`,
       notSavedOther: ({ count, name }: { count: number; name: string }) =>
         count > 1 ? `“${name}” and ${count - 1} more are not saved.` : `“${name}” is not saved.`,
+      notExportedOther: ({ count, name }: { count: number; name: string }) =>
+        count > 1 ? `“${name}” and ${count - 1} more are not exported.` : `“${name}” is not exported.`,
 
       save: "Save",
       saving: "Saving…",
       saved: "Saved",
+      nothingToSave: "There are no changes to save.",
+      exportFile: "Export",
+      exporting: "Exporting…",
+      exported: "Exported",
       started: "Download started",
       metadata: "Location and other details about the photo are removed.",
       notSaved: "Not saved.",
+      notExported: "Not exported.",
       editsKept: "Your edits are still here.",
       refused: "The picture could not be stored.",
+      notWritten: "The file could not be written.",
+      noFileChosen: "No file was chosen, so nothing was saved.",
+      noFileExported: "No file was chosen, so nothing was exported.",
       saveTooLarge: "This device does not have enough memory for a picture of this size.",
       cannotEncode: "This browser cannot save this format. Choose another one under “Export”.",
       chooseFormat: "Choose a format",
       saveSmaller: ({ width, height }: Pixels) => `Save with ${width} × ${height} px`,
+      exportSmaller: ({ width, height }: Pixels) => `Export with ${width} × ${height} px`,
+      smallerInExport: "Under “Export” you can choose a smaller size for a file of your own.",
 
       canvas: "Picture. The arrow keys move it, plus and minus zoom.",
       canvasForMarks: "Picture. Enter places a mark in the middle, the arrow keys move the picture, plus and minus zoom.",
@@ -171,6 +191,7 @@ const messages = i18n.define({
       fontKept: "The text still has its old font.",
       keepOldFont: "Keep the old font",
       saveOldFont: "Save with the old font",
+      exportOldFont: "Export with the old font",
       chooseOtherFont: "Choose another font or try again.",
       fontsIncomplete: "Some fonts could not be loaded. Choose one to try again.",
       fontMissing: "The font of a text could not be loaded. Check your connection and try again.",
@@ -217,15 +238,15 @@ const messages = i18n.define({
       height: "Height",
       widthAndHeight: "Width and height",
       insideBoth: "fits inside both",
+      fileName: "File name",
       sizeWrong: ({ longest }: { longest: number }) => `Enter a whole number from 1 to ${longest.toLocaleString("en")}.`,
-      result: ({ width, height }: Pixels) => `The saved picture has ${width} × ${height} px.`,
+      result: ({ width, height }: Pixels) => `The file has ${width} × ${height} px.`,
 
       formatJpeg: "small, for photos",
       formatPng: "lossless, large",
       formatWebp: "small, modern",
 
       keysAreas: "Crop, adjust, mark up, export",
-      keysSave: "Save",
       keysBefore: "Hold to see the photo before",
       keysPan: "Hold and drag to move the picture",
       keysFull: "Every pixel (100 %)",
@@ -269,6 +290,13 @@ const messages = i18n.define({
           : `${name ? `„${name}“` : "Dieses Bild"} hat Änderungen, die noch nicht gespeichert sind.`,
       discardConfirm: "Verwerfen",
       discardCancel: "Weiter bearbeiten",
+      saveFirst: "Änderungen speichern?",
+      saveFirstText: ({ count, name }) =>
+        count > 1 ? `${count} Bilder sind noch nicht gespeichert.` : `„${name}“ ist noch nicht gespeichert.`,
+      discardStops: ({ count, name }) =>
+        count > 1
+          ? `${count} andere Bilder werden noch gespeichert, und „Verwerfen“ bricht auch das ab.`
+          : `„${name}“ wird noch gespeichert, und „Verwerfen“ bricht auch das ab.`,
       stopSaving: "Speichern abbrechen?",
       stopSavingText: ({ count, name }) =>
         count > 1 ? `${count} Bilder sind noch nicht abgelegt.` : `${name ? `„${name}“` : "Dieses Bild"} ist noch nicht abgelegt.`,
@@ -289,23 +317,37 @@ const messages = i18n.define({
       pictureOpen: "offen",
       pictureUnsaved: "nicht gespeichert",
       pictureFailed: "konnte nicht gespeichert werden",
+      pictureNotExported: "konnte nicht exportiert werden",
       savedOther: ({ name }) => `„${name}“ ist gespeichert`,
+      exportedOther: ({ name }) => `„${name}“ ist exportiert`,
       startedOther: ({ name }) => `Download von „${name}“ gestartet`,
       notSavedOther: ({ count, name }) =>
         count > 1 ? `„${name}“ und ${count - 1} weitere sind nicht gespeichert.` : `„${name}“ ist nicht gespeichert.`,
+      notExportedOther: ({ count, name }) =>
+        count > 1 ? `„${name}“ und ${count - 1} weitere sind nicht exportiert.` : `„${name}“ ist nicht exportiert.`,
 
       save: "Speichern",
       saving: "Wird gespeichert …",
       saved: "Gespeichert",
+      nothingToSave: "Es gibt keine Änderungen zum Speichern.",
+      exportFile: "Exportieren",
+      exporting: "Wird exportiert …",
+      exported: "Exportiert",
       started: "Download gestartet",
       metadata: "Der Ort und andere Angaben zum Foto werden entfernt.",
       notSaved: "Nicht gespeichert.",
+      notExported: "Nicht exportiert.",
       editsKept: "Deine Änderungen sind noch da.",
       refused: "Das Bild konnte nicht abgelegt werden.",
+      notWritten: "Die Datei konnte nicht geschrieben werden.",
+      noFileChosen: "Es wurde keine Datei gewählt, deshalb wurde nichts gespeichert.",
+      noFileExported: "Es wurde keine Datei gewählt, deshalb wurde nichts exportiert.",
       saveTooLarge: "Dieses Gerät hat für ein Bild in dieser Größe nicht genug Speicher.",
       cannotEncode: "Dieser Browser kann dieses Format nicht speichern. Wähle unter „Export“ ein anderes.",
       chooseFormat: "Format wählen",
       saveSmaller: ({ width, height }) => `Mit ${width} × ${height} px speichern`,
+      exportSmaller: ({ width, height }) => `Mit ${width} × ${height} px exportieren`,
+      smallerInExport: "Unter „Export“ kannst du für eine eigene Datei eine kleinere Größe wählen.",
 
       canvas: "Bild. Die Pfeiltasten verschieben es, Plus und Minus zoomen.",
       canvasForMarks: "Bild. Enter setzt eine Markierung in die Mitte, die Pfeiltasten verschieben das Bild, Plus und Minus zoomen.",
@@ -402,6 +444,7 @@ const messages = i18n.define({
       fontKept: "Der Text hat noch seine alte Schrift.",
       keepOldFont: "Alte Schrift behalten",
       saveOldFont: "Mit alter Schrift speichern",
+      exportOldFont: "Mit alter Schrift exportieren",
       chooseOtherFont: "Wähle eine andere Schrift oder versuche es noch einmal.",
       fontsIncomplete: "Einige Schriften konnten nicht geladen werden. Wähle eine, um es noch einmal zu versuchen.",
       fontMissing: "Die Schrift eines Textes konnte nicht geladen werden. Prüfe deine Verbindung und versuche es noch einmal.",
@@ -448,15 +491,15 @@ const messages = i18n.define({
       height: "Höhe",
       widthAndHeight: "Breite und Höhe",
       insideBoth: "passt in beide",
+      fileName: "Dateiname",
       sizeWrong: ({ longest }) => `Gib eine ganze Zahl von 1 bis ${longest.toLocaleString("de")} ein.`,
-      result: ({ width, height }) => `Das gespeicherte Bild hat ${width} × ${height} px.`,
+      result: ({ width, height }) => `Die Datei hat ${width} × ${height} px.`,
 
       formatJpeg: "klein, für Fotos",
       formatPng: "verlustfrei, groß",
       formatWebp: "klein, modern",
 
       keysAreas: "Zuschnitt, Anpassen, Markieren, Export",
-      keysSave: "Speichern",
       keysBefore: "Halten zeigt das Foto vorher",
       keysPan: "Halten und ziehen verschiebt das Bild",
       keysFull: "Jeder Pixel (100 %)",
@@ -477,4 +520,25 @@ export const useMessages = (): (() => EditorMessages) => {
   const locale = useLocale();
   return () => messagesFor(locale());
 };
+/** What a person reads about a save, or about an export that is no save because the caller can store the photo. */
+export const wordsOf = (t: EditorMessages, isSave: boolean) =>
+  isSave
+    ? {
+        running: t.saving,
+        done: t.saved,
+        doneOther: t.savedOther,
+        failed: t.notSaved,
+        failedOther: t.notSavedOther,
+        smaller: t.saveSmaller,
+        inOldFont: t.saveOldFont,
+      }
+    : {
+        running: t.exporting,
+        done: t.exported,
+        doneOther: t.exportedOther,
+        failed: t.notExported,
+        failedOther: t.notExportedOther,
+        smaller: t.exportSmaller,
+        inOldFont: t.exportOldFont,
+      };
 export const checkMessages = () => messages.check();

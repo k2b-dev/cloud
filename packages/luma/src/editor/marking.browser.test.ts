@@ -418,12 +418,12 @@ describe(`marks in the photo editor (${browserName})`, () => {
     expect(await notice.count()).toBe(0);
     await button(page, "Hide Rectangle 1").click();
     await shows(page, [60, 60, 90, 90]);
-    // It stands above the button that saves, and in short beside the name in every other area.
+    // It stands in short beside the name, where "Save" is, and above the button that exports as well.
     const note = page.locator(".luma-facts").getByText("Without hidden marks");
     for (const key of ["1", "2", "3", "4"]) {
       await page.keyboard.press(key);
-      await (key === "4" ? notice : note).waitFor();
-      expect(await page.getByText(/hidden marks/i).count()).toBe(1);
+      await note.waitFor();
+      expect([key, await notice.count()]).toEqual([key, key === "4" ? 1 : 0]);
     }
     await page.keyboard.press("3");
     await save(page);
@@ -1476,7 +1476,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
   test("in a dialog, Escape takes back the text and the selection before it closes anything", async () => {
     const { page, errors } = await open({}, { place: "dialog" });
     const editor = page.locator(".luma-editor");
-    const question = page.getByRole("alertdialog");
+    const question = page.getByRole("dialog", { name: "Save changes?" });
     const field = page.getByRole("textbox", { name: "Text on the picture" });
     await page.keyboard.press("s");
     await drag(page, [0.2, 0.2], [0.6, 0.6]);

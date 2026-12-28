@@ -1,48 +1,16 @@
 import { Icon, tipText } from "@k2b/ui/v2";
-import { createEffect, createMemo, createRenderEffect, createSignal, type JSX, mapArray, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, mapArray, on, onCleanup, onMount, Show } from "solid-js";
 import { useMessages } from "./messages";
 import type { PhotoKey } from "./photos";
 import type { Pictures } from "./pictures";
-import { SmallPicture } from "./SmallPicture";
 import { columnsIn, type StripPlace, tileCorner, tilesInSight } from "./stripWindow";
+import { TilePicture } from "./TilePicture";
 
 /** So much of the strip fades at a side where more pictures follow. The one with the focus stays clear of it. */
 const fade = 44;
 /** The place that adds pictures. An `id` of the caller can be any text. */
 const add = Symbol("add");
 type Stop = PhotoKey | typeof add;
-
-/** The small picture of a photo that is there. It is drawn from the file. */
-const DrawnPicture = (props: { source: Blob; pictures: Pictures }) => {
-  const { source, pictures } = props;
-  onMount(() => pictures.thumbs.see(source, true));
-  onCleanup(() => pictures.thumbs.see(source, false));
-  /** The same small picture may stand in two places at once, so each one draws its own copy. */
-  const copy = (from: HTMLCanvasElement) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = from.width;
-    canvas.height = from.height;
-    canvas.getContext("2d")?.drawImage(from, 0, 0);
-    return canvas;
-  };
-  return (
-    <Show keyed when={pictures.thumbs.of(source)}>
-      {(small) => (small === "failed" ? <Icon name="photo-off" /> : copy(small))}
-    </Show>
-  );
-};
-/** The small picture that the caller has. Its place stays quiet where there is none. */
-const GivenPicture = (props: { address?: string }) => {
-  const [isFailed, setFailed] = createSignal(false);
-  // The same address in a new list changes nothing. Another one, such as after a save, is another try.
-  const address = createMemo(() => props.address);
-  createRenderEffect(on(address, () => setFailed(false), { defer: true }));
-  return (
-    <Show when={!isFailed() && address()} fallback={<Icon name="photo" />}>
-      {(address) => <SmallPicture address={address()} onFailed={() => setFailed(true)} />}
-    </Show>
-  );
-};
 
 type TileProps = {
   key: PhotoKey;
@@ -59,15 +27,15 @@ const Tile = (props: TileProps) => {
   const isOpen = () => pictures.shown().key === key;
   const edits = () => pictures.edits(key);
   const says = () => {
-    const [failed, unsaved] = [edits()?.saving.failure(), edits()?.session.unsaved()];
-    const state = failed ? t().pictureFailed : unsaved ? t().pictureUnsaved : undefined;
-    return [pictures.nameOf(key), isOpen() && t().pictureOpen, state].filter(Boolean).join(", ");
+    const [notSaved, notExported, unsaved] = [
+      edits()?.main().failure(),
+      edits()?.canSave() && edits()?.exporting.failure(),
+      edits()?.session.unsaved(),
+    ];
+    const state = notSaved ? t().pictureFailed : unsaved && t().pictureUnsaved;
+    return [pictures.nameOf(key), isOpen() && t().pictureOpen, state, notExported && t().pictureNotExported].filter(Boolean).join(", ");
   };
-  /** The address, as long as the photo is in the list. */
-  const thumbnail = () => {
-    const photo = pictures.find(key);
-    return photo?.source ? undefined : photo?.thumbnail;
-  };
+  const isFailed = () => edits()?.saving.failure() !== undefined || edits()?.exporting.failure() !== undefined;
   return (
     <button
       ref={props.ref}
@@ -82,9 +50,9 @@ const Tile = (props: TileProps) => {
         pictures.choose(key);
       }}
     >
-      {typeof key === "string" ? <GivenPicture address={thumbnail()} /> : <DrawnPicture source={key} pictures={pictures} />}
-      <Show when={edits()?.saving.failure() || edits()?.session.unsaved()}>
-        <span class="luma-dot" data-failed={edits()?.saving.failure() ? "" : undefined} />
+      <TilePicture photo={key} pictures={pictures} />
+      <Show when={isFailed() || edits()?.session.unsaved()}>
+        <span class="luma-dot" data-failed={isFailed() ? "" : undefined} />
       </Show>
     </button>
   );

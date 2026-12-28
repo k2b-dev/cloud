@@ -4,6 +4,7 @@ import { batch, createEffect, createMemo, createSignal } from "solid-js";
 import { fitEdge, outputSize } from "../geometry";
 import type { Photo } from "../photo";
 import type { SaveFormat } from "../save";
+import { asFileStem, endingOf } from "./fileName";
 import type { Session } from "./session";
 
 export type OutputSettings = {
@@ -28,17 +29,25 @@ const fieldsOf: Record<SizeChoice, readonly SizeField[]> = {
 const usualQuality = 0.9;
 
 /**
- * Format, quality and size of the file. What stands in a field for the size counts at once and not only when the person
+ * Name, format, quality and size of the file that a person exports. What stands in a field for the size counts at once and not only when the person
  * leaves the field: WebKit leaves it without a word when the area changes or a button is pressed. A text that is no size of
- * this picture stays there, is named, and `ready` holds back the save. Whether it is one depends on the crop, so the size
+ * this picture stays there, is named, and `ready` holds back the export. Whether it is one depends on the crop, so the size
  * in use always comes from the text that stands there and never from a copy of it.
  */
 export const createOutput = (
   photo: Photo,
   session: Session,
-  own: SaveFormat,
-  /** Whether the person sees the settings of this photo. */
-  isShown: () => boolean,
+  {
+    own,
+    photoName,
+    isShown,
+  }: {
+    /** The format of the photo, or the one that it gets because no browser can write its own. */
+    own: SaveFormat;
+    photoName: () => string;
+    /** Whether the person sees the settings of this photo. */
+    isShown: () => boolean;
+  },
 ) => {
   const locale = useLocale();
   const [chosen, setChosen] = createSignal<Omit<OutputSettings, "maxEdge">>({ quality: usualQuality });
@@ -49,7 +58,7 @@ export const createOutput = (
   const [limits, setLimits] = createSignal<Partial<Record<SizeField, number>>>({});
   /** The text of a field while the person writes, and as long as it is no size of the picture. */
   const [typed, setTyped] = createSignal<Partial<Record<SizeField, string>>>({});
-  /** The field that still has to be shown and take the focus, because a save found the mistake in it. */
+  /** The field that still has to be shown and take the focus, because an export found the mistake in it. */
   const [pointedAt, pointAt] = createSignal<SizeField>();
 
   const measured = (size: { width: number; height: number }) => ({ ...size, edge: Math.max(size.width, size.height) });
@@ -94,9 +103,27 @@ export const createOutput = (
       setTyped((typed) => ({ ...typed, [field]: undefined }));
     });
   };
+  /** The name that the person chose, and the text of its field while they write. Without one, it is that of the photo. */
+  const [named, setNamed] = createSignal<string>();
+  const [written, setWritten] = createSignal<string>();
+  const usualName = createMemo(() => asFileStem(photoName()) || "photo");
+  const stem = () => {
+    const text = written();
+    return (text === undefined ? named() : asFileStem(text)) || usualName();
+  };
+  /** The person is done with the name, which then stands there as it is used. An empty one is that of the photo again. */
+  const finishName = () => {
+    if (written() === undefined) return;
+    batch(() => {
+      setNamed(stem() === usualName() ? undefined : stem());
+      setWritten(undefined);
+    });
+  };
   // A size that was too large fits after the crop became wider, also while the field is not shown.
   createEffect(() => {
-    if (!isShown()) for (const field of fields()) finish(field);
+    if (isShown()) return;
+    for (const field of fields()) finish(field);
+    finishName();
   });
 
   const limitTo = (next: SizeChoice, lengths: Partial<Record<SizeField, number>>) =>
@@ -113,16 +140,39 @@ export const createOutput = (
     limitTo(next, Object.fromEntries(fieldsOf[next].filter((field) => now(field) < full()[field]).map((field) => [field, now(field)])));
   };
 
+  const format = () => settings().format ?? own;
+  const ending = () => endingOf(format());
+
   return {
     settings,
     change,
     own,
-    /** The format that is saved now. */
-    format: () => settings().format ?? own,
-    /** Size of the file that is saved now. */
+    /** The format that is exported now. */
+    format,
+    /** Size of the file that is exported now. */
     result,
-    /** Says which file is saved now. Two settings with the same file, such as "Original (JPEG)" and "JPEG", are the same. */
-    file: () => JSON.stringify([settings().format ?? own, settings().quality, result()]),
+    /** Size of the photo as it is shown, with every pixel. */
+    full,
+    name: {
+      /** What stands in the field. */
+      text: () => written() ?? stem(),
+      type: (text: string) => void setWritten(text),
+      finish: finishName,
+      /** Goes back to the name from before the person wrote. Whether there was something to take back. */
+      takeBack: () => {
+        const isChanged = written() !== undefined && written() !== (named() ?? usualName());
+        setWritten(undefined);
+        return isChanged;
+      },
+      ending,
+      /** The whole name of the file. */
+      full: () => `${stem()}${ending()}`,
+    },
+    /**
+     * Says which file is exported now, or nothing while a number is no size of the picture. Two settings with the same file, such
+     * as "Original (JPEG)" and "JPEG", are the same.
+     */
+    file: () => (isWrong() ? undefined : JSON.stringify([stem(), format(), settings().quality, result()])),
     size: {
       choice,
       choose,
@@ -140,8 +190,8 @@ export const createOutput = (
       /** The field has the focus now. */
       reached: () => void pointAt(undefined),
     },
-    /** Whether the person chose nothing: the format of the photo, the usual quality, and every pixel. */
-    isUsual: () => settings().quality === usualQuality && (settings().format ?? own) === own && !isWrong() && isFull(),
+    /** Whether the person chose nothing: the name and the format of the photo, the usual quality, and every pixel. */
+    isUsual: () => stem() === usualName() && settings().quality === usualQuality && format() === own && !isWrong() && isFull(),
     /** Whether the settings can be used as they stand. If not, it shows where the mistake is. */
     ready: () => {
       const wrong = wrongField();

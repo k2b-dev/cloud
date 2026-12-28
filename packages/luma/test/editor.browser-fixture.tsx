@@ -3,8 +3,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { Button, Dialog } from "@k2b/ui/v2";
 import { createSignal, lazy, Match, Show, Suspense, Switch } from "solid-js";
 import { render } from "solid-js/web";
-import type { SavedPhoto } from "../src";
-import type { EditorPhoto, PhotoEditorHandle, PhotoKey, RemotePhoto, SavePhoto } from "../src/editor";
+import type { EditorPhoto, PhotoEditorHandle, PhotoKey, RemotePhoto, SavePhoto, StoredPhoto } from "../src/editor";
 
 // The page of a caller. It loads the editor only when a person opens it, and keeps what the editor hands over.
 const PhotoEditor = lazy(async () => ({ default: (await import("../src/editor")).PhotoEditor }));
@@ -27,20 +26,26 @@ const folder = ({ to, from = 1, size, thumbnails = true, originalType }: Folder)
     };
   });
 
+type Answer = "take" | "refuse" | "wait";
 const host = {
   folder,
-  saved: [] as SavedPhoto[],
+  /** What the page got to store. */
+  saved: [] as StoredPhoto[],
   /** The name of the photo that each saved file belongs to. */
   savedAs: [] as (string | undefined)[],
   /** The photo as the caller handed it over, for the last file. */
   savedFor: undefined as EditorPhoto | undefined,
   kept: 0,
   closed: 0,
-  /** What the caller does with the next file: it takes it, refuses it, or takes it once `release` is called. */
-  answer: "take" as "take" | "refuse" | "wait",
+  /** What the caller does with the next photo: it takes it, refuses it, or takes it once `release` is called. */
+  answer: "take" as Answer,
   /** Another answer for some photos, by their name. */
-  answers: {} as Record<string, "take" | "refuse" | "wait">,
+  answers: {} as Record<string, Answer>,
   release: () => {},
+  /** The files that a person got, with "picker" in the query, and what the person or the disk does with the next one. */
+  files: [] as { name: string; blob: Blob; width: number; height: number }[],
+  picks: "take" as Answer | "cancel",
+  goOn: () => {},
   signal: undefined as AbortSignal | undefined,
   handle: undefined as PhotoEditorHandle | undefined,
   /** Opens a file by its name, or a file that the test made. */
@@ -59,6 +64,18 @@ declare global {
 window.host = host;
 
 const query = new URLSearchParams(location.search);
+// A browser that asks the person for the place of a file. Without it, a file is a download, which a test can only count.
+if (query.has("picker"))
+  window.showSaveFilePicker = async ({ suggestedName }) => {
+    if (host.picks === "cancel") throw new DOMException("closed", "AbortError");
+    const write = async (blob: Blob) => {
+      const { width, height } = await createImageBitmap(blob);
+      host.files.push({ name: suggestedName, blob, width, height });
+      if (host.picks === "refuse") throw new Error("The disk is full");
+      if (host.picks === "wait") await new Promise<void>((resolve) => (host.goOn = resolve));
+    };
+    return { createWritable: async () => ({ write, close: async () => {}, abort: async () => {} }) } as unknown as FileSystemFileHandle;
+  };
 const load = async (name: string) => (await fetch(`/files/${name}`)).blob();
 
 const App = () => {
@@ -94,7 +111,7 @@ const App = () => {
           <PhotoEditor
             photos={photos()}
             first={opensWith()}
-            onSave={save}
+            onSave={query.has("exports") ? undefined : save}
             onAdd={query.has("add") ? () => void host.added++ : undefined}
             onClose={() => {
               host.closed++;
