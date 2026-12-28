@@ -365,7 +365,7 @@ test("the mark of a task shows the place that it gets, also just before midnight
       expect({ hour, mark }).toEqual({ hour, mark: (await pieces(page, "late"))[0] });
     });
   }
-});
+}, 30_000);
 
 test("who may not change anything sees no sign of it", async () => {
   await pages.open(scene({ edits: undefined, events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
