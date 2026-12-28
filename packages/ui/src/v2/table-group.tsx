@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
 import { ActionButton } from "./button";
 import { Icon } from "./marks";
+import { controlsOf, nameOf, uniqueName } from "./row-focus";
 import type { Action } from "./types";
 
 /** A run of adjacent items. Count describes the whole group, including any pages still to load. */
@@ -104,19 +105,29 @@ function revealGroup(event: FocusEvent & { currentTarget: HTMLSpanElement }) {
 export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<typeof createGroupFolds>; held?: boolean }) => {
   const id = createUniqueId();
   let label: HTMLSpanElement | undefined;
-  const controls = () => [...(label?.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]") ?? [])];
   let refocusing = false;
   // A new page or a changed count hands this row a new group, and a linked head is drawn anew. Keyboard focus on
-  // a control of the head goes to the same control of the new drawing, without moving the list.
+  // a control of the head goes to the same control of the new drawing, without moving the list. The same control
+  // has the same element, role, name and address, as the only one of the head; else the focus goes to none.
   const head = createMemo(() => {
-    const focused = controls().findIndex((control) => control === document.activeElement);
-    if (focused >= 0)
-      queueMicrotask(() => {
-        if (document.activeElement !== document.body) return;
-        refocusing = true;
-        controls()[focused]?.focus({ preventScroll: true });
-        refocusing = false;
-      });
+    const box = label;
+    const active = box && document.activeElement;
+    if (box && active instanceof HTMLElement && box.contains(active)) {
+      const name = nameOf(active);
+      const href = active.getAttribute("href");
+      const match = () =>
+        uniqueName(
+          controlsOf(box).filter((each) => each.getAttribute("href") === href),
+          name,
+        );
+      if (match() === active)
+        queueMicrotask(() => {
+          if (document.activeElement !== document.body) return;
+          refocusing = true;
+          match()?.focus({ preventScroll: true });
+          refocusing = false;
+        });
+    }
     return props.group.head();
   });
   const plain = () => typeof head() === "string" || typeof head() === "number";
