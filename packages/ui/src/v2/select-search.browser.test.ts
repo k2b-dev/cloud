@@ -1209,8 +1209,8 @@ for (const width of [1440, 390])
     }, 60_000);
 
 // A press can come before the next frame. A list that stands elsewhere until then lets it through to what lies below.
+// A field with chips grows by a line on a phone, and its list goes with it.
 for (const width of [1440, 390])
-  // a field with chips grows by a line on a phone, and its list goes with it
   for (const [title, which] of Object.entries(staying))
     if (which !== staying["several people"] || width === 1440)
       test(`${title}, ${width} px: the open list never leaves its place when a choice empties the text`, async () => {
