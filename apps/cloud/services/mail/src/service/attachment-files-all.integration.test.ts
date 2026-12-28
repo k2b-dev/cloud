@@ -29,6 +29,7 @@ const suite = suiteFor("database", "nats", "valkey");
 
 type Entry = FileProviderEntry & FileProviderEntryPreview;
 type Plan = {
+  "Node Type"?: string;
   "Relation Name"?: string;
   "Index Name"?: string;
   "Actual Rows"?: number;
@@ -526,6 +527,11 @@ suite("All files and recent files of Mail", () => {
         ["sender_domain", "b.example", "x@ab.example", [], false],
         ["sender_domain", "b.example", "x@b.example.org", [], false],
         ["sender_domain", "b.example", "", [], false],
+        ["sender_domain", "b.example", "b.example", [], false],
+        ["sender_domain", "b.example", "www.b.example", [], false],
+        ["sender_domain", "b.example", "x@", [], false],
+        ["sender_domain", "b.example", "x@c.example@b.example", [], true],
+        ["sender_domain", "b.example", "x@b.example@c.example", [], false],
         ["sender_address", "x@b.example", "x@b.example", [], true],
         ["sender_address", "x@b.example", "y@b.example", [], false],
         ["link_domain", "b.example", "", ["c.example", "www.b.example"], true],
@@ -663,6 +669,30 @@ suite("All files and recent files of Mail", () => {
       ["conversation_assignees", 3_020],
     ] as const)
       expect({ table, few: rowsRead(walked, table) <= most }).toEqual({ table, few: true });
+
+    // All the newest files of a mailbox can come from one blocked domain. A page passes them without reading the rules
+    // again for each of them. With few folders, PostgreSQL once built a hash of the message's folders for each file.
+    const blocked = `bulk-${suffix}.example`;
+    await sql`UPDATE mail.attachment_files SET sender_email = ${`news@mail.${blocked}`}, internal_date = '2026-04-01' WHERE filename LIKE 'bulk-%'`;
+    await sql`
+      INSERT INTO mail.folders (short_id, remote_resource_id, stable_key, name, role, sync_status)
+      SELECT 'F' || lpad(g::text, 5, '0'), folder.remote_resource_id, 'more-' || g, 'More', 'other', 'current'
+      FROM mail.folders folder, generate_series(1, 18) g WHERE folder.id = ${support.folderId}::uuid
+    `;
+    const [rule] = await sql<{ id: string }[]>`
+      INSERT INTO mail.security_policies (disposition, target, value) VALUES ('deny', 'sender_domain', ${blocked}) RETURNING id
+    `;
+    try {
+      for (const table of ["attachment_files", "folders"]) await sql.unsafe(`ANALYZE mail.${table}`);
+      const [rules] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM mail.security_policies`;
+      const passed = await explain(attachmentFileQueries.all(access, { query: null, cursor: null, limit: 3 }));
+      expect(rowsRead(passed, "attachment_files")).toBeGreaterThan(3000);
+      // Once for each of the three targets.
+      expect(rowsRead(passed, "security_policies")).toBeLessThanOrEqual(3 * rules!.count);
+      expect(passed.filter((node) => node["Node Type"] === "Hash" && (node["Actual Loops"] ?? 0) > 1)).toEqual([]);
+    } finally {
+      await sql`DELETE FROM mail.security_policies WHERE id = ${rule!.id}::uuid`;
+    }
 
     // 3,000 files of one moment page without a gap or a repeat.
     const files = await walk("owner", { parent: ALL_FILES, query: "bulk-", limit: 100 });

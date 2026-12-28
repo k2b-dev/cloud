@@ -126,24 +126,28 @@ const deniedDomain = (domain: SqlFragment, target: SqlFragment) =>
 /**
  * The reader opens no links or attachments of a message an enabled deny rule matches by sender address, sender domain
  * or link domain, unless Cloud sent it itself (`assessMessages` in `security.ts`); the source leaves those files out.
- * No rule for a target and a sender without a domain compare as NULL, which matches nothing.
+ * No rule for a target compares as NULL, which matches nothing.
+ *
+ * All newest files can come from one blocked sender, and a page checks them one by one. So the rules are read once, and
+ * the role of a folder is a value of its own: as a plain join, PostgreSQL may read all folders again for every file.
  */
 const linksDisabled = () => sql`
   COALESCE(
     f.sender_email = ANY(${denied(sql`'sender_address'`)})
-      OR ${deniedDomain(sql`substring(f.sender_email from '@([^@]+)$')`, sql`'sender_domain'`)}
+      OR (strpos(f.sender_email, '@') > 0 AND ${deniedDomain(sql`split_part(f.sender_email, '@', -1)`, sql`'sender_domain'`)})
       OR EXISTS (SELECT 1 FROM unnest(f.link_domains) AS link(domain) WHERE ${deniedDomain(sql`link.domain`, sql`'link_domain'`)}),
     false
   )
   AND NOT EXISTS (SELECT 1 FROM mail.outbox_submissions submission WHERE submission.message_id = f.message_id)
   AND NOT EXISTS (
-    SELECT 1
-    FROM mail.message_placements outgoing
-    JOIN mail.folders folder ON folder.id = outgoing.folder_id
-    JOIN mail.remote_resources resource ON resource.id = folder.remote_resource_id
-    LEFT JOIN mail.folder_role_overrides override ON override.mailbox_id = resource.mailbox_id AND override.folder_id = folder.id
-    WHERE outgoing.message_id = f.message_id AND outgoing.deleted_at IS NULL
-      AND COALESCE(override.role, folder.role) IN ('sent', 'drafts')
+    SELECT 1 FROM mail.message_placements outgoing
+    WHERE outgoing.message_id = f.message_id AND outgoing.deleted_at IS NULL AND (
+      SELECT COALESCE(override.role, folder.role)
+      FROM mail.folders folder
+      JOIN mail.remote_resources resource ON resource.id = folder.remote_resource_id
+      LEFT JOIN mail.folder_role_overrides override ON override.mailbox_id = resource.mailbox_id AND override.folder_id = folder.id
+      WHERE folder.id = outgoing.folder_id
+    ) IN ('sent', 'drafts')
   )
 `;
 
