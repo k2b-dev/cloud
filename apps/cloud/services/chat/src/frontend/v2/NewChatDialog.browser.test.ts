@@ -863,3 +863,90 @@ test("a guest who contacts somebody can take them out and choose them again", as
     await close();
   }
 }, 60_000);
+
+/**
+ * Searches each name and presses its row twice in the same place, with the pauses of a double click, while the directory
+ * answers at once, soon and late.
+ */
+const doubleClicks = async (page: Page, view: View, field: Locator, names: readonly string[], first: string) => {
+  let late = 0;
+  await page.route("**/api/accounts/entities*", async (route) => {
+    if (late && !new URL(route.request().url()).searchParams.get("search")) await new Promise((done) => setTimeout(done, late));
+    await route.fallback();
+  });
+  await field.click();
+  await option(page, first).waitFor();
+  for (const [index, name] of names.entries()) {
+    late = [0, 40, 400][Math.floor(index / 4)]!;
+    await field.fill(name);
+    await option(page, first).waitFor({ state: "detached" });
+    await option(page, name).waitFor();
+    await settled(page);
+    const { x, y, width, height } = (await option(page, name).boundingBox())!;
+    const press = () => {
+      const at = [x + width / 2, y + height / 2] as const;
+      return view.width < 600 ? page.touchscreen.tap(...at) : page.mouse.click(...at);
+    };
+    await press();
+    const pause = [0, 80, 150, 300][index % 4]!;
+    if (pause) await page.waitForTimeout(pause);
+    await press();
+    await option(page, first).waitFor();
+    expect(await field.getAttribute("placeholder")).toBe(names.slice(0, index + 1).join(", "));
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("listbox").waitFor({ state: "detached" });
+};
+
+for (const view of [desktop, phone]) {
+  test(`${view.width} px: a double click on a person found adds them once and nobody else to the new chat`, async () => {
+    const { page, dialog, people, startChat, errors, close } = await open(view);
+    try {
+      const found = directory.slice(120, 132);
+      await doubleClicks(
+        page,
+        view,
+        people,
+        found.map((person) => person.name),
+        "Ada Albers",
+      );
+      const body = await created(page, dialog, () => startChat.click());
+      expect(body.members).toEqual(found.map((person) => ({ type: "user", userId: person.id })));
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  test(`${view.width} px: a double click on a group found offers the channel to it alone`, async () => {
+    const halls = Array.from({ length: 12 }, (_, index) => ({ id: id("d", index + 1), name: `Halle ${index + 11}`, size: 5 }));
+    for (const hall of halls) harness.addGroup(hall);
+    const { page, dialog, channel, audience, name, about, createChannel, t, errors, close } = await open(view);
+    try {
+      await channel.check();
+      await doubleClicks(
+        page,
+        view,
+        audience,
+        halls.map((hall) => hall.name),
+        t.everyone,
+      );
+      await name.fill("Hallen");
+      await about.fill("Alles aus den Hallen");
+      await page.waitForFunction(
+        (label) =>
+          [...document.querySelectorAll("button")].some(
+            (button) => button.textContent?.includes(label) && button.getAttribute("aria-disabled") !== "true",
+          ),
+        t.createChannel,
+      );
+      const body = await created(page, dialog, () => createChannel.click());
+      expect(body.discovery.map((entry: { principal: unknown }) => entry.principal)).toEqual(
+        halls.map((hall) => ({ type: "group", groupId: hall.id })),
+      );
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+}

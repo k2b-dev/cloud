@@ -1,0 +1,65 @@
+/**
+ * How long a press in the place of the row just taken still means that row. A double click lasts up to 500 ms (the
+ * default of Windows, the longest of the common systems), and nobody reads a row that just came and presses it sooner.
+ * It counts only in that place: a press on any other row is never held back.
+ */
+const AGAIN_MS = 500;
+
+type Press = { row?: Element; box?: DOMRect; late: boolean };
+
+const rowOf = ({ target }: Event) => (target instanceof Element && target.closest('[role="option"]')) || undefined;
+const inside = (box: DOMRect | undefined, { clientX, clientY }: MouseEvent) =>
+  !!box && clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom;
+
+/**
+ * The presses on a list that a choice changes. The pointer rests while other rows come, so the second press of a double
+ * click would take one of them, which nobody chose. What a person saw when they pressed down counts.
+ */
+export const watchPresses = () => {
+  let down: Press | undefined;
+  let taken: Press | undefined;
+  /** The place of the row that changed the list, and since when the rows of now stand there. */
+  let last: { box?: DOMRect; since: number } | undefined;
+  const press = (event: PointerEvent) => {
+    const row = rowOf(event);
+    const late = !!last && inside(last.box, event) && performance.now() - last.since < AGAIN_MS;
+    down = { row, box: row?.getBoundingClientRect(), late };
+  };
+  const cancel = () => {
+    down = undefined;
+  };
+  const click = (event: MouseEvent) => {
+    // a key, or the click passed on below
+    if (!event.isTrusted || !down) return;
+    const pressed = down;
+    down = undefined;
+    const late = pressed.late || (!!last && event.detail > 1);
+    const moved = pressed.row !== rowOf(event);
+    if (late || moved) event.stopPropagation();
+    if (late) return;
+    last = undefined;
+    taken = pressed;
+    // the rows moved during the press: let go in the same place, it still means the row it began on
+    if (moved && inside(pressed.box, event) && pressed.row?.isConnected && pressed.row instanceof HTMLElement) pressed.row.click();
+  };
+  return {
+    watch: (list: HTMLElement) => {
+      list.addEventListener("pointerdown", press, true);
+      list.addEventListener("pointercancel", cancel, true);
+      list.addEventListener("click", click, true);
+    },
+    /** The choice of this press changes the list. */
+    changes: () => {
+      last = taken && { box: taken.box, since: performance.now() };
+      taken = undefined;
+    },
+    /** Other rows stand in the list now. */
+    changed: () => {
+      if (last) last.since = performance.now();
+    },
+    /** The person typed or closed the list: what comes now is new to them. */
+    forget: () => {
+      last = undefined;
+    },
+  };
+};

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, pageErrors, settled, touchTargetMin } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Scene } from "../../test/v2-select-search.fixture";
@@ -1115,3 +1115,181 @@ test("a press on a plain Select or a Picker while the browser turns idle opens i
     await page.getByRole("option", { name: "Ada Alt" }).waitFor();
   });
 }, 30_000);
+
+// A choice empties the text, and other rows come under the resting pointer. The second press of a double click means
+// nobody there (review of #7152: it added a person whom nobody chose).
+type Point = { x: number; y: number };
+/** The hundred people of the fixture, by name. */
+const everybody = ["Ada", "Ben", "Clara", "Dario", "Edda", "Finn", "Greta", "Henri", "Ida", "Jonas"].flatMap((given) =>
+  ["Alt", "Brandt", "Conrad", "Dörr", "Engel", "Falk", "Gruber", "Haas", "Ilić", "Jung"].map((family) => `${given} ${family}`),
+);
+const pressAt = (page: Page, touch: boolean, { x, y }: Point) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+const middle = async (row: Locator): Promise<Point> => {
+  await row.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await row.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
+};
+const staying = {
+  line: { scene: "line", name: "Personen", local: false },
+  picker: { scene: "picker", name: "Team", local: false },
+  "several people": { scene: "entered", name: "Zuständig", local: false },
+  "its own options": { scene: "long", name: "Themen", local: true },
+} as const satisfies Record<string, { scene: Scene; name: string; local: boolean }>;
+type Staying = (typeof staying)[keyof typeof staying];
+/** Opens the list and gives the field, what it holds, and the way to search in it. */
+const enter = async (page: Page, { scene, name }: Staying) => {
+  if (scene === "picker") await page.getByRole("button", { name: /Team/ }).click();
+  const input = scene === "picker" ? page.locator(".k2-picker").getByRole("combobox") : field(page, name);
+  if (scene !== "picker") await input.click();
+  await page.getByRole("option").first().waitFor();
+  const holds = async () => {
+    if (scene === "line")
+      return ((await input.getAttribute("placeholder")) ?? "").split(", ").filter((each) => each !== "Personen auswählen");
+    return scene === "picker" ? page.locator(".k2-picker .k2-chip-text").allTextContents() : chips(page, name);
+  };
+  /** The middle of the only row that matches. */
+  const find = async (text: string) => {
+    await input.fill(text);
+    const row = page.getByRole("option", { name: text, exact: true });
+    await row.waitFor();
+    await page.waitForFunction((words) => {
+      const rows = [...document.querySelectorAll('[role="option"]')].filter((each) => each.checkVisibility({ visibilityProperty: true }));
+      return rows.length === 1 && rows[0]!.getAttribute("aria-label") === words;
+    }, text);
+    await settled(page);
+    return middle(row);
+  };
+  /** The list has started over with the first entries. */
+  const again = async (text: string) => {
+    await page.waitForFunction((words) => {
+      const rows = [...document.querySelectorAll('[role="option"]')].filter((each) => each.checkVisibility({ visibilityProperty: true }));
+      return rows.length > 1 && rows.some((row) => row.getAttribute("aria-label") !== words);
+    }, text);
+  };
+  return { input, holds, find, again };
+};
+
+for (const width of [1440, 390])
+  for (const [title, which] of Object.entries(staying))
+    test(`${title}, ${width} px: a double click on what a search found takes it once, and nobody else`, async () => {
+      const touch = width === 390;
+      await withPage({ scene: which.scene, width, touch }, async (page) => {
+        const { holds, find, again } = await enter(page, which);
+        const expected = await holds();
+        let next = 0;
+        for (const answer of which.local ? [0] : [0, 40, 400])
+          for (const gap of [0, 80, 150, 300, "with the rows"] as const) {
+            next += 1;
+            const name = which.local ? `Thema ${20 + next}` : everybody[60 + next]!;
+            await page.evaluate(() => {
+              window.__k2LoadMs = 0;
+            });
+            const at = await find(name);
+            await page.evaluate((ms) => {
+              window.__k2LoadMs = ms;
+            }, answer);
+            await pressAt(page, touch, at);
+            if (gap === "with the rows") await again(name);
+            else if (gap) await page.waitForTimeout(gap);
+            await pressAt(page, touch, at);
+            await again(name);
+            await settled(page);
+            expected.push(name);
+            expect({ answer, gap, holds: await holds() }).toEqual({ answer, gap, holds: expected });
+          }
+      });
+    }, 60_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: whoever moves to other rows and presses them at once gets each of them`, async () => {
+    const touch = width === 390;
+    await withPage({ scene: "line", width, touch }, async (page) => {
+      const { holds, find, again } = await enter(page, staying.line);
+      await pressAt(page, touch, await find("Ida Haas"));
+      await again("Ida Haas");
+      const [second, third] = [
+        await middle(page.getByRole("option", { name: "Ada Conrad", exact: true })),
+        await middle(page.getByRole("option", { name: "Ada Engel", exact: true })),
+      ];
+      await pressAt(page, touch, second);
+      await pressAt(page, touch, third);
+      expect(await holds()).toEqual(["Ida Haas", "Ada Conrad", "Ada Engel"]);
+      // two presses on a row that stays where it is mean it twice
+      await pressAt(page, touch, third);
+      await pressAt(page, touch, third);
+      expect(await holds()).toEqual(["Ida Haas", "Ada Conrad", "Ada Engel"]);
+    });
+  }, 30_000);
+
+test("the row a person pressed down on counts, also when other rows come before they let go", async () => {
+  await withPage({ scene: "line" }, async (page) => {
+    const { input, holds, find } = await enter(page, staying.line);
+    const at = await find("Ada Falk");
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    // the first entries come back, and Ada Falk stands further down
+    await input.evaluate((element) => {
+      if (!(element instanceof HTMLInputElement)) return;
+      element.value = "";
+      element.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    });
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+    await settled(page);
+    await page.mouse.up();
+    expect(await holds()).toEqual(["Ada Falk"]);
+    // whoever goes to another row before letting go has changed their mind
+    const other = await middle(page.getByRole("option", { name: "Ada Brandt", exact: true }));
+    await page.mouse.move(other.x, other.y);
+    await page.mouse.down();
+    await page.mouse.move(other.x, other.y + 80);
+    await page.mouse.up();
+    expect(await holds()).toEqual(["Ada Falk"]);
+  });
+}, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: on a random way through the list every press changes the pressed row, and no other`, async () => {
+    const touch = width === 390;
+    // the same way every time
+    let seed = 7152;
+    const below = (count: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % count;
+    };
+    await withPage({ scene: "line", width, touch }, async (page) => {
+      const { holds, find, again } = await enter(page, staying.line);
+      const chosen = new Set<string>();
+      const toggle = (name: string) => {
+        if (!chosen.delete(name)) chosen.add(name);
+      };
+      for (let step = 0; step < 40; step += 1) {
+        let did: string;
+        if (below(2)) {
+          const label = everybody[below(100)]!;
+          const gap = [0, 80, 150, 300][below(4)]!;
+          await page.evaluate((ms) => {
+            window.__k2LoadMs = ms;
+          }, [0, 40, 120][below(3)]!);
+          const at = await find(label);
+          const twice = below(2) === 1;
+          await pressAt(page, touch, at);
+          if (twice) {
+            if (gap) await page.waitForTimeout(gap);
+            await pressAt(page, touch, at);
+          }
+          await again(label);
+          await settled(page);
+          toggle(label);
+          did = `${label}, ${twice ? `twice with ${gap} ms` : "once"}`;
+          // rests until a new press in that place means the new row
+          await page.waitForTimeout(550);
+        } else {
+          const row = page.getByRole("option").nth(below(Math.min(await visibleCount(page.getByRole("option")), 8)));
+          did = (await row.getAttribute("aria-label"))!;
+          await pressAt(page, touch, await middle(row));
+          toggle(did);
+        }
+        expect({ step, did, holds: (await holds()).toSorted() }).toEqual({ step, did, holds: [...chosen].toSorted() });
+      }
+    });
+  }, 90_000);
