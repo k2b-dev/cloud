@@ -557,12 +557,7 @@ const inNotice = (before: string, after: string, text: string) => async (page: P
   await clickBefore(page, before, after);
   await page.keyboard.type(text);
 };
-// While a page still loads, WebKit paints it only from 200 letters on.
-const HEAD = [
-  "# Kopf",
-  "Eingang der Ware am Montag.",
-  "Wer etwas annimmt, zählt die Kisten und schreibt die Zahl auf. ".repeat(4).trim(),
-].join("\n\n");
+const HEAD = "# Kopf\n\nEingang der Ware am Montag.";
 const note = (...blocks: string[]) => [HEAD, ...blocks, "Letzte Zeile."].join("\n\n");
 const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void>, expected: string, saved?: string][] = [
   ...(
@@ -672,17 +667,21 @@ const BLOCK_KINDS: [what: string, block: string, above?: string][] = [
 ];
 for (const [what, block, above = "Satz oben.\nWeg hier"] of BLOCK_KINDS)
   test(`letters for a line that is gone never stand inside the block beside it: ${what}`, async () => {
-    const notes = [`${HEAD}\n\n${above}\n${block}\n\nLetzte Zeile.`, `${HEAD}\n\n${block}\nWeg hier\n\nLetzte Zeile.`];
+    // One line directly above the block, and one directly below it.
+    const given = note(`${above}\n${block}\nUnd dort`);
+    const saved = given.replace(/\n.*Weg hier/, "").replace("\nUnd dort", "");
     const rows = (text: string) => text.split("\n").filter((line) => line);
-    for (const given of notes) {
-      const saved = given.replace(/\n.*Weg hier/, "");
-      for (const now of await Promise.all(MOMENTS.map((moment) => written(moment, inNotice("Weg ", "hier", "Neu Wort."), saved, given)))) {
-        expect(now).toContain(`\n${block}\n`);
-        expect(now).toContain("\n\nNeu Wort.\n\n");
-        expect(rows(now.replace("Neu Wort.", ""))).toEqual(rows(saved));
-      }
+    const act = async (page: Page) => {
+      await inNotice("Weg ", "hier", "Erstes Wort.")(page);
+      await inNotice("Und ", "dort", "Zweites Wort.")(page);
+    };
+    for (const now of await Promise.all(MOMENTS.map((moment) => written(moment, act, saved, given)))) {
+      expect(now).toContain(`\n${block}\n`);
+      expect(now).toContain("\n\nErstes Wort.\n\n");
+      expect(now).toContain("\n\nZweites Wort.\n\n");
+      expect(rows(now.replace("Erstes Wort.", "").replace("Zweites Wort.", ""))).toEqual(rows(saved));
     }
-  }, 60_000);
+  }, 30_000);
 
 const COPIED: [what: string, text: string][] = [
   ["a list", "- eins\n- zwei\n- drei"],
@@ -847,7 +846,6 @@ const SPOTS: [spot: Spot, line: string, typed: string][] = [
 ];
 const EVERY_LINE = [
   "# Einkauf",
-  "Wer etwas annimmt, zählt die Kisten. ".repeat(6).trim(),
   ...["Milch und Brot.", "Zwei Äpfel.", "Links davon.", "Rechts davon.", "Oben eins.", "Unten zwei."],
   "- [ ] Bezahlt\n- Erster Punkt\n- Zweiter Punkt",
   "| Artikel | Lager |\n| --- | --- |\n| Dübel | 7 |",
@@ -870,7 +868,7 @@ test("a click goes to the same letter in every state of the page, beside the tex
 }, 60_000);
 
 /** A note of a few lines, with much white area below it. */
-const SHORT = `# Einkauf\n\nMilch und Brot.\n\n${"Wer etwas annimmt, zählt die Kisten. ".repeat(7).trim()}\n\n- [ ] Bezahlt\n\n## Später\n\nEnde.`;
+const SHORT = "# Einkauf\n\nMilch und Brot.\n\n- [ ] Bezahlt\n\n## Später\n\nEnde.";
 const behindBread = near("Milch und Brot", ".", 60);
 const FIRST_CLICKS: [where: string, given: string, spot: Spot, expected: string, between?: string, states?: readonly string[]][] = [
   ["the white area below a short note", SHORT, white, `${SHORT} Hallo du`],
