@@ -397,7 +397,7 @@ suiteFor(
     for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
   });
 
-  test.each([
+  test.each<{ key: string; scopes: string[] | null }>([
     { key: "with scopes", scopes: ["read", "write"] },
     { key: "without scopes", scopes: null },
   ])("an account of a person with rights of its own shows whose it is and brings nothing of them, key $key", async ({ scopes }) => {
