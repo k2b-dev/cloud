@@ -2,14 +2,23 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import consoleSource from "console-source";
 
+// Garbage counts towards the memory limit of the process, and V8 on its own collects it too late while the content of a
+// large file passes through. So this isolate and that of the script collect at the steps of a file, and only then.
+const collect = globalThis.gc;
+const FILE_STEP = "runtime.file";
+let fileSteps = 0;
+
 export class Cloud extends WorkerEntrypoint {
-  async call(operation, input) {
+  async call(operation, input, body) {
     let result;
+    if (operation === FILE_STEP && fileSteps++ % 8 === 0) collect();
     try {
+      const call = JSON.stringify({ runId: this.ctx.props.runId, operation, input });
       const response = await this.env.BRIDGE.fetch("http://bridge/call", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: this.env.CAPABILITY },
-        body: JSON.stringify({ runId: this.ctx.props.runId, operation, input }),
+        headers: { "Content-Type": "application/json", Authorization: this.env.CAPABILITY, ...(body && { "X-Code-Call": call }) },
+        // The content of a file passes through as a stream, so this process never holds it.
+        body: body ?? call,
       });
       if (!response.ok) throw new Error("runner_bridge_unavailable");
       result = await response.json();
@@ -46,6 +55,15 @@ export default {
         "console.js": consoleSource,
         "entry.js": `import {WorkerEntrypoint} from 'cloudflare:workers';
           import {createCodeConsole} from './console.js';
+          // The script's modules load after this one, so they never see the function.
+          const collect = globalThis.gc;
+          globalThis.gc = undefined;
+          let fileSteps = 0;
+          const collectForFile = () => {
+            // Now and then thoroughly, which also gives free pages back.
+            if (fileSteps++ % 32 === 0) collect({ type: 'major', execution: 'sync', flavor: 'last-resort' });
+            else collect();
+          };
           export default class extends WorkerEntrypoint {
             async fetch(request) {
               const { entrypoint: name, input } = await request.json();
@@ -57,7 +75,10 @@ export default {
                 const bundle = await import('./bundle.js');
                 if (typeof bundle[name] !== 'function') throw new Error('missing_entrypoint');
                 const result = await bundle[name](input, Object.freeze(Object.create(null, {
-                  call: {value: (operation, input) => this.env.cloud.call(operation, input)},
+                  call: {value: (operation, input, body) => {
+                    if (operation === ${JSON.stringify(FILE_STEP)}) collectForFile();
+                    return this.env.cloud.call(operation, input, body);
+                  }},
                   logger: {value: output?.logger},
                 })));
                 if (result?.kind === 'file' && result.body instanceof ReadableStream) {
