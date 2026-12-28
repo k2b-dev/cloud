@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { history, undo } from "@codemirror/commands";
-import { codeFolding, foldEffect, forceParsing } from "@codemirror/language";
+import { codeFolding, foldEffect, foldedRanges, forceParsing } from "@codemirror/language";
 import { EditorSelection, EditorState, type Extension, Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { isServer } from "solid-js/web";
@@ -61,7 +61,8 @@ const open = async (doc: string, extension: Extension, readOnly = false) => {
     source: () => editor.contentDOM.querySelector<HTMLElement>(".cm-block-source-toggle > button"),
     caret: (anchor: number) => editor.dispatch({ selection: { anchor }, userEvent: "select" }),
     /** An edit of somebody else: nobody here moved the caret for it. */
-    theirs: (from: number, to: number, insert = "") => editor.dispatch({ changes: { from, to, insert } }),
+    theirs: (from: number, to: number, insert = "") =>
+      editor.dispatch({ changes: { from, to, insert }, annotations: Transaction.addToHistory.of(false) }),
     type: (text: string) => editor.dispatch(editor.state.replaceSelection(text), { userEvent: "input.type" }),
     above: () => editor.dom.classList.contains("cm-block-above"),
     selected: () => {
@@ -219,7 +220,8 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     const note = await open(`${source}\nBelow`, await extension());
     expect(note.above()).toBe(true);
     note.view.dispatch({ changes: { from: 0, to: source.indexOf("\n") + 1 }, userEvent: "delete.line" });
-    expect(note.text()).toBe(`${source}\nBelow`);
+    expect([note.text(), note.marked()]).toEqual([`${source}\nBelow`, 1]);
+    note.caret(0);
     note.press("Enter");
     expect(note.text()).toBe(`\n${source}\nBelow`);
     expect(note.view.state.selection.main.head).toBe(0);
@@ -361,7 +363,7 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     for (const [caret, keys] of [
       [fold.to + 1, ["Backspace", "ArrowUp", "ArrowLeft"]],
       [fold.from, ["Delete", "ArrowDown", "ArrowRight"]],
-      [fold.to, ["Backspace", "Delete", "Enter"]],
+      [fold.to, ["Backspace", "Delete"]],
     ] as const)
       for (const key of keys) {
         note.caret(caret);
@@ -369,6 +371,103 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
         expect(note.press(key)).toBe(false);
         expect(note.marked()).toBe(0);
       }
+    // Text behind the dots gets a line below the block, and a deletion opens the section and marks it.
+    note.caret(fold.to);
+    note.type("hello");
+    expect(note.text()).toBe(`${folded}\nhello\n## Next\nEnd`);
+    undo(note.view);
+    for (const [from, to] of [
+      [fold.to - source.length, fold.to],
+      [fold.to - 1, fold.to],
+      [fold.to, fold.to + 1],
+    ] as const) {
+      note.view.dispatch({ effects: foldEffect.of(fold) });
+      note.caret(fold.to);
+      note.view.dispatch({ changes: { from, to }, userEvent: "delete.backward" });
+      expect(note.text()).toBe(`${folded}\n## Next\nEnd`);
+      expect([note.marked(), foldedRanges(note.view.state).size]).toEqual([1, 0]);
+      note.caret(0);
+    }
+  });
+
+  test("undo marks it again, also when somebody has changed an edge of it in between", async () => {
+    for (const [at, length, insert] of [
+      [to, 0, " "],
+      [to - 1, 1, ""],
+      [from, 1, ""],
+      [from, 0, "Hi "],
+    ] as const) {
+      const note = await open(doc, await extension());
+      note.caret(from);
+      note.type("hello");
+      note.theirs(at, at + length, insert);
+      undo(note.view);
+      const changed = doc.slice(0, at) + insert + doc.slice(at + length);
+      expect(note.text()).toBe(changed);
+      const { main } = note.view.state.selection;
+      expect(note.marked()).toBe(note.drawn().length);
+      expect(main.empty).toBe(note.drawn().length === 0);
+      note.type("k");
+      expect(note.text().replace(/\n?k/, "")).toBe(changed);
+      note.view.destroy();
+    }
+  });
+
+  test("a selection over text and the block takes it whole, also when somebody makes it longer", async () => {
+    const note = await open(doc, await extension());
+    note.view.dispatch({ selection: { anchor: 2, head: to }, userEvent: "select" });
+    const lastLine = doc.lastIndexOf("\n", to - 1);
+    note.theirs(lastLine, to, `4${source.slice(lastLine - from)}`);
+    expect(note.selected()).toBe(`ove\n${source.slice(0, lastLine - from)}4${source.slice(lastLine - from)}`);
+    note.type("x");
+    expect(note.text()).toBe("Abx\nBelow");
+  });
+
+  test("a deletion that the browser makes on its own is a press like any other", async () => {
+    const note = await open(doc, await extension());
+    const erase = () => {
+      const { main } = note.view.state.selection;
+      const from = main.empty ? main.from - 1 : main.from;
+      note.view.dispatch({ changes: { from, to: main.to }, selection: { anchor: from }, userEvent: "input.type" });
+    };
+    note.caret(to + 1);
+    erase();
+    expect([note.text(), note.marked()]).toEqual([doc, 1]);
+    erase();
+    expect(note.text()).toBe("Above\n\nBelow");
+    undo(note.view);
+    expect([note.text(), note.marked()]).toEqual([doc, 1]);
+  });
+
+  test("text and lines that would join its first or last line get a line of their own or stay where they are", async () => {
+    const note = await open(doc, await extension());
+    const change = (from: number, to: number, insert: string, userEvent: string) => {
+      note.view.dispatch({ changes: { from, to, insert }, userEvent });
+      const text = note.text();
+      undo(note.view);
+      expect(note.text()).toBe(doc);
+      return text;
+    };
+    expect(change(from, from, "word", "input.drop")).toBe(`Above\nword\n${source}\nBelow`);
+    expect(change(to, to, "word", "input.drop")).toBe(`Above\n${source}\nword\nBelow`);
+    // Moving the line below up through the block would leave half of it.
+    expect(change(from + 4, from + 4, "Below\n", "move.line")).toBe(doc);
+    expect(change(from - 1, from, " ", "input.type")).toBe(`Above \n${source}\nBelow`);
+  });
+
+  test("a key that is held stops at the marked block, and a new press removes it", async () => {
+    const note = await open(doc, await extension());
+    const hold = (key: string, repeat: boolean) => {
+      const event = new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true });
+      note.view.contentDOM.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    note.caret(to + 1);
+    expect(hold("Backspace", false)).toBe(true);
+    for (let time = 0; time < 5; time++) expect(hold("Backspace", true)).toBe(true);
+    expect([note.text(), note.marked()]).toEqual([doc, 1]);
+    hold("Backspace", false);
+    expect(note.text()).toBe("Above\n\nBelow");
   });
 
   test("a source that was opened with the button stays open through a moment without a block", async () => {

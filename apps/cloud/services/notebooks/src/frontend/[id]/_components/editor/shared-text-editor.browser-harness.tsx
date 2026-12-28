@@ -359,6 +359,9 @@ function Harness() {
       undo: async () => {
         await actions.undo();
       },
+      redo: async () => {
+        await actions.redo();
+      },
       peerType(after, insert) {
         const text = peer.getText("codemirror");
         const at = text.toString().indexOf(after);
@@ -379,6 +382,14 @@ function Harness() {
         } finally {
           release();
         }
+      },
+      reset(note) {
+        const text = peer.getText("codemirror");
+        // In two steps, so that nothing open, marked or folded finds a place in the new text.
+        text.delete(0, text.length);
+        text.insert(0, note);
+        undoManager.clear();
+        undoManager.stopCapturing();
       },
       async readAgain(how) {
         const current = view()!;
@@ -406,6 +417,7 @@ function Harness() {
         const { from, to } = state.selection.main;
         return {
           drawn: drawn.map(({ source }) => source),
+          places: drawn.map(({ from, to }) => [from, to] as const),
           marked: marked?.source ?? null,
           keeps: !!mark,
           open: open.map((source) => state.sliceDoc(source.from, source.to)),
@@ -565,9 +577,12 @@ export type NoteHarness = {
   mounts: () => number;
   uploads: () => string[];
   undo: () => Promise<void>;
+  redo: () => Promise<void>;
   peerType: (after: string, insert: string) => void;
   /** One edit in the text, by this person or by the second one. */
   edit: (from: number, to: number, insert: string, by: "me" | "peer") => void;
+  /** The second person replaces the whole note, and nothing is left to undo. */
+  reset: (note: string) => void;
   /** What a click does once its button is up, or what leaving the editor does: both read the note again. */
   readAgain: (how: "click" | "leave") => Promise<void>;
   /** What the editor draws now, and what one shows that is built from the same text and selection. */
@@ -576,7 +591,15 @@ export type NoteHarness = {
    * The sources of the blocks of `drawn-blocks.ts` as this view has them, what is selected, and where the caret is.
    * `keeps`: a mark is there, also while its text is no block.
    */
-  blocks: () => { drawn: string[]; marked: string | null; keeps: boolean; open: string[]; selected: string; caret: number };
+  blocks: () => {
+    drawn: string[];
+    places: (readonly [from: number, to: number])[];
+    marked: string | null;
+    keeps: boolean;
+    open: string[];
+    selected: string;
+    caret: number;
+  };
   /** The second person writes something else in one place. */
   peerReplace: (find: string, insert: string) => void;
   peerTable: (action: MenuAction, column: number) => Promise<void>;

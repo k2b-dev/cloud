@@ -173,6 +173,8 @@ Choose **Show source** at the top right of a block to edit it, and the same
 button or **Esc** to close it again. With the keyboard, an arrow key selects the
 block, **Tab** reaches its buttons and **Esc** returns to the text. **Backspace**
 after a block or **Delete** before it selects it; press again to remove it.
+Holding the key down stops at the block. If the block is in a folded section,
+the first press opens the section.
 Cutting and copying take a selected block whole. A block stays selected, and its
 source open, while other people edit it. To write above a block that the note
 begins with, select it, press the up arrow once more and type or press

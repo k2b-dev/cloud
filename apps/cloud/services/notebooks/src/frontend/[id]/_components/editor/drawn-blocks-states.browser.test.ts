@@ -293,7 +293,7 @@ test.each(KINDS)(
   60_000,
 );
 
-test("no key reaches a block in a folded section, and none opens it", async () => {
+test("no key that moves reaches a block in a folded section, and a deletion shows it first", async () => {
   const { formula } = DRAWN_BLOCKS;
   for (const inside of [`Inside.\n\n${formula}`, formula]) {
     const note = `# Title\n\nAbove\n\n## Folded\n${inside}\n## Next\n\nThe end.`;
@@ -315,11 +315,11 @@ test("no key reaches a block in a folded section, and none opens it", async () =
       // The fold is one thing in a selection: all of it or nothing.
       expect((await blocks()).selected).toContain(formula);
       expect([await marked(), await drawn(), await text()]).toEqual([0, 0, note]);
-      // Backspace takes the end of the line, as below any other folded text.
+      // Joining the lines would leave no block. The section opens, and the block shows its frame first.
       await caret("## Next");
       await page.keyboard.press("Backspace");
       await settle();
-      expect([await marked(), await text()]).toEqual([0, note.replace("\n## Next", "## Next")]);
+      expect([await marked(), await drawn(), await text()]).toEqual([1, 1, note]);
     } finally {
       await page.close();
     }

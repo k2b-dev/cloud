@@ -1,6 +1,7 @@
 /**
  * Two people at random on a note full of blocks that are drawn in place of their source (#6944). One writes, clicks, uses
- * the keys, opens and closes sources, folds sections, cuts, copies, pastes, deletes and undoes. The other writes above
+ * the keys, holds them down, composes, opens and closes sources, folds sections, cuts, copies, pastes, drops, deletes with
+ * and without a key, undoes and does it again. The other writes above
  * the blocks, changes and deletes marked, open and resting ones, also so that they are no block for a moment, and turns
  * all of them into text and back with a line further up.
  */
@@ -87,6 +88,8 @@ test.each([1, 2, 3, 4])(
     // Tall enough that the whole note is drawn.
     const page = await openNote(browser, server.url, note, "Two people", { width: 1280, height: 4000 }, { drawings: drawingsOf(note) });
     const errors = pageErrors(page);
+    // Only Chromium lets a test write with an input method.
+    const input = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
     const text = () => page.evaluate(() => window.noteHarness.editorText());
     const settle = () => page.evaluate(() => window.noteHarness.settle());
     const state = () => page.evaluate(() => window.noteHarness.blocks());
@@ -115,6 +118,22 @@ test.each([1, 2, 3, 4])(
       if (selected) clipboard = selected;
       await page.keyboard.press(key);
     };
+    /** At a block or at a line of text, whichever is there. */
+    const drop = async (text: string) => {
+      const target = next() < 0.6 ? block() : page.locator(".cm-line").nth(Math.floor(next() * 5));
+      const box = (await target.isVisible()) ? await target.boundingBox() : null;
+      await page.evaluate(
+        ([text, x, y]) => {
+          const data = new DataTransfer();
+          data.setData("text/plain", text);
+          const event = new DragEvent("drop", { clientX: x, clientY: y, bubbles: true, cancelable: true });
+          // WebKit leaves it out of an event that a script makes.
+          Object.defineProperty(event, "dataTransfer", { value: data });
+          document.querySelector(".cm-content")!.dispatchEvent(event);
+        },
+        [text, box ? box.x + 12 : 200, box ? box.y + 4 : 100] as const,
+      );
+    };
     const actions = {
       text: () =>
         page.evaluate(
@@ -140,7 +159,17 @@ test.each([1, 2, 3, 4])(
       },
       write: async () => {
         const word = `word${seed}x${++words}`;
-        await page.keyboard.type(`${word} `);
+        const way = pick(["keys", "keys", "no key", input ? "composition" : "keys", "drop"]);
+        if (way === "keys") await page.keyboard.type(`${word} `);
+        else if (way === "no key") await page.keyboard.insertText(`${word} `);
+        else if (way === "drop") await drop(`${word} `);
+        else {
+          for (const text of [word.slice(0, 1), word.slice(0, 4), word]) {
+            await input!.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+            await settle();
+          }
+          await input!.send("Input.insertText", { text: word });
+        }
         await settle();
         const now = await text();
         expect(now, `after ${done.join(" ")}`).toContain(word);
@@ -148,6 +177,12 @@ test.each([1, 2, 3, 4])(
       },
       enter: () => page.keyboard.press("Enter"),
       erase: () => page.keyboard.press(pick(["Backspace", "Delete"])),
+      hold: async () => {
+        const key = pick(["Backspace", "Delete"]);
+        for (let time = 0; time < 4; time++) await page.keyboard.down(key);
+        await page.keyboard.up(key);
+      },
+      command: () => page.evaluate((command) => void document.execCommand(command), pick(["delete", "forwardDelete"])),
       escape: () => page.keyboard.press("Escape"),
       move: () => page.keyboard.press(pick(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "ArrowUp", "ArrowDown", "Home", "End"])),
       select: () => page.keyboard.press(pick(["Shift+ArrowUp", "Shift+ArrowDown", "Shift+ArrowLeft", "Shift+ArrowRight"])),
@@ -166,6 +201,7 @@ test.each([1, 2, 3, 4])(
         }, clipboard);
       },
       undo: () => page.evaluate(() => window.noteHarness.undo()),
+      redo: () => page.evaluate(() => window.noteHarness.redo()),
       peer: async () => {
         if (changedHere.has("title")) return;
         const after = `# Two people${title}`;
@@ -232,7 +268,8 @@ test.each([1, 2, 3, 4])(
       "write",
       "enter",
       "erase",
-      "erase",
+      "hold",
+      "command",
       "escape",
       "move",
       "move",
@@ -243,6 +280,7 @@ test.each([1, 2, 3, 4])(
       "copy",
       "paste",
       "undo",
+      "redo",
       "peer",
       "peerSwitch",
       "peerBlock",
@@ -267,7 +305,7 @@ test.each([1, 2, 3, 4])(
         const gone = Object.values(theirs).filter((source) => !source).length;
         await actions[name]();
         await settle();
-        if (name !== "undo" && !name.startsWith("peer")) {
+        if (name !== "undo" && name !== "redo" && !name.startsWith("peer")) {
           const now = await text();
           let [from, end] = [0, 0];
           while (from < Math.min(was.length, now.length) && was[from] === now[from]) from++;
@@ -284,10 +322,13 @@ test.each([1, 2, 3, 4])(
           await page.evaluate(() => document.querySelector(".cm-content")!.contains(document.activeElement)),
           `the focus is in the note after ${done.join(" ")}`,
         ).toBe(true);
-        // A letter, Enter or a paste takes no drawn block away. Only a longer selection is replaced.
-        if (["write", "enter", "paste"].includes(name) && (before.selected === "" || before.selected === before.marked)) {
+        // A letter, Enter or a paste takes no drawn block away, and a deletion only the marked one. Only a longer
+        // selection is replaced.
+        const deletes = ["erase", "hold", "command", "cut"].includes(name);
+        if ((deletes || ["write", "enter", "paste"].includes(name)) && (before.selected === "" || before.selected === before.marked)) {
           const now = await text();
-          for (const source of before.drawn) expect(now, `after ${done.join(" ")}`).toContain(source);
+          for (const source of before.drawn)
+            if (!deletes || source !== before.marked) expect(now, `after ${done.join(" ")}`).toContain(source);
         }
         // What shows a frame is marked and selected whole, and no click and no key that only moves shows a source.
         const after = await state();
