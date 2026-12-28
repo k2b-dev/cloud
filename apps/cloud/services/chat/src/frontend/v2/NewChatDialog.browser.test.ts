@@ -851,6 +851,8 @@ for (const view of [desktop, phone]) {
 }
 
 test("a guest who contacts somebody can take them out and choose them again", async () => {
+  // a guest finds only people they already share a chat with
+  harness.addChat({ members: [contact, tobias], name: "Mit Kontakt", count: 1, end: harness.now() });
   const { page, dialog, people, startChat, errors, close } = await open(phone, { guest: true, contact });
   try {
     expect(await people.getAttribute("placeholder")).toBe(contact.name);
