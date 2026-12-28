@@ -443,21 +443,21 @@ for (const view of [wide, phone])
       expect(await dialog.count()).toBe(1);
       expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Ready to ship");
       finish(Response.json({ message: "Status refused" }, { status: 500 }));
-      await tab.getByText("Status refused", { exact: true }).waitFor();
-      expect(await tab.getByText("Status refused", { exact: true }).count()).toBe(1);
+      await tab.locator('[data-k2-part="Toast"]').getByText("Status refused", { exact: true }).waitFor();
+      expect(await tab.locator('[data-k2-part="Toast"]').getByText("Status refused", { exact: true }).count()).toBe(1);
       expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Ready to ship");
       expect(await tab.getByRole("button", { name: "Try again", exact: true }).count()).toBe(1);
       // what the person types after the failure is what Retry sends: nothing newer is overwritten
       await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Shipped");
       await tab.getByRole("button", { name: "Try again", exact: true }).click();
-      await tab.getByText("Refused again", { exact: true }).waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("Refused again", { exact: true }).waitFor();
       expect(sent.map((body) => body.name)).toEqual(["Ready to ship", "Shipped"]);
       expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Shipped");
       // once the dialog is cancelled, its save is over: Retry sends nothing and says so
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
       await dialog.waitFor({ state: "detached" });
       await tab.getByRole("button", { name: "Try again", exact: true }).click();
-      await tab.getByText("This cannot be tried again here now.", { exact: true }).waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("This cannot be tried again here now.", { exact: true }).waitFor();
       expect(sent).toHaveLength(2);
     } finally {
       finish(Response.json({}));
@@ -562,13 +562,13 @@ test("a wormhole save keeps its dialog through Escape, then reports a failure be
     await tab.keyboard.press("Escape");
     expect(await dialog.count()).toBe(1);
     finish(Response.json({ message: "Wormhole refused" }, { status: 500 }));
-    await tab.getByText("Wormhole refused", { exact: true }).waitFor();
+    await tab.locator('[data-k2-part="Toast"]').getByText("Wormhole refused", { exact: true }).waitFor();
     expect(await dialog.count()).toBe(1);
     expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isEnabled()).toBe(true);
     // a colour picked after the failure is what Retry sends
     await dialog.getByRole("option", { name: /#ef4444/i }).click();
     await tab.getByRole("button", { name: "Try again", exact: true }).click();
-    await tab.getByText("Refused again", { exact: true }).waitFor();
+    await tab.locator('[data-k2-part="Toast"]').getByText("Refused again", { exact: true }).waitFor();
     expect(sent.map((body) => body.color.toLowerCase())).toEqual(["#6366f1", "#ef4444"]);
   } finally {
     finish(Response.json({}));
