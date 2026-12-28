@@ -177,13 +177,16 @@ describe(`"Save" and "Export" (${browserName})`, () => {
     await page.close();
   });
 
-  /** Drags and holds. WebKit answers before the page has the last move, which would be a new edit after the press on "Save". */
+  /**
+   * Drags and holds until the page shows the last move. WebKit answers before the page has it, and a slider follows it with the
+   * next frame. Later than the press on "Save", it would be a new edit.
+   */
   const drag = async (page: Page, from: [number, number], to: [number, number]) => {
     await page.mouse.move(...from);
     await page.mouse.down();
     await page.evaluate((end) => {
       const arrived = new Promise<void>((resolve) =>
-        window.addEventListener("pointermove", ({ clientX }) => Math.abs(clientX - end) < 1 && resolve()),
+        window.addEventListener("pointermove", ({ clientX }) => Math.abs(clientX - end) < 1 && requestAnimationFrame(() => resolve())),
       );
       Object.assign(window, { arrived });
     }, to[0]);
