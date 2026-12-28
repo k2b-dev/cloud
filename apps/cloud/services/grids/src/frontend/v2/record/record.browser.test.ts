@@ -474,7 +474,7 @@ describe("Datensatz", () => {
       await settled(tab);
       expect(await cell(tab, "Menge", 3).inputValue()).toBe("2,000");
       expect(await words(record)).toContain("Netto\n223,56 €");
-      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      expect(await bar(tab).textContent()).toContain("1 Änderung");
       await tab.getByRole("button", { name: "Zeile", exact: true }).click();
       await cell(tab, "Einzelpreis", 4).fill("12,4");
       await cell(tab, "Einzelpreis", 4).press("Tab");
@@ -777,7 +777,7 @@ describe("Datensatz", () => {
           await day.fill(typed[0]!);
           await time.fill(typed[1]!);
           await time.press("Tab");
-          await bar(tab).getByText("1 Änderung").waitFor();
+          await bar(tab).filter({ hasText: "1 Änderung" }).waitFor();
           await settled(tab);
           await shoot(tab, `record-untaken-${index}-light-${view.width}`);
 
@@ -787,7 +787,7 @@ describe("Datensatz", () => {
           await bar(tab).getByRole("button", { name: "Speichern" }).click();
           await tab.locator(".k2-field-message[role=alert]").getByText(words, { exact: false }).waitFor();
           expect(written(calls)).toEqual([]);
-          await bar(tab).getByText("1 Änderung").waitFor();
+          await bar(tab).filter({ hasText: "1 Änderung" }).waitFor();
 
           await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
           await bar(tab).waitFor({ state: "detached" });
@@ -1082,7 +1082,7 @@ describe("Datensatz", () => {
       holding = false;
       release();
       await tab.waitForURL(/\/rechnungen\/\d+$/);
-      await bar(tab).getByText("1 Änderung").waitFor();
+      await bar(tab).filter({ hasText: "1 Änderung" }).waitFor();
       const id = new URL(tab.url()).pathname.split("/").at(-1);
       expect(await tab.evaluate(publishedDetails)).toEqual([{ type: "grids.base-record", id: `${parent.id}:${id}` }, parent]);
       expect(await tab.locator("#gv-f-bestellnummer").inputValue()).toBe("BN-77");
@@ -1254,7 +1254,7 @@ describe("Datensatz", () => {
     const { context, tab, errors } = await open(mia());
     try {
       await tab.locator("#gv-f-datum").fill("01.12.2026");
-      await bar(tab).getByText("1 Änderung").waitFor();
+      await bar(tab).filter({ hasText: "1 Änderung" }).waitFor();
       await settled(tab);
       await shoot(tab, "record-date-typed-light-1440");
       await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
@@ -1270,7 +1270,7 @@ describe("Datensatz", () => {
     const { context, tab, errors } = await open(mia());
     try {
       await cell(tab, "Menge", 2).fill("4");
-      await bar(tab).getByText("1 Änderung").waitFor();
+      await bar(tab).filter({ hasText: "1 Änderung" }).waitFor();
       await tab.getByRole("textbox", { name: "Bestellnummer" }).focus();
       await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
       await bar(tab).waitFor({ state: "detached" });
@@ -1591,7 +1591,7 @@ describe("Datensatz", () => {
       ]);
       await chooser.setFiles({ name: "rechnung-mia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 Mia") });
       await field.getByText("rechnung-mia.pdf").waitFor();
-      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      expect(await bar(tab).textContent()).toContain("1 Änderung");
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await bar(tab).waitFor({ state: "detached" });
       expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
@@ -1630,7 +1630,7 @@ describe("Datensatz", () => {
         ]);
         await large.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1024 * 1024 + 1) });
         await tab.locator("#gv-e-pdf").getByText("Die Datei ist größer, als diese Cloud annimmt.").waitFor();
-        expect(await bar(tab).innerText()).toContain("1 Änderung");
+        expect(await bar(tab).textContent()).toContain("1 Änderung");
         // the picture shows the field with its sentence, also on the phone where it stands below the fold
         await tab.locator("#gv-e-pdf").scrollIntoViewIfNeeded();
         await settled(tab);

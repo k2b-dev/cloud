@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { openCommand } from "@k2b/cloud/browser/commands";
 import PanelRuntime from "@k2b/cloud/ssr/PanelRuntime.island";
 import { encoding } from "@k2b/stdlib";
 import { LocaleProvider, type PanesLayout } from "@k2b/ui";
@@ -56,6 +57,8 @@ declare global {
     mountComposer: (options: MailComposerHarnessOptions) => void;
     /** Removes the mounted composer, as leaving the page does. */
     unmountComposer: () => void;
+    /** Opens the dialog that invites to an event with the draft's calendar command, once an earlier call has ended. */
+    inviteFromComposer: () => void;
     mountComposerEditor: (options: MailComposerEditorHarnessOptions) => void;
     /** Replaces the preview, as a new compose preview response does. */
     setFormattingWarnings: (warnings: ComposeFormattingWarning[]) => void;
@@ -211,6 +214,11 @@ class OfflineWebSocket {
     this.readyState = OfflineWebSocket.CLOSED;
   }
 }
+
+let invited: Promise<unknown> = Promise.resolve();
+window.inviteFromComposer = () => {
+  invited = invited.then(() => openCommand("mail.draft.calendar", { mailboxId: "Box001", draftId: "Draft1" }));
+};
 
 window.mountComposer = (options) => {
   const host = document.getElementById("root");

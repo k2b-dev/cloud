@@ -221,7 +221,8 @@ other. Reserve their widths from the largest real values. `Row` does that:
 a two-line row with a time or amount keeps its action in its own column
 at every width, and three-line rows also reserve that column without a time,
 so marks and text never overlap. One-line rows and two-line rows without
-a time keep their deed under the text on the phone.
+a time keep their deed under the text on the phone; a two-line row with
+`actionBeside` keeps it beside the text.
 
 A row chosen for pairing uses `Row select={{ selected, mode: "tint" }}`:
 `selected: true` gives the whole row `--k2-blue-tint`, with no checkbox and

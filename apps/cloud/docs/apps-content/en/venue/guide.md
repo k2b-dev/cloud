@@ -5,7 +5,7 @@ section: Everyday
 order: 201
 description: Find gaps in the schedule, subscribe to your shifts, and check opening hours before visitors see them.
 tags: [venues, guide, shifts, calendar, feedback, public-pages]
-updated: 2026-12-13
+updated: 2026-12-27
 ---
 
 # Plan and take shifts in Venues
@@ -36,9 +36,13 @@ With **Staff** or **Admin** access, open an available shift and choose
 take just this date. Check **My shifts** for the result. A one-off shift
 appears only on its date.
 
-**Sign up** lists available shifts or lets you add **Free time**, depending
-on the venue's settings. Taking or leaving a shift can change opening status
-and trigger notifications. To give up your place, open your shift, choose
+**Sign up** asks when you are coming. **A shift from the plan** lists the
+shifts that still have a place. **Load more** brings later weeks. If someone
+else takes the last place while the list is open, a message says so. **Your
+own time** takes a start, an end, and a note, and uses no place in the plan.
+If the venue's settings allow only one of the two, the question does not
+appear. Taking or leaving a shift can change opening status and trigger
+notifications. To give up your place, open your shift, choose
 **Leave**, and confirm. Someone else can take the spot immediately.
 
 For a personal iCal feed, open **My shifts → Subscribe to calendar → Open in
@@ -87,7 +91,9 @@ includes the permissions above it.
 | Admin | Change schedules, access, public content, and feedback settings, and remove others from shifts. |
 
 Only admins see **Venue settings** and the **Public page** editor. Other
-members can open **Public page** for links.
+members can open **Public page** for its address. **For guests** is a page to
+read and scroll. **For a monitor** fills the screen, is dark, and does not
+scroll. **Keeps itself up to date** reloads the content every 15 seconds.
 
 ## Manage the public page and feedback
 
@@ -149,7 +155,7 @@ If a cancellation notice fails, the cancellation still stands.
 
 | What you see | What to check or do |
 | --- | --- |
-| A shift is missing | Switch to **All shifts** and check the date. In **Sign up**, turn off **Only free** or choose **Load more shifts**. If loading fails, use **Retry**. Loaded shifts stay available. |
+| A shift is missing | Switch to **All shifts** and check the date. **Sign up** lists only shifts with a free place that you have not taken. Choose **Load more** for later weeks. If loading fails, choose **Retry**. Loaded shifts stay available. |
 | No **Take shift** | Check your access, whether the venue allows planned shifts, and whether the shift has ended, is full, or is already under **My shifts**. |
 | Wrong opening status | Check the venue's time zone, opening mode, exceptions, and staffing target. Verify the result in **Preview**. |
 | **This page is not available** | Disabled and unknown venues look the same. Ask an admin to check the link and **Public page on**. |

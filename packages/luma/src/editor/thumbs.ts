@@ -7,7 +7,8 @@ const side = 44;
 
 /**
  * The small pictures of the strip. Each one needs the full photo for a moment, so they are made one after another, only for
- * photos whose place a person has in sight, and only while no photo is being opened, which the person waits for.
+ * photos whose place a person has in sight, and only while the page does not work on a photo that the person waits for.
+ * A photo that arrives waits for the one small picture on its way, because two full photos may be too much for the memory.
  */
 export const createThumbs = (free: () => boolean) => {
   const made = new WeakMap<Blob, HTMLCanvasElement | "failed">();
