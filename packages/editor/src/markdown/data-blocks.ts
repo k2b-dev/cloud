@@ -25,8 +25,8 @@ class DataDrawing implements BlockDrawing {
     const rows = Math.max(1, this.body.split("\n").filter((line) => line.trim().length > 0).length);
     // 12px / 16px cells + 16px padding + divider per row; the anchor label (18px line), its margins and the outer
     // padding take the rest. Chromium and WebKit round the rows differently (one and two rows measured
-    // 75.98 / 109.19px and 109.89px), so the estimate lies between them.
-    return 43.1 + rows * 33.2;
+    // 75.98 / 109.19px and 109.89px), so the estimate stays just above both.
+    return 43.5 + rows * 33.2;
   }
 }
 

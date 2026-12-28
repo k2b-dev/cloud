@@ -219,7 +219,7 @@ const OTHERS: Record<string, { element: (view: Locator) => Locator; done: (page:
     done: (page) => page.locator(`[data-annotation-card="${comments.dot}"][data-active]`).waitFor(),
   },
 };
-/** A block shows its source while the caret stands there, and the choice of a tag takes the caret away. */
+/** Pressed together: the source of a block takes the caret, and so does the choice of a tag, so each has a group. */
 const TOGETHER = {
   "a section, a copy and a tag": Object.values(OTHERS).slice(0, 3),
   "the source of a block": Object.values(OTHERS).slice(3, 4),

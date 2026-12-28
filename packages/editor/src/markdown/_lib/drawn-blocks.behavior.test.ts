@@ -172,6 +172,33 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     expect(note.drawn()).toEqual([before[1]!]);
   });
 
+  test("a note that is nothing but the block keeps it at every key, and takes text below it", async () => {
+    const note = await open(source, await extension());
+    note.view.focus();
+    note.caret(0);
+    for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowLeft", "ArrowRight", "Escape"]) {
+      note.press(key);
+      expect(note.text()).toBe(source);
+      expect(note.drawn().length).toBe(1);
+      expect(note.marked()).toBe(1);
+    }
+    note.press("Enter");
+    expect(note.text()).toBe(`${source}\n`);
+    note.press("Backspace");
+    expect(note.marked()).toBe(1);
+  });
+
+  test("a selection that ends inside the block takes it whole, so cutting leaves no half of it", async () => {
+    const note = await open(doc, await extension());
+    note.view.dispatch({ selection: { anchor: 2, head: from + 5 }, userEvent: "select.pointer" });
+    expect(note.selected()).toBe(`ove\n${source}`);
+    note.view.dispatch(note.view.state.replaceSelection(""), { userEvent: "delete.cut" });
+    expect(note.text()).toBe("Ab\nBelow");
+    undo(note.view);
+    expect(note.text()).toBe(doc);
+    expect(note.drawn().length).toBe(1);
+  });
+
   test("the source stays open while somebody else changes it, and the caret stays at its word", async () => {
     const note = await open(doc, await extension());
     note.drawn()[0]!.querySelector<HTMLElement>(".cm-drawn-block__toggle > button")!.click();
@@ -223,5 +250,14 @@ test("an edit in another line turns a block into text and text into a block", as
   expect(note.drawn()).toEqual([]);
   expect(note.source()).toBeNull();
   note.view.dispatch({ changes: { from: 6, to: 10 }, annotations: Transaction.remote.of(true) });
+  expect(note.drawn().length).toBe(1);
+});
+
+test("the lines right below a table are its rows and no block, until a line is between them", async () => {
+  const formula = "$$\nx\n$$";
+  const table = "| A |\n| - |\n| 1 |";
+  const note = await open(`${table}\n${formula}\nBelow`, await KINDS.formula!.extension());
+  expect(note.drawn().length).toBe(0);
+  note.view.dispatch({ changes: { from: table.length, insert: "\n" } });
   expect(note.drawn().length).toBe(1);
 });

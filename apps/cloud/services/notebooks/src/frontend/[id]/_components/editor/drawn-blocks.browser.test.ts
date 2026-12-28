@@ -34,11 +34,22 @@ const BLOCKS = {
 /** Kinds that hold still. */
 const STILL: readonly NoteBlockKind[] = ["preview", "data", "mermaid"];
 /** Kinds that still follow the caret, and by how many pixels a click moves them today, at 1440 and at 390 px. */
-const MOVES: Partial<Record<NoteBlockKind, readonly [wide: number, narrow: number]>> = Object.fromEntries(
-  Object.keys(KIND_SAMPLES)
-    .filter((k) => !["preview", "data", "mermaid"].includes(k))
-    .map((k) => [k, [9999, 9999]]),
-);
+const MOVES: Partial<Record<NoteBlockKind, readonly [wide: number, narrow: number]>> = {
+  markup: [12, 12],
+  notice: [17, 17],
+  image: [168, 168],
+  link: [1, 26],
+  anchor: [1, 1],
+  highlight: [1, 1],
+  subSup: [1, 1],
+  ligature: [1, 1],
+  math: [1, 1],
+  tag: [1, 1],
+  table: [1, 1],
+  list: [1, 1],
+  section: [1, 1],
+  code: [1, 1],
+};
 
 const paragraphs = (count: number, name: string) => Array.from({ length: count }, (_, index) => `${name} ${index + 1}.`).join("\n\n");
 const begins = (kind: string) => `Kind ${kind} begins.`;
@@ -80,6 +91,8 @@ for (const [index, width] of [1440, 390].entries())
     const walk = async (mine: NoteBlockKind[]) => {
       const page = await openNote(browser, server.url, kindsNote, "Before 1.", { width, height: 1000 }, { drawings });
       const errors = pageErrors(page);
+      // The buttons of a diagram fade in and out under the pointer.
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.route("**/app/**", (route) => route.abort());
       for (const kind of mine) {
         moved[kind] = 0;
@@ -105,7 +118,8 @@ for (const [index, width] of [1440, 390].entries())
                 const y = box.top + box.height / 2;
                 const target = document.elementFromPoint(x, y);
                 // A link leaves the note, a picture opens its large view and a button does its own work.
-                return target?.closest("a, button, input, [data-tag], .cm-tag-pill, .cm-image-widget") || !element.contains(target)
+                return target?.closest("a, button, input, [data-tag], .cm-tag-pill, .cm-image-widget, .cm-link-widget, .k2b-reference") ||
+                  !element.contains(target)
                   ? null
                   : { x, y };
               },
@@ -114,8 +128,8 @@ for (const [index, width] of [1440, 390].entries())
             if (!spot) continue;
             const before = await measure(page, kind);
             await page.mouse.click(spot.x, spot.y);
-            expect(await page.locator("dialog[open]").count(), `a click into ${kind}, block ${block}, ${place}, opens a dialog`).toBe(0);
             await settled(page);
+            expect(await page.locator("dialog[open]").count(), `a click into ${kind}, block ${block}, ${place}, opens a dialog`).toBe(0);
             const after = await measure(page, kind);
             const most = Math.max(...(["height", "width", "scroll"] as const).map((side) => Math.abs(after[side] - before[side])));
             moved[kind] = Math.max(moved[kind]!, Math.round(most * 10) / 10);

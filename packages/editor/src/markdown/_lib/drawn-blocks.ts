@@ -27,6 +27,7 @@ import {
   type TransactionSpec,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, type WidgetType } from "@codemirror/view";
+import { tablesIn } from "@k2b/ui/text-editor";
 import { markdownEditorFocused, placeMarkdownCaret, pointerSelectionHeld, treeOrDocChanged } from "./cursor-zone-field";
 import { escapeHtml } from "./escape-html";
 import { HtmlWidget } from "./html-widget";
@@ -85,7 +86,7 @@ type BlocksState = {
   sources: DecorationSet;
 };
 
-const openSource = StateEffect.define<{ from: number; to: number }>();
+export const openSource = StateEffect.define<{ from: number; to: number }>();
 const closeSource = StateEffect.define<{ from: number; to: number }>();
 
 type Span = { from: number; to: number };
@@ -256,11 +257,15 @@ const draw = (state: EditorState, found: readonly SourceBlock[], open: readonly 
   };
 };
 
-const findBlocks = (state: EditorState): SourceBlock[] =>
-  state
+const findBlocks = (state: EditorState): SourceBlock[] => {
+  const found = state
     .facet(blockKinds)
     .flatMap((kind) => kind.find(state))
     .sort((a, b) => a.from - b.from || b.to - a.to);
+  // The lines right below a table are its rows, whatever is in them.
+  const tables = found.length > 0 ? tablesIn(state) : [];
+  return found.filter((block) => !tables.some(({ from, to }) => from < block.from && block.from <= to));
+};
 
 /** Follows an open source through an edit to the block that holds it now. */
 const follow = (tr: Transaction, source: OpenSource, found: readonly SourceBlock[]): OpenSource | null => {
@@ -347,6 +352,9 @@ const blocksField = StateField.define<BlocksState>({
     EditorView.editorAttributes.from(field, (value) => (value.marked.length > 0 ? { class: "cm-block-marked" } : NO_ATTRIBUTES)),
   ],
 });
+
+/** Where sources are open in this view. */
+export const openSources = (state: EditorState): readonly Span[] => state.field(blocksField, false)?.open ?? [];
 
 /** The drawn block that `position` lies in or at the edge of. */
 const blockAt = (state: EditorState, position: number) =>

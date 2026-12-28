@@ -666,7 +666,7 @@ export const followEarlyPresses = (options: {
   };
   /**
    * Presses in a row that the person does not see: what they read and their focus stay. So does their caret when the press
-   * changes the note. "Show source" shows it only while the caret stands in its block.
+   * changes the note. "Show source" puts it into the source that it opens.
    */
   const pressFar = (view: EditorView, press: Press, from: number, act: () => boolean): boolean =>
     keepFocus(view, () => {

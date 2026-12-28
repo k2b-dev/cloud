@@ -44,7 +44,8 @@ export const keepReadingPosition = (
   // The first visual line stays at the same offset when a paragraph rewraps.
   // Scaling even this small distance by the paragraph height loses whole pixels
   // on a round trip in WebKit. Scale only the part below that first line.
-  const above = Math.round(portTop - before.top);
+  // Not rounded: the correction below rounds, and what is rounded twice adds up when several places are kept in a row.
+  const above = portTop - before.top;
   const first = Math.min(before.height, view.defaultLineHeight);
   const within = above > first && before.height > first ? (above - first) / (before.height - first) : 0;
   const offset = Math.min(above, first);

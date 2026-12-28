@@ -3,6 +3,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { type Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdownEditorFocused } from "@k2b/editor/markdown";
+import { openSource, openSources } from "../../../../../../../../../packages/editor/src/markdown/_lib/drawn-blocks";
 
 /** CodeMirror keeps the extensions of a state and the first measurement of a view to itself. */
 type Internals = { config: { base: Extension; compartments: Map<Compartment, Extension> } };
@@ -49,11 +50,13 @@ export const drawnBesideNew = (view: EditorView): { open: string[]; built: strin
   let state = EditorState.create({ doc, selection, extensions: [markdownEditorFocused.init(() => focused), base] });
   state = state.update({ effects: [...compartments].map(([compartment, content]) => compartment.reconfigure(content)) }).state;
   ensureSyntaxTree(state, doc.length, 5000);
+  // Which sources are open belongs to the view and not to the note.
+  const effects = openSources(view.state).map((source) => openSource.of(source));
   // Beside the open editor, in the same place and width, so both draw the same part of the note.
   const parent = document.createElement("div");
   parent.style.cssText = "position: absolute; inset: 0;";
   view.dom.parentElement!.append(parent);
-  const built = new EditorView({ state: state.update({}).state, parent });
+  const built = new EditorView({ state: state.update({}).state.update({ effects }).state, parent });
   const cell = view.dom.querySelector<HTMLElement>('.k2b-ste-cell[data-editing="1"]')?.dataset;
   const without = cell ? `.k2b-ste-cell[data-r="${cell.r}"][data-c="${cell.c}"]` : "none";
   try {

@@ -41,6 +41,8 @@ const note = [
   FORMULA,
 ].join("\n\n");
 const BLOCKS = 9;
+/** The entries of `besideNew` that say where something is drawn; the others show results that a new editor waits for. */
+const isPlace = (entry: string) => /^\d+: /.test(entry);
 
 /** A small generator with a fixed seed, so every run does the same. */
 const random = (seed: number) => () => {
@@ -148,6 +150,9 @@ test.each([1, 2, 3])(
           await page.evaluate(() => document.querySelector(".cm-content")!.contains(document.activeElement)),
           `the focus is in the note after ${done.join(" ")}`,
         ).toBe(true);
+        // What is drawn, marked and open is what the text says now, as an editor that is built from it finds it.
+        const { open, built } = await page.evaluate(() => window.noteHarness.besideNew());
+        expect(open.filter(isPlace), done.join(" ")).toEqual(built.filter(isPlace));
       }
       const start = () => note.replace("# Two people", `# Two people${theirs}`).replace("Switch here.", switched);
       for (let step = 0; step < STEPS * 3 && (await text()) !== start(); step++) await page.evaluate(() => window.noteHarness.undo());
