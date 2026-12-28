@@ -56,5 +56,5 @@ export const earlyText = (text: string, mode: "rich" | "source" = "rich"): strin
   return part;
 };
 
-/** Whether the early view needs the drawing of the note's blocks, which the server renders once for the whole note. */
-export const earlyViewNeedsBlocks = (text: string): boolean => extractNotebookDirectiveRanges(earlyText(text)).length > 0;
+/** Whether this part of a note shows blocks, which the server renders once for the whole note. */
+export const needsBlocks = (part: string): boolean => extractNotebookDirectiveRanges(part).length > 0;

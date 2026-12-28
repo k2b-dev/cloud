@@ -250,8 +250,8 @@ test("a note that takes long keeps the open one, with a quiet sign where the per
   const page = await open(1440);
   const sign = () =>
     page.evaluate(() =>
-      document.getAnimations().flatMap(({ effect }) => {
-        const target = effect instanceof KeyframeEffect ? effect.target : null;
+      document.getAnimations().flatMap(({ effect, timeline }) => {
+        const target = timeline === document.timeline && effect instanceof KeyframeEffect ? effect.target : null;
         return target?.matches("#navigation a") ? [target.getAttribute("href")] : [];
       }),
     );
@@ -267,12 +267,12 @@ test("a note that takes long keeps the open one, with a quiet sign where the per
     await link.click();
     await page.waitForTimeout(600);
     expect(await sign()).toEqual([]);
-    await page.waitForFunction(() => document.getAnimations().length > 0);
+    await page.waitForFunction(() => document.getAnimations().some((animation) => animation.timeline === document.timeline));
     expect(await sign()).toEqual(["/app/notebooks/book01/notes/kinds1"]);
     expect(await link.boundingBox()).toEqual(box);
     // The sign goes with the next press.
     await other.click();
-    await page.waitForFunction(() => document.getAnimations().length > 0);
+    await page.waitForFunction(() => document.getAnimations().some((animation) => animation.timeline === document.timeline));
     expect(await sign()).toEqual(["/app/notebooks/book01/notes/short2"]);
     expect((await frames(page)).length).toBe(before);
     release();

@@ -337,7 +337,7 @@ export default function NoteEditor(props: NoteEditorProps) {
       .$get(
         {
           param: { id: props.notebookId },
-          query: { href, ...(formatted ? { draw: hash || position ? "whole" : "top" } : {}) },
+          query: { href, ...(formatted ? { draw: hash ? "headings" : position ? "whole" : "top" } : {}) },
         },
         // A request that never ends would leave the press without an answer.
         { init: { signal: AbortSignal.any([abortSignal, AbortSignal.timeout(REQUEST_LIMIT_MS)]) } },

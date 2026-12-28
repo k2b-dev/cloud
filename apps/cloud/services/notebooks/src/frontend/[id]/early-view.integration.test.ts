@@ -205,7 +205,12 @@ suite("the first HTML of a note", () => {
       expect(await notebooksService.note.getByShortId({ shortId: secret.shortId })).not.toBeNull();
 
       // Going there from an open note brings the same with one answer, for the same people.
-      const go = async (user: string, notebook: { shortId: string }, note: { shortId: string }, draw: "top" | "whole" | null) => {
+      const go = async (
+        user: string,
+        notebook: { shortId: string },
+        note: { shortId: string },
+        draw: "top" | "whole" | "headings" | null,
+      ) => {
         const href = `/app/notebooks/${notebook.shortId}/notes/${note.shortId}?mode=write`;
         const query = new URLSearchParams({ href, ...(draw ? { draw } : {}) });
         const response = await app.request(`/api/notebooks/${notebook.shortId}/route-state?${query}`, {
@@ -218,7 +223,7 @@ suite("the first HTML of a note", () => {
         const answer = await response.text();
         return { status: response.status, answer, state: response.ok ? JSON.parse(answer).state : undefined };
       };
-      for (const draw of ["top", "whole"] as const) {
+      for (const draw of ["top", "whole", "headings"] as const) {
         const { status, answer, state } = await go(writer, team, plan, draw);
         expect(status).toBe(200);
         expect(state.firstView.early.complete).toBe(true);

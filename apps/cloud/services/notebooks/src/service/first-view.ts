@@ -1,6 +1,6 @@
 import type { Authorized } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
-import { earlyText, earlyViewNeedsBlocks } from "../frontend/[id]/_components/editor/early-text";
+import { earlyText, needsBlocks } from "../frontend/[id]/_components/editor/early-text";
 import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
 import { buildAttachmentContentUrl, extractAttachmentIds } from "../frontend/lib/editor/attachment-url";
 import type { NotebookPermissions } from "../permissions";
@@ -22,7 +22,7 @@ export const readEarlyBlocks = async ({
   rule,
   notebookId,
   text,
-  whole = false,
+  part = "top",
   waitMs,
   ...note
 }: Omit<Parameters<typeof loadEarlyBlocks>[2], "early" | "markdown" | "pages"> & {
@@ -30,10 +30,14 @@ export const readEarlyBlocks = async ({
   rule: NotebookPermissions["rule"];
   notebookId: string;
   text: string;
-  /** The note opens further down than its first screen, so nothing above that place may still change its height. */
-  whole?: boolean;
+  /**
+   * `whole` where the note opens further down than its first screen, so nothing above that place may still change its
+   * height; `headings` where a link names one of them, so their places come with it.
+   */
+  part?: "top" | "whole" | "headings";
   waitMs: number;
 }): Promise<EarlyBlocks> => {
+  const whole = part !== "top";
   const early = whole ? text : earlyText(text);
   const images = extractAttachmentIds(early).slice(0, whole ? WHOLE_IMAGES : EARLY_IMAGES);
   const failed = (error: unknown) => {
@@ -41,7 +45,7 @@ export const readEarlyBlocks = async ({
     return null;
   };
   const [drawn, sizes] = await Promise.all([
-    whole || earlyViewNeedsBlocks(text)
+    part === "headings" || needsBlocks(early)
       ? Promise.race([
           loadEarlyBlocks(proof, rule, { ...note, early, markdown: text, pages: new Map() }).catch(failed),
           Bun.sleep(waitMs).then(() => null),

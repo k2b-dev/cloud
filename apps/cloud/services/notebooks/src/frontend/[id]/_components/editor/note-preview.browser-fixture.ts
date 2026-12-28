@@ -573,7 +573,7 @@ export const startNoteServer = async () => {
         const detail = { ...props.initialDetail, noteId: note.id, noteTitle: note.title, contentMd: note.contentMd };
         // The blocks as `readEarlyBlocks` brings them: of the first screen, or of the whole note.
         const drawn = blocksOf(contentMd);
-        const drawnTo = url.searchParams.get("draw") === "whole" ? Number.POSITIVE_INFINITY : earlyText(contentMd).split("\n").length;
+        const drawnTo = url.searchParams.get("draw") !== "top" ? Number.POSITIVE_INFINITY : earlyText(contentMd).split("\n").length;
         const firstView = {
           early: url.searchParams.has("draw")
             ? {

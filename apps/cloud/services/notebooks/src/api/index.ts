@@ -718,9 +718,11 @@ const EditableNoteRouteStateSchema = z.object({
 const RouteStateQuerySchema = z.object({
   href: z.string().min(1).max(500),
   draw: z
-    .enum(["top", "whole"])
+    .enum(["top", "whole", "headings"])
     .optional()
-    .describe("Draws the blocks of the note's first screen, or of the whole note when it opens further down; omitted, it draws none"),
+    .describe(
+      "Draws the blocks of the note's first screen, or of the whole note when it opens further down, with the places of its headings when it opens at one; omitted, it draws none",
+    ),
 });
 /** The open note stays until the next one is complete, so its blocks may take longer than those of a page that is still empty. */
 const NEXT_NOTE_BLOCKS_WAIT_MS = 3_000;
@@ -1964,7 +1966,7 @@ const app = new Hono<AuthContext>()
                   userId: user.id,
                   locale,
                   text: editorText(note.contentMd ?? "", false),
-                  whole: draw === "whole",
+                  part: draw,
                   waitMs: NEXT_NOTE_BLOCKS_WAIT_MS,
                   linkMode: "write",
                   bypassAccess,
