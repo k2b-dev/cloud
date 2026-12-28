@@ -1,4 +1,5 @@
 export type FileViewFile = {
+  /** The path or name as the file has it. "#" and "?" may be part of it. */
   path: string;
   mediaType?: string;
   size?: number;
@@ -77,10 +78,14 @@ const textExtensions = new Set([
 ]);
 
 export const fileViewExtension = (path: string): string => {
-  const cleanPath = path.split(/[?#]/, 1)[0] ?? path;
-  const name = cleanPath.slice(cleanPath.lastIndexOf("/") + 1);
+  const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  if (dot <= 0) return "";
+  // Only after the ending can "?" or "#" start a query or an anchor. Before it they are part of the name.
+  return name
+    .slice(dot + 1)
+    .replace(/[?#].*$/s, "")
+    .toLowerCase();
 };
 
 const normalizedMediaType = (mediaType?: string): string => mediaType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";

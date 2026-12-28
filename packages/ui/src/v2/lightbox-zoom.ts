@@ -9,7 +9,6 @@ export type ReadingPlace = {
   top?: number;
   /** The place in a PDF. */
   at?: PagePlace;
-  sidebar?: boolean;
   /** The zoom of the opening fit. While the file still has it, it follows the size of the view. */
   start?: number;
 };
@@ -30,7 +29,7 @@ export const ZOOM_CHOICES = [50, 75, 100, 125, 150, 200, 300] as const;
 export const clampZoom = (value: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
 
 /** The width a vertical scroll bar takes from `area`; nothing where bars lie over the content. */
-const barWidth = (area: HTMLElement) => {
+export const barWidth = (area: HTMLElement) => {
   const { overflowY } = area.style;
   area.style.overflowY = "scroll";
   const width = area.offsetWidth - area.clientWidth;

@@ -1,9 +1,11 @@
 import { lightboxRenderers, useLocale } from "@k2b/ui";
 import { Lightbox } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
-import type { FileEntry } from "../contracts";
+import type { BaseSummary, FileEntry } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
-import { type FileLightboxActions, fileLightboxItem } from "./file-lightbox";
+import { type FileLightboxActions, fileFacts, fileLightboxItem } from "./file-lightbox";
+import { useFilesMessages } from "./messages";
+import { rowDates } from "./row-dates";
 
 function useFileItem() {
   const b = useBrowserMessages();
@@ -28,7 +30,9 @@ function useFileItem() {
 
 /** A folder's files large, one after the other. Its items hold steady while the browser follows the current file. */
 export default function FolderPreview(props: {
-  baseId: string;
+  base: BaseSummary;
+  /** The time and the zone of the page, for the dates in the details. */
+  dates?: { now: string; timeZone: string };
   files: readonly FileEntry[];
   index: number;
   /** Where the small view of a document stood when it was opened large. */
@@ -38,12 +42,18 @@ export default function FolderPreview(props: {
   actions: (file: FileEntry) => FileLightboxActions;
 }) {
   const fileItem = useFileItem();
-  const items = createMemo(() =>
-    props.files.map((file) => ({
-      ...fileItem(props.baseId, file, props.actions(file)),
+  const b = useBrowserMessages();
+  const t = useFilesMessages();
+  const locale = useLocale();
+  const items = createMemo(() => {
+    const dates = rowDates(locale(), props.dates, b());
+    const words = { modified: t().modified, modifiedBy: b().modifiedBy, location: b().location, personal: b().personal };
+    return props.files.map((file) => ({
+      ...fileItem(props.base.id, file, props.actions(file)),
+      facts: fileFacts(props.base, file, (iso) => dates(iso).exact, words, locale()),
       page: props.start?.path === file.path ? props.start.page : undefined,
-    })),
-  );
+    }));
+  });
   return (
     <Lightbox
       renderers={lightboxRenderers}
