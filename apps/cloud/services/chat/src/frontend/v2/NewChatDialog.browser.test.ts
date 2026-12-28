@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { commandPath } from "@k2b/cloud/contracts";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
@@ -49,9 +50,10 @@ afterAll(async () => {
   shell?.stop();
 });
 
-type Options = { lang?: Lang; dark?: boolean; guest?: boolean; still?: boolean };
+/** `contact`: "New chat" opens for this person, as another application's button to contact them does. */
+type Options = { lang?: Lang; dark?: boolean; guest?: boolean; still?: boolean; contact?: { id: string; name: string } };
 /** Chat with the "New chat" dialog open. */
-const open = async (view: View, { lang = "de", dark, guest, still }: Options = {}) => {
+const open = async (view: View, { lang = "de", dark, guest, still, contact }: Options = {}) => {
   const touch = view.width < 600;
   const scheme = dark ? "dark" : "light";
   const context = await browser.newContext({
@@ -68,6 +70,11 @@ const open = async (view: View, { lang = "de", dark, guest, still }: Options = {
   const errors = pageErrors(page);
   await page.goto(new URL("/app/chat", harness.url).href);
   await settled(page);
+  if (contact) {
+    await page.route(`**/api/chat/people/${contact.id}`, (route) => route.fulfill({ json: { id: contact.id, displayName: contact.name } }));
+    const command = commandPath("/app/chat", "chat.conversation.compose", { userId: contact.id });
+    await page.evaluate((path) => history.replaceState(null, "", path), command);
+  }
   await page.evaluate(
     ({ props, lang }) => {
       document.documentElement.lang = lang;
@@ -78,8 +85,8 @@ const open = async (view: View, { lang = "de", dark, guest, still }: Options = {
   );
   await settled(page);
   const t = words(lang);
-  const start = async () => {
-    await page.getByRole("button", { name: t.newChat, exact: true }).filter({ visible: true }).first().click();
+  const start = async (opens = false) => {
+    if (!opens) await page.getByRole("button", { name: t.newChat, exact: true }).filter({ visible: true }).first().click();
     const dialog = page.getByRole("dialog", { name: t.newChat });
     await dialog.waitFor();
     // the searching fields wake with the idle page
@@ -89,7 +96,7 @@ const open = async (view: View, { lang = "de", dark, guest, still }: Options = {
     await settled(page);
     return dialog;
   };
-  const dialog = await start();
+  const dialog = await start(!!contact);
   return {
     page,
     dialog,
@@ -720,6 +727,139 @@ test("a guest chooses among the people they know, and offers a channel only to e
     expect(errors).toEqual([]);
   } finally {
     harness.setAllowAuthenticated(true);
+    await close();
+  }
+}, 60_000);
+
+/** Takes someone out in the open list and chooses them again; the row keeps the name and the face. */
+const outAndIn = async (page: Page, field: Locator, name: string) => {
+  const face = option(page, name).locator(".k2-av, [data-k2-part='Mark']").first();
+  const before = await face.evaluate((element) => element.outerHTML);
+  for (const chosen of [false, true]) {
+    await option(page, name).click();
+    await page.waitForFunction(
+      ({ name, chosen }) =>
+        [...document.querySelectorAll('[role="option"]')].some(
+          (row) => row.getAttribute("aria-label") === name && row.getAttribute("aria-selected") === String(chosen),
+        ),
+      { name, chosen },
+    );
+    expect(((await field.getAttribute("placeholder")) ?? "").split(", ").includes(name)).toBe(chosen);
+    expect(await face.evaluate((element) => element.outerHTML)).toBe(before);
+  }
+};
+/** The same with the list left open, and closed and opened in between. */
+const changesMind = async (page: Page, field: Locator, name: string) => {
+  await outAndIn(page, field, name);
+  await page.keyboard.press("Escape");
+  await page.getByRole("listbox").waitFor({ state: "detached" });
+  await field.click();
+  await option(page, name).waitFor();
+  await outAndIn(page, field, name);
+};
+/** Chooses someone whom the first entries do not show; `first` is one of those, and the list goes back to them. */
+const searchFor = async (page: Page, field: Locator, name: string, first: string) => {
+  await field.fill(name);
+  await option(page, name).click();
+  await option(page, first).waitFor();
+};
+const contact = directory[250]!;
+
+for (const view of [desktop, phone]) {
+  test(`${view.width} px: whoever is taken out of a new chat can be chosen again, and the chat has exactly those the field shows`, async () => {
+    const robot = { id: id("c", 1), name: "Lagerbot", kind: "agent" as const };
+    harness.addServiceAccount(robot);
+    const { page, dialog, people, startChat, errors, close } = await open(view, { contact });
+    try {
+      // filled in by the page that opened the dialog, among the first entries, found by a search
+      expect(await people.getAttribute("placeholder")).toBe(contact.name);
+      await people.click();
+      await option(page, contact.name).waitFor();
+      await changesMind(page, people, contact.name);
+      await option(page, "Ben Albers").click();
+      await changesMind(page, people, "Ben Albers");
+      for (const name of ["Emma Hansen", "Team Vertrieb", robot.name]) {
+        await searchFor(page, people, name, "Ada Albers");
+        await changesMind(page, people, name);
+      }
+      await shoot(page, `again-${view.width}`);
+      // and one who is taken out for good
+      await option(page, "Ben Albers").click();
+      const shown = ((await people.getAttribute("placeholder")) ?? "").split(", ");
+      expect(shown.toSorted()).toEqual([contact.name, "Emma Hansen", "Team Vertrieb", robot.name].toSorted());
+      await page.keyboard.press("Escape");
+      await page.getByRole("listbox").waitFor({ state: "detached" });
+      const body = await created(page, dialog, () => startChat.click());
+      const members = new Map<string, unknown>([
+        ...directory.map((person) => [person.name, { type: "user", userId: person.id }] as const),
+        ...groups.map((group) => [group.name, { type: "group", groupId: group.id }] as const),
+        [robot.name, { type: "service_account", serviceAccountId: robot.id }],
+      ]);
+      expect(body.members).toEqual(shown.map((name) => members.get(name)));
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  test(`${view.width} px: whoever is taken out of "Who finds it?" can be chosen again, and the channel is offered to exactly those`, async () => {
+    const far = { id: id("b", 9), name: "Team Zentrale", size: 20 };
+    harness.addGroup(far);
+    const { page, dialog, channel, audience, name, about, createChannel, t, errors, close } = await open(view);
+    try {
+      // a directory whose first entries leave this group out
+      await page.route("**/api/accounts/entities*", async (route) => {
+        const answer = await route.fetch();
+        const body: { items: { group?: { id: string } }[] } = await answer.json();
+        const all = new URL(route.request().url()).searchParams.get("search");
+        await route.fulfill({ response: answer, json: { ...body, items: body.items.filter((item) => all || item.group?.id !== far.id) } });
+      });
+      await channel.check();
+      await audience.click();
+      for (const each of [t.everyone, "Team Einkauf"]) {
+        await option(page, each).click();
+        await changesMind(page, audience, each);
+      }
+      await option(page, t.everyone).click();
+      await searchFor(page, audience, far.name, t.everyone);
+      await changesMind(page, audience, far.name);
+      expect(await audience.getAttribute("placeholder")).toBe(`Team Einkauf, ${far.name}`);
+      await page.keyboard.press("Escape");
+      await page.getByRole("listbox").waitFor({ state: "detached" });
+      await name.fill("Neues Lager");
+      await about.fill("Alles zum Umzug");
+      await page.waitForFunction(
+        (label) =>
+          [...document.querySelectorAll("button")].some(
+            (button) => button.textContent?.includes(label) && button.getAttribute("aria-disabled") !== "true",
+          ),
+        t.createChannel,
+      );
+      const body = await created(page, dialog, () => createChannel.click());
+      expect(body.discovery.map((entry: { principal: unknown }) => entry.principal)).toEqual([
+        { type: "group", groupId: groups[0]!.id },
+        { type: "group", groupId: far.id },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+}
+
+test("a guest who contacts somebody can take them out and choose them again", async () => {
+  const { page, dialog, people, startChat, errors, close } = await open(phone, { guest: true, contact });
+  try {
+    expect(await people.getAttribute("placeholder")).toBe(contact.name);
+    await people.click();
+    await option(page, contact.name).waitFor();
+    await changesMind(page, people, contact.name);
+    await page.keyboard.press("Escape");
+    await page.getByRole("listbox").waitFor({ state: "detached" });
+    const body = await created(page, dialog, () => startChat.click());
+    expect(body.members).toEqual([{ type: "user", userId: contact.id }]);
+    expect(errors).toEqual([]);
+  } finally {
     await close();
   }
 }, 60_000);

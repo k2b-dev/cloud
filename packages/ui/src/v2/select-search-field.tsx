@@ -21,6 +21,8 @@ export type SearchModel = {
   remove: (value: string) => void;
   clear: () => void;
   entry: (value: string) => SelectOption;
+  /** `entry` has a name for this value, not only its code. */
+  named: (value: string) => boolean;
   /** The name of this value is still on its way. */
   waiting: (value: string) => boolean;
   /** The words of the one chosen value; empty with none, and with several. */

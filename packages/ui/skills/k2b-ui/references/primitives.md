@@ -1790,7 +1790,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   instead of chips, the open list begins with them and is where one is
   taken out, and the `Field`'s hint says how many there are.
   `placeholder` is required and says what is searched ("Search people").
-  `known` names the chosen values for the first picture, `resolve` finds
+  `known` names the chosen values for the first picture (the field
+  remembers each name it had), `resolve` finds
   missing names, `limit` (8, with `options` 50, at most 50) and `minChars` (1) shape the
   search, and `noResults` is the one line of an empty list ("Nobody
   found"). One value uses `""` for none and has a clear button unless its

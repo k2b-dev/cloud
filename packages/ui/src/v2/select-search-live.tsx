@@ -76,8 +76,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const searching = () => remote && (found.phase() === "waiting" || found.phase() === "loading");
 
   const settled = (options: readonly SelectOption[], more: boolean): View => {
-    // a field of one line has no chips: its list begins with what was chosen when it opened
-    const first = text() ? [] : begins().map(model.entry);
+    // a field of one line has no chips: its list begins with what was chosen when it opened, as far as it has a name
+    const first = text() ? [] : begins().filter(model.named).map(model.entry);
     const rest = options.filter((option) => !first.some(({ value }) => value === option.value)).slice(0, limit());
     return first.length || rest.length ? { kind: "list", options: [...first, ...rest], more } : { kind: "none" };
   };
@@ -156,15 +156,20 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
 
   const labelOf = (value: string) => untrack(() => model.entry(value).label);
   const taken = (next: readonly string[], reason: string | undefined) => {
+    const before = values();
     // Announce a toggle even when the list stays open.
-    if ((remote || picker) && many && reason === "item-press") {
-      const added = next.find((value) => !values().includes(value));
-      const gone = values().find((value) => !next.includes(value));
+    const tell = (now: readonly string[]) => {
+      if (!(remote || picker) || !many || reason !== "item-press") return;
+      const added = now.find((value) => !before.includes(value));
+      const gone = before.find((value) => !now.includes(value));
       if (added !== undefined) announce(t().valueAdded({ label: labelOf(added) }));
       else if (gone !== undefined) announce(t().valueRemoved({ label: labelOf(gone) }));
-    }
+    };
+    if (!select.oneLine) tell(next);
     // only a press or Enter on an option takes it, and only Backspace takes a chip; emptied text chooses nothing
     if (reason === "item-press" || (reason === "remove-press" && !select.oneLine)) model.choose(next);
+    // a field of a form says what it holds now: nothing where the page took no more
+    if (select.oneLine) tell(values());
     // A list that stays open returns to the first page. Other remote searches close with their answer.
     if ((picker || (paged && many)) && reason === "item-press") {
       if (text() && remote) {

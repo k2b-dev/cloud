@@ -11,7 +11,8 @@ import { PermissionEditor, type PickedPrincipal, PrincipalPicker } from "./v2";
  * check before a change (`beforeChange` throws before the row saves), `?readonly` shows it without the right to change,
  * `?worst` lists the worst case (long, unbreakable and non-Latin names, many rows), `?members=N` gives the group N members, 20 a page. Below it, a picker of several
  * principals (`PrincipalPicker` of v2), as a new chat asks for its people: what it holds is on `window.picked`;
- * `?late` gives it a value after it mounted (a draft restored), `?failgrant` lets the first grant fail.
+ * `?late` gives it a value after it mounted (a draft restored), `?failgrant` lets the first grant fail. `?line` makes it
+ * one line (`oneLine`) over the `directory` below, opened with its "Filled" ones; `?line=group` offers groups alone.
  */
 const params = new URLSearchParams(location.search);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -58,18 +59,65 @@ const entries: AccessEntry[] = params.has("worst")
       { id: id(5), principal: { type: "authenticated" }, permission: "read", createdAt: "2026-11-03T00:00:00.000Z" },
     ];
 
-const page = window as unknown as { calls: unknown[]; picked: string[]; memberPages: number[]; membersFail: boolean };
+const page = window as unknown as {
+  calls: unknown[];
+  picked: string[];
+  principals: PickedPrincipal["principal"][];
+  memberPages: number[];
+  membersFail: boolean;
+};
 page.calls = [];
 page.picked = [];
+page.principals = [];
 page.memberPages = [];
 page.membersFail = false;
 const memberTotal = Number(params.get("members") ?? 0);
+
+const line = params.get("line");
+/** What the picker of one line can find: only the "First" ones are in the answer without a text. */
+const directory = ["First", "Found", "Filled"].flatMap((origin, at) => [
+  { origin, kind: "user" as const, id: id(9_100 + at), name: `${origin} Person` },
+  { origin, kind: "group" as const, id: id(9_200 + at), name: `${origin} Group` },
+  { origin, kind: "service_account" as const, id: id(9_300 + at), name: `${origin} Robot` },
+]);
+const offered = directory.filter((entry) => line !== "group" || entry.kind === "group");
+const entityOf = (entry: (typeof directory)[number]) =>
+  entry.kind === "user"
+    ? { kind: entry.kind, user: { id: entry.id, displayName: entry.name, uid: entry.name, mail: null } }
+    : entry.kind === "group"
+      ? { kind: entry.kind, group: { id: entry.id, name: entry.name, description: null } }
+      : {
+          kind: entry.kind,
+          serviceAccount: {
+            id: entry.id,
+            name: entry.name,
+            kind: "agent",
+            appId: null,
+            resourceType: null,
+            resourceId: null,
+            status: "active",
+          },
+        };
+const pickedOf = (entry: (typeof directory)[number]): PickedPrincipal => ({
+  principal:
+    entry.kind === "user"
+      ? { type: "user", userId: entry.id }
+      : entry.kind === "group"
+        ? { type: "group", groupId: entry.id }
+        : { type: "service_account", serviceAccountId: entry.id },
+  display: { displayName: entry.name, ...(entry.kind === "service_account" ? { serviceAccountKind: "agent" as const } : {}) },
+});
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), location.href);
     if (url.pathname !== "/api/accounts/entities") return originalFetch(input, init);
+    if (line !== null) {
+      const text = url.searchParams.get("search") ?? "";
+      const items = offered.filter((entry) => (text ? entry.name.includes(text) : entry.origin === "First")).map(entityOf);
+      return Response.json({ items, pagination: { total: items.length, has_next: false } });
+    }
     if (url.searchParams.get("kinds") === "group")
       return Response.json({
         items: [{ kind: "group", group: { id: "g", name: "Logistik", provider: "local" } }],
@@ -126,7 +174,14 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const [picked, setPicked] = createSignal<PickedPrincipal[]>([]);
+const [picked, setPicked] = createSignal<PickedPrincipal[]>(
+  line === null ? [] : offered.filter((entry) => entry.origin === "Filled").map(pickedOf),
+);
+const pick = (next: PickedPrincipal[]) => {
+  setPicked(next);
+  page.picked = next.map((entry) => entry.display.displayName);
+  page.principals = next.map((entry) => entry.principal);
+};
 // a draft restored after the page is live: a principal no search of this page has found
 if (params.has("late"))
   setTimeout(() => {
@@ -184,15 +239,19 @@ render(
             />
           </Section>
           <Section icon="messages" title="New chat">
-            <PrincipalPicker
-              label="People"
-              value={picked()}
-              onChange={(next) => {
-                setPicked(next);
-                page.picked = next.map((entry) => entry.display.displayName);
-              }}
-              allowAuthenticated={false}
-            />
+            {line === null ? (
+              <PrincipalPicker label="People" value={picked()} onChange={pick} allowAuthenticated={false} />
+            ) : (
+              <PrincipalPicker
+                label="People"
+                oneLine
+                placeholder="Choose people"
+                value={picked()}
+                onChange={pick}
+                allowAuthenticated={false}
+                {...(line === "group" ? { kinds: ["group"] as const, allowServiceAccounts: false } : {})}
+              />
+            )}
           </Section>
         </Pane>
       </Workspace>

@@ -61,12 +61,16 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
       return props.oneLine === true;
     },
   });
-  // What the last search found, by key, so a pick knows its principal and face. The chosen ones come from `value`
-  // itself, also when the caller set it after mount (a restored draft); a newer search replaces the older results.
-  let found = new Map<string, PickedPrincipal>();
+  // Every principal this field showed, by key, so a pick knows its principal and face: what the searches found, and the
+  // chosen ones, also when the caller set them after mount (a restored draft). None is forgotten: a chosen one taken out
+  // stays in the open list, where no later search has to bring it, and can be chosen again.
+  const seen = new Map<string, PickedPrincipal>();
   // Picking resolves the current selection from input callbacks, outside a Solid owner.
-  const value = createMemo(() => props.value);
-  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
+  const value = createMemo(() => {
+    for (const picked of props.value) seen.set(principalKey(picked.principal), picked);
+    return props.value;
+  });
+  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? seen.get(key);
   const keys = createMemo(() => value().map((picked) => principalKey(picked.principal)));
   const itemOf = (entry: PrincipalSearchEntry, unavailable?: string): LookupItem => ({
     value: principalKey(entry.principal),
@@ -84,7 +88,6 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
     const entries = await searchPrincipals(query, options, context.signal, locale());
     const existing = new Set(props.existing?.map(principalKey));
     const items: LookupItem[] = [];
-    const results = new Map<string, PickedPrincipal>();
     // As in the v1 picker: a search lists only what it finds, so "everyone" does not answer a name nobody matched.
     const typed = query.trim().toLowerCase();
     const answers = (entry: PrincipalSearchEntry) =>
@@ -93,7 +96,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
       entry.label.toLowerCase().includes(typed);
     for (const entry of entries.filter(answers)) {
       const key = principalKey(entry.principal);
-      results.set(key, {
+      seen.set(key, {
         principal: entry.principal,
         display: {
           displayName: entry.label,
@@ -108,7 +111,6 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
         if (reason) items.push(itemOf(entry, reason));
       }
     }
-    found = results;
     return { items };
   };
   // a single pick closes the search: the field shows what was picked

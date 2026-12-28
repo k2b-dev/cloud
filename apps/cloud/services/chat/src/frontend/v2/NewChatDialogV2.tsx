@@ -241,11 +241,12 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
           };
         }}
         onChange={edit((values: string[]) => {
-          const names = new Map([...found, ...chosen().map((person) => [person.value, person.label] as const)]);
+          // someone taken out stays in the open list and can be chosen again, also when no search brought them
+          for (const person of chosen()) found.set(person.value, person.label);
           chat.setChosen(
             values
               .slice(0, MEMBER_PAGE_SIZE)
-              .map((userId) => ({ principal: { type: "user", userId }, displayName: names.get(userId) ?? t().unavailable })),
+              .map((userId) => ({ principal: { type: "user", userId }, displayName: found.get(userId) ?? t().unavailable })),
           );
         })}
         disabled={locked()}

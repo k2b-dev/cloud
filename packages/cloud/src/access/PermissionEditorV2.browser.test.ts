@@ -242,6 +242,89 @@ describe("the permission editor on v2", () => {
       }
     });
 
+  for (const view of [views[0]!, views[2]!])
+    for (const only of ["", "group"])
+      test(`${view.name} px${only && ", groups alone"}: a picker of one line never forgets whom it showed`, async () => {
+        const { context, tab, errors } = await open(view, `?line=${only}`);
+        try {
+          const field = tab.getByRole("combobox", { name: "People" });
+          const option = (name: string) => tab.getByRole("option", { name, exact: true });
+          const holds = async () => ((await field.getAttribute("placeholder")) ?? "").split(", ");
+          const spoken: string[] = [];
+          // every line that is read out, in its order
+          await tab.evaluate(() => {
+            const heard: string[] = [];
+            Object.assign(window, { heard });
+            new MutationObserver((changes) => {
+              for (const change of changes)
+                for (const node of change.addedNodes)
+                  if (node instanceof HTMLElement && node.matches("[data-k2-update]")) heard.push(node.textContent ?? "");
+            }).observe(document.body, { childList: true, subtree: true });
+          });
+          const heard = () => tab.evaluate(() => (window as unknown as { heard: string[] }).heard);
+          /** Presses the row and hears what became of it; the row keeps its name and its face. */
+          const press = async (name: string, taken: boolean) => {
+            await option(name).click();
+            spoken.push(`${name} ${taken ? "added" : "removed"}`);
+            await tab.waitForFunction((count) => (window as unknown as { heard: string[] }).heard.length >= count, spoken.length);
+            expect((await heard()).at(-1)).toBe(spoken.at(-1)!);
+            expect((await holds()).includes(name)).toBe(taken);
+            expect(await option(name).getAttribute("aria-selected")).toBe(String(taken));
+            return option(name)
+              .locator(".k2-av, [data-k2-part='Mark']")
+              .first()
+              .evaluate((face) => face.outerHTML);
+          };
+          const start = async () => {
+            await field.click();
+            await option("First Group").waitFor();
+          };
+          await tab.locator("[data-search-select] input[id^=ui-sdk]").waitFor();
+          const kinds = only ? ["Group"] : ["Person", "Group", "Robot"];
+          await start();
+          for (const origin of ["First", "Found", "Filled"])
+            for (const kind of kinds) {
+              const name = `${origin} ${kind}`;
+              if (origin === "Found") {
+                await field.fill(name);
+                await option(name).waitFor();
+                await option("First Group").waitFor({ state: "detached" });
+              }
+              if (origin !== "Filled") await press(name, true);
+              await option("First Group").waitFor();
+              const face = await press(name, false);
+              expect(await press(name, true)).toBe(face);
+              // and the same once the list was closed in between
+              await tab.keyboard.press("Escape");
+              await tab.getByRole("listbox").waitFor({ state: "detached" });
+              await start();
+              expect(await press(name, false)).toBe(face);
+              expect(await press(name, true)).toBe(face);
+            }
+          expect(await heard()).toEqual(spoken);
+          // what the page got is what the field shows: each once, by its own id
+          const expected = ["First", "Found", "Filled"].flatMap((origin) => kinds.map((kind) => `${origin} ${kind}`));
+          expect((await holds()).toSorted()).toEqual(expected.toSorted());
+          const page = await tab.evaluate(() => {
+            const { picked, principals } = window as unknown as { picked: string[]; principals: Record<string, string>[] };
+            return principals.map((principal, index) => {
+              const id = principal.userId ?? principal.groupId ?? principal.serviceAccountId ?? "";
+              return `${picked[index]} ${principal.type} ${Number(id.slice(-4))}`;
+            });
+          });
+          const types = { Person: ["user", 9100], Group: ["group", 9200], Robot: ["service_account", 9300] } as const;
+          const ids = ["First", "Found", "Filled"].flatMap((origin, at) =>
+            (["Person", "Group", "Robot"] as const)
+              .filter((kind) => kinds.includes(kind))
+              .map((kind) => `${origin} ${kind} ${types[kind][0]} ${types[kind][1] + at}`),
+          );
+          expect(page.toSorted()).toEqual(ids.toSorted());
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
   test("a level change applies at once and says it saved", async () => {
     const { context, tab } = await open(views[0]!);
     try {

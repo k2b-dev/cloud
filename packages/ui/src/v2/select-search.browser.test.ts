@@ -62,12 +62,12 @@ const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch, bus
     await asleep?.(page);
     await page.addScriptTag({ content: client });
     if (scene === "entered") await page.getByRole("button", { name: "Neue Aufgabe" }).click();
-    if (scene === "line") await page.getByRole("button", { name: "Neuer Chat" }).click();
+    if (scene.startsWith("line")) await page.getByRole("button", { name: "Neuer Chat" }).click();
     // the behaviour takes over once the browser is idle
     if (scene !== "picker" && !busy)
       await page.waitForFunction(
         (count) => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= count,
-        scene === "line" ? 1 : scene === "entered" ? 3 : 7,
+        scene.startsWith("line") ? 1 : scene === "entered" ? 3 : 7,
       );
     await settled(page);
     await run(page);
@@ -361,6 +361,46 @@ for (const width of [1440, 390])
       expect(await list(page).locator('[aria-selected="true"]').count()).toBe(8);
     });
   }, 30_000);
+
+test("a field of one line keeps the name and the face of someone taken out, and says only what changed", async () => {
+  await withPage({ scene: "line-filled" }, async (page) => {
+    const names = () => field(page, "Personen").getAttribute("placeholder");
+    const row = (name: string) => page.getByRole("option", { name, exact: true });
+    /** Presses the row; what is heard within a second after it, once the last words are gone. */
+    const press = async (name: string) => {
+      await page.evaluate(() => {
+        for (const region of document.querySelectorAll("[data-k2-news]")) region.textContent = "";
+      });
+      await row(name).click();
+      await page.waitForTimeout(600);
+      return (await page.locator("[data-k2-news='polite']").allTextContents()).join("").trim();
+    };
+    await field(page, "Personen").click();
+    await row("Ada Alt").waitFor();
+    // the page gave no name for the second value: its code is no row
+    expect((await rows(page)).slice(0, 2)).toEqual(["Jonas Falk", "Ada Alt"]);
+    const face = await row("Jonas Falk").locator(".k2-av").innerHTML();
+    for (const again of [false, true]) {
+      if (again) {
+        await page.keyboard.press("Escape");
+        await list(page).waitFor({ state: "detached" });
+        await field(page, "Personen").click();
+        await row("Ada Alt").waitFor();
+      }
+      expect(await press("Jonas Falk")).toBe("Jonas Falk entfernt");
+      expect(await names()).not.toContain("Jonas Falk");
+      expect(await row("Jonas Falk").getAttribute("aria-selected")).toBe("false");
+      expect(await row("Jonas Falk").locator(".k2-av").innerHTML()).toBe(face);
+      expect(await press("Jonas Falk")).toBe("Jonas Falk hinzugefügt");
+      expect(await names()).toContain("Jonas Falk");
+      expect(await row("Jonas Falk").getAttribute("aria-selected")).toBe("true");
+    }
+    expect(await press("Ada Alt")).toBe("Ada Alt hinzugefügt");
+    // the page takes no fourth one, so nobody hears that there is one
+    expect(await press("Ada Brandt")).toBe("");
+    expect(await row("Ada Brandt").getAttribute("aria-selected")).toBe("false");
+  });
+}, 30_000);
 
 test("a list that opens with the focus: Tab opens the next field's, the arrow closes and opens it, one choice closes it", async () => {
   await withPage({ scene: "entered" }, async (page) => {

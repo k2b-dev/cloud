@@ -101,6 +101,7 @@ export const SelectSearch = (props: {
       input?.focus();
     },
     entry,
+    named: (value) => options().has(value) || names().has(value),
     waiting,
     label,
     remember,
