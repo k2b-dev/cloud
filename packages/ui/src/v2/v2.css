@@ -16363,6 +16363,15 @@
   overflow: visible;
   white-space: normal;
 }
+/* The foot's bar stands in a box of its own, which carries its height (overlays.tsx, `keepBox`): words that change move
+   nothing until the dialog has measured the field in use. A sheet that keeps its height leaves the spare room above. */
+.k2-ui .k2-dialog:not([data-stage]) > [data-slot="foot"] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-end;
+  margin-top: auto;
+}
 .k2-ui .k2-dialog > .k2-slot > .k2-bar {
   border-bottom: 0;
   position: relative;

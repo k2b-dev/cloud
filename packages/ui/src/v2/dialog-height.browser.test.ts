@@ -1,0 +1,233 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type { State } from "../../test/v2-dialog-height.client";
+
+// The height of a dialog follows its content, and only a change of the status alone keeps it (test/v2-dialog-height.client.tsx):
+// content that comes last makes the dialog as high as one that opens like that; a status that comes, changes or goes
+// moves neither the sheet nor the field in use, except just as far as keeps the whole field in sight.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss = `html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }
+*, *::before, *::after { animation: none !important; transition: none !important; }`;
+const font = readFileSync(resolve(import.meta.dir, "../../node_modules/@fontsource/onest/files/onest-latin-600-normal.woff2"));
+
+const short = "Es fehlt: Begründung.";
+const long =
+  "Es fehlt noch die Begründung für diese Änderung. Ohne sie wird die Anfrage nicht gesendet, bitte ergänze sie. Die Leitung prüft sie danach zusammen mit der Buchhaltung und meldet sich bei Rückfragen.";
+
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-dialog-height.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 }, reducedMotion: "reduce" });
+  try {
+    // a size set inside a size observer's own round shows here as "ResizeObserver loop"
+    const errors = pageErrors(page);
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+const open = async (page: Page, state: State) => {
+  await page.evaluate((next) => window.__k2ShowDialog(next), state);
+  await page.getByRole("dialog").waitFor({ state: "visible" });
+  await settled(page);
+};
+const set = async (page: Page, change: Partial<State>) => {
+  await page.evaluate((next) => window.__k2ChangeDialog(next), change);
+  await page.waitForFunction(() => [...document.images].every((image) => image.complete));
+  await settled(page);
+};
+/** Where the dialog and the field in use stand, and how much of each is out of sight. */
+const read = (page: Page) =>
+  page.evaluate(() => {
+    const dialog = document.querySelector<HTMLElement>(".k2-dialog")!.getBoundingClientRect();
+    const body = document.querySelector<HTMLElement>(".k2-dialog-body")!;
+    const end = body.getBoundingClientRect().top + body.clientHeight;
+    const field = document.activeElement!.getBoundingClientRect();
+    return {
+      top: Math.round(dialog.top),
+      height: Math.round(dialog.height),
+      content: body.scrollHeight - body.clientHeight,
+      field: Math.round(field.top),
+      covered: Math.max(0, Math.round(field.bottom - end)),
+    };
+  });
+
+const type = async (page: Page, text: string) => {
+  await page.keyboard.press("End");
+  await page.keyboard.type(text);
+  await settled(page);
+};
+
+// ── Content that comes last sizes the dialog ─────────────────────────────────────────────────────────────────────
+
+const loads: [name: string, start: State, steps: Partial<State>[]][] = [
+  ["content and a status in one update", { fields: 1 }, [{ fields: 5, status: short }]],
+  ["content and a status that wraps in one update", { fields: 1 }, [{ fields: 5, status: long }]],
+  ["a status first, content later", { fields: 1 }, [{ status: long }, { fields: 5 }]],
+  ["a status that leaves as the content comes", { fields: 1, status: long }, [{ fields: 5, status: undefined }]],
+  ["a status first, a picture that loads later", { fields: 1 }, [{ status: long }, { picture: true }]],
+  ["content that shrinks as a status comes", { fields: 5 }, [{ fields: 1, status: long }]],
+  ["content that shrinks after a status", { fields: 5 }, [{ status: long }, { fields: 1 }]],
+  ["a part that opens after a status", { fields: 3, group: false }, [{ status: long }, { group: true }]],
+  ["a part that closes after a status", { fields: 3, group: true }, [{ status: long }, { group: false }]],
+];
+for (const width of [1440, 390])
+  test(`${width} px: content that comes last makes the dialog as high as one that opens like that, whatever its status did`, async () => {
+    await withPage(width, async (page) => {
+      for (const [name, start, steps] of loads) {
+        const end: State = Object.assign({}, start, ...steps);
+        await open(page, end);
+        await page.waitForFunction(() => [...document.images].every((image) => image.complete));
+        await settled(page);
+        const fresh = await read(page);
+        expect({ name, content: fresh.content }).toEqual({ name, content: 0 });
+        await open(page, start);
+        for (const step of steps) await set(page, step);
+        const now = await read(page);
+        expect({ name, content: now.content, height: now.height }).toEqual({ name, content: 0, height: fresh.height });
+      }
+    });
+  }, 40_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: a font that arrives after a status sizes the dialog anew`, async () => {
+    await withPage(width, async (page) => {
+      await open(page, { fields: 2, letters: true });
+      await set(page, { status: long });
+      const before = await read(page);
+      await page.evaluate(async (data) => {
+        const late = new FontFace("Late", `url(data:font/woff2;base64,${data})`, { sizeAdjust: "150%" });
+        document.fonts.add(late);
+        await late.load();
+      }, font.toString("base64"));
+      await settled(page);
+      const now = await read(page);
+      expect(now.height).toBeGreaterThan(before.height);
+      expect(now.content).toBe(0);
+    });
+  }, 20_000);
+
+// ── A status that changes alone moves nothing ────────────────────────────────────────────────────────────────────
+
+/** Changes only the status: the sheet keeps its box, and the field its place, or it stands just whole over the foot. */
+const say = async (page: Page, status: string | undefined, name: string) => {
+  const before = await read(page);
+  await set(page, { status });
+  const after = await read(page);
+  if (page.viewportSize()!.width < 1024) expect({ name, top: after.top }).toEqual({ name, top: before.top });
+  expect({ name, covered: after.covered }).toEqual({ name, covered: 0 });
+  if (after.field === before.field) return;
+  // it moved up, and no further than it had to: its end stands on the end of what shows of the content
+  const spare = await page.evaluate(() => {
+    const body = document.querySelector<HTMLElement>(".k2-dialog-body")!;
+    return body.getBoundingClientRect().top + body.clientHeight - document.activeElement!.getBoundingClientRect().bottom;
+  });
+  expect({ name, up: after.field < before.field, spare: spare <= 9 }).toEqual({ name, up: true, spare: true });
+};
+
+const statuses: [name: string, words: (string | undefined)[]][] = [
+  ["comes and goes", [undefined, long, undefined]],
+  ["changes to more words and back", [short, long, short]],
+  ["goes", [long, undefined]],
+];
+const changes: Record<string, { start?: Partial<State>; change?: Partial<State>; typed?: string }> = {
+  "stays the same": {},
+  grew: { change: { error: true } },
+  shrank: { start: { note: true }, change: { note: false } },
+  "wraps as a person types": {
+    typed: " und noch ein Satz, der in diesem Feld über mehrere Zeilen läuft, ohne dass jemand Enter drückt, und dann noch einer dazu.",
+  },
+  "gets new lines by Enter": { typed: "\nZwei\nDrei\nVier\nFünf" },
+  "has a part that opened": { start: { group: false }, change: { group: true } },
+};
+for (const width of [1440, 390])
+  for (const [content, { start, change, typed }] of Object.entries(changes))
+    test(`${width} px: a status that comes, changes or goes after content that ${content} moves no field`, async () => {
+      await withPage(width, async (page) => {
+        // content that fits and content that scrolls, and the field in use at its start, in its middle and at its end
+        for (const [fields, place] of [
+          [4, 0],
+          [4, 3],
+          [16, 8],
+          [16, 15],
+        ] as const)
+          for (const [status, words] of statuses) {
+            const name = `field ${place + 1} of ${fields}, a status that ${status}`;
+            await open(page, { fields, several: typed ? place : undefined, ...start, status: words[0] });
+            const field = page.locator(".k2-dialog-body :is(input, textarea)").nth(place);
+            await field.click();
+            if (fields === 16) await field.evaluate((element) => element.scrollIntoView({ block: "center" }));
+            if (typed) await type(page, typed);
+            else await type(page, "!");
+            if (change) await set(page, change);
+            for (const next of words.slice(1)) await say(page, next, name);
+          }
+      });
+    }, 60_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: typed lines that wrap while a status stands move no sheet, and the next change of the status moves none either`, async () => {
+    await withPage(width, async (page) => {
+      for (const fields of [2, 5]) {
+        await open(page, { fields, several: fields - 1 });
+        await page.locator(".k2-dialog-body textarea").click();
+        await type(page, "!");
+        await say(page, long, `${fields} fields, first words`);
+        const { top } = await read(page);
+        await type(page, " Ein Satz, der über mehrere Zeilen läuft, ohne dass jemand Enter drückt, und dann noch einer dazu.");
+        if (width < 1024) expect((await read(page)).top).toBe(top);
+        await say(page, short, `${fields} fields, other words`);
+        await say(page, undefined, `${fields} fields, no words`);
+      }
+    });
+  }, 40_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: content scrolled to its end stays there when the status goes, and other content sizes the dialog anew`, async () => {
+    await withPage(width, async (page) => {
+      await open(page, { fields: 16, status: long });
+      await page.locator(".k2-dialog-body input").last().click();
+      await page.locator(".k2-dialog-body").evaluate((body) => {
+        body.scrollTop = body.scrollHeight;
+      });
+      await settled(page);
+      const { field } = await read(page);
+      await set(page, { status: undefined });
+      expect((await read(page)).field).toBe(field);
+      await set(page, { fields: 5 });
+      expect((await read(page)).content).toBe(0);
+    });
+  }, 20_000);
+
+test("390 px: a field that the person scrolled out of sight is not brought back by a status", async () => {
+  await withPage(390, async (page) => {
+    await open(page, { fields: 16 });
+    await page.locator(".k2-dialog-body input").first().click();
+    const body = page.locator(".k2-dialog-body");
+    await body.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await settled(page);
+    const { field } = await read(page);
+    await set(page, { status: long });
+    expect((await read(page)).field).toBe(field);
+  });
+}, 20_000);

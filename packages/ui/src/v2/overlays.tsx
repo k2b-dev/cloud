@@ -139,10 +139,11 @@ const DialogRoot = (incoming: DialogProps) => {
   // The content's box keeps its height while its parts grow inside it (it scrolls), so the parts are watched too, and
   // parts that come later as well. Nothing is watched while the dialog is closed.
   let watching: { sizes: ResizeObserver; parts: MutationObserver } | undefined;
-  // ends what keeps a status change (see keepBox)
+  // the bars of the head and the foot, and what answers a change of their size or of the content's (see keepBox)
+  let head: HTMLDivElement | undefined;
+  let bar: HTMLElement | undefined;
+  let resized: (() => void) | undefined;
   let unkeep: (() => void) | undefined;
-  // the top a dialog keeps once a person works in it (see keepBox); unset while nobody has pressed or typed in it
-  let anchor: number | undefined;
   const stop = () => {
     watching?.sizes.disconnect();
     watching?.parts.disconnect();
@@ -157,11 +158,13 @@ const DialogRoot = (incoming: DialogProps) => {
   const watch = (element: HTMLElement) => {
     body = element;
     stop();
-    const sizes = new ResizeObserver(() => measure(element));
+    const sizes = new ResizeObserver(() => {
+      resized?.();
+      measure(element);
+    });
     const observeAll = () => {
       sizes.disconnect();
-      sizes.observe(element);
-      for (const part of element.children) sizes.observe(part);
+      for (const part of [element, ...element.children, head, bar]) if (part) sizes.observe(part);
     };
     const parts = new MutationObserver(() => {
       observeAll();
@@ -172,93 +175,136 @@ const DialogRoot = (incoming: DialogProps) => {
     watching = { sizes, parts };
     queueMicrotask(() => measure(element));
   };
-  // A status that changes while the dialog is open and so needs more or fewer lines, such as what is left of a payment
-  // as a person types, never moves what the person works in: the dialog keeps its top (it is not centred again), so
-  // the content and its fields stay where they are, and the dialog grows down, as far as its air under it allows. Only
-  // then does the content give room and scroll, and never more than keeps the field that has the focus whole in sight;
-  // where even that does not fit, the dialog moves up as far as it must, and only then does the content scroll as little
-  // as shows the whole field. A sheet stands on the window's bottom, so growing would move its top and the field under
-  // the finger: its box stays, and its content gives the room, down to that field, then scrolls as little as shows it;
-  // it grows up only where the field itself would not fit.
-  // Back at its first words, the status gives everything back. A window that changes size (turned, a keyboard, a
-  // shorter window) lays the dialog out anew with the words it has, as at rest. Anything else that changes the
-  // dialog's size (its content, its styles arriving) still does, as before. A stage has one fixed size anyway.
-  // The change is met when the status's words change, before the page is laid out and drawn again (a mutation's
-  // microtask comes first): nothing shows in between, and no size observer finds a size set inside its own round.
-  const keepBox = (element: HTMLDivElement) => {
-    foot = element;
+  // The rule: the stylesheet gives the dialog the height of its content and its foot. A change of the foot alone (its
+  // status comes, changes or goes) is the exception: the field in use is measured right before and right after it, and
+  // the dialog keeps its top and the field its place until the content changes its size again.
+  //
+  // "Right before" needs no memory: the foot's slot has the height of its bar written on it, so new words change nothing
+  // around them until `settle` has measured. It then gives the slot its new height and limits the content (`max-height`)
+  // and, on the sheet, which stands on the window's bottom, the dialog (`min-height`). Content of another size takes
+  // these limits away. Lines that a person types into the field in use are no other content: they keep the limits. A
+  // stage has one fixed size and none of this.
+  const keepBox = (slot: HTMLDivElement) => {
+    foot = slot;
     unkeep?.();
-    // the slot draws no box of its own (`display: contents`): its bar is the foot's box
-    const bar = element.firstElementChild instanceof HTMLElement ? element.firstElementChild : element;
+    const line = slot.firstElementChild instanceof HTMLElement ? slot.firstElementChild : slot;
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const isSheet = (dialog: HTMLElement) => dialog.getAttribute("data-presentation") === "sheet";
     // the dialog itself: read when it is measured, as this ref runs before the foot stands in it
-    const dialogOf = () => element.parentElement;
-    const words = () => bar.querySelector(".k2-dialog-status")?.textContent || null;
-    // the dialog, the foot, the content and the status's words while no status change is kept, as layout heights
-    // (`offsetHeight`): an opening dialog's scale does not change them
-    let rest: { dialog: number; foot: number; body: number; words: string | null } | undefined;
-    let kept = false;
-    const release = () => {
-      kept = false;
-      if (body) body.style.height = "";
-      if (anchor !== undefined) return hold();
-      dialogOf()?.style.removeProperty("margin-top");
-      dialogOf()?.style.removeProperty("margin-bottom");
+    const dialogOf = () => (props.stage || !line.offsetHeight ? null : slot.parentElement);
+    // The top a dialog keeps once a person works in it; unset while nobody has pressed or typed in it. From the first
+    // press or key in it, it is not centred again when its content changes: what stands above the change stays where it
+    // is and the dialog grows down, as far as its air under it allows, and only then up. Content that comes before that
+    // (it loads) still centres it.
+    let anchor: number | undefined;
+    const topOf = (dialog: HTMLElement) =>
+      dialog.style.marginTop ? px(dialog.style.marginTop) : (window.innerHeight - dialog.offsetHeight) / 2;
+    const stand = (dialog: HTMLElement, top: number, height: number) => {
+      dialog.style.marginTop = `${Math.max(32, Math.min(top, window.innerHeight - 32 - height))}px`;
+      dialog.style.marginBottom = "auto";
     };
-    // A dialog a person works in keeps its top as well when its content changes its size, such as a notice of a failed
-    // save above its buttons or the part a choice shows: from the first press or key in it, it is not centred again,
-    // so what stands above the change stays where it is and the dialog grows down, as far as its air under it allows,
-    // and only then up. Content that comes before that (it loads) still centres it. A sheet stands on the window's
-    // bottom and a stage has one size: neither keeps a top.
-    const hold = () => {
-      const box = dialogOf();
-      if (anchor === undefined || kept || !box) return;
-      box.style.marginTop = `${Math.max(32, Math.min(anchor, window.innerHeight - 32 - box.offsetHeight))}px`;
-      box.style.marginBottom = "auto";
-    };
-    const held = new ResizeObserver(hold);
     const engage = (event: Event) => {
-      const box = dialogOf();
-      if (anchor !== undefined || !box || props.stage || box.getAttribute("data-presentation") === "sheet") return;
-      if (!(event.target instanceof Node) || !box.contains(event.target)) return;
-      // a margin the dialog was given (a kept status change) or the middle it stands in, as layout heights
-      anchor = box.style.marginTop ? Number.parseFloat(box.style.marginTop) : (window.innerHeight - box.offsetHeight) / 2;
-      held.observe(box);
+      const dialog = dialogOf();
+      if (anchor !== undefined || !dialog || isSheet(dialog)) return;
+      if (!(event.target instanceof Node) || !dialog.contains(event.target)) return;
+      anchor = topOf(dialog);
+      stand(dialog, anchor, dialog.offsetHeight);
     };
-    const fit = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
-      const sheet = dialog.getAttribute("data-presentation") === "sheet";
-      const view = window.innerHeight;
-      // the head and the foot (grown); a centred dialog stood with as much air above as below it
-      const frame = at.dialog - at.body + grown;
-      const top = anchor ?? (view - at.dialog) / 2;
-      // the content's room while the dialog keeps its top: a sheet keeps its height, a dialog grows down to its air
-      const room = (sheet ? at.dialog : view - 32 - top) - frame;
-      // the field that has the focus stays whole in sight: the content keeps room down to its end
-      const field = fieldIn(content);
-      const style = getComputedStyle(content);
-      const pads = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
-      const box = field?.getBoundingClientRect();
-      const end = box ? box.bottom - content.getBoundingClientRect().top + Number.parseFloat(style.paddingBottom) : 0;
-      const floor = Math.min(at.body, Math.max(0, end));
-      let height = Math.min(at.body, room);
-      // not even the field fits: a dialog moves up as far as it must, within its air; a sheet stays and its content
-      // scrolls, and it grows up only where the field itself would not fit. What is still missing, the content scrolls.
-      if (height < floor) {
-        const need = sheet && box ? Math.min(floor, box.height + pads) : floor;
-        height = Math.max(height, Math.min(need, view - (sheet ? 48 : 64) - frame));
+    // the height the content needs (with the head's, which may grow too), and the height of the field a person types in
+    const look = (content: HTMLElement) => {
+      const focused = document.activeElement;
+      const field = focused instanceof HTMLElement && content.contains(focused) && typed(focused) ? focused : undefined;
+      return { content: content.offsetTop + content.scrollHeight, field, typed: field?.offsetHeight ?? 0 };
+    };
+    let seen: ReturnType<typeof look> | undefined;
+    // how much the content's height changed, and whether that is more than what a person typed into the field in use
+    const change = (content: HTMLElement) => {
+      if (!seen) return { by: 0, other: true };
+      const now = look(content);
+      const by = now.content - seen.content;
+      const own = now.field === seen.field ? now.typed - seen.typed : 0;
+      return { by, other: Math.abs(by) >= 1 && (by * own <= 0 || Math.abs(by) > Math.abs(own) + 1) };
+    };
+    // a field takes the focus: from here on its own height is what a person's typing changes
+    const focus = () => {
+      if (seen && body) seen = { ...look(body), content: seen.content };
+    };
+    const limited = (dialog: HTMLElement) => !!(body?.style.maxHeight || dialog.style.minHeight);
+    const footGrown = () => (slot.style.height ? px(getComputedStyle(line).height) - px(slot.style.height) : 0);
+    const free = (dialog: HTMLElement, content: HTMLElement) => {
+      content.style.maxHeight = "";
+      dialog.style.minHeight = "";
+      dialog.style.marginTop = "";
+      dialog.style.marginBottom = "";
+    };
+    // how far a part of the content reaches below what shows of it
+    const below = (content: HTMLElement, part: HTMLElement) =>
+      part.getBoundingClientRect().bottom - content.getBoundingClientRect().top - content.clientHeight;
+    // The foot grows or shrinks alone: the dialog keeps its top and grows down as far as its air allows, a sheet keeps
+    // its box, and the content gives the rest and scrolls. The dialog moves up only where the field in use would not
+    // stay whole in sight, a sheet only where the field alone does not fit.
+    // Lines typed since then take the room that is left free, and the content scrolls for the rest.
+    const hold = (dialog: HTMLElement, content: HTMLElement, field: HTMLElement | undefined, grown: number, typedBy: number) => {
+      const sheet = isSheet(dialog);
+      const height = dialog.offsetHeight;
+      const shown = slot.offsetTop - content.offsetTop;
+      const frame = height - shown + grown;
+      const top = topOf(dialog);
+      const needed = content.scrollHeight;
+      let room = (sheet ? height : window.innerHeight - 32 - top) - frame;
+      // never so tall that content scrolled to its end has to scroll back
+      if (content.scrollTop > 0) {
+        const kept = content.style.maxHeight ? px(content.style.maxHeight) + typedBy : 0;
+        room = Math.min(room, Math.max(needed - content.scrollTop, kept));
       }
-      content.style.height = `${height}px`;
-      if (!sheet) {
-        dialog.style.marginTop = `${Math.max(32, Math.min(top, view - 32 - frame - height))}px`;
-        dialog.style.marginBottom = "auto";
+      if (field) {
+        const style = getComputedStyle(content);
+        const alone = field.offsetHeight + px(style.paddingTop) + px(style.paddingBottom);
+        const end = Math.min(shown, below(content, field) + content.clientHeight + px(style.paddingBottom));
+        room = Math.max(room, Math.min(sheet ? Math.min(alone, end) : end, window.innerHeight - (sheet ? 48 : 64) - frame));
       }
-      if (field) reveal(content, field);
+      room = Math.max(0, room);
+      const total = frame + Math.min(room, needed);
+      const spare = sheet && total < height - 0.5;
+      content.style.maxHeight = room < needed || spare ? `${room}px` : "";
+      if (sheet) {
+        dialog.style.minHeight = content.style.maxHeight && `min(${Math.max(height, total)}px, 100dvh - 48px)`;
+        return;
+      }
+      stand(dialog, top, total);
+      // it had to move up: it stays there when the status goes, so the field does not move again
+      if (anchor !== undefined) anchor = Math.min(anchor, topOf(dialog));
+    };
+    const settle = () => {
+      const dialog = dialogOf();
+      if (!dialog || !body) return;
+      const content = body;
+      const grown = footGrown();
+      const footChanged = Math.abs(grown) >= 0.5;
+      const { by, other } = change(content);
+      if (other || footChanged || (by && limited(dialog))) {
+        const field = fieldIn(content);
+        const hidden = field ? below(content, field) : 0;
+        // a field the person has scrolled out of sight is not brought back
+        const inUse = footChanged && field && hidden < field.offsetHeight && hidden + content.clientHeight > 0 ? field : undefined;
+        if (other) free(dialog, content);
+        else hold(dialog, content, inUse, grown, by);
+        slot.style.height = getComputedStyle(line).height;
+        // The content scrolls as little as shows the whole field over the grown foot; of a field taller than the room,
+        // its end stays in sight if it was.
+        const covered = inUse ? below(content, inUse) : 0;
+        if (inUse && covered > 0.5 && (inUse.offsetHeight <= content.clientHeight || hidden <= 0.5)) content.scrollTop += covered;
+      }
+      if (anchor !== undefined && !limited(dialog)) stand(dialog, anchor, dialog.offsetHeight);
+      seen = look(content);
+      measure(content);
     };
     // the content scrolls as little as shows the whole field: its end, or its start where it is taller than the room
     const reveal = (content: HTMLElement, field: HTMLElement) => {
       const shown = content.getBoundingClientRect();
       const box = field.getBoundingClientRect();
-      const below = box.bottom - (shown.top + content.clientHeight);
-      if (below > 0) content.scrollTop += Math.min(below, box.top - shown.top);
+      const end = box.bottom - (shown.top + content.clientHeight);
+      if (end > 0) content.scrollTop += Math.min(end, box.top - shown.top);
       else if (box.top < shown.top) content.scrollTop -= shown.top - box.top;
     };
     const fieldIn = (content: HTMLElement) => {
@@ -267,67 +313,55 @@ const DialogRoot = (incoming: DialogProps) => {
       // an error under the field in use is read with it, also when it comes together with words in the foot
       return focused.closest<HTMLElement>(".k2-field:has(> .k2-field-message[data-error])") ?? focused;
     };
-    // the dialog at rest, as its content and its styles size it: read again whenever they change its size, while no
-    // status change is kept (this only reads)
-    const sizes = new ResizeObserver(() => {
-      const box = dialogOf();
-      if (kept || !body || !box || props.stage) return;
-      rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: body.offsetHeight, words: words() };
-    });
-    const said = new MutationObserver(() => {
-      const box = dialogOf();
-      if (!rest || !body || !box || props.stage) return;
-      const grown = bar.offsetHeight - rest.foot;
-      // the status takes its first room again: the dialog and its content get their own height back
-      if (Math.abs(grown) < 0.5) {
-        if (kept) release();
-        return;
-      }
-      if (!kept && words() === rest.words) return;
-      kept = true;
-      fit(body, box, rest, grown);
-    });
-    // a window that changes size: once per frame, a kept change ends and the dialog stands as its words lay it out
-    // (within the window, as at rest), its new rest; at every step the field that has the focus stays whole in sight
+    // New words are met before the page is laid out and drawn again (a mutation's microtask comes first). Any other
+    // change of a size, such as a font or a picture that arrives, is met by the size observer; where it changes the
+    // dialog's own size, that waits for the next frame, as no size observer finds a size set inside its own round.
+    const said = new MutationObserver(settle);
     let pending = 0;
-    const resized = () => {
-      if (pending) return;
-      pending = requestAnimationFrame(() => {
+    let anew = false;
+    const later = () => {
+      pending ||= requestAnimationFrame(() => {
         pending = 0;
-        const box = dialogOf();
-        if (!body || !box) return;
-        // a new window centres the dialog again, until the next press or key in it
-        const anchored = anchor !== undefined;
-        anchor = undefined;
-        if (anchored && !kept) {
-          box.style.removeProperty("margin-top");
-          box.style.removeProperty("margin-bottom");
+        // A window that changes size (turned, a keyboard, a shorter window) lays the dialog out anew with the words it
+        // has, centred again until the next press or key in it, and the field in use stays whole in sight.
+        if (anew) {
+          anchor = undefined;
+          seen = undefined;
         }
-        if (kept) {
-          release();
-          rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: body.offsetHeight, words: words() };
-        }
-        // every step of a window that changes size, not only the first: the field that has the focus stays whole
-        const field = fieldIn(body);
-        if (field) reveal(body, field);
+        settle();
+        const field = anew && body && dialogOf() ? fieldIn(body) : undefined;
+        anew = false;
+        if (field && body) reveal(body, field);
       });
     };
-    if (body) sizes.observe(body);
-    sizes.observe(bar);
-    said.observe(bar, { childList: true, subtree: true, characterData: true });
-    window.addEventListener("resize", resized);
-    window.visualViewport?.addEventListener("resize", resized);
+    resized = () => {
+      const dialog = dialogOf();
+      if (!dialog || !body) return;
+      if (seen && (Math.abs(footGrown()) >= 0.5 || (limited(dialog) && change(body).by))) later();
+      else settle();
+    };
+    const turned = () => {
+      anew = true;
+      later();
+    };
+    bar = line;
+    watching?.sizes.observe(line);
+    const content = body;
+    content?.addEventListener("focusin", focus);
+    said.observe(line, { childList: true, subtree: true, characterData: true });
+    window.addEventListener("resize", turned);
+    window.visualViewport?.addEventListener("resize", turned);
     document.addEventListener("pointerdown", engage, true);
     document.addEventListener("keydown", engage, true);
     unkeep = () => {
-      sizes.disconnect();
       said.disconnect();
-      held.disconnect();
-      anchor = undefined;
+      bar = undefined;
+      resized = undefined;
+      content?.removeEventListener("focusin", focus);
       document.removeEventListener("pointerdown", engage, true);
       document.removeEventListener("keydown", engage, true);
-      window.removeEventListener("resize", resized);
-      window.visualViewport?.removeEventListener("resize", resized);
+      window.removeEventListener("resize", turned);
+      window.visualViewport?.removeEventListener("resize", turned);
       cancelAnimationFrame(pending);
       pending = 0;
     };
@@ -347,7 +381,7 @@ const DialogRoot = (incoming: DialogProps) => {
       {/* on the phone's sheet: the grip that says it can be swiped down (the swipe itself is core's) */}
       <div class="k2-dialog-grip" aria-hidden="true" />
       <div class="k2-slot" data-slot="head">
-        <div class="k2-bar">
+        <div class="k2-bar" ref={head}>
           <div class="k2-bar-start" data-sign={props.mark || props.meta ? "" : undefined}>
             <Show when={props.mark}>{(mark) => <Mark icon={mark().icon} color={mark().color} />}</Show>
             <Show when={props.meta} fallback={<dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>}>
