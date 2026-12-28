@@ -120,6 +120,7 @@ export const createYearPages = (options: YearPagesOptions) => {
     glide.stop();
     swipe.drop();
     cancelStill();
+    unsettled = false;
     let page = year - base;
     if (page < REST_MARGIN || page >= YEAR_PAGES - REST_MARGIN) {
       base = year - MIDDLE;
@@ -188,6 +189,7 @@ export const createYearPages = (options: YearPagesOptions) => {
       const [year, share] = [base + pageNow(), (top - pageNow() * size.page) / size.page];
       // On its way to a year it goes there, and not to where it is just now.
       const stays = !first && !glide.running() && size.loose && next.loose && year === yearOf(calendar.from());
+      const wasUnsettled = unsettled;
       size = next;
       room = height;
       if (first) options.onBase(base);
@@ -195,6 +197,8 @@ export const createYearPages = (options: YearPagesOptions) => {
       if (!stays) return;
       setTop((year - base + share) * size.page);
       drawFrom(top, top, true);
+      // It still has to come to rest from what moved it before.
+      if (wasUnsettled) waitForRest();
     },
     show(how: "glide" | "jump") {
       swipe.drop();

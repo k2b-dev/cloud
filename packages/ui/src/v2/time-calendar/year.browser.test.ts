@@ -749,3 +749,21 @@ test("a year that gets another size on its way to another one still shows the ch
     expect(await stands(page)).toEqual({ chosen: "2028-08-31", focus: "2028-08-31", shows: true });
   });
 }, 20_000);
+
+test("a year that gets another size right after the wheel still takes the focus along to a day that shows", async () => {
+  await pages.open(scene({ date: "2027-03-31" }), PHONE, async (page) => {
+    await rested(page);
+    await day(page, "2027-03-31").focus();
+    // In one task with the frame that saw the scroll, so that no pause of the machine lets the year rest before.
+    await page.evaluate(async () => {
+      const { calendar } = window.calendarPage;
+      document.querySelector(".k2-tcal-year")!.scrollBy(0, 700);
+      for (let frames = 0; frames < 2; frames++) await new Promise(requestAnimationFrame);
+      document.querySelector<HTMLElement>("#root")!.style.height = `${calendar!.size().height - 60}px`;
+    });
+    await rested(page);
+    const { chosen, focus, shows } = await stands(page);
+    expect([focus, shows]).toEqual([chosen, true]);
+    expect(chosen).not.toBe("2027-03-31");
+  });
+}, 20_000);
