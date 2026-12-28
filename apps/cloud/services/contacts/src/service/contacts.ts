@@ -1947,11 +1947,13 @@ export const mergeDuplicate = async (config: {
   const emails = uniteEntries(keep.emails.map(emailInput), duplicate.emails.map(emailInput), ["email"], (item) =>
     item.email.trim().toLowerCase(),
   );
+  // Only what sets a number out is left aside. A letter or a note, as in "0800 TAXI" or "(mornings)", says something.
   const phones = uniteEntries(keep.phones.map(phoneInput), duplicate.phones.map(phoneInput), ["phone"], (item) =>
-    item.phone.replace(/[^0-9+]/g, ""),
+    item.phone.replace(/[\s\p{Pd}/.()[\]]/gu, "").toLowerCase(),
   );
+  // The letters of a domain are the same in either case, those of a path are not: "/s/aB" and "/s/Ab" are two pages.
   const websites = uniteEntries(keep.websites.map(websiteInput), duplicate.websites.map(websiteInput), ["url"], (item) =>
-    item.url.trim().toLowerCase(),
+    item.url.trim().replace(/^([a-z][a-z\d+.-]*:\/\/)?[^/?#]*/i, (domain) => domain.toLowerCase()),
   );
   const place = ["line1", "line2", "postalCode", "city", "countryCode"] as const;
   const addresses = uniteEntries(
@@ -1959,7 +1961,7 @@ export const mergeDuplicate = async (config: {
     duplicate.addresses.map(addressInput),
     // a found point says nothing of its own: it follows from the address
     [...place, "location"],
-    (item) => place.map((name) => item[name]?.trim().toLowerCase() ?? "").join("|"),
+    (item) => JSON.stringify(place.map((name) => item[name]?.trim().toLowerCase() ?? "")),
     completeAddress,
   );
   const bankAccounts = uniteEntries(

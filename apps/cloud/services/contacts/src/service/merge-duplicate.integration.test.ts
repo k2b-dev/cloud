@@ -339,6 +339,45 @@ suite("Merging two contacts", () => {
     expect(addresses.map((address) => address.recipientName)).toEqual(["Buchhaltung", "Lager"]);
   });
 
+  test("two entries are the same only where their writing says nothing different, whichever contact stays", async () => {
+    const written = {
+      phones: (phone: string) => ({ phone }),
+      websites: (url: string) => ({ url }),
+      emails: (email: string) => ({ email }),
+      addresses: (line1: string) => ({ ...entries.addresses.what, line1 }),
+    };
+    const cases: [keyof typeof written, string, string, "both" | "one"][] = [
+      ["phones", "0800 FLOWERS", "0800 TAXI", "both"],
+      ["phones", "Durchwahl im Büro", "Intern: Pforte", "both"],
+      ["phones", "+49 30 123456", "+49 30 123456 (nur morgens)", "both"],
+      ["phones", "+49 30 123456#12", "+49 30 123456*12", "both"],
+      ["phones", "+49 30 123456", "+49 (30) 12-34/56", "one"],
+      ["phones", "+49 30 123.456", "+49 [30] 123–456", "one"],
+      ["phones", "0800 FLOWERS", "0800-Flowers", "one"],
+      ["websites", "https://fjord.example/s/aB3", "https://fjord.example/s/Ab3", "both"],
+      ["websites", "https://fjord.example?id=aB", "https://fjord.example?id=Ab", "both"],
+      ["websites", "https://Fjord.example/s/aB3", "HTTPS://fjord.example/s/aB3", "one"],
+      ["websites", "Fjord.example", "fjord.example", "one"],
+      ["emails", "malin+messe@fjord.example", "malin@fjord.example", "both"],
+      ["emails", "Malin@Fjord.example", "malin@fjord.example", "one"],
+      ["addresses", "Fleetstraße 18", "Fleetstraße 18 (Rückseite)", "both"],
+      ["addresses", "Fleetstraße 18", "FLEETSTRASSE 18", "both"],
+      ["addresses", "Fleetstraße 18", " fleetstraße 18", "one"],
+    ];
+    for (const [list, one, other, result] of cases)
+      for (const [stays, goes] of [
+        [one, other],
+        [other, one],
+      ] as const) {
+        const keep = await create({ firstName: "Malin", [list]: [{ ...written[list](stays), label: "Büro" }] });
+        const remove = await create({ firstName: "M.", [list]: [{ ...written[list](goes), label: "Zentrale" }] });
+        const merged = unwrap(await merge(keep, remove));
+        const after = merged[list].map((entry) => [Reflect.get(entry, identity[list]), entry.label]);
+        const before = [...keep[list], ...remove[list]].map((entry) => [Reflect.get(entry, identity[list]), entry.label]);
+        expect(after).toEqual(result === "both" ? before : before.slice(0, 1));
+      }
+  });
+
   test("in random merges the only details that go are those where the entry that stays has its own", async () => {
     // the same numbers on every run
     let seed = 7005;
@@ -346,10 +385,18 @@ suite("Merging two contacts", () => {
       seed = (seed * 48271) % 2147483647;
       return seed % below;
     };
+    // each says something different from the entry above and from the others
+    const variants: Record<(typeof lists)[number], string[]> = {
+      emails: ["adler@fjordstudio.example"],
+      phones: ["+49 30 23125 000 (nur morgens)", "0800 FLOWERS", "0800 TAXI", "Durchwahl im Büro", "Intern: Pforte"],
+      websites: ["https://fjordstudio.example/s/aB", "https://fjordstudio.example/s/Ab"],
+      addresses: ["Fleetstraße 180"],
+      bankAccounts: [entries.bankAccounts.what.iban],
+    };
     const some = (list: (typeof lists)[number]) =>
       Array.from({ length: random(4) }, () => ({
         ...entries[list].what,
-        ...(random(3) === 0 ? { [identity[list]]: `${Reflect.get(entries[list].what, identity[list])}0` } : {}),
+        ...(random(3) === 0 ? { [identity[list]]: variants[list][random(variants[list].length)]! } : {}),
         ...Object.fromEntries(
           Object.keys(entries[list].details[0])
             .filter((name) => name !== "location" && random(2) === 0)
@@ -374,6 +421,11 @@ suite("Merging two contacts", () => {
       const subject = (detail: string) => detail.slice(0, detail.indexOf("="));
       const gone = others.filter((detail) => !after.includes(detail));
       for (const detail of gone) expect(own.map(subject)).toContain(subject(detail));
+      // no number, website or address itself goes
+      for (const list of lists) {
+        const named = (contact: Contact) => contact[list].map((entry): unknown => Reflect.get(entry, identity[list]));
+        expect(named(merged)).toEqual(expect.arrayContaining([...named(keep), ...named(remove)]));
+      }
       compared += own.length + others.length;
     }
     expect(compared).toBeGreaterThan(1000);
