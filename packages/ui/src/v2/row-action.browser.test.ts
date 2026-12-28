@@ -48,7 +48,7 @@ for (const width of [1440, 390])
       await page.getByRole("button", { name: "Ansehen Angebot Esstisch Brandner", exact: true }).waitFor();
       // the words a person sees stay the words on the button
       const words = await page.locator(".k2-row .k2-btn .k2-btn-label").allTextContents();
-      expect(words.map((word) => word.trim())).toEqual(["Ansehen", "Ansehen"]);
+      expect(words.map((word) => word.trim())).toEqual(["Ansehen", "Ansehen", "Übernehmen"]);
     });
   });
 
@@ -66,10 +66,34 @@ test("on the phone a row's deed takes a finger's 44 px without moving", async ()
         return { height: Math.round(box.height), above: at(middle - 21), below: at(middle + 21) };
       }),
     );
-    expect(hits.length).toBe(2);
+    expect(hits.length).toBe(3);
     for (const hit of hits) {
       expect(hit.height).toBeLessThan(44);
       expect(hit).toEqual(expect.objectContaining({ above: true, below: true }));
     }
   });
 });
+
+for (const width of [1440, 390])
+  test(`with actionBeside a two-line row's deed stands beside its text at ${width} px`, async () => {
+    await withPage(width, async (page) => {
+      const box = async (name: RegExp) =>
+        page.locator(".k2-row", { hasText: name }).evaluate((row) => {
+          const rect = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+          const [outer, button, title, second] = [row.getBoundingClientRect(), rect(".k2-btn"), rect(".k2-row-title"), rect(".k2-row-l2")];
+          return {
+            beside: button.left >= title.right && button.left >= second.right,
+            under: button.top >= second.bottom,
+            centred: Math.abs(button.top + button.height / 2 - (title.top + second.bottom) / 2) <= 3,
+            inside: button.right <= outer.right && button.bottom <= outer.bottom && row.scrollWidth <= row.clientWidth,
+            height: Math.round(outer.height),
+          };
+        });
+      const { height, ...place } = await box(/Frühstück/);
+      expect(place).toEqual({ beside: true, under: false, centred: true, inside: true });
+      // the long title takes one line where it has the room, and the row keeps its two lines there
+      if (width === 1440) expect(height).toBe(52);
+      // without it the phone's deed keeps its place under the text
+      expect((await box(/Lindqvist/)).under).toBe(width === 390);
+    });
+  });

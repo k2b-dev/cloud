@@ -140,7 +140,7 @@ Every icon button needs a `label`. For a choice of views, give the group a `labe
 
 Use it for the actions on one item that people read or scroll through, such as a message in a search preview. For actions on several selected rows use a [`SelectionBar`](/en/ui/v2/actions-and-menus/selection-bar); on a page with a head, put the actions in the head instead.
 
-Place it last in the scrolling column, for example as the last child of a `Pane`. Mark at most one action as `primary`.
+Place it last in the scrolling column, for example as the last child of a `Pane`. Mark at most one action as `primary`. It is a white pill like the other floating bars; the primary action has blue words.
 
 #### Details
 
@@ -155,14 +155,16 @@ Use it for what people can do with the rows they selected in a list or table. Fo
 
 Place it last in the `Pane` of the list and keep it there while `count` is `0`. It then appears without moving the rows.
 
+The bar is a small white pill. The number of selected rows stands in a blue circle on the left, and a screen reader hears it as "5 selected". The `primary` action has blue words; every other action shows its symbol and names itself in a tooltip. The tooltip of the button that clears the selection names the Escape key.
+
 #### Details
 
-- **Too little room:** the actions lose their words first and then move into the “…” menu, the last one first. The words stay as a hint, so every action needs an `icon`.
-- **Deleting:** put it in `more` with `danger` and ask first. Among the `actions` it keeps the ink of the blue bar and turns red only in the “…” menu.
+- **Too little room:** the `primary` action loses its words first and then actions move into the “…” menu, the last one first. The words stay as a hint, so every action needs an `icon`.
+- **Deleting:** put it in `more` with `danger` and ask first. Among the `actions` it has a red symbol, and red words if it is the main one.
 - **Keyboard:** the bar is one Tab stop and the arrow keys move inside it. Escape calls `onClear`, but closes an open menu or dialog first.
 - **Not possible now:** set `disabled` and say why in `reason`, such as “One of the entries is locked”. The reason shows on hover, focus and touch, screen readers read it, and in the “…” menu it stands under the action.
 - **While an action is `busy`**, the rest of the bar and the filters of the list are locked.
-- **Failure:** keep the selection and pass `failure` with the reason and a retry. The bar shows it in place of the actions.
+- **Failure:** keep the selection and pass `failure` with the reason and a retry. The bar shows a red sign in place of the number, the reason, and “Try again”.
 - **The whole list:** pass `all` only if the server can act on every matching row, not just on the loaded ones.
 - **New filter or sort order:** decide in the app whether the selection still holds; the bar does not clear it.
 

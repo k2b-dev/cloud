@@ -390,3 +390,30 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 30_000);
+
+// A version can hold a list with a bar below it, such as shifts to choose from (v2-field-swap-list.demo.tsx).
+for (const width of [1440, 390])
+  test(`at ${width} px a list and its bar in a version begin and end where the field above them does`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(10_000);
+    try {
+      const markup = await serverMarkup("../v2-field-swap-list");
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+      );
+      await settled(page);
+      const box = async (part: Locator) => {
+        const { x, width } = (await part.boundingBox())!;
+        return { left: Math.round(x), right: Math.round(x + width) };
+      };
+      const field = await box(page.locator(".k2-field .k2-input").first());
+      expect((await box(page.getByText("Breakfast"))).left).toBe(field.left);
+      expect((await box(page.getByText("One shift"))).left).toBe(field.left);
+      expect((await box(page.getByRole("button", { name: "Load more" }))).right).toBe(field.right);
+      // beside its row where there is room, below its words on the phone
+      const take = await box(page.getByRole("button", { name: "Take" }));
+      expect(width === 390 ? take.left : take.right).toBe(width === 390 ? field.left : field.right);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);

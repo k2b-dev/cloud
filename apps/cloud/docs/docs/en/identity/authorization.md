@@ -748,7 +748,7 @@ field holds a search, each new one saying the level it gets ("+ as View"); a res
 listed says its level and, when chosen, highlights its row instead of adding it
 again. A section shows eight rows and every staged one, with **Show all** for the
 rest. Staged changes stand in the v2 unsaved bar in the dialog's foot ("3
-changes not saved · Discard · Save"); a failed save keeps the open changes there
+changes open · Discard · Save"); a failed save keeps the open changes there
 with **Try again**. Without changes the foot offers **Close** at the same height.
 
 Pass `inherited: [{ from, href, entries }]` for access that applies because it is

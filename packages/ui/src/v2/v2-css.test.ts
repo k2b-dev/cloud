@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
-import { shippedV2Css } from "../../scripts/v2-island-css";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
 
@@ -83,7 +82,8 @@ test("the text edge is 20 px, 16 px below 1024 px, and 24 px further in after an
   expect(scope.get("--k2-edge")).toBe(`${textEdge.wide}px`);
   expect(phone.get("--k2-edge")).toBe(`${textEdge.phone}px`);
   expect(scope.get("--k2-edge-icon")).toBe(`calc(var(--k2-edge) + ${textEdge.afterIcon}px)`);
-  expect(phone.size).toBe(1);
+  // besides the edge the phone changes only the size of the floating bars and of their controls
+  expect([...phone.keys()].sort()).toEqual(["--k2-bars-control", "--k2-bars-height", "--k2-edge"]);
 });
 
 test("there is one hairline of 1 px, and the radii and heights are the tokens", () => {
@@ -237,6 +237,7 @@ const foreignVariables = new Set([
   "--font-height",
   "--scale-x",
   "--rotate",
+  "--k2-bars-tall", // the height a floating bar really has, measured into its pane and workspace (bars-count.tsx)
   "--k2-stack-column",
   "--k2-stack-menu", // an open phone menu lifts the toast region above its sheet (tray-stack.ts)
   "--k2-stack-rail", // the document toast and upload rail, when a workspace shares a page with it
@@ -404,81 +405,14 @@ test("no state has a round sign: a motif or one line of text", () => {
   expect(css).not.toMatch(/\.k2-sign\b(?!-)/);
 });
 
-test("the floating bars take the primary under white ink only where the browser has @scope, never the app's colour", () => {
-  // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`)
-  const list = ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar";
-  // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope); this is
-  // also the plain bar an app may choose (`k2-floatbar-plain`), which no scope of the bars' colours starts on
-  const plain = declarations(`.k2-ui :is(${list})`);
-  expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
-  const scoped = list.replace(".k2-floatbar", ".k2-floatbar:not(.k2-floatbar-plain)");
-  // the scope's root by each bar's class (see the test below)
-  const scopeRoot =
-    ":scope.k2-selbar.k2-selbar, :scope.k2-unsaved.k2-unsaved, :scope.k2-actionbar.k2-actionbar, :scope.k2-floatbar.k2-floatbar";
-  // in the bars' scope one surface and one ink for light and dark: the page's primary under white
-  const inScope: string[] = [];
-  root.walkAtRules("scope", (scope) => {
-    if (!scope.params.startsWith(`(.k2-ui :is(${scoped}))`)) return;
-    scope.walkRules((rule) => {
-      if (rule.selectors.join(", ") !== scopeRoot) return;
-      rule.walkDecls(/^--k2-bar-(bg|ink)$/, (declaration) => void inScope.push(`${declaration.prop}: ${declaration.value}`));
-    });
-  });
-  expect(inScope).toEqual(["--k2-bar-bg: var(--k2-primary)", "--k2-bar-ink: #ffffff"]);
-  // the app's colour never reaches a bar's colours
-  const fromApp: string[] = [];
-  root.walkDecls(/^--k2-bar-/, (declaration) => {
-    if (declaration.value.includes("--k2-app")) fromApp.push(declaration.value);
-  });
-  expect(fromApp).toEqual([]);
-});
-
-test("a scope's root rule, named by the bars' classes, matches every root of its scope as `:scope:is(…)` did", () => {
-  // A root rule (`:scope.k2-selbar.k2-selbar, …`) matches a root that carries one of its branches; `:scope:is(<bars>)`
-  // matched every root, since each root is one of the bars. So each root the prelude can start, also through an
-  // island wrapper as shipped, must carry every simple selector of one branch in its own compound.
-  const compound = (selector: selectorParser.Selector): selectorParser.Node[] => {
-    const nodes: selectorParser.Node[] = [];
-    for (const node of selector.nodes) {
-      if (node.type === "combinator") nodes.length = 0;
-      else nodes.push(node);
-    }
-    return nodes;
-  };
-  /** The subject compounds a root selector can stand for, as sets of simple selectors; an `:is()` in it opens. */
-  const subjects = (selector: selectorParser.Selector): Set<string>[] => {
-    let alternatives = [new Set<string>()];
-    for (const node of compound(selector)) {
-      if (node.type === "pseudo" && node.value === ":is")
-        alternatives = alternatives.flatMap((before) =>
-          node.nodes.flatMap((inner) => subjects(inner).map((after) => new Set([...before, ...after]))),
-        );
-      else for (const one of alternatives) one.add(String(node).trim());
-    }
-    return alternatives;
-  };
-  const checked: string[] = [];
-  const unmatched: string[] = [];
-  for (const sheet of [css, shippedV2Css(css)])
-    postcss.parse(sheet).walkAtRules("scope", (scope) => {
-      const rootRules: string[][] = [];
-      scope.walkRules((rule) => {
-        const branches = selectorParser().astSync(rule.selector).nodes;
-        if (!branches.every((branch) => String(branch.nodes[0]).trim() === ":scope")) return;
-        if (branches.some((branch) => branch.nodes.some((node) => node.type === "combinator"))) return;
-        rootRules.push(...branches.map((branch) => [...new Set(branch.nodes.slice(1).map((node) => String(node).trim()))]));
-      });
-      if (rootRules.length === 0) return;
-      const roots = splitTopLevel(scope.params.slice(scope.params.indexOf("(") + 1, scope.params.indexOf(") to (")), ",");
-      for (const root of roots)
-        for (const selector of selectorParser().astSync(root).nodes)
-          for (const subject of subjects(selector)) {
-            checked.push([...subject].join(""));
-            if (!rootRules.some((branch) => branch.every((part) => subject.has(part)))) unmatched.push(String(selector).trim());
-          }
-    });
-  expect(checked.length).toBeGreaterThan(0);
-  expect(unmatched).toEqual([]);
+test("no floating bar has colours of its own or takes the app's: the pill is the page's surface", () => {
+  const bars = declarations(".k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)");
+  expect([bars.get("background"), bars.get("color")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
+  const own: string[] = [];
+  root.walkDecls(/^--k2-bar-/, (declaration) => void own.push(declaration.prop));
+  expect(own).toEqual([]);
+  // the only blue area is the number, the page's primary, never the app's colour
+  expect(declarations(".k2-ui .k2-bars-count").get("background")).toBe("var(--k2-primary)");
 });
 
 test("every rule in a scope names a class, ID, attribute or tag in its subject", () => {
