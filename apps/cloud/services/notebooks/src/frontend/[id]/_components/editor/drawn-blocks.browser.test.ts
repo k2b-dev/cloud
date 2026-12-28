@@ -114,6 +114,7 @@ for (const [index, width] of [1440, 390].entries())
             if (!spot) continue;
             const before = await measure(page, kind);
             await page.mouse.click(spot.x, spot.y);
+            expect(await page.locator("dialog[open]").count(), `a click into ${kind}, block ${block}, ${place}, opens a dialog`).toBe(0);
             await settled(page);
             const after = await measure(page, kind);
             const most = Math.max(...(["height", "width", "scroll"] as const).map((side) => Math.abs(after[side] - before[side])));
