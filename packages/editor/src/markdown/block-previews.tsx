@@ -1,5 +1,5 @@
 import { setDiagnostics } from "@codemirror/lint";
-import { type EditorState, type Extension, type Range, StateEffect, StateField } from "@codemirror/state";
+import { type EditorState, type Extension, type Range, StateEffect, StateField, type Text, type TransactionSpec } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { query, timed } from "@k2b/stdlib/solid";
 import { Button, IconButton } from "@k2b/ui";
@@ -475,6 +475,12 @@ const blockInUse = (view: EditorView): boolean =>
 /** A single Solid-owned canonical query serves all blocks in one editor. */
 export function createBlockPreviews(options: BlockPreviewOptions): { extension: Extension; listener: Extension } {
   const [markdown, setMarkdown] = createSignal(options.initialMarkdown.replace(/\r\n?/g, "\n"));
+  // The text is read once the person pauses, not on every key.
+  let edited: Text | undefined;
+  const readEdited = () => {
+    if (edited) setMarkdown(edited.toString());
+    edited = undefined;
+  };
   // The page each query shows, by its source line, while this note is open.
   const [pages, setPages] = createSignal<ReadonlyMap<number, number>>(new Map());
   const pager: QueryPagerMemory = { focus: null, heights: new Map() };
@@ -497,11 +503,13 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     subscribe: ({ invalidate }) => options.subscribe?.({ invalidate, active: () => options.enabled() && hasBlocks() }),
   });
   const update = timed.debounce(() => {
+    readEdited();
     setReady(true);
     if (hasBlocks()) void previews.invalidate().catch(() => undefined);
     else previews.abort();
   }, 300);
   const turnPage = (line: number, page: number) => {
+    readEdited();
     setPages(() => currentPages().set(line, page));
     void previews.invalidate().catch(() => undefined);
   };
@@ -509,7 +517,10 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     result,
     failed,
     locale: options.locale(),
-    retry: () => void previews.refresh(),
+    retry: () => {
+      readEdited();
+      void previews.refresh();
+    },
     turnPage,
     pager,
   });
@@ -541,36 +552,51 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
       EditorView.atomicRanges.of((view) => view.state.field(field).decorations),
     ],
   });
+  /** Whether the note marks a line with a problem. */
+  let marked = false;
   let disposed = false;
-  let queued = false;
   onCleanup(() => {
     disposed = true;
   });
+  // One change to the editor at most: every change costs a layout.
+  let queued: { view: EditorView; previews: boolean } | undefined;
+  const show = (view: EditorView, previews: boolean) => {
+    if (queued) {
+      queued = { view, previews: previews || queued.previews };
+      return;
+    }
+    queued = { view, previews };
+    const draw = () => {
+      const next = queued!;
+      if (disposed) return;
+      const { view } = next;
+      // A new drawing replaces the element, and with it the press or the menu.
+      if (blockInUse(view)) return void setTimeout(draw, 100);
+      queued = undefined;
+      const specs: TransactionSpec[] = [];
+      if (next.previews && view.state.field(field, false)) specs.push({ effects: previewEffect.of(snapshot) });
+      const diagnostics = snapshot.result?.markdown === view.state.doc.toString() ? snapshot.result.diagnostics : [];
+      if (marked || diagnostics.length > 0) {
+        marked = diagnostics.length > 0;
+        specs.push(
+          setDiagnostics(
+            view.state,
+            diagnostics.map((diagnostic) => {
+              const line = view.state.doc.line(Math.max(1, Math.min(diagnostic.line, view.state.doc.lines)));
+              return { from: line.from, to: line.to, severity: "error", message: diagnostic.message };
+            }),
+          ),
+        );
+      }
+      if (specs.length > 0) view.dispatch(...specs);
+    };
+    queueMicrotask(draw);
+  };
   createEffect(() => {
     snapshot = snapshotOf(previews.data() ?? options.initial?.result, !!previews.error());
     const view = options.view();
     options.enabled();
-    markdown();
-    if (!view || queued) return;
-    queued = true;
-    const show = () => {
-      if (disposed) return;
-      // A new drawing replaces the element, and with it the press or the menu.
-      if (blockInUse(view)) return void setTimeout(show, 100);
-      queued = false;
-      if (view.state.field(field, false)) view.dispatch({ effects: previewEffect.of(snapshot) });
-      const diagnostics = snapshot.result?.markdown === view.state.doc.toString() ? snapshot.result.diagnostics : [];
-      view.dispatch(
-        setDiagnostics(
-          view.state,
-          diagnostics.map((diagnostic) => {
-            const line = view.state.doc.line(Math.max(1, Math.min(diagnostic.line, view.state.doc.lines)));
-            return { from: line.from, to: line.to, severity: "error", message: diagnostic.message };
-          }),
-        ),
-      );
-    };
-    queueMicrotask(show);
+    if (view) show(view, true);
   });
   return {
     extension: [
@@ -581,8 +607,10 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     listener: EditorView.updateListener.of((event) => {
       if (!event.docChanged) return;
       setReady(false);
-      setMarkdown(event.state.doc.toString());
+      edited = event.state.doc;
       update.debouncedFn();
+      // The edit itself has drawn the previews. The marks of problems belong to one text and go or come back with it.
+      if (marked || snapshot.result?.diagnostics.length) show(event.view, false);
     }),
   };
 }

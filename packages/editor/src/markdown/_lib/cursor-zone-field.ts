@@ -115,12 +115,32 @@ const actAwaitingRelease = StateField.define<boolean>({
   },
 });
 
+/** Tells, from an edit until everything that it moves has moved, whether the focus is still inside the editor. A letter
+ *  below a table becomes a cell of it, and the focus follows the caret into that cell: the person writes on, so this is
+ *  no leaving. Without it, the block around the table would close over the cell and the next letters would be lost. */
+const editTakesFocus = StateField.define<{ along: () => boolean }>({
+  create: () => ({ along: () => false }),
+  update: (value, tr) => (tr.docChanged ? { along: () => false } : value),
+  provide: (field) =>
+    EditorView.updateListener.of(({ docChanged, state, view }) => {
+      if (!docChanged || !view.hasFocus) return;
+      const edit = state.field(field);
+      edit.along = () => !view.hasFocus && view.contentDOM.contains(view.dom.ownerDocument.activeElement);
+      queueMicrotask(() => {
+        // CodeMirror tells a change of the focus only later. An empty update tells it now, as part of this edit.
+        if (edit.along()) view.update([]);
+        edit.along = () => false;
+      });
+    }),
+});
+
 /** Whether the person is editing in the editor: they acted in it (a press, a key that moves the caret, typing) since
  *  it last lost focus, or a control placed the caret in an editor that cannot take focus. Focus alone is not enough:
  *  a note that the app focuses on open, or that regains focus from a dialog or another window, shows every block
  *  formatted and no `#` before its title, the same as the server render. The block last edited renders again once
- *  focus leaves. Only blur is reported as a focus transaction, so focus moves between the editor and its own sheets and
- *  cells stay plain updates. Each decoration that reveals Markdown source brings this field along. */
+ *  focus leaves, unless an edit takes it along. Only blur is reported as a focus transaction, so focus moves between the
+ *  editor and its own sheets and cells stay plain updates. Each decoration that reveals Markdown source brings this
+ *  field along. */
 export const markdownEditorFocused: StateField<boolean> = StateField.define<boolean>({
   create: () => false,
   update(value, tr) {
@@ -132,8 +152,11 @@ export const markdownEditorFocused: StateField<boolean> = StateField.define<bool
   },
   provide: (field) => [
     actAwaitingRelease,
+    editTakesFocus,
     EditorView.focusChangeEffect.of((state, focusing) =>
-      !focusing && (state.field(field) || state.field(actAwaitingRelease)) ? markdownBlurEffect.of() : null,
+      !focusing && !state.field(editTakesFocus).along() && (state.field(field) || state.field(actAwaitingRelease))
+        ? markdownBlurEffect.of()
+        : null,
     ),
   ],
 });

@@ -95,3 +95,69 @@ test("exact append joins JSON fragments byte-for-byte while default append keeps
     }),
   ).toThrow(NoteEditError);
 });
+
+describe("block hash", () => {
+  const blocks = {
+    table: ["| name | count |", "|------|-------|", "| nails | 4 |", "| screws | 8 |"],
+    list: ["- one", "- two", "- three"],
+    section: ["## Plan", "first step", "last step"],
+    unknown: ["a plain paragraph"],
+  };
+  const note = (lines: readonly string[], end: string, eol = "\n") => ["# Title", "", "@target", ...lines].join(eol) + end;
+  const hashOf = (content: string) => summarizeNoteEditBlocks(content)[0]!.hash;
+  const replace = (content: string, ifBlockHash: string) =>
+    applyNoteEdits(content, [{ kind: "replace-block", name: "target", content: "mine" }], { ifBlockHash });
+
+  for (const [type, lines] of Object.entries(blocks)) {
+    for (const eol of ["\n", "\r\n"]) {
+      test(`covers every line of a ${type} block with ${JSON.stringify(eol)} line ends`, () => {
+        const before = note(lines, "", eol);
+        expect(summarizeNoteEditBlocks(before)[0]!.type).toBe(type as keyof typeof blocks);
+        const hash = hashOf(before);
+        expect(hashOf(note(lines, eol, eol))).toBe(hash);
+        for (const [index, line] of lines.entries()) {
+          if (line.startsWith("|---")) continue;
+          // Appended text keeps the block of its type on every line.
+          const changed = lines.with(index, `${line} changed |`);
+          for (const end of ["", eol]) {
+            expect(hashOf(note(changed, end, eol))).not.toBe(hash);
+            expect(() => replace(note(changed, end, eol), hash)).toThrow("hash mismatch");
+          }
+        }
+        expect(replace(before, hash).changed).toBe(true);
+      });
+    }
+  }
+
+  // A pattern that backtracks gives up on such a run and hashes the block with its blank lines at the end untrimmed.
+  test.each([
+    ["many Windows line ends", "\r\n", 40],
+    ["30,000 plain line ends", "\n", 30_000],
+  ])("keeps the hash of a section with many blank lines, with %s", (_name, eol, count) => {
+    const section = ["## Plan", "first", ...Array.from({ length: count }, (_, i) => ["", "  ", "\t"][i % 3]), "last  "].join(eol);
+    for (const end of ["", eol, "\n", `${eol} \t${eol}`]) {
+      expect(hashOf(`@target${eol}${section}${end}`)).toBe(noteContentHash(`\0${section}`));
+    }
+  });
+
+  test("notices a changed indentation of the first line", () => {
+    expect(hashOf("@target\n  - one\n- two")).not.toBe(hashOf("@target\n- one\n- two"));
+  });
+
+  test("ignores changes outside of the block", () => {
+    const list = "@target\n- one\n- two";
+    expect(hashOf(`Intro\n\n${list}\n\nOutro`)).toBe(hashOf(list));
+    const section = "@target\n## Plan\nstep";
+    expect(hashOf(`${section}\n\n## Next\ntext`)).toBe(hashOf(section));
+  });
+
+  // The hash of a table, list or section used to cover the lines between its first and last line.
+  test.each([
+    ["@target\n- one\n- two\n- three", "- two"],
+    ["@target\n- two", "- two"],
+    ["@target\n- one", ""],
+    ["@target\na plain paragraph", ""],
+  ])("refuses a hash from before it covered the whole block: %j", (content, formerBody) => {
+    expect(() => replace(content, noteContentHash(formerBody))).toThrow("hash mismatch");
+  });
+});
