@@ -997,7 +997,8 @@ export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Pro
 /**
  * Scrolls a table that draws only the rows in and near its view from the top to its end and calls `read` at each place.
  * It goes by the rows, which `aria-rowindex` names, and not by a distance: each place starts at or before the row that
- * follows the last one read. A row counts as read when it is drawn both before and after `read`. A row from the first
+ * follows the last one read. A row counts as read when it is drawn both before and after `read`; a place whose next
+ * row is gone afterwards is looked at again, at most three times for the same row. A row from the first
  * one to the one `aria-rowcount` names that no place shows fails with its number, and so does a row the table draws
  * beyond that count. Without a count (-1 or none) the reading ends at the table's end. Each wait for a place ends at the
  * page's time limit. The table stands where it stood afterwards.
@@ -1086,6 +1087,8 @@ export const readThroughRows = async (scroller: Locator, read: () => Promise<voi
     scroller.evaluate((view) =>
       Array.from(view.querySelectorAll("tbody > tr[aria-rowindex]"), (row) => Number(row.getAttribute("aria-rowindex"))),
     );
+  // how often the place of the next row was looked at again, because the table took it out while it was read
+  let again = 0;
   // the places looked at since the last new row: one that comes again would come forever
   const looked = new Set<string>();
   for (let top = 0; ; ) {
@@ -1093,6 +1096,11 @@ export const readThroughRows = async (scroller: Locator, read: () => Promise<voi
     if (!place.height) throw new Error("readThroughRows: the table has no view to scroll");
     next ??= place.first;
     const drawn = new Map(place.rows.map((row) => [row.index, row]));
+    // a table that draws its rows anew may need more than one look to have them back
+    if (!drawn.has(next) && again > 0 && again < 3) {
+      again++;
+      continue;
+    }
     if (!drawn.size && place.all) throw new Error("readThroughRows: the table's rows have no aria-rowindex");
     const beyond = place.count > 0 ? place.rows.find((row) => row.index > place.count) : undefined;
     if (beyond) throw new Error(`readThroughRows: row ${beyond.index} of the table lies beyond its aria-rowcount of ${place.count}`);
@@ -1101,8 +1109,7 @@ export const readThroughRows = async (scroller: Locator, read: () => Promise<voi
     if (looked.has(key)) throw unseen();
     looked.add(key);
     const atEnd = place.top >= place.end - 1;
-    const wanted = next;
-    const held = drawn.has(wanted);
+    const held = drawn.has(next);
     // a table without rows is read once too
     if (held || (!drawn.size && atEnd)) {
       await read();
@@ -1110,6 +1117,7 @@ export const readThroughRows = async (scroller: Locator, read: () => Promise<voi
       const still = new Set(await drawnNow());
       while (drawn.has(next) && still.has(next)) {
         next++;
+        again = 0;
         looked.clear();
       }
     }
@@ -1118,8 +1126,10 @@ export const readThroughRows = async (scroller: Locator, read: () => Promise<voi
       break;
     }
     const on = place.top + Math.ceil(place.height / 2);
-    if (held && next === wanted) {
+    if (drawn.has(next)) {
       // gone before it was read: look at this place again, where a row that stays away is one the place does not show
+      if (++again > 3) throw unseen();
+      looked.delete(key);
       top = place.top;
     } else if (held) {
       // the last row read goes below the head, so the window there holds the one after it

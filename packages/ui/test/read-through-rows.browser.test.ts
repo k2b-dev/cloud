@@ -152,6 +152,31 @@ test(`${browserName}: reading through a table counts no row that is gone before 
   });
 }, 30_000);
 
+test(`${browserName}: reading through a table reads a place again when its rows go and come back during a read`, async () => {
+  for (const call of [1, 4]) {
+    await open({ overscan: 3 }, async (view) => {
+      const found = new Set<string>();
+      let calls = 0;
+      await readThroughRows(view, async () => {
+        // all rows go out, and come back 50 ms later at the same offset: this read gets none of them
+        if (++calls === call)
+          await view.evaluate((view) => {
+            const top = view.scrollTop;
+            const body = view.querySelector("tbody")!;
+            const rows = [...body.children];
+            body.replaceChildren();
+            setTimeout(() => {
+              body.replaceChildren(...rows);
+              view.scrollTop = top;
+            }, 50);
+          });
+        for (const text of await view.locator("tbody tr[aria-rowindex]").allTextContents()) found.add(text);
+      });
+      expect([...found].sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))).toEqual(NOTES);
+    });
+  }
+}, 30_000);
+
 test(`${browserName}: reading through a table fails on a row beyond its count`, async () => {
   for (const overscan of [0, 3]) {
     await open({ overscan, count: 41 }, async (view) => {
