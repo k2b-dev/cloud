@@ -65,6 +65,15 @@ const transitionSuperseded = async (db: typeof sql, userId: string, observedAt: 
   return row?.locked === true;
 };
 
+/**
+ * Stores the end of an expired account before its transition. The transition may keep the account for now, and from its
+ * end on nothing may sign in with it: API keys and passkeys are refused by the stored end only.
+ */
+const recordIpaEnd = async (db: typeof sql, userId: string, end: Date, observedAt: string): Promise<void> => {
+  await db`UPDATE auth.users SET account_expires = ${end}, account_expires_observed_at = ${observedAt}::timestamptz
+    WHERE id = ${userId}::uuid AND account_expires_observed_at < ${observedAt}::timestamptz`;
+};
+
 /** Upserts the IPA mirror; true when it records a new lock. An unlocked observation lifts only older locks. */
 const upsertUserIpaData = async (
   db: typeof sql,
@@ -691,10 +700,11 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
         : [];
       // Session invalidation and the transition are one durable commit.
       await session.revokeAllForUserInTransaction(tx, userId);
+      const expired = expiredRemoteEnds.get(userId);
+      if (expired) await recordIpaEnd(tx, userId, expired, observedAt);
 
       if (transitionPolicy === "delete") {
         // Signed out, but not deleted before the last day that Cloud shows for the account is over.
-        const expired = expiredRemoteEnds.get(userId);
         if (expired && expired >= startOfAccountDay()) continue;
         await writeDeletedAccountAudit({
           db: tx,
@@ -1013,6 +1023,7 @@ const reconcileOutOfScopeUser = async (params: {
       )
         return;
       await session.revokeAllForUserInTransaction(tx, params.userId);
+      if (params.accountExpires) await recordIpaEnd(tx, params.userId, params.accountExpires, params.observedAt);
       if (transitionPolicy === "delete") {
         // Signed out, but not deleted before the last day that Cloud shows for the account is over.
         if (params.accountExpires && params.accountExpires >= startOfAccountDay()) return;

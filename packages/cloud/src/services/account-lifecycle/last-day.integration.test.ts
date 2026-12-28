@@ -1,14 +1,20 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { Hono } from "hono";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
+import { type AuthContext, auth } from "../../server/middleware/auth";
 import { freeipa } from "../../server/services";
+import { isAccountExpired } from "../accounts/model";
 import { transitionIpaUserToLocal } from "../accounts/switching";
 import * as users from "../accounts/users";
 import { syncFromIpa, syncUser } from "../ipa/sync";
 import { addIpa, demoteToGuest } from "../ipa/users";
 import * as localUsers from "../providers/local/users";
+import { serviceAccountCredentials } from "../service-account-credentials";
+import { createTestBrowserSignIn } from "../session/session.test-fixture";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
+import * as webauthn from "../webauthn";
 import { accountLifecycle } from "./index";
 
 if (testInfra.database && testInfra.valkey && testInfra.nats) {
@@ -214,6 +220,71 @@ suiteFor(
         expect(await end(old.id)).toBeUndefined();
       },
     );
+
+    describe.each(["full sync", "sign-in"])("an end that FreeIPA brings forward to today, seen by the %s", (path) => {
+      const sync = (uid: string, expires: string) =>
+        withDirectory({ uid, expires }, async () => {
+          if (path === "full sync") await syncFromIpa();
+          else expect(await syncUser(uid)).toMatchObject({ status: "expired" });
+        });
+      const far = "2026-07-16T23:59:59.000Z";
+
+      test.each([
+        ["at noon", "2025-12-27T12:00:00Z", "20251227110000Z", "2025-12-27T11:00:00.000Z"],
+        ["just after midnight", "2025-12-27T00:30:00Z", "20251227001000Z", "2025-12-27T00:10:00.000Z"],
+      ])("ends every access at once and keeps the account until the day is over: %s", async (_, moment, remote, stored) => {
+        const { id, uid } = await account({ source: "freeipa", profile: "user", expires: far });
+        const user = await users.get({ id });
+        if (!user) throw new Error("Missing fixture account");
+        setSystemTime();
+        const key = await serviceAccountCredentials.createUserApiToken({
+          user,
+          browserSignIn: await createTestBrowserSignIn(id),
+          name: "Fixture key",
+        });
+        if (!key.ok) throw new Error(key.error.message);
+        await sql`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key,rp_id)
+          VALUES (${id}::uuid,'Fixture passkey',${id},${Buffer.from([1, 2, 3])},'cloud.example.test')`;
+        const app = new Hono<AuthContext>().get("/", auth.requireRole("authenticated"), (c) => c.text("in"));
+        const withKey = async () => (await app.request("/", { headers: { Authorization: `Bearer ${key.data.token}` } })).status;
+        // an account that has not ended gets as far as the check of the invented signature
+        const withPasskey = async () => {
+          const response = { id, rawId: id, type: "public-key" as const, clientExtensionResults: {} };
+          const signed = { clientDataJSON: "", authenticatorData: "", signature: "" };
+          const result = await webauthn.finishAuthentication({ response: { ...response, response: signed } });
+          return result.ok ? "in" : result.error.message;
+        };
+        at(moment);
+        expect([await withKey(), await withPasskey()]).toEqual([200, "Passkey could not be verified."]);
+
+        await sync(uid, remote);
+        expect(await end(id)).toBe(stored);
+        expect(isAccountExpired(stored)).toBe(true);
+        expect([await withKey(), await withPasskey()]).toEqual([401, "Your account has expired. Contact an administrator."]);
+
+        at("2025-12-28T00:00:00Z");
+        await sync(uid, remote);
+        expect(await end(id)).toBeUndefined();
+      });
+
+      test("leaves an end alone that was observed later", async () => {
+        at("2025-12-27T12:00:00Z");
+        const { id, uid } = await account({ source: "freeipa", profile: "user", expires: far });
+        await sql`UPDATE auth.users SET account_expires_observed_at = now() + interval '1 hour' WHERE id = ${id}::uuid`;
+        await sync(uid, "20251227110000Z");
+        expect(await end(id)).toBe(far);
+      });
+    });
+
+    test("a brought forward end counts also while a duplicate email holds back the move to a local account", async () => {
+      await settings.set("freeipa.account_transition_policy", "demote_to_local_guest");
+      at("2025-12-27T12:00:00Z");
+      const held = await account({ source: "freeipa", profile: "user", expires: "2026-07-16T23:59:59Z" });
+      const local = await account({ expires: null });
+      await sql`UPDATE auth.users SET mail = ${`${held.uid}@example.test`} WHERE id = ${local.id}::uuid`;
+      await withDirectory({ uid: held.uid, expires: "20251227101500Z" }, () => syncFromIpa());
+      expect(await end(held.id)).toBe("2025-12-27T10:15:00.000Z");
+    });
   });
 
   test.each(["guest", "user"] as const)("the cleanup deletes no %s on the last day that is shown", async (profile) => {

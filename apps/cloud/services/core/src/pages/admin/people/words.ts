@@ -1,5 +1,6 @@
 import type { PeopleEntry, PeopleNeed } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
+import { daysToLastDay } from "../../last-day";
 import type { PeopleMessages } from "./messages";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -23,6 +24,8 @@ export const extendedDay = (lastDay: string, today: string, months: number): str
 
 /** The last day of an account, in UTC. Its end is the end of that day; an older account may end at a time during it. */
 const lastDay = (iso: string) => dayIn(iso, "UTC");
+/** Today for the figures about last days: in UTC too. The day of the reader may already be the next one. */
+export const accountToday = (now: string) => dayIn(now, "UTC");
 
 /** When someone was last here: today, yesterday, within a month in days, else the day. */
 export const seenWords = (iso: string | null, t: PeopleMessages, clock: Clock): string => {
@@ -47,7 +50,7 @@ export const usedWords = (iso: string, t: PeopleMessages, clock: Clock): string 
 
 const endWords = (iso: string, t: PeopleMessages, clock: Clock): { text: string; tone: "warn" | "bad" } => {
   const day = lastDay(iso);
-  const left = daysBetween(dayIn(clock.now, clock.timeZone), day);
+  const left = daysToLastDay(iso, clock.now);
   if (left < 0) return { text: t.ended, tone: "bad" };
   if (left === 0) return { text: t.endsToday, tone: "bad" };
   if (left === 1) return { text: t.endsTomorrow, tone: "bad" };
@@ -80,8 +83,7 @@ export const stateWords = (entry: PeopleEntry, t: PeopleMessages, clock: Clock):
 
 /** The day the strip of ending accounts closes with, short. */
 export const stripEnd = (clock: Clock, days: number): string => {
-  const today = dayIn(clock.now, clock.timeZone);
-  const last = new Date(Date.parse(`${today}T00:00:00Z`) + (days - 1) * DAY_MS);
+  const last = new Date(Date.parse(`${accountToday(clock.now)}T00:00:00Z`) + (days - 1) * DAY_MS);
   return new Intl.DateTimeFormat(clock.locale, { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(last);
 };
 
@@ -93,10 +95,9 @@ export const needNotice = (
 ): { title: string; text: string; tone: "warn" | "bad"; icon: string } | null => {
   const { need } = entry;
   if (!need) return null;
-  const today = dayIn(clock.now, clock.timeZone);
   if (need.reason === "ends") {
     const day = lastDay(need.at);
-    const left = daysBetween(today, day);
+    const left = daysToLastDay(need.at, clock.now);
     return {
       title: left < 0 ? t.deletesNow : left === 0 ? t.endsTodayTitle : left === 1 ? t.endsTomorrowTitle : t.endsInTitle({ days: left }),
       text: t.endsText({ day: dayText(day, clock.locale) }),
@@ -105,7 +106,7 @@ export const needNotice = (
     };
   }
   const day = dayText(dayIn(need.at, clock.timeZone), clock.locale);
-  const days = Math.max(0, daysBetween(dayIn(need.at, clock.timeZone), today));
+  const days = Math.max(0, daysBetween(dayIn(need.at, clock.timeZone), dayIn(clock.now, clock.timeZone)));
   if (need.reason === "key") return { title: t.keyEndsTitle({ day }), text: t.keyEndsText, tone: "warn", icon: "key" };
   return need.reason === "admin"
     ? { title: t.adminAwayTitle({ days }), text: t.adminAwayText, tone: "warn", icon: "shield-exclamation" }
