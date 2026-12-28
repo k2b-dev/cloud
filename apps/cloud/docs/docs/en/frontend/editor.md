@@ -464,8 +464,9 @@ the document is.
 An editor that replaces another one should show its diagrams from its first
 frame. Call `drawDiagramsAhead(text, options)` from `@k2b/editor/markdown` with
 the same `configuration` as `mermaidExtension()`, and mount the editor when the
-promise settles. A diagram that cannot be drawn is left to the editor, which
-shows its error. Load the colors of code in the same way with
+promise settles. For a long text, pass the lines that show first as a third
+argument, `{ from, to }`, counted from 1. A diagram that cannot be drawn is left
+to the editor, which shows its error. Load the colors of code in the same way with
 `loadCodeLanguages(text)`.
 
 ## Keep a note in context

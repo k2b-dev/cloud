@@ -13,6 +13,9 @@ const book = { markdown, headings: [{ id: "heading-restore", line: 5 }] };
 /** Mounts an editor the way the note editor wires the jump; each Book request waits until the test answers it. */
 const mount = (initial: LinkedHeading | null = null, drawn?: typeof book) => {
   const dom = createDomTestHarness();
+  // The editor measures before it scrolls to the heading, and that reads this name.
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "Window");
+  Object.defineProperty(globalThis, "Window", { configurable: true, value: dom.window.Window });
   const [linkedHeading, setLinkedHeading] = createSignal<LinkedHeading | null>(initial);
   const requests: { signal: AbortSignal; answer: () => Promise<void> }[] = [];
   let jump!: ReturnType<typeof createLinkedHeadingJump>;
@@ -44,6 +47,8 @@ const mount = (initial: LinkedHeading | null = null, drawn?: typeof book) => {
     [Symbol.dispose]: () => {
       dispose();
       dom.cleanup();
+      if (originalWindow) Object.defineProperty(globalThis, "Window", originalWindow);
+      else Reflect.deleteProperty(globalThis, "Window");
     },
   };
 };

@@ -58,12 +58,12 @@ describe("Mermaid editor widget", () => {
   };
 
   test("a diagram drawn ahead of its editor stands in the first frame, without a second drawing", async () => {
+    const dom = createDomTestHarness();
     const { drawDiagramsAhead, mermaidExtension } = await import("./mermaid");
     const { markdownExtension } = await import("./markdown");
     const { EditorState } = await import("@codemirror/state");
     const { forceParsing } = await import("@codemirror/language");
     const { EditorView } = await import("@codemirror/view");
-    const dom = createDomTestHarness();
     try {
       const configuration = () => ({});
       const note = "# Ahead\n\n```js\n```mermaid\n```\n\n~~~ mermaid\nflowchart LR\n  X-->Y\n~~~\n\n```mermaid\nflowchart LR\n  open";

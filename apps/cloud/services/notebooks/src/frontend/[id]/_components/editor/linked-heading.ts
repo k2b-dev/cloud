@@ -1,6 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import { type Accessor, createEffect, on, onCleanup } from "solid-js";
+import { drawFirstScreen } from "./reading-position";
 
 /** A request to open a note at one of its headings, by Book heading id. Each request is a new object. */
 export type LinkedHeading = { noteId: string; id: string };
@@ -42,7 +43,12 @@ export const createLinkedHeadingJump = (options: {
         request = undefined;
         const line = rendered ? renderedHeadingLine(rendered, id, view.state.doc.toString()) : null;
         const at = line === null ? 0 : view.state.doc.line(line).from;
-        view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "start" }) });
+        view.dispatch({ selection: { anchor: at } });
+        // The rows on the way have estimated heights until they are drawn, so the first scroll may miss.
+        for (let pass = 0; pass < 3; pass++) {
+          view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "start" }) });
+          drawFirstScreen(view);
+        }
         if (options.focus) view.focus();
       });
   };

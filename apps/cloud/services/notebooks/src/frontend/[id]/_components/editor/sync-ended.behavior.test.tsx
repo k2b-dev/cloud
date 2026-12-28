@@ -32,7 +32,13 @@ const load = async () => {
     const { markdownExtension } = await import("@k2b/editor/markdown");
     mock.module("@/api/client", () => ({
       apiClient: {
-        ":id": { "route-state": { $get: routeGet }, notes: { ":noteId": { "table-action": { $post: tablePost } } } },
+        ":id": {
+          "route-state": { $get: routeGet },
+          // The next note asks for its document ahead; the providers of these tests need none.
+          notes: {
+            ":noteId": { "table-action": { $post: tablePost }, document: { $get: async () => new Response(null, { status: 503 }) } },
+          },
+        },
         notes: {
           ":noteId": {
             annotations: {
