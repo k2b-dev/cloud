@@ -219,6 +219,12 @@
 .dark .notebook-note-preview__scroller {
   color: var(--color-zinc-100);
 }
+/* In a small window a table's row handles are 2px wider (text-editor.css in @k2b/ui), and the grid stands that much further left. */
+@media (max-width: 63.999rem) {
+  .notebook-note-preview__scroller {
+    --text-room: min(42px, var(--notebook-inset));
+  }
+}
 .notebook-note-preview__content {
   padding-block: 4px;
   white-space: pre-wrap;
