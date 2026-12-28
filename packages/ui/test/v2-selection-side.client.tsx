@@ -71,12 +71,12 @@ function Chosen() {
 function Page() {
   return (
     <Workspace
-      touch={settings.touch ? { menu: { onClick: () => {} }, back: { onClick: () => {} } } : undefined}
+      touch={settings.touch ? { menu: { label: "Menü", onClick: () => {} }, back: { label: "Zurück", onClick: () => {} } } : undefined}
       sidebar={<Nav title="Belege" icon="file" groups={[{ items: [{ icon: "file", label: "Eingang", href: "#", current: true }] }]} />}
       head={<Bar start={<Text type="lead">Eingang</Text>} />}
     >
       {settings.dialog ? (
-        <Dialog open onOpenChange={() => {}} title="Belege wählen">
+        <Dialog open onOpenChange={() => {}} title="Belege wählen" foot={null}>
           <Pane label="Belege">
             <Chosen />
           </Pane>
