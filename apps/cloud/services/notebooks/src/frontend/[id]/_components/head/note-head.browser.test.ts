@@ -942,14 +942,23 @@ for (const [width, list] of [
   test(`while others write, the focus, the list and a press that has begun stay: ${list}`, async () => {
     const { tab, close } = await open(width, plan);
     try {
+      const told = () =>
+        tab.evaluate(
+          (type) => new Promise<void>((resolve) => window.addEventListener(type, () => resolve(), { once: true })),
+          NOTE_HEAD_EVENT,
+        );
       // the first edit of its own connects the editor to the others
       await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
       await tab.keyboard.press("End");
+      const first = told();
       await tab.keyboard.type("!");
       await arrives("on the list.!");
+      await first;
       await stopWriting(tab);
+      await settled(tab);
       if (list.startsWith(".nb-strokes")) {
         await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 900));
+        await settled(tab);
         await tab.locator(".nb-strokes-lines").focus();
         await tab.locator(list).waitFor();
       } else if (width === 880) await tab.locator(".nb-bar-contents button").first().click();
@@ -959,7 +968,11 @@ for (const [width, list] of [
       for (const [step, count] of [11, 11, 10].entries()) {
         site.write((content) => others(content, step));
         await headingsShown(tab, list, count, step === 0 ? "News" : "Rule 6 for all");
-        expect([step, await element!.evaluate((entry) => entry === document.activeElement)]).toEqual([step, true]);
+        const focus = await element!.evaluate((entry) => ({
+          drawn: entry.isConnected,
+          on: document.activeElement === entry ? "the entry" : (document.activeElement?.outerHTML.slice(0, 120) ?? "nothing"),
+        }));
+        expect({ step, ...focus }).toEqual({ step, drawn: true, on: "the entry" });
       }
       expect(await element!.innerText()).toContain("Rule 6 for all");
       // the mouse is down on an entry while someone puts a heading above it: the entry stays under the mouse until it is up
@@ -968,12 +981,9 @@ for (const [width, list] of [
       await tab.mouse.move(place.x + 20, place.y + place.height / 2);
       await settled(tab);
       await tab.mouse.down();
-      const told = tab.evaluate(
-        (type) => new Promise<void>((resolve) => window.addEventListener(type, () => resolve(), { once: true })),
-        NOTE_HEAD_EVENT,
-      );
+      const written = told();
       site.write((content) => content.insert(content.toString().indexOf("### Rule 1"), "### Rule 0\n\nText.\n\n"));
-      await told;
+      await written;
       await settled(tab);
       expect(await entry.boundingBox()).toEqual(place);
       await tab.mouse.up();
@@ -982,7 +992,9 @@ for (const [width, list] of [
         const line = [...document.querySelectorAll(".cm-line")].find((row) => row.textContent?.includes("Rule 6"))?.getBoundingClientRect();
         return line !== undefined && line.top >= port.top && line.top < port.top + 80;
       });
-      await tab.locator(".nb-contents li", { hasText: "Rule 0" }).waitFor({ state: "attached" });
+      // what was written during the press is there now; the contents are drawn once they are in view
+      await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 0));
+      await tab.locator(`${LIVE} .nb-contents li`, { hasText: "Rule 0" }).waitFor();
     } finally {
       await close();
     }
