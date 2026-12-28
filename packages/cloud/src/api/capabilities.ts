@@ -881,13 +881,18 @@ const runCapabilityDispatch = async (
   if (claimScope) {
     let claim: Awaited<ReturnType<typeof claimCapabilityIdempotency>>;
     try {
-      // The API keys of one person share their claims: a repeated request can come with another key.
-      if (claimPrincipal?.type === "service_account" && !params.appCaller)
-        claimScope.principal = `service_account:${(await serviceAccounts.ownIds({ kind: "service_account", id: claimPrincipal.id }))[0]}`;
+      // A person and the programs with all their rights share their claims: a repeated request can come from any of them.
+      const [owner, ...others] =
+        claimPrincipal && !params.appCaller
+          ? (await serviceAccounts.ownActors({ kind: claimPrincipal.type, id: claimPrincipal.id })).map(({ kind, id }) => `${kind}:${id}`)
+          : [];
+      if (owner) claimScope.principal = owner;
       claim = await claimCapabilityIdempotency(
         claimScope,
         boundCall ? capabilityCallDigest(call) : capabilityRequestHash(input.data),
         params.authority && !params.appCaller ? actorCredentialScopeCeiling(params.authority, params.appId) : "admin",
+        // Earlier, a claim had the name of an account, and the browser had its own.
+        others,
       );
     } catch (error) {
       // Nothing has been forwarded yet, so refusing the call is the safe answer.

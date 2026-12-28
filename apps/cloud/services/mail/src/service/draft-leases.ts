@@ -81,9 +81,10 @@ const holderFromContext = (context: MailRequestContext): DraftLeaseHolder => {
   };
 };
 
-/** The API keys of one person are one holder, like the tabs and devices of a person. */
+/** A person and the programs with all their rights are one holder, like the tabs and devices of a person. */
 const sameHolder = async (current: DraftLeaseHolder, asking: DraftLeaseHolder): Promise<boolean> =>
-  current.kind === asking.kind && (current.id === asking.id || (await serviceAccounts.ownIds(asking)).includes(current.id));
+  (current.kind === asking.kind && current.id === asking.id) ||
+  serviceAccounts.isOwnActor(await serviceAccounts.ownActors(asking), current.kind, current.id);
 
 const resolveAuthorizedDraft = async (params: {
   context: MailRequestContext;

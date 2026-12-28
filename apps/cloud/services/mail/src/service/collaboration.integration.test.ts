@@ -478,7 +478,7 @@ suite("mail collaboration backend", () => {
     expect(outsiderRead.ok).toBe(false);
   }, 30_000);
 
-  test("the API keys of one person edit and delete each other's comments, another person's key does not", async () => {
+  test("a person and their API keys edit and delete each other's comments, another person's key does not", async () => {
     const keyOf = async (user: typeof owner): Promise<MailRequestContext> => {
       const account = await serviceAccounts.createUserDelegated({ name: `${user.displayName} key`, delegatedUserId: user.id });
       const delegatedUser = await accounts.users.get({ id: user.id });
@@ -516,18 +516,19 @@ suite("mail collaboration backend", () => {
       };
       if (first.actor.kind !== "service_account") throw new Error("Missing key");
       await serviceAccounts.setStatus({ id: first.actor.serviceAccount.id, status: "disabled" });
-      expect([await canEdit(second), await canEdit(stranger), await canEdit(ownerContext)]).toEqual([true, false, false]);
-      const edit = (context: MailRequestContext) =>
-        updateConversationComment({ ...comment, context, input: { body: "Called back twice", expectedRevision: 1 } });
+      expect([await canEdit(second), await canEdit(stranger), await canEdit(ownerContext)]).toEqual([true, false, true]);
+      const edit = (context: MailRequestContext, body = "Called back twice", expectedRevision = 1) =>
+        updateConversationComment({ ...comment, context, input: { body, expectedRevision } });
       expect(await edit(stranger)).toMatchObject({ ok: false, error: { status: 403 } });
       expect(await edit(second)).toMatchObject({ ok: true, data: { body: "Called back twice", canEdit: true } });
-      // The history names the key that acted, the comment still the one that wrote it.
+      expect(await edit(ownerContext, "Called back three times", 2)).toMatchObject({ ok: true, data: { canEdit: true } });
+      // The history names who acted, the comment still the key that wrote it.
       const editors = await sql<{ editor_id: string }[]>`SELECT editor_id FROM mail.conversation_comment_versions
         WHERE comment_id = ${created.data.id}::uuid ORDER BY revision`;
       expect(editors.map((row) => row.editor_id)).toEqual(
-        [first, second].map(({ actor }) => (actor.kind === "service_account" ? actor.serviceAccount.id : "")),
+        [first, second, ownerContext].map(({ actor }) => (actor.kind === "service_account" ? actor.serviceAccount.id : actor.user.id)),
       );
-      expect(await deleteConversationComment({ ...comment, context: second, input: { expectedRevision: 2 } })).toMatchObject({ ok: true });
+      expect(await deleteConversationComment({ ...comment, context: second, input: { expectedRevision: 3 } })).toMatchObject({ ok: true });
     } finally {
       await revokeMailboxAccess({ context: ownerContext, mailboxId, accessId: access.data.id });
     }

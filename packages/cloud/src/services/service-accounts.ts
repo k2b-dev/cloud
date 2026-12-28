@@ -165,28 +165,44 @@ export const currentOwnerPerson = async (row: ServiceAccountOwnerRow): Promise<S
   return { name: person.name, guest: person.profile === "guest", expiresAt: person.expiresAt, epoch: person.epoch };
 };
 
-type StoredActor = { kind: string; id: string };
+/** Who acted, as an entry stores it: a person (`user`), an account (`service_account`) or something else, such as a workflow. */
+export type StoredActor = { kind: string; id: string };
 
 /**
- * A subquery with the ids under which the things of this caller are stored. What is somebody's own follows whose rights
- * apply: accounts that act with all rights of the same person share it, also after one of them has ended. Everybody else
- * has only the own id. New entries still store the account that acted.
+ * A subquery `(kind, id)` with everyone whose entries belong to this caller. Whose something is follows whose rights apply:
+ * a person and all accounts that act with all rights of this person are one, also after an account has ended. Everybody
+ * else has only the own entries. New entries still store who acted.
+ *
+ * This never answers whether the caller may read or change an entry. Check that as well.
  */
-export const ownIdsSql = (actor: StoredActor) =>
-  actor.kind === "service_account"
-    ? sql`(SELECT own.id FROM auth.service_accounts acting JOIN auth.service_accounts own ON own.id = acting.id
-        OR (acting.account_access = 'owner' AND own.account_access = 'owner' AND own.owned_by_user_id = acting.owned_by_user_id)
-        WHERE acting.id = ${actor.id}::uuid)`
-    : sql`(SELECT ${actor.id}::uuid)`;
-
-/** {@link ownIdsSql} as a list, the oldest account first. That one stays the same, so it can stand for all in a key. */
-export const ownIds = async (actor: StoredActor, db: SQL = sql): Promise<[string, ...string[]]> => {
-  if (actor.kind !== "service_account") return [actor.id];
-  const [first, ...rest] = await db<{ id: string }[]>`
-    SELECT sa.id FROM auth.service_accounts sa WHERE sa.id IN ${ownIdsSql(actor)} ORDER BY sa.created_at, sa.id
-  `;
-  return first ? [first.id, ...rest.map((row) => row.id)] : [actor.id];
+export const ownActorsSql = ({ kind, id }: StoredActor) => {
+  const self = sql`SELECT ${kind}::text AS kind, ${id}::uuid AS id`;
+  if (kind !== "user" && kind !== "service_account") return sql`(${self})`;
+  const person =
+    kind === "user"
+      ? self
+      : sql`SELECT 'user'::text AS kind, acting.owned_by_user_id AS id FROM auth.service_accounts acting
+          WHERE acting.id = ${id}::uuid AND acting.account_access = 'owner'`;
+  return sql`(${self} UNION ${person} UNION SELECT 'service_account', own.id FROM (${person}) person
+    JOIN auth.service_accounts own ON own.account_access = 'owner' AND own.owned_by_user_id = person.id)`;
 };
+
+/**
+ * {@link ownActorsSql} as a list. The first one stays the same for all of them, so it can stand for them in a key: the
+ * person, or the caller where no rights of a person apply. The accounts follow, the oldest first.
+ */
+export const ownActors = async (actor: StoredActor, db: SQL = sql): Promise<[StoredActor, ...StoredActor[]]> => {
+  const [first, ...rest] = await db<StoredActor[]>`
+    SELECT own.kind, own.id FROM ${ownActorsSql(actor)} own
+    LEFT JOIN auth.service_accounts sa ON own.kind = 'service_account' AND sa.id = own.id
+    ORDER BY own.kind = 'user' DESC, sa.created_at, own.id
+  `;
+  return first ? [first, ...rest] : [actor];
+};
+
+/** Whether an entry of this actor belongs to the caller of {@link ownActors}. The same id of another kind does not. */
+export const isOwnActor = (own: readonly StoredActor[], kind: string | null, id: string | null): boolean =>
+  own.some((actor) => actor.kind === kind && actor.id === id);
 
 type DbServiceAccount = ServiceAccountFactsRow & {
   id: string;
@@ -513,8 +529,9 @@ export const deleteForResource = async (params: { appId: string; resourceType: s
 export const serviceAccounts = {
   get,
   isActive,
-  ownIds,
-  ownIdsSql,
+  ownActors,
+  ownActorsSql,
+  isOwnActor,
   createUserDelegated,
   createOwnOfPerson,
   createResourceBound,

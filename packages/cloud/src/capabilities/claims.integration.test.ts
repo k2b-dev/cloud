@@ -306,7 +306,7 @@ suite("platform capability idempotency claims", () => {
         system: { service: "claims-test", reason: "ended" },
       });
       expect(ended.ok).toBe(true);
-      // The claims stand under the oldest account, so it must stay: it is only disabled, and nothing deletes it on its own.
+      // Entries name the account, so it must stay: it is only disabled, and nothing deletes it on its own.
       expect((await serviceAccounts.delete({ id: oldest.serviceAccountId })).ok).toBe(false);
       expect(await serviceAccounts.get({ id: oldest.serviceAccountId })).toMatchObject({ status: "disabled" });
       expect(await invoke({ key, fetch, authority: other.authority })).toEqual(answer);

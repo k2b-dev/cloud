@@ -244,7 +244,7 @@ describe("Grids v2 SQL console", () => {
     expect(must(await listSaved(id, ben.caller)).total).toBe(SAVED_MAX);
   });
 
-  baseTest("the API keys of one person share runs and saved queries, also after a key has ended", async () => {
+  baseTest("a person and their API keys share runs and saved queries, also after a key has ended", async () => {
     const id = await workshop();
     const keyOf = async ({ user }: typeof ben, name: string): Promise<BaseCaller> => {
       const account = must(await serviceAccounts.createUserDelegated({ name, delegatedUserId: user.id }));
@@ -275,14 +275,19 @@ describe("Grids v2 SQL console", () => {
     await sql`INSERT INTO grids.sql_saved (base_id, owner, name, sql)
       SELECT ${id}::uuid, ${`service_account:${first.actor.serviceAccount.id}`}, 'Query ' || n, 'SELECT 1' FROM generate_series(2, ${SAVED_MAX}::int) n`;
     expect(status(await saveSql(id, { name: "Too many", sql: "SELECT 1" }, second))).toBe(409);
-    // Neither the key of another person nor a browser of the same person sees them, as before.
-    for (const other of [stranger, ben.caller]) {
+    expect(status(await saveSql(id, { name: "Too many", sql: "SELECT 1" }, ben.caller))).toBe(409);
+    // The browser of the person shows them, and the keys see what the browser made.
+    expect(must(await getSaved(id, saved.id, ben.caller)).name).toBe("Lager");
+    must(await runSql(id, "SELECT 2", ben.caller));
+    expect(must(await listRuns(id, second)).items.map((run) => run.sql)).toEqual(["SELECT 2", "SELECT 1"]);
+    // Nobody else sees them, neither another person nor their key.
+    for (const other of [stranger, anna.caller]) {
       expect(must(await listSaved(id, other)).items).toEqual([]);
       expect(must(await listRuns(id, other)).items).toEqual([]);
       expect(status(await getSaved(id, saved.id, other))).toBe(404);
       expect(status(await deleteSaved(id, saved.id, other))).toBe(404);
     }
-    must(await deleteSaved(id, saved.id, second));
+    must(await deleteSaved(id, saved.id, ben.caller));
     expect(status(await getSaved(id, saved.id, second))).toBe(404);
   });
 

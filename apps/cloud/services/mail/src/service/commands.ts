@@ -1,7 +1,7 @@
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
-import { audit, logger, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { audit, logger, type StoredActor, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, isServiceError, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import {
@@ -184,18 +184,20 @@ const actorDatabaseId = (actor: ActorRef): string | null => {
   return null;
 };
 
-/** The ids whose commands this actor may repeat or undo: the API keys of one person share them. */
-export const commandActorIds = async (actor: ActorRef, db: typeof sql = sql): Promise<string[]> => {
+/** Whose commands this actor may repeat: a person and the programs with all their rights share them. */
+export const commandActors = async (actor: ActorRef, db: typeof sql = sql): Promise<StoredActor[]> => {
   const id = actorDatabaseId(actor);
-  return id ? serviceAccounts.ownIds({ kind: actor.kind, id }, db) : [];
+  return id ? serviceAccounts.ownActors({ kind: actor.kind, id }, db) : [];
 };
 
 export const commandActorMatches = (
   command: Pick<DbCommand, "actor_kind" | "actor_id">,
   actor: ActorRef,
-  actorIds: readonly string[],
+  own: readonly StoredActor[],
 ): boolean =>
-  command.actor_kind === actor.kind && (command.actor_id === null ? actorIds.length === 0 : actorIds.includes(command.actor_id));
+  command.actor_id === null
+    ? command.actor_kind === actor.kind && own.length === 0
+    : serviceAccounts.isOwnActor(own, command.actor_kind, command.actor_id);
 
 /**
  * A message command, optionally pinned to one provider copy of the message. Internal callers that act on every copy
@@ -787,7 +789,7 @@ const createActorCommandInTransaction = async (params: CreateActorCommandInterna
     FOR UPDATE
   `;
   if (existing) {
-    if (!commandActorMatches(existing, actor, await commandActorIds(actor, tx)))
+    if (!commandActorMatches(existing, actor, await commandActors(actor, tx)))
       return fail(capabilityIdempotencyConflict("Idempotency key is already in use"));
     return existing.request_hash === requestHash
       ? ok(mapCommand(existing))
@@ -1128,7 +1130,7 @@ export const createMaintenanceCommand = async (params: {
         FOR UPDATE
       `;
       if (existing) {
-        if (!commandActorMatches(existing, actor, await commandActorIds(actor, tx)))
+        if (!commandActorMatches(existing, actor, await commandActors(actor, tx)))
           return fail(capabilityIdempotencyConflict("Idempotency key is already in use"));
         return existing.request_hash === requestHash
           ? ok(mapCommand(existing))

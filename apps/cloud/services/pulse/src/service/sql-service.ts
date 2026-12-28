@@ -37,11 +37,12 @@ type RunBaseSqlInput = BaseSqlInput & {
   via: "api" | "capability" | "sources";
   runId?: string;
 };
-/** Who may cancel a query. The API keys of one person share it. */
-const actorKey = async (actor: RequestActor) =>
-  actor.kind === "user"
-    ? `user:${actor.user.id}`
-    : `service_account:${(await serviceAccounts.ownIds({ kind: "service_account", id: actor.serviceAccount.id }))[0]}`;
+/** Who may cancel a query. A person and the programs with all their rights share it. */
+const actorKey = async (actor: RequestActor) => {
+  const id = actor.kind === "user" ? actor.user.id : actor.serviceAccount.id;
+  const [owner] = await serviceAccounts.ownActors({ kind: actor.kind, id });
+  return `${owner.kind}:${owner.id}`;
+};
 const running = new Map<string, AbortController>();
 export const sqlFailure = (error: unknown): Extract<SqlServiceResult<never>, { ok: false }> => {
   if (error instanceof SqlError) return { ok: false, error: error.resultError() };

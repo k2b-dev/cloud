@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { AccessUser, PermissionLevel } from "@k2b/cloud/server";
-import { serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
+import { type StoredActor, serviceAccounts } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type {
   ActorRef,
@@ -220,12 +220,12 @@ const parseMetadata = (value: Record<string, unknown> | string): Record<string, 
   typeof value === "string" ? (JSON.parse(value) as Record<string, unknown>) : value;
 
 type CommentActor = { kind: CommentActorKind; id: string };
-/** `ownIds`: under which ids the comments of this actor are stored. The API keys of one person share them. */
-type CommentReader = CommentActor & { ownIds: readonly string[] };
+/** `own`: whose comments belong to this actor. A person and the programs with all their rights share them. */
+type CommentReader = CommentActor & { own: readonly StoredActor[] };
 
 const commentReader = async (context: MailRequestContext, db: SqlClient = sql): Promise<CommentReader> => {
   const actor = actorIdentity(context);
-  return { ...actor, ownIds: await serviceAccounts.ownIds(actor, db) };
+  return { ...actor, own: await serviceAccounts.ownActors(actor, db) };
 };
 
 const actorIdentity = (context: MailRequestContext): CommentActor => {
@@ -1184,8 +1184,7 @@ const canMutateComment = (
   Boolean(
     actor &&
       !row.deleted_at &&
-      row.author_kind === actor.kind &&
-      actor.ownIds.includes(row.author_id) &&
+      serviceAccounts.isOwnActor(actor.own, row.author_kind, row.author_id) &&
       Date.now() - new Date(row.created_at).getTime() <= COMMENT_MUTATION_WINDOW_MS,
   );
 
@@ -1304,7 +1303,7 @@ const lockCommentForMutation = async (params: {
   if (comment.deleted_at)
     return fail(err.badInput(params.action === "edit" ? "Deleted comments cannot be edited" : "Comment is already deleted"));
   if (Number(comment.revision) !== params.expectedRevision) return fail(err.conflict("Comment was changed by another collaborator"));
-  const owner = comment.author_kind === params.actor.kind && params.actor.ownIds.includes(comment.author_id);
+  const owner = serviceAccounts.isOwnActor(params.actor.own, comment.author_kind, comment.author_id);
   if (!owner) return fail(err.forbidden(`Only the comment author can ${params.action} this comment`));
   if (Date.now() - new Date(comment.created_at).getTime() > COMMENT_MUTATION_WINDOW_MS) {
     return fail(err.forbidden(`Comments can only be ${params.action === "edit" ? "edited" : "deleted"} within 10 minutes`));
@@ -1496,8 +1495,7 @@ export const updateConversationComment = async (params: {
         UPDATE mail.conversation_comments
         SET body_markdown = ${params.input.body}, revision = ${revision}, edited_at = now()
         WHERE id = ${params.commentId}::uuid
-          AND author_kind = ${actor.kind}
-          AND author_id = ANY(${toPgUuidArray([...actor.ownIds])}::uuid[])
+          AND (author_kind, author_id) IN ${serviceAccounts.ownActorsSql(actor)}
           AND created_at >= now() - interval '10 minutes'
         RETURNING id
       `;
@@ -1571,8 +1569,7 @@ export const deleteConversationComment = async (params: {
         UPDATE mail.conversation_comments
         SET revision = ${revision}, edited_at = now(), deleted_at = now()
         WHERE id = ${params.commentId}::uuid
-          AND author_kind = ${actor.kind}
-          AND author_id = ANY(${toPgUuidArray([...actor.ownIds])}::uuid[])
+          AND (author_kind, author_id) IN ${serviceAccounts.ownActorsSql(actor)}
           AND created_at >= now() - interval '10 minutes'
         RETURNING id
       `;

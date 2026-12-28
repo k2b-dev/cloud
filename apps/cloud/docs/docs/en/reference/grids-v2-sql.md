@@ -5,7 +5,7 @@ section: Reference
 order: 550
 description: Run read-only SQL over the read views of a Grids v2 base, and keep runs and saved queries per person.
 tags: [grids, sql, sqlite, query]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Grids v2 SQL console
@@ -95,10 +95,9 @@ the same name. Comments and a closing `;` are allowed.
 
 ## Runs and saved queries
 
-Runs and saved queries belong to the person who made them, per base. All personal
-API keys of a person share one list, also after a key has ended. What the person
-runs or saves in the browser is a separate list. An account with rights of its
-own, such as an agent, has its own list. All of this is stored in Grids' Postgres
+Runs and saved queries belong to the person who made them, per base. The browser of
+a person and all their personal API keys share one list, also after a key has ended.
+An account with rights of its own, such as an agent, has its own list. All of this is stored in Grids' Postgres
 database, not in the base. Deleting the base deletes it.
 
 - `GET …/sql/runs` lists the caller's last 50 runs, newest first, with a

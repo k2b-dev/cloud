@@ -299,8 +299,7 @@ const draftColumns = (context: MailRequestContext) => {
     SELECT jsonb_build_object(
       'total', COUNT(*)::int,
       'refused', (COUNT(*) FILTER (WHERE recovery.refused_device_input
-        AND recovery.creator_kind = ${actor?.kind ?? null}
-        AND recovery.creator_id IN ${actor ? ownActorIds(actor) : sql`(NULL::uuid)`}))::int
+        AND ${actor ? sql`(recovery.creator_kind, recovery.creator_id) IN ${ownActors(actor)}` : sql`FALSE`}))::int
     )
     FROM mail.draft_recovery_copies recovery
     WHERE recovery.draft_id = d.id AND recovery.restored_at IS NULL
@@ -349,12 +348,17 @@ const mutableActor = (context: MailRequestContext): MutableActor | null => {
 
 const actorId = (actor: MutableActor): string => (actor.kind === "user" ? actor.userId : actor.serviceAccountId);
 
-/** Under which ids this actor's drafts and copies are stored: the API keys of one person share them. */
-const ownActorIds = (actor: MutableActor) => serviceAccounts.ownIdsSql({ kind: actor.kind, id: actorId(actor) });
+/** Whose drafts and copies belong to this actor, as `(kind, id)`: a person and the programs with all their rights share them. */
+const ownActors = (actor: MutableActor) => serviceAccounts.ownActorsSql({ kind: actor.kind, id: actorId(actor) });
 
-/** Repeated requests wait for each other, also when they come with two keys of the same person. */
-const lockId = async (actor: MutableActor, db: typeof sql): Promise<string> =>
-  (await serviceAccounts.ownIds({ kind: actor.kind, id: actorId(actor) }, db))[0];
+/** Two sign-ins can have used the same key before they shared their drafts. Then each still gets its own one. */
+const ownDraftFirst = (actor: MutableActor) => sql`d.author_id = ${actorId(actor)}::uuid DESC`;
+
+/** Repeated requests wait for each other, also when they come from the browser and a program of the same person. */
+const lockOwner = async (actor: MutableActor, db: typeof sql): Promise<string> => {
+  const [owner] = await serviceAccounts.ownActors({ kind: actor.kind, id: actorId(actor) }, db);
+  return `${owner.kind}:${owner.id}`;
+};
 
 const actorFromColumns = (kind: DraftActor["kind"], id: string | null): DraftActor =>
   kind === "user"
@@ -1144,18 +1148,18 @@ export const copyDraftAsNew = async (params: {
         targetMailboxId: params.targetMailboxId,
       });
       // Serialize copies across targets as well, so reusing a take-over key for another mailbox conflicts.
-      const lockOwner = await lockId(actor, db);
-      const copyLockKey = [actor.kind, lockOwner, "draft-copy", params.idempotencyKey].join(":");
+      const owner = await lockOwner(actor, db);
+      const copyLockKey = [owner, "draft-copy", params.idempotencyKey].join(":");
       await db`SELECT pg_advisory_xact_lock(hashtextextended(${copyLockKey}, 0))`;
       // Share the ordinary compose lock and columns: another materialization cannot claim this target/key.
-      const lockKey = [params.targetMailboxId, actor.kind, lockOwner, "materialization", params.idempotencyKey].join(":");
+      const lockKey = [params.targetMailboxId, owner, "materialization", params.idempotencyKey].join(":");
       await db`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const [existing] = await db<(DbDraft & { request_hash: string })[]>`
         SELECT ${draftColumns(params.context)}, d.materialization_request_hash AS request_hash
         FROM mail.drafts d
-        WHERE d.author_kind = ${actor.kind} AND d.author_id IN ${ownActorIds(actor)}
+        WHERE (d.author_kind, d.author_id) IN ${ownActors(actor)}
           AND d.materialization_key = ${params.idempotencyKey}
-        ORDER BY d.mailbox_id = ${params.targetMailboxId}::uuid DESC
+        ORDER BY d.mailbox_id = ${params.targetMailboxId}::uuid DESC, ${ownDraftFirst(actor)}
         LIMIT 1
       `;
       if (existing) {
@@ -1569,7 +1573,7 @@ export const materializeDraftSeed = async (params: {
           : parsed.data.origin,
       );
       const keyColumn = parsed.data.origin.kind === "derive" ? "derivation" : "materialization";
-      const lockKey = [params.mailboxId, actor.kind, await lockId(actor, tx), keyColumn, parsed.data.idempotencyKey].join(":");
+      const lockKey = [params.mailboxId, await lockOwner(actor, tx), keyColumn, parsed.data.idempotencyKey].join(":");
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const existing =
         parsed.data.origin.kind === "derive"
@@ -1578,9 +1582,9 @@ export const materializeDraftSeed = async (params: {
                 SELECT ${draftColumns(params.context)}, d.derivation_request_hash AS request_hash
                 FROM mail.drafts d
                 WHERE d.mailbox_id = ${params.mailboxId}::uuid
-                  AND d.author_kind = ${actor.kind}
-                  AND d.author_id IN ${ownActorIds(actor)}
+                  AND (d.author_kind, d.author_id) IN ${ownActors(actor)}
                   AND d.derivation_key = ${parsed.data.idempotencyKey}
+                ORDER BY ${ownDraftFirst(actor)} LIMIT 1
               `
             )[0]
           : (
@@ -1589,12 +1593,12 @@ export const materializeDraftSeed = async (params: {
                 FROM mail.drafts d
                 LEFT JOIN mail.draft_suggestion_requests request ON request.draft_id = d.id
                   AND request.mailbox_id = ${params.mailboxId}::uuid
-                  AND request.service_account_id IN ${ownActorIds(actor)}
+                  AND ('service_account', request.service_account_id) IN ${ownActors(actor)}
                   AND request.idempotency_key = ${parsed.data.idempotencyKey}::uuid
-                  AND ${actor.kind} = 'service_account'
                 WHERE d.mailbox_id = ${params.mailboxId}::uuid
-                  AND d.author_kind = ${actor.kind} AND d.author_id IN ${ownActorIds(actor)}
+                  AND (d.author_kind, d.author_id) IN ${ownActors(actor)}
                   AND (d.materialization_key = ${parsed.data.idempotencyKey} OR request.draft_id IS NOT NULL)
+                ORDER BY ${ownDraftFirst(actor)} LIMIT 1
               `
             )[0];
       if (existing) {
@@ -1708,7 +1712,7 @@ export const isOriginalDraftMaterialization = async (params: {
   const actor = mutableActor(params.context);
   if (!actor) return fail(err.forbidden("Draft author is invalid"));
   const [row] = await sql<{ original: boolean | null }[]>`SELECT
-    author_kind = ${actor.kind} AND author_id IN ${ownActorIds(actor)}
+    (author_kind, author_id) IN ${ownActors(actor)}
       AND materialization_key = ${params.idempotencyKey} AS original
     FROM mail.drafts WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid`;
   return ok(row?.original === true);
@@ -1735,15 +1739,15 @@ export const deriveDraftFromMessage = async (params: {
         includeAttachments: parsed.data.includeAttachments,
       };
       const requestHash = await sha256Json(request);
-      const derivationLockKey = [params.mailboxId, actor.kind, await lockId(actor, tx), "derive", parsed.data.idempotencyKey].join(":");
+      const derivationLockKey = [params.mailboxId, await lockOwner(actor, tx), "derive", parsed.data.idempotencyKey].join(":");
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${derivationLockKey}, 0))`;
       const [existing] = await tx<(DbDraft & { derivation_request_hash: string })[]>`
         SELECT ${draftColumns(params.context)}, d.derivation_request_hash
         FROM mail.drafts d
         WHERE d.mailbox_id = ${params.mailboxId}::uuid
-          AND d.author_kind = ${actor.kind}
-          AND d.author_id IN ${ownActorIds(actor)}
+          AND (d.author_kind, d.author_id) IN ${ownActors(actor)}
           AND d.derivation_key = ${parsed.data.idempotencyKey}
+        ORDER BY ${ownDraftFirst(actor)} LIMIT 1
       `;
       if (existing) {
         return existing.derivation_request_hash === requestHash
@@ -1850,15 +1854,15 @@ export const createDeliveryRecoveryDraft = async (params: {
         includeAttachments: parsed.data.includeAttachments,
       };
       const requestHash = await sha256Json(request);
-      const lockKey = [params.mailboxId, actor.kind, await lockId(actor, tx), "delivery-recovery", parsed.data.idempotencyKey].join(":");
+      const lockKey = [params.mailboxId, await lockOwner(actor, tx), "delivery-recovery", parsed.data.idempotencyKey].join(":");
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const [existing] = await tx<(DbDraft & { derivation_request_hash: string })[]>`
         SELECT ${draftColumns(params.context)}, d.derivation_request_hash
         FROM mail.drafts d
         WHERE d.mailbox_id = ${params.mailboxId}::uuid
-          AND d.author_kind = ${actor.kind}
-          AND d.author_id IN ${ownActorIds(actor)}
+          AND (d.author_kind, d.author_id) IN ${ownActors(actor)}
           AND d.derivation_key = ${parsed.data.idempotencyKey}
+        ORDER BY ${ownDraftFirst(actor)} LIMIT 1
       `;
       if (existing) {
         const visible = await requireDraftAccess(params.context, params.mailboxId, existing.id, "write", tx);
@@ -2849,9 +2853,8 @@ const openDraftRecoveryCopyAsNew = async (params: {
         WHERE recovery.id = ${params.recoveryCopyId}::uuid AND recovery.draft_id = ${params.draftId}::uuid FOR UPDATE
       `;
       if (!copy || !copy.refused_device_input) return fail(err.notFound("Refused-input recovery copy"));
-      const [own] = await db`SELECT 1 WHERE ${copy.creator_id}::uuid IN ${ownActorIds(actor)}`;
-      if (copy.creator_kind !== actor.kind || !own)
-        return fail(err.forbidden("Only the person who wrote this refused input can open it as a new draft"));
+      const [own] = await db`SELECT 1 WHERE (${copy.creator_kind}::text, ${copy.creator_id}::uuid) IN ${ownActors(actor)}`;
+      if (!own) return fail(err.forbidden("Only the person who wrote this refused input can open it as a new draft"));
       if (copy.opened_draft_id) {
         const [opened] = await db<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d
           WHERE d.id = ${copy.opened_draft_id}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid AND d.origin = 'user'`;
@@ -3417,7 +3420,8 @@ export const recoverQuarantinedDraft = async (params: {
         { rest_draft_id: string | null; quarantine_revision: string | null }[]
       >`SELECT rest_draft_id, quarantine_revision FROM mail.draft_document_rests
         WHERE source_draft_id = ${row.id}::uuid AND generation = ${input.generation}::bigint
-          AND actor_kind = ${actor.kind} AND actor_id IN ${ownActorIds(actor)} AND client_id = ${input.requestId}::uuid`;
+          AND (actor_kind, actor_id) IN ${ownActors(actor)} AND client_id = ${input.requestId}::uuid
+        ORDER BY actor_id = ${actorId(actor)}::uuid DESC LIMIT 1`;
       if (previous) {
         if (Number(previous.quarantine_revision) !== input.expectedRevision)
           return conflict("This recovery request already refers to a different source revision; inspect the draft again");
@@ -3696,7 +3700,8 @@ export const recoverDraftDocumentRest = async (params: {
       const [existing] = await db<{ rest_draft_id: string | null; kept_draft_id: string | null; source_state: Uint8Array }[]>`
         SELECT rest_draft_id, kept_draft_id, source_state FROM mail.draft_document_rests
         WHERE source_draft_id = ${params.draftId}::uuid AND generation = ${params.generation}::bigint
-          AND actor_kind = ${actor.kind} AND actor_id IN ${ownActorIds(actor)} AND client_id = ${params.clientId}::uuid
+          AND (actor_kind, actor_id) IN ${ownActors(actor)} AND client_id = ${params.clientId}::uuid
+        ORDER BY actor_id = ${actorId(actor)}::uuid DESC LIMIT 1
       `;
       const remember = async (target: { rest?: string; kept?: string }) => {
         await db`
