@@ -17,11 +17,11 @@ setDefaultTimeout(60_000);
 const suite = suiteFor("s3", "database", "nats", "valkey");
 
 /** Files in a folder, written to the database at once. */
-const fillWith = (storage: string, folder: string, count: number) => sql`
+const fillWith = (storage: string, folder: string, count: number, name = "file") => sql`
   WITH file AS (SELECT gen_random_uuid() AS id, gen_random_uuid() AS version_id, position FROM generate_series(1, ${count}::int) position),
   entries AS (
     INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-    SELECT id, ${storage}::uuid, ${folder}::uuid, 'file ' || position, version_id FROM file
+    SELECT id, ${storage}::uuid, ${folder}::uuid, ${`${name} `} || position, version_id FROM file
   )
   INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
   SELECT id, version_id, gen_random_uuid(), 3, sha256('') FROM file`;
@@ -147,11 +147,14 @@ suite("What files and folders cost the database", () => {
   });
 
   test("a large folder costs as much as it holds, also while the database has no statistics about its storage", async () => {
+    const owner = await createPerson();
+    const { id: known } = await createStorageOf(owner);
+    // Long names make the index with the names more expensive than any other, so the database takes another one if it can.
+    await fillWith(known, (await createFolder(owner, known, "Known")).id, 20_000, "long name ".repeat(15));
     // As after an import into a new storage: the statistics are there, and the storage is not in them.
     await sql`ALTER TABLE files.entries SET (autovacuum_enabled = false)`;
     await sql`ALTER TABLE files.versions SET (autovacuum_enabled = false)`;
     await sql`ANALYZE files.entries, files.versions, files.storages`;
-    const owner = await createPerson();
     const [from, to, copies] = [(await createStorageOf(owner)).id, (await createStorageOf(owner)).id, (await createStorageOf(owner)).id];
     const folder = await createFolder(owner, from, "Large");
     const files = 3000;
