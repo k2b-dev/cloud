@@ -205,8 +205,8 @@ test("on the phone an UnsavedBar of the fixed foot's pane stands 8 px above it o
       return Math.round(foot.top - bar.bottom);
     });
     expect(gap).toBe(8);
-    // the stack holds the bar too: 64 + 1 + 8 + 44 + 8 - 16 px
-    expect(workspace.bar).toContain("44px");
+    // the stack holds the bar too: 64 + 1 + 8 + 52 + 8 - 16 px
+    expect(workspace.bar).toContain("52px");
   });
 });
 
