@@ -304,7 +304,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     const row = rowOf(target) ?? [...view.querySelectorAll("[data-line]")].at(-1);
     const box = row?.getBoundingClientRect();
     if (!row || !box || (!row.contains(target) && event.clientY < box.bottom)) return null;
-    const { line, block } = placeOf(row, row);
+    const { line, block } = placeOf(row);
     const click: EarlyClick = { line, block, x: event.clientX - box.left, y: event.clientY - box.top, cell };
     return () => {
       if (document.getSelection()?.isCollapsed !== false)

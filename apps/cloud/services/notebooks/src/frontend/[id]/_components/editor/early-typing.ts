@@ -162,7 +162,9 @@ export const followEarlyTyping = (options: {
     const at = view.state.selection.main.head;
     const table = cell ? tableAround(view.state, at) : null;
     const typed = table && cellAt(table, at);
-    if (table && typed?.row === 0) title = { at: typed.from, column: typed.column, was: displayCell(typed.text), start: table };
+    if (!table || typed?.row !== 0) return;
+    const was = displayCell(view.state.sliceDoc(typed.from, typed.to));
+    title = { at: typed.from, column: typed.column, was, start: table };
   };
 
   const write = (view: EditorView, text: string) => {
