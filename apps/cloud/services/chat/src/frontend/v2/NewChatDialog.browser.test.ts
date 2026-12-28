@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
@@ -177,7 +177,7 @@ for (const view of [desktop, phone]) {
         await people.click();
         await option(page, "Ada Albers").waitFor();
         await settled(page);
-        expect(await page.getByRole("option").count()).toBeLessThanOrEqual(10);
+        expect(await visibleCount(page.getByRole("option"))).toBeLessThanOrEqual(10);
         await same();
         await shoot(page, `people-open-${lang}-${view.width}`);
         const eight = [
@@ -567,7 +567,7 @@ for (const view of [desktop, phone]) {
         // the dialog and its content; the buttons in its foot are other ones
         expect(found.parts.slice(0, 2)).toEqual(before.parts.slice(0, 2));
         expect(await dialog.getByRole("radio").count()).toBe(0);
-        expect(await dialog.getByRole("listitem").count()).toBe(count);
+        expect(await visibleCount(dialog.getByRole("listitem"))).toBe(count);
         expect((await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' })).problems).toEqual([]);
         await shoot(page, `existing-${count}-${view.width}`);
         await dialog.getByRole("button", { name: t.back }).click();

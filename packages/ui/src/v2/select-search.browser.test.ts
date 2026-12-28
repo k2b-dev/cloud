@@ -211,7 +211,7 @@ test("a press on an option takes it, also when the next answer comes before the 
     await field(page, "Zuständig").pressSequentially(" a");
     await page.mouse.down();
     // the list answers the longer text while the button is down
-    await page.waitForFunction(() => document.querySelectorAll('[role="option"]').length === 1);
+    await page.getByRole("option").nth(1).waitFor({ state: "detached" });
     await page.mouse.up();
     expect(await chips(page, "Zuständig")).toEqual(["Ada Alt"]);
   });
