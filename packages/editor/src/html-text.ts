@@ -31,9 +31,10 @@ export const textOfHtml = (html: string): string => {
   const plain = html
     .replace(/<!--[^]*?-->/g, "")
     .replace(/<math\b[^]*?<annotation\b[^>]*>([^<]*)<\/annotation>[^]*?<\/math>/g, "$1")
-    .replace(/<figcaption\b[^>]*>[^<]*<\/figcaption>/g, "")
+    // A caption says what the picture shows, so the picture does not say it once more.
+    .replace(/<img\b(?:"[^"]*"|[^">])*>(?=\s*<figcaption\b)/g, "")
     .replace(/<img\b(?:"[^"]*"|[^">])*?\salt="([^"]*)"(?:"[^"]*"|[^">])*>/g, "$1")
-    .replace(/<br\s*\/?>/g, " ");
+    .replace(/<br\b[^>]*>/gi, " ");
   mapHtmlText(plain, /\saria-hidden="true"/, (part) => {
     text += part;
     return null;

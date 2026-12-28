@@ -7,6 +7,8 @@
  * neither comes from the formulas under test.
  */
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { markdown as chat } from "@k2b/cloud/shared";
 import { applyLigatures } from "@k2b/editor/markdown";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
@@ -190,6 +192,10 @@ const readPage = (html: string): { titles: string[]; rows: Shown[][] } => {
   document.body.innerHTML = html;
   const textOf = (cell: Element) => {
     for (const hidden of cell.querySelectorAll('[aria-hidden="true"], button')) hidden.remove();
+    for (const line of cell.querySelectorAll("br")) line.replaceWith(" ");
+    // A picture counts as its text, which its caption already shows.
+    for (const picture of cell.querySelectorAll("img"))
+      picture.replaceWith(picture.nextElementSibling?.matches("figcaption") ? "" : (picture.getAttribute("alt") ?? ""));
     return (cell.textContent ?? "").trim();
   };
   return {
@@ -344,3 +350,44 @@ test.each(PAGES)(
   },
   60_000,
 );
+
+/** Every name of the HTML standard, and what people and other programs write besides. */
+const WRITTEN = [
+  ...readFileSync(resolve(import.meta.dir, "../../../../../../packages/editor/test/named-characters.txt"), "utf8")
+    .trim()
+    .split(/\s+/)
+    .map((name) => `x&${name};x`),
+  ...["&copy 2026", "&eacute", "&copyright;", "&notit;", "&unknown;", "&_;", "&amp;eacute;", "\\&eacute;", "AT&T; &AMP; R&D"],
+  ...["&#8364;", "&#x20AC;", "&#X20ac;", "&#128;", "&#0;", "&#1114112;", "&#00000000169;", "&#;", "5 &lt; 6 &gt; 4"],
+  ...["`&eacute;`", "**&Omega;**", "[Caf&eacute;](https://example.org)", "![Caf&eacute;](https://example.org/a.png)"],
+  ...["![](https://example.org/a.png) Oak", "Oak ![Tree](https://example.org/a.png =40x30) Ash", "<https://example.org/a?b=1&copy=2>"],
+  ...[
+    "<u>Oak</u>",
+    "Oak<br>Ash",
+    "Oak<BR class='x'/>Ash",
+    '<b title="a > b">Fir</b>',
+    "<!-- note -->Yew",
+    "<unknown>Oak</unknown>",
+    "a < b > c",
+  ],
+  ...["<script>one</script>Oak", "<style>b { }</style>Elm", "<textarea>one</textarea>Ash", "<img src='a.png' alt='one'>Fir", "</b>Oak"],
+];
+
+test.each(PAGES)("$name: a cell and a formula show the same characters, whatever is typed", ({ draw }) => {
+  const dom = createDomTestHarness();
+  try {
+    const { rows } = readPage(
+      draw(
+        ["Typed", "Joined", "List"],
+        WRITTEN.map((typed, index) => [typed, `=A${index + 2} & ""`, `=JOIN(A${index + 2}:A${index + 2})`]),
+        "en",
+      ),
+    );
+    const wrong = rows.flatMap(([typed, joined, list], index) =>
+      typed!.text === joined!.text && typed!.text === list!.text ? [] : [[WRITTEN[index], typed!.text, joined!.text, list!.text]],
+    );
+    expect([rows.length, wrong.length, wrong.slice(0, 40)]).toEqual([WRITTEN.length, 0, []]);
+  } finally {
+    dom.cleanup();
+  }
+});

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { encodeHTML } from "entities";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs } from "../../ui/test/browser";
 import { textOfHtml } from "./html-text";
@@ -26,13 +26,14 @@ afterAll(async () => {
 });
 
 test("the browser and the server read the same characters", async () => {
-  const named = new Set<string>();
-  for (let code = 0xa0; code < 0x1d800; code++) {
-    if (code >= 0xd800 && code < 0xe000) continue;
-    for (const [name] of encodeHTML(String.fromCodePoint(code)).matchAll(/&[a-z]\w*;/gi)) named.add(name);
-  }
-  expect(named.size).toBeGreaterThan(1000);
-  const references = [...named, "&amp;eacute;", "&#233;", "&#xE9;", "&#150;", "&#0;", "&#1114112;", "&copyright;", "&unknown;", "&_;"];
+  const names = readFileSync(resolve(import.meta.dir, "../test/named-characters.txt"), "utf8")
+    .trim()
+    .split(/\s+/);
+  expect(names).toHaveLength(2125);
+  const references = [
+    ...names.map((name) => `&${name};`),
+    ...["&amp;eacute;", "&#233;", "&#xE9;", "&#8364;", "&#128;", "&#0;", "&#1114112;", "&copyright;", "&notit;", "&unknown;", "&_;"],
+  ];
   const cells = references.map((reference) => `x${reference}x`);
 
   const page = await browser.newPage();
