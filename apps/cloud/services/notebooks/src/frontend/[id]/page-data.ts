@@ -21,7 +21,8 @@ import { loadSelectedNoteRouteState, type SelectedNoteRouteState } from "@/servi
 import { type NotebookPermissions, workspacePermissions } from "../../permissions";
 import { buildNoteUrl } from "../params";
 import { extractTocFromMarkdown } from "./_components/detail/toc";
-import { drawEarlyView, earlyText } from "./_components/editor/early-view";
+import { earlyText } from "./_components/editor/early-text";
+import { drawEarlyView } from "./_components/editor/early-view";
 import { type EarlyView, editorText } from "./_components/editor/note-preview";
 import { parseGraphViewState } from "./_components/graph/view-state";
 import { parseDetailPanelOpen, parseFullWidth, parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";

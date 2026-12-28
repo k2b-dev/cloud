@@ -1,6 +1,6 @@
 import type { Authorized } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
-import { earlyText, earlyViewNeedsBlocks } from "../frontend/[id]/_components/editor/early-view";
+import { earlyText, earlyViewNeedsBlocks } from "../frontend/[id]/_components/editor/early-text";
 import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
 import { buildAttachmentContentUrl, extractAttachmentIds } from "../frontend/lib/editor/attachment-url";
 import type { NotebookPermissions } from "../permissions";

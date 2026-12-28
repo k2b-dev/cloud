@@ -14,7 +14,7 @@ import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "./NoteEditor";
 import "../detail/ssr-test-plugin";
-import { earlyText } from "./early-view";
+import { earlyText } from "./early-text";
 import { earlyViewOf } from "./early-view.fixture";
 import { blocksOf, everyKind, IMAGE_SIZES, PICTURE } from "./every-kind.fixture";
 import { editorText, NOTE_PREVIEW_ID } from "./note-preview";

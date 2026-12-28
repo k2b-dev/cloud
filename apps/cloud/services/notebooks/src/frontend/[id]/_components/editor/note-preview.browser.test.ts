@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
-import { EARLY_VIEW_BUDGET } from "./early-view";
+import { EARLY_VIEW_BUDGET } from "./early-text";
 import { NOTE_PREVIEW_ID } from "./note-preview";
 import {
   collectErrors,

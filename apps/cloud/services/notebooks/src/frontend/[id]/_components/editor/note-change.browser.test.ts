@@ -191,6 +191,25 @@ for (const width of [1440, 390])
     }
   }, 60_000);
 
+for (const width of [1440, 390])
+  test(`a reload returns to where the person read (${width}px)`, async () => {
+    const page = await open(width);
+    try {
+      const scroller = page.locator(".cm-content").locator("xpath=ancestor::*[contains(@class,'k2b-scroll-area')]");
+      const top = (await frames(page)).at(-1);
+      const read = (await change(page, () => scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight * 0.4)), "")).at(-1);
+      expect(wrong(read, top)).not.toEqual([]);
+      await page.waitForFunction(() => !!history.state?.["notebooks.reading"]);
+      await page.reload();
+      await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await recordFrames(page);
+      await settled(page, "");
+      expect(wrong((await frames(page)).at(-1), read)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
 test("of quick presses the last one wins, and no note in between shows", async () => {
   const page = await open(1440);
   try {
