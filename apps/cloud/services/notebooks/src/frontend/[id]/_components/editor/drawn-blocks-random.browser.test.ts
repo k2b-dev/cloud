@@ -73,7 +73,7 @@ const comparable = (both: { open: string[]; built: string[] }) => {
   return [without(open!), without(built!)];
 };
 
-/** A small generator with a fixed seed, so every run does the same. */
+/** A small generator with a fixed seed. What an undo takes back is fixed too (`undoStep`), so every run does the same. */
 const random = (seed: number) => () => {
   seed = (seed * 1664525 + 1013904223) >>> 0;
   return seed / 2 ** 32;
@@ -272,6 +272,20 @@ test.each([1, 2, 3, 4])(
       },
     };
     const done: string[] = [];
+    /**
+     * What is drawn, marked and open, and what the blocks show, is what the text says now, as an editor that is built from
+     * it finds it.
+     */
+    const isAsNew = async () => {
+      const drawn = async () => comparable(await page.evaluate(() => window.noteHarness.besideNew()));
+      let [open, built] = await drawn();
+      // A diagram that is drawn again is empty for a moment.
+      for (let wait = 0; wait < 20 && !Bun.deepEquals(open, built); wait++) {
+        await page.waitForTimeout(100);
+        [open, built] = await drawn();
+      }
+      expect(open, done.join(" ")).toEqual(built!);
+    };
     const steps = [
       "text",
       "block",
@@ -318,6 +332,7 @@ test.each([1, 2, 3, 4])(
         const before = await state();
         const was = await text();
         const gone = Object.values(theirs).filter((source) => !source).length;
+        await page.evaluate(() => window.noteHarness.undoStep());
         await actions[name]();
         await settle();
         if (name !== "undo" && !name.startsWith("peer")) {
@@ -356,16 +371,7 @@ test.each([1, 2, 3, 4])(
           expect(after.open.length, done.join(" ")).toBeGreaterThanOrEqual(before.open.length);
           if (before.keeps) expect([after.keeps, after.open.length], done.join(" ")).toEqual([true, before.open.length]);
         }
-        // What is drawn, marked and open, and what the blocks show, is what the text says now, as an editor that is built
-        // from it finds it.
-        const drawn = async () => comparable(await page.evaluate(() => window.noteHarness.besideNew()));
-        let [open, built] = await drawn();
-        // A diagram that is drawn again is empty for a moment.
-        for (let wait = 0; wait < 20 && !Bun.deepEquals(open, built); wait++) {
-          await page.waitForTimeout(100);
-          [open, built] = await drawn();
-        }
-        expect(open, done.join(" ")).toEqual(built!);
+        await isAsNew();
       }
       const start = () => noteOf(theirs, title, line);
       for (let step = 0; step < STEPS * 3 && !leftOut && (await text()) !== start(); step++) await undo();
@@ -374,12 +380,17 @@ test.each([1, 2, 3, 4])(
         if (line !== LINE) await actions.peerSwitch();
         expect(await text()).toBe(start());
       }
+      // Every line and block is at its place, with nothing folded away. The dots open a section also when text has come
+      // between them and the heading, which the arrow of the heading no longer does. A section can have folded ones in it.
+      const dots = page.locator(".cm-foldPlaceholder");
+      while ((await dots.count()) > 0) await dots.first().click({ force: true });
       for (let open = await page.locator(".cm-block-source-toggle button").count(); open > 0; open--) await actions.close();
       expect(await page.locator(".cm-block-source-toggle").count()).toBe(0);
-      expect(await page.locator(".cm-drawn-block").count(), done.join(" ")).toBeGreaterThan(0);
-      // Every line and block is at its place, with nothing folded away.
-      const folded = page.locator(".note-section-arrow[aria-expanded=false]");
-      for (let count = await folded.count(); count > 0; count--) await folded.first().click({ force: true });
+      await isAsNew();
+      const { drawn } = await state();
+      expect(await page.locator(".cm-drawn-block").count(), done.join(" ")).toBe(drawn.length);
+      // With a step left out, the text need not have a block: the line further up can still make code of all of it.
+      if (!leftOut) expect(drawn.length, done.join(" ")).toBeGreaterThan(0);
       await page.waitForTimeout(700);
       expect(await page.evaluate(() => window.noteHarness.blockDrift())).toEqual([]);
       expect(errors).toEqual([]);

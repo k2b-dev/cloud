@@ -392,6 +392,10 @@ function Harness() {
         undoManager.clear();
         undoManager.stopCapturing();
       },
+      undoStep() {
+        undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+        undoManager.stopCapturing();
+      },
       async readAgain(how) {
         const current = view()!;
         if (how === "click" || !current.state.field(markdownEditorFocused)) {
@@ -603,6 +607,8 @@ export type NoteHarness = {
   uploads: () => string[];
   undo: () => Promise<void>;
   redo: () => Promise<void>;
+  /** What this person writes from here to the next call is one step to undo. Otherwise the time between two edits decides. */
+  undoStep: () => void;
   peerType: (after: string, insert: string) => void;
   /** One edit in the text, by this person or by the second one. */
   edit: (from: number, to: number, insert: string, by: "me" | "peer") => void;
