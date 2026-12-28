@@ -1,5 +1,7 @@
+import type { Env, Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import type { AppMeta } from "../contracts/app";
+import type { AuthContext } from "../server/middleware/auth";
 import { validationErrorResponse } from "../server/middleware/validator";
 
 type Router = Parameters<typeof generateSpecs>[0];
@@ -10,9 +12,9 @@ export async function openApiDocument(
   meta: Pick<AppMeta, "name" | "description">,
   path: string,
   /** Routes that Cloud adds to the application, with the path where they are mounted. */
-  added?: { router: Router; path: string },
+  added?: { router: Hono<AuthContext>; path: string },
 ) {
-  const describe = (routes: Router, url: string) =>
+  const describe = <E extends Env>(routes: Hono<E>, url: string) =>
     generateSpecs(routes, {
       defaultValidationErrorResponse: validationErrorResponse,
       documentation: {

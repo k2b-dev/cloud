@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { describeRoute } from "hono-openapi";
+import { type DescribeRouteOptions, describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { appRoutePrefix } from "../_internal/app-access-path";
 import type { AppMeta } from "../contracts/app";
@@ -87,7 +87,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     .object({ name: NameSchema.optional(), level: LevelSchema.optional() })
     .strict()
     .refine((input) => input.name !== undefined || input.level !== undefined, "Name what to change");
-  const describe = (summary: string, description: string, responses: object) =>
+  const describe = (summary: string, description: string, responses: DescribeRouteOptions["responses"]) =>
     describeRoute({ tags: ["Service accounts"], summary: `${summary} (${type.localType})`, description, ...requiresAuth, responses });
   const caller = (c: Parameters<typeof auth.getAuthority>[0]): ObjectServiceAccountCaller => ({
     authority: auth.getAuthority(c),

@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Coordinate deployment upgrades
@@ -38,12 +38,27 @@ Core has started and before you start the applications of the same release (repl
 ```sql
 GRANT USAGE ON SCHEMA auth TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
+GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
 ```
 
 Without the grant, Accounts cannot show or search entries of a service account in the
 audit log, and an application cannot show a history that names one. Deleting an
 account or a person needs no grant: the database keeps and removes the names itself,
-also for applications of the release before. Do not grant write access.
+also for applications of the release before. Do not grant write access to this table.
+
+`auth.ended_resources` lists the objects that are deleted, so that nobody can add a
+service account or Code to them. It holds only the type and the ID of each object. Without
+its grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and every other application that
+calls `resourceEnded()` cannot delete or restore an object. Deleting an object also changes
+`auth.service_accounts` and `auth.access` and adds an entry to `events.outbox`. If you
+grant rights table by table, grant `SELECT`, `UPDATE` and `DELETE` on the first two.
+
+### If an older Core starts again
+
+A Core of the release before can start on this database until someone has a second personal
+API key. It then creates the index `uniq_service_accounts_user_delegated` again, and creating a
+second personal key fails. Start the new Core again: it removes the index at its start. The
+other new rules for service accounts stay in force meanwhile.
 
 ### Let applications that change people read the service accounts
 

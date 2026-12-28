@@ -5,10 +5,36 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Deprecations and migrations
+
+## The end of an object is one call
+
+`codeOwnerDeleted()` from `@k2b/cloud` and `serviceAccounts.deleteForResource()` from
+`@k2b/cloud/services` are removed. Call `resourceEnded(tx, { type, id })` from
+`@k2b/cloud` in the transaction that deletes the object. It ends all service
+accounts of the object and its Code. If the object can come back, call
+`resourceRestored(tx, { type, id })` in the transaction that restores it.
+
+- **`type` names the application too.** For `deleteForResource({ appId: "inventory",
+  resourceType: "item", resourceId })`, pass `{ type: "inventory.item", id: resourceId }`.
+- **After the end, nobody can add an account or Code to the object.** Without
+  `resourceRestored()`, a restored object cannot get new ones.
+- **A failure throws.** Answer `AccessMutationBusyError` with `409`.
+
+`createAccess()` and `updateAccess()` refuse `admin` for the account of an object with
+`ACCOUNT_MANAGES_ONLY_ITS_OBJECT`, unless you pass the object of the entry as `object`.
+Entries from before keep their level. See
+[Manage only at the own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object).
+
+A key of an object without scopes now enters every application that is open to all
+signed-in people, like a key with scopes. Check requests with a
+[permission context](/en/docs/identity/permission-context), and compare the
+application before you use the ID of an object.
+
+Start the new Core before the applications of the same release.
 
 ## A shared query names the basis of a grant
 

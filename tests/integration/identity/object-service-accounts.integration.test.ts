@@ -13,7 +13,7 @@ import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "..
 import { type AppAccessRule, appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { CAPABILITY_PROTOCOL_VERSION, type CapabilityDefinitions } from "../../../packages/cloud/src/contracts/capabilities";
 import type { ObjectServiceAccountsDeclaration } from "../../../packages/cloud/src/contracts/object-service-accounts";
-import { sql } from "../../../packages/cloud/src/runtime/clients";
+import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import {
   type AuthContext,
@@ -800,6 +800,55 @@ suiteFor(
         as(SENSORS, () => ensureManagedServiceAccount({ owner: sensorRef("1"), for: rule(id).for, name: "Rule" })),
       ).rejects.toThrow("its own objects");
     });
+  });
+
+  // The role has every right on what was there before, and on new tables only what the notes for the update grant.
+  test("an application with a database role of its own creates, ends and restores with the documented grants", async () => {
+    const role = `shelves_${crypto.randomUUID().slice(0, 8)}`;
+    const notes = await Bun.file(new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url)).text();
+    const [, grants] = /^```sql\n(GRANT [^`]*auth\.ended_resources[^`]*)^```$/m.exec(notes) ?? [];
+    if (!grants) throw new Error("The notes for the update name no grant for auth.ended_resources");
+    await sql.unsafe(`CREATE ROLE ${role} NOLOGIN`).simple();
+    const schemas = await sql<{ name: string }[]>`SELECT nspname AS name FROM pg_namespace
+      WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'`;
+    for (const { name } of schemas)
+      await sql
+        .unsafe(
+          `GRANT USAGE ON SCHEMA "${name}" TO ${role};
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${name}" TO ${role};
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "${name}" TO ${role}`,
+        )
+        .simple();
+    await sql.unsafe(`REVOKE ALL ON auth.ended_resources, auth.deleted_service_accounts FROM ${role}`).simple();
+    const application = createSql({ max: 4, connection: { role } });
+    const asApplication = async <T>(run: () => Promise<T>): Promise<T> => {
+      const restore = bindPlatformClients({ sql: application, redis });
+      try {
+        return await run();
+      } finally {
+        restore();
+      }
+    };
+    try {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      // Creating needs nothing new, only the end of an object does.
+      const first = await asApplication(() => createWithKey(path, "admin"));
+      expect(await asApplication(() => deleteShelf(id)).catch((error) => error.errno)).toBe("42501");
+      expect(await signsIn(first.key.token)).toBe(true);
+
+      await sql.unsafe(grants.replaceAll("application_role", role)).simple();
+      await asApplication(() => deleteShelf(id));
+      expect(await signsIn(first.key.token)).toBe(false);
+      await asApplication(() => as(SHELVES, () => sql.begin((tx) => resourceRestored(tx, shelfRef(id)))));
+      await sql`INSERT INTO shelves (id) VALUES (${id})`;
+      await share(id, manager, "admin");
+      const second = await asApplication(() => createWithKey(path, "write"));
+      expect(await levelAt(second.key.token, `/api/shelves/shelves/${id}`)).toBe("write");
+    } finally {
+      await application.close({ timeout: 0 });
+      await sql.unsafe(`DROP OWNED BY ${role}; DROP ROLE ${role}`).simple();
+    }
   });
 
   test("an ordinary request with a key needs no more statements than before", async () => {

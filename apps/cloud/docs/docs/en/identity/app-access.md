@@ -51,14 +51,10 @@ For a service account, its access and its owner decide:
 | Account of an object or an app, such as an API key at a Space | Yes | No | With a right of its own | With an entry for exactly this account |
 | Account of Code | Only through its mandate | No | Only through its mandate | Only through its mandate |
 
-For the API key of an object, its scopes also count, for every rule in the table:
-
-- **A key without scopes** enters only the application that owns the object.
-- **A key with the scope `read`, `write` or `admin`** can also call other
-  applications, such as PDF tools. There it has no rights at the start: it gets
-  what is public or shared with its account.
-- **A key with a scope for one application,** such as `spaces:read`, enters only
-  that application.
+The API key of an object can also call other applications, such as PDF tools.
+There it has no rights at the start: it gets what is public or shared with its
+account. The only exception is an older key with a scope for one application, such
+as `spaces:read`. It enters only that application.
 
 So a signed-in caller is not always a person. Protect everything personal, and
 everything that stores data for its caller, with `auth.requireUser()` or a
@@ -73,8 +69,7 @@ Spaces, Grids, Contacts, Mail, Pulse, and Venue use `noGuests()`. Guests and
 credentials delegated by them cannot use these apps through pages, API, CLI,
 capabilities, widgets, or search, even with an object grant. Public-route
 exemptions keep their contracts, and independent resource-bound keys can use these
-apps like other accounts without a person. A key without scopes can use only the
-app that owns its object.
+apps like other accounts without a person.
 Operators should [check affected guests before upgrading](/en/docs/operations/app-access-upgrade#check-guest-access-before-upgrading).
 
 Credentials retain their scopes and resource binding. App access opens the

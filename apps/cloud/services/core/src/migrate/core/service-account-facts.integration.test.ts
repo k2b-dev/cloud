@@ -71,6 +71,8 @@ const facts = async (accountId: string) => {
 const toReleaseSchema = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS service_account_object_ended ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS managed_account_transition ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS room_own_account_deadline ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis ON auth.access`.simple();
   await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();

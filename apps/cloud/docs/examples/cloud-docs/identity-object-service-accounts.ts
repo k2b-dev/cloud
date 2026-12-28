@@ -1,0 +1,83 @@
+import {
+  defineCapabilities,
+  ensureManagedServiceAccount,
+  type ObjectServiceAccountLevel,
+  type ObjectServiceAccountsDeclaration,
+  removeManagedServiceAccount,
+  resourceEnded,
+  resourceRestored,
+  sql,
+} from "@k2b/cloud";
+import { createAccess, deleteAccess, getEffectivePermission, ok, updateAccess } from "@k2b/cloud/server";
+import type { TransactionSQL } from "bun";
+
+const accountEntry = async (tx: TransactionSQL, itemId: string, serviceAccountId: string) => {
+  const [entry] = await tx<{ id: string }[]>`
+    SELECT a.id FROM inventory.item_access i JOIN auth.access a ON a.id = i.access_id
+    WHERE i.item_id = ${itemId}::uuid AND a.service_account_id = ${serviceAccountId}::uuid`;
+  return entry ?? null;
+};
+
+const itemServiceAccounts: ObjectServiceAccountsDeclaration = {
+  levels: ["read", "write"],
+  authorize: async (tx, { id }, { authority }) => {
+    // The id can be any text, so compare it as text.
+    const [item] = await tx`SELECT id FROM inventory.items WHERE id::text = ${id} AND deleted_at IS NULL FOR UPDATE`;
+    if (!item) return ok("none");
+    const entries = await tx<{ access_id: string }[]>`SELECT access_id FROM inventory.item_access WHERE item_id = ${id}::uuid`;
+    return ok(await getEffectivePermission({ accessIds: entries.map((entry) => entry.access_id), subject: authority.accessSubject }, tx));
+  },
+  grants: {
+    read: (tx, { id }, serviceAccountIds) =>
+      tx<{ serviceAccountId: string; level: ObjectServiceAccountLevel }[]>`
+        SELECT a.service_account_id AS "serviceAccountId", a.permission AS level
+        FROM inventory.item_access i JOIN auth.access a ON a.id = i.access_id
+        WHERE i.item_id = ${id}::uuid AND a.service_account_id IN ${tx(serviceAccountIds)} AND a.permission <> 'none'`,
+    write: async (tx, { id, ref }, { serviceAccountId, level }) => {
+      const entry = await accountEntry(tx, id, serviceAccountId);
+      if (entry) return updateAccess({ id: entry.id, permission: level, object: ref }, tx);
+      const created = await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: level, object: ref }, tx);
+      if (created.ok) await tx`INSERT INTO inventory.item_access (item_id, access_id) VALUES (${id}::uuid, ${created.data.id}::uuid)`;
+      return created;
+    },
+    remove: async (tx, { id }, serviceAccountId) => {
+      const entry = await accountEntry(tx, id, serviceAccountId);
+      return entry ? deleteAccess({ id: entry.id }, tx) : ok();
+    },
+  },
+};
+
+export const inventoryAccountCapabilities = defineCapabilities({
+  protocolVersion: 2,
+  types: {
+    item: {
+      title: "Inventory item",
+      description: "One item in the inventory catalog.",
+      serviceAccounts: itemServiceAccounts,
+    },
+  },
+});
+
+const itemRef = (id: string) => ({ type: "inventory.item", id });
+
+export const deleteItem = (id: string) =>
+  sql.begin(async (tx) => {
+    await tx`UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid`;
+    await resourceEnded(tx, itemRef(id));
+  });
+
+export const restoreItem = (id: string) =>
+  sql.begin(async (tx) => {
+    await tx`UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid`;
+    await resourceRestored(tx, itemRef(id));
+  });
+
+const reminder = (itemId: string, reminderId: string) => ({
+  owner: itemRef(itemId),
+  for: { type: "inventory.reminder", id: reminderId },
+});
+
+export const startReminder = (itemId: string, reminderId: string) =>
+  ensureManagedServiceAccount({ ...reminder(itemId, reminderId), name: "Inventory reminder" });
+
+export const stopReminder = (itemId: string, reminderId: string) => removeManagedServiceAccount(reminder(itemId, reminderId));
