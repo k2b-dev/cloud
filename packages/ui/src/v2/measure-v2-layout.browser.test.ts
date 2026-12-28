@@ -559,6 +559,23 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "a weight of 650 belongs to the number of a Pending tile only",
+    async () => {
+      const page = await open(
+        columns(
+          '<div class="row"><span class="k2-pending-label"><b style="font:650 13px/20px sans-serif">3</b> Offers</span> <b style="font:650 13px/20px sans-serif">Body</b></div>',
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).type).toEqual(["text outside the type roles: 13px/20px 650 in b"]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "red: text outside the four roles and three weights; a code field's 21 px lines only inside its grid",
     async () => {
       const page = await open(

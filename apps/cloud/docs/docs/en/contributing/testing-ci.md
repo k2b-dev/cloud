@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Continuous integration checks
@@ -744,6 +744,74 @@ Docker refuses to create them while another of its networks overlaps, and the
 run stops with that error. The fixture cleans up its
 containers, volumes and networks on success, failure and normal interruption;
 private scratch is retained under `.local/` and excluded from the artifact.
+
+### Scroll time of long lists
+
+The nightly `virtual-list` job, "Virtual list scroll budget", runs in Chromium
+and in WebKit. It scrolls a list and a table of 10,000 rows, each at 1440 and
+390 px, and does two things:
+
+- It checks the limits of the current state in 2,000 steps for each list and
+  width: rows in the page, rows drawn in each step, no gaps while scrolling, and
+  growth of the page and of memory. The pull request gate checks the same limits
+  without real frames.
+- It compares the time of a step with the reference, one fixed commit, on the
+  same machine. The reference has its own folder with its own packages and its
+  own build. One test file scrolls both states and reads the clock.
+
+Each comparison takes six pairs. In a pair, both states scroll the same 300
+steps three times, in turns, and the order changes from pass to pass and from
+pair to pair. The 300 steps are three stretches of 100: at the top, in the middle
+and at the end of the list. The jump to the next stretch and the two steps after
+it are not timed. A step does the same work in every pass. What the list costs
+comes back at the same step, and what the machine adds does not. The job therefore
+keeps the shortest of the three times of each step. From these times it forms five
+numbers for each state:
+
+- **All steps** is the mean of every step. It shows a cost in each step.
+- **Slowest 5 %** is the mean of the slowest steps. It shows a cost that only
+  some steps have, which hardly moves the mean of all steps.
+- **Steps at the top**, **in the middle** and **at the end** are the means of the
+  three stretches. They show a cost that only some rows have.
+
+For each number, the job takes the ratio of current to reference in every pair.
+It fails when the median of these ratios is above 1.12, which means 12 % more
+time.
+
+The job finds a list that needs a quarter more time in every step, twice the time
+in every 20th step, or twice the time after the first 1,500 rows. Smaller faults
+can pass: 10 % more time in every step passes in about half of the jobs, and 25 %
+more in only every 20th step passes nearly always. The comparison also does not
+see a cost that falls on other steps in each pass, or one that only appears
+between the three stretches. The 2,000 steps of the first check go through every
+row, but their time decides nothing.
+
+A slow machine slows both states down, so it does not change the ratio. The time
+in milliseconds decides nothing.
+
+A red job of this kind means one of three things:
+
+- **A list got slower.** The summary of the job names it first, with its width
+  and the change, for example `List at 1440 px, all steps: +27.0 % per step`. Look
+  for the cause in the changes since the last green run. The fault is not always
+  in the list itself. A style rule for its rows once cost a quarter more time,
+  see `2026-12-24-neighbour-question-in-long-lists.md` in the `lessons` folder.
+- **A limit of the current state failed.** The failed test ends in "keep bounded
+  DOM, scroll work and memory", and the log shows the values.
+- **Nothing was compared, or not everything.** The reference is missing, did not
+  build, or is not the commit that is written down, both sides scrolled the same
+  state, or a list or a time is missing or comes twice. The log names the reason.
+
+Do not start the job again until it is green. The measurement repeats itself,
+and one disturbed pair does not decide.
+
+The reference and the limit are in
+`packages/ui/test/virtual-list-comparison.ts`. The reference is not the last
+release, because a small slowdown in every release would then add up unnoticed.
+Change it only when lists take more time for a good reason, or when the old
+commit no longer installs or builds. Change it in a commit of its own that
+touches nothing else, and give the reason in the pull request. After such a
+change, the numbers of earlier nights no longer compare.
 
 ### Where CI images come from
 

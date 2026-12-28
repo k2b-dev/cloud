@@ -1,51 +1,115 @@
 import { createSignal } from "solid-js";
-import { Pane, Pending, type PendingItem, Table, Workspace } from "../src/v2";
+import { Button, Pane, Pending, type PendingItem, Table, Workspace } from "../src/v2";
 
-const inventory: PendingItem[] = [
-  { mark: { icon: "package" }, count: 12, label: "Etiketten drucken", detail: "Lager West", href: "#labels" },
-  { mark: { icon: "box" }, label: "Klebe­band wird knapp", detail: "Nur noch eine Rolle", onOpen: () => {} },
-  { mark: { icon: "truck" }, count: 3, label: "Retouren prüfen", detail: "Seit gestern", href: "#returns" },
+const picture =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='%230e7490'/%3E%3C/svg%3E";
+
+/** `press`: what the tile is, a link, a button or plain text. */
+type Kind = Omit<PendingItem, "href" | "onNavigate" | "onOpen" | "end" | "current"> & { press?: "button" | "none"; more?: boolean };
+const kinds: Kind[] = [
   {
-    mark: { icon: "receipt" },
-    count: 2,
-    label: "Belege prüfen",
-    amount: "182,30 €",
+    mark: { icon: "file-check" },
+    count: 3,
+    label: "Angebote freigeben",
+    detail: "Büro Nord",
+    amount: "2.040,00 €",
     due: { label: "Heute", tone: "warn" },
-    href: "#receipts",
   },
+  {
+    mark: { icon: "bell" },
+    count: 12,
+    label: "Erinnerungen senden",
+    detail: "An sieben Kunden",
+    amount: "8.315,50 €",
+    due: { label: "2 Tage zu spät", tone: "bad" },
+    press: "button",
+  },
+  { mark: { icon: "truck" }, count: 2, label: "Lieferungen bestätigen", detail: "Lager West", due: { label: "15. Dez." } },
+  { mark: { icon: "package" }, label: "Klebeband nachbestellen", detail: "Nur noch eine Rolle", more: true },
+  { mark: { icon: "receipt" }, count: 5, label: "Belege prüfen", amount: "182,30 €" },
+  { mark: { icon: "calendar" }, count: 4, label: "Termine abstimmen", due: { label: "Morgen" }, press: "button" },
+  { mark: { icon: "box" }, count: 1, label: "Rücksendungen annehmen", detail: "Seit gestern", press: "none" },
+  { mark: { icon: "tag" }, label: "Etiketten drucken" },
+  { mark: { icon: "photo", image: picture }, count: 7, label: "Bilder zuordnen", detail: "Neue Artikel" },
 ];
-const rows = Array.from({ length: 2000 }, (_, i) => ({ id: String(i), name: "Position " + i, group: String(Math.floor(i / 200)) }));
+
+export type PendingState = {
+  count: number;
+  loading: boolean;
+  /** The label of the kind whose filter is set. */
+  set?: string;
+  /** Counts how often the list was drawn anew: every count is higher by it. */
+  turn: number;
+  reversed: boolean;
+  /** A press also turns the order around. */
+  turns: boolean;
+  words: "own" | "long" | "single";
+  end: boolean;
+};
 declare global {
   interface Window {
-    __pendingShow: (sample: "inventory" | "returns" | "office" | "long" | "none") => void;
+    __pending: (change: Partial<PendingState>) => void;
+    /** What the items heard: "navigate:" or "open:" and the label. */
+    __pendingLog: string[];
   }
 }
+
+const rows = Array.from({ length: 2000 }, (_, i) => ({ id: String(i), name: `Position ${i}`, group: String(Math.floor(i / 200)) }));
+
 export const Demo = () => {
-  const [items, setItems] = createSignal(inventory);
-  if (typeof window !== "undefined")
-    window.__pendingShow = (sample) =>
-      setItems(
-        sample === "none"
-          ? []
-          : sample === "returns"
-            ? inventory.slice(0, 3)
-            : sample === "office"
-              ? inventory.slice(1)
-              : sample === "long"
-                ? inventory.map((item) => ({ ...item, label: item.label.repeat(10), detail: "Sonderfall mit einer langen Beschreibung" }))
-                : inventory,
-      );
+  const [state, setState] = createSignal<PendingState>({
+    count: 5,
+    loading: false,
+    turn: 0,
+    reversed: false,
+    turns: false,
+    words: "own",
+    end: true,
+  });
+  const change = (next: Partial<PendingState>) => setState((was) => ({ ...was, ...next }));
+  if (typeof window !== "undefined") {
+    window.__pending = change;
+    window.__pendingLog = [];
+  }
+  const press = (how: string, label: string) => {
+    window.__pendingLog.push(`${how}:${label}`);
+    const was = state();
+    change({ set: was.set === label ? undefined : label, turn: was.turn + 1, reversed: was.turns ? !was.reversed : was.reversed });
+  };
+  // new objects on every change, as an application makes them from its data
+  const items = (): PendingItem[] => {
+    const { count, set, turn, reversed, words, end } = state();
+    const made = kinds.slice(0, count).map(({ press: kind, more, ...own }): PendingItem => {
+      const label = own.label;
+      return {
+        ...own,
+        ...(own.count === undefined ? {} : { count: Number(own.count) + turn }),
+        ...(words === "long" ? { label: `${label} ${label} ${label} ${label}`, detail: `${own.detail ?? label}, `.repeat(9) } : {}),
+        ...(words === "single" ? { detail: undefined, due: undefined } : {}),
+        ...(end && more ? { end: <Button icon="dots" label="Mehr" variant="ghost" /> } : {}),
+        ...(kind === "none"
+          ? {}
+          : {
+              current: set === label,
+              ...(kind === "button"
+                ? { onOpen: () => press("open", label) }
+                : { href: set === label ? "#alle" : `#${own.mark?.icon}`, onNavigate: () => press("navigate", label) }),
+            }),
+      };
+    });
+    return reversed ? made.reverse() : made;
+  };
   return (
     <Workspace>
       <Pane label="Bestand">
-        <Pending title="Anstehend" items={items()} />
+        <Pending label="Anstehend" items={items()} loading={state().loading} />
         <Table
           label="Artikel"
           rows={rows}
           virtual={{}}
           rowKey={(row) => row.id}
           select={{ selected: [], onChange: () => {}, all: "Alles auswählen", row: (row) => row.name }}
-          group={(row) => ({ key: row.group, head: () => "Gruppe " + row.group })}
+          group={(row) => ({ key: row.group, head: () => `Gruppe ${row.group}` })}
           columns={[
             {
               title: "Artikel",

@@ -888,12 +888,22 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Pending
 
-Use `Pending` above a list in the same scrolling pane. Supply a title and
-one item per kind of work. Each item takes `label`, optional `mark`,
-`count`, `detail`, `amount`, `due`, `end` and a row destination. A hint
-without a count starts directly beside the mark. With three or more items,
-two columns start at 760 px of section width. An empty array removes the
-section. See `filtered-table.tsx`.
+Use `Pending` above a list in the same scrolling pane. Supply a `label`,
+which names the section for screen readers, and one item per kind of work.
+Each item is a tile with `label`, optional `mark`, `count`, `detail`,
+`amount`, `due`, `end` and a destination (`href` or `onOpen`). An empty array
+removes the section. See `filtered-table.tsx`.
+
+A tile can set a filter. Pass `current` while its filter is set, and give it
+the target that takes the filter away. Count the items without that filter,
+so the tiles stay. Keep the `label` of an item the same in both states: it
+says which tile keeps the focus. Changing numbers belong in `count`.
+
+The section decides the layout, so add no grid and no fold of your own: one
+column below 880 px of section width, two from 880, three from 1560 (four
+tiles stay in two) and four from 2340. Below 520 px a list of five or more
+shows three tiles and "Show more". While the first items load, pass `loading`
+to hold the space. Keep the old items during a refresh.
 
 ### Table
 
