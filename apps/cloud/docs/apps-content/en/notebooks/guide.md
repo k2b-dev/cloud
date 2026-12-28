@@ -217,6 +217,10 @@ decimal comma works outside the parentheses of a function, for example
 `50%`. To compare with a cell in `SUMIFS` or `COUNTIFS`, join it to the sign:
 `">" & C2`. If that cell is empty, the formula shows an error.
 
+Conditions and `LOOKUP` read a cell as it was typed, with its formatting:
+`"Oak"` does not match a bold name or a link. Name a cell with the same
+content instead, such as `=LOOKUP(A2, Item, Price)`.
+
 | To | Use | Example |
 | --- | --- | --- |
 | Multiply a column or a range | `PRODUCT` | `=PRODUCT(D2:D5)` |

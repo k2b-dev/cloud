@@ -105,7 +105,7 @@ Each `column` can be a title, a letter, `E:E`, or a range such as `D2:D5`.
 | `LOOKUP(value, searchColumn, resultColumn)` | Find the first cell that equals the value and return the cell beside it, as `=B2` returns B2. No match and an empty value to search for are errors. |
 | `JOIN(column, separator?)` | Join the non-empty cells into one text. The separator is `", "` unless you give another. Values are written as with `&`. |
 
-`COUNTIF` and `SUMIF` match a cell the way `==` does: text exactly, numbers and ISO dates by value. A `1,50` cell matches `1.5`. A `5 €` cell matches both `5` and `"5 €"`, but not `"5.00 €"`.
+`COUNTIF` and `SUMIF` match a cell the way `==` does: text exactly, numbers and ISO dates by value. A `1,50` cell matches `1.5`. A `5 €` cell matches both `5` and `"5 €"`, but not `"5.00 €"`. Every comparison and search uses the source of a typed cell: `"Oak"` matches neither `**Oak**` nor a link with the word Oak.
 
 A condition of `COUNTIFS` and `SUMIFS` is a value that must match in the same way, or a text that starts with `=`, `<>`, `<`, `<=`, `>`, or `>=`. Examples are `">10"`, `"<=2026-10-12"`, and `"<" & B2`. `"<" & B2` compares with the value of B2 as `=B3 < B2` does. A number that you type into the condition, such as `">1.000"`, is read like the numbers of the compared column; so is a number in quotes that `LOOKUP` searches for. `""` and `"="` match empty cells, and `"<>"` matches cells that are not empty. `"<>paid"` matches every cell that is not `paid`, also an empty one. After `<`, `<=`, `>`, or `>=`, an empty value and a text that is neither a number nor a date are errors, and cells without a number or a date do not match.
 
