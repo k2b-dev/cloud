@@ -193,10 +193,16 @@ suite("Venue keeps a manager", () => {
     );
   });
 
-  test("the accounts of a venue end with it", async () => {
+  test("the accounts of a venue may manage it and end with it", async () => {
     const venueId = await insertVenue();
     const manager = await bindAdmin(venueId, "user");
     const key = await bindAdmin(venueId, "key");
+    // Its own account may manage it, because the application names the object.
+    const permissions = venueTestPermissions(manager.id);
+    const principal = { type: "service_account" as const, serviceAccountId: key.id };
+    expect(await venueService.access.update(venueId, permissions, key.access, "admin", manager)).toMatchObject({ ok: true });
+    expect(await venueService.access.revoke(venueId, permissions, key.access, manager)).toMatchObject({ ok: true });
+    expect(await venueService.access.grant(venueId, permissions, principal, "admin", manager)).toMatchObject({ ok: true });
     expect(await venueService.venues.delete(venueId, venueTestPermissions(manager.id))).toMatchObject({ ok: true });
     expect(await sql`SELECT id FROM auth.service_accounts WHERE id = ${key.id}::uuid`).toHaveLength(0);
   });

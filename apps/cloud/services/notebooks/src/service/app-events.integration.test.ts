@@ -17,6 +17,7 @@ import * as producer from "../app-events";
 import { notebooksCapabilities } from "../capabilities";
 import { migrate } from "../migrate";
 import { testPermissions, withAuthority } from "../permissions.test-fixture";
+import { grantNotebookAccess, updateNotebookAccess } from "./access";
 import * as comments from "./comments";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
@@ -567,7 +568,7 @@ suite("Notebooks declared resource event producers", () => {
     expect(await marker(unchanged.id)).toBeNull();
     expect(await flush()).toBe(1);
   });
-  test("the accounts of a notebook end with it", async () => {
+  test("the accounts of a notebook may manage it and end with it", async () => {
     const book = await notebook();
     const account = await serviceAccounts.createResourceBound({
       name: "Import",
@@ -576,6 +577,11 @@ suite("Notebooks declared resource event producers", () => {
       resourceId: book.id,
     });
     if (!account.ok) throw new Error(account.error.message);
+    // Its own account may manage it, because the application names the object.
+    const principal = { type: "service_account" as const, serviceAccountId: account.data.id };
+    const granted = await grantNotebookAccess({ notebookId: book.id, principal, permission: "admin" });
+    if (!granted.ok) throw new Error(granted.error.message);
+    expect(await updateNotebookAccess({ notebookId: book.id, accessId: granted.data.id, permission: "admin" })).toMatchObject({ ok: true });
     expect((await notebooks.remove({ id: book.id })).ok).toBe(true);
     expect(await serviceAccounts.get({ id: account.data.id })).toBeNull();
   });

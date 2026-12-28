@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { databaseSuite, initializeTestPlatform, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { testRequest } from "../permissions.test-fixture";
+import { grantSpaceAccess, updateSpaceAccessPermission } from "./access";
 import * as itemDependencies from "./item-dependencies";
 import * as items from "./items";
 import * as spaces from "./spaces";
@@ -167,8 +168,15 @@ suite("Spaces live updates", () => {
       resourceId: target.id,
     });
     if (!account.ok) throw new Error(account.error.message);
+    // Its own account may manage it, because the application names the object.
+    const principal = { type: "service_account" as const, serviceAccountId: account.data.id };
+    const granted = await grantSpaceAccess({ spaceId: target.id, principal, permission: "admin" });
+    if (!granted.ok) throw new Error(granted.error.message);
+    const managing = { spaceId: target.id, accessId: granted.data.id, permission: "admin" as const };
+    expect(await updateSpaceAccessPermission(managing)).toMatchObject({ ok: true });
+    const before = (await pendingFor(target.id)).length;
     expect((await spaces.remove({ id: target.id })).ok).toBe(true);
     expect(await serviceAccounts.get({ id: account.data.id })).toBeNull();
-    expect((await pendingFor(target.id)).slice(3)).toEqual(["access", { type: "space.deleted" }]);
+    expect((await pendingFor(target.id)).slice(before)).toEqual(["access", { type: "space.deleted" }]);
   });
 });
