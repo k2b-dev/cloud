@@ -72,6 +72,9 @@ const loadPdfView = () =>
     },
   ));
 
+/** Inputs that Enter presses, like a button. In any other input, and in a select, it submits the form. */
+const PRESSED = /^(?:button|submit|reset|image|file|color)$/;
+
 type Kind = "image" | "pdf" | "office" | "video" | "audio" | "text" | "content" | "table" | "none";
 /** What loads, what is drawn, and what could not load. */
 type StageState = "loading" | "ready" | "failed";
@@ -370,6 +373,16 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     if (dialog.open) dialog.close();
     returnFocus(opener, openerRing);
     props.onClose();
+  };
+
+  /**
+   * The dialog stands where the caller put it, so inside an application's form the fields in here belong to that form.
+   * It gets no Enter from them: every field, also one added later, keeps its own work and submits nothing.
+   */
+  const keepFromOuterForm = (event: KeyboardEvent) => {
+    const { target, key } = event;
+    const submits = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && !PRESSED.test(target.type));
+    if (key === "Enter" && submits && target.form?.contains(dialog)) event.preventDefault();
   };
 
   // A key belongs to the Lightbox while focus is inside it, or on the page with no other dialog open above it.
@@ -742,6 +755,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         // a press on the message leaves it, or the press would land beside the file and close the viewer
         if (event.target instanceof Element && !event.target.matches(".k2-lightbox-status")) setProblem("");
       }}
+      onKeyDown={keepFromOuterForm}
       onMouseDown={stagePress}
       onTouchStart={touchStart}
       onTouchMove={touchMove}
