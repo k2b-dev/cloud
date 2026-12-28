@@ -4,7 +4,7 @@ import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
-import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
+import { pointerSelectionHeld, pointerSelectionHoldEffect, refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
 import { markdownExtension } from "./markdown";
 
 // Every block opens at the start of the note, where CodeMirror's default selection sits. Nobody is editing it until the
@@ -85,4 +85,35 @@ describe("Markdown blocks render until the person edits in the editor", () => {
       }
     },
   );
+
+  // A press on a button takes the focus away in Safari while the mouse button is still down.
+  test("a heading shows no # once a press that took the focus away is over", async () => {
+    const { markupExtension } = await import("./markup");
+    const dom = createDomTestHarness();
+    const doc = "# Title\n\nWords";
+    const view = new EditorView({
+      parent: dom.root,
+      state: EditorState.create({ doc, extensions: [markdownExtension(), pointerSelectionHeld, markupExtension()] }),
+    });
+    const title = () => view.contentDOM.querySelector(".cm-line")!.textContent;
+    forceParsing(view, doc.length, 5000);
+    jest.useFakeTimers();
+    try {
+      view.focus();
+      jest.advanceTimersByTime(10);
+      view.dispatch({ selection: { anchor: 3 }, userEvent: "select" });
+      expect(title()).toBe("# Title");
+      view.dispatch({ effects: pointerSelectionHoldEffect.of(true) });
+      view.contentDOM.blur();
+      jest.advanceTimersByTime(10);
+      expect(title()).toBe("# Title");
+      view.dispatch({ selection: { anchor: doc.length } });
+      view.dispatch({ effects: refreshMarkdownDecorationsEffect.of() });
+      expect(title()).toBe("Title");
+    } finally {
+      jest.useRealTimers();
+      view.destroy();
+      dom.cleanup();
+    }
+  });
 });

@@ -129,9 +129,9 @@ export const markupExtension = (): Extension => {
     create: build,
     update(value, tr) {
       // An explicit refresh, or the person starting or stopping to edit, redraws the blocks around the selection too.
-      const refresh = refreshesMarkdownDecorations(tr);
+      const follows = (!holdsDecorations(tr) && !!tr.selection) || refreshesMarkdownDecorations(tr);
       const spans = [...changedMarkdownBlocks(tr)];
-      if ((!holdsDecorations(tr) && tr.selection) || refresh) {
+      if (follows) {
         for (const range of value.selection?.ranges ?? []) {
           const block = markdownBlockAt(syntaxTree(tr.startState), range.from);
           const end = markdownBlockAt(syntaxTree(tr.startState), range.to);
@@ -157,7 +157,8 @@ export const markupExtension = (): Extension => {
           additions.map((next) => next.atomicDecorations),
           merged,
         ),
-        selection: holdsDecorations(tr) ? (value.selection?.map(tr.changes) ?? null) : revealedSelection(tr.state),
+        // What was not redrawn still shows its source around the old selection, as when the focus leaves during a press.
+        selection: follows ? revealedSelection(tr.state) : (value.selection?.map(tr.changes) ?? null),
       };
     },
     provide: (field) => [
