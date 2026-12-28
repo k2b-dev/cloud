@@ -279,6 +279,14 @@ const RecurrenceDataSchema = z
   })
   .strict();
 
+const RecurrenceUpdateSchema = RecurrenceDataSchema.extend({
+  exdate: z
+    .array(TimestampSchema)
+    .max(1000)
+    .default([])
+    .describe("Excluded recurrence timestamps. Send the stored list to keep removed events; it moves along with the start of the series."),
+});
+
 export const EventDataSchema = z
   .object({
     kind: z.literal("event"),
@@ -565,7 +573,7 @@ const EventFieldsInputShape = {
   startsAt: TimestampSchema.optional().describe("Replacement event start; provide together with endsAt."),
   endsAt: TimestampSchema.optional().describe("Replacement event end; provide together with startsAt."),
   allDay: z.boolean().optional().describe("Whether the event uses all-day presentation."),
-  recurrence: RecurrenceDataSchema.nullable().optional().describe("Optional recurrence series; null removes recurrence."),
+  recurrence: RecurrenceUpdateSchema.nullable().optional().describe("Optional recurrence series; null removes recurrence."),
 };
 
 const validTimeRange = (value: { startsAt?: string; endsAt?: string }) =>
@@ -628,7 +636,19 @@ export const TaskSetCompletedInputSchema = CompletionInputSchema.safeExtend({
   itemId: ItemIdSchema,
   result: markdownInput(CompletionInputSchema.shape.result),
 }).strict();
-export const ItemDeleteInputSchema = z.object({ itemId: ItemIdSchema }).strict();
+export const ItemDeleteInputSchema = z
+  .object({
+    itemId: ItemIdSchema,
+    occurrence: z
+      .object({
+        recurrenceId: TimestampSchema.describe("recurrenceId of the event as spaces.event.agenda returns it."),
+        scope: z.enum(["this", "following"]).describe("this deletes only that event; following deletes it and all later ones."),
+      })
+      .strict()
+      .optional()
+      .describe("Events of a repeating series to delete. Omit for a task, a single event, or the whole series."),
+  })
+  .strict();
 export const ItemDeleteDataSchema = z.object({ itemId: ResourceShortIdSchema, deleted: z.literal(true) }).strict();
 
 export const CommentDataSchema = z

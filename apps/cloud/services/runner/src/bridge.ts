@@ -175,6 +175,26 @@ export class CoreBridge implements RunnerBridge {
     }
     await response.body?.cancel();
   }
+  async pieces(request: Parameters<NonNullable<RunnerBridge["pieces"]>>[0], signal: AbortSignal) {
+    const config = this.#settings();
+    signal = AbortSignal.any([signal, AbortSignal.timeout(config.transportMs)]);
+    // The credential of the attempt is the proof, as for output and page files; no body signature per piece.
+    const response = await this.send(new URL(RUNNER_PATHS.pieces, this.origin), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+      signal,
+      redirect: "error",
+      timeout: false,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 409) throw new RunnerLeaseLostError();
+      throw new Error(`runner_core_http_${response.status}`);
+    }
+    const bytes = await readBytes(response, config.bridgeBytes, signal);
+    return RunnerCallResponseSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+  }
   async call(request: Parameters<RunnerBridge["call"]>[0], signal: AbortSignal) {
     const config = this.#settings();
     if (Buffer.byteLength(JSON.stringify(request)) > config.bridgeBytes) throw new Error("runner_call_too_large");

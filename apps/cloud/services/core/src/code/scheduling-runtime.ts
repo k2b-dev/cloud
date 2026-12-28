@@ -8,6 +8,7 @@ import { ConflictError, type Queue, type ScheduleInfo, type Scheduler, type Work
 import { claimCodeWork } from "./dispatch";
 import { startCodeEventCatchupRuntime } from "./event-catchup";
 import { startCodeEventConsumer } from "./events";
+import { sweepFilePieces } from "./files/piece-steps";
 import { reconcileCodeJobs } from "./runner-jobs";
 import {
   codeRunnerLease,
@@ -259,6 +260,8 @@ export async function startCodeScheduling(): Promise<() => Promise<void>> {
   const recover = async () => {
     await reconcileCodeRuns();
     await reconcileCodeJobs();
+    // Without the cache there is nothing to sweep now; the next pass repeats it.
+    await sweepFilePieces().catch((error) => logger("core:code-scheduling").error("code_file_sweep_failed", { error }));
     await reconcileSchedules();
     await codeRunOutbox.notify();
     await codeJobOutbox.notify();
