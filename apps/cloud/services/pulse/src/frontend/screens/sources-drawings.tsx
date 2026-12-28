@@ -1,5 +1,6 @@
-import { For, type JSX, Show } from "solid-js";
+import { For, Index, type JSX, Show } from "solid-js";
 import type { FetchMinute, FetchSlot } from "../../contracts";
+import { ForEachId } from "../refreshed-lists";
 
 /**
  * The drawings of the sources page, with the exact values of identity study B (Pulse B): the screen places each one
@@ -217,7 +218,7 @@ export function SourceHourDrawing(props: { minutes: readonly FetchMinute[]; star
         />
       </svg>
       <span class="pulse-hour-ticks" aria-hidden="true">
-        <For each={props.minutes}>{(minute) => <i data-slot={minute.slot} />}</For>
+        <Index each={props.minutes}>{(minute) => <i data-slot={minute().slot} />}</Index>
       </span>
       <div class="pulse-hour-axis">
         <span>{props.start}</span>
@@ -228,22 +229,22 @@ export function SourceHourDrawing(props: { minutes: readonly FetchMinute[]; star
   );
 }
 
-export type FetchLogRow = { time: string; result: string; failed: boolean; duration: string };
+export type FetchLogRow = { id: string; time: string; result: string; failed: boolean; duration: string };
 
 /** The newest fetches as a quiet table (study `.logt`): time and duration in monospace, a failure in red. */
 export const FetchLogDrawing = (props: { rows: readonly FetchLogRow[]; label: string }) => (
   <table class="pulse-log" aria-label={props.label}>
     <style>{LOG_CSS}</style>
     <tbody>
-      <For each={props.rows}>
+      <ForEachId each={props.rows} id={(row) => row.id}>
         {(row) => (
           <tr>
-            <td class="pulse-mono">{row.time}</td>
-            <td data-failed={row.failed ? "" : undefined}>{row.failed ? `✕ ${row.result}` : row.result}</td>
-            <td class="pulse-mono">{row.duration}</td>
+            <td class="pulse-mono">{row().time}</td>
+            <td data-failed={row().failed ? "" : undefined}>{row().failed ? `✕ ${row().result}` : row().result}</td>
+            <td class="pulse-mono">{row().duration}</td>
           </tr>
         )}
-      </For>
+      </ForEachId>
     </tbody>
   </table>
 );

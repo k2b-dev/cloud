@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, pressAcrossRebuild, settled } from "../../../../../../../packages/ui/test/browser";
 import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { NAV_BASES, NAV_DELETING_BASES, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
 import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
@@ -274,7 +274,7 @@ const allSources = () => sourcesForVariant(variant);
 const open = async (
   view: View,
   address: string,
-  options: { variant?: string; lang?: Lang; override?: Parameters<typeof answer>[2] } = {},
+  options: { variant?: string; lang?: Lang; override?: Parameters<typeof answer>[2]; clock?: boolean } = {},
 ) => {
   variant = options.variant ?? "normal";
   serverNow = FIXTURE_NOW;
@@ -290,7 +290,9 @@ const open = async (
   tab.setDefaultTimeout(10_000);
   const errors = pageErrors(tab);
   const calls: Call[] = [];
-  await context.addInitScript(pinPageClock, Date.parse(FIXTURE_NOW));
+  // a test that moves the clock itself installs one; it flows like the pinned one and `runFor` jumps ahead
+  if (options.clock) await context.clock.install({ time: Date.parse(FIXTURE_NOW) });
+  else await context.addInitScript(pinPageClock, Date.parse(FIXTURE_NOW));
   await tab.route(`${origin}/{app,admin,api}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/api/")) return answer(route, calls, options.override);
@@ -519,6 +521,202 @@ describe("Pulse on v2", () => {
       serverNow = "2026-11-25T09:45:00.000Z";
       await row.getByText("10:41 · vor 4 Minuten").waitFor({ timeout: 15_000 });
       expect(await row.locator('[data-k2-part="Text"][data-tone="bad"]').count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  /**
+   * Answers every read of the source list and of the open source with other values, as a base that collects does:
+   * each read of the list counts `reads` up, and the open source then has `10 + reads` series.
+   */
+  const liveBase = (options: { removed?: () => string | undefined } = {}) => {
+    let reads = 0;
+    const moment = () => new Date(Date.parse(FIXTURE_NOW) - 60_000 + reads * 1000).toISOString();
+    return {
+      reads: () => reads,
+      override: (call: Call): { status: number; json?: unknown } | undefined => {
+        const [, , , , , sourceId, part] = call.path.split("/").slice(1);
+        const gone = options.removed?.();
+        if (call.method === "POST" && part === "api-keys")
+          return {
+            status: 201,
+            json: { credential: { ...fixtureApiKeys[0]!, id: "key-new", name: "Lagerscanner" }, token: "puls_demo_token" },
+          };
+        if (call.method !== "GET") return undefined;
+        if (gone && sourceId === gone) return { status: 404, json: { message: "Quelle nicht gefunden" } };
+        if (call.path.endsWith("/sources")) {
+          reads += 1;
+          const json = fixtureSources
+            .filter((source) => source.id !== gone)
+            .map((source) => ({
+              ...source,
+              seriesCount: 10 + reads,
+              status: source.status.newestDataAt ? { ...source.status, newestDataAt: moment() } : source.status,
+            }));
+          return { status: 200, json };
+        }
+        if (part === "api-keys") return { status: 200, json: [{ ...fixtureApiKeys[0]!, lastUsedAt: moment() }] };
+      },
+    };
+  };
+  /** Moves the page's clock to its next refresh and waits until the open source shows what that one read. */
+  const refresh = async (tab: Page, live: ReturnType<typeof liveBase>, detail: ReturnType<Page["locator"]>) => {
+    const next = 10 + live.reads() + 1;
+    await tab.clock.runFor(5_000);
+    await detail.getByText(new RegExp(`(?<![\\d.])(${[next, next + 1, next + 2].join("|")}) Serien`)).waitFor();
+    await settled(tab);
+  };
+  /** Marks the element, to tell later whether it is still the same one. */
+  const mark = (target: ReturnType<Page["locator"]>) => target.evaluate((element) => Reflect.set(element, "keptByTest", true));
+  const marked = (target: ReturnType<Page["locator"]>) => target.evaluate((element) => Reflect.get(element, "keptByTest") === true);
+
+  test("the open source stays the same elements while refreshes bring new values: Connect with its new key, menus, focus, selection and scroll", async () => {
+    const live = liveBase();
+    // a low window, so the detail has a place to scroll to
+    const { context, tab, errors } = await open({ width: 1440, height: 420, touch: false }, `/app/pulse/${baseId}/sources/s4Cc5Dd6`, {
+      clock: true,
+      override: live.override,
+    });
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][aria-label="Webshop-Ereignisse"]');
+      const connect = detail.getByRole("button", { name: "Verbinden" });
+      await connect.click();
+      const dialog = tab.getByRole("dialog", { name: "Webshop-Ereignisse verbinden" });
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Lagerscanner");
+      await dialog.getByRole("button", { name: "Schlüssel erstellen" }).click();
+      const token = dialog.getByText("puls_demo_token");
+      await token.waitFor();
+      await mark(dialog);
+      await mark(token);
+      await refresh(tab, live, detail);
+      await refresh(tab, live, detail);
+      expect(await marked(dialog)).toBe(true);
+      expect(await marked(token)).toBe(true);
+      // the key row and its open menu stay, although its "last used" is another with every read
+      await dialog.getByRole("button", { name: "Fertig" }).first().click();
+      const keyMenu = dialog.getByRole("button", { name: "Aktionen für Webshop-Backend" });
+      await keyMenu.click();
+      const revoke = tab.getByRole("menuitem", { name: "Widerrufen" });
+      await revoke.waitFor();
+      await mark(revoke);
+      await refresh(tab, live, detail);
+      expect(await marked(revoke)).toBe(true);
+      await tab.keyboard.press("Escape");
+      await dialog.getByRole("button", { name: "Fertig" }).last().click();
+      await dialog.waitFor({ state: "hidden" });
+
+      const address = detail.getByText("/api/pulse/ingest").first();
+      const kept = [
+        detail,
+        connect,
+        detail.getByRole("link", { name: "Quelldetails schließen" }),
+        detail.getByRole("button", { name: "Weitere Aktionen zur Quelle" }),
+        address,
+        detail.getByText("Jana Petersen", { exact: false }).last(),
+      ];
+      for (const target of kept) await mark(target);
+      await address.evaluate((element) => window.getSelection()!.selectAllChildren(element));
+      const selected = await tab.evaluate(() => window.getSelection()!.toString());
+      expect(selected).toContain("/api/pulse/ingest");
+      // the part of the detail that scrolls
+      const scroll = (by: number) =>
+        detail.evaluate((pane, by) => {
+          const scroller = [pane, ...pane.querySelectorAll("*")].find(
+            (each) => each.scrollHeight > each.clientHeight + by && /auto|scroll/.test(getComputedStyle(each).overflowY),
+          );
+          if (!scroller) return 0;
+          if (by) scroller.scrollTop = by;
+          return scroller.scrollTop;
+        }, by);
+      const top = await scroll(30);
+      expect(top).toBeGreaterThan(0);
+      await refresh(tab, live, detail);
+      await refresh(tab, live, detail);
+      for (const target of kept) expect(await marked(target)).toBe(true);
+      expect(await tab.evaluate(() => window.getSelection()!.toString())).toBe(selected);
+      expect(await scroll(0)).toBe(top);
+
+      const more = detail.getByRole("button", { name: "Weitere Aktionen zur Quelle" });
+      await more.click();
+      const edit = tab.getByRole("menuitem", { name: "Bearbeiten" });
+      await edit.waitFor();
+      await tab.keyboard.press("ArrowDown");
+      await mark(edit);
+      const focused = await tab.evaluate(() => document.activeElement?.textContent);
+      await refresh(tab, live, detail);
+      expect(await marked(edit)).toBe(true);
+      expect(await tab.evaluate(() => document.activeElement?.textContent)).toBe(focused);
+
+      // what a person typed into the settings stays when a refresh brings other values
+      await edit.click();
+      const settings = tab.getByRole("dialog", { name: "Quelle bearbeiten" });
+      const name = settings.getByRole("textbox", { name: "Name" });
+      await name.fill("Webshop neu");
+      await refresh(tab, live, detail);
+      expect(await name.inputValue()).toBe("Webshop neu");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a press counts when a refresh arrives between button down and button up", async () => {
+    const live = liveBase();
+    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}/sources/s7Ee8Ff9`, {
+      clock: true,
+      override: live.override,
+    });
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][aria-label="Drucker Halle 2"]');
+      const across = (target: ReturnType<Page["locator"]>) => pressAcrossRebuild(tab, target, () => refresh(tab, live, detail));
+
+      await across(detail.getByRole("button", { name: "Weitere Aktionen zur Quelle" }));
+      await tab.getByRole("menuitem", { name: "Bearbeiten" }).waitFor();
+      await tab.keyboard.press("Escape");
+
+      await across(detail.getByRole("button", { name: "Jetzt abrufen" }));
+      await tab.getByText("Metriken abgerufen", { exact: false }).first().waitFor();
+      expect(writes(calls).map((call) => call.path)).toEqual([`/api/pulse/bases/${baseId}/sources/s7Ee8Ff9/scrape`]);
+
+      // a row of the list and of what needs attention, each leading to another source
+      const list = tab.locator('[data-k2-part="Table"]');
+      await across(list.getByText("Server Werkstatt", { exact: true }));
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s1Aa2Bb3`);
+      const other = tab.locator('[data-k2-part="Pane"][aria-label="Server Werkstatt"]');
+      await other.getByRole("button", { name: "Jetzt abrufen" }).waitFor();
+      // nothing of the source before
+      expect(await other.getByText("10.0.0.12", { exact: false }).count()).toBe(0);
+      const failing = tab.getByRole("list", { name: "Braucht Aufmerksamkeit" }).getByRole("link", { name: /Drucker Halle 2/ });
+      await pressAcrossRebuild(tab, failing, () => refresh(tab, live, other));
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s7Ee8Ff9`);
+      await detail.getByRole("button", { name: "Jetzt abrufen" }).waitFor();
+
+      await across(detail.getByRole("link", { name: "Quelldetails schließen" }));
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a source that somebody else removed closes, and the page says why", async () => {
+    let removed: string | undefined;
+    const live = liveBase({ removed: () => removed });
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s7Ee8Ff9`, {
+      clock: true,
+      override: live.override,
+    });
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][aria-label="Drucker Halle 2"]');
+      await detail.getByRole("button", { name: "Jetzt abrufen" }).waitFor();
+      removed = "s7Ee8Ff9";
+      await tab.clock.runFor(5_000);
+      await detail.waitFor({ state: "detached" });
+      await tab.getByText("Die Pulse-Daten konnten nicht aktualisiert werden").waitFor();
+      await tab.getByText("Quelle nicht gefunden").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
