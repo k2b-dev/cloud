@@ -42,12 +42,15 @@ const listing = (url: URL): DirectoryView => {
   const found = items.filter((item) => item.name.toLowerCase().includes(needle));
   if (url.searchParams.get("direction") === "desc") found.reverse();
   const pages = Number(url.searchParams.get("pages") ?? 1);
-  const shown = found.slice(0, pages * PAGE_SIZE);
+  // the server's page holds every loaded page; a call of the mounted page asks for the one after its cursor
+  const after = url.searchParams.get("after");
+  const shown = after ? found.slice(Number(after), Number(after) + PAGE_SIZE) : found.slice(0, pages * PAGE_SIZE);
+  const end = after ? Number(after) + shown.length : shown.length;
   return {
     base,
     path: folderPath,
     items: shown,
-    next: shown.length < found.length ? String(shown.length) : null,
+    next: end < found.length ? String(end) : null,
     loadedPages: pages,
     ...(needle ? { query: needle, scope: "folder", total: found.length } : {}),
   };
