@@ -84,8 +84,9 @@ test("the report waits for every other nightly job, may only write issues, and r
   expect(report?.needs?.toSorted()).toEqual(Object.keys(others).sort());
   expect(report?.if).toBe("always()");
   expect(report?.permissions).toEqual({ issues: "write" });
-  expect(report?.steps[0]?.uses).toStartWith("actions/checkout@");
-  expect(report?.steps[1]?.run).toBe(".github/nightly-report.sh");
+  // The second checkout runs only after the first one failed (ci-checkout).
+  for (const index of [0, 1]) expect(report?.steps[index]?.uses).toStartWith("actions/checkout@");
+  expect(report?.steps[2]?.run).toBe(".github/nightly-report.sh");
 });
 
 test("a red run without an open issue of its own opens one that names the red jobs and the run", async () => {
