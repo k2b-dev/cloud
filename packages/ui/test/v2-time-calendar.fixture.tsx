@@ -92,7 +92,8 @@ const spied = (entry: ViewEntry): ViewEntry => ({
   name: entry.name,
   view: (props) => {
     onMount(() => {
-      window.calendarPage.calendar = props.calendar;
+      // The first pictures for other sizes come after the one of the calendar itself, and each has a copy that is never measured.
+      if (props.calendar.measured() || !window.calendarPage.calendar) window.calendarPage.calendar = props.calendar;
     });
     return entry.view(props);
   },

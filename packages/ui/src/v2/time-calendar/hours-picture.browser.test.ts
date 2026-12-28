@@ -94,7 +94,7 @@ test("the first picture of the server stands where the browser goes on, at every
     start: `2027-03-10T${time}`,
     kind: "task" as const,
   }));
-  for (const [width, height, rest] of [
+  const cases = [
     [1440, 900, {}],
     [1126, 820, { step: "day" }],
     [1024, 768, { locale: "en" }],
@@ -119,23 +119,29 @@ test("the first picture of the server stands where the browser goes on, at every
     [1440, 900, { events: late, remembers: { hourHeight: 20, minute: 1440 } }],
     [1126, 820, { events: late, step: "day", remembers: { hourHeight: 16, minute: 1440 } }],
     [1440, 620, { events: late, remembers: { hourHeight: 20, minute: 1440 } }],
-  ] as const) {
-    let before: string[] = [];
-    await pages.open(
-      scene({ events, ...rest }),
-      { width, height },
-      async (page) => {
-        const after = (await page.evaluate(picture)).sort();
-        expect(after.length).toBeGreaterThan(15);
-        expect({ width, height, rest, picture: before }).toEqual({ width, height, rest, picture: after });
-      },
-      {
-        early: async (page) => {
-          before = (await page.evaluate(picture)).sort();
+  ] as const;
+  let next = 0;
+  const work = async () => {
+    for (let at = next++; at < cases.length; at = next++) {
+      const [width, height, rest] = cases[at]!;
+      let before: string[] = [];
+      await pages.open(
+        scene({ events, ...rest }),
+        { width, height },
+        async (page) => {
+          const after = (await page.evaluate(picture)).sort();
+          expect(after.length).toBeGreaterThan(15);
+          expect({ width, height, rest, picture: before }).toEqual({ width, height, rest, picture: after });
         },
-      },
-    );
-  }
+        {
+          early: async (page) => {
+            before = (await page.evaluate(picture)).sort();
+          },
+        },
+      );
+    }
+  };
+  await Promise.all([work(), work(), work(), work()]);
 }, 60_000);
 
 test("the hours open at seven, or so that the time it is shows, and never move by themselves", async () => {
