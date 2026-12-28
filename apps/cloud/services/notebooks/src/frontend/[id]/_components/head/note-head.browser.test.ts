@@ -302,6 +302,102 @@ for (const early of [false, true])
     }
   }, 60_000);
 
+test("tasks, a heading and the contents pressed in the first view each count, and the note stays at the heading", async () => {
+  const { tab, release, close } = await open(1440, plan, { held: true });
+  const answer = await holdText(tab);
+  try {
+    const early = tab.locator("#notebook-note-preview");
+    for (const name of ["Ask the harbour office", "Order lanterns"])
+      await early.locator(".notebook-note-preview__line", { hasText: name }).locator("input[type=checkbox]").click();
+    await early.locator(".nb-contents button", { hasText: "Rule 5" }).click();
+    // nothing has happened yet, so the second press on the same button asks for the same thing
+    for (const _ of [1, 2]) await early.locator("[data-nb-contents]").click();
+    release();
+    await tab.locator(".cm-line", { hasText: "Rule 5" }).waitFor();
+    await settled(tab);
+    const before = await below(tab, "Rule 5");
+    expect(before).toBeLessThan(80);
+    answer();
+    await arrives("- [x] Ask the harbour office\n- [x] Order lanterns");
+    await settled(tab);
+    expect(Math.abs((await below(tab, "Rule 5")) - before)).toBeLessThanOrEqual(1);
+    await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 0));
+    expect(await tab.locator(".cm-content [data-nb-contents]").getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    release();
+    answer();
+    await close();
+  }
+}, 60_000);
+
+test("of the panel and a heading pressed in the first view the last one stays open", async () => {
+  for (const last of ["heading", "panel"]) {
+    const { tab, release, ready, close } = await open(1440, plan, { held: true });
+    try {
+      const early = tab.locator("#notebook-note-preview");
+      const heading = early.locator(".nb-contents button", { hasText: "Tasks" });
+      const line = early.locator('[data-nb-part="change"]');
+      for (const press of last === "heading" ? [line, heading] : [line, heading, line]) await press.click();
+      release();
+      await ready();
+      await settled(tab);
+      expect(await panel(tab).count()).toBe(last === "panel" ? 1 : 0);
+    } finally {
+      release();
+      await close();
+    }
+  }
+}, 60_000);
+
+for (const by of ["mouse", "finger"] as const)
+  test(`a press on the contents that begins before the page's code runs and ends after it counts once: ${by}`, async () => {
+    const { tab, release, ready, close } = await open(1440, plan, { held: true });
+    try {
+      const button = tab.locator("[data-nb-contents]");
+      await button.waitFor();
+      await drawn(tab);
+      // settled: drawn() has waited for the fonts and the first frames, and the page's code that could move it is held
+      const place = (await button.boundingBox())!;
+      const [x, y] = [place.x + 20, place.y + place.height / 2];
+      const finger = (types: string[]) =>
+        tab.evaluate(
+          ({ types, x, y }) => {
+            for (const type of types)
+              document.elementFromPoint(x, y)!.dispatchEvent(
+                new PointerEvent(type, {
+                  bubbles: true,
+                  cancelable: true,
+                  isPrimary: true,
+                  pointerType: "touch",
+                  detail: Number(type === "click"),
+                  clientX: x,
+                  clientY: y,
+                }),
+              );
+          },
+          { types, x, y },
+        );
+      await tab.mouse.move(x, y);
+      // settled: the button has not moved since its place was measured
+      if (by === "finger") await finger(["pointerdown"]);
+      else await tab.mouse.down();
+      release();
+      await tab.waitForFunction(() => window.notebookEarlyInput?.headAnswers);
+      // settled: the finger goes up where it went down, on whatever stands there by then
+      if (by === "finger") await finger(["pointerup", "click"]);
+      else await tab.mouse.up();
+      await ready();
+      // a second answer to the same press would come within 300 ms
+      await tab.waitForTimeout(400);
+      expect(await tab.locator(".cm-content [data-nb-contents]").getAttribute("aria-expanded")).toBe("false");
+      await tab.locator(".cm-content [data-nb-contents]").click();
+      expect(await tab.locator(".cm-content [data-nb-contents]").getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      release();
+      await close();
+    }
+  }, 60_000);
+
 test("a note scrolled before it can be written stays where it was scrolled to", async () => {
   const { tab, release, close } = await open(1440, plan, { held: true });
   const answer = await holdText(tab);

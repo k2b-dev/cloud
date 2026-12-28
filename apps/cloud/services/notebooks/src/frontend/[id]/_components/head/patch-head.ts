@@ -10,11 +10,9 @@ const patchAttributes = (now: Element, next: Element) => {
   for (const { name } of [...now.attributes]) if (!next.hasAttribute(name)) now.removeAttribute(name);
 };
 
-/** A part of the line keeps its element when another part comes or goes before it, and a heading when one is inserted. */
+/** A heading keeps its element when another one is inserted before it. */
 const keyOf = (node: Node) =>
-  node instanceof Element
-    ? (node.getAttribute("data-nb-part") ?? node.querySelector(":scope > [data-nb-heading]")?.getAttribute("data-nb-heading") ?? null)
-    : null;
+  node instanceof Element ? (node.querySelector(":scope > [data-nb-heading]")?.getAttribute("data-nb-heading") ?? null) : null;
 
 const patchChildren = (now: Element, next: Element) => {
   const keyed = new Map([...now.childNodes].flatMap((node) => (keyOf(node) === null ? [] : [[keyOf(node), node] as const])));
