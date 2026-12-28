@@ -2,11 +2,12 @@ import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { confirm } from "@k2b/ui/v2";
 import type { Edits } from "./edits";
 import type { EditorMessages } from "./messages";
+import type { PhotoKey } from "./photos";
 
 type Photos = {
-  sources: () => readonly Blob[];
-  edits: (source: Blob) => Edits | undefined;
-  nameOf: (source: Blob) => string;
+  keys: () => readonly PhotoKey[];
+  edits: (key: PhotoKey) => Edits | undefined;
+  nameOf: (key: PhotoKey) => string;
 };
 
 /**
@@ -15,27 +16,27 @@ type Photos = {
  * change inside the application gets the same question about all of them, and the browser asks with its own words before it
  * leaves the page.
  */
-export const createLeave = ({ sources, edits, nameOf }: Photos, t: () => EditorMessages) => {
+export const createLeave = ({ keys, edits, nameOf }: Photos, t: () => EditorMessages) => {
   /** What a person would lose with these photos: edits, and files of other photos that are still being made or stored. */
-  const lost = (photos: readonly Blob[]) => {
-    const unsaved = photos.filter((source) => edits(source)?.session.unsaved());
-    const underway = photos.filter((source) => !unsaved.includes(source) && edits(source)?.saving.underway());
+  const lost = (photos: readonly PhotoKey[]) => {
+    const unsaved = photos.filter((key) => edits(key)?.session.unsaved());
+    const underway = photos.filter((key) => !unsaved.includes(key) && edits(key)?.saving.underway());
     return { unsaved, underway, all: [...unsaved, ...underway] };
   };
   /** So many photos, and with one of several its name. */
-  const words = (photos: readonly Blob[]) => ({
+  const words = (photos: readonly PhotoKey[]) => ({
     count: photos.length,
-    name: sources().length > 1 && photos[0] ? nameOf(photos[0]) : undefined,
+    name: keys().length > 1 && photos[0] ? nameOf(photos[0]) : undefined,
   });
-  let question: { photos: readonly Blob[]; answer: Promise<boolean> } | undefined;
+  let question: { photos: readonly PhotoKey[]; answer: Promise<boolean> } | undefined;
 
-  const mayLeave = async (photos: readonly Blob[]): Promise<boolean> => {
+  const mayLeave = async (photos: readonly PhotoKey[]): Promise<boolean> => {
     const { unsaved, underway, all } = lost(photos);
     if (!all.length) return true;
     // Two ways out at once ask once. An answer about one photo says nothing about another one.
     if (question) {
       const { photos: asked, answer } = question;
-      if (all.every((source) => asked.includes(source))) return answer;
+      if (all.every((key) => asked.includes(key))) return answer;
       await answer;
       return mayLeave(photos);
     }
@@ -61,6 +62,6 @@ export const createLeave = ({ sources, edits, nameOf }: Photos, t: () => EditorM
     question = { photos: all, answer };
     return answer;
   };
-  protectUnsavedInput({ dirty: () => lost(sources()).all.length > 0, confirm: () => mayLeave(sources()) });
+  protectUnsavedInput({ dirty: () => lost(keys()).all.length > 0, confirm: () => mayLeave(keys()) });
   return mayLeave;
 };

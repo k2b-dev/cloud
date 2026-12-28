@@ -11,8 +11,9 @@
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
     "test": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*'",
-    "test:part:editor-panels": "bun test --isolate --path-ignore-patterns '**/_components/editor/early-**' --path-ignore-patterns '**/_components/editor/note-change**' --path-ignore-patterns '**/*.behavior.test.*' _components/editor/ _components/graph/ _components/comments/",
+    "test:part:editor-panels": "bun test --isolate --path-ignore-patterns '**/_components/editor/early-**' --path-ignore-patterns '**/_components/editor/note-change**' --path-ignore-patterns '**/*.behavior.test.*' _components/editor/",
     "test:part:note-change": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/editor/note-change",
+    "test:part:graph-comments": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/graph/ _components/comments/",
     "test:part:early-press": "bun test --isolate --path-ignore-patterns '**/_components/editor/early-press-moments**' --path-ignore-patterns '**/*.behavior.test.*' _components/editor/early-press",
     "test:part:early-press-moments": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/editor/early-press-moments",
     "test:part:early-view": "bun test --isolate --path-ignore-patterns '**/_components/editor/early-press**' --path-ignore-patterns '**/*.behavior.test.*' _components/editor/early-",
