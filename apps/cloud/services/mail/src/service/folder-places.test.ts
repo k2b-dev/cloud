@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { type FolderPlace, tryFolderPlace, waitForFolderPlace } from "./folder-places";
+import { type FolderPlace, startInboxCheck, tryFolderPlace, waitForFolderPlace, waitForInboxChecks } from "./folder-places";
 import { MAIL_PROVIDER_JOB_CONCURRENCY } from "./provider-operation-lock";
 
 const quiet = async () => undefined;
@@ -59,6 +59,30 @@ describe("places for folders", () => {
     front.leave();
     held.push(await waiting[0]!);
     expect(order).toEqual(["front", "back"]);
+  });
+
+  test("checks for other folders wait for the Inbox checks that started before, and only for those", async () => {
+    const [first, second] = [startInboxCheck(), startInboxCheck()];
+    let waited = false;
+    const waiting = waitForInboxChecks().then(() => {
+      waited = true;
+    });
+    const later = startInboxCheck();
+    first();
+    await Bun.sleep(1);
+    expect(waited).toBeFalse();
+    second();
+    await waiting;
+    later();
+    await waitForInboxChecks();
+  });
+
+  test("an Inbox check that does not end holds up the others for two seconds", async () => {
+    const done = startInboxCheck();
+    const start = performance.now();
+    await waitForInboxChecks();
+    expect(performance.now() - start).toBeGreaterThan(1_900);
+    done();
   });
 
   test("a waiter keeps its job alive while it waits, and no longer", async () => {
