@@ -34,16 +34,11 @@ const DrawnPicture = (props: { source: Blob; pictures: Pictures }) => {
 /** The small picture that the caller has. Its place stays quiet where there is none. */
 const GivenPicture = (props: { address?: string }) => {
   const [isFailed, setFailed] = createSignal(false);
-  // Another address, such as after a save, is another try.
-  createRenderEffect(
-    on(
-      () => props.address,
-      () => setFailed(false),
-      { defer: true },
-    ),
-  );
+  // The same address in a new list changes nothing. Another one, such as after a save, is another try.
+  const address = createMemo(() => props.address);
+  createRenderEffect(on(address, () => setFailed(false), { defer: true }));
   return (
-    <Show when={!isFailed() && props.address} fallback={<Icon name="photo" />}>
+    <Show when={!isFailed() && address()} fallback={<Icon name="photo" />}>
       {(address) => <SmallPicture address={address()} onFailed={() => setFailed(true)} />}
     </Show>
   );

@@ -60,7 +60,8 @@ export const TopBar = (props: {
   const t = useMessages();
   const size = () => `${props.model.output.result().width} × ${props.model.output.result().height}`;
   /** While the photo loads, its size is known only if the caller gave it. */
-  const isSizeKnown = () => !props.model.standIn || props.model.standIn.size !== undefined;
+  const isSizeKnown = () => props.model.standIn?.hasSize ?? true;
+  const isFormatKnown = () => props.model.standIn?.isKept ?? true;
   return (
     <div class="luma-top">
       <Show when={props.close}>
@@ -99,7 +100,7 @@ export const TopBar = (props: {
             <span class="luma-unit"> px</span>
           </span>
         </Show>
-        <Show when={!props.model.view.narrow() && !props.model.standIn}>
+        <Show when={!props.model.view.narrow() && isFormatKnown()}>
           <span class="luma-size luma-format">{formatName(props.model.output.format())}</span>
         </Show>
         <HiddenNote model={props.model} />

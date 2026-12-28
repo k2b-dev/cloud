@@ -253,6 +253,109 @@ describe(`loading the photos of a folder (${browserName})`, () => {
       await page.close();
     });
 
+  const edited = {
+    rotated: {
+      size: "200 × 300 px",
+      edit: async (page: Page) => {
+        for (const key of ["1", "r", "2"]) await page.keyboard.press(key);
+      },
+    },
+    cropped: {
+      size: "200 × 200 px",
+      edit: async (page: Page) => {
+        await page.keyboard.press("1");
+        await page.getByRole("radio", { name: "1:1" }).check({ force: true });
+        await page.keyboard.press("2");
+      },
+    },
+  };
+  for (const place of ["wide", "phone"])
+    for (const kind of ["rotated", "cropped"] as const)
+      for (const way of [
+        "while another one loads",
+        "after another one failed",
+        "twice in a hurry",
+        "from one that loads to one that is there",
+      ] as const)
+        test(`the way back to a ${kind} photo shows its edits at once, and nothing jumps: ${way} (${place})`, async () => {
+          const { page, errors, server, begin } = await open(3, { ...(place === "phone" ? phone : {}), size: { width: 300, height: 200 } });
+          if (way.endsWith("is there"))
+            await page.evaluate(async () => {
+              const source = await (await fetch("/files/photo-1")).blob();
+              window.host.setPhotos([{ source, name: "photo-1" }, ...window.host.folder({ to: 3 }).slice(1)]);
+            });
+          else await begin();
+          await ready(page, 1);
+          await edited[kind].edit(page);
+          // A narrow place has no room to show the size.
+          await page.getByText(edited[kind].size).waitFor({ state: "attached" });
+          await brighter(page);
+          await settled(page);
+          const choose = async (number: number) => {
+            // On a phone, the name opens the panel, unless a photo failed: the strip has room then.
+            if (place === "phone" && !(await strip(page).count())) await button(page, /\d of 3/).click();
+            const inPanel = place === "phone" && (await page.locator(".luma-strip-beside").count()) === 0;
+            await tile(page, number).click();
+            if (inPanel) await page.locator(".k2-pop").waitFor({ state: "detached" });
+          };
+          /** What a person sees of the photo: place and size, the number, the dot, whether "Undo" is off, and the original. */
+          await page.evaluate(() => {
+            const read = () => {
+              const picture = document.querySelector(".luma-picture");
+              if (!picture || document.querySelector(".luma-name")?.textContent !== "photo-1") return undefined;
+              const { x, y, width, height } = picture.getBoundingClientRect();
+              return JSON.stringify([
+                [x, y, width, height].map(Math.round),
+                document.querySelector(".luma-size")?.textContent,
+                document.querySelector(".luma-facts .luma-dot") !== null,
+                document.querySelector<HTMLButtonElement>(".luma-view button")?.disabled,
+                document.querySelector(".luma-small img") !== null,
+              ]);
+            };
+            const watched = { before: read(), seen: [] as string[], wasLoading: false };
+            Object.assign(window, { watched });
+            const look = () => {
+              const now = read();
+              if (!now) return;
+              if (document.querySelector(".luma-editor[data-loading]")) watched.wasLoading = true;
+              if (!watched.seen.includes(now)) watched.seen.push(now);
+            };
+            // The editor measures its place just before the browser paints. This one is the newest observer in each frame, so it
+            // comes last and reads what is painted.
+            const frame = () => {
+              const last = new ResizeObserver(() => {
+                last.disconnect();
+                look();
+              });
+              last.observe(document.body);
+              requestAnimationFrame(frame);
+            };
+            frame();
+          });
+          server.holds = (name) => name === "photo-2" && !way.startsWith("after");
+          server.fails = (name) => name === "photo-2";
+          await choose(2);
+          if (way.startsWith("after")) await page.getByText(refused).waitFor();
+          else await loading(page, 2);
+          await choose(1);
+          if (way.startsWith("twice")) {
+            await choose(2);
+            await choose(1);
+          }
+          await ready(page, 1);
+          await settled(page);
+          const { before, seen, wasLoading } = await page.evaluate(
+            () => (window as unknown as { watched: { before: string; seen: string[]; wasLoading: boolean } }).watched,
+          );
+          expect(JSON.parse(before).slice(1)).toEqual([edited[kind].size, true, false, false]);
+          expect(wasLoading).toBe(true);
+          expect(seen).toEqual([before]);
+          expect(await value(page)).toBe("1");
+          expect(server.photos.filter((name) => name === "photo-1").length).toBe(1);
+          expect(errors).toEqual([]);
+          await page.close();
+        });
+
   test("while a photo loads, nothing of the one before is in sight and no tool works, but the way out does", async () => {
     const { page, errors, server, begin } = await open(3, { size: { width: 300, height: 200 } });
     await begin();
@@ -512,6 +615,61 @@ describe(`the strip of a large folder (${browserName})`, () => {
     await ready(page, 201);
     expect(server.photos).toEqual(["photo-1", "photo-201"]);
     expect(server.small.length).toBeLessThan(90);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  for (const place of ["wide", "phone"])
+    test(`a new list asks again for no small picture that failed or loads, unless it has another address (${place})`, async () => {
+      const { page, errors, server, ended, begin } = await open(30, place === "phone" ? phone : {});
+      server.fails = (name) => /^small\/photo-[2-9]$/.test(name);
+      server.holds = (name) => /^small\/photo-1[0-2]$/.test(name);
+      const asked = (names = /^small\/photo-([2-9]|1[0-2]|300)$/) => server.small.filter((name) => names.test(name));
+      await begin();
+      await ready(page, 1);
+      if (place === "phone") await button(page, /1 of 30/).click();
+      const signs = page.locator(".luma-tile .k2-icon");
+      await signs.nth(7).waitFor();
+      await until(() => asked().length === 11);
+      await settled(page);
+      server.holds = (name) => name.startsWith("small/");
+      for (const to of [31, 32]) {
+        await setFolder(page, { to });
+        await page.getByText(`1/${to}`).waitFor();
+        await settled(page);
+      }
+      expect([asked().length, await signs.count()]).toEqual([11, 8]);
+      expect(ended.filter((name) => /^small\/photo-1[0-2]$/.test(name))).toEqual([]);
+      await page.evaluate(() => {
+        const photos = window.host.folder({ to: 32 });
+        photos[2]!.thumbnail = "/files/small/photo-300";
+        window.host.setPhotos(photos);
+      });
+      await until(() => asked().length === 12);
+      server.release("small/photo-300");
+      server.release("small/photo-10");
+      await tile(page, 3).locator("img").waitFor();
+      await tile(page, 10).locator("img").waitFor();
+      expect([asked().at(-1), asked().length, await signs.count()]).toEqual(["small/photo-300", 12, 7]);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+  test("photos that are there have their small pictures while another one is on its way", async () => {
+    const { page, errors, server } = await open(0);
+    server.holds = (name) => name === "photo-1";
+    await page.evaluate(async () => {
+      const there = [50, 51, 52].map(async (number) => ({
+        source: await (await fetch(`/files/photo-${number}`)).blob(),
+        name: `photo-${number}`,
+      }));
+      window.host.setPhotos([...window.host.folder({ to: 2 }), ...(await Promise.all(there))]);
+    });
+    await loading(page, 1);
+    await page.locator(".luma-tile canvas").nth(2).waitFor();
+    expect(await page.locator(".luma-editor[data-loading]").count()).toBe(1);
+    server.release("photo-1");
+    await ready(page, 1);
     expect(errors).toEqual([]);
     await page.close();
   });

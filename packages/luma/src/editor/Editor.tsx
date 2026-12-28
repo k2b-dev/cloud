@@ -96,7 +96,7 @@ export const Editor = (props: {
       stage: (
         <ModelContext.Provider value={model}>
           <Show when={standIn} fallback={<Stage onPreview={setPreview} />}>
-            {(standIn) => <StandInStage {...standIn()} />}
+            {(standIn) => <StandInStage thumbnail={standIn().thumbnail} hasSize={standIn().hasSize} />}
           </Show>
         </ModelContext.Provider>
       ),
@@ -121,7 +121,7 @@ export const Editor = (props: {
       class="luma-editor"
       data-narrow={parts().model.view.narrow() ? "" : undefined}
       data-moving={parts().model.session.moving() ? "" : undefined}
-      data-loading={props.standIn && (props.standIn.size ? "" : "no-size")}
+      data-loading={props.standIn && (props.standIn.isKept ? "kept" : props.standIn.hasSize ? "" : "no-size")}
       tabindex="-1"
       inert={props.waits && !props.standIn}
     >

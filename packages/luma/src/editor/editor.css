@@ -80,7 +80,7 @@
 }
 /* Numbers of a file that nobody knows yet. */
 .luma-editor[data-loading="no-size"] .luma-zoom,
-.luma-editor[data-loading] .luma-tools[data-area="export"] {
+.luma-editor[data-loading]:not([data-loading="kept"]) .luma-tools[data-area="export"] {
   visibility: hidden;
 }
 

@@ -15,14 +15,15 @@ const isWhole = (small: Size, photo: Size) =>
   Math.abs(small.height - (small.width * photo.height) / photo.width) <= 1;
 
 /** The place of a photo while it loads: its small picture, at the size and the place that the photo will have. */
-export const StandInStage = (props: { thumbnail?: string; size?: Size }) => {
+export const StandInStage = (props: { thumbnail?: string; hasSize: boolean }) => {
   const t = useMessages();
-  const { view } = useModel();
+  const { picture, view } = useModel();
   const [small, setSmall] = createSignal<Size>();
   const [isFailed, setFailed] = createSignal(false);
   const size = (): Size | undefined => {
+    if (props.hasSize) return picture();
     const { width, height } = small() ?? {};
-    return props.size ?? (width && height ? { width: width * large, height: height * large } : undefined);
+    return width && height ? { width: width * large, height: height * large } : undefined;
   };
   const box = (size: Size) => {
     const { zoom, x, y } = fitView(size, view.area(), view.insets());

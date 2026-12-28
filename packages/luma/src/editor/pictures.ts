@@ -9,7 +9,7 @@ import type { EditorMessages } from "./messages";
 import type { EditorArea } from "./model";
 import { painted } from "./painted";
 import { type EditorPhoto, fileOf, keyOf, type PhotoKey } from "./photos";
-import { createStandIn, type StandIn } from "./standIn";
+import { createStandIn, keptStandIn, type StandIn } from "./standIn";
 import { createThumbs } from "./thumbs";
 
 /**
@@ -74,6 +74,8 @@ export const createPictures = (
   };
   const [shown, setShown] = createSignal<Shown>({ key: untrack(() => firstOf(photos())), opening: true });
   const area = createSignal<EditorArea>("adjust");
+  /** Whether the file of the chosen photo is on its way. That takes no work of this page, however long it lasts. */
+  const [isLoading, setLoading] = createSignal(false);
   let running = new AbortController();
 
   const show = (next: Shown) => {
@@ -94,6 +96,8 @@ export const createPictures = (
     const key = keyOf(given);
     // WebKit holds the page while it reads a large photo, so the page says first that it opens one.
     const [{ source, originalType }] = await Promise.all([fileOf(given, signal), painted()]);
+    // After an abort, another photo has its turn.
+    if (!signal.aborted) setLoading(false);
     const photo = await openPhoto(source, signal);
     photo.type = originalType ?? photo.type;
     // Known before the photo is shown, so that the editor never names another format than the one it saves.
@@ -128,6 +132,16 @@ export const createPictures = (
     };
   };
 
+  /** What stands there until a photo is open, where nothing else may stay in sight. */
+  const standInFor = (photo: EditorPhoto, known: Edits | undefined, still: Edits | undefined): Shown["standIn"] => {
+    if (known && still) return undefined;
+    if (known) {
+      const isAsGiven = !photo.source && isUntouched(known);
+      return { ...keptStandIn(known, isAsGiven ? photo.thumbnail : undefined), dispose: () => {} };
+    }
+    return photo.source ? undefined : createRoot((dispose) => ({ ...createStandIn(photo), dispose }), owner);
+  };
+
   const open = async (key: PhotoKey | undefined) => {
     running.abort();
     running = new AbortController();
@@ -140,8 +154,11 @@ export const createPictures = (
     const known = edits(key);
     // The person came back before another photo was open.
     if (known && known === still) return show({ key, edits: known });
-    const standIn = photo.source || (known && still) ? undefined : createRoot((dispose) => ({ ...createStandIn(photo), dispose }), owner);
-    show({ key, edits: standIn ? undefined : still, standIn, opening: true });
+    const standIn = standInFor(photo, known, still);
+    batch(() => {
+      setLoading(!known && !photo.source);
+      show({ key, edits: standIn ? undefined : still, standIn, opening: true });
+    });
     try {
       if (known) {
         await painted();
@@ -228,7 +245,7 @@ export const createPictures = (
     withoutFont: createMemo(() => others(({ fonts, saving }) => fonts.missing().length && !fonts.read() && !saving.failure())),
     /** The tools that are open. They stay when the person goes to another photo. */
     area,
-    thumbs: createThumbs(() => !shown().opening),
+    thumbs: createThumbs(() => !shown().opening || isLoading()),
   };
 };
 export type Pictures = ReturnType<typeof createPictures>;

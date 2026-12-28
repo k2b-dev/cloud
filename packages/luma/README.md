@@ -126,7 +126,8 @@ For a photo that is not loaded yet, pass an `id` and a way to load it instead of
   It should show the whole photo. A square from the middle of the photo also stands at
   the right place. Without an address, or when it fails, the place stays quiet. The
   editor never loads a complete photo to make a small picture. It keeps no edits in it
-  either: a dot marks a photo that is not saved. Give the small picture another address
+  either: a dot marks a photo that is not saved, and an edited photo that is opened again
+  has a quiet place until its picture is there. Give the small picture another address
   when the file changes.
 - **The page fetches the small pictures**, because only then Safari ends the request
   for one that a person scrolled past. So the address has to be one that the page may
