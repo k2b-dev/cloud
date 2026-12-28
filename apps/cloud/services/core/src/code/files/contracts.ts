@@ -19,6 +19,11 @@ export const textInput = z.strictObject({
   ),
   text: z.string().max(CAPABILITY_MAX_REQUEST_BYTES).describe("Valid Unicode text to encode as UTF-8, unchanged and without an added BOM."),
 });
+/** Only the Code SDK has a ticket; a script passes the pieces themselves. */
+const ticket = z.string().min(1).max(200);
+export const textPiecesInput = textInput
+  .omit({ text: true })
+  .extend({ pieces: ticket.describe("Text pieces in order. A script passes a generator or a list; the SDK stores the pieces first.") });
 export const pdfInput = z.strictObject({
   name,
   html: text.min(1).describe("Offline HTML document. Scripts and remote resources are disabled."),
@@ -47,6 +52,9 @@ export const csvInput = z.strictObject({
     .describe("Column separator; defaults to semicolon. Comma-separated files use dot decimals."),
   bom: z.boolean().optional().describe("Include a UTF-8 BOM; defaults to true."),
 });
+export const rowsCsvInput = csvInput
+  .omit({ rows: true })
+  .extend({ rows: ticket.describe("CSV rows in order. A script passes a generator or a list; the SDK stores the rows first.") });
 export const odsInput = z.strictObject({
   name,
   sheets: z
