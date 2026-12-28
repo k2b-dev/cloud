@@ -30,6 +30,10 @@ const response = (markdown = DOCUMENT, label = "Result"): BlockPreviewResult => 
   headings: [{ id: "heading", line: 1 }],
 });
 
+/** Compared here and not by expect(), which would print both trees of elements whole. */
+const sameElements = (now: Element[], before: Element[]) =>
+  now.length === before.length && now.every((element, index) => element === before[index]);
+
 describe("query block previews", () => {
   if (isServer) {
     test.skip("runs with browser export conditions", () => {});
@@ -276,6 +280,85 @@ describe("query block previews", () => {
       await Bun.sleep(20);
       expect(app.dom.root.textContent).toContain("Fresh result");
       expect(app.dom.root.textContent).not.toContain("Stale result");
+    } finally {
+      app.cleanup();
+    }
+  });
+
+  test("an edit elsewhere keeps every drawn block, its menu and its links until a preview brings something else", async () => {
+    const twice = `${DOCUMENT}\n\n:::query\nsource: notes\n:::\n\nEnd`;
+    const answers: Array<(first: string) => void> = [];
+    const app = await mount((markdown) => {
+      const result = response(markdown!);
+      const { promise, resolve } = Promise.withResolvers<BlockPreviewResult>();
+      answers.push((first) => {
+        // Two queries that say the same show what stands at their own place.
+        result.blocks[0]!.html = `<p>${first}</p><button aria-haspopup="menu">Menu</button>`;
+        result.blocks[2]!.html = "<p>Last</p>";
+        resolve(result);
+      });
+      return promise;
+    }, twice);
+    const drawn = () => [...app.dom.root.querySelectorAll(".cm-query-block-preview p")].map((text) => text.textContent);
+    const widgets = () => [...app.dom.root.querySelectorAll(".cm-query-block-widget")];
+    const answer = async (count: number, first: string) => {
+      while (answers.length < count) await Bun.sleep(10);
+      answers[count - 1]!(first);
+      await Bun.sleep(30);
+    };
+    const type = () => app.view().dispatch({ changes: { from: app.view().state.doc.length, insert: "!" } });
+    try {
+      await answer(1, "First");
+      expect(drawn()).toEqual(["First", "Last"]);
+      const before = widgets();
+      type();
+      expect(sameElements(widgets(), before)).toBe(true);
+      app.view().dispatch({ selection: { anchor: 11 } });
+      app.dom.root.querySelector<HTMLAnchorElement>('a[href="#heading"]')!.click();
+      expect(app.view().state.selection.main.anchor).toBe(0);
+      // The server says the same again.
+      await answer(2, "First");
+      expect(sameElements(widgets(), before)).toBe(true);
+
+      const menu = app.dom.root.querySelector('[aria-haspopup="menu"]')!;
+      menu.setAttribute("aria-expanded", "true");
+      type();
+      await answer(3, "New");
+      expect(sameElements(widgets(), before)).toBe(true);
+      menu.setAttribute("aria-expanded", "false");
+      while (drawn()[0] !== "New") await Bun.sleep(10);
+      expect(drawn()).toEqual(["New", "Last"]);
+      expect(widgets().slice(1)).toEqual(before.slice(1));
+    } finally {
+      app.cleanup();
+    }
+  });
+
+  test("text above moves a block with everything that is open or held down in it", async () => {
+    const twice = `${DOCUMENT}\n\n:::query\nsource: notes\n:::\n\nEnd`;
+    const app = await mount(async (markdown) => response(markdown!), twice);
+    const widgets = () => [...app.dom.root.querySelectorAll<HTMLElement>(".cm-query-block-widget")];
+    const above = async () => {
+      app.view().dispatch({ changes: { from: 0, insert: "Intro\n\n" } });
+      // The new preview comes and says the same.
+      await Bun.sleep(400);
+    };
+    try {
+      await Bun.sleep(40);
+      const before = widgets();
+      expect(before).toHaveLength(3);
+      await above();
+      expect(sameElements(widgets(), before)).toBe(true);
+      // "Show source" was held down meanwhile, and shows its own block and not the equal one before it.
+      before[2]!.querySelector<HTMLButtonElement>("button.k2b-button")!.click();
+      const { doc, selection } = app.view().state;
+      expect(selection.main.anchor).toBe(doc.toString().lastIndexOf(":::query"));
+      expect(widgets()).toHaveLength(2);
+      const back = app.dom.root.querySelector<HTMLButtonElement>(".cm-block-source-toggle button")!;
+      await above();
+      expect(back.isConnected).toBe(true);
+      back.click();
+      expect(widgets()).toHaveLength(3);
     } finally {
       app.cleanup();
     }

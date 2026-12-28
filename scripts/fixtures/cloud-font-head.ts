@@ -3,4 +3,4 @@
  * Latin Plex Sans faces and the first-frame check that keeps a page whose faces came late in the fallback (#4619).
  * Tests only; apps get the head from Cloud itself.
  */
-export { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "../../packages/cloud/src/_internal/font-preloads";
+export { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS, fontPreloadLinks } from "../../packages/cloud/src/_internal/font-preloads";

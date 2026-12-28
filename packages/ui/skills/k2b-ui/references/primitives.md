@@ -888,12 +888,22 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Pending
 
-Use `Pending` above a list in the same scrolling pane. Supply a title and
-one item per kind of work. Each item takes `label`, optional `mark`,
-`count`, `detail`, `amount`, `due`, `end` and a row destination. A hint
-without a count starts directly beside the mark. With three or more items,
-two columns start at 760 px of section width. An empty array removes the
-section. See `filtered-table.tsx`.
+Use `Pending` above a list in the same scrolling pane. Supply a `label`,
+which names the section for screen readers, and one item per kind of work.
+Each item is a tile with `label`, optional `mark`, `count`, `detail`,
+`amount`, `due`, `end` and a destination (`href` or `onOpen`). An empty array
+removes the section. See `filtered-table.tsx`.
+
+A tile can set a filter. Pass `current` while its filter is set, and give it
+the target that takes the filter away. Count the items without that filter,
+so the tiles stay. Keep the `label` of an item the same in both states: it
+says which tile keeps the focus. Changing numbers belong in `count`.
+
+The section decides the layout, so add no grid and no fold of your own: one
+column below 880 px of section width, two from 880, three from 1560 (four
+tiles stay in two) and four from 2340. Below 520 px a list of five or more
+shows three tiles and "Show more". While the first items load, pass `loading`
+to hold the space. Keep the old items during a refresh.
 
 ### Table
 
@@ -1586,7 +1596,9 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   is about, such as a row's title: its name is its own words, then those;
   `Row` does this for its `action`), `reserve` (the other words it can show, such as
   "Reject" where it names what a choice above does: as wide as the longer of
-  the two from the start), `flush` (a `ghost` or `text` button
+  the two from the start), `evenDigits` (words with
+  a day or number that changes while the button shows keep their width),
+  `flush` (a `ghost` or `text` button
   with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
   longest value even inside a wrapper that fits its contents),
@@ -2596,6 +2608,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   as a text button "From a file" beside the buttons of "New base";
   while the status has words they take its place. The phone's sheet leaves
   it out, so offer that task another way there.
+  `firstFocus` names the field that takes the focus where that is not the first
+  one, such as the name below a question that is answered already; the phone
+  still skips text fields.
   From the first press or key in it, a dialog keeps its top: content that
   grows (the part a choice shows) does not centre it again, it grows down.
   A dialog about one thing (a base to export, a field to change) carries

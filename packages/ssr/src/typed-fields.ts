@@ -29,8 +29,8 @@ export const composingField = (): Element | undefined => {
 };
 
 export const composingIn = (root: Element): boolean => {
-  const target = (globalThis as { [COMPOSING]?: unknown })[COMPOSING];
-  return target instanceof Node && root.contains(target);
+  const field = composingField();
+  return !!field && root.contains(field);
 };
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
@@ -70,7 +70,7 @@ export const captureTypedFields = (root: Element): Carried[] => {
   const carried: Carried[] = [];
   for (const [key, list] of textFields(root))
     list.forEach((field, index) => {
-      if (!typed.has(field) || field.value === field.defaultValue) return;
+      if (!typedField(field)) return;
       carried.push({
         key,
         index,
@@ -148,11 +148,24 @@ export const restoreTypedFields = (root: Element, carried: readonly Carried[]): 
 };
 
 /**
- * Focus the counterpart of the focused field with the person's selection. Its value was set before the focus, so the
- * browser would not report a change on leaving it: if the person leaves it unchanged, `change` follows then.
+ * Gives the focus back. While everything around the element is scrolled as before (`inPlace`), nothing scrolls: the person
+ * may read somewhere else by now. WebKit scrolls to a text field all the same when the page was not laid out since the
+ * field was drawn, so that comes first. Otherwise the element comes into view, which WebKit does not do for every field. An
+ * element that did not take the focus is not the one the person had, so nothing scrolls to it.
  */
-export const focusTypedField = ({ field, selection: [start, end, direction], restored }: Focus) => {
-  field.focus();
+export const restoreFocus = (element: HTMLElement, inPlace: boolean) => {
+  element.getBoundingClientRect();
+  element.focus({ preventScroll: inPlace });
+  if (!inPlace && element === document.activeElement) element.scrollIntoView({ block: "nearest" });
+};
+
+/**
+ * Focus the counterpart of the focused field with the person's selection. Its value was set before the focus, so the
+ * browser would not report a change on leaving it: if the person leaves it unchanged, `change` follows then. A page swap has
+ * no place to keep, so the field comes into view.
+ */
+export const focusTypedField = ({ field, selection: [start, end, direction], restored }: Focus, inPlace = false) => {
+  restoreFocus(field, inPlace);
   if (start !== null && end !== null) field.setSelectionRange(start, end, direction ?? undefined);
   if (restored !== undefined)
     field.addEventListener(

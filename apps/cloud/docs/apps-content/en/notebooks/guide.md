@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-24
+updated: 2026-12-27
 ---
 
 # Write and share notes
@@ -121,6 +121,14 @@ links still work and queries show their first page.
 At the end of a page in Book, the forward link opens its first subpage or the
 next page in the reading order. The back link follows the same order in
 reverse, including the last subpage of the chapter before.
+
+A note opens with its whole first screen: lists, tables, callouts, images,
+queries and links look as they do in the editor. You can read, scroll, select
+text and follow links while the editor still loads. If you press a task, a
+button or a comment before the editor is ready, Notebooks does it as soon as you can write,
+also when you have scrolled on by then, and the note stays where you read. If
+someone changed that line in the meantime, a message asks you to press again.
+If you leave the note before that, Notebooks or your browser asks first.
 
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.

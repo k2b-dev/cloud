@@ -59,6 +59,7 @@ export default ssr<AuthContext>(async (c) => {
     directGroups,
     everyGroup,
     idleSeconds,
+    extensionDays,
   ] = await Promise.all([
     readAccountCategoryPolicy(),
     coreSettings.get<string>("app.name"),
@@ -71,6 +72,13 @@ export default ssr<AuthContext>(async (c) => {
     accountsAppService.user.group.list({ userId: user.id, recursive: false }).then((list) => list.items),
     allGroups ? accountsAppService.user.group.list({ userId: user.id, recursive: true }).then((list) => list.items) : Promise.resolve(null),
     browserSession ? sharedWorkstationIdleSeconds() : Promise.resolve(null),
+    coreSettings.get<number>(
+      user.provider === "ipa"
+        ? "user.account.ipa_expires_days"
+        : user.profile === "guest"
+          ? "user.account.local_guest_expires_days"
+          : "user.account.local_user_expires_days",
+    ),
   ]);
   const appName = rawAppName || "Cloud";
   const freeIpaEnabled = Boolean(freeIpaEnabledRaw);
@@ -122,6 +130,7 @@ export default ssr<AuthContext>(async (c) => {
               }
             : null
         }
+        extension={user.accountExpires && extensionDays > 0 ? { expires: user.accountExpires, days: extensionDays } : null}
         groups={{
           items: groups,
           all: allGroups,

@@ -1,6 +1,6 @@
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import { type MarkdownInfoBlockType, NOTICE_CARD_CLASSES, renderMarkdownInfoBlock, scanMarkdownInfoBlock } from "@k2b/ui";
 import {
   blockWidgetLineNavigationExtension,
@@ -10,11 +10,17 @@ import {
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { HtmlWidget } from "./_lib/html-widget";
 import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
 
-/** Optional inline presentation for an application with its own references. The source starts at `from` in the note. */
-type DecorateBody = (body: HTMLElement, source: string, from: number) => void;
+/** Optional inline presentation for an application with its own references. */
+export type DecorateBody = {
+  /** The body's HTML with the references drawn. The source starts at `from` in the note. */
+  html: (body: string, source: string, from: number) => string;
+  /** Adds what a person can do with them once they are in the page. */
+  connect: (body: HTMLElement) => void;
+};
 
 type InfoBlockData = {
   bodyFrom: number;
@@ -38,7 +44,7 @@ const renderContent = (content: string): string => {
     .replace(/\u0000CODE(\d+)\u0000/g, (_match, index: string) => codeSpans[Number(index)] ?? "");
 };
 
-class InfoBlockWidget extends WidgetType {
+class InfoBlockWidget extends HtmlWidget {
   constructor(
     private blockData: InfoBlockData,
     private fromPos: number,
@@ -48,11 +54,20 @@ class InfoBlockWidget extends WidgetType {
     super();
   }
 
-  override toDOM(view: EditorView) {
-    const container = document.createElement("div");
-    container.className = "cm-notice-card-widget cursor-pointer";
-    container.setAttribute("contenteditable", "false");
-    container.setAttribute("tabindex", "0");
+  override html() {
+    const { bodyFrom, content, title, type } = this.blockData;
+    const body = renderContent(content);
+    // The shared callout with its type icon and tone colour, as in Book; the editor preview renders inline formatting only.
+    const card = renderMarkdownInfoBlock({
+      type,
+      title,
+      bodyHtml: applyLigatures(this.decorateBody?.html(body, content, bodyFrom) ?? body),
+      locale: this.locale,
+    });
+    return `<div class="cm-notice-card-widget cursor-pointer" contenteditable="false" tabindex="0">${card}</div>`;
+  }
+
+  protected override connect(container: HTMLElement, view: EditorView) {
     container.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -62,20 +77,8 @@ class InfoBlockWidget extends WidgetType {
     container.ondblclick = (event) => {
       event.stopPropagation();
     };
-
-    // The shared callout with its type icon and tone colour, as in Book; the editor preview renders inline formatting only.
-    container.innerHTML = renderMarkdownInfoBlock({
-      type: this.blockData.type,
-      title: this.blockData.title,
-      bodyHtml: renderContent(this.blockData.content),
-      locale: this.locale,
-    });
     const body = container.querySelector<HTMLElement>(`.${NOTICE_CARD_CLASSES.body}`);
-    if (body) {
-      this.decorateBody?.(body, this.blockData.content, this.blockData.bodyFrom);
-      applyLigatures(body);
-    }
-    return container;
+    if (body) this.decorateBody?.connect(body);
   }
 
   override eq(other: WidgetType) {
