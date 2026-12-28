@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export { CODE_FILE_PIECES_OPERATION } from "./file-pieces";
+
 /** Private Assistant/runner protocol. Authority stays in the turn host, never in this payload. */
 export const ChatRunInputSchema = z
   .object({
@@ -18,6 +20,8 @@ export type ChatRunReply = z.infer<typeof ChatRunReplySchema>;
 export const ChatRunPollSchema = z.object({
   state: z.string(),
   result: z.unknown(),
+  /** The script is writing a file in pieces, which the mailbox does not show. */
+  writingFile: z.boolean().optional(),
   calls: z.array(z.object({ id: z.uuid(), operation: z.string(), input: z.json() })),
 });
 
