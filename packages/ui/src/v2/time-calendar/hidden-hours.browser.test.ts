@@ -40,8 +40,8 @@ const tools = () => {
       title: document.querySelector<HTMLElement>(".k2-tcal-heading h2")!.innerText,
       step: document.querySelector<HTMLElement>(".k2-tcal")!.dataset.step,
       day: shown.querySelector<HTMLElement>("[data-day]")!.dataset.day!,
-      // px beside its place
-      off: Math.round(shown.getBoundingClientRect().left - left),
+      // px beside its place. `+ 0`: a hair to the left of it rounds to -0, which is not equal to 0.
+      off: Math.round(shown.getBoundingClientRect().left - left) + 0,
       hour: Math.round(hour * 10) / 10,
       minute: Math.round((scroller.scrollTop / hour) * 60),
       entries: [...shown.querySelectorAll<HTMLElement>("[data-entry]")].map((entry) => {
@@ -112,6 +112,40 @@ const heard = (page: Page) => page.evaluate(() => window.hoursTools.heard());
 const isSame = (seen: Stand, right: Stand) =>
   Math.abs(seen.minute - right.minute) <= 1 && Bun.deepEquals({ ...seen, minute: 0 }, { ...right, minute: 0 });
 const scene = (rest: CalendarScene): CalendarScene => ({ views: "real", date: "2027-03-10", events: shopEvents(), ...rest });
+
+test("the time does not go on in a hidden calendar, and is right in the first frame that shows", async () => {
+  for (const step of STEPS) {
+    await pages.open(scene({ step, manual: true }), WIDE, async (page) => {
+      const seen = await page.evaluate(async () => {
+        const root = document.querySelector<HTMLElement>("#root")!;
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const time = () => document.querySelector<HTMLElement>(".k2-tcal-times > b")!.textContent;
+        const run = () => window.calendarPage.clock!.run(61_000);
+        const before = time();
+        run();
+        const shown = time();
+        root.style.display = "none";
+        await frame();
+        await frame();
+        let changes = 0;
+        const watch = new MutationObserver((records) => {
+          changes += records.length;
+        });
+        watch.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+        for (let turn = 0; turn < 3; turn++) {
+          run();
+          await frame();
+        }
+        watch.disconnect();
+        root.style.display = "";
+        await frame();
+        await frame();
+        return { before, shown, changes, after: time() };
+      });
+      expect({ step, ...seen }).toEqual({ step, before: "10:24", shown: "10:25", changes: 0, after: "10:28" });
+    });
+  }
+}, 20_000);
 
 type Change = {
   name: string;

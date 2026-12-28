@@ -10,6 +10,7 @@ import { get } from "../settings";
 import { deleteMailObjects, verifyMailAttachment } from "./attachments";
 import { mailBackoffMs, mailEnvelope } from "./message";
 import { allowedMailProfile, type MessageRow, messageAttachmentRefs, messageRecord, outgoingMailMessages } from "./messages";
+import { smtpStatus, withoutServerWords } from "./server-status";
 import { OutgoingMailError, resolveMailCredentials } from "./store";
 import { mailAttachments, mailSettled } from "./sync";
 import { smtpFailureMessage } from "./test-send";
@@ -52,6 +53,7 @@ export const processOutgoingMail = async (id: string, signal?: AbortSignal): Pro
 /** Both lanes share policy, attachments, SMTP outcomes and retry handling. */
 export const attemptOutgoingMail = async (row: MessageRow, signal?: AbortSignal): Promise<void> => {
   const id = row.id;
+  const serverAnswer = (answer: string) => (row.carries_access ? smtpStatus(answer) : answer);
   let credentials: Awaited<ReturnType<typeof resolveMailCredentials>> | undefined;
   try {
     if (new Date(row.deadline_at).getTime() <= Date.now()) {
@@ -170,11 +172,11 @@ export const attemptOutgoingMail = async (row: MessageRow, signal?: AbortSignal)
         });
         const failures = (result.rejected ?? []).map((recipient: string, index: number) => ({
           recipient,
-          reason: rejectReason(result.rejectedErrors?.[index], "Recipient rejected."),
+          reason: serverAnswer(rejectReason(result.rejectedErrors?.[index], "Recipient rejected.")) || "Recipient rejected.",
           at: new Date().toISOString(),
         }));
         await sql`UPDATE outgoing_mail.messages SET status = 'sent', sent_at = now(), next_attempt_at = NULL, error_code = NULL, error_message = NULL,
-          smtp_response = ${result.response}, failures = ${JSON.stringify(failures)}::text::jsonb, updated_at = now()
+          smtp_response = ${serverAnswer(result.response)}, failures = ${JSON.stringify(failures)}::text::jsonb, updated_at = now()
           WHERE id = ${id}::uuid AND status = 'sending' AND attempt_count = ${row.attempt_count}`;
       } finally {
         attempt.signal.removeEventListener("abort", stop);
@@ -202,7 +204,7 @@ export const attemptOutgoingMail = async (row: MessageRow, signal?: AbortSignal)
       : [];
     const message =
       credentials || error instanceof OutgoingMailError || error instanceof DownstreamBusyError
-        ? smtpFailureMessage(error, secrets)
+        ? smtpFailureMessage(row.carries_access ? withoutServerWords(error) : error, secrets)
         : "Outgoing mail delivery is temporarily unavailable.";
     const lost = error instanceof OutgoingMailError && error.code === "attachment_lost";
     const retry = !lost && smtpRetryable(error) && new Date(row.deadline_at).getTime() > Date.now();

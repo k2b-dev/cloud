@@ -190,6 +190,8 @@ const decide =
       const publicAvailability: ProxyAvailability | undefined = availability && {
         vanishedOwner: () => null,
         isLive: availability.isLive,
+        // An app's own domain serves that app alone; no address on it is another app's page.
+        isUnknownApp: () => false,
         upstreamFailed: availability.upstreamFailed,
         upstreamAnswered: availability.upstreamAnswered,
         answer: (req, appId, reason) => {
@@ -240,6 +242,7 @@ const decide =
     const cloudAvailability: ProxyAvailability | undefined = availability && {
       vanishedOwner: availability.vanishedOwner,
       isLive: availability.isLive,
+      isUnknownApp: availability.isUnknownApp,
       upstreamFailed: availability.upstreamFailed,
       upstreamAnswered: availability.upstreamAnswered,
       answer: (req, appId, reason) => appUnavailableAnswer(req, availability, appId, { reason, cloudHost: true }),

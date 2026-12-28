@@ -214,7 +214,14 @@ const Rows = (props: ViewProps) => {
     });
   });
   return (
-    <div ref={root} class="trial-rows" data-from={keyOfDay(calendar.from())} data-weeks={calendar.weeks()}>
+    <div
+      ref={root}
+      class="trial-rows"
+      data-from={keyOfDay(calendar.from())}
+      data-weeks={calendar.weeks()}
+      // The page knows how many weeks of a month fit (`time-calendar-page.ts`), and only the calendar how many it chose.
+      style={{ "--fit": calendar.wholeMonth() ? undefined : calendar.weeks() }}
+    >
       <For each={rows()}>{(week) => <div>{keyOfDay(week)}</div>}</For>
     </div>
   );

@@ -28,7 +28,7 @@ export const keptAround = (view: ViewName, shown: DayRange): DayRange =>
 
 type State = "loaded" | "loading" | "failed" | undefined;
 
-/** The state of each day; without `load` everything there is, is there. A failure wins over a reload of the same days. */
+/** The state of each day; without `load` everything there is, is there. Days that are loading have not failed yet. */
 export const loadedStates = (load: readonly TimeCalendarLoad[] | undefined): ((day: Day) => State) => {
   if (!load) return () => "loaded";
   const ranges = load.map(({ from, to, state }) => ({ from: dayOfKey(from), to: dayOfKey(to), state }));
@@ -37,7 +37,7 @@ export const loadedStates = (load: readonly TimeCalendarLoad[] | undefined): ((d
     for (const range of ranges) {
       if (day < range.from || day >= range.to) continue;
       if (range.state === "loaded") return "loaded";
-      if (range.state === "failed" || !found) found = range.state;
+      if (range.state === "loading" || !found) found = range.state;
     }
     return found;
   };
@@ -55,17 +55,24 @@ export const stateOfRange = (stateOf: (day: Day) => State, { from, to }: DayRang
   return state;
 };
 
-/** The shortest range that covers every day nobody has asked for yet, or nothing when there is none. */
-export const missingIn = (stateOf: (day: Day) => State, { from, to }: DayRange, again = false): DayRange | undefined => {
-  let first: Day | undefined;
-  let last = from;
+/**
+ * The days nobody has asked for yet, in as few ranges as possible, with `again` also those that failed. A range may go
+ * over days that are there, but never over days on their way: they would come twice, and the older answer could be last.
+ */
+export const missingIn = (stateOf: (day: Day) => State, { from, to }: DayRange, again = false): DayRange[] => {
+  const missing: { from: Day; to: Day }[] = [];
+  let open: { from: Day; to: Day } | undefined;
   for (let day = from; day < to; day++) {
     const state = stateOf(day);
-    if (state && !(again && state === "failed")) continue;
-    first ??= day;
-    last = day;
+    if (!state || (again && state === "failed")) {
+      if (!open) {
+        open = { from: day, to: day };
+        missing.push(open);
+      }
+      open.to = day + 1;
+    } else if (state !== "loaded") open = undefined;
   }
-  return first === undefined ? undefined : { from: first, to: last + 1 };
+  return missing;
 };
 
 /** Every day has arrived or failed. */

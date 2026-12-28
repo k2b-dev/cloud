@@ -244,7 +244,7 @@ const parts: Record<string, () => JSX.Element> = {
   Notice: () => <Notice tone="note">{words}</Notice>,
   NowLine: () => <NowLine time="14:30" />,
   Path: () => <Path label="Ablage" items={[{ label: "Ablage", href: "#a" }, { label: "Rechnungen" }]} />,
-  Pending: () => <Pending title="Offen" items={[{ label: "Angebote", count: 2 }]} />,
+  Pending: () => <Pending label="Offen" items={[{ label: "Angebote", count: 2 }]} />,
   PeriodPanel: () => <PeriodPanel label="Zeitraum" onChange={noop} trigger={(Trigger) => <Trigger>Zeitraum</Trigger>} />,
   PeriodPicker: () => <PeriodPicker label="Zeitraum" onChange={noop} />,
   Picker: () => (

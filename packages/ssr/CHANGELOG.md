@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.3
+
+### Patch Changes
+
+- ae804f9: The README now says that a page swap takes the title and the description from the head of the fetched page. It named only the title before. It also says more exactly when a failed rollback does not reload. The code stays the same.
+
 ## 0.26.2
 
 ### Patch Changes

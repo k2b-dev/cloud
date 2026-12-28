@@ -5,7 +5,7 @@ section: Identity and access
 order: 355
 description: Configure OAuth clients and choose authorization code, device authorization, or client credentials.
 tags: [identity, oauth, oidc]
-updated: 2026-12-02
+updated: 2026-12-26
 ---
 
 # OAuth clients and flows
@@ -161,6 +161,11 @@ contain `openid`, were issued for the requesting client, and still refer to an
 active account and registered client. It applies the same live account-epoch
 check as Cloud applications. ID tokens and resource-only access tokens are
 rejected.
+
+To recognize its own administrators, a client requests `groups` and compares
+the group names in the ID token or UserInfo response. Neither contains Cloud
+roles. `GET /api/me` lists the roles, but includes `admin` only when the access
+token has `read` or `admin`.
 
 The OpenID Connect `sub` claim is the immutable Cloud user UUID. Human-readable
 account names remain available through `uid`; changing a login name does not

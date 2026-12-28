@@ -88,6 +88,11 @@ inspect the cache separately; they do not redeem a run-bound FileRef after its
 run ends. A passing run requires the container to exit with status 0 and cleans
 up its container, network, servers, database fixture and temporary key directory.
 
+It also writes a file of 40 MiB in pieces with the default memory of a script,
+hands it to a fictional importing app and compares the hash. It prints the
+highest memory of the script process and of Core. A generator that throws and one
+that never ends must leave no reference and no pieces.
+
 The probe stays outside automatic test discovery because Docker and the loaded
 AppArmor profile are additional prerequisites. It does not replace the ordinary
 Core integration suite or the Runner isolation tests.

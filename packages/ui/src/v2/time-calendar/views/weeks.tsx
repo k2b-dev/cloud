@@ -122,19 +122,6 @@ const Weeks = (props: ViewProps) => {
     let left = false;
     let nextFrame: (() => void) | undefined;
     let band: Band | undefined;
-    /** The week that has the focus leaves the band, and the calendar would hear no key any more. */
-    let focusLost = false;
-    createEffect(
-      on(
-        weeks,
-        () => {
-          if (!focusLost) return;
-          focusLost = false;
-          scroller.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus({ preventScroll: true });
-        },
-        { defer: true },
-      ),
-    );
 
     const formNow = (): WeekForm =>
       showsCards(view.rowHeight, calendar.bandRoom())
@@ -206,7 +193,6 @@ const Weeks = (props: ViewProps) => {
         }
         for (const start of standing.keys()) {
           if (start >= from - 7 * KEEP && start <= from + 7 * (view.weeks + KEEP)) continue;
-          if (scroller.querySelector(`[data-week="${keyOfDay(start)}"]`)?.contains(document.activeElement)) focusLost = true;
           standing.delete(start);
           changed = true;
         }
@@ -258,11 +244,10 @@ const Weeks = (props: ViewProps) => {
       }),
     );
     // Someone takes over in the middle of a glide: from here on it counts where they take it.
-    const takeOver = (event: Event) => {
-      if (event instanceof WheelEvent && (event.ctrlKey || !event.deltaY)) return;
+    const takeOver = () => {
       if (band?.take()) calendar.take();
     };
-    scroller.addEventListener("wheel", takeOver, { passive: true });
+    const unwatch = calendar.moves(() => band?.brake());
     scroller.addEventListener("touchstart", takeOver, { passive: true });
 
     const reveal = (day: Day) => {
@@ -279,7 +264,11 @@ const Weeks = (props: ViewProps) => {
         if (how === "glide") {
           band?.rollTo(calendar.from());
           fill();
-        } else band?.place(calendar.from());
+        } else if (band) {
+          // What moved until now can have left rows of another step, although the size is the same as before for a signal.
+          if (calendar.view() === "weeks") band.resize(calendar.band(), calendar.from());
+          band.place(calendar.from());
+        }
       },
       spotAt(at, exact) {
         if (!band) return undefined;
@@ -318,7 +307,13 @@ const Weeks = (props: ViewProps) => {
         reveal(day);
       },
       finish: (there) => band?.finish(there),
-      wheel: { tallRows: () => (band?.rowHeight() ?? 0) >= 170 },
+      wheel: {
+        tallRows: () => (band?.rowHeight() ?? 0) >= 170,
+        rolls(by) {
+          takeOver();
+          return band?.rolls(by) ?? false;
+        },
+      },
       stretch: {
         hold(at) {
           calendar.take();
@@ -340,6 +335,7 @@ const Weeks = (props: ViewProps) => {
     });
     onCleanup(() => {
       nextFrame?.();
+      unwatch();
       band?.dispose();
       document.fonts?.removeEventListener("loadingdone", arrived);
     });

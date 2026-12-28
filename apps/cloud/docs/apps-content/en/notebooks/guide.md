@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-24
+updated: 2026-12-27
 ---
 
 # Write and share notes
@@ -122,6 +122,14 @@ At the end of a page in Book, the forward link opens its first subpage or the
 next page in the reading order. The back link follows the same order in
 reverse, including the last subpage of the chapter before.
 
+A note opens with its whole first screen: lists, tables, callouts, images,
+queries and links look as they do in the editor. You can read, scroll, select
+text and follow links while the editor still loads. If you press a task, a
+button or a comment before the editor is ready, Notebooks does it as soon as you can write,
+also when you have scrolled on by then, and the note stays where you read. If
+someone changed that line in the meantime, a message asks you to press again.
+If you leave the note before that, Notebooks or your browser asks first.
+
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.
 
@@ -182,6 +190,36 @@ undo preserves other people's concurrent text.
 Start a table cell with `=` to calculate, for example `=SUM(Price)` for the
 column **Price**. While you type, the editor suggests functions and column
 names and shows the result below the cell.
+
+A formula can also name cells as in a spreadsheet:
+
+| You write | It means |
+| --- | --- |
+| `B4` | The cell in column B, row 4. The header is row 1. |
+| `D2:D5` | The cells from D2 to D5 |
+| `E` or `E:E` | The whole column E, without the header and without the cell of the formula |
+
+If a column has the title `E`, then `E` means that column. A range must not
+contain the cell of its own formula. The error suggests a range that works.
+
+When you insert, delete or move rows and columns, the addresses follow
+their cells. A formula shows `#REF!` when you delete a cell that it uses; undo
+brings the cell and the formula back. When you rename a column, the formulas
+that name it change as soon as you leave the header cell.
+
+Compare with `=` and `<>`, and write a power with `^`. A decimal comma works
+outside the parentheses of a function, for example `=Price * 0,05`. Inside the
+parentheses, `,` and `;` separate the values.
+
+| To | Use | Example |
+| --- | --- | --- |
+| Multiply a column or a range | `PRODUCT` | `=PRODUCT(D2:D5)` |
+| Choose between several cases | `IFS` | `=IFS(Points > 90, "A", Points > 75, "B", "C")` |
+| Round up or down | `ROUNDUP`, `ROUNDDOWN` | `=ROUNDUP(Price, 1)` |
+| Move a date | `DATEADD` | `=DATEADD(Start, 2, "weeks")` |
+| Read a part of a date | `YEAR`, `MONTH`, `DAY` | `=YEAR(Start)` |
+| Find the day of the week, Monday is 1 | `WEEKDAY` | `=WEEKDAY(Start)` |
+| Find the calendar week after ISO 8601 | `WEEK` | `=WEEK(Start)` |
 
 Write the numbers in the cells as you are used to: `1234.5`, `1,234.50`,
 `1.234,50`, or `1 234,50`, also with a currency or a unit. A single dot or

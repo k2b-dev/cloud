@@ -10,6 +10,8 @@ declare global {
     __k2Mounted?: boolean;
     /** Set before the fixture mounts: the groups are only headings (`groupsFold={false}`). */
     __groupHeadings?: boolean;
+    /** Set before the fixture mounts: each group says how many returns it holds and when they arrived. */
+    __groupWords?: boolean;
   }
 }
 
@@ -28,7 +30,7 @@ const columns: Column<Bucket>[] = [
 const group = (row: Bucket): TableGroup => ({
   key: row.state,
   head: () => <Text weight="strong">{row.state === "default" ? "Standard" : "Weitere"}</Text>,
-  meta: "2",
+  ...(window.__groupWords ? { count: "14 returns", meta: "arrived Mon, 14 Sep" } : { meta: "2" }),
 });
 
 const fold = window.__groupHeadings ? false : undefined;

@@ -30,7 +30,7 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
   const creating = createCreating(calendar, {
     marks,
     saving: () => saving,
-    focusDay: () => attached()?.clicks.anyDay(),
+    focusDay: () => attached()?.clicks.nearest(undefined, undefined),
     endPress: () => attached()?.clicks.press.cancel(),
   });
 

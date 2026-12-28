@@ -88,7 +88,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
       const entry = clicks.entryOf(id);
       const entries = entry && !entry.event.busy && !calendar.isMade(id) ? calendar.props.eventMenu?.(entry.event) : undefined;
       if (!entries?.length) return undefined;
-      origin = () => (link.isConnected ? link : (clicks.find(id) ?? clicks.anyDay()));
+      origin = () => (link.isConnected ? link : clicks.nearest(id, undefined));
       const { previousElementSibling: before } = link;
       mark(link.dataset.check !== undefined && before instanceof HTMLElement ? before : link);
       return entries;
@@ -97,7 +97,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     const times = timesAt(target, event);
     if (!times) return undefined;
     const back = target.closest<HTMLElement>("[tabindex='0']");
-    origin = () => (back?.isConnected ? back : clicks.anyDay());
+    origin = () => (back?.isConnected ? back : clicks.nearest(undefined, undefined));
     mark(undefined);
     return freeEntries(times, new DOMRect(event.clientX, event.clientY, 0, 0));
   };

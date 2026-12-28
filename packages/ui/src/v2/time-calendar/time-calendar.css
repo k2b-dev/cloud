@@ -32,6 +32,100 @@
   outline-offset: -2px;
 }
 
+/*
+ * The first picture, whose size nobody knows yet. In each room (`phone-first.ts`) exactly one switch is on: there but empty,
+ * while the others are missing. What belongs to some rooms names their switches in `--tcal-in`, so it is empty in these
+ * rooms and missing in all others, and every value that is put together with it as well. For that it also has to know its
+ * height; later the calendar measures itself.
+ */
+.k2-ui .k2-tcal:not([data-measured]) {
+  container-type: size;
+}
+.k2-ui .k2-tcal > * {
+  --tcal-middle: ;
+  --tcal-6: ;
+  --tcal-wide-6: var(--tcal-wide) var(--tcal-6);
+  --tcal-wide-5: var(--tcal-wide) var(--tcal-5);
+  --tcal-middle-6: var(--tcal-middle) var(--tcal-6);
+  --tcal-middle-5: var(--tcal-middle) var(--tcal-5);
+  --tcal-middle-4: var(--tcal-middle) var(--tcal-4);
+  --tcal-middle-3: var(--tcal-middle) var(--tcal-3);
+  --tcal-middle-2: var(--tcal-middle) var(--tcal-2);
+  --tcal-middle-1: var(--tcal-middle) var(--tcal-1);
+  --tcal-narrow-6: var(--tcal-narrow) var(--tcal-6);
+  --tcal-narrow-5: var(--tcal-narrow) var(--tcal-5);
+  --tcal-narrow-4: var(--tcal-narrow) var(--tcal-4);
+  --tcal-narrow-3: var(--tcal-narrow) var(--tcal-3);
+  --tcal-narrow-2: var(--tcal-narrow) var(--tcal-2);
+  --tcal-narrow-1: var(--tcal-narrow) var(--tcal-1);
+  --tcal-phone-6: var(--tcal-phone) var(--tcal-6);
+  --tcal-phone-5: var(--tcal-phone) var(--tcal-5);
+  --tcal-phone-4: var(--tcal-phone) var(--tcal-4);
+  --tcal-phone-3: var(--tcal-phone) var(--tcal-3);
+  --tcal-phone-2: var(--tcal-phone) var(--tcal-2);
+  --tcal-phone-1: var(--tcal-phone) var(--tcal-1);
+}
+@container k2-tcal (width >= 720px) and (height >= 484px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-middle: initial;
+    --tcal-wide: ;
+  }
+}
+@media (pointer: coarse) {
+  @container k2-tcal (width < 960px) {
+    .k2-ui .k2-tcal > * {
+      --tcal-wide: initial;
+      --tcal-middle: ;
+    }
+  }
+}
+@container k2-tcal (width < 640px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-middle: initial;
+    --tcal-narrow: ;
+  }
+}
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-narrow: initial;
+    --tcal-phone: ;
+  }
+}
+@container k2-tcal (height < 612px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-6: initial;
+    --tcal-5: ;
+  }
+}
+@container k2-tcal (height < 484px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-5: initial;
+    --tcal-4: ;
+  }
+}
+@container k2-tcal (height < 404px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-4: initial;
+    --tcal-3: ;
+  }
+}
+@container k2-tcal (height < 324px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-3: initial;
+    --tcal-2: ;
+  }
+}
+@container k2-tcal (height < 244px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-2: initial;
+    --tcal-1: ;
+  }
+}
+.k2-ui .k2-tcal [data-rooms] {
+  --tcal-shown: var(--tcal-in) flex;
+  display: var(--tcal-shown, none);
+}
+
 /* The shades of an entry (`toneStyle`), light or dark like every other color of v2. */
 .k2-ui .k2-tcal-tone {
   --tcal-fill: var(--tcal-fill-light);
@@ -75,7 +169,7 @@
 .k2-ui .k2-tcal-heading[data-news] {
   flex-wrap: nowrap;
 }
-.k2-ui .k2-tcal-heading > h2 {
+.k2-ui .k2-tcal-heading :is(h2, [data-title]) {
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -85,12 +179,51 @@
   font-weight: 600;
   letter-spacing: -0.2px;
 }
-.k2-ui .k2-tcal-heading > small {
+.k2-ui .k2-tcal-heading small {
   flex: none;
   font-size: 13px;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-tcal-heading > small > button {
+/*
+ * The first title, whose room nobody knows yet. Each form stands on the line beside its shorter ones, which have no width of
+ * their own. Where it does not fit it wraps to a line out of sight, and the shorter ones get the whole line.
+ */
+.k2-ui .k2-tcal-first,
+.k2-ui .k2-tcal-forms {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+.k2-ui .k2-tcal-first {
+  align-items: baseline;
+  gap: 0 10px;
+}
+.k2-ui .k2-tcal-forms {
+  flex-wrap: wrap;
+  height: 24px;
+  overflow: hidden;
+}
+.k2-ui .k2-tcal-shorter {
+  flex: 1 0 0;
+  display: flex;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+}
+.k2-ui .k2-tcal-form {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  min-width: 0;
+}
+/* It takes so much of what is left over that nothing remains for the shorter ones. */
+.k2-ui .k2-tcal-shorter + .k2-tcal-form {
+  flex: 9999999 0 auto;
+  flex-wrap: nowrap;
+}
+.k2-ui .k2-tcal-heading small > button {
   color: var(--k2-text);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -117,10 +250,16 @@
   font-weight: 500;
   color: var(--k2-text);
 }
-/* Today is in the picture: quiet, but there. */
-.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here] {
+/* Today is in the picture: quiet, but there. Until the size is known it can be so in some rooms only. */
+.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here=""] {
   background: none;
   color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here="rooms"] {
+  --tcal-here: var(--tcal-in) transparent;
+  --tcal-here-text: var(--tcal-in) var(--k2-subtle);
+  background: var(--tcal-here, var(--k2-secondary));
+  color: var(--tcal-here-text, var(--k2-text));
 }
 .k2-ui .k2-tcal-nav > button:disabled {
   opacity: 0.33;
@@ -154,61 +293,92 @@
   }
 }
 
-/* ---- The slider: always equally wide, with a white face that glides under the words ---- */
+/* ---- The slider: always equally wide, with a white face that glides under the words. It is no SegmentedControl, but it
+   looks like one: colors, corners, gap, weight and shadow are the shared `--k2-seg-*` (src/styles/segmented-tokens.css). */
 .k2-ui .k2-tcal-slider {
   position: relative;
   flex: none;
   display: flex;
   box-sizing: border-box;
   height: 30px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--k2-secondary);
+  padding: var(--k2-seg-gap);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
   touch-action: none;
 }
 .k2-ui .k2-tcal-step {
   position: relative;
-  height: 26px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: var(--k2-seg-value-radius);
   text-align: center;
   white-space: nowrap;
-  color: var(--k2-muted);
+  font-weight: var(--k2-seg-weight);
+  color: var(--k2-seg-ink);
+  transition: color var(--k2-seg-change);
+  isolation: isolate;
+}
+/* The tint under the pointer. The steps touch, so that no click falls between them, and the tint leaves the gap free. */
+.k2-ui .k2-tcal-step::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 var(--k2-seg-gap);
+  border-radius: var(--k2-seg-value-radius);
+  transition: background-color var(--k2-seg-change);
+}
+/* While the face is dragged, the step that was pressed for it stays quiet. */
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):hover {
+    color: var(--k2-seg-chosen-ink);
+  }
+  .k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):hover::after {
+    background: var(--k2-seg-hover);
+  }
+}
+.k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):active {
+  color: var(--k2-seg-chosen-ink);
+}
+.k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):active::after {
+  background: var(--k2-seg-press);
 }
 .k2-ui .k2-tcal-step[aria-checked="true"] {
-  font-weight: 500;
-  color: var(--k2-text);
+  color: var(--k2-seg-chosen-ink);
 }
-/* The room of the stronger word is there from the start, so nothing moves when it is chosen. */
-.k2-ui .k2-tcal-step:not([data-point]) > span::after {
-  content: attr(data-word);
-  display: block;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  font-weight: 500;
+.k2-ui .k2-tcal-step:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+  outline-offset: 0;
 }
 .k2-ui .k2-tcal-face {
   position: absolute;
-  inset: 2px 0 auto;
-  height: 26px;
-  /* shadow-tokens: allow the shadow of a shape that is cut out, as light as the one of a chosen step below */
-  filter: drop-shadow(0 1px 1px #0f172a24);
+  inset: var(--k2-seg-gap) 0;
+  /* the boxes of the shadow reach over the edge of the slider, and the head must not count that as its width */
+  contain: layout;
 }
-.k2-ui .k2-tcal-face > i {
+/* The face, and after it the two halves of its shadow. */
+.k2-ui .k2-tcal-face i {
   position: absolute;
   inset: 0;
+  transition:
+    clip-path 0.16s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+.k2-ui .k2-tcal-face > i {
   visibility: hidden;
-  background: var(--k2-surface);
-  transition: clip-path 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+.k2-ui .k2-tcal-face > i:first-child {
+  background: var(--k2-seg-chosen);
+}
+.k2-ui .k2-tcal-face > i > i {
+  border-radius: var(--k2-seg-value-radius);
+  box-shadow: var(--k2-seg-shadow);
 }
 .k2-ui .k2-tcal-slider[data-placed]:not([data-listed]) > .k2-tcal-face > i {
   visibility: visible;
 }
 .k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[aria-checked="true"] {
-  background: var(--k2-surface);
-  /* shadow-tokens: allow the slider's face lies on its track, far flatter than an island */
-  box-shadow: 0 1px 2px #0f172a24;
+  background: var(--k2-seg-chosen);
+  box-shadow: var(--k2-seg-shadow);
 }
 .k2-ui .k2-tcal-points {
   position: relative;
@@ -220,10 +390,9 @@
 /* As wide as the widest word with the other points beside it, whichever of them is chosen. */
 .k2-ui .k2-tcal-points-room {
   display: grid;
-  height: 26px;
   overflow: hidden;
   visibility: hidden;
-  font-weight: 500;
+  font-weight: var(--k2-seg-weight);
   white-space: nowrap;
 }
 .k2-ui .k2-tcal-points-room > span {
@@ -231,7 +400,7 @@
 }
 .k2-ui .k2-tcal-step[data-point] {
   position: absolute;
-  top: 0;
+  inset-block: 0;
   padding: 0;
 }
 .k2-ui .k2-tcal-step[data-point] > span {
@@ -240,6 +409,8 @@
 }
 .k2-ui .k2-tcal-step[data-point][aria-checked="true"] > span {
   opacity: 1;
+  /* its own color: while the one of the step fades and is handed down, Safari begins the fade of the word again and again */
+  color: var(--k2-seg-chosen-ink);
   transition: opacity 0.1s 0.03s;
 }
 .k2-ui .k2-tcal-step[data-point]::before {
@@ -251,7 +422,7 @@
   height: 4px;
   margin: -2px;
   border-radius: 50%;
-  background: var(--k2-n400);
+  background: currentColor;
   outline: 1px solid transparent;
   transition: outline-color 0.12s;
 }
@@ -259,22 +430,20 @@
   opacity: 0;
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-tcal-step:hover {
-    color: var(--k2-text);
-  }
   .k2-ui .k2-tcal-step[data-point]:hover::before {
-    background: var(--k2-text);
-    outline-color: var(--k2-text);
+    outline-color: currentColor;
   }
 }
-.k2-ui .k2-tcal-slider[data-dragging] > .k2-tcal-face > i {
+/* The colors change at once as well: a fade for every step that the face passes would cost each frame of a drag. */
+.k2-ui .k2-tcal-slider[data-dragging] :is(.k2-tcal-face i, .k2-tcal-step),
+.k2-ui .k2-tcal-slider[data-dragging] .k2-tcal-step::after {
   transition: none;
 }
 .k2-ui .k2-tcal-slider[data-dragging],
 .k2-ui .k2-tcal-slider[data-dragging] * {
   cursor: grabbing;
 }
-.k2-ui .k2-tcal-slider[data-still] > .k2-tcal-face > i {
+.k2-ui .k2-tcal-slider[data-still] > .k2-tcal-face i {
   transition: none;
 }
 /* A point is too small for a finger: every step is a word there, and without room for all of them the words that the
@@ -282,9 +451,6 @@
 @media (pointer: coarse) {
   .k2-ui .k2-tcal-slider {
     height: 44px;
-  }
-  .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
-    height: 40px;
   }
   .k2-ui .k2-tcal-nav > button,
   .k2-ui .k2-tcal-list-button {
@@ -315,7 +481,12 @@
     }
   }
 }
-/* A slider with one step is none. The browser takes it away once it knows the width, so it must not show before that. */
+/* A slider with one step is none. The browser takes it away once it knows the size, so it must not show before that. */
+@container k2-tcal (height < 484px) {
+  .k2-ui .k2-tcal:not([data-measured]) :is(.k2-tcal-points, .k2-tcal-slider[data-alone-low]) {
+    display: none;
+  }
+}
 @container k2-tcal (width < 720px) {
   .k2-ui :is(.k2-tcal-points, .k2-tcal-slider[data-alone="720"]) {
     display: none;
@@ -328,11 +499,15 @@
   .k2-ui .k2-tcal-step[data-step="day"] {
     display: none;
   }
-  .k2-ui .k2-tcal[data-step="day"] .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-step="week"] {
-    background: var(--k2-surface);
-    /* shadow-tokens: allow the slider's face, as above */
-    box-shadow: 0 1px 2px #0f172a24;
-  }
+}
+/* The step that stands in for the chosen one where that has no room. */
+.k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-instead] {
+  --tcal-face: var(--tcal-in) var(--k2-seg-chosen);
+  --tcal-face-ink: var(--tcal-in) var(--k2-seg-chosen-ink);
+  --tcal-face-shadow: var(--tcal-in) var(--k2-seg-shadow);
+  background: var(--tcal-face, none);
+  color: var(--tcal-face-ink, var(--k2-seg-ink));
+  box-shadow: var(--tcal-face-shadow, none);
 }
 
 /* ---- The picture ---- */
@@ -343,9 +518,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-.k2-ui .k2-tcal [data-narrow] {
-  display: none;
 }
 
 /* ---- The phone: the slider gets a line of its own under the title ---- */
@@ -373,33 +545,21 @@
   .k2-ui .k2-tcal-slider[data-alone] {
     display: none;
   }
-  .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
-    height: 30px;
-  }
   .k2-ui .k2-tcal-step {
     flex: 1 1 0;
     padding: 0;
   }
-  .k2-ui .k2-tcal-face > i {
+  .k2-ui .k2-tcal-face i {
     transition: none;
   }
   .k2-ui .k2-tcal-list-button {
     display: none;
   }
-  /* Only the calendar's own parts: a part of v2 in a small window may have a `data-wide` as well. */
-  .k2-ui .k2-tcal-heading [data-wide],
-  .k2-ui .k2-tcal-picture[data-wide] {
-    display: none;
-  }
-  .k2-ui .k2-tcal-picture[data-narrow] {
-    display: flex;
-  }
-  .k2-ui .k2-tcal-heading [data-narrow] {
-    display: inline;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui .k2-tcal-slider :is(.k2-tcal-face > i, .k2-tcal-step::before, .k2-tcal-step > span) {
+  .k2-ui .k2-tcal-slider :is(.k2-tcal-face i, .k2-tcal-step, .k2-tcal-step[data-point][aria-checked] > span),
+  .k2-ui .k2-tcal-step[data-point]::before,
+  .k2-ui .k2-tcal-step::after {
     transition: none;
   }
 }
@@ -458,6 +618,11 @@
   display: none;
 }
 .k2-ui .k2-tcal-band[data-free] {
+  scroll-snap-type: none;
+}
+/* A jump holds what the browser still scrolls or snaps (`brake.ts`). Neither place shows a scrollbar that could go with it. */
+.k2-ui :is(.k2-tcal-band, .k2-tcal-hours-scroll)[data-held] {
+  overflow: hidden;
   scroll-snap-type: none;
 }
 .k2-ui .k2-tcal-snaps {
@@ -872,6 +1037,11 @@
     --shown: 3;
   }
 }
+@container k2-tcal-weeks (height < 268px) {
+  .k2-ui .k2-tcal-weeks[data-first][data-weeks="month"] > * {
+    --shown: 2;
+  }
+}
 .k2-ui .k2-tcal-weeks[data-first] > .k2-tcal-weekdays {
   height: calc(100cqh - var(--shown) * var(--row));
 }
@@ -960,6 +1130,8 @@
   height: 100%;
   overflow: hidden auto;
   overscroll-behavior: contain;
+  /* Two fingers stretch the hours (`fingers.ts`), and never the page. */
+  touch-action: pan-x pan-y;
   scroll-padding-left: var(--tcal-left);
   scrollbar-width: none;
 }
@@ -1207,7 +1379,7 @@
   container: k2-tcal-block / inline-size;
   display: block;
   overflow: hidden;
-  padding: 4px clamp(2.5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px);
+  padding: 4px clamp(2.5px, calc((var(--tcal-breadth) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-breadth) - 69.5px) * 99), 7px);
   border-radius: 6px;
   background: var(--tcal-fill);
   line-height: 16px;
@@ -1364,6 +1536,18 @@
   overflow: hidden;
   --tcal-room: calc(100cqh - var(--tcal-head));
   --tcal-hour: clamp(max(16px, round(down, calc(var(--tcal-room) / 24), 1px)), var(--tcal-wanted), 168px);
+  --tcal-gap: clamp(1px, var(--tcal-hour) - 28px, 2px);
+  --tcal-least: clamp(13px, 13px + (var(--tcal-hour) - 29px) * 99, 16px);
+}
+/* The height that was asked for can be less than the whole day needs here, and then more labels and lines have room. */
+.k2-ui .k2-tcal-hours[data-first][data-scale="low"] .k2-tcal-times > [data-odd]:not([data-half]) {
+  display: block;
+  overflow: hidden;
+  height: clamp(0px, (var(--tcal-hour) - 29px) * 99, 16px);
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-entry[data-look="due"] {
+  border-width: calc(1px - var(--tcal-over)) 0 var(--tcal-over);
+  border-radius: calc(5 * var(--tcal-over)) calc(5 * var(--tcal-over)) calc(5px - 5 * var(--tcal-over)) calc(5px - 5 * var(--tcal-over));
 }
 .k2-ui .k2-tcal-hours[data-first] .k2-tcal-hours-head {
   height: var(--tcal-head);
@@ -1372,39 +1556,9 @@
   height: calc(24 * var(--tcal-hour));
   transform: translateY(calc(-1 * round(clamp(0px, var(--tcal-opens), 24 * var(--tcal-hour) - var(--tcal-room)), 1px)));
 }
-/* A day with more beside each other than there is room for is drawn for every room, and the width chooses. */
-.k2-ui .k2-tcal-hours[data-first][data-days="1"] [data-fits]:not([data-fits~="6"]) {
-  display: none;
-}
-@container k2-tcal-hours (width < 598px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="1"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (598px <= width < 1074px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="2"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1074px <= width < 1382px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="3"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1382px <= width < 1690px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="4"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1690px <= width < 1998px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="5"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (width >= 1998px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="6"]) {
-    display: none;
-  }
+/* A day with more beside each other than there is room for is drawn for every room, and the width chooses (`fitsStyle`). */
+.k2-ui .k2-tcal-hours[data-first] [data-fits] {
+  translate: calc((1px - var(--tcal-fits)) * 99999);
 }
 
 /* ---- A small window on the picture: the card of an entry, and the list of a day ---- */
@@ -1439,6 +1593,7 @@
   max-height: 126px;
   margin: 0 0 6px;
   overflow: auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   font-size: 15px;
   line-height: 21px;

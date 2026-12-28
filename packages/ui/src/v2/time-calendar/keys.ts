@@ -1,4 +1,3 @@
-import { createEffect, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
 import { addMonths, clamp, type Day, dayOfKey, startOfWeek } from "./days";
@@ -89,9 +88,11 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     else target.click();
     return true;
   };
+  /** Where the keyboard stands in the hours: the chosen hour of the chosen day. */
+  const hourCell = () => root.querySelector<HTMLElement>(".k2-tcal-area [data-hour]");
   /** Keys in day and week: the arrows go by day and hour, on the hour itself or on an entry of the chosen day. */
   const inHours = (event: KeyboardEvent, target: HTMLElement): boolean => {
-    const cursor = root.querySelector<HTMLElement>(".k2-tcal-area [data-hour]");
+    const cursor = hourCell();
     const id = target.dataset.entry;
     if (!cursor || calendar.view() !== "hours" || (target !== cursor && id === undefined && target.dataset.more === undefined))
       return false;
@@ -139,7 +140,8 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     const cell = calendar.view() === "weeks" && event.target.closest<HTMLElement>(".k2-tcal-area [data-day]");
     run();
     if (cell && calendar.view() === "weeks") follow(cell, event.target);
-    clicks.refocus();
+    // In the hours an entry goes away with its page, which stays beside the new one, hidden from everyone.
+    else if (event.target.closest(".k2-tcal-area [aria-hidden]")) hourCell()?.focus({ preventScroll: true });
   };
   /** The focus goes to the day that a key chose, because the week it stands in can leave the band now. */
   const follow = (cell: HTMLElement, target: HTMLElement) => {
@@ -157,32 +159,11 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     else event.target.click();
     return true;
   };
-  // An entry that new data puts on another day is another element there. The focus goes along.
-  let focused: string | undefined;
-  const entered = (event: FocusEvent) => {
-    focused = event.target instanceof HTMLElement && event.target.closest(".k2-tcal-area") ? event.target.dataset.entry : undefined;
-  };
-  const gone = (event: FocusEvent) => {
-    if (event.relatedTarget || !document.hasFocus()) focused = undefined;
-  };
-  createEffect(
-    on(
-      calendar.index,
-      () => {
-        if (focused !== undefined && document.activeElement === document.body) clicks.find(focused)?.focus({ preventScroll: true });
-      },
-      { defer: true },
-    ),
-  );
-  root.addEventListener("focusin", entered);
-  root.addEventListener("focusout", gone);
   root.addEventListener("keydown", down);
   root.addEventListener("pointermove", moved);
   root.addEventListener("pointerleave", left);
   root.addEventListener("pointerdown", pressed, true);
   return () => {
-    root.removeEventListener("focusin", entered);
-    root.removeEventListener("focusout", gone);
     root.removeEventListener("keydown", down);
     root.removeEventListener("pointermove", moved);
     root.removeEventListener("pointerleave", left);

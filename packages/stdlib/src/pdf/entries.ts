@@ -1,5 +1,5 @@
-import type { PDFDict, PDFName } from "@cantoo/pdf-lib";
-import { name, type Pace, type Source } from "./source";
+import type { PDFDict, PDFName, PDFObject } from "@cantoo/pdf-lib";
+import { name, type Pace, perSource, type Source } from "./source";
 
 /**
  * What becomes of an entry that stands once in a file:
@@ -12,8 +12,11 @@ export type Decision = "kept" | "anew" | "gone";
 /**
  * All entries of the catalog in ISO 32000-2, of its lists of names and of its form. When pages move, an entry that is not
  * in this table is `gone`: nobody knows whether it names pages by their old position.
+ *
+ * `leftOut` says what happens when the result does not have all pages, if that is something else. An entry that can hold
+ * something of any page goes then. What is `anew` loses only what belongs to the pages that are left out.
  */
-const ROWS: [entry: string, decision: Decision][] = [
+const ROWS: [entry: string, decision: Decision, leftOut?: Decision][] = [
   ["Type", "anew"],
   ["Version", "anew"], // The result says it at its start.
   ["Pages", "anew"],
@@ -26,15 +29,17 @@ const ROWS: [entry: string, decision: Decision][] = [
   ["Extensions", "kept"], // Only names additions to the standard.
   ["PageLayout", "kept"], // How the window shows pages at first.
   ["PageMode", "kept"], // Which list the window shows at first.
-  ["Threads", "kept"], // Each article names its own places on pages.
-  ["StructTreeRoot", "anew"], // Each tag names its own page. The order of the tags stays, and a notice says so.
+  ["Threads", "kept", "gone"], // Each article names its own places on pages, and leads from one page to the next.
+  // Each tag names its own page. The order of the tags stays, and a notice says so. One tag can describe many pages and lead to anything,
+  // so nobody can tell for sure what of the tree belongs to some pages only.
+  ["StructTreeRoot", "anew", "gone"],
   ["Metadata", "kept"], // Title, author and dates.
-  ["SpiderInfo", "kept"], // Where pages of the web came from.
-  ["PieceInfo", "kept"], // Private data of programs.
+  ["SpiderInfo", "kept", "gone"], // Where pages of the web came from.
+  ["PieceInfo", "kept", "gone"], // Private data of programs. Some store the whole document here once more.
   ["Requirements", "kept"], // What a program must be able to do.
   ["NeedsRendering", "kept"], // Only counts together with XFA, which is gone.
-  ["DSS", "kept"], // Certificates for signatures.
-  ["DPartRoot", "kept"], // Each part of a mailing names its own pages. When pages move, it goes with a notice.
+  ["DSS", "kept", "gone"], // Certificates for signatures.
+  ["DPartRoot", "kept", "gone"], // Each part of a mailing names its own pages. When pages move, it goes with a notice.
   ["Lang", "kept"],
   ["MarkInfo", "kept"], // Says that tags describe all content.
   ["OutputIntents", "kept"], // The colors for which the pages are made.
@@ -49,13 +54,13 @@ const ROWS: [entry: string, decision: Decision][] = [
   ["Names.Dests", "anew"],
   ["Names.EmbeddedFiles", "anew"],
   // Scripts find these by name.
-  ["Names.AP", "kept"],
-  ["Names.Pages", "kept"],
-  ["Names.Templates", "kept"],
-  ["Names.Renditions", "kept"],
-  ["Names.IDS", "kept"],
-  ["Names.URLS", "kept"],
-  ["Names.AlternatePresentations", "kept"],
+  ["Names.AP", "kept", "gone"],
+  ["Names.Pages", "kept", "gone"],
+  ["Names.Templates", "kept", "gone"],
+  ["Names.Renditions", "kept", "gone"],
+  ["Names.IDS", "kept", "gone"],
+  ["Names.URLS", "kept", "gone"],
+  ["Names.AlternatePresentations", "kept", "gone"],
   ["Names.JavaScript", "kept"], // Runs when the document opens.
 
   ["AcroForm", "anew"],
@@ -68,10 +73,13 @@ const ROWS: [entry: string, decision: Decision][] = [
   ["AcroForm.NeedAppearances", "kept"],
   ["AcroForm.XFA", "gone"],
 ];
-export const ENTRIES: ReadonlyMap<string, Decision> = new Map(ROWS);
+export const ENTRIES: ReadonlyMap<string, Decision> = new Map(ROWS.map(([entry, decision]) => [entry, decision]));
+/** The same for a result that does not have all pages. */
+export const LEFT_OUT: ReadonlyMap<string, Decision> = new Map(ROWS.map(([entry, decision, leftOut]) => [entry, leftOut ?? decision]));
 
-/** `strict`: pages stand elsewhere. */
-export const decisionOf = (entry: string, strict: boolean): Decision => ENTRIES.get(entry) ?? (strict ? "gone" : "kept");
+/** `strict`: pages stand elsewhere. `partial`: some of them are left out. */
+export const decisionOf = (entry: string, { strict, partial }: { strict: boolean; partial?: unknown }): Decision =>
+  (partial ? LEFT_OUT : ENTRIES).get(entry) ?? (strict ? "gone" : "kept");
 
 /**
  * All entries of a page in ISO 32000-2. None of them names a page by its position. Only `DPart` depends on the order of the
@@ -140,6 +148,40 @@ const KNOWN = new Map(Object.entries(WRITTEN).map(([part, keys]) => [part, new S
 /** Entries of the page tree that the result writes itself. */
 export const LEVEL_ENTRIES: ReadonlySet<PDFName> = new Set(WRITTEN.Pages.split(" ").map(name));
 
+/** Notes what is in a part and that this does not know. False when the part was looked at before. */
+const looker = (source: Source) => {
+  const found = new Set<string>();
+  const seen = new Set<PDFDict>();
+  const look = (part: keyof typeof WRITTEN, dict: PDFDict | undefined) => {
+    if (!dict || seen.has(dict)) return false;
+    seen.add(dict);
+    for (const [key] of source.entries(dict)) if (!KNOWN.get(part)!.has(source.nameOf(key))) found.add(`${part}.${source.nameOf(key)}`);
+    return true;
+  };
+  return { found, look };
+};
+/** What programs added to the lists of names and numbers. */
+const addedToLists = perSource(async (source: Source, pace: Pace) => {
+  const { catalog } = source;
+  const names = source.dict(catalog.get(name("Names")));
+  const { found, look } = looker(source);
+  const trees: readonly (readonly [keyof typeof WRITTEN, PDFObject | undefined])[] = [
+    ["PageLabels", catalog.get(name("PageLabels"))],
+    ["Names.Dests", names?.get(name("Dests"))],
+    ["Names.EmbeddedFiles", names?.get(name("EmbeddedFiles"))],
+  ];
+  for (const [part, tree] of trees) {
+    const open = [tree];
+    while (open.length > 0) {
+      const node = source.dict(open.pop());
+      if (look(part, node)) for (const kid of source.array(node!.get(name("Kids")))) open.push(kid);
+      if (pace.due) await pace.pause();
+    }
+    if (part === "PageLabels") for (const [, label] of source.tree(tree, "Nums")) look(part, source.dict(label));
+  }
+  return found;
+});
+
 /**
  * What programs added to such parts. The file keeps what they added to its list of bookmarks or to the top of its page tree if
  * `bookmarks` or `top` is set.
@@ -149,33 +191,10 @@ export const addedEntries = async (
   { bookmarks, top }: { bookmarks: boolean; top: boolean },
   pace: Pace,
 ): Promise<ReadonlySet<string>> => {
-  const found = new Set<string>();
-  const seen = new Set<PDFDict>();
-  const look = (part: keyof typeof WRITTEN, dict: PDFDict | undefined) => {
-    if (!dict || seen.has(dict)) return false;
-    seen.add(dict);
-    for (const [key] of source.entries(dict)) if (!KNOWN.get(part)!.has(source.nameOf(key))) found.add(`${part}.${source.nameOf(key)}`);
-    return true;
-  };
-  const { catalog } = source;
+  const { found, look } = looker(source);
   look("Trailer", source.trailer);
-  const root = source.dict(catalog.get(name("Pages")));
+  const root = source.dict(source.catalog.get(name("Pages")));
   for (const level of source.levels) if (!top || level !== root) look("Pages", level);
-  if (!bookmarks) look("Outlines", source.dict(catalog.get(name("Outlines"))));
-  const names = source.dict(catalog.get(name("Names")));
-  const trees = [
-    ["PageLabels", catalog.get(name("PageLabels"))],
-    ["Names.Dests", names?.get(name("Dests"))],
-    ["Names.EmbeddedFiles", names?.get(name("EmbeddedFiles"))],
-  ] as const;
-  for (const [part, tree] of trees) {
-    const open = [tree];
-    while (open.length > 0) {
-      const node = source.dict(open.pop());
-      if (look(part, node)) for (const kid of source.array(node!.get(name("Kids")))) open.push(kid);
-      if (pace.due) await pace.pause();
-    }
-  }
-  for (const [, label] of source.tree(trees[0][1], "Nums")) look("PageLabels", source.dict(label));
-  return found;
+  if (!bookmarks) look("Outlines", source.dict(source.catalog.get(name("Outlines"))));
+  return new Set([...found, ...(await addedToLists(source, pace))]);
 };

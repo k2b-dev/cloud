@@ -5,6 +5,7 @@ import { LocaleProvider } from "../src/intl/locale";
 import { Select } from "../src/v2/controls";
 import { Menu } from "../src/v2/menu";
 import { Dialog } from "../src/v2/overlays";
+import { SegmentedControl } from "../src/v2/segmented";
 import type { Calendar } from "../src/v2/time-calendar/calendar";
 import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
@@ -29,6 +30,10 @@ export type CalendarScene = {
   locale?: string;
   step?: TimeCalendarPlace["step"];
   date?: string;
+  /** Where the picture begins, as an address has it after someone rolled on. */
+  from?: string;
+  /** The page gives every place back it hears of, together with this, as one that remembers how tall an hour was. */
+  remembers?: Partial<TimeCalendarPlace>;
   /** Views that only draw days (`trial`), or the real ones. */
   views?: "trial" | "real";
   steps?: TimeCalendarProps["steps"];
@@ -67,6 +72,8 @@ export type CalendarScene = {
   answers?: number;
   /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
   manual?: boolean;
+  /** Shows a `SegmentedControl` above the calendar, to compare the slider with. */
+  segmented?: boolean;
 };
 
 /** A change that the page heard of, with its times on the clock of UTC. */
@@ -102,9 +109,13 @@ export type CalendarPage = {
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
   clock?: ManualClock;
+  /** The application wants to go there, so the page adds the next `go`. */
   setPlace: (place: TimeCalendarPlace) => void;
+  /** Only gives a place back, as an address or a store does. */
+  giveBack: (place: TimeCalendarPlace) => void;
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
+  setOmitted: (omitted: Record<string, number> | undefined) => void;
   setOpen: (id: string | undefined) => void;
   setWeekStart: (day: 0 | 1) => void;
   setSteps: (steps: TimeCalendarProps["steps"]) => void;
@@ -129,7 +140,8 @@ const spied = (entry: ViewEntry): ViewEntry => ({
   name: entry.name,
   view: (props) => {
     onMount(() => {
-      window.calendarPage.calendar = props.calendar;
+      // The first pictures for other sizes come after the one of the calendar itself, and each has a copy that is never measured.
+      if (props.calendar.measured() || !window.calendarPage.calendar) window.calendarPage.calendar = props.calendar;
     });
     return entry.view(props);
   },
@@ -137,17 +149,30 @@ const spied = (entry: ViewEntry): ViewEntry => ({
 const trial = trialViews.map(spied);
 const real = views.map(spied);
 
+const segments = [
+  { value: "rows", label: "Zeilen" },
+  { value: "cards", label: "Karten" },
+  { value: "board", label: "Tafel" },
+];
+
 export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const { scene } = props;
-  const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: scene.step ?? "week", date: scene.date ?? "2027-03-17" });
+  const [place, setPlace] = createSignal<TimeCalendarPlace>({
+    step: scene.step ?? "week",
+    date: scene.date ?? "2027-03-17",
+    ...(scene.from !== undefined && { from: scene.from }),
+    ...scene.remembers,
+  });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
+  const [omitted, setOmitted] = createSignal(scene.omitted);
   const [weekStart, setWeekStart] = createSignal(scene.weekStart);
   const [steps, setSteps] = createSignal(scene.steps);
   const clock = scene.manual ? manualClock() : undefined;
   const [open, setOpen] = createSignal(scene.open);
   const [creates, setCreates] = createSignal(true);
   const [there, setThere] = createSignal(true);
+  let go = 0;
   const page: CalendarPage = {
     places: [],
     known: place(),
@@ -159,12 +184,14 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     changes: [],
     heard: [],
     clock,
-    setPlace: (next) => {
+    setPlace: (next) => page.giveBack({ ...next, go: ++go }),
+    giveBack: (next) => {
       page.known = next;
       setPlace(next);
     },
     setLoad,
     setEvents,
+    setOmitted,
     setOpen,
     setWeekStart,
     setSteps,
@@ -234,7 +261,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         times={given() ? own(scene.times) : undefined}
         place={given() ? place() : own(page.known)}
         load={given() ? load() : undefined}
-        omitted={given() ? own(scene.omitted) : undefined}
+        omitted={given() ? omitted() : undefined}
         loadDay={given() ? own(loadDay) : undefined}
         open={given() ? open() : undefined}
         card={given() ? own(scene.card) : undefined}
@@ -257,6 +284,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
             ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
                 page.known = next;
                 page.places.push([next, history]);
+                if (scene.remembers) page.giveBack({ ...next, ...scene.remembers });
               })
             : undefined
         }
@@ -267,6 +295,9 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   );
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
+      <Show when={scene.segmented}>
+        <SegmentedControl label="Ansicht" value="cards" options={segments} />
+      </Show>
       <Show when={!scene.inside && !scene.twice}>
         <Frame />
       </Show>

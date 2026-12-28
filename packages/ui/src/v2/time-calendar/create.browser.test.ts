@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import type axeCore from "axe-core";
 import type { Page } from "playwright";
 import { browserName, launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
@@ -22,16 +20,8 @@ import {
   pull,
   toast,
 } from "../../../test/time-calendar-hand";
-import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
+import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
-
-declare global {
-  interface Window {
-    axe?: typeof axeCore;
-  }
-}
-
-const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 
 /** Creating an entry, in every way there is, and that nothing typed gets lost. */
 
@@ -452,27 +442,13 @@ test("the page creates on the day someone tapped, also when no click of the brow
 
 test("the window for something new and the menu pass axe, light and dark", async () => {
   await pages.open(week({ createKinds: ["event", "task"] }), WIDE, async (page) => {
-    await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
       await nextFrames(page);
       await page.waitForFunction(() =>
         document.getAnimations().every((animation) => animation.timeline !== document.timeline || animation.playState !== "running"),
       );
-      const found = await page.evaluate(async () => {
-        const result = await window.axe!.run(document.body, {
-          elementRef: true,
-          rules: { "label-content-name-mismatch": { enabled: false } },
-          resultTypes: ["violations"],
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-        });
-        // A short event is as low as its time.
-        const meant = ".k2-tcal-hours .k2-tcal-entry";
-        return result.violations.flatMap(({ id, nodes }) =>
-          nodes
-            .filter(({ element }) => !element?.closest(meant))
-            .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
-        );
-      });
+      // A short event is as low as its time.
+      const found = await axeFaults(page, ".k2-tcal-hours .k2-tcal-entry, .k2-tcal-more");
       expect({ state, found }).toEqual({ state, found: [] });
     };
     for (const theme of ["light", "dark"]) {

@@ -67,6 +67,8 @@ import {
   selectionIntersectsRange,
   treeOrDocChanged,
 } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import { splitTableLineCells, tableCellText } from "./_lib/table-cell";
 import { isNamedBlockHandle } from "./lib/named-blocks";
 import { applyLigatures } from "./ligatures";
@@ -157,7 +159,7 @@ const formulaCopyMessages = i18n.define({
 // Clipboard work and its timer therefore belong to the DOM lifetime.
 const formulaPreviewCopies = new WeakMap<HTMLElement, { timer?: number; destroyed: boolean }>();
 
-class FormulaPreviewWidget extends WidgetType {
+class FormulaPreviewWidget extends HtmlWidget {
   constructor(
     private text: string,
     private isError: boolean,
@@ -166,22 +168,20 @@ class FormulaPreviewWidget extends WidgetType {
     super();
   }
 
-  override toDOM() {
-    const span = document.createElement("span");
-    span.className = this.isError ? "cm-formula-preview cm-formula-preview-error" : "cm-formula-preview";
-    span.textContent = ` → ${this.text} `;
-
+  override html() {
+    const text = escapeHtml(` → ${this.text} `);
     // Errors aren't copyable — no sensible value to put on the clipboard.
-    if (this.isError) return span;
+    if (this.isError) return `<span class="cm-formula-preview cm-formula-preview-error">${text}</span>`;
+    const { copy } = formulaCopyMessages.resolve(this.locale ? [this.locale] : []).t;
+    return `<span class="cm-formula-preview" aria-live="polite" role="button" aria-label="${escapeHtml(copy)}" tabindex="0">${text}</span>`;
+  }
 
+  protected override connect(span: HTMLElement) {
+    if (this.isError) return;
     const valueText = this.text;
     const copyState: { timer?: number; destroyed: boolean } = { destroyed: false };
     formulaPreviewCopies.set(span, copyState);
     const messages = formulaCopyMessages.resolve(this.locale ? [this.locale] : []).t;
-    span.setAttribute("aria-live", "polite");
-    span.setAttribute("role", "button");
-    span.setAttribute("aria-label", messages.copy);
-    span.tabIndex = 0;
     span.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
@@ -221,8 +221,6 @@ class FormulaPreviewWidget extends WidgetType {
           span.textContent = ` → ${valueText} · ${messages.failed} `;
         });
     });
-
-    return span;
   }
 
   override destroy(dom: HTMLElement) {
@@ -311,8 +309,7 @@ class TableWidget extends WidgetType {
     const container = document.createElement("div");
     container.className = "cm-table-widget";
     container.setAttribute("contenteditable", "false");
-    container.innerHTML = renderTable(this.data, this.presentation);
-    applyLigatures(container);
+    container.innerHTML = applyLigatures(renderTable(this.data, this.presentation));
     container.onmousedown = (event) => {
       const wrap = event.target;
       if (wrap instanceof HTMLElement && wrap.matches(".md-table-wrap")) {

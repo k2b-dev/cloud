@@ -8,6 +8,7 @@ import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { app } from "../config";
+import { migrateS3Store } from "../data/s3-store-migration";
 import * as maintenance from "../maintenance-schedule";
 import type { UserFilesCall } from "./activity";
 import { readConfiguration, resetConfiguration, writeConfiguration } from "./configuration";
@@ -104,6 +105,8 @@ suite("Files configuration security audit", () => {
     await sql`CREATE SCHEMA settings`.simple();
     await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now())`.simple();
     await migrateAudit();
+    await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
+    await migrateS3Store();
     // A transactional witness lets resets prove their xmin after the source row has been deleted.
     await sql`CREATE TABLE settings.configuration_test_deletions(key text NOT NULL)`.simple();
     await sql`CREATE FUNCTION settings.capture_configuration_test_deletion() RETURNS trigger LANGUAGE plpgsql AS $$
