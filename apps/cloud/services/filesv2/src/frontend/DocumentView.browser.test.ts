@@ -13,7 +13,7 @@ import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
 // An open document takes the whole workspace of Files (#7036): no sidebar, head or menu of Files, one way back at every
 // moment, and the list as it was afterwards. A stand-in answers the messages of the office editor; like the real one it
-// shows its own close button only once it has loaded, and none on a phone.
+// shows its own close button only once it has loaded, none on a phone, and it adds entries of its own to the history.
 // With CLOUD_FILES_PAGES_SHOTS set to a folder, the pictures stay there.
 const shots = process.env.CLOUD_FILES_PAGES_SHOTS;
 const { default: Workspace } = await import("./Workspace.island");
@@ -33,14 +33,15 @@ const file = (name: string, size = 48_000): FileEntry => ({
   actions: { write: true, move: true, share: true },
 });
 const documents = ["Bericht.odt", "Kalkulation.ods", "Vortrag.odp", "Notizen.md", "Vorlage.odt", "Gesperrt.odt"];
-/** The list by name: drawings, then the documents, which so stand beyond the first page. */
-const items = [...Array.from({ length: 40 }, (_, index) => file(`Aufmaß ${String(index + 10)}.pdf`)), ...documents.map((n) => file(n))];
+const drawings = (name: string) => Array.from({ length: 40 }, (_, index) => file(`${name} ${String(index + 10)}.pdf`));
+/** The list by name, the documents between drawings: they stand beyond the first page in either direction. */
+const items = [...drawings("Aufmaß"), ...documents.map((n) => file(n)), ...drawings("Zeichnung")];
 const readOnly = (name: string) => name === "Vorlage.odt";
 
 const listing = (url: URL): DirectoryView => {
   const needle = url.searchParams.get("q")?.toLowerCase() ?? "";
   const found = items.filter((item) => item.name.toLowerCase().includes(needle));
-  if (url.searchParams.get("direction") === "desc") found.reverse();
+  if (url.searchParams.get("order") === "desc") found.reverse();
   const pages = Number(url.searchParams.get("pages") ?? 1);
   // the server's page holds every loaded page; a call of the mounted page asks for the one after its cursor
   const after = url.searchParams.get("after");
@@ -126,6 +127,8 @@ const officeEditor = `<!doctype html><meta charset="utf-8"><body style="margin:0
     post("App_LoadingStatus", { Status: "Document_Loaded" });
   };
   window.release = load;
+  // as the real editor does while it loads, also without a touch of the person
+  for (let step = 1; step <= 3; step++) history.pushState(step, "", "#step" + step);
   post("App_LoadingStatus", { Status: "Frame_Ready" });
 </script>`;
 
@@ -185,7 +188,8 @@ const visit = async (page: Page, address: string) => {
   await mount(page);
 };
 const search = (page: Page) => new URL(page.url()).search;
-const historyLength = (page: Page) => page.evaluate(() => history.length);
+/** Where the page stands in its own history; the editor's frame does not count here. */
+const historyIndex = (page: Page) => page.evaluate(() => window.navigation.currentEntry!.index);
 const scroller = (page: Page) => page.locator(".filesv2-browser__scroll");
 const row = (page: Page, name: string) => page.locator('[role="row"]', { hasText: name }).first();
 /** Opens a document from the list: a double click, on a phone a tap and "Edit" in the file's details. */
@@ -225,28 +229,63 @@ const escapeKeepsIt = async (page: Page) => {
   expect(page.url()).toBe(before);
 };
 
-/** Opens the list's second page sorted, scrolls down and remembers what the list shows. */
+/** An order that is not the default, and a type filter. */
+const SORTED = { sort: "name", order: "desc", type: "files" };
+const rowNames = (page: Page) => page.locator('.filesv2-browser__scroll [role="row"]').allTextContents();
+/** Opens the list's second page, scrolls down and remembers what the list shows. */
 const scrolledList = async (page: Page, name: string) => {
   await page.getByRole("button", { name: /Mehr laden/ }).click();
   await row(page, name).waitFor();
   await row(page, name).scrollIntoViewIfNeeded();
   await settled(page);
-  return { search: search(page), top: await scroller(page).evaluate((element) => element.scrollTop) };
+  return { search: search(page), rows: await rowNames(page), top: await scroller(page).evaluate((element) => element.scrollTop) };
 };
+type List = Awaited<ReturnType<typeof scrolledList>>;
 /**
- * The list is back as it was: the same pages, sort and scroll position, with the file selected. A phone returns to the
- * selected file's details, from where the document was opened, and the list stands behind them.
+ * The list is back as it was: the same address, order, pages and scroll position, with the file selected. A phone
+ * returns to the selected file's details, from where the document was opened, and the list stands behind them.
  */
-const expectSameList = async (page: Page, name: string, list: { search: string; top: number }, phone: boolean) => {
+const expectSameList = async (page: Page, name: string, list: List, phone: boolean) => {
   await page.waitForFunction(() => !location.search.includes("view=edit"));
-  expect(new URLSearchParams(search(page)).get("pages")).toBe("2");
-  expect(new URLSearchParams(search(page)).get("file")).toBe(`${folderPath}/${name}`);
+  const now = new URLSearchParams(search(page));
+  for (const [key, value] of new URLSearchParams(list.search)) if (key !== "file") expect([key, now.get(key)]).toEqual([key, value]);
+  expect([now.get("order"), now.get("type"), now.get("pages")]).toEqual(["desc", "files", "2"]);
+  expect(now.get("file")).toBe(`${folderPath}/${name}`);
   if (phone) {
     await page.getByRole("button", { name: "Bearbeiten", exact: true }).waitFor();
     await leaveDetails(page);
   } else expect(await row(page, name).getAttribute("aria-selected")).toBe("true");
   await row(page, name).waitFor();
+  expect(await rowNames(page)).toEqual(list.rows);
   await page.waitForFunction((top) => Math.abs(document.querySelector(".filesv2-browser__scroll")!.scrollTop - top) <= 1, list.top);
+};
+/** The editor's own close button, and on a phone, where it has none, the folder in the shell's bar. */
+const pressWayBack = (page: Page, phone: boolean) =>
+  phone ? page.locator(".layout-header-up").click() : page.frameLocator(frame).getByRole("button", { name: "Dokument schließen" }).click();
+/** Opens a document from the sorted list and waits until its editor has loaded. */
+const openLoaded = async (page: Page, name: string, phone: boolean) => {
+  await visit(page, addressOf(SORTED));
+  const list = await scrolledList(page, name);
+  await openFromList(page, name, phone);
+  await page.frameLocator(frame).locator("#bar").waitFor();
+  await page
+    .frameLocator(frame)
+    .locator("body")
+    .evaluate(() => (window as unknown as { release(): void }).release());
+  await back(page).waitFor({ state: "detached" });
+  return list;
+};
+/**
+ * Back in the browser steps through the entries the editor added before it reaches the page: a page hears nothing of
+ * those steps. Three of them here, then one for the document.
+ */
+const backUntilLeft = async (page: Page) => {
+  for (let press = 1; press <= 4; press++) {
+    expect(new URL(page.url()).searchParams.get("view")).toBe("edit");
+    await page.evaluate(() => history.back());
+    await settled(page);
+  }
+  await page.waitForFunction(() => !location.search.includes("view=edit"));
 };
 /** A phone's way from a file's details to the list behind them: the link that names the folder. */
 const leaveDetails = (page: Page) => page.getByRole("link", { name: folderPath, exact: true }).first().click();
@@ -258,11 +297,11 @@ for (const [width, height] of WIDTHS) {
       test(`${name} takes the whole workspace and closing returns to the list as it was`, async () => {
         const { page, context, errors, loads } = await open(width, height);
         try {
-          await visit(page, addressOf({ sort: "name", direction: "asc" }));
+          await visit(page, addressOf(SORTED));
           const list = await scrolledList(page, name);
           expect(list.top).toBeGreaterThan(200);
           await shoot(page, `list-${name}`, width);
-          const entries = await historyLength(page);
+          const at = await historyIndex(page);
           await openFromList(page, name, phone);
           await page.frameLocator(frame).locator("#bar").waitFor();
           // while it loads: the one way back is Cloud's
@@ -282,13 +321,11 @@ for (const [width, height] of WIDTHS) {
           await escapeKeepsIt(page);
           expect(loads).toHaveLength(1);
           await shoot(page, `open-${name}`, width);
-          // the editor's own button, and on a phone, where it has none, the folder in the shell's bar
-          if (phone) await page.locator(".layout-header-up").click();
-          else await close.click();
+          await pressWayBack(page, phone);
           await expectSameList(page, name, list, phone);
           expect(await page.title()).toBe(folderPath);
-          // one entry for the document, none for closing it: Back now leaves the folder's view, not into the document
-          expect(await historyLength(page)).toBe(entries + 1);
+          // closing added no entry: the page stands at the list's own one, and Back leaves the folder's view
+          expect(await historyIndex(page)).toBe(at);
           await page.goBack();
           expect(search(page)).not.toContain("view=edit");
           expect(errors).toEqual([]);
@@ -301,11 +338,8 @@ for (const [width, height] of WIDTHS) {
     test("Back in the browser does what closing does, and a reload keeps the document open", async () => {
       const { page, context, errors, loads } = await open(width, height);
       try {
-        await visit(page, addressOf({ sort: "name", direction: "asc" }));
-        const list = await scrolledList(page, "Bericht.odt");
-        await openFromList(page, "Bericht.odt", phone);
-        await page.frameLocator(frame).locator("#bar").waitFor();
-        await page.goBack();
+        const list = await openLoaded(page, "Bericht.odt", phone);
+        await backUntilLeft(page);
         await expectSameList(page, "Bericht.odt", list, phone);
         await page.goForward();
         await page.locator(frame).waitFor();
@@ -314,11 +348,10 @@ for (const [width, height] of WIDTHS) {
         await page.locator(frame).waitFor();
         await expectWholeWorkspace(page);
         expect(await page.title()).toBe("Bericht.odt");
-        const entries = await historyLength(page);
         await back(page).click();
+        await page.waitForFunction(() => !location.search.includes("view=edit"));
+        if (phone) await leaveDetails(page);
         await row(page, "Bericht.odt").waitFor();
-        expect(search(page)).not.toContain("view=edit");
-        expect(await historyLength(page)).toBe(entries);
         expect(loads.length).toBeGreaterThan(0);
         expect(errors).toEqual([]);
       } finally {
@@ -356,14 +389,14 @@ for (const [width, height] of WIDTHS) {
         await expectWholeWorkspace(page);
         // opened only to read: the same frame and the same way back
         await back(page).waitFor();
-        const entries = await historyLength(page);
+        const at = await historyIndex(page);
         // on a phone the shell's bar leads up to the folder; from a large screen on the page has its own button
         if (phone) await page.locator(".layout-header-up").click();
         else await back(page).click();
         await page.waitForFunction(() => !location.search.includes("view=edit"));
         expect(new URLSearchParams(search(page)).get("file")).toBe(`${folderPath}/Vorlage.odt`);
         expect(search(page)).not.toContain("view=edit");
-        expect(await historyLength(page)).toBe(entries);
+        expect(await historyIndex(page)).toBe(at);
         // the folder itself; "Vorlage.odt" stands on its second page
         if (phone) await leaveDetails(page);
         await page.getByRole("button", { name: /Mehr laden/ }).waitFor();
@@ -384,6 +417,9 @@ for (const [width, height] of WIDTHS) {
         await page.getByText("Die Ablage ist nicht erreichbar.").filter({ visible: true }).first().waitFor();
         expect(search(page)).not.toContain("view=edit");
         await visit(page, documentAddress("Gesperrt.odt"));
+        await page.getByRole("button", { name: "Erneut versuchen" }).click();
+        await settled(page);
+        expect(search(page)).toContain("view=edit");
         await page.getByRole("button", { name: "Erneut versuchen" }).waitFor();
         await expectWholeWorkspace(page);
         await shoot(page, "failure", width);
@@ -400,7 +436,7 @@ for (const [width, height] of WIDTHS) {
     test("a Markdown document asks before Back and before closing drop what was typed", async () => {
       const { page, context, errors } = await open(width, height);
       try {
-        await visit(page, addressOf({ sort: "name", direction: "asc" }));
+        await visit(page, addressOf(SORTED));
         const list = await scrolledList(page, "Notizen.md");
         await openFromList(page, "Notizen.md", phone);
         const editor = page.getByRole("textbox", { name: "Notizen.md" });
@@ -463,7 +499,7 @@ for (const [width, height] of WIDTHS) {
       // the storage takes the file and never answers: the upload stays running
       await page.route("https://files.test/api/filesv2/bases/*/uploads", () => {});
       await page.clock.install({ time: fixtureNow });
-      await visit(page, addressOf({ sort: "name", direction: "asc" }));
+      await visit(page, addressOf(SORTED));
       await page.getByRole("button", { name: /Mehr laden/ }).click();
       await row(page, "Bericht.odt").waitFor();
       await page
@@ -495,3 +531,87 @@ for (const [width, height] of WIDTHS) {
     }
   }, 60_000);
 }
+
+for (const [width, height] of WIDTHS) {
+  const phone = width < 600;
+  describe(`at ${width} px, when the list is not simply there`, () => {
+    for (const way of ["the way back", "Back in the browser"]) {
+      const leave = (page: Page) => (way === "the way back" ? pressWayBack(page, phone) : backUntilLeft(page));
+
+      test(`a slow list after ${way} shows that it is on its way, and a second press changes nothing`, async () => {
+        const { page, context, errors } = await open(width, height);
+        try {
+          const list = await openLoaded(page, "Bericht.odt", phone);
+          const held = Promise.withResolvers<void>();
+          await page.route("https://files.test/api/filesv2/bases/*/entries**", async (route) => {
+            await held.promise;
+            await route.fallback();
+          });
+          await leave(page);
+          await page.getByText("Dateien werden geladen").waitFor();
+          const address = page.url();
+          // the second press: the shell's bar stays free, and the editor's own button is covered but can still report
+          if (phone) await page.locator(".layout-header-up").click();
+          else
+            await page
+              .frameLocator(frame)
+              .locator("body")
+              .evaluate(() => parent.postMessage(JSON.stringify({ MessageId: "UI_Close" }), "*"));
+          await settled(page);
+          expect(page.url()).toBe(address);
+          held.resolve();
+          await expectSameList(page, "Bericht.odt", list, phone);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+      for (const [status, message] of [
+        [404, "Dieses Verzeichnis fehlt."],
+        [503, "Die Ablage ist derzeit nicht erreichbar."],
+      ] as const) {
+        test(`a folder that answers ${status} still closes the document by ${way}, and "Erneut versuchen" brings the list`, async () => {
+          const { page, context, errors } = await open(width, height);
+          try {
+            const list = await openLoaded(page, "Bericht.odt", phone);
+            // a folder that is gone, or a storage that answers nothing at all
+            const pattern = status === 404 ? "https://files.test/api/filesv2/bases/*/entries**" : "https://files.test/api/filesv2/**";
+            await page.route(pattern, (route) =>
+              route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ message: "x", code: "unavailable" }) }),
+            );
+            await leave(page);
+            await page.getByText(message).waitFor();
+            expect(search(page)).not.toContain("view=edit");
+            await page.unroute(pattern);
+            await page.getByRole("link", { name: "Erneut versuchen" }).click();
+            // a phone comes back to the selected file's details, with the list behind them
+            if (phone) {
+              await page.getByRole("button", { name: "Bearbeiten", exact: true }).waitFor();
+              await leaveDetails(page);
+            }
+            await row(page, "Bericht.odt").waitFor();
+            expect(await rowNames(page)).toEqual(list.rows);
+            expect(new URLSearchParams(search(page)).get("order")).toBe("desc");
+            expect(errors.filter((error) => !error.includes(String(status)))).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }, 60_000);
+      }
+    }
+  });
+}
+
+test("without the Navigation API one press still brings the list", async () => {
+  const { page, context, errors } = await open(1440, 900);
+  try {
+    await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
+    const list = await openLoaded(page, "Bericht.odt", false);
+    await pressWayBack(page, false);
+    await expectSameList(page, "Bericht.odt", list, false);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
