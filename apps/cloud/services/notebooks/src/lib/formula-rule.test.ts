@@ -88,6 +88,8 @@ const NAMES = [
   "Tom & Ada",
   "a < b",
   "&copy; Yew",
+  "Caf&eacute; &Omega;",
+  "&check; done &approx; 5",
   "2026-10-12T09:30:00Z",
   "2026-10-12",
   "from 1.000",
