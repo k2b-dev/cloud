@@ -147,7 +147,7 @@ const endIdleFamily = async (sid: string, timeoutSeconds: number, query: typeof 
     UPDATE auth.session_families
     SET revoked_at = COALESCE(revoked_at, now()), revocation_reason = COALESCE(revocation_reason, 'idle')
     WHERE sid = ${sid}::uuid
-      AND (revoked_at IS NOT NULL OR last_input_at <= now() - ${timeoutSeconds} * interval '1 second')
+      AND (revoked_at IS NOT NULL OR last_input_at <= statement_timestamp() - ${timeoutSeconds} * interval '1 second')
     RETURNING sid
   `;
   return Boolean(ended);
@@ -166,7 +166,8 @@ const checkIdle = async (
   return { ended: false, idle: { remainingSeconds: Math.max(0, Math.floor(timeoutSeconds - idleSeconds)), timeoutSeconds } };
 };
 
-// Both projections use the same live validity checks. Neither caches authorization.
+// Both projections use the same live validity checks. Neither caches authorization. In a transaction now() is its
+// beginning, so the times are compared with the statement's.
 const loadSessionRow = async (
   params: SessionUserParams,
   projection: SQLQuery,
@@ -176,7 +177,7 @@ const loadSessionRow = async (
   const [row] = await query<DbRow[]>`
     SELECT ${projection}, sf.pwa_device_id AS pwa_device_id,
       ${reservedSessionMethodBlockedSql("u", "sf")} AS reserved_method_blocked,
-      EXTRACT(EPOCH FROM now() - sf.last_input_at)::float8 AS idle_seconds, (
+      EXTRACT(EPOCH FROM statement_timestamp() - sf.last_input_at)::float8 AS idle_seconds, (
       SELECT value FROM settings.entries WHERE key = 'user.category.' ||
         CASE WHEN u.provider = 'ipa' THEN 'freeipa' WHEN u.profile = 'guest' THEN 'guest' ELSE 'login' END || '.enabled'
     ) AS category_enabled
@@ -189,7 +190,7 @@ const loadSessionRow = async (
       AND sf.auth_epoch = ${params.authEpoch}
       AND u.auth_epoch = ${params.authEpoch}
       AND sf.revoked_at IS NULL
-      AND sf.expires_at > now()
+      AND sf.expires_at > statement_timestamp()
       AND NOT ${accountLockedSql(sql`u.id`)}
       AND (${params.allowPendingLegalConsent === true} OR NOT sf.legal_pending)
   `;

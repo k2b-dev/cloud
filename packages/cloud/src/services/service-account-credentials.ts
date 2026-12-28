@@ -8,7 +8,7 @@ import { isAccountExpired } from "./account-model";
 import { accounts } from "./accounts";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
 import { audit } from "./audit";
-import { isUniqueViolation, toPgTextArray } from "./postgres";
+import { isUniqueViolation, requireReadCommitted, toPgTextArray } from "./postgres";
 import {
   type ServiceAccount,
   type StandaloneServiceAccountKind,
@@ -1050,34 +1050,38 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
 };
 
 /**
- * Whether an API key that was verified before still works: neither revoked nor expired, its service account active, and
- * the person behind a personal key neither locked nor expired. It reads on `db`, so a transaction can ask before it commits.
+ * Whether an API key that was verified before still works, by the same rules as `authenticateApiToken`: only the secret
+ * is not needed again. It reads on `db`, so a READ COMMITTED transaction can ask before it commits.
  */
-export const isApiTokenCurrent = async (credentialId: string, db: SQL = sql): Promise<boolean> => {
+export const isApiTokenCurrent = async (credentialId: string, db: SQL): Promise<boolean> => {
   const [row] = await db<
     {
+      isolation: string;
       kind: ServiceAccount["kind"];
       id: string | null;
+      uid: string;
       provider: User["provider"];
       profile: User["profile"];
       account_expires: Date | null;
     }[]
   >`
-    SELECT sa.kind, du.id, du.provider, du.profile, du.account_expires
+    SELECT current_setting('transaction_isolation') AS isolation, sa.kind, du.id, du.uid, du.provider, du.profile, du.account_expires
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     LEFT JOIN auth.users du ON du.id = sa.delegated_user_id
     WHERE c.id = ${credentialId}::uuid AND c.kind = 'api_token' AND c.status = 'active' AND sa.status = 'active'
       AND (c.expires_at IS NULL OR c.expires_at > statement_timestamp())`;
   if (!row) return false;
+  requireReadCommitted(row.isolation);
+  if (!serviceAccountMayHoldCredentials(row.kind)) return false;
   if (row.id === null) return row.kind !== "user_delegated";
+  if (hasReservedEmergencyUid(row)) return false;
   if (isAccountExpired(row.account_expires?.toISOString() ?? null)) return false;
   return isAccountAllowed({ id: row.id, provider: row.provider, profile: row.profile }, db);
 };
 
 export const serviceAccountCredentials = {
   isApiToken,
-  isApiTokenCurrent,
   getOrCreateUserDelegatedServiceAccount,
   createApiToken,
   createUserApiToken,

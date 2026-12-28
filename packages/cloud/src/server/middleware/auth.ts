@@ -16,12 +16,13 @@ import {
 } from "../../contracts/shared";
 import { connections } from "../../runtime/connections";
 import { isAccountExpired } from "../../services/account-model";
+import { isAdmittedSourceCurrent } from "../../services/identity/nested-invocation";
 import { isReservedWorkloadApiCredential } from "../../services/identity/workload-auth";
-import { type AuthenticatedOAuthToken, oauthTokens } from "../../services/oauth-tokens";
+import { oauthTokens } from "../../services/oauth-tokens";
 import { serviceAccountCredentials } from "../../services/service-account-credentials";
 import type { ServiceAccount } from "../../services/service-accounts";
 import { type AuthenticatedSession, isAppPagePath, type SessionIdle, type SessionKind, session } from "../../services/session";
-import { loadJwtSessionIdentity, oauthActingUser, oauthOpensAdministration } from "../../services/session/user";
+import { oauthActingUser, oauthOpensAdministration } from "../../services/session/user";
 import { createLoginRedirectUrl } from "../../shared/redirect";
 import { isAppSessionActor } from "../actor";
 import { hasCredentialScope } from "../credential-scope";
@@ -319,27 +320,6 @@ export const loadAuthenticatedActor = (
   return pending;
 };
 
-const isActorOfToken = (actor: RequestActor, current: AuthenticatedOAuthToken | null): boolean => {
-  if (!current) return false;
-  if (current.kind === "user") return actor.kind === "user" && current.user.id === actor.user.id;
-  return actor.kind === "service_account" && current.serviceAccount.id === actor.serviceAccount.id;
-};
-
-/** The state of a credential that this request has verified before, read on one connection and without its secret. */
-const isVerifiedCredentialCurrent = async (c: Context<AuthContext>, actor: RequestActor, db: SQL): Promise<boolean> => {
-  const proof = c.get("credentialProof");
-  if (!proof || proof.kind !== c.get("credentialKind")) return false;
-  if (proof.kind === "session") {
-    if (actor.kind !== "user" || proof.userId !== actor.user.id || Date.parse(proof.expiresAt) <= Date.now()) return false;
-    const identity = await loadJwtSessionIdentity(proof, db);
-    return identity !== null && !isAccountExpired(identity.accountExpires);
-  }
-  if (proof.kind === "api_key") return serviceAccountCredentials.isApiTokenCurrent(proof.credentialId, db);
-  const { exp } = proof.payload;
-  if (typeof exp !== "number" || exp * 1_000 <= Date.now()) return false;
-  return isActorOfToken(actor, await oauthTokens.resolveOAuthTokenActor(proof.payload, db));
-};
-
 /**
  * Re-checks the credential that admitted this request, past the per-request
  * cache, for a response that outlives its request such as a stream. True while
@@ -347,19 +327,25 @@ const isVerifiedCredentialCurrent = async (c: Context<AuthContext>, actor: Reque
  * `oauthAudience` the route admitted with. Invocation credentials are bound to
  * one call and always fail.
  *
- * A long change asks again before it commits: pass its transaction as `db`.
- * Everything is then read on that connection, because a second one could wait
- * for a pool whose connections all wait for the same. The token itself, with
- * its audience, was verified when the request was admitted.
+ * A long change asks again before it commits: pass its READ COMMITTED
+ * transaction as `db`; any other isolation level throws, because it would only
+ * see how things were when the transaction began. Everything is then read on
+ * that connection, because a second one could wait for a pool whose connections
+ * all wait for the same. The token itself, with its audience, was verified when
+ * the request was admitted, so `oauthAudience` cannot be passed along.
  */
 export const isRequestCredentialCurrent = async (
   c: Context<AuthContext>,
-  options: Pick<RoleOptions, "oauthAudience"> & { db?: SQL } = {},
+  options: (Pick<RoleOptions, "oauthAudience"> & { db?: undefined }) | { db: SQL; oauthAudience?: undefined } = {},
 ): Promise<boolean> => {
   const actor = c.get("actor");
   if (!actor) return false;
-  if (options.db) return isVerifiedCredentialCurrent(c, actor, options.db);
   const credentialKind = c.get("credentialKind");
+  if (options.db) {
+    const proof = c.get("credentialProof");
+    if (!proof || proof.kind !== credentialKind) return false;
+    return isAdmittedSourceCurrent({ proof, actor, bearer: session.getBearerToken(c) }, options.db);
+  }
   if (credentialKind === "session") {
     const token = c.get("sessionToken");
     if (!token || actor.kind !== "user") return false;
@@ -376,7 +362,10 @@ export const isRequestCredentialCurrent = async (
   }
   if (credentialKind === "oauth") {
     const expectedAudience = typeof options.oauthAudience === "function" ? await options.oauthAudience() : options.oauthAudience;
-    return isActorOfToken(actor, await oauthTokens.verifyAccessToken(bearer, expectedAudience));
+    const current = await oauthTokens.verifyAccessToken(bearer, expectedAudience);
+    if (!current) return false;
+    if (current.kind === "user") return actor.kind === "user" && current.user.id === actor.user.id;
+    return actor.kind === "service_account" && current.serviceAccount.id === actor.serviceAccount.id;
   }
   return false;
 };

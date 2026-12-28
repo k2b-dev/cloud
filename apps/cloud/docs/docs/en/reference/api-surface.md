@@ -163,8 +163,12 @@ for the permission, directory, binding, and audience boundaries.
 admitted a continuing request. It does not replace resource authorization.
 A change that takes long asks again before it commits, and passes its
 transaction: `isRequestCredentialCurrent(c, { db: tx })`. The check then uses no
-second connection. Ask `canUseApp(authority, app, { db: tx })` as well, because
-access to the application can end while the credential still works.
+second connection. The transaction must be READ COMMITTED; with any other
+isolation level the check throws, because it could not see what others committed
+meanwhile. `db` and `oauthAudience` exclude each other: the audience was checked
+when the request was admitted. A request that came through a capability always
+gets `false`, with and without `db`. Ask `canUseApp(authority, app, { db: tx })`
+as well, because access to the application can end while the credential still works.
 Studio machine API routes have been retired; see [Studio retirement](/en/docs/operations/studio-retirement).
 
 `ipCountry(ip: string): Promise<IpCountryResult>` and `DBIP_ATTRIBUTION` from
