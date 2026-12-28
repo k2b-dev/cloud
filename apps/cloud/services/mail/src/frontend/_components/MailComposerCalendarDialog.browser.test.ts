@@ -6,6 +6,7 @@ import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixtu
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
+import type { MailDraft } from "../../contracts";
 
 // The dialog that invites to an event: what it sends for each choice, that a new event is made once whatever fails
 // after it, that a failure keeps everything entered, and that nothing moves on the way. The test answers the APIs with
@@ -19,12 +20,12 @@ const views = [
   { width: 390, height: 844 },
 ];
 
-const buildHarness = async (): Promise<string> => {
+const buildHarness = async (file: string): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
   const build = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "MailComposerCalendarDialog.browser-harness.tsx")],
+    entrypoints: [resolve(import.meta.dir, file)],
     target: "browser",
     format: "iife",
     conditions: ["browser"],
@@ -77,11 +78,13 @@ const events: Record<string, ReturnType<typeof event>[]> = {
 
 let browser: Browser;
 let harness: string;
+let composer: string;
 let css: string;
 beforeAll(async () => {
-  [browser, harness, css] = await Promise.all([
+  [browser, harness, composer, css] = await Promise.all([
     launchBrowser(),
-    buildHarness(),
+    buildHarness("MailComposerCalendarDialog.browser-harness.tsx"),
+    buildHarness("MailComposerEditor.browser-harness.tsx"),
     appHostCss(resolve(import.meta.dir, "../../styles/app.css")),
   ]);
   if (shots) mkdirSync(shots, { recursive: true });
@@ -110,10 +113,7 @@ type Call = { path: string; body: unknown; request: string | undefined };
 /** What the test answers a request with instead of the usual answer; `true` when it did. */
 type Answer = (route: Route, path: string) => Promise<boolean>;
 
-const open = async (
-  view: { width: number; height: number },
-  options: { recipientCount?: number; locale?: "en" | "de"; answer?: Answer } = {},
-) => {
+const openPage = async (view: { width: number; height: number }, answer: Answer | undefined, script: "harness" | "composer") => {
   const context = await browser.newContext({
     viewport: view,
     isMobile: view.width < 600,
@@ -132,10 +132,11 @@ const open = async (
     const url = new URL(request.url());
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (url.pathname === "/styles.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
+    if (url.pathname === "/composer.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: composer });
     if (/^\/(fonts\/)?[\w.-]+\.(woff2|css)$/.test(url.pathname)) return route.fulfill({ path: join(ui, "dist", url.pathname) });
     if (request.method() !== "GET")
       calls.push({ path: url.pathname.replace(api, ""), body: request.postDataJSON(), request: request.headers()["x-request-id"] });
-    if (await options.answer?.(route, url.pathname.replace(api, ""))) return;
+    if (await answer?.(route, url.pathname.replace(api, ""))) return;
     if (url.pathname === `${api}/calendar-destinations`) return route.fulfill({ json: destinations });
     if (url.pathname === `${api}/calendar-events`) {
       if (request.method() === "GET") return route.fulfill({ json: events[url.searchParams.get("spaceId")!] });
@@ -148,10 +149,17 @@ const open = async (
       body:
         '<!doctype html><html lang="de" class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head>' +
-        '<body class="k2b-ui k2-ui" style="margin:0"><script src="/harness.js"></script></body></html>',
+        `<body class="k2b-ui k2-ui" style="margin:0"><div id="root"${script === "composer" ? ' style="position:fixed;inset:0;display:flex"' : ""}></div><script src="/${script}.js"></script></body></html>`,
     });
   });
   await page.goto(`${origin}/app/mail`);
+  return { page, calls, errors, close: () => context.close() };
+};
+const open = async (
+  view: { width: number; height: number },
+  options: { recipientCount?: number; locale?: "en" | "de"; answer?: Answer } = {},
+) => {
+  const { page, calls, errors, close } = await openPage(view, options.answer, "harness");
   await page.evaluate((value) => window.openCalendarInvitation(value), {
     locale: options.locale ?? ("de" as const),
     recipientCount: options.recipientCount ?? 2,
@@ -160,7 +168,7 @@ const open = async (
   await dialog.waitFor();
   await page.evaluate(() => document.fonts.ready);
   await settled(page);
-  return { page, dialog, calls, errors, close: () => context.close() };
+  return { page, dialog, calls, errors, close };
 };
 const shoot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
@@ -459,7 +467,7 @@ test("a key the server takes no more is replaced at once, but not silently where
       await dialog.getByRole("status").getByText(/\S/).first().waitFor();
       await attach.click();
       if ((answers as readonly string[]).includes("stop")) {
-        await dialog.getByRole("status").getByText("Empfänger oder Absender der Mail haben sich geändert.").waitFor();
+        await dialog.getByRole("status").getByText("Termin, Empfänger oder Absender der Mail haben sich geändert.").waitFor();
         expect(await dialog.getByText(attachAgain).count()).toBe(0);
         expect(calls).toHaveLength(2);
         await attach.click();
@@ -646,6 +654,342 @@ test("what the server cannot answer says so at its field with a way to try again
     await dialog.getByRole("button", { name: "Attach to the mail" }).click();
     await dialog.getByRole("status").getByText("Add at least one To or Cc recipient first.").waitFor();
     expect(calls).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+// The composer keeps what a dialog left open as long as the draft is open. This stands in for Mail and Spaces: one key
+// attaches one invitation for the same recipients, whatever became of its answers.
+const storedDraft: MailDraft = {
+  id: "Draft1",
+  mailboxId: "Box001",
+  conversationId: null,
+  intent: "new",
+  sourceMessageId: null,
+  derivedFromMessageId: null,
+  derivationKind: null,
+  quoteSource: null,
+  senderIdentityId: "Send01",
+  signatureTemplateId: null,
+  to: [{ name: null, address: "messe@example.test" }],
+  cc: [],
+  bcc: [],
+  subject: "Messestand",
+  body: "Hallo",
+  format: "markdown",
+  priority: "normal",
+  requestDeliveryReceipt: false,
+  requestReadReceipt: false,
+  attachments: [],
+  suggestion: false,
+  suggestedBy: null,
+  createdBy: { kind: "user", userId: "Usr001" },
+  lastEditedBy: { kind: "user", userId: "Usr001" },
+  lastEditedByDisplayName: "Ada",
+  recoveryCopyCount: 0,
+  revision: 1,
+  state: "draft",
+  deliveryClass: "normal",
+  createdAt: "2026-11-30T08:00:00.000Z",
+  updatedAt: "2026-11-30T08:00:00.000Z",
+};
+/** What happens to the answers of an invitation, one after the other: made without an answer, not made, or answered. */
+type Fate = "answer lost" | "never arrives" | "answered";
+const composerServer = (fates: Fate[], other: Answer = async () => false) => {
+  let draft = storedDraft;
+  let unread = 0;
+  const keys = new Map<string, string>();
+  const answer: Answer = async (route, path) => {
+    const method = route.request().method();
+    if (await other(route, path)) return true;
+    if (path.endsWith("/calendar-invitation")) {
+      const { itemId, idempotencyKey }: { itemId: string; idempotencyKey: string } = route.request().postDataJSON();
+      const fate = fates.shift() ?? "answered";
+      const sent = JSON.stringify([itemId, draft.to]);
+      if (keys.has(idempotencyKey) && keys.get(idempotencyKey) !== sent) {
+        await route.fulfill(refusals.otherInput);
+        return true;
+      }
+      if (fate !== "never arrives" && !keys.has(idempotencyKey)) {
+        keys.set(idempotencyKey, sent);
+        const attachment = {
+          id: `Attac${draft.attachments.length + 1}`,
+          filename: "invitation.ics",
+          contentType: "text/calendar; method=REQUEST; charset=utf-8",
+          byteLength: 900,
+          contentHash: String(draft.attachments.length).repeat(64),
+          position: draft.attachments.length,
+          createdAt: storedDraft.createdAt,
+        };
+        draft = { ...draft, attachments: [...draft.attachments, attachment], revision: draft.revision + 1 };
+      }
+      await route.fulfill(fate === "answered" ? { json: draft } : refusals.timeout);
+      return true;
+    }
+    if (path === "/drafts/Draft1" && method === "GET") {
+      if (unread > 0) {
+        unread -= 1;
+        await route.fulfill({ status: 503, json: { code: "app_unavailable" } });
+      } else await route.fulfill({ json: draft });
+      return true;
+    }
+    if (path === "/drafts/Draft1" && method === "PUT") {
+      const saved: { expectedRevision: number; draft: Partial<MailDraft> } = route.request().postDataJSON();
+      if (saved.expectedRevision !== draft.revision) await route.fulfill(refusals.draftChanged);
+      else {
+        draft = { ...draft, ...saved.draft, revision: draft.revision + 1 };
+        await route.fulfill({ json: draft });
+      }
+      return true;
+    }
+    if (path === "/drafts/Draft1/lease") {
+      const holder = { kind: "user", id: "Usr001", displayName: "Ada", avatarHash: null };
+      const expiresAt = "2026-11-30T20:00:00.000Z";
+      await route.fulfill({ json: { token: crypto.randomUUID(), holder, acquiredAt: storedDraft.createdAt, expiresAt } });
+      return true;
+    }
+    if (path.endsWith("/compose-preview")) {
+      await route.fulfill({ json: { html: "<p>Hallo</p>", text: "Hallo", formattingWarnings: [] } });
+      return true;
+    }
+    return false;
+  };
+  return {
+    answer,
+    draft: () => draft,
+    loseReads: (count: number) => {
+      unread = count;
+    },
+  };
+};
+const openComposer = async (view: { width: number; height: number }, answer: Answer) => {
+  const opened = await openPage(view, answer, "composer");
+  const { page } = opened;
+  await page.evaluate(
+    (serverDraft) =>
+      window.mountComposer({
+        locale: "de",
+        intent: "new",
+        signatureTemplateId: null,
+        serverTransport: true,
+        serverDraft,
+        calendar: true,
+      }),
+    storedDraft,
+  );
+  await page.locator('input[aria-label="Betreff"]:not(:disabled)').waitFor();
+  const dialog = page.getByRole("dialog", { name: "Termin einladen" });
+  const invite = async () => {
+    await page.evaluate(() => window.inviteFromComposer());
+    await dialog.getByRole("combobox", { name: "Termin", disabled: false }).waitFor();
+  };
+  const files = page.getByText("invitation.ics", { exact: true });
+  const attach = dialog.getByRole("button", { name: "An die Mail hängen" });
+  const cancel = async () => {
+    await dialog.getByRole("button", { name: "Abbrechen" }).click();
+    await dialog.waitFor({ state: "detached" });
+  };
+  return { ...opened, dialog, invite, files, attach, cancel };
+};
+const uncertain = "Es ist nicht sicher, ob die Einladung angehängt wurde.";
+
+for (const view of views) {
+  test(`at ${view.width} px the composer shows an invitation whose answer got lost, and the next dialog attaches no second one`, async () => {
+    const server = composerServer(["answer lost"]);
+    const { page, dialog, invite, files, attach, cancel, errors, close } = await openComposer(view, server.answer);
+    try {
+      await invite();
+      await attach.click();
+      await dialog.getByRole("status").getByText(uncertain).waitFor();
+      expect(await files.count()).toBe(0);
+      await cancel();
+      await files.waitFor();
+      await page.getByText("Die Einladung wurde an diesen Entwurf angehängt.").waitFor();
+      await shoot(page, `composer-after-cancel-${view.width}`);
+      await invite();
+      await attach.click();
+      await dialog.waitFor({ state: "detached" });
+      await settled(page);
+      expect(server.draft().attachments).toHaveLength(1);
+      expect(await files.count()).toBe(1);
+      // the composer goes on from the draft it read, so the next save is taken
+      await page.locator('input[aria-label="Betreff"]').fill("Messestand Halle 3");
+      await page.waitForResponse((response) => response.request().method() === "PUT" && response.ok());
+      expect(server.draft()).toMatchObject({ subject: "Messestand Halle 3", attachments: [{ filename: "invitation.ics" }] });
+      // attached for certain, the same event chosen again is a new wish
+      await invite();
+      await attach.click();
+      await dialog.waitFor({ state: "detached" });
+      expect(server.draft().attachments).toHaveLength(2);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  for (const arrives of [true, false])
+    for (const words of ["as they are", "typed again"])
+      test(`at ${view.width} px a new event whose answer got lost is made once over two dialogs, arrived=${arrives}, words ${words}`, async () => {
+        const spaces = calendar({ arrives });
+        const server = composerServer([], spaces.answer);
+        const { page, dialog, invite, attach, cancel, errors, close } = await openComposer(view, server.answer);
+        try {
+          const title = dialog.getByRole("textbox", { name: "Titel" });
+          await invite();
+          await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+          await title.fill("Aufbau");
+          await attach.click();
+          await dialog.getByRole("status").getByText("Es ist nicht sicher, ob der Termin angelegt wurde.").waitFor();
+          await cancel();
+          await invite();
+          await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+          expect(await title.inputValue()).toBe("Aufbau");
+          if (words === "typed again") {
+            await title.fill("");
+            await title.fill("Aufbau");
+          }
+          await attach.click();
+          await dialog.waitFor({ state: "detached" });
+          expect(spaces.made.map((event) => event.title)).toEqual(["Aufbau"]);
+          expect(server.draft().attachments).toHaveLength(1);
+          // this one is there for certain, so the next one with the same words is another event
+          await invite();
+          await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+          expect(await title.inputValue()).toBe("");
+          await title.fill("Aufbau");
+          await attach.click();
+          await dialog.waitFor({ state: "detached" });
+          await settled(page);
+          expect(spaces.made).toHaveLength(2);
+          expect(errors).toEqual([]);
+        } finally {
+          await close();
+        }
+      }, 60_000);
+}
+
+test("a new event that is there while its invitation got no answer is made once, and so is its invitation", async () => {
+  const spaces = calendar({ arrives: true });
+  const server = composerServer(["answer lost"], spaces.answer);
+  const { page, dialog, invite, files, attach, cancel, errors, close } = await openComposer(views[0]!, server.answer);
+  try {
+    const space = dialog.getByRole("combobox", { name: "Space" });
+    for (const says of ["Es ist nicht sicher, ob der Termin angelegt wurde.", uncertain, undefined]) {
+      await invite();
+      await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+      if (spaces.made.length === 0) {
+        await space.click();
+        await page.getByRole("option", { name: "Messe Leipzig" }).click();
+      }
+      expect(await space.innerText()).toContain("Messe Leipzig");
+      await dialog.getByRole("textbox", { name: "Titel" }).fill("Aufbau");
+      await attach.click();
+      if (!says) break;
+      await dialog.getByRole("status").getByText(says).waitFor();
+      await cancel();
+    }
+    await dialog.waitFor({ state: "detached" });
+    expect(spaces.made).toHaveLength(1);
+    expect(server.draft().attachments).toHaveLength(1);
+    expect(await files.count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("another event chosen on purpose after an answer that got lost gets an invitation of its own", async () => {
+  const spaces = calendar({ arrives: true });
+  const server = composerServer(["never arrives"], spaces.answer);
+  const { page, dialog, invite, files, attach, cancel, errors, close } = await openComposer(views[0]!, server.answer);
+  try {
+    await invite();
+    await attach.click();
+    await dialog.getByRole("status").getByText(uncertain).waitFor();
+    await cancel();
+    await settled(page);
+    expect(await files.count()).toBe(0);
+    await invite();
+    const picked = dialog.getByRole("combobox", { name: "Termin" });
+    expect(await picked.isDisabled()).toBe(false);
+    await picked.click();
+    await page.getByRole("option", { name: /^Abnahme Ladenbau/ }).click();
+    await attach.click();
+    await dialog.waitFor({ state: "detached" });
+    await files.waitFor();
+    expect(server.draft().attachments).toHaveLength(1);
+    // a new event with an unknown end that the person then picks from the calendar is known, too
+    await invite();
+    await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+    await dialog.getByRole("textbox", { name: "Titel" }).fill("Aufbau");
+    await attach.click();
+    await dialog.getByRole("status").getByText("Es ist nicht sicher, ob der Termin angelegt wurde.").waitFor();
+    await cancel();
+    await invite();
+    await picked.click();
+    await page.getByRole("option", { name: /^Aufbau/ }).click();
+    await attach.click();
+    await dialog.waitFor({ state: "detached" });
+    await invite();
+    await dialog.getByRole("radio", { name: "Neuer Termin" }).check();
+    await dialog.getByRole("textbox", { name: "Titel" }).fill("Abbau");
+    await attach.click();
+    await dialog.waitFor({ state: "detached" });
+    expect(spaces.made.map((event) => event.title)).toEqual(["Aufbau", "Abbau"]);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("other recipients after an answer that got lost: the person hears of the earlier invitation before a second one goes out", async () => {
+  const server = composerServer(["answer lost"]);
+  const { page, dialog, invite, files, attach, cancel, errors, close } = await openComposer(views[0]!, server.answer);
+  try {
+    await invite();
+    await attach.click();
+    await dialog.getByRole("status").getByText(uncertain).waitFor();
+    await cancel();
+    await files.waitFor();
+    const to = page.locator('input[role="combobox"]').first();
+    await to.fill("ladenbau@example.test");
+    await to.press("Enter");
+    await invite();
+    await attach.click();
+    await dialog.getByRole("status").getByText("Termin, Empfänger oder Absender der Mail haben sich geändert.").waitFor();
+    expect(server.draft().attachments).toHaveLength(1);
+    await attach.click();
+    await dialog.waitFor({ state: "detached" });
+    expect(server.draft().attachments).toHaveLength(2);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a draft that cannot be read again says so, and nothing more is attached before it was read", async () => {
+  const server = composerServer(["answer lost"]);
+  const { page, dialog, invite, files, attach, cancel, errors, close } = await openComposer(views[0]!, server.answer);
+  try {
+    await invite();
+    await attach.click();
+    await dialog.getByRole("status").getByText(uncertain).waitFor();
+    server.loseReads(2);
+    await cancel();
+    const unread = page.getByText("der Entwurf konnte nicht neu gelesen werden.");
+    for (const again of [true, false]) {
+      await unread.waitFor();
+      expect(await dialog.count()).toBe(0);
+      await page.getByRole("button", { name: "Schließen" }).last().click();
+      await unread.waitFor({ state: "detached" });
+      if (again) await page.evaluate(() => window.inviteFromComposer());
+    }
+    await invite();
+    await files.waitFor();
+    await cancel();
+    expect(server.draft().attachments).toHaveLength(1);
     expect(errors).toEqual([]);
   } finally {
     await close();

@@ -1,5 +1,5 @@
 import type { MailDraft } from "../../contracts";
-import { openMailComposerCalendarDialog } from "./MailComposerCalendarDialog";
+import { newCalendarInvitationTries, openMailComposerCalendarDialog } from "./MailComposerCalendarDialog";
 
 declare global {
   interface Window {
@@ -10,6 +10,8 @@ declare global {
 }
 
 window.calendarInvitations = [];
+/** One draft: what a dialog leaves open goes on in the next one, as in the composer. */
+const tries = newCalendarInvitationTries();
 
 window.openCalendarInvitation = ({ locale, recipientCount }) => {
   // Dialogs render outside the island and take the document's language, as in Cloud's pages.
@@ -19,5 +21,6 @@ window.openCalendarInvitation = ({ locale, recipientCount }) => {
     draftId: "Draft1",
     recipientCount,
     dateConfig: { locale, timeZone: "Europe/Berlin" },
+    tries,
   }).then((draft) => window.calendarInvitations.push(draft));
 };

@@ -181,8 +181,10 @@ export const mailComposerMessages = i18n.define({
         "The event is in the Space as you sent it first. Attach its invitation like this, or change the event in the Space before.",
       invitationAttachUnclear: "It is not certain that the invitation was attached.",
       invitationOnlyOne: "Try again: there will be only one.",
-      invitationPeopleChanged:
-        "The recipients or the sender of the mail have changed. Check its attachments: the invitation for those before may be there. Trying again attaches a new one.",
+      invitationChanged:
+        "The event, the recipients or the sender of the mail have changed. Check its attachments: the invitation from before may be there. Trying again attaches a new one.",
+      invitationDraftUnread:
+        "It is not certain that the invitation was attached, and the draft could not be read again. Reload the page and check the attachments.",
       event: "Event",
       attendeesDescription: "To and Cc recipients become attendees. Bcc recipients stay private.",
       calendarSource: "Which event?",
@@ -542,8 +544,10 @@ export const mailComposerMessages = i18n.define({
         "Der Termin steht so im Space, wie du ihn zuerst abgeschickt hast. Häng seine Einladung so an oder ändere ihn vorher im Space.",
       invitationAttachUnclear: "Es ist nicht sicher, ob die Einladung angehängt wurde.",
       invitationOnlyOne: "Versuche es noch einmal, sie entsteht nur einmal.",
-      invitationPeopleChanged:
-        "Empfänger oder Absender der Mail haben sich geändert. Prüfe ihre Anhänge: Die Einladung für die bisherigen kann schon dabei sein. Ein neuer Versuch hängt eine neue an.",
+      invitationChanged:
+        "Termin, Empfänger oder Absender der Mail haben sich geändert. Prüfe ihre Anhänge: Die Einladung von vorher kann schon dabei sein. Ein neuer Versuch hängt eine neue an.",
+      invitationDraftUnread:
+        "Es ist nicht sicher, ob die Einladung angehängt wurde, und der Entwurf konnte nicht neu gelesen werden. Lade die Seite neu und prüfe die Anhänge.",
       event: "Termin",
       attendeesDescription: "Adressen unter An und Cc werden eingeladen. Bcc-Adressen bleiben verborgen.",
       calendarSource: "Welcher Termin?",

@@ -34,12 +34,31 @@ const defaultRange = (): { startsAt: Date; endsAt: Date } => {
 
 type NewEvent = { spaceId: string; title: string; location?: string; startsAt: string; endsAt: string };
 const sameWords = (one: NewEvent, other: NewEvent) => JSON.stringify(one) === JSON.stringify(other);
-const isEvent = (event: CalendarEvent, sent: NewEvent) =>
+const sameEvent = (event: CalendarEvent, sent: NewEvent | CalendarEvent) =>
   event.spaceId === sent.spaceId &&
   event.title === sent.title &&
   (event.location ?? "") === (sent.location ?? "") &&
   Date.parse(event.startsAt) === Date.parse(sent.startsAt) &&
   Date.parse(event.endsAt) === Date.parse(sent.endsAt);
+
+/**
+ * What the tries for a draft may have left on the server. The composer keeps it as long as the draft is open, so a dialog
+ * that is opened again goes on with the same event and the same invitation instead of making a second one.
+ */
+export type CalendarInvitationTries = {
+  /** The ID of the new event, whatever its words: the server makes one event under it, never a second. */
+  eventRequest: string;
+  /** What went out under that ID and was made, or may have been: the event with other words than those on the screen, perhaps. */
+  sent: NewEvent[];
+  /** Whether the event is certainly there: other words are another event then. */
+  made: boolean;
+  /** The key of each invitation, by event: the server gives an invitation it made already back under it. */
+  invitations: Map<string, { event: CalendarEvent; key: string; maybeAttached: boolean }>;
+  /** An invitation may be in the draft without the composer showing it. */
+  unread: boolean;
+};
+const newEventRequest = () => ({ eventRequest: crypto.randomUUID(), sent: [], made: false });
+export const newCalendarInvitationTries = (): CalendarInvitationTries => ({ ...newEventRequest(), invitations: new Map(), unread: false });
 
 /** What a request that did not work leaves behind: its reason, and whether the server may have done it all the same. */
 const readOutcome = async (response: { status: number; clone: () => Pick<Response, "json"> } | undefined, fallback: string) => {
@@ -58,6 +77,7 @@ function MailComposerCalendarDialog(props: {
   draftId: string;
   recipientCount: number;
   dateConfig: DateContext;
+  tries: CalendarInvitationTries;
   close: (value: MailDraft | null) => void;
 }): JSX.Element {
   const locale = useLocale();
@@ -67,14 +87,16 @@ function MailComposerCalendarDialog(props: {
   /** A moment as the reader's clock shows it, "2026-11-30T14:00", and back. */
   const clockAt = (moment: Date) => dates.instantToZonedInput(moment, timeZone);
   const instantAt = (clock: string) => (clock ? dates.zonedDateTimeToInstant(clock, timeZone, { disambiguation: "compatible" }) : null);
-  const defaults = defaultRange();
+  // the words of an event that may be there already, so opening the dialog again asks for the same one
+  const before = props.tries.sent.at(-1);
+  const defaults = before ? { startsAt: new Date(before.startsAt), endsAt: new Date(before.endsAt) } : defaultRange();
   const [mode, setMode] = createSignal<"existing" | "create">("existing");
-  const [spaceId, setSpaceId] = createSignal("");
+  const [spaceId, setSpaceId] = createSignal(before?.spaceId ?? "");
   const [eventId, setEventId] = createSignal("");
   /** The new event once it is in the Space: it stays as it was made, only its invitation is still to come. */
   const [created, setCreated] = createSignal<CalendarEvent>();
-  const [title, setTitle] = createSignal("");
-  const [location, setLocation] = createSignal("");
+  const [title, setTitle] = createSignal(before?.title ?? "");
+  const [location, setLocation] = createSignal(before?.location ?? "");
   const [startsAt, setStartsAt] = createSignal(clockAt(defaults.startsAt));
   const [endsAt, setEndsAt] = createSignal(clockAt(defaults.endsAt));
   const typed = createTypedFields();
@@ -112,22 +134,28 @@ function MailComposerCalendarDialog(props: {
   });
   // nothing of the last Space while the next one's events load
   const events = createMemo(() => (eventQuery.loading() || eventQuery.error() ? [] : (eventQuery.data() ?? [])));
-  createEffect(() => setEventId(events()[0]?.id ?? ""));
+  // the event whose invitation is still open comes first
+  createEffect(() => setEventId((events().find((event) => props.tries.invitations.has(event.id)) ?? events()[0])?.id ?? ""));
 
-  // One ID for the event of this dialog, whatever its words: the server makes one event under it, never a second.
-  let eventRequest = crypto.randomUUID();
-  // What went out under that ID and may have been made: the event with other words than those on the screen, perhaps.
-  let maybeMade: NewEvent[] = [];
+  const found = (event: CalendarEvent, as: NewEvent) => {
+    Object.assign(props.tries, { sent: [as], made: true });
+    return { event, as };
+  };
   /** Makes the event, or finds the one an earlier try made; `as` is what was sent for it. */
   const createEvent = async (wanted: NewEvent, signal: AbortSignal, again = true): Promise<{ event: CalendarEvent; as: NewEvent }> => {
-    const versions = [wanted, ...maybeMade.filter((version) => !sameWords(version, wanted))];
+    const { tries } = props;
+    if (tries.made && !tries.sent.some((version) => sameWords(version, wanted))) Object.assign(tries, newEventRequest());
+    const versions = [wanted, ...tries.sent.filter((version) => !sameWords(version, wanted))];
     for (const version of versions) {
       const response = await apiClient.mailboxes[":mailboxId"]["calendar-events"]
-        .$post({ param: { mailboxId: props.mailboxId }, json: version }, { headers: { "X-Request-Id": eventRequest }, init: { signal } })
+        .$post(
+          { param: { mailboxId: props.mailboxId }, json: version },
+          { headers: { "X-Request-Id": tries.eventRequest }, init: { signal } },
+        )
         .catch(() => undefined);
-      if (response?.ok) return { event: await response.json(), as: version };
+      if (response?.ok) return found(await response.json(), version);
       const failure = await readOutcome(response, t().eventCreateFailed);
-      if (failure.maybeDone) maybeMade = [...maybeMade.filter((other) => !sameWords(other, version)), version];
+      if (failure.maybeDone) tries.sent = [...tries.sent.filter((other) => !sameWords(other, version)), version];
       if (failure.unanswered) throw new Error(t().eventCreateUnclear);
       // an earlier version was sent under this ID, so the next round asks for that one
       if (failure.code === "IDEMPOTENCY_CONFLICT") continue;
@@ -140,49 +168,67 @@ function MailComposerCalendarDialog(props: {
         .$get({ param: { mailboxId: props.mailboxId }, query: { spaceId: version.spaceId } }, { init: { signal } })
         .catch(() => undefined);
       if (!response?.ok) throw new Error(t().eventCreateUnclear);
-      const event = (await response.json()).find((candidate) => isEvent(candidate, version));
-      if (event) return { event, as: version };
+      const event = (await response.json()).find((candidate) => sameEvent(candidate, version));
+      if (event) return found(event, version);
     }
     if (!again) throw new Error(t().eventCreateUnclear);
-    eventRequest = crypto.randomUUID();
-    maybeMade = [];
+    Object.assign(tries, newEventRequest());
     return createEvent(wanted, signal, false);
   };
 
-  // One key per invitation: the server gives an invitation it made already back under it, so there is only one.
-  let invitation: { itemId: string; key: string } | undefined;
+  const madeHere = (event: CalendarEvent) => props.tries.sent.some((version) => sameEvent(event, version));
   /** An invitation that may be attached already: until that is certain, nothing else can be chosen, only the same again. */
   const [maybeAttached, setMaybeAttached] = createSignal(false);
-  const attachInvitation = async (itemId: string, signal: AbortSignal, again = true): Promise<MailDraft> => {
-    if (invitation?.itemId !== itemId) invitation = { itemId, key: crypto.randomUUID() };
+  const attachInvitation = async (event: CalendarEvent, signal: AbortSignal, again = true): Promise<MailDraft> => {
+    const { tries } = props;
+    /** The key is of no use any more. Where an invitation may be attached under it, the person decides about another one. */
+    const drop = (maybeAttached: boolean | undefined) => {
+      tries.invitations.delete(event.id);
+      setMaybeAttached(false);
+      if (maybeAttached) throw new Error(t().invitationChanged);
+    };
+    const earlier = tries.invitations.get(event.id);
+    // under its key the server would give back the invitation to the event as it was then
+    if (earlier && !sameEvent(event, earlier.event)) drop(earlier.maybeAttached);
+    const invitation = tries.invitations.get(event.id) ?? { event, key: crypto.randomUUID(), maybeAttached: false };
+    tries.invitations.set(event.id, invitation);
     const response = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"]["calendar-invitation"]
       .$post(
-        { param: { mailboxId: props.mailboxId, draftId: props.draftId }, json: { itemId, idempotencyKey: invitation.key } },
+        { param: { mailboxId: props.mailboxId, draftId: props.draftId }, json: { itemId: event.id, idempotencyKey: invitation.key } },
         { init: { signal } },
       )
       .catch(() => undefined);
-    if (response?.ok) return response.json();
+    if (response?.ok) {
+      tries.invitations.delete(event.id);
+      tries.unread = false;
+      // the next new event is another one, also with the same words
+      if (madeHere(event)) Object.assign(tries, newEventRequest());
+      return response.json();
+    }
     const failure = await readOutcome(response, t().invitationAttachFailed);
     // Only these two need a new key; under any other answer, such as a draft that changed, the old one finds the
     // invitation that is there. "Uncertain" is a key under which none was ever handed out, so none is attached.
     const used = failure.code === "IDEMPOTENCY_CONFLICT";
     if (used || failure.code === "IDEMPOTENCY_UNCERTAIN") {
-      invitation = undefined;
-      const attachedBefore = used && maybeAttached();
-      setMaybeAttached(false);
-      if (attachedBefore) throw new Error(t().invitationPeopleChanged);
-      if (again) return attachInvitation(itemId, signal, false);
+      drop(used && invitation.maybeAttached);
+      if (again) return attachInvitation(event, signal, false);
     }
-    if (failure.maybeDone) setMaybeAttached(true);
+    // an event that was deleted does not come back under its ID
+    if (response?.status === 404 && madeHere(event)) Object.assign(tries, newEventRequest());
+    if (failure.maybeDone) {
+      invitation.maybeAttached = true;
+      tries.unread = true;
+      setMaybeAttached(true);
+    }
     const reason = failure.unanswered ? t().invitationAttachUnclear : failure.message;
     throw new Error(maybeAttached() ? `${reason.replace(/[^.!?]$/, "$&.")} ${t().invitationOnlyOne}` : reason);
   };
-  const attachMutation = mutation.create<MailDraft, { startsAt: string; endsAt: string } | null>({
-    mutation: async (range, { abortSignal }) => {
-      if (!range) return attachInvitation(eventId(), abortSignal);
+  const attachMutation = mutation.create<MailDraft, CalendarEvent | { startsAt: string; endsAt: string }>({
+    mutation: async (input, { abortSignal }) => {
+      if ("id" in input) return attachInvitation(input, abortSignal);
       let event = created();
       if (!event) {
-        const wanted = { spaceId: spaceId(), title: title().trim(), location: location().trim() || undefined, ...range };
+        const wanted = { spaceId: spaceId(), title: title().trim(), location: location().trim() || undefined, ...input };
         const made = await createEvent(wanted, abortSignal);
         event = made.event;
         setCreated(event);
@@ -192,7 +238,7 @@ function MailComposerCalendarDialog(props: {
           throw new Error(t().eventMadeAsFirstSent);
         }
       }
-      return attachInvitation(event.id, abortSignal);
+      return attachInvitation(event, abortSignal);
     },
     onSuccess: (draft) => props.close(draft),
     onError: (cause) => setError(cause.message),
@@ -208,7 +254,11 @@ function MailComposerCalendarDialog(props: {
     setError(undefined);
     setTimeError(undefined);
     if (props.recipientCount === 0) return void setError(t().addToOrCc);
-    if (mode() === "existing") return void (await attachMutation.mutate(null));
+    if (mode() === "existing") {
+      const event = picked();
+      if (event) await attachMutation.mutate(event);
+      return;
+    }
     // a day without its time, or a time without its day, asks for the other part at its field
     if (!typed.check()) return;
     const start = instantAt(startsAt());
@@ -377,4 +427,5 @@ export const openMailComposerCalendarDialog = (params: {
   draftId: string;
   recipientCount: number;
   dateConfig: DateContext;
+  tries: CalendarInvitationTries;
 }): Promise<MailDraft | null> => openDialog<MailDraft | null>((close) => <MailComposerCalendarDialog {...params} close={close} />);

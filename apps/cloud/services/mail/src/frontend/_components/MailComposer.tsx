@@ -72,7 +72,7 @@ import { mailSharedDraftMessages } from "../../lib/draft-document-client";
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
 import { readApiError, readApiFailure } from "./api-response";
 import MailComposerAttachments from "./MailComposerAttachments";
-import { openMailComposerCalendarDialog } from "./MailComposerCalendarDialog";
+import { newCalendarInvitationTries, openMailComposerCalendarDialog } from "./MailComposerCalendarDialog";
 import MailComposerEditor from "./MailComposerEditor";
 import MailComposerHistory from "./MailComposerHistory";
 import MailComposerLarge from "./MailComposerLarge";
@@ -827,6 +827,24 @@ export default function MailComposer(props: {
     onCleanup(() => element.removeEventListener("keydown", sendOnShortcut, true));
   });
 
+  const calendarTries = newCalendarInvitationTries();
+  /** An invitation whose answer got lost may be in the draft: reads it again, so the person sees what is attached. */
+  const readCalendarInvitation = () =>
+    serializeDraftMutation(async () => {
+      const current = draft();
+      if (!current || disposed) return;
+      const response = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"]
+        .$get({ param: { mailboxId: props.mailboxId, draftId: current.id } })
+        .catch(() => undefined);
+      if (disposed) return;
+      if (!response?.ok) throw new Error(t().invitationDraftUnread);
+      const latest = await response.json();
+      const known = new Set(current.attachments.map((attachment) => attachment.id));
+      calendarTries.unread = false;
+      draftSession.acceptMutationDraft(latest);
+      if (latest.attachments.some((attachment) => !known.has(attachment.id) && attachment.contentType.startsWith("text/calendar")))
+        toast(t().invitationAddedDescription, { title: t().invitationAdded });
+    });
   const addCalendarInvitation = async () => {
     if (!editable() || !props.calendarIntegrationAvailable)
       throw new Error(statusMessage() || mailCommandMessages.resolve([locale()]).t.calendarUnavailable);
@@ -835,17 +853,20 @@ export default function MailComposer(props: {
     try {
       const currentDraft = await persist();
       if (!currentDraft) throw new Error(statusMessage());
+      // not read yet after the last time: nothing is attached before the person sees what is there
+      if (calendarTries.unread) await readCalendarInvitation();
       if (disposed) return;
       const updated = await openMailComposerCalendarDialog({
         mailboxId: props.mailboxId,
         draftId: currentDraft.id,
         recipientCount: parseMailRecipients(to()).length + parseMailRecipients(cc()).length,
         dateConfig: props.dateConfig,
+        tries: calendarTries,
       });
       if (updated && !disposed) {
         draftSession.acceptMutationDraft(updated);
         toast(t().invitationAddedDescription, { title: t().invitationAdded });
-      }
+      } else if (calendarTries.unread) await readCalendarInvitation();
     } catch (error) {
       await prompts.error(error instanceof Error ? error.message : t().invitationFailed);
     } finally {
