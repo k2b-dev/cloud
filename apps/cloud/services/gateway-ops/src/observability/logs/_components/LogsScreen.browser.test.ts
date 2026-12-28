@@ -150,8 +150,16 @@ const open = async (view: View, address: string, options: { locale?: string; sta
 };
 
 const listRequest = (request: { url(): string }) => new URL(request.url()).pathname.replace(/\/$/, "") === "/api/logging";
+/** Every drawn row's text, found and read in one step: a row that a table removes between two steps loses its line breaks (#6799). */
 const rowTexts = (tab: Page) =>
-  tab.locator('[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap), [data-k2-part="Table"] [role="row"]').allInnerTexts();
+  tab.evaluate(() =>
+    Array.from(
+      window.document.querySelectorAll<HTMLElement>(
+        '[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap), [data-k2-part="Table"] [role="row"]',
+      ),
+      (row) => row.innerText,
+    ),
+  );
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
