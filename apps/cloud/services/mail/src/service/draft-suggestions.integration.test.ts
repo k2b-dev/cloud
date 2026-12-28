@@ -336,6 +336,49 @@ suite("Mail service-account suggestions", () => {
     expect(await adoption(continued.id)).toBeNull();
   });
 
+  test("a person has the same drafts in the browser and with a key: a repeated request, the lease, and nothing without access", async () => {
+    const create = async (context: MailRequestContext, key: string, thread: Awaited<ReturnType<typeof conversation>>) => {
+      const origin = { kind: "compose" as const, input: input(thread) };
+      return drafts.materializeDraftSeed({
+        context,
+        mailboxId,
+        input: { idempotencyKey: key, origin, draft: editableInput(origin.input) },
+      });
+    };
+    for (const [first, second] of [
+      [owner, delegated],
+      [delegated, owner],
+    ] as const) {
+      const [thread, key] = [await conversation(), crypto.randomUUID()];
+      const draft = unwrap(await create(first, key, thread));
+      expect(unwrap(await create(second, key, thread)).id).toBe(draft.id);
+      // At the same moment they wait for each other.
+      const [other, otherKey] = [await conversation(), crypto.randomUUID()];
+      const together = await Promise.all([create(first, otherKey, other), create(second, otherKey, other)]);
+      expect(new Set(together.map((result) => unwrap(result).id)).size).toBe(1);
+      // The same key of somebody else is another request.
+      expect(unwrap(await create(gustav, key, await conversation())).id).not.toBe(draft.id);
+
+      const lease = { mailboxId, draftId: draft.id };
+      const { token } = unwrap(await acquireDraftLease({ context: first, ...lease }));
+      expect(unwrap(await acquireDraftLease({ context: second, ...lease })).token).toBe(token);
+      expect((await acquireDraftLease({ context: gustav, ...lease })).ok).toBeFalse();
+      unwrap(await save(draft, second, { body: "Continued" }));
+      unwrap(await releaseDraftLease({ context: second, ...lease, token }));
+
+      // Whose the draft is gives no right: without write access, neither of them gets it for the repeated request.
+      await sql`UPDATE auth.access SET permission = 'read' WHERE user_id = ${userId}::uuid`;
+      try {
+        for (const context of [first, second]) {
+          expect((await create(context, key, thread)).ok).toBeFalse();
+          expect((await acquireDraftLease({ context, ...lease })).ok).toBeFalse();
+        }
+      } finally {
+        await sql`UPDATE auth.access SET permission = 'admin' WHERE user_id = ${userId}::uuid`;
+      }
+    }
+  });
+
   test("GET draft and conversation drafts expose suggestion; REST PUT adopts", async () => {
     const draft = await suggest();
     const id = await publicDraftId(draft.id);

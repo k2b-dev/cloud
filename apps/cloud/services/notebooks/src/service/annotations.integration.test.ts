@@ -516,6 +516,19 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
       ["Changed in the browser", personContext],
     ] as const)
       expect((await annotations.mutate(note.shortId, id, { kind: "edit", body }, context)).ok).toBeTrue();
+    // Whose a comment is gives no right to the note.
+    const setAccess = (permission: "none" | "write") =>
+      sql`UPDATE auth.access SET permission = ${permission}::auth.permission_level WHERE user_id = ${user.id}::uuid`;
+    await setAccess("none");
+    try {
+      for (const context of [second, personContext]) {
+        expect((await annotations.create(note.shortId, input, context)).ok).toBeFalse();
+        expect((await annotations.list(note.shortId, { author: "me" }, context)).ok).toBeFalse();
+        expect((await annotations.mutate(note.shortId, id, { kind: "edit", body: "Without access" }, context)).ok).toBeFalse();
+      }
+    } finally {
+      await setAccess("write");
+    }
   });
   test("concurrent accepts apply once; retries and exact-range undo preserve unrelated text", async () => {
     const note = await noteFixture();

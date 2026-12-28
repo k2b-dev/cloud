@@ -485,6 +485,12 @@ suite("mail conversation action undo", () => {
         });
       for (const same of [second, context]) expect(await again(same)).toMatchObject({ ok: true, data: [{ id: row.commandId }] });
       expect(await again(stranger)).toMatchObject({ ok: false, error: { status: 409 } });
+      // Whose a command is gives no right to the mailbox.
+      const setAccess = (permission: "none" | "admin") => sql`UPDATE auth.access SET permission = ${permission}::auth.permission_level
+        WHERE user_id = ${userId}::uuid AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+      await setAccess("none");
+      for (const same of [second, context]) expect((await again(same)).ok).toBe(false);
+      await setAccess("admin");
       await serviceAccounts.setStatus({ id: first.actor.serviceAccount.id, status: "disabled" });
       // A stored Undo does not say whether the browser or a key asked, so the browser does not undo the move of a key yet.
       for (const other of [stranger, context])

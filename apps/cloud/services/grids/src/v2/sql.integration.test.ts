@@ -289,6 +289,9 @@ describe("Grids v2 SQL console", () => {
     }
     must(await deleteSaved(id, saved.id, ben.caller));
     expect(status(await getSaved(id, saved.id, second))).toBe(404);
+    // Whose a run is gives no right to the base.
+    await sql`DELETE FROM auth.access WHERE user_id = ${ben.user.id}::uuid`;
+    for (const caller of [second, ben.caller]) expect(status(await listRuns(id, caller))).not.toBe(200);
   });
 
   baseTest("the route answers an outcome, refuses a text over 16 KiB and keeps others out", async () => {

@@ -522,6 +522,12 @@ suite("mail collaboration backend", () => {
       expect(await edit(stranger)).toMatchObject({ ok: false, error: { status: 403 } });
       expect(await edit(second)).toMatchObject({ ok: true, data: { body: "Called back twice", canEdit: true } });
       expect(await edit(ownerContext, "Called back three times", 2)).toMatchObject({ ok: true, data: { canEdit: true } });
+      // Whose a comment is gives no right to the mailbox.
+      const setAccess = (permission: "read" | "admin") => sql`UPDATE auth.access SET permission = ${permission}::auth.permission_level
+        WHERE user_id = ${owner.id}::uuid AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+      await setAccess("read");
+      for (const context of [second, ownerContext]) expect((await edit(context, "Without access", 3)).ok).toBe(false);
+      await setAccess("admin");
       // The history names who acted, the comment still the key that wrote it.
       const editors = await sql<{ editor_id: string }[]>`SELECT editor_id FROM mail.conversation_comment_versions
         WHERE comment_id = ${created.data.id}::uuid ORDER BY revision`;
