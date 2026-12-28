@@ -1,3 +1,4 @@
+import type { Result, ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import type { AccessSubject, RequestActor, RequestAuthority } from "../server";
 import { actorCredentialScopeCeiling } from "../server/credential-scope";
@@ -94,6 +95,20 @@ export class AiResourceCredentialError extends Error {
     this.name = "AiResourceCredentialError";
   }
 }
+
+/** Cloud refuses this grant, such as "Manage" for the account of another object. The answer is `refusal` as it is. */
+export class AiAccessRefusedError extends Error {
+  constructor(readonly refusal: ServiceError) {
+    super(refusal.message);
+    this.name = "AiAccessRefusedError";
+  }
+}
+
+/** Whether the level changed. False stands for an entry that is gone. */
+export const accessChanged = (result: Result<unknown>): boolean => {
+  if (!result.ok && result.error.status !== 404) throw new AiAccessRefusedError(result.error);
+  return result.ok;
+};
 
 export const requireAiResourceCreation = (subject: AiResourceContext): void => {
   if (

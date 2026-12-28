@@ -13,7 +13,8 @@ import type { SQL } from "bun";
  *   a disabled one stays disabled. The writer and the end of the object take the same lock on type and id, so one of them
  *   sees the other. The check reads with the rights of its owner: whoever may add an account needs no right on the table.
  * - An account that an app looks after gets no key and no "Manage". Exempt from the first is the account with which an app
- *   itself signs in.
+ *   itself signs in. The accounts of Code are among them, so the triggers `code_access_permission` and
+ *   `code_access_transition` of an older Core say nothing more. This Core writes them no longer; where one stands, it stays.
  */
 export const migrate = async (db: SQL = sql): Promise<void> => {
   await db`
@@ -49,9 +50,11 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       RETURN NEW;
     END $$ LANGUAGE plpgsql;
     CREATE OR REPLACE FUNCTION auth.refuse_manage_of_managed_account() RETURNS trigger AS $$
+    DECLARE manager TEXT;
     BEGIN
-      IF EXISTS (SELECT 1 FROM auth.service_accounts account WHERE account.id = NEW.service_account_id
-        AND account.managed_by_app IS NOT NULL) THEN
+      -- Locked, so that no app takes the account over at the same moment.
+      SELECT managed_by_app INTO manager FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
+      IF manager IS NOT NULL THEN
         RAISE EXCEPTION 'An account that an app looks after cannot receive admin access' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
@@ -75,8 +78,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     "service_account_object_ended",
     "CREATE TRIGGER service_account_object_ended BEFORE INSERT OR UPDATE OF status, owned_by_type, owned_by_id, app_id, resource_type, resource_id ON auth.service_accounts FOR EACH ROW WHEN (((new.owned_by_type IS NOT NULL) AND (new.owned_by_type <> 'cloud.app'::text) AND (new.status <> 'disabled'::text))) EXECUTE FUNCTION auth.refuse_account_of_ended_object()",
   );
-  // The older triggers service_account_credential_owner and code_access_permission run first and lock the account, so it
-  // cannot become a managed one in between.
+  // The older trigger service_account_credential_owner runs first and locks the account, so it cannot become a managed one
+  // in between.
   await replaceTrigger(
     db,
     "auth.service_account_credentials",

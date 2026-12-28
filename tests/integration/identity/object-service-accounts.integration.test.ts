@@ -34,6 +34,7 @@ import { createTestBrowserSignIn, createTestSession } from "../../../packages/cl
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../scripts/fixtures/code-account";
+import { tinyPng } from "../../../scripts/fixtures/image-metadata";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
@@ -152,7 +153,7 @@ suiteFor(
 
   const SHELF_ROUTES = "/api/shelves/_cloud/service-accounts/shelf";
   const SENSOR_ROUTES = "/api/sensors/_cloud/service-accounts/sensor";
-  const send = (credential: Credential, method: string, path: string, body?: unknown) =>
+  const send = async (credential: Credential, method: string, path: string, body?: unknown) =>
     root.request(`http://cloud.test${path}`, {
       method,
       headers: {
@@ -332,10 +333,7 @@ suiteFor(
     const { account, key } = await create(path, "write", managerSession, null);
     expect(key).toBeNull();
     const before = await answered(AvatarStateSchema, await send(managerSession, "GET", `${path}/${account.id}/avatar`));
-    const photo = `data:image/png;base64,${Buffer.from(
-      "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001000500010d0a2db40000000049454e44ae426082",
-      "hex",
-    ).toString("base64")}`;
+    const photo = `data:image/png;base64,${Buffer.from(tinyPng()).toString("base64")}`;
     const after = await answered(AvatarStateSchema, await send(managerSession, "PUT", `${path}/${account.id}/avatar`, { dataUrl: photo }));
     expect([before.hasPhoto, after.kind]).toEqual([false, "photo"]);
     expect((await listOf(path))[0]?.avatarHash).toBe(after.avatarHash);
@@ -491,7 +489,7 @@ suiteFor(
       return (await app.request("http://cloud.test/", { headers: headersOf({ bearer: key.token }) })).status;
     };
     expect(await enters(appAccess.signedIn())).toBe(200);
-    expect(await enters(appAccess.roles("admin"))).toBe(403);
+    expect(await enters(appAccess.roles(["admin"]))).toBe(403);
     expect(await enters(appAccess.grants(), "listed")).toBe(403);
     await sql`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES ('listed', now())
       ON CONFLICT (app_id) DO UPDATE SET configured_at = now()`;

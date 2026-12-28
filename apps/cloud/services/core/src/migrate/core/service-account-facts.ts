@@ -62,7 +62,7 @@ const factsCheck = () => {
     AND account_access IS NOT DISTINCT FROM ${row.access}
     AND (managed_by_app IS NULL OR COALESCE(
       (${row.isAppAccount} AND managed_by_app = app_id AND managed_for_type IS NULL)
-      OR (kind = 'resource_bound' AND owned_by_type <> 'cloud.app' AND managed_by_app = app_id AND managed_for_type IS NOT NULL)
+      OR (owned_by_type <> 'cloud.app' AND managed_by_app = app_id AND managed_for_type IS NOT NULL)
       OR (kind = 'code' AND managed_by_app = 'core' AND managed_for_type = 'core.code'), false))
   END`;
 };

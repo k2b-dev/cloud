@@ -204,7 +204,7 @@ const OBJECT_SERVICE_ACCOUNT_GRANT_FIELDS = {
   remove: true,
 } satisfies DefinedFields<ObjectServiceAccountGrants>;
 /** Only the levels leave the server. */
-const objectServiceAccountsModel = (declaration: ObjectServiceAccountsDeclaration, localId: string) => {
+const objectServiceAccountLevels = (declaration: ObjectServiceAccountsDeclaration, localId: string) => {
   const what = `Resource type ${localId} serviceAccounts`;
   assertDefinedFields(declaration, OBJECT_SERVICE_ACCOUNT_FIELDS, what);
   const { levels, authorize, grants } = declaration;
@@ -218,7 +218,7 @@ const objectServiceAccountsModel = (declaration: ObjectServiceAccountsDeclaratio
   if (offered.length === 0 || offered.length !== levels.length)
     throw new Error(`${what}: levels must be different ones of read, write and admin`);
   if (!grants && offered.length !== 1) throw new Error(`${what}: without grants there is exactly one level`);
-  return { levels: offered };
+  return offered;
 };
 const QUERY_FIELDS = {
   target: true,
@@ -1437,7 +1437,9 @@ export const compileCapabilities = (
       type: type.localId,
       ...(declaration?.container ? { container: declaration.container } : {}),
       ...(generated[`${type.localId}.readable`] ? { readable: true } : {}),
-      ...(declaration?.serviceAccounts ? { serviceAccounts: objectServiceAccountsModel(declaration.serviceAccounts, type.localId) } : {}),
+      ...(declaration?.serviceAccounts
+        ? { serviceAccountLevels: objectServiceAccountLevels(declaration.serviceAccounts, type.localId) }
+        : {}),
     };
     const reader = type.reader ? queries.get(type.reader) : undefined;
     if (
@@ -1446,7 +1448,7 @@ export const compileCapabilities = (
         .length === 0
     )
       model.view = true;
-    return model.container || model.readable || model.view || model.serviceAccounts ? [model] : [];
+    return model.container || model.readable || model.view || model.serviceAccountLevels ? [model] : [];
   });
   const manifestBase = {
     ...(resourceTypes.length ? { resourceTypes } : {}),

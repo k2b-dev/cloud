@@ -295,8 +295,9 @@ databaseSuite()("an older Core that starts after the migration", () => {
     expect(facts).toEqual({ managed_by_app: "core", managed_for_type: "core.code", managed_for_id: "c_oldercore1" });
 
     const taken = idOf(
-      await sql`INSERT INTO auth.service_accounts (name, kind, managed_by_app, managed_for_type, managed_for_id)
-        VALUES ('code:inventory.item:taken', 'code', 'core', 'core.code', 'c_another') RETURNING id`,
+      await sql`INSERT INTO auth.service_accounts (name, kind, owned_by_type, owned_by_id, account_access, managed_by_app,
+          managed_for_type, managed_for_id)
+        VALUES ('code:inventory.item:taken', 'code', 'inventory.item', 'taken', 'own', 'core', 'core.code', 'c_another') RETURNING id`,
     );
     await expect(addCode("c_oldercore2", taken, "taken").execute()).rejects.toMatchObject({ errno: "23514" });
   });

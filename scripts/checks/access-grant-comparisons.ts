@@ -29,12 +29,16 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: "finds the row of an account of the organization to make it a manager",
   },
+  "apps/cloud/docs/examples/cloud-docs/identity-object-service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of an object, and finds the row to change",
+  },
   "apps/cloud/services/core/src/migrate/core/access-basis.ts": { count: 1, why: "the database's own rule for the basis" },
-  "apps/cloud/services/core/src/migrate/core/auth.ts": {
+  "apps/cloud/services/core/src/migrate/core/code-activation.ts": { count: 1, why: "moves stored grants of Code accounts" },
+  "apps/cloud/services/core/src/migrate/core/service-account-objects.ts": {
     count: 1,
     why: "refuses to let an app take over an account that manages something",
   },
-  "apps/cloud/services/core/src/migrate/core/code-activation.ts": { count: 1, why: "moves stored grants of Code accounts" },
   "apps/cloud/services/filesv2/src/service/machine-access.ts": {
     count: 2,
     why: "filters the list of grants by Code, and finds the row to change",

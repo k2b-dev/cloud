@@ -72,7 +72,9 @@ const toReleaseSchema = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS service_account_object_ended ON auth.service_accounts;
-    DROP TRIGGER IF EXISTS managed_account_transition ON auth.service_accounts`.simple();
+    DROP TRIGGER IF EXISTS managed_account_transition ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS managed_account_permission ON auth.access;
+    DROP TRIGGER IF EXISTS valid_account_tied ON code.codes`.simple();
   await sql`DROP TRIGGER IF EXISTS room_own_account_deadline ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis ON auth.access`.simple();
   await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();
@@ -88,6 +90,8 @@ const toReleaseSchema = async () => {
       END IF;
       RETURN NEW;
     END $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE TRIGGER code_access_permission BEFORE INSERT OR UPDATE OF service_account_id, permission ON auth.access
+      FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_permission();
     CREATE OR REPLACE FUNCTION auth.check_code_access_transition() RETURNS trigger AS $$
     BEGIN
       IF NEW.kind = 'code' AND EXISTS (SELECT 1 FROM auth.access WHERE service_account_id = NEW.id AND permission = 'admin') THEN

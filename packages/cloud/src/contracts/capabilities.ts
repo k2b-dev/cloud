@@ -707,10 +707,7 @@ export const CapabilityResourceTypeModelSchema = z
     /** Availability claim, retained in person catalogs even though the generated query is hidden. */
     readable: z.literal(true).optional(),
     /** People can give objects of this type service accounts, with one of these levels. */
-    serviceAccounts: z
-      .object({ levels: z.array(z.enum(OBJECT_SERVICE_ACCOUNT_LEVELS)).min(1).max(OBJECT_SERVICE_ACCOUNT_LEVELS.length) })
-      .strict()
-      .optional(),
+    serviceAccountLevels: z.array(z.enum(OBJECT_SERVICE_ACCOUNT_LEVELS)).min(1).optional(),
   })
   .strict();
 export type CapabilityResourceTypeModel = z.infer<typeof CapabilityResourceTypeModelSchema>;

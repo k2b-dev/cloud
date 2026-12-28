@@ -19,7 +19,7 @@ const definitions = (serviceAccounts?: ObjectServiceAccountsDeclaration): Capabi
 
 test("the manifest says only that a type offers service accounts, and with which levels", () => {
   const { manifest } = compileCapabilities("shelves", definitions({ levels: ["write", "read"], authorize, grants }));
-  expect(manifest.resourceTypes).toEqual([{ type: "shelf", serviceAccounts: { levels: ["read", "write"] } }]);
+  expect(manifest.resourceTypes).toEqual([{ type: "shelf", serviceAccountLevels: ["read", "write"] }]);
   expect(compileCapabilities("shelves", definitions()).manifest.resourceTypes).toBeUndefined();
 });
 

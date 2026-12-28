@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { AiProjectLastAdminError, aiProjects } from "../ai/projects";
+import { AiAccessRefusedError } from "../ai/projects-authorization";
 import { AuthenticatedPrincipalSchema } from "../contracts/shared";
 import { type AuthContext, auth, err, fail, getLocale, ok, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
@@ -21,6 +22,10 @@ const lastAdminConflict = (c: Parameters<typeof respond>[0], error: AiProjectLas
 
 export const createAdminAiProjectsRoutes = (authenticate: MiddlewareHandler<AuthContext> = auth.requireRole("admin")) =>
   new Hono<AuthContext>()
+    .onError((error, c) => {
+      if (error instanceof AiAccessRefusedError) return respond(c, fail(error.refusal));
+      throw error;
+    })
     .use("*", noTransform())
     .use("*", authenticate)
     .get("/", v("query", ListProjectsSchema), async (c) => {

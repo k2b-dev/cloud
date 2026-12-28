@@ -181,6 +181,9 @@ const validateMembers = async (
   return ok();
 };
 
+/** The conversation as its own service accounts name it. Only here such an account may get "Manage". */
+const conversationObject = (row: Pick<ConversationRow, "short_id">) => ({ type: "chat.conversation", id: row.short_id });
+
 const checkParticipantLimit = async (db: typeof sql, id: string, context: ChatContext) => {
   const count = await repairMemberCount(id, db);
   if (count > MAX_PARTICIPANTS) throw new TransactionFailure(err.badInput(messages(context).participantLimit));
@@ -1022,7 +1025,7 @@ const updateMember = async (input: ConversationContext & { accessId: string; inp
     const guarded = guardManagers(before, after, input);
     if (!guarded.ok) return guarded;
     if (member.permission !== parsed.data.permission) {
-      value(await updateAccess({ id: input.accessId, permission: parsed.data.permission }, db));
+      value(await updateAccess({ id: input.accessId, permission: parsed.data.permission, object: conversationObject(allowed.data) }, db));
       const [snapshot] = await personSnapshots(db, [member.principal_id], member.principal_type);
       await appendMessage(
         db,
@@ -1140,7 +1143,8 @@ const leave = async (input: ConversationContext & { input: unknown }) => {
     const after = others.map((row) => (needsSuccessor && row.access_id === successor ? { ...row, permission: "admin" as const } : row));
     const guarded = guardManagers(before, after, input);
     if (!guarded.ok) return guarded;
-    if (needsSuccessor && successor) value(await updateAccess({ id: successor, permission: "admin" }, db));
+    if (needsSuccessor && successor)
+      value(await updateAccess({ id: successor, permission: "admin", object: conversationObject(allowed.data) }, db));
     const successorMember = needsSuccessor ? others.find((row) => row.access_id === successor) : undefined;
     const [snapshot] = successorMember ? await personSnapshots(db, [successorMember.principal_id], successorMember.principal_type) : [];
     const keptThroughGroup = await deleteDirect(db, allowed.data, own);

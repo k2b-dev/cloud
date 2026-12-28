@@ -100,7 +100,7 @@ suite("Chat batched live authorization", () => {
       otherKey = await account("resource_bound", "other1"),
       delegated = await account("user_delegated", null, read.id);
     for (const key of [standalone, ownKey, otherKey])
-      await grant(chat.id, owner.id, { type: "service_account", serviceAccountId: key.id }, "admin");
+      await grant(chat.id, owner.id, { type: "service_account", serviceAccountId: key.id }, "write");
     const keyViewer = (key: typeof standalone, scopes: string[]): LiveViewer => ({
       id: `service_account:${key.id}:${scopes.join(",")}`,
       actor: { kind: "service_account", serviceAccount: key, delegatedUser: null, scopes },
