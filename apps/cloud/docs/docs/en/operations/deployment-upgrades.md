@@ -12,63 +12,20 @@ updated: 2026-12-28
 
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
 
-## Start Core first when service accounts get their owner
-
-At its first start, the new Core adds the owner, the access and the managing
-application to every row of `auth.service_accounts`. There is no manual step.
-
-- Start the new Core before the other applications of the same release. Their
-  sign-in reads the new columns. Applications of the release before keep working
-  meanwhile.
-- Core changes the table in one transaction. Sign-ins with a key wait until it
-  ends. If it fails, the table is as before and Core does not start. The next start
-  tries again.
-- A later start finds the columns and changes no row.
-
-### Let applications read the new tables
-
-Core also creates two tables that the other applications read. If all applications
-share one database role, there is nothing to do.
-
-- `auth.deleted_service_accounts` keeps the
-  [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
-  for histories.
-- `auth.changeover_disabled_accounts` lists the accounts that
-  [the changeover below](#change-over-to-one-account-for-each-api-key) disabled.
-
-With separate database roles, grant each application role read access after the new
-Core has started and before you start the applications of the same release (replace
-`application_role`):
-
-```sql
-GRANT USAGE ON SCHEMA auth TO application_role;
-GRANT SELECT ON auth.deleted_service_accounts TO application_role;
-GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
-```
-
-Without the first `SELECT`, Accounts cannot show or search entries of a service account
-in the audit log, and an application cannot show a history that names one. Deleting an
-account or a person needs no grant: the database keeps and removes the names itself,
-also for applications of the release before.
-
-Without the second `SELECT`, an application cannot find or create the account for the
-keys of an object. Nobody can create a key in Spaces and Notebooks or a source key in
-Pulse, and Gateway cannot list, create or revoke metrics tokens.
-
-Do not grant write access. Only an application from elsewhere that enables accounts
-itself with `serviceAccounts.setStatus()` also needs
-`GRANT UPDATE (enabled_at) ON auth.changeover_disabled_accounts TO application_role;`.
-
 ## Change over to one account for each API key
 
 At its first start, the new Core converts the service accounts and API keys that are
 there. [What happens to each of them](/en/docs/identity/service-accounts#accounts-and-keys-from-before-the-changeover)
-is described for the people who use them. Two sorts of keys end: keys that only open
-AI models, and keys of people and agents with limited scopes. Keys of a Space, a
-notebook or another object stop working until the application of the object has taken
-their accounts over. Metrics tokens and the source keys of Pulse are such keys too, so
-monitoring that uses a metrics token and data collection with a source key stop until
-then.
+is described for the people who use them. For you, three things matter:
+
+- **All applications stop for the update.** An application of the release before
+  cannot sign in a converted key.
+- **Two sorts of keys end:** keys that only open AI models, and keys of people and
+  agents with limited scopes.
+- **Keys of a Space, a notebook or another object are refused** until a version of
+  their application takes their accounts over. Metrics tokens and the source keys
+  of Pulse are such keys too. You do not have to wait: a new key works right after the
+  update.
 
 ### Find the keys that end
 
@@ -90,8 +47,9 @@ The output contains names of people, so only administrators may see it.
 2. Back up the database. This backup is the only way back.
 3. Start the new Core and wait until it is ready.
 4. If your applications have separate database roles,
-   [let them read the new tables](#let-applications-read-the-new-tables).
+   [grant them access to the new tables](#let-applications-read-the-new-tables).
 5. Start the other applications of the same release.
+6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
 
 Core converts everything in one transaction and records that it did. If something
 fails, the database is as before and Core does not start; the next start tries again.
@@ -103,6 +61,55 @@ Work that was stored before the update keeps the limit of the key that ordered i
 mail that waits to be sent with such a key, a permanent removal in Grids or a link to a
 file can be refused afterwards. It then shows as failed, and you start it again with a
 key that works.
+
+### Let applications read the new tables
+
+If all applications share one database role, there is nothing to do. The other
+applications read two tables that the new Core creates:
+
+- `auth.deleted_service_accounts` keeps the
+  [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
+  for histories.
+- `auth.changeover_disabled_accounts` lists the accounts that the changeover disabled.
+
+With separate database roles, grant each application role read access after the new
+Core has started and before you start the other applications (replace
+`application_role`):
+
+```sql
+GRANT USAGE ON SCHEMA auth TO application_role;
+GRANT SELECT ON auth.deleted_service_accounts TO application_role;
+GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
+```
+
+Without the first `SELECT`, Accounts cannot show or search entries of a service account
+in the audit log, and an application cannot show a history that names one. Deleting an
+account or a person needs no grant: the database keeps and removes the names itself.
+
+Without the second `SELECT`, an application cannot find or create the account for the
+keys of an object. Nobody can create a key in Spaces and Notebooks or a source key in
+Pulse, and Gateway cannot list, create or revoke metrics tokens.
+
+Do not grant write access. Only an application from elsewhere that enables accounts
+itself with `serviceAccounts.setStatus()` also needs
+`GRANT UPDATE (enabled_at) ON auth.changeover_disabled_accounts TO application_role;`.
+
+### Replace metrics tokens and source keys
+
+After the update, `/metrics` refuses the old metrics tokens and Pulse refuses the old
+source keys. Create new ones:
+
+- **Metrics token:** open **Admin > Observability > Metrics** and create a token. Enter
+  it where the old one stands: in your monitoring, or in the metrics source of Pulse
+  that reads `/metrics`. The list there no longer shows the old token.
+- **Source key of Pulse:** open the source in Pulse and create an API key in its
+  details. Enter it in the program that sends the data.
+
+Keys of other objects work the same way: create a new key at the Space, the notebook or
+the other object, and enter it where the old one was used.
+
+An old key works again when its application takes over its account. If you do not want
+that, revoke it in **Accounts**, where its account shows **Waiting for its app**.
 
 ### Check the result
 

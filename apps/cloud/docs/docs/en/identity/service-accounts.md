@@ -176,10 +176,13 @@ and can list all keys that end beforehand.
 | Personal key with any scope, also one only for AI models | Ended |
 | Valid key of an agent with the scope `admin` | Works as before and has no limit any more |
 | Any other key of an agent, also one only for AI models | Ended |
-| Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over |
+| Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
 | Key of an application | Works as before |
 
-If one of your keys has ended, create a new one.
+If one of your keys has ended, create a new one. A key of an object that is refused can
+be replaced the same way: create a new key at the object and enter it where the old one
+was used. For monitoring and data collection, see
+[Replace metrics tokens and source keys](/en/docs/operations/deployment-upgrades#replace-metrics-tokens-and-source-keys).
 
 A key of an agent with `admin` but without `read` could already do everything that
 the access of the agent allows. One thing is new: it may search the
@@ -191,7 +194,8 @@ administrator shared with exactly this account.
 An account of an object from before the changeover has the status **Waiting for its
 app**, `waiting` in the API. No key, no OAuth client, no call that another
 application passes on and no order in the background works with it. Its access stays
-as it is. It works again when a version of the application has taken it over.
+as it is. It works again when a version of the application has taken it over. Until
+then, a new key at the object works, because it gets an account of its own.
 
 Nobody can end the wait by hand, neither in Accounts nor with `cld` or the API,
 which answers `409`. A waiting account can be disabled. When it is enabled later, it

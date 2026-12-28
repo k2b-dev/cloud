@@ -2,6 +2,7 @@
 // left, and on new tables only what the update notes grant. With that it does what each application does.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { SQL } from "bun";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
@@ -14,7 +15,10 @@ import { historyActorLabel } from "../../../packages/cloud/src/shared";
 import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
-/** Tables of the update that only Core and its command use. A new table belongs here or into the update notes. */
+/**
+ * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
+ * toReleaseSchema() fails as long as a new table counts as one of the release.
+ */
 const ONLY_CORE = ["auth.service_account_changeover"];
 
 databaseSuite()("an application with a database role of its own", () => {
@@ -28,6 +32,9 @@ databaseSuite()("an application with a database role of its own", () => {
   let person: string;
   /** An account at the object that no key opens. The changeover disables it. */
   let unused: string;
+  /** An object whose key monitoring or a source used until the update. */
+  const watched = { ...object, resourceId: "item-2" };
+  const oldKey = { prefix: "a".repeat(24), secret: "0123456789abcdef" };
 
   const tables = async () =>
     (
@@ -65,6 +72,12 @@ databaseSuite()("an application with a database role of its own", () => {
       INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id)
       VALUES ('Old import', 'resource_bound', ${object.appId}, ${object.resourceType}, ${object.resourceId}) RETURNING id`;
     unused = account!.id;
+    await sql`WITH account AS (
+        INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id)
+        VALUES ('Old monitoring', 'resource_bound', ${watched.appId}, ${watched.resourceType}, ${watched.resourceId}) RETURNING id)
+      INSERT INTO auth.service_account_credentials(service_account_id, name, kind, token_prefix, secret_hash, scopes)
+      SELECT id, 'Monitoring', 'api_token', ${oldKey.prefix}, ${`sha256:${createHash("sha256").update(oldKey.secret).digest("hex")}`}, '{read}'
+      FROM account`;
 
     await sql.unsafe(`CREATE ROLE ${role} NOLOGIN`).simple();
     for (const { name } of await sql<{ name: string }[]>`
@@ -140,6 +153,25 @@ databaseSuite()("an application with a database role of its own", () => {
       const [named] = await resolveHistoryActors([{ account: { kind: "service_account", id } }], { locale: "en" });
       expect(historyActorLabel(named!, "en")).toBe("Import");
       expect((await audit.list({ filter: { action, search: object.resourceId } })).items).toHaveLength(1);
+    });
+  });
+
+  test("a new key at an object works right after the update, while the old one waits", async () => {
+    const old = `cld_${oldKey.prefix}_${oldKey.secret}`;
+    const [stored] = await sql<{ status: string; key: string }[]>`SELECT account.status, credential.status AS key
+      FROM auth.service_accounts account JOIN auth.service_account_credentials credential ON credential.service_account_id = account.id
+      WHERE credential.token_prefix = ${oldKey.prefix}`;
+    expect(stored).toEqual({ status: "waiting", key: "active" });
+    await asApplication(async () => {
+      expect(await serviceAccountCredentials.authenticateApiToken(old)).toBeNull();
+      expect(await serviceAccounts.getByResource(watched)).toBeNull();
+      const { id } = valueOf(await serviceAccounts.getOrCreateResourceBound({ ...watched, name: "Monitoring", createdBy: person }));
+      const actor = await loadCurrentUser({ userId: person });
+      const key = valueOf(
+        await serviceAccountCredentials.createResourceApiToken({ serviceAccountId: id, actor: actor!, name: "New", scopes: ["read"] }),
+      );
+      expect(await serviceAccountCredentials.authenticateApiToken(key.token)).toMatchObject({ serviceAccount: { id } });
+      expect(await serviceAccountCredentials.authenticateApiToken(old)).toBeNull();
     });
   });
 

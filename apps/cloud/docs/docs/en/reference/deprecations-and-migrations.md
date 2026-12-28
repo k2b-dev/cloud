@@ -66,8 +66,9 @@ agent, has no scopes of its own. Only the access of its account limits it.
 - **Your application stores a caller and builds it again later.** An empty list
   of scopes still allows nothing. Store as well that the key had no limit, or read
   the key again.
-- **You update an installation.** Update Core and the applications together. An
-  application with an older `@k2b/cloud` refuses new keys. After a person has a
+- **You update an installation.** Stop all applications and update them together with
+  Core. An application with an older `@k2b/cloud` can sign in neither new nor converted
+  keys. After a person has a
   second key, an older Core does not start on this database, because it wants to
   allow one account per person again.
 - **You replace a personal key.** The new key reaches what the old one made, with
@@ -79,14 +80,12 @@ See [Agents](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own
 ## Service accounts name their owner
 
 Core adds an owner, the access and the managing application to every service
-account when it starts. Nothing changes for people, keys or rights, and there is
-no manual step. `kind` and its fields keep working.
+account when it starts. `kind` and its fields keep working in your code.
 
-Start the new Core before applications that use the new `@k2b/cloud`, because
-their sign-in reads the new columns. See
-[Start Core first when service accounts get their owner](/en/docs/operations/deployment-upgrades#start-core-first-when-service-accounts-get-their-owner).
-Applications with an older version keep working, because the database fills the
-columns for them.
+Update all applications together with Core. The sign-in of the new `@k2b/cloud` reads
+the new columns, and an application with an older version cannot sign in the keys that
+Core converts at the same start. See
+[Change over to one account for each API key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key).
 
 A program that writes `auth.service_accounts` itself can keep its statements. The
 database now refuses a `code` account whose name does not contain its owner, and a
