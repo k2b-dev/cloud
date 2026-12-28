@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-selection-bar.client";
@@ -25,7 +25,13 @@ afterAll(async () => {
 });
 
 /** `before`: the fixture's settings on `window` before it mounts (`__selNested`, `__selHead`, `__selStart`). */
-type Before = { __selNested?: boolean; __selHead?: boolean; __selStart?: { chosen: number; unsaved: boolean } };
+type Before = {
+  __selNested?: boolean;
+  __selSplit?: boolean;
+  __selDeep?: "split" | "pane";
+  __selHead?: boolean;
+  __selStart?: { chosen: number; unsaved: boolean };
+};
 const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, before: Before = {}) => {
   const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
@@ -528,4 +534,57 @@ for (const [width, folded] of [
         expect([await entry.getAttribute("aria-disabled"), await entry.locator(".k2-mi-desc").innerText()]).toEqual(["true", why]);
       }
     });
+  }, 30_000);
+
+/** The painted colour one pixel inside a bar's upper and lower edge, left of its words, and the bar's own colour. */
+const edgeColours = async (page: Page, bar: Locator) => {
+  const box = (await bar.boundingBox())!;
+  const strip = await page.screenshot({ clip: { x: box.x + 8, y: box.y, width: 1, height: box.height } });
+  const edges = await page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const pixels = canvas.getContext("2d")!;
+    pixels.drawImage(image, 0, 0);
+    return [3, image.height - 4].map((y) => [...pixels.getImageData(0, y, 1, 1).data].join());
+  }, strip.toString("base64"));
+  const own = await bar.evaluate((element) => getComputedStyle(element).backgroundColor);
+  return { edges, own: `${own.match(/\d+/g)!.join()},255` };
+};
+
+// the column that scrolls holds the bar itself, or the split or pane that holds the list
+for (const [layout, before] of [
+  ["a column of a split", { __selSplit: true }],
+  ["a split inside a column of a split", { __selDeep: "split" }],
+  ["a pane inside a column of a split", { __selDeep: "pane" }],
+] as const)
+  test(`1440: in ${layout} with more rows below, the bar has one colour from its upper to its lower edge`, async () => {
+    await withPage(
+      1440,
+      async (page) => {
+        const column = page.locator(".k2-split > .k2-pane > .k2-scroll").first();
+        const bar = page.locator(".k2-selbar");
+        const fade = () => column.evaluate((element) => getComputedStyle(element).maskImage);
+        // the column fades its end while nothing is chosen
+        expect(await fade()).toContain("linear-gradient");
+        await act(page, "window.__sel.choose(3)");
+        for (const place of [0, 0.5, 1]) {
+          const below = await column.evaluate((element, place) => {
+            element.scrollTop = (element.scrollHeight - element.clientHeight) * place;
+            return element.scrollHeight - element.clientHeight - element.scrollTop;
+          }, place);
+          await settled(page);
+          expect(below > 40).toBe(place < 1);
+          const { edges, own } = await edgeColours(page, bar);
+          expect({ place, edges }).toEqual({ place, edges: [own, own] });
+        }
+        await act(page, "window.__sel.choose(0)");
+        expect(await fade()).toContain("linear-gradient");
+      },
+      900,
+      before,
+    );
   }, 30_000);

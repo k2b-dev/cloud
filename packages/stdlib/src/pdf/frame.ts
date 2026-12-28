@@ -98,10 +98,14 @@ export const frameOf = async (
 export const checkFrame = async (
   out: PDFContext,
   { root, info, pages, levels }: { root: PDFRef; info?: PDFObject; pages: readonly PDFRef[]; levels: ReadonlySet<PDFRef> },
+  source: Source,
   pace: Pace,
 ): Promise<ReadonlySet<PDFDict>> => {
   const own = new Set(pages);
-  const get = (value: PDFObject | undefined) => (value instanceof PDFRef ? out.lookup(value) : value);
+  const get = (value: PDFObject | undefined) => {
+    source.spend(1);
+    return value instanceof PDFRef ? out.lookup(value) : value;
+  };
   const reached = new Set<PDFRef>([root]);
   const dicts = new Set<PDFDict>();
   if (info instanceof PDFRef) reached.add(info);

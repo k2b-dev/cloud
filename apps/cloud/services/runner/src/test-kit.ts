@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  CODE_FILE_PIECES_OPERATION,
   type CodeTestExecution,
   CodeTestExecutionCaseSchema,
   type CodeTestExecutor,
@@ -176,6 +177,8 @@ export function createCodeTestExecutor(config: RunnerConfig, suppliedLimits: Cod
                   completion = CompletionSchema.parse(input);
                   return null;
                 }
+                // The bridge counts pieces against the file limits, never as calls or call bytes.
+                if (operation === CODE_FILE_PIECES_OPERATION) return bridge.call(operation, input);
                 if (++callCount > limits.calls) {
                   callFailure = "code_test_call_limit";
                   throw new RunnerCallError(callFailure);

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { dates } from "@k2b/stdlib";
 import {
+  endRecurrenceBefore,
   expandRecurringEvents,
+  movedSeriesDates,
   parseRecurrenceRule,
+  type RecurringEvent,
   resolveRecurringOccurrence,
   shiftRecurrenceRule,
   splitRecurringEvent,
@@ -296,11 +300,9 @@ describe("recurrence series changes", () => {
         nextStart: "2026-07-04T10:00:00.000Z",
       }),
     ).toEqual({
-      isFirstOccurrence: false,
-      previousRrule: "FREQ=DAILY;UNTIL=20260704T085959Z",
+      previousRrule: "FREQ=DAILY;COUNT=3",
       previousExdate: ["2026-07-02T09:00:00.000Z"],
       nextRrule: "FREQ=DAILY;UNTIL=20260710T100000Z;COUNT=3",
-      nextExdate: ["2026-07-05T10:00:00.000Z"],
     });
   });
 
@@ -320,16 +322,182 @@ describe("recurrence series changes", () => {
     ).toBeNull();
   });
 
-  test("identifies a split at the first occurrence", () => {
-    expect(
-      splitRecurringEvent({
-        event: {
-          ...baseEvent,
-          recurrence: { rrule: "FREQ=DAILY;COUNT=2" },
-        },
-        recurrenceId: baseEvent.start,
-        nextStart: "2026-05-04T10:00:00.000Z",
-      })?.isFirstOccurrence,
-    ).toBe(true);
+  test("a split at the first occurrence leaves no event before it", () => {
+    const split = splitRecurringEvent({
+      event: {
+        ...baseEvent,
+        recurrence: { rrule: "FREQ=DAILY;COUNT=2" },
+      },
+      recurrenceId: baseEvent.start,
+      nextStart: "2026-05-04T10:00:00.000Z",
+    })!;
+    const before = { ...baseEvent, recurrence: { rrule: split.previousRrule } };
+    expect(expandRecurringEvents({ events: [before], rangeStart: baseEvent.start, rangeEnd: "2027-01-01T00:00:00Z" })).toEqual([]);
   });
+});
+
+describe("the end of a series before one of its events", () => {
+  const daily = (rrule: string): RecurringEvent => ({
+    ...baseEvent,
+    start: "2027-01-04T09:00:00.000Z",
+    end: "2027-01-04T09:30:00.000Z",
+    recurrence: { rrule, exdate: ["2027-01-05T09:00:00.000Z", "2027-01-09T09:00:00.000Z"] },
+  });
+
+  test("is the number of events before it, excluded ones included", () => {
+    expect(endRecurrenceBefore(daily("FREQ=DAILY;UNTIL=20270301T000000Z"), "2027-01-07T09:00:00.000Z")).toEqual({
+      rrule: "FREQ=DAILY;COUNT=3",
+      exdate: ["2027-01-05T09:00:00.000Z"],
+    });
+  });
+
+  test("leaves the rule of a series that has no event from there on", () => {
+    expect(endRecurrenceBefore(daily("FREQ=DAILY;COUNT=3"), "2027-01-20T09:00:00.000Z").rrule).toBe("FREQ=DAILY;COUNT=3");
+  });
+
+  test("ends a series that has an event from there on in one of two zones", () => {
+    const zones = [{ timeZone: "UTC" }, { timeZone: "Australia/Sydney" }];
+    // Weekends at 09:00 in Sydney, whose clocks change between the second and the third one. UTC then leaves out the last.
+    const rrule = "FREQ=WEEKLY;BYDAY=SA,SU;UNTIL=20271009T220000Z";
+    const start = "2027-09-24T23:00:00.000Z";
+    const event = { ...daily(rrule), start, end: "2027-09-24T23:30:00.000Z", recurrence: { rrule, dtstart: start } };
+    const cut = "2027-10-08T22:00:00.000Z";
+    for (const order of [zones, [...zones].reverse()]) expect(endRecurrenceBefore(event, cut, order).rrule).not.toBe(rrule);
+    expect(endRecurrenceBefore(event, cut, [zones[0]!]).rrule).toBe(rrule);
+  });
+
+  test("is a time where no event comes before it", () => {
+    expect(endRecurrenceBefore(daily("FREQ=DAILY"), "2027-01-04T09:00:00.000Z").rrule).toBe("FREQ=DAILY;UNTIL=20270103T210000Z");
+  });
+
+  test("is a time where two zones count other events before it", () => {
+    const weekdays = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
+    const zones = [{ timeZone: "UTC" }, { timeZone: "Australia/Sydney" }];
+    // 23:00 in UTC is the next morning in Sydney, and the 4th of January a Monday in UTC.
+    const event = { ...daily(weekdays), start: "2027-01-04T23:00:00.000Z", end: "2027-01-04T23:30:00.000Z" };
+    const series = { ...event, recurrence: { rrule: weekdays, dtstart: event.start } };
+    expect(endRecurrenceBefore(series, "2027-01-07T23:00:00.000Z", zones).rrule).toBe(`${weekdays};COUNT=3`);
+    expect(endRecurrenceBefore(series, "2027-01-10T23:00:00.000Z", zones).rrule).toBe(`${weekdays};UNTIL=20270110T225959Z`);
+  });
+});
+
+describe("a series that was cut and moves as a whole", () => {
+  const zones = ["Europe/Berlin", "Europe/London", "Europe/Lisbon", "America/New_York", "UTC"];
+  const rules = ["FREQ=DAILY", "FREQ=WEEKLY;BYDAY=MO,WE,FR", "FREQ=MONTHLY", "FREQ=YEARLY"];
+  const local = (zone: string, day: string, time: string) =>
+    new Date(dates.zonedDateTimeToInstant(`${day}T${time}:00`, zone, { disambiguation: "compatible" })).toISOString();
+  const series = (zone: string, day: string, time: string, rrule: string, exdate: string[] = []): RecurringEvent => {
+    const start = local(zone, day, time);
+    const end = new Date(Date.parse(start) + (time === "00:00" ? 86_400_000 : 1_800_000)).toISOString();
+    return { ...baseEvent, start, end, allDay: time === "00:00", recurrence: { rrule, dtstart: start, exdate } };
+  };
+  const starts = (event: RecurringEvent, zone: string) =>
+    expandRecurringEvents({
+      events: [event],
+      rangeStart: "2027-01-01T00:00:00Z",
+      rangeEnd: "2045-01-01T00:00:00Z",
+      dateConfig: { timeZone: zone },
+    }).map((occurrence) => new Date(occurrence.start).toISOString());
+  // By days, across each clock change, into a month of another length, and between all day and a time of day.
+  const moves = [
+    { day: "2027-03-02", time: "same" },
+    { day: "2027-04-05", time: "same" },
+    { day: "2027-11-08", time: "same" },
+    { day: "2027-02-01", time: "same" },
+    { day: "2027-03-01", time: "other" },
+    { day: "2027-04-05", time: "other" },
+  ];
+
+  /** Where a move of the whole series takes these dates, in one zone. */
+  const moved = (event: RecurringEvent, nextStart: string, dates: string[], timeZone: string, nextRrule?: string) => {
+    const distance = Date.parse(nextStart) - Date.parse(String(event.start));
+    return movedSeriesDates({ event, nextRrule, from: event.start, nextStart, distance, dates, zones: [{ timeZone }] });
+  };
+
+  test("a repetition that stays goes by number, also behind its end and when its weekday moves with the start", () => {
+    const zone = "Europe/Berlin";
+    const old = series(zone, "2027-03-22", "09:00", "FREQ=WEEKLY;BYDAY=MO");
+    const third = (nextRrule: string) => [
+      ...moved(old, local(zone, "2027-03-23", "09:00"), [local(zone, "2027-04-05", "09:00")], zone, nextRrule).values(),
+    ];
+
+    expect(third("FREQ=WEEKLY")).toEqual([local(zone, "2027-04-06", "09:00")]);
+    expect(third("FREQ=WEEKLY;COUNT=2")).toEqual([local(zone, "2027-04-06", "09:00")]);
+    // Dragged to a Tuesday, it stays on Mondays. The date moves by a day and takes no other Monday away.
+    expect(third("FREQ=WEEKLY;BYDAY=MO")).toEqual([local(zone, "2027-04-06", "09:00")]);
+  });
+
+  test("where the repetition changes with the start, a date keeps its day, moved as far as the start", () => {
+    const zone = "Europe/Berlin";
+    const move = (rrule: string, nextRrule: string, from: string, to: string, date: string) => {
+      const old = series(zone, from, "09:00", rrule);
+      return [...moved(old, local(zone, to, "09:30"), [local(zone, date, "09:00")], zone, nextRrule).values()];
+    };
+    const both = "FREQ=WEEKLY;BYDAY=MO,WE";
+    for (const [rrule, nextRrule, from, to, date, place] of [
+      ["FREQ=WEEKLY", "FREQ=DAILY", "2027-05-03", "2027-05-03", "2027-05-10", "2027-05-10"],
+      ["FREQ=WEEKLY", both, "2027-05-03", "2027-05-03", "2027-05-17", "2027-05-17"],
+      [both, "FREQ=WEEKLY", "2027-05-03", "2027-05-03", "2027-05-17", "2027-05-17"],
+      ["FREQ=DAILY", "FREQ=WEEKLY", "2027-05-03", "2027-05-03", "2027-05-10", "2027-05-10"],
+      [both, "FREQ=WEEKLY;BYDAY=TU,TH", "2027-03-15", "2027-03-16", "2027-03-31", "2027-04-01"],
+      ["FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2", "2027-03-15", "2027-03-22", "2027-03-29", "2027-04-05"],
+      // No event on that day: the date stays there and no Monday goes.
+      ["FREQ=DAILY", "FREQ=WEEKLY", "2027-05-03", "2027-05-03", "2027-05-12", "2027-05-12"],
+      [both, "FREQ=WEEKLY", "2027-03-15", "2027-03-22", "2027-03-24", "2027-03-31"],
+    ] as const)
+      expect(move(rrule, nextRrule, from, to, date), `${rrule} to ${nextRrule}, ${date}`).toEqual([local(zone, place, "09:30")]);
+  });
+
+  // Dates stored before they went by number can lie beside the events: an hour after a clock change, days in a month.
+  test("a date beside the events stays beside them, and no two dates meet", () => {
+    const zone = "Europe/Berlin";
+    for (const rule of [...rules, "FREQ=WEEKLY;INTERVAL=2"]) {
+      const old = series(zone, "2027-02-01", "09:00", `${rule};COUNT=20`);
+      const events = starts(old, zone).slice(0, 12);
+      const beside = events.flatMap((event) => [-2 * 86_400_000, -3_600_000, 3_600_000].map((by) => new Date(Date.parse(event) + by)));
+      const dates = [...new Set([...events, ...beside.map((date) => date.toISOString())])].filter((date) => date >= events[0]!);
+      // Named weekdays stay where they are, so only a move by whole weeks takes all events along.
+      for (const day of [...(rule.includes("BYDAY") ? [] : ["2027-01-30", "2027-02-03"]), "2027-03-29", "2027-09-20"]) {
+        const nextStart = local(zone, day, "09:00");
+        const places = moved(old, nextStart, dates, zone);
+        const next = starts(series(zone, day, "09:00", `${rule};COUNT=20`), zone);
+
+        expect(new Set(places.values()).size, `${rule} to ${day}`).toBe(dates.length);
+        expect([...places].filter(([, to]) => next.includes(to)).map(([from]) => from)).toEqual(events);
+      }
+    }
+  });
+
+  test.each(zones.flatMap((zone) => rules.flatMap((rule) => ["00:00", "09:00"].map((time) => ({ zone, rule, time })))))(
+    "$rule at $time in $zone keeps its events and the dates left out of them",
+    ({ zone, rule, time }) => {
+      for (const first of ["2027-01-30", "2027-03-01", "2027-09-20"]) {
+        const all = starts(series(zone, first, time, `${rule};COUNT=9`), zone);
+        const cut = endRecurrenceBefore(series(zone, first, time, rule), all[6]!, [{ timeZone: zone }]);
+        const old = series(zone, first, time, cut.rrule, [all[1]!, all[4]!]);
+        expect(starts(old, zone)).toHaveLength(4);
+
+        for (const move of moves) {
+          const nextTime = move.time === "same" ? time : time === "00:00" ? "09:00" : "00:00";
+          const nextStart = local(zone, move.day, nextTime);
+          const exdate = [...moved(old, nextStart, old.recurrence!.exdate as string[], zone).values()];
+          const rrule = shiftRecurrenceRule(cut.rrule, Date.parse(nextStart) - Date.parse(old.start as string));
+          const next = starts(series(zone, move.day, nextTime, rrule), zone);
+          const left = starts(series(zone, move.day, nextTime, rrule, exdate), zone);
+
+          // The same six events of the pattern, without the second and the fifth. A series that names its weekdays and
+          // starts on another one than before has not moved with its start: the dates left out keep their day, moved.
+          const days = (Date.parse(move.day) - Date.parse(first)) / 86_400_000;
+          const day = (date: string, by = 0) => {
+            const key = dates.formatDateKey(date, { timeZone: zone });
+            return new Date(Date.parse(key) + by * 86_400_000).toISOString().slice(0, 10);
+          };
+          const stays = rule.includes("BYDAY") && days % 7 !== 0;
+          const out = stays ? [day(all[1]!, days), day(all[4]!, days)] : [day(next[1]!), day(next[4]!)];
+          expect(next, `${first} to ${move.day} ${nextTime}`).toHaveLength(6);
+          expect(left, `${first} to ${move.day} ${nextTime}`).toEqual(next.filter((date) => !out.includes(day(date))));
+        }
+      }
+    },
+  );
 });

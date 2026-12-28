@@ -236,6 +236,15 @@ the gateway cannot replace that status with 503 or 504. Request telemetry
 records the status at response headers and does not revise it after a later
 body failure. A request without a registered route still returns 502.
 
+One case differs: a browser that opens a page below `/app/<id>` for an app
+that is neither registered nor recently gone gets Core's page for a missing
+address, with status 404. For this, the gateway asks Core for a fixed address
+that no app has and passes nothing of the requested address on. Telemetry
+keeps `unmatched_route`. The gateway calls no app missing while Core is absent
+from the registry, or for 60 seconds after Core appears there, at a start and
+each time it comes back, because other apps can still be registering. Data,
+script and socket requests and other methods always get 502.
+
 While the app remains registered, peer closes, gateway wait expiry and local
 resource exhaustion return a static HTML page for navigations or
 `application/problem+json` with the corresponding telemetry code for other
