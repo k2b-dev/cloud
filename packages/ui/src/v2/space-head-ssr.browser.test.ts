@@ -290,7 +290,7 @@ const toQuickEntry = async (page: Page, which: string) => {
   await entry.waitFor({ state: "visible" });
   for (let step = 0; step < 8 && !(await entry.evaluate((own) => own === document.activeElement)); step++)
     await page.keyboard.press("ArrowDown");
-  await page.waitForFunction(() => document.activeElement?.textContent?.includes("2 überfällig") === true);
+  await entry.and(page.locator(":focus")).waitFor();
   return entry;
 };
 const quickState = (page: Page, which: string) =>
