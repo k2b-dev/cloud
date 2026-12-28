@@ -113,6 +113,7 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
       setSaving(true);
       try {
         await changes.save();
+        setFailure(undefined);
         leaving(() => setSaving(false));
       } catch (error) {
         fail(error);
@@ -127,6 +128,8 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     setSaving(true);
     try {
       const stored = await props.onSave?.(sent);
+      // the reason belongs to the save before; what is still open was typed while this one ran
+      setFailure(undefined);
       // the person stepped back from the step before the save: nothing was stored
       if (stored === false) return;
       leaving(() => {
@@ -147,9 +150,9 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     if (shown() && float) onCleanup(float.holdUnsaved());
   });
 
-  // what was said goes with the changes that caused it
+  // what was said goes with the bar: also when the change was typed back while the save that then failed ran
   createEffect(() => {
-    if (!dirty()) setFailure(undefined);
+    if (!shown()) setFailure(undefined);
   });
   // the bar comes without taking the focus: a screen reader hears it once
   createEffect(

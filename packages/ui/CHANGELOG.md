@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.83.0
+
+### Minor Changes
+
+- 5f6076d: `Preview` in `@k2b/ui/v2` can show a number of photos on the bottom right of the picture, such as
+  `count="6 photos"`. Pass the finished words; assistive technology reads them with `label`. The number
+  stands in white on a dark, slightly transparent gray in every app, and `kind` beside it takes the same
+  ground while a number shows.
+- 8cfac9f: Notebooks: formulas in tables can name cells as in a spreadsheet, for example `B4`, `D2:D5`, `E` or `E:E`, beside the titles of columns. The addresses follow their cells when you insert, delete or move rows and columns, and a renamed column keeps its formulas. `=` and `<>` compare, `^` is a power, and a decimal comma works outside the parentheses of a function. New functions: PRODUCT, IFS, ROUNDUP, ROUNDDOWN, DATEADD, YEAR, MONTH, DAY, WEEKDAY and WEEK. Existing formulas calculate as before. Undo and redo of table changes lead back to exactly the text from before, in notes and in mail drafts.
+- 2bee526: **Breaking:** `Pending` shows each kind of work as a calm tile without a visible heading. A tile also works as a shortcut for a filter: pass `current` while its filter is set. The tile then stays highlighted, and its target takes the filter away. New: `loading` holds the space while the first items load, and a narrow section shows three of five or more tiles with "Show more".
+  
+  Rename `title` to `label`. It now names the section only for screen readers. Remove `level` and `actions`, and put an action into the bar above the list or into the `end` of an item. The color of a `mark` no longer has an effect.
+  
+  ```tsx
+  // Before
+  <Pending title="Coming up" level={3} actions={[{ label: "All work", href: "/work" }]} items={items} />
+  // After
+  <Pending label="Coming up" items={items} />
+  ```
+- 9a83476: An option of a `Choice` with `cards` and a `TileButton` can show a picture above its words, drawn from the new shapes in `Picture`. The cards stand beside each other when there is room and below each other on a phone. `Field.Swap` keeps the fields that depend on a choice in one place, so a dialog does not change its height. The hidden fields are not part of the form. `Field.Row` keeps two short fields side by side on a phone with `pair`. A `wide` dialog and the sheet on a phone keep a place of two lines for `status`, so no field moves when its words come or go. Cards without a symbol now keep the same distance to the edge as cards with one.
+- 2c7ea47: A document that is made again while people look at it no longer sends them back to its first page. An application gives every version of a file the same `stateOf`, a new optional property of `LightboxItem`. The `Lightbox` and the small viewer then keep the shown version, with its page, place, scale and rotation, until the newer one is drawn. The Markdown to PDF tool uses it: people can read, zoom and keep the large preview open while they create the PDF again. If that fails, the preview shows the error with **Try again** in place of the old PDF. A new optional callback of the `Lightbox`, `onShown`, tells which item it shows now.
+
+### Patch Changes
+
+- 28844dd: Adds the weeks and the month to the new calendar for v2. Nothing exports it yet, so nothing changes for an application.
+- bbfa32a: The package test scripts run the v2 layout tests in two parts. Nothing changes for people who use the package.
+- 3826391: Dragging a selection or an entry to the top or bottom edge of the calendar scrolls it on, also when the drag is quick.
+- b790e64: On a touch screen, the buttons of a page head and the button that opens the sidebar react to a finger on an area of 44 px. They look as before.
+- b790e64: A long file name or other long word in a notice breaks into a further line. Before, it could run out of the screen on a phone.
+- 63599a4: Tiles and single controls such as buttons, chips, tabs or a code input that stand directly in a dialog, in its form or in a popover no longer touch the sides: they keep the same edge as a field. Selects without a field, icon inputs, row editors and lookups no longer stick out or lose that edge there.
+- 01fdb45: The slider of the new calendar in `@k2b/ui/v2` takes the shared look of a `SegmentedControl`. Nothing exports it yet, so for applications nothing changes.
+- ed82091: An open menu, list of options, or popover now stays on its side of the button while the page around it moves a little. Before, it could jump from above the button to below it at the moment you pressed an entry. The choice was lost, and the menu covered what was below. In Chat, the dialog for a new channel no longer moves while it counts the audience.
+- 52e274c: Adds the base of a new calendar for v2: its types, calculations, gestures and head. Nothing exports it yet, so nothing changes for an application.
+- 041b3f8: The bar of unsaved changes no longer shows the reason of an earlier save. It goes when a later save succeeds, and also when somebody typed the old value back while the save that then failed was running.
+- Updated dependencies [e0d5e5a]
+- Updated dependencies [ae804f9]
+- Updated dependencies [5b2e77c]
+  - @k2b/stdlib@0.44.0
+  - @k2b/ssr@0.26.3
+
 ## 0.82.0
 
 ### Minor Changes

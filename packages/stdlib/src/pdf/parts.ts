@@ -14,7 +14,7 @@ import type { PdfFieldInfo, PdfNotice } from "./contracts";
 import { allPages, type Copier, pageOf, placesOf } from "./copy";
 import { decisionOf } from "./entries";
 import { pageOfTag } from "./files";
-import { ByName, isText, name, type Pace, partsOf, perSource, type Source, type SourcePage } from "./source";
+import { ByName, isText, name, type Pace, partsOf, perSource, Refusal, type Source, type SourcePage } from "./source";
 
 /** The parts of a document that lie beside its pages. Each function writes its part of the result. */
 
@@ -88,7 +88,11 @@ const annotationsOf = (source: Source, pages: readonly SourcePage[]) =>
  * All fields with their full names. A field without a name has an empty one. What lies below a field comes before it.
  * `listed` are those that the form lists.
  */
-const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<{ nodes: Field[]; listed: PDFObject[] }> => {
+const fieldsOf = async (
+  source: Source,
+  pages: readonly SourcePage[],
+  pace: Pace,
+): Promise<{ nodes: Field[]; listed: PDFObject[]; dropped: boolean }> => {
   const annotations = annotationsOf(source, pages);
   const places = await levelsOf(source, annotations, pace);
   // A place on a page may name a level above it that does not list the place. Readers still show it as part of it.
@@ -140,7 +144,22 @@ const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace
   for (const value of new Set(annotations.flatMap((value) => places.get(value) ?? []))) await walk(value);
   // In damaged files, levels can lead only to each other. Readers still show their places as fields.
   if (nodes.length === 0 && visited.size > 0) nodes.push({ name: "", kind: "other", signed: false });
-  return { nodes, listed };
+  // A field that the form lists below another one comes along with it. If that one does not know it, it would be gone.
+  const unkept = inForm.filter((value) => {
+    const dict = source.dict(value);
+    return dict !== undefined && !visited.has(dict) && !allPages(source, pages).has(value);
+  });
+  // A field written into the list itself, word for word like one that stays, adds nothing.
+  const kept = new Set<string>();
+  if (unkept.some((value) => value instanceof PDFDict))
+    for (const dict of visited) {
+      if (pace.due) await pace.pause();
+      const text = String(dict);
+      source.spend(text.length);
+      kept.add(text);
+    }
+  const dropped = unkept.some((value) => !(value instanceof PDFDict && kept.has(String(value))));
+  return { nodes, listed, dropped };
 };
 
 /** The fields that `inspect` tells. */
@@ -149,7 +168,8 @@ export const listFields = async (source: Source, pages: readonly SourcePage[], p
 /** The form with all its fields. */
 export const writeForm = async (copier: Copier, out: PDFContext, notify: Notify, pace: Pace): Promise<PDFDict | undefined> => {
   const { source } = copier;
-  const { nodes, listed } = await fieldsOf(source, copier.all, pace);
+  const { nodes, listed, dropped } = await fieldsOf(source, copier.all, pace);
+  if (dropped) throw new Refusal("UNSUPPORTED", "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.");
   const from = formOf(source);
   let signed = ((source.number(from?.get(name("SigFlags"))) ?? 0) & 1) === 1;
   for (const field of nodes) {
@@ -381,8 +401,9 @@ export const writeNames = async (
 };
 
 /**
- * Layers. A layer that was switched off stays switched off. Some programs leave out the default view or the list. Viewers
- * then show all layers, in the result as well.
+ * Layers. A layer that was switched off stays switched off. Viewers switch layers only in a document that has both a list of
+ * them and a view. Without one of these, they show everything, and so does the result, because it gets no list that the file
+ * does not have.
  */
 export const writeLayers = async (copier: Copier, out: PDFContext, pace: Pace): Promise<PDFDict | undefined> => {
   const { source } = copier;
@@ -392,7 +413,8 @@ export const writeLayers = async (copier: Copier, out: PDFContext, pace: Pace): 
   if ((settings && !(settings instanceof PDFDict)) || (listed && !(listed instanceof PDFArray)))
     throw source.damaged("The list of layers is damaged.");
   const result = copier.dictionary(from, new Set([OCGS, D]));
-  result.set(OCGS, copier.list(source.array(from.get(OCGS)), true));
+  // Some viewers stop at an empty place in the list, so it stays.
+  if (listed) result.set(OCGS, copier.list(source.array(listed)));
   if (!settings) return result;
   const view = PDFDict.withContext(out);
   for (const [key, value] of source.entries(settings)) {
@@ -402,32 +424,49 @@ export const writeLayers = async (copier: Copier, out: PDFContext, pace: Pace): 
   result.set(D, view);
   return result;
 };
+/** How a label can count. Viewers throw away the whole list of labels when one entry has anything else. */
+const STYLES: ReadonlySet<PDFName> = new Set(["D", "R", "r", "A", "a"].map(name));
+const LARGEST = 2 ** 31 - 1;
 type Label = { style?: PDFName; prefix?: PDFString | PDFHexString; number: number };
 const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
-  const ranges = source
-    .tree(source.catalog.get(name("PageLabels")), "Nums")
-    .flatMap(([key, value]) => (key instanceof PDFNumber ? [{ from: key.asNumber(), dict: source.dict(value) }] : []))
+  const entries = source.tree(source.catalog.get(name("PageLabels")), "Nums");
+  /** Entries of labels that the result does not take over. */
+  const lost = new Set<string>();
+  // Viewers do not look at a key that is no position of a page, nor at an entry that a later one replaces.
+  const places = new Map<number, PDFObject>();
+  for (const [key, value] of entries) {
+    const from = key instanceof PDFNumber ? key.asNumber() : -1;
+    if (Number.isInteger(from) && from >= 0 && from < pages.length) places.set(from, value);
+  }
+  const ranges = [...places]
+    .map(([from, value]) => {
+      const dict = source.dict(value);
+      const [style, prefix, start] = ["S", "P", "St"].map((key) => source.get(dict?.get(name(key))));
+      if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
+      // Acrobat can write an empty text here. An empty entry or a reference to nothing is no label either.
+      if (!dict) lost.add("PageLabels.Nums");
+      const first = start instanceof PDFNumber ? start.asNumber() : start ? 0 : 1;
+      const counts = Number.isInteger(first) && first > 0 && first <= LARGEST;
+      if (!counts) lost.add("PageLabels.St");
+      if (style && !STYLES.has(style)) lost.add("PageLabels.S");
+      return { from, style: style && STYLES.has(style) ? style : undefined, prefix, first: counts ? first : 1 };
+    })
     .sort((a, b) => a.from - b.from);
   let position = -1;
   const labels = pages.map((_, index): Label => {
     while (ranges[position + 1] && ranges[position + 1]!.from <= index) position++;
     const range = ranges[position];
     // A file without a list shows 1, 2, 3. Pages in front of the first entry of a list show nothing.
-    if (!range) return ranges.length > 0 ? { number: index + 1 } : { style: name("D"), number: index + 1 };
-    const [style, prefix] = ["S", "P"].map((key) => source.get(range.dict?.get(name(key))));
-    if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
-    return {
-      style,
-      prefix,
-      number: (source.number(range.dict?.get(name("St"))) ?? 1) + index - range.from,
-    };
+    if (!range) return entries.length > 0 ? { number: index + 1 } : { style: name("D"), number: index + 1 };
+    return { style: range.style, prefix: range.prefix, number: range.first + index - range.from };
   });
-  return { listed: ranges.length > 0, labels };
+  return { listed: entries.length > 0, labels, lost };
 });
 /** Each page keeps the number that a reader shows for it. */
 export const writeLabels = (copier: Copier, order: readonly number[], out: PDFContext): PDFDict | undefined => {
-  const { listed, labels } = labelsOf(copier.source, copier.all);
+  const { listed, labels, lost } = labelsOf(copier.source, copier.all);
   if (!listed) return undefined;
+  for (const entry of lost) copier.lostEntries.add(entry);
   const list = PDFArray.withContext(out);
   let before: Label | undefined;
   for (const [position, index] of order.entries()) {

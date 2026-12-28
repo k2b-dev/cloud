@@ -608,7 +608,8 @@ the headers, the filter sheet and the grouping menu.
   direction and target. Place `ListOrder sort={false}` in `FilterBar quick`
   to keep the grouping button beside the filter on phones.
 - The pending example puts `Pending` above the table in the pane's
-  scrolling content. An empty array leaves just the table.
+  scrolling content. Each tile sets the status filter and takes it away
+  again. An empty array leaves just the table.
 - The address opens the order in a `Pane detail`. Close and Back keep the list mounted.
 
 ## article-table.tsx

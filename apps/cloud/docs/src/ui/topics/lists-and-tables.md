@@ -368,26 +368,53 @@ Put a `NowLine` between two rows of a list that is ordered by time, such as toda
 
 ### Pending
 
-Use `Pending` above a table or a list for work that needs attention first. Each item is one kind of work with its count and leads to it.
+Use `Pending` above a table or a list for work that needs attention first. Each tile is one kind of work. It leads to the work or sets the filter that shows it.
 
+- Give the section a `label`. Screen readers read it; there is no visible heading.
 - Leave out `count` for a hint without a number.
 - Without items it renders nothing, so you need no condition around it.
+- Pass `loading` while the first items load. Placeholders then hold the space. During a refresh, keep the old items.
 - Put it in the same [`Pane`](/en/ui/v2/frame/pane) as the table and do not add a second scroll area. It scrolls away, and the column headings stay in view.
 
 ```tsx
 <Pending
-  title="Coming up"
+  label="Waiting work"
   items={[
-    { label: "Confirm deliveries", count: 3, href: "/deliveries" },
-    { label: "Reorder tape", detail: "Warehouse", href: "/supplies" },
-    { label: "Review offers", count: 2, due: { label: "Tomorrow" }, href: "/offers" },
+    { mark: { icon: "truck" }, label: "Confirm deliveries", count: 3, href: "/deliveries" },
+    { mark: { icon: "package" }, label: "Reorder tape", detail: "Warehouse", href: "/supplies" },
+    { mark: { icon: "file-check" }, label: "Review offers", count: 2, due: { label: "Tomorrow", tone: "warn" }, href: "/offers" },
+  ]}
+/>
+```
+
+To use a tile as a shortcut for a filter, pass `current` while the filter is set. The tile stays highlighted and shows a ×. Its target must then take the filter away:
+
+```tsx
+<Pending
+  label="Waiting work"
+  items={[
+    {
+      mark: { icon: "bell" },
+      label: "Send reminders",
+      count: overdue(),
+      current: filter() === "overdue",
+      href: filter() === "overdue" ? "/orders" : "/orders?filter=overdue",
+      onNavigate: (event) => {
+        event.push();
+        setFilter(filter() === "overdue" ? undefined : "overdue");
+      },
+    },
   ]}
 />
 ```
 
 #### Details
 
-Three or more items stand in two columns when the section is at least 760 px wide. When an item has too little room, its `detail` is cut first.
+- The width of the section decides the columns: one below 880 px, two from 880 px, three from 1560 px and four from 2340 px. Four tiles stay in two columns until there is room for four.
+- Below 520 px, a list of five or more tiles shows the first three and "Show more". A tile with a set filter always stays visible.
+- Keep an item's `label` the same when its filter is set or its number changes. The label tells which tile keeps the focus. Put the number into `count`.
+- The color of a `mark` has no effect here. The symbol turns red when `due.tone` is `"bad"`.
+- Long labels and details are cut, and a tooltip shows the full text. `amount` and `due` are never cut, so keep them short.
 
 <Props of="Pending PendingItem" />
 

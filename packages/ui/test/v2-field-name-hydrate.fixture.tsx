@@ -1,4 +1,4 @@
-import { Field, SegmentedControl, Select } from "../src/v2";
+import { Choice, Field, SegmentedControl, Select } from "../src/v2";
 
 const levels = [
   { value: "eins", label: "Eins" },
@@ -16,7 +16,8 @@ const areas = [
 /**
  * Controls named by their own `label` in a Field that only gives an error, and controls in a Field with a label of its
  * own, which names them alone: a Select and a SegmentedControl (a choice and links), made on the server and hydrated
- * (src/v2/field-name.browser.test.ts).
+ * (src/v2/field-name.browser.test.ts). The last field holds a group of choices and a Select: a press on the label of
+ * a group moves nothing, though the Select alone would take the focus.
  */
 export const Fixture = () => (
   <div style={{ display: "grid", gap: "16px", padding: "24px", width: "360px" }}>
@@ -37,6 +38,10 @@ export const Fixture = () => (
     </Field>
     <Field label="Teil">
       <SegmentedControl label="Eigener Teil" value="alle" options={areas} />
+    </Field>
+    <Field label="Rückmeldung">
+      <Choice name="wege" options={["Anruf", "E-Mail"]} />
+      <Select label="Zeit" value="eins" options={levels} />
     </Field>
   </div>
 );

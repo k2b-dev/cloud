@@ -4,7 +4,7 @@ import type { Align, Cell, Line, Table } from "./markdown-table";
 
 const gfm = parser.configure(GFM);
 
-const parseLine = (text: string, from: number, lineBreak: string): Line => {
+export const parseLine = (text: string, from: number, lineBreak: string): Line => {
   const pipes: number[] = [];
   for (let i = 0; i < text.length; i++) {
     if (text[i] === "\\") i++;

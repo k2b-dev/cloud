@@ -74,10 +74,21 @@ export type TimeCalendarPlace = {
   date: string;
   /** The first day in the picture. Leave it out to open where `date` belongs, such as a month at its first week. */
   from?: string;
+  /**
+   * Whether `date` lay outside of the picture, because the person had rolled on. The calendar tells it only where `step`,
+   * `date` and `from` do not say it, as on a low page. Give it back with them: it decides whether a smaller page moves on
+   * to the day.
+   */
+  away?: boolean;
   /** Day and week: height of an hour in px. Worth remembering per device; the calendar keeps it within its limits. */
   hourHeight?: number;
   /** Day and week: the time at the upper edge, in minutes since midnight. */
   minute?: number;
+  /**
+   * Only from the application, and never told: the calendar goes to this place when the number is higher than every one it
+   * got before. A counter does.
+   */
+  go?: number;
 };
 
 export type TimeCalendarPlaceChange = {
@@ -96,7 +107,8 @@ export type TimeCalendarLoad = TimeCalendarRange & { state: "loaded" | "loading"
 
 /**
  * The answer to a change. The calendar shows the change at once and holds it until the promise settles:
- * - resolved: the change stands, and `events` shows it by then or soon after;
+ * - resolved: the change stands, and `events` shows it by then or soon after. Until then the calendar goes on showing it, also when
+ *   other events arrive that still hold the old state;
  * - resolved with `false`: the person changed their mind, such as in a question about a series; it goes back in silence;
  * - rejected: it goes back, and the calendar says so with the message of the error.
  */
@@ -162,7 +174,7 @@ export type TimeCalendarProps = {
   timeZone: string;
   /** Sunday (0) or Monday (1). Defaults to Monday. */
   weekStart?: 0 | 1;
-  /** The server's clock when it rendered, so that server and browser draw the same today. The calendar goes on from it, and from a newer one. */
+  /** The server's clock when it rendered, so that server and browser draw the same today. The calendar goes on from it, and from a newer one, with the time that passes. */
   now: Date | string;
 
   /**
@@ -173,8 +185,9 @@ export type TimeCalendarProps = {
   /** `false` for entries that only have days: no step "day", and the week shows days instead of hours. */
   times?: boolean;
   /**
-   * Where the calendar opens. It moves by itself from there. A later value that differs from the last one given or
-   * reported moves it, such as after Back.
+   * Where the calendar opens. From there it moves by itself and tells `onPlaceChange` where it stands. Afterwards only a
+   * place with a higher `go` moves it, also to the very same place. So Back, a link and a button of the application need a
+   * new `go`. Any other place changes nothing, neither the days nor the height of an hour nor the time.
    */
   place: TimeCalendarPlace;
   onPlaceChange?: (place: TimeCalendarPlace, change: TimeCalendarPlaceChange) => void;
@@ -194,7 +207,11 @@ export type TimeCalendarProps = {
   onNeed?: (range: TimeCalendarRange, signal: AbortSignal) => void;
   /** Entries per day that the first picture left out of `events`; "+n more" counts them. */
   omitted?: Readonly<Record<string, number>>;
-  /** All entries of one day, for the list behind "+n more" while `omitted` names that day. */
+  /**
+   * All entries of one day, for the list behind "+n more" while `omitted` names that day. An open list asks again when that
+   * number changes, when an event of that day changes in `events`, and when any event comes or goes there. It shows the
+   * answer to its last request and gives up the ones before.
+   */
   loadDay?: (date: string, signal: AbortSignal) => Promise<readonly TimeCalendarEvent[]>;
 
   /** The id of the open entry, which is marked and kept in the picture. */

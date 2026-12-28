@@ -510,7 +510,9 @@ cld filesv2 versions update me:/Documents/report.pdf <version-id> --comment "Sen
 `versions restore` without `--as` replaces the current content and keeps the
 current state as a new version. `--as <name>` writes the historical bytes next
 to the file without changing the original. There is no user-level version
-deletion.
+deletion. `stat --json` of a file returns `versionRule`: the numbers that decide
+which versions stay (`last`, `days`, `weeks`, `months`), `"server"` when the file
+server decides, or `"paused"` while no version is removed.
 
 ## Shares and inboxes
 
@@ -781,6 +783,22 @@ Top-level `activityRetentionDays` retains folder history for 365 days by
 default and accepts integers from 30 to 3650. Preserve it when editing
 other settings.
 
+`versions` decides how many versions of a file in object storage stay, for the
+whole installation: `last` (1 to 100, default 10), `days` (0 to 365, default 30),
+`weeks` (0 to 260, default 0), and `months` (0 to 120, default 12). The last
+versions stay, and the newest version of each of the newest days, weeks, and
+months that have one. Pinned versions always stay and are not counted. Lower
+numbers make maintenance remove versions, also of files that nobody edits.
+Without `versions`, or with `null`, the saved numbers stay. `get` returns `null`
+while they cannot be read; no version is removed then. Files on Filegate follow
+the policy of their root.
+
+`get` also writes `versionsBefore`, the numbers it read. If somebody saves other
+numbers before you run `set`, `set` saves nothing and fails with HTTP 409
+`versions_changed`. Run `get` again and repeat your change. To replace the
+numbers in any case, such as with a configuration that you keep in a file,
+remove `versionsBefore`.
+
 ```bash
 cld filesv2 admin configuration get --json > ./filesv2.json
 # Edit ./filesv2.json before submitting it.
@@ -803,7 +821,9 @@ disabled defaults:
 cld filesv2 admin configuration reset --yes
 ```
 
-Reset requires an administrator and does not delete files in Filegate.
+Reset requires an administrator and does not delete files. It also sets
+`versions` back to the defaults, and maintenance removes versions that no longer
+fit.
 
 ### Templates
 

@@ -21,6 +21,7 @@ import { escapeLikePattern, parsePgJsonValue, toPgTextArray, toPgUuidArray } fro
 import { lockMailCall, type MailAcceptanceCall } from "./acceptance";
 import type { UploadedAttachments } from "./attachments";
 import { mailActorSnapshot, mailMessageId } from "./message";
+import { bounceStatus } from "./server-status";
 import { countsTowardQuota, type MailAuditContext, mailAppIdSha256, OutgoingMailError } from "./store";
 
 export type MessageRow = {
@@ -57,6 +58,7 @@ export type MessageRow = {
   cursor_created_at: string;
   sent_at: Date | string | null;
   content_purged_at: Date | string | null;
+  carries_access: boolean;
 };
 export type AcceptedProfile = {
   id: string;
@@ -90,10 +92,14 @@ type LogRow = Pick<
   | "cursor_created_at"
   | "sent_at"
   | "content_purged_at"
+  | "carries_access"
 >;
+/** Only Core's mail carries access. An application that is updated before Core must not name Core's new column. */
+const accessMarker = (db: SQL, appId?: string) => (appId === undefined || appId === "core" ? db`carries_access` : db`false`);
 const logColumns = (db: SQL, ownApp?: string) => db`id, app_id, profile_key, batch_id, ref_scope, ref_id, to_addresses, subject,
   ${ownApp === undefined ? db`NULL::text AS text_body` : db`CASE WHEN app_id = ${ownApp} THEN text_body END AS text_body`}, attachments, status, error_code, error_message, smtp_response,
-  failures, attempt_count, actor_id, actor_name, created_at, created_at::text AS cursor_created_at, sent_at, content_purged_at`;
+  failures, attempt_count, actor_id, actor_name, created_at, created_at::text AS cursor_created_at, sent_at, content_purged_at,
+  ${accessMarker(db, ownApp)} AS carries_access`;
 const metadata = async (id: string): Promise<AdminMailRecord | undefined> => {
   const [row] = await sql<LogRow[]>`SELECT ${logColumns(sql)} FROM outgoing_mail.messages WHERE id = ${id}::uuid`;
   return row ? adminMessageRecord(row) : undefined;
@@ -107,7 +113,7 @@ export const messageRecord = (row: LogRow): MailRecord => ({
   subject: row.subject,
   ...(row.batch_id ? { batchId: row.batch_id } : {}),
   ...(row.ref_scope !== null && row.ref_id !== null ? { ref: { scope: row.ref_scope, id: row.ref_id } } : {}),
-  ...(row.text_body !== null ? { text: row.text_body } : {}),
+  ...(row.text_body !== null && !row.carries_access ? { text: row.text_body } : {}),
   attachments: MailRecordSchema.shape.attachments.parse(parsePgJsonValue(row.attachments)),
   status: row.status,
   ...(row.error_message ? { error: row.error_message } : {}),
@@ -125,6 +131,7 @@ export const adminMessageRecord = (row: LogRow): AdminMailRecord => {
     appId: row.app_id,
     ...(row.error_code ? { errorCode: row.error_code } : {}),
     ...(row.smtp_response ? { response: row.smtp_response } : {}),
+    ...(row.carries_access ? { carriesAccess: true } : {}),
   };
 };
 export const messageAttachmentRefs = (row: Pick<MessageRow, "attachment_refs">): ObjectRef[] =>
@@ -263,7 +270,11 @@ export const mailQuotaUsed = async (db: SQL, appId: string, profileId: string): 
   return usage?.used ?? 0;
 };
 /** Internal acceptance metadata; never accepted by the public mail schemas. */
-export type MailAcceptanceOptions = { trustedHtml?: boolean };
+export type MailAcceptanceOptions = {
+  trustedHtml?: boolean;
+  /** The mail lets its reader into an account, so nothing but the delivery ever reads its content. */
+  carriesAccess?: boolean;
+};
 
 export const insertMailMessage = async (
   db: SQL,
@@ -280,13 +291,13 @@ export const insertMailMessage = async (
   const [row] = await db<MessageRow[]>`INSERT INTO outgoing_mail.messages (
       id, app_id, profile_id, profile_key, lane, batch_id, idempotency_key, ref_scope, ref_id, to_addresses, recipient_count,
       subject, text_body, html_body, headers, from_name, reply_to, message_id_header, attachments, attachment_refs, status,
-      deadline_at, actor_type, actor_id, actor_name, created_at
+      deadline_at, actor_type, actor_id, actor_name, created_at${options?.carriesAccess ? db`, carries_access` : db``}
     ) VALUES (${id}::uuid, ${appId}, ${profile.id}::uuid, ${profile.key}, ${batchId ? "bulk" : "immediate"}, ${batchId ?? null}::uuid, ${message.key ?? null},
       ${message.ref?.scope ?? null}, ${message.ref?.id ?? null}, ${toPgTextArray(message.to)}::text[], ${message.to.length},
       ${message.subject}, ${message.text}, ${message.html === undefined ? null : options?.trustedHtml ? message.html : sanitizeEmailHtml(message.html)},
       ${message.headers ? JSON.stringify(message.headers) : null}::text::jsonb, ${message.fromName ?? null}, ${message.replyTo ?? null},
       ${mailMessageId(id, profile.from_address)}, ${JSON.stringify(uploaded.metadata)}::text::jsonb, ${JSON.stringify(uploaded.refs)}::text::jsonb, 'queued',
-      ${new Date(created.getTime() + 24 * 60 * 60_000)}, ${actor?.type ?? null}, ${actor?.id ?? null}, ${actor?.name ?? null}, ${created})
+      ${new Date(created.getTime() + 24 * 60 * 60_000)}, ${actor?.type ?? null}, ${actor?.id ?? null}, ${actor?.name ?? null}, ${created}${options?.carriesAccess ? db`, true` : db``})
       ON CONFLICT (app_id, idempotency_key) DO NOTHING RETURNING *, created_at::text AS cursor_created_at`;
   return row;
 };
@@ -439,14 +450,15 @@ const content = async (id: string, context: MailAuditContext) =>
       },
       tx,
     );
-    return row.content_purged_at
-      ? { purged: true as const, contentPurgedAt: date(row.content_purged_at) }
-      : {
-          purged: false as const,
-          text: row.text_body,
-          html: row.html_body,
-          headers: z.record(z.string(), z.string()).nullable().parse(parsePgJsonValue(row.headers)),
-        };
+    const access = row.carries_access ? { carriesAccess: true as const } : {};
+    if (row.content_purged_at) return { purged: true as const, contentPurgedAt: date(row.content_purged_at), ...access };
+    if (row.carries_access) return { purged: false as const, text: null, html: null, headers: null, ...access };
+    return {
+      purged: false as const,
+      text: row.text_body,
+      html: row.html_body,
+      headers: z.record(z.string(), z.string()).nullable().parse(parsePgJsonValue(row.headers)),
+    };
   });
 /** One budget for database work, from transaction start through audit. Pool acquisition and commit are outside it. */
 const CONTENT_BUDGET_MS = 5_000;
@@ -477,7 +489,7 @@ const appContent = async (id: string, readingAppId: string, canReadOtherApps: bo
       await limit();
       // No body fetch before authorization. Never fetch HTML, headers, object refs or attachment digests.
       const [body] = await tx<{ text_body: string | null; attachment_names: unknown }[]>`
-        SELECT text_body, ARRAY(SELECT item->>'filename' FROM jsonb_array_elements(attachments) AS item) AS attachment_names
+        SELECT CASE WHEN NOT ${accessMarker(tx, row.app_id)} THEN text_body END AS text_body, ARRAY(SELECT item->>'filename' FROM jsonb_array_elements(attachments) AS item) AS attachment_names
         FROM outgoing_mail.messages WHERE id = ${id}::uuid`;
       if (!body) throw new Error("Locked outgoing mail disappeared.");
       result = { purged: false, text: body.text_body, attachmentNames: z.array(z.string()).parse(body.attachment_names) };
@@ -538,8 +550,8 @@ export const applyOutgoingMailBounce = async (
   if (!failures.length) return;
   await db.begin(async (tx) => {
     const [row] = await tx<
-      { id: string; to_addresses: string[]; failures: unknown }[]
-    >`SELECT id, to_addresses, failures FROM outgoing_mail.messages
+      { id: string; to_addresses: string[]; failures: unknown; carries_access: boolean }[]
+    >`SELECT id, to_addresses, failures, carries_access FROM outgoing_mail.messages
       WHERE id = ${id}::uuid AND profile_id = ${profileId}::uuid AND lower(message_id_header) = lower(${messageId})
         AND status IN ('sent', 'bounced') FOR UPDATE`;
     if (!row) return;
@@ -554,7 +566,7 @@ export const applyOutgoingMailBounce = async (
     const at = new Date().toISOString();
     for (const failure of matched) {
       if (stored.length >= 100) break;
-      const reason = failure.reason.slice(0, 1000);
+      const reason = row.carries_access ? bounceStatus(failure.reason) : failure.reason.slice(0, 1000);
       if (!stored.some((item) => item.recipient === failure.recipient && item.reason === reason))
         stored.push({ recipient: failure.recipient, reason, at });
     }

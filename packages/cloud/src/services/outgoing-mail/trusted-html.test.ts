@@ -11,7 +11,7 @@ test("public acceptance sanitizes HTML; internal notification acceptance preserv
     const frame = ${JSON.stringify(frame)};
     const message = { to: ["reader@example.org"], subject: "Hello", text: "Hello", html: frame };
     let stored;
-    const db = async (parts, ...values) => { stored = values[13]; return [{ id: "message" }]; };
+    const db = async (parts, ...values) => { stored = values.find((value) => typeof value === "string" && value.includes("<p>")); return [{ id: "message" }]; };
     const profile = { id: "profile", key: "default", from_address: "sender@example.org" };
     for (const batchId of [undefined, "batch"]) {
       await insertMailMessage(db, "core", "id", message, { metadata: [], refs: [] }, profile, batchId);

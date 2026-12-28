@@ -238,7 +238,7 @@ jobs:
   virtual-list:
     name: Virtual list scroll budget (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -257,7 +257,19 @@ jobs:
       - if: matrix.browser == 'chromium'
         run: ./packages/ui/node_modules/.bin/playwright install chromium
       - run: bun run --cwd packages/ui build
-      - name: Measure 2,000 real frames per mode and width
+      # The state every night is compared with, complete in its own folder: own sources, own packages, own build.
+      - name: Fetch, install and build the reference
+        env: &virtual-list-reference
+          VIRTUAL_LIST_REFERENCE: ${{ runner.temp }}/virtual-list-reference
+        run: |
+          set -euo pipefail
+          reference=$(bun -e 'console.log((await import("./packages/ui/test/virtual-list-comparison.ts")).reference)')
+          .github/retry.sh timeout 120s git fetch --no-tags --depth 1 origin "$reference"
+          git worktree add --detach "$VIRTUAL_LIST_REFERENCE" "$reference"
+          bun "$VIRTUAL_LIST_REFERENCE/scripts/ci-install.ts"
+          bun run --cwd "$VIRTUAL_LIST_REFERENCE/packages/ui" build
+      - name: Check the scroll limits and compare the time with the reference
+        env: *virtual-list-reference
         run: bun test ./packages/ui/test/virtual-list-benchmark.test-fixture.ts
       - if: always() && matrix.browser == 'webkit'
         timeout-minutes: 1

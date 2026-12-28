@@ -14,6 +14,22 @@ const unreachable = (error: unknown): unknown => {
   return new TypeError(connectionMessages.resolve([document.documentElement.lang || "en"]).t.unreachable, { cause: error });
 };
 
+/** How long a write waits for its answer. The server works on one for 60 seconds at most, so later none will come. */
+export const WRITE_WAIT_MS = 75_000;
+
+/** Runs a write and gives up waiting after `WRITE_WAIT_MS`, as without a connection: whether it happened is unknown. */
+export const answeredInTime = async <T>(signal: AbortSignal | undefined, write: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), WRITE_WAIT_MS);
+  try {
+    return await write(signal ? AbortSignal.any([signal, late.signal]) : late.signal);
+  } catch (error) {
+    throw late.signal.aborted && !signal?.aborted ? unreachable(new TypeError("No answer")) : error;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 const withJsonContentType = (init?: RequestInit): Headers => {
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");

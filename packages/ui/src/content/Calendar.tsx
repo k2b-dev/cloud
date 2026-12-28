@@ -26,7 +26,7 @@ import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { isWeekendColumn, isWeekendKey } from "../intl/weekend";
 import { prefersReducedMotion } from "../motion";
-import { markColorOf } from "../surfaces/mark-color";
+import { markColorOf } from "../v2/mark-color";
 import { SectionLevel } from "../v2/section-level";
 import { CalendarDayView } from "./CalendarDayView";
 import { CalendarWeekView } from "./CalendarWeekView";

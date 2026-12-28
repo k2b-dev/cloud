@@ -14,6 +14,8 @@ import {
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import {
   chartBlockFrame,
   type MarkdownChartOptions,
@@ -22,6 +24,7 @@ import {
   parseNotebookChartBlocks,
   renderNotebookChartFigure,
 } from "./lib/chart-blocks";
+import { renderedHeadingLine } from "./lib/heading-anchors";
 import { extractNotebookDirectiveRanges } from "./lib/query-blocks";
 import { enhanceNotebookCharts } from "./notebook-charts";
 
@@ -41,21 +44,25 @@ export type BlockPreviewPlaceholder = {
   /** Source identity used when deciding whether the existing widget can be kept. */
   key: string;
   estimatedHeight: number;
-  render: (content: HTMLElement, status: string) => void;
+  html: (status: string) => string;
 };
-export type BlockPreviewOptions = {
-  source: Accessor<string>;
+type BlockDrawing = {
   readOnly: boolean;
+  charts: MarkdownChartOptions;
+  messages: (locale: string) => BlockPreviewMessages;
+  placeholder?: (block: BlockPreviewRange, source: string, locale: string, readOnly: boolean) => BlockPreviewPlaceholder | null;
+  enhance?: (content: HTMLElement, view: EditorView, block: BlockPreviewRange, locale: string, source: string) => () => void;
+};
+export type BlockPreviewOptions = BlockDrawing & {
+  source: Accessor<string>;
+  /** The blocks of `initialMarkdown` the page already brought show at once. Where it brought all, none is asked for. */
+  initial?: { result: BlockPreviewResult; complete: boolean };
   initialMarkdown: string;
   view: Accessor<EditorView | undefined>;
   enabled: Accessor<boolean>;
   locale: Accessor<string>;
-  charts: MarkdownChartOptions;
-  messages: (locale: string) => BlockPreviewMessages;
   load: (markdown: string | undefined, pages: ReadonlyMap<number, number>, signal: AbortSignal) => Promise<BlockPreviewResult>;
   subscribe?: (context: { invalidate: () => Promise<void>; active: () => boolean }) => () => void;
-  placeholder?: (block: BlockPreviewRange, source: string, locale: string, readOnly: boolean) => BlockPreviewPlaceholder | null;
-  enhance?: (content: HTMLElement, view: EditorView, block: BlockPreviewRange, locale: string, source: string) => () => void;
 };
 
 type ChartFrame = NonNullable<ReturnType<typeof chartBlockFrame>>;
@@ -70,7 +77,7 @@ type PreviewSnapshot = {
   pager: QueryPagerMemory;
 };
 
-type QueryPagerMemory = { focus: { line: number; index: number } | null; heights: Map<number, number> };
+type QueryPagerMemory = { focus: { key: string; index: number } | null; heights: Map<string, number> };
 
 const previewEffect = StateEffect.define<PreviewSnapshot>();
 
@@ -87,16 +94,12 @@ function SourceToggle(props: { label: string; pressed: boolean; onClick: () => v
 class SourceToggleWidget extends WidgetType {
   private dispose?: () => void;
 
-  constructor(
-    private label: string,
-    /** Where the cursor goes to leave the block. */
-    private exit: number,
-  ) {
+  constructor(private label: string) {
     super();
   }
 
   override eq(other: WidgetType) {
-    return other instanceof SourceToggleWidget && other.label === this.label && other.exit === this.exit;
+    return other instanceof SourceToggleWidget && other.label === this.label;
   }
 
   override toDOM(view: EditorView) {
@@ -108,7 +111,12 @@ class SourceToggleWidget extends WidgetType {
           label={this.label}
           pressed
           onClick={() => {
-            view.dispatch({ selection: { anchor: this.exit }, effects: placeMarkdownCaret.of() });
+            // Asked now: text above may have moved the block since.
+            const blocks = extractNotebookDirectiveRanges(view.state.doc.toString());
+            const at = view.posAtDOM(host);
+            const block = blocks.find(({ from, to }) => from <= at && at <= to);
+            const exit = block && blockExit(block, blocks, view.state.doc.length);
+            if (exit !== undefined) view.dispatch({ selection: { anchor: exit }, effects: placeMarkdownCaret.of() });
             view.focus();
           }}
         />
@@ -127,7 +135,7 @@ class SourceToggleWidget extends WidgetType {
   }
 }
 
-class QueryBlockWidget extends WidgetType {
+class QueryBlockWidget extends HtmlWidget {
   private dispose?: () => void;
   private restoreCharts?: () => void;
   private restoreMaps?: () => void;
@@ -135,10 +143,14 @@ class QueryBlockWidget extends WidgetType {
   private content?: HTMLElement;
 
   constructor(
-    private options: BlockPreviewOptions,
+    private options: BlockDrawing,
     private block: BlockPreviewRange,
+    private source: string,
+    /** Tells the block from the others in the note, wherever it stands. */
+    private key: string,
     private snapshot: PreviewSnapshot,
-    private html: string | undefined,
+    private drawnBlocks: DrawnBlocks,
+    private drawing: string | undefined,
     private diagnostic?: string,
     private staleReadOnly = false,
     /** A chart's title, kind and drawn height from its source: the frame stands while its drawing loads or fails. */
@@ -148,12 +160,13 @@ class QueryBlockWidget extends WidgetType {
     super();
   }
 
+  /** The place in the text is no part of it: text above moves the block, and its element stays with what is open in it. */
   override eq(other: WidgetType) {
     return (
       other instanceof QueryBlockWidget &&
-      other.block.from === this.block.from &&
-      other.block.to === this.block.to &&
-      other.html === this.html &&
+      other.block.type === this.block.type &&
+      other.key === this.key &&
+      other.drawing === this.drawing &&
       other.diagnostic === this.diagnostic &&
       other.staleReadOnly === this.staleReadOnly &&
       other.chart?.kind === this.chart?.kind &&
@@ -163,65 +176,77 @@ class QueryBlockWidget extends WidgetType {
       other.placeholder?.key === this.placeholder?.key &&
       other.chart?.height === this.chart?.height &&
       other.snapshot.failed === this.snapshot.failed &&
-      other.snapshot.locale === this.snapshot.locale &&
-      other.snapshot.result?.headings === this.snapshot.result?.headings
+      other.snapshot.locale === this.snapshot.locale
     );
   }
 
-  override toDOM(view: EditorView) {
+  override html() {
     const t = this.options.messages(this.snapshot.locale);
-    const wrapper = document.createElement("div");
-    wrapper.className = "cm-query-block-widget";
-    wrapper.contentEditable = "false";
-    wrapper.setAttribute("role", "group");
-    wrapper.setAttribute("aria-label", t[this.block.type]);
-    const content = document.createElement("div");
-    content.className = "cm-query-block-preview notebook-book-content";
-    if (this.html !== undefined && !this.snapshot.failed) {
-      content.innerHTML = this.html;
+    const drawn = this.drawing !== undefined && !this.snapshot.failed ? this.drawing : null;
+    const waiting = this.snapshot.failed ? t.failed : this.staleReadOnly ? t.savedChanged : t.loading;
+    const status = escapeHtml(this.snapshot.failed || this.staleReadOnly ? waiting : (this.diagnostic ?? waiting));
+    let content = drawn ?? this.placeholder?.html(waiting);
+    let quiet = "";
+    if (content === undefined && this.chart) {
+      // The frame keeps the drawn chart's height, so loading, a failure or a reload message never moves the note.
+      content = notebookChartFrameHtml(
+        this.chart,
+        `<p class="notebook-book-chart__status text-sm text-dimmed" role="status">${status}</p>`,
+        { locale: this.snapshot.locale },
+      ).replace(/(class="k2b-balance-flow__status"[^>]*>\s*<p[^>]*>)[^<]*/, (_match, start: string) => start + status);
+    } else if (content === undefined) {
+      content = status;
+      quiet = ' role="status"';
+    }
+    const body = `<div class="cm-query-block-preview notebook-book-content${quiet ? " text-sm text-dimmed" : ""}"${quiet}>`;
+    const toggle = `<button type="button" class="k2b-button k2b-icon-button" data-size="sm" data-variant="ghost" aria-label="${escapeHtml(t.showSource)}" aria-pressed="false"><span class="k2b-button__label"><i class="ti ti-code" aria-hidden="true"></i></span></button>`;
+    // A chart's title row already holds its icon group; any other block gets a row of its own above the preview.
+    const actions = '<div class="notebook-book-chart__actions"></div>';
+    const inside = content.includes(actions)
+      ? `${body}${content.replace(actions, () => actions.replace("</div>", () => `${toggle}</div>`))}</div>`
+      : `<div class="flex justify-end gap-1 mb-1">${toggle}</div>${body}${content}</div>`;
+    return `<div class="cm-query-block-widget" contenteditable="false" role="group" aria-label="${escapeHtml(t[this.block.type])}">${inside}</div>`;
+  }
+
+  protected override connect(wrapper: HTMLElement, view: EditorView) {
+    /** Where the block stands now. */
+    const from = () => view.posAtDOM(wrapper);
+    const { source } = this;
+    const block: BlockPreviewRange = {
+      ...this.block,
+      get from() {
+        return from();
+      },
+      get to() {
+        return from() + source.length;
+      },
+      get line() {
+        return view.state.doc.lineAt(from()).number;
+      },
+    };
+    const t = this.options.messages(this.snapshot.locale);
+    const content = wrapper.querySelector<HTMLElement>(".cm-query-block-preview")!;
+    const controls = content.querySelector<HTMLElement>(".notebook-book-chart__actions") ?? (wrapper.firstElementChild as HTMLElement);
+    controls.replaceChildren();
+    if (this.drawing !== undefined && !this.snapshot.failed) {
       // A drawn chart gets the same tooltips, table and Copy data as in Book.
       this.restoreCharts = enhanceNotebookCharts(content, this.snapshot.locale, this.options.charts);
-      const source = view.state.sliceDoc(this.block.from, this.block.to);
       // Host enhancements mount after CodeMirror attaches the preview (for example a themed map).
       queueMicrotask(() => {
         if (this.destroyed || !content.isConnected) return;
-        this.restoreMaps = this.options.enhance?.(content, view, this.block, this.snapshot.locale, source);
+        this.restoreMaps = this.options.enhance?.(content, view, block, this.snapshot.locale, source);
       });
-    } else if (this.placeholder) {
-      this.placeholder.render(content, this.snapshot.failed ? t.failed : this.staleReadOnly ? t.savedChanged : t.loading);
-    } else if (this.chart) {
-      // The frame keeps the drawn chart's height, so loading, a failure or a reload message never moves the note.
-      const status = document.createElement("p");
-      status.className = "notebook-book-chart__status text-sm text-dimmed";
-      status.setAttribute("role", "status");
-      status.textContent = this.snapshot.failed ? t.failed : this.staleReadOnly ? t.savedChanged : (this.diagnostic ?? t.loading);
-      content.innerHTML = notebookChartFrameHtml(this.chart, "", { locale: this.snapshot.locale });
-      const balanceStatus = content.querySelector(".k2b-balance-flow__status p");
-      if (balanceStatus) balanceStatus.textContent = status.textContent;
-      content.querySelector(".notebook-book-chart__viewport")?.append(status);
-    } else {
-      content.className += " text-sm text-dimmed";
-      content.setAttribute("role", "status");
-      content.textContent = this.snapshot.failed ? t.failed : this.staleReadOnly ? t.savedChanged : (this.diagnostic ?? t.loading);
-    }
-    // A chart's title row already holds its icon group; any other block gets a row of its own above the preview.
-    const chartActions = content.querySelector<HTMLElement>(".notebook-book-chart__actions");
-    const controls = chartActions ?? document.createElement("div");
-    if (chartActions) wrapper.append(content);
-    else {
-      controls.className = "flex justify-end gap-1 mb-1";
-      wrapper.append(controls, content);
     }
     this.content = content;
     const memory = this.snapshot.pager;
     // A paged list never gets shorter while it stays open, so turning to a short last page moves nothing below it.
-    const height = memory.heights.get(this.block.line);
+    const height = memory.heights.get(this.key);
     if (height && content.querySelector(".notebook-query-pager")) content.style.minHeight = `${height}px`;
     if (content.querySelector(".notebook-query-pager")) {
       // The replaced widget records its focused button while the editor removes it, after this one is built.
       queueMicrotask(() => {
         const pending = memory.focus;
-        if (pending?.line !== this.block.line) return;
+        if (pending?.key !== this.key) return;
         memory.focus = null;
         // Focus returns only if it was lost with the old buttons; a reader who moved on keeps their place.
         const active = document.activeElement;
@@ -233,7 +258,7 @@ class QueryBlockWidget extends WidgetType {
     }
     const reveal = () => {
       // A read-only note cannot take focus; the press itself places the caret.
-      view.dispatch({ selection: { anchor: this.block.from }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
+      view.dispatch({ selection: { anchor: block.from }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
       view.focus();
     };
     this.dispose = render(
@@ -266,7 +291,7 @@ class QueryBlockWidget extends WidgetType {
         if (pager.disabled || !Number.isInteger(page) || page < 1) return;
         // Safari does not focus a clicked button; the page that arrives returns focus to it.
         pager.focus({ preventScroll: true });
-        this.snapshot.turnPage(this.block.line, page);
+        this.snapshot.turnPage(block.line, page);
         return;
       }
       const anchor = event.target instanceof Element ? event.target.closest("a") : null;
@@ -274,8 +299,9 @@ class QueryBlockWidget extends WidgetType {
       if (!href?.startsWith("#")) return;
       event.preventDefault();
       event.stopPropagation();
-      const heading = this.snapshot.result?.headings.find((entry) => entry.id === href.slice(1));
-      if (!heading || heading.line < 1 || heading.line > view.state.doc.lines) {
+      const { result } = this.drawnBlocks;
+      const line = result && renderedHeadingLine(result, href.slice(1), view.state.doc.toString());
+      if (!line) {
         content.querySelector(".cm-query-heading-unavailable")?.remove();
         const status = document.createElement("p");
         status.className = "cm-query-heading-unavailable text-sm text-dimmed";
@@ -284,21 +310,20 @@ class QueryBlockWidget extends WidgetType {
         content.append(status);
         return;
       }
-      view.dispatch({ selection: { anchor: view.state.doc.line(heading.line).from }, scrollIntoView: true });
+      view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true });
       view.focus();
     });
-    return wrapper;
   }
 
-  override destroy() {
+  protected override disconnect() {
     this.destroyed = true;
     const content = this.content;
     const pagerButtons = content ? [...content.querySelectorAll<HTMLButtonElement>("button[data-query-page]")] : [];
     if (content && pagerButtons.length > 0) {
       const memory = this.snapshot.pager;
-      memory.heights.set(this.block.line, Math.max(memory.heights.get(this.block.line) ?? 0, content.offsetHeight));
+      memory.heights.set(this.key, Math.max(memory.heights.get(this.key) ?? 0, content.offsetHeight));
       const focused = pagerButtons.indexOf(document.activeElement as HTMLButtonElement);
-      if (focused >= 0) memory.focus = { line: this.block.line, index: focused };
+      if (focused >= 0) memory.focus = { key: this.key, index: focused };
     }
     this.dispose?.();
     this.restoreCharts?.();
@@ -318,11 +343,11 @@ class QueryBlockWidget extends WidgetType {
     // `.cm-query-block-preview.notebook-book-content` and 1rem block margins
     // from app.css. Its top margin collapses with the table's bottom margin,
     // so it adds one line plus one 16px margin: 41.6px.
-    const rows = this.snapshot.failed ? 0 : (this.html?.match(/<tr(?:\s|>)/g)?.length ?? 0);
+    const rows = this.snapshot.failed ? 0 : (this.drawing?.match(/<tr(?:\s|>)/g)?.length ?? 0);
     // The page buttons of a paged query add a 28px row and its 8px top margin.
-    const countHeight = this.html?.includes('<p class="notebook-book-empty">')
+    const countHeight = this.drawing?.includes('<p class="notebook-book-empty">')
       ? 41.6
-      : this.html?.includes('class="notebook-query-pager"')
+      : this.drawing?.includes('class="notebook-query-pager"')
         ? 36
         : 0;
     return rows ? rows * 38 + 85 + countHeight : 140;
@@ -338,6 +363,114 @@ const blockExit = (block: BlockPreviewRange, blocks: BlockPreviewRange[], length
   [block.to + 1, block.from - 1].find(
     (position) => position >= 0 && position <= length && !blocks.some((other) => position >= other.from && position <= other.to),
   );
+
+/**
+ * The last drawing of each block, by its source and its place among blocks with the same source: an edit elsewhere keeps
+ * it until the new preview arrives, so nothing below it moves. `result` is the last one, also while the note's text is
+ * ahead of it: a block that stays the same keeps its element, with a menu that is open there, and reads it from here.
+ */
+type DrawnBlocks = { current: Map<string, string>; result?: BlockPreviewResult };
+
+const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewSnapshot, drawnBlocks: DrawnBlocks): BlockState => {
+  const document = state.doc.toString();
+  const result = next.result?.markdown === document ? next.result : undefined;
+  const ranges: Range<Decoration>[] = [];
+  const blocks = extractNotebookDirectiveRanges(document);
+  drawnBlocks.result = next.result;
+  const seen = new Map<string, number>();
+  const keys = blocks.map((block) => {
+    const source = document.slice(block.from, block.to);
+    const nth = seen.get(source) ?? 0;
+    seen.set(source, nth + 1);
+    return `${nth} ${source}`;
+  });
+  if (result)
+    drawnBlocks.current = new Map(
+      blocks.flatMap((block, index) => {
+        // Without the right to write, only a chart stands beside the message that the saved note has changed.
+        const html =
+          block.type === "chart" || !options.readOnly ? result.blocks.find((entry) => entry.line === block.line)?.html : undefined;
+        return html === undefined ? [] : [[keys[index]!, html] as const];
+      }),
+    );
+  // A placeholder reserves the height its drawing will take; the note's charts are read once, and only for one.
+  let heights: Map<number, number | string | undefined> | undefined;
+  const heightAt = (line: number) => {
+    heights ??= new Map(
+      parseNotebookChartBlocks(document, options.charts).blocks.map((entry) => [entry.line, notebookChartHeight(entry.input, next.locale)]),
+    );
+    return heights.get(line);
+  };
+  const sourceToggles: Range<Decoration>[] = [];
+  for (const [index, block] of blocks.entries()) {
+    if (selectionIntersectsRange(revealedSelection(state)?.main, block.from, block.to)) {
+      const exit = blockExit(block, blocks, state.doc.length);
+      if (exit !== undefined) {
+        const line = state.doc.lineAt(block.from);
+        const label = options.messages(next.locale).showSource;
+        sourceToggles.push(
+          sourceToggleLine.range(line.from),
+          Decoration.widget({ widget: new SourceToggleWidget(label), side: 1 }).range(line.to),
+        );
+      }
+      continue;
+    }
+    const source = document.slice(block.from, block.to);
+    const html = result?.blocks.find((entry) => entry.line === block.line)?.html ?? drawnBlocks.current.get(keys[index]!);
+    const placeholder = options.placeholder?.(block, source, next.locale, state.readOnly) ?? null;
+    const frame =
+      block.type === "chart" ? chartBlockFrame(source.split("\n").slice(1, block.closed ? -1 : undefined), options.charts) : null;
+    // A failed refresh shows the placeholder in place of a kept drawing: it keeps that drawing's height too.
+    const height = frame && (html === undefined || next.failed) ? heightAt(block.line) : undefined;
+    const chart = frame && height ? { ...frame, height } : frame;
+    const diagnostic = result?.diagnostics
+      .filter((entry) => entry.line >= block.line && entry.line <= state.doc.lineAt(block.to).number)
+      .map((entry) => entry.message)
+      .join("\n");
+    ranges.push(
+      Decoration.replace({
+        widget: new QueryBlockWidget(
+          options,
+          block,
+          source,
+          keys[index]!,
+          next,
+          drawnBlocks,
+          html,
+          (html === undefined && diagnostic) || undefined,
+          options.readOnly && !!next.result && !result,
+          chart,
+          placeholder,
+        ),
+        block: true,
+      }).range(block.from, block.to),
+    );
+  }
+  return {
+    decorations: Decoration.set(ranges, true),
+    sourceToggles: Decoration.set(sourceToggles, true),
+    snapshot: next,
+    ranges: blocks,
+  };
+};
+
+/** The blocks of a page without a view: what the editor draws while its first result is `result`. */
+export const staticBlockPreviews = (options: BlockDrawing & { locale: string; result: BlockPreviewResult | undefined }): Extension =>
+  EditorView.decorations.compute(["doc"], (state) => {
+    const snapshot: PreviewSnapshot = {
+      result: options.result,
+      failed: false,
+      locale: options.locale,
+      retry: () => {},
+      turnPage: () => {},
+      pager: { focus: null, heights: new Map() },
+    };
+    return buildPreviews(options, state, snapshot, { current: new Map() }).decorations;
+  });
+
+/** A person holds a button of a block down, or has opened one of its menus. */
+const blockInUse = (view: EditorView): boolean =>
+  !!view.contentDOM.querySelector('.cm-query-block-widget :is(:active, [aria-haspopup][aria-expanded="true"])');
 
 /** A single Solid-owned canonical query serves all blocks in one editor. */
 export function createBlockPreviews(options: BlockPreviewOptions): { extension: Extension; listener: Extension } {
@@ -364,6 +497,7 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
   const hasBlocks = createMemo(() => extractNotebookDirectiveRanges(markdown()).length > 0);
   const previews = query.create({
     source: options.source,
+    ...(options.initial?.complete ? { initial: { source: options.source(), data: options.initial.result } } : {}),
     enabled: () => options.enabled() && hasBlocks() && ready(),
     load: (_source, { abortSignal }) => options.load(options.readOnly ? undefined : markdown(), currentPages(), abortSignal),
     subscribe: ({ invalidate }) => options.subscribe?.({ invalidate, active: () => options.enabled() && hasBlocks() }),
@@ -390,81 +524,9 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     turnPage,
     pager,
   });
-  let snapshot: PreviewSnapshot = snapshotOf(undefined, false);
-  // The last drawing of each chart, by its source: an edit elsewhere keeps it in place until the new preview arrives.
-  let drawnCharts = new Map<string, string>();
-  const build = (state: EditorState, next: PreviewSnapshot): BlockState => {
-    const document = state.doc.toString();
-    const result = next.result?.markdown === document ? next.result : undefined;
-    const ranges: Range<Decoration>[] = [];
-    const blocks = extractNotebookDirectiveRanges(document);
-    if (result)
-      drawnCharts = new Map(
-        blocks.flatMap((block) => {
-          const html = block.type === "chart" ? result.blocks.find((entry) => entry.line === block.line)?.html : undefined;
-          return html === undefined ? [] : [[document.slice(block.from, block.to), html] as const];
-        }),
-      );
-    // A placeholder reserves the height its drawing will take; the note's charts are read once, and only for one.
-    let heights: Map<number, number | string | undefined> | undefined;
-    const heightAt = (line: number) => {
-      heights ??= new Map(
-        parseNotebookChartBlocks(document, options.charts).blocks.map((entry) => [
-          entry.line,
-          notebookChartHeight(entry.input, next.locale),
-        ]),
-      );
-      return heights.get(line);
-    };
-    const sourceToggles: Range<Decoration>[] = [];
-    for (const block of blocks) {
-      if (selectionIntersectsRange(revealedSelection(state)?.main, block.from, block.to)) {
-        const exit = blockExit(block, blocks, state.doc.length);
-        if (exit !== undefined) {
-          const line = state.doc.lineAt(block.from);
-          const label = options.messages(next.locale).showSource;
-          sourceToggles.push(
-            sourceToggleLine.range(line.from),
-            Decoration.widget({ widget: new SourceToggleWidget(label, exit), side: 1 }).range(line.to),
-          );
-        }
-        continue;
-      }
-      const source = block.type === "chart" ? document.slice(block.from, block.to) : "";
-      const html = result?.blocks.find((entry) => entry.line === block.line)?.html ?? (source ? drawnCharts.get(source) : undefined);
-      const placeholder = options.placeholder?.(block, document.slice(block.from, block.to), next.locale, state.readOnly) ?? null;
-      const frame =
-        block.type === "chart" ? chartBlockFrame(source.split("\n").slice(1, block.closed ? -1 : undefined), options.charts) : null;
-      // A failed refresh shows the placeholder in place of a kept drawing: it keeps that drawing's height too.
-      const height = frame && (html === undefined || next.failed) ? heightAt(block.line) : undefined;
-      const chart = frame && height ? { ...frame, height } : frame;
-      const diagnostic = result?.diagnostics
-        .filter((entry) => entry.line >= block.line && entry.line <= state.doc.lineAt(block.to).number)
-        .map((entry) => entry.message)
-        .join("\n");
-      ranges.push(
-        Decoration.replace({
-          widget: new QueryBlockWidget(
-            options,
-            block,
-            { ...next, result },
-            html,
-            diagnostic || undefined,
-            options.readOnly && !!next.result && !result,
-            chart,
-            placeholder,
-          ),
-          block: true,
-        }).range(block.from, block.to),
-      );
-    }
-    return {
-      decorations: Decoration.set(ranges, true),
-      sourceToggles: Decoration.set(sourceToggles, true),
-      snapshot: next,
-      ranges: blocks,
-    };
-  };
+  let snapshot: PreviewSnapshot = snapshotOf(options.initial?.result, false);
+  const drawnBlocks: DrawnBlocks = { current: new Map() };
+  const build = (state: EditorState, next: PreviewSnapshot) => buildPreviews(options, state, next, drawnBlocks);
   const field = StateField.define<BlockState>({
     create: (state) => build(state, snapshot),
     update(value, tr) {
@@ -504,11 +566,13 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
       return;
     }
     queued = { view, previews };
-    queueMicrotask(() => {
+    const draw = () => {
       const next = queued!;
-      queued = undefined;
       if (disposed) return;
       const { view } = next;
+      // A new drawing replaces the element, and with it the press or the menu.
+      if (blockInUse(view)) return void setTimeout(draw, 100);
+      queued = undefined;
       const specs: TransactionSpec[] = [];
       if (next.previews && view.state.field(field, false)) specs.push({ effects: previewEffect.of(snapshot) });
       const diagnostics = snapshot.result?.markdown === view.state.doc.toString() ? snapshot.result.diagnostics : [];
@@ -525,10 +589,11 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
         );
       }
       if (specs.length > 0) view.dispatch(...specs);
-    });
+    };
+    queueMicrotask(draw);
   };
   createEffect(() => {
-    snapshot = snapshotOf(previews.data(), !!previews.error());
+    snapshot = snapshotOf(previews.data() ?? options.initial?.result, !!previews.error());
     const view = options.view();
     options.enabled();
     if (view) show(view, true);

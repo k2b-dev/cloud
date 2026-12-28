@@ -90,6 +90,8 @@ type ButtonBase = {
    * reaches 8 px past them on both sides (the gap of a line of chips, so after a chip it covers nothing).
    */
   flush?: boolean;
+  /** Digits of one width, where the words name a day or a number that changes while the button shows: it keeps its width. */
+  evenDigits?: boolean;
   /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it, or in `reason`. */
   disabled?: boolean;
   /**
@@ -398,7 +400,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class={props.tile ? "k2-tile-button-body" : "k2-btn-label"}>{label()}</span>
+          <span class={props.tile ? "k2-tile-button-body" : `k2-btn-label${props.evenDigits ? " k2-even" : ""}`}>{label()}</span>
         </Show>
         <Show when={props.menu}>
           <Icon name="chevron-down" />

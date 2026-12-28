@@ -281,6 +281,8 @@ import { Lightbox } from "@k2b/ui/v2";
 | Text, Markdown, code | `load`, together with `renderers` |
 | A view that is already on your page | `content` |
 
+**A file that is made again:** give the item of every version the same `stateOf`, an identity of your own that no other file has. The shown version stays, with its page, place, zoom and rotation, until the newer one is drawn. After 400 ms a thin line at the top edge shows that it loads. Without `stateOf` a new item is another file. [Preview a draft](/en/ui/content/media#preview-a-draft) shows an example.
+
 **Loading:** pass the `signal` that each loader receives to your request, so that closing or switching files stops it. A failed load offers **Retry**.
 
 **Actions:** put the commands of a file in its `actions`. The **More actions** menu lists them at any width and closes when someone chooses one, so confirm its result with a toast. Mark a command that destroys something with `danger: true`: it stands in red at the end of the menu. An action with the icon `ti ti-external-link` replaces **Open in new tab**. The `actions` prop of the component adds your own buttons; use `variant="ghost"` for them.
