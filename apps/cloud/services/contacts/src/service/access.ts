@@ -43,6 +43,8 @@ type DbBookAccess = {
 
 export const CONTACTS_APP_ID = "contacts";
 export const CONTACT_BOOK_RESOURCE_TYPE = "contact_book";
+/** The book as Cloud names it for its service accounts. */
+export const bookObject = (bookId: string) => ({ type: `${CONTACTS_APP_ID}.${CONTACT_BOOK_RESOURCE_TYPE}`, id: bookId });
 
 export type ContactBookApiKey = ServiceAccountCredential & {
   permission: PermissionLevel;
@@ -242,7 +244,10 @@ export const grantBookAccess = async (config: {
         return fail(err.forbidden("Access denied"));
       const locked = await lockBookForAccessChange(tx, config.bookId, config.caller);
       if (!locked.ok) return locked;
-      const result = await createAccess({ principal: config.principal, permission: config.permission }, tx);
+      const result = await createAccess(
+        { principal: config.principal, permission: config.permission, object: bookObject(config.bookId) },
+        tx,
+      );
       if (!result.ok) return result;
       await tx`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${config.bookId}::uuid, ${result.data.id}::uuid)`;
       if (config.actor)
@@ -401,7 +406,7 @@ export const updateBookAccessPermission = async (
     const guarded = ensureManagerRemains({ before, after, locale });
     if (!guarded.ok) return guarded;
 
-    const result = await updateAccess({ id: accessId, permission }, tx);
+    const result = await updateAccess({ id: accessId, permission, object: bookObject(bookId) }, tx);
     if (!result.ok) return result;
 
     await audit.record(

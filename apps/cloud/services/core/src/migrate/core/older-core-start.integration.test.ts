@@ -8,8 +8,9 @@ import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts
  * A Core of the release before can start after this one has migrated: a replica that restarts during the update, or a step
  * back. It writes its own text of its functions again. So nothing new may depend on a newer text of one of them.
  *
- * These are the functions of cloud-v0.102.0 beside which accounts of a person with rights of their own need more. If a
- * change gives another function of an older release a new meaning, add its older text here.
+ * These are the functions of cloud-v0.102.0 beside which newer rules need more: for the accounts of a person with rights of
+ * their own, and for the accounts that an app looks after. If a change gives another function of an older release a new
+ * meaning, add its older text here.
  */
 const olderTexts = () => [
   sql`CREATE OR REPLACE FUNCTION auth.enqueue_identity_access_changed() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -102,6 +103,40 @@ const olderTexts = () => [
       RETURN NEW;
     END;
     $$ LANGUAGE plpgsql`,
+  sql`CREATE OR REPLACE FUNCTION auth.check_code_access_permission() RETURNS trigger AS $$
+    DECLARE account_kind TEXT;
+    BEGIN
+      SELECT kind INTO account_kind FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
+      IF account_kind = 'code' AND NEW.permission = 'admin' THEN
+        RAISE EXCEPTION 'Code accounts cannot receive admin access' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE TRIGGER code_access_permission
+      BEFORE INSERT OR UPDATE OF service_account_id, permission ON auth.access
+      FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_permission()`,
+  sql`CREATE OR REPLACE FUNCTION auth.check_code_access_transition() RETURNS trigger AS $$
+    BEGIN
+      IF NEW.kind = 'code' AND EXISTS (
+        SELECT 1 FROM auth.access WHERE service_account_id = NEW.id AND permission = 'admin'
+      ) THEN
+        RAISE EXCEPTION 'Code accounts cannot retain admin access' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE TRIGGER code_access_transition
+      BEFORE UPDATE OF kind ON auth.service_accounts
+      FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_transition()`,
+  sql`CREATE OR REPLACE FUNCTION code.guard_account() RETURNS TRIGGER AS $$
+    BEGIN
+      IF NEW.service_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id
+        AND kind = 'code' AND name = CASE WHEN NEW.owner_kind = 'app' THEN 'code:app:' || NEW.owner_app_id ELSE 'code:' || NEW.owner_type || ':' || NEW.owner_id END) THEN
+        RAISE EXCEPTION 'invalid code account' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END $$ LANGUAGE plpgsql`,
 ];
 
 const idOf = (rows: { id: string }[]) => {
@@ -209,6 +244,72 @@ databaseSuite()("an older Core that starts after the migration", () => {
     expect(await deadlineOf(later)).toBe(date);
     await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${person}::uuid`;
     expect([await deadlineOf(account), await deadlineOf(later)]).toEqual([null, null]);
+  });
+
+  test("an account that an app looks after still gets no key and no Manage, however it became one", async () => {
+    const add = async (managed: boolean) =>
+      idOf(
+        managed
+          ? await sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id,
+              account_access, managed_by_app, managed_for_type, managed_for_id)
+            VALUES ('Rule', 'resource_bound', 'inventory', 'item', 'item-1', 'inventory.item', 'item-1', 'own', 'inventory',
+              'inventory.rule', ${`rule-${++count}`}) RETURNING id`
+          : await sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+            VALUES ('By hand', 'resource_bound', 'inventory', 'item', 'item-1') RETURNING id`,
+      );
+    const addKey = (accountId: string) => sql`INSERT INTO auth.service_account_credentials
+      (service_account_id, name, kind, token_prefix, secret_hash)
+      VALUES (${accountId}::uuid, 'Example', 'api_token', ${`older-core-${++count}`}, 'hash')`;
+    const addAccess = (accountId: string, permission: string) => sql<{ id: string }[]>`
+      INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, ${permission}) RETURNING id`;
+    const manage = (accountId: string) => sql`UPDATE auth.service_accounts
+      SET managed_by_app = 'inventory', managed_for_type = 'inventory.rule', managed_for_id = ${`rule-${++count}`}
+      WHERE id = ${accountId}::uuid`;
+    const refused = { errno: "23514" };
+
+    const managed = await add(true);
+    await expect(addKey(managed).execute()).rejects.toMatchObject(refused);
+    await expect(addAccess(managed, "admin").execute()).rejects.toMatchObject(refused);
+    const written = idOf(await addAccess(managed, "write"));
+    await expect(sql`UPDATE auth.access SET permission = 'admin' WHERE id = ${written}::uuid`.execute()).rejects.toMatchObject(refused);
+
+    const [withKey, withManage, plain] = [await add(false), await add(false), await add(false)];
+    await addKey(withKey);
+    await addAccess(withManage, "admin");
+    await expect(manage(withKey).execute()).rejects.toMatchObject(refused);
+    await expect(manage(withManage).execute()).rejects.toMatchObject(refused);
+    await manage(plain);
+  });
+
+  test("a new account of Code is still tied to its Code", async () => {
+    const addCode = (codeId: string, accountId: string, owner: string) => sql`INSERT INTO code.codes
+      (id, owner_kind, owner_type, owner_id, service_account_id, title)
+      VALUES (${codeId}, 'resource', 'inventory.item', ${owner}, ${accountId}::uuid, 'Example')`;
+    // The older Core inserts the account without its Code.
+    const account = idOf(
+      await sql`INSERT INTO auth.service_accounts (name, kind) VALUES ('code:inventory.item:tied', 'code') RETURNING id`,
+    );
+    await addCode("c_oldercore1", account, "tied");
+    const [facts] =
+      await sql`SELECT managed_by_app, managed_for_type, managed_for_id FROM auth.service_accounts WHERE id = ${account}::uuid`;
+    expect(facts).toEqual({ managed_by_app: "core", managed_for_type: "core.code", managed_for_id: "c_oldercore1" });
+
+    const taken = idOf(
+      await sql`INSERT INTO auth.service_accounts (name, kind, managed_by_app, managed_for_type, managed_for_id)
+        VALUES ('code:inventory.item:taken', 'code', 'core', 'core.code', 'c_another') RETURNING id`,
+    );
+    await expect(addCode("c_oldercore2", taken, "taken").execute()).rejects.toMatchObject({ errno: "23514" });
+  });
+
+  test("an object that has ended still gets no account and no Code", async () => {
+    await sql`INSERT INTO auth.ended_resources (type, id) VALUES ('inventory.item', 'ended')`;
+    const add = (id: string) => sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+      VALUES ('Late', 'resource_bound', 'inventory', 'item', ${id})`;
+    const ended = { constraint: "service_account_object_ended" };
+    await expect(add("ended").execute()).rejects.toMatchObject(ended);
+    await add("other");
+    const code = sql`INSERT INTO auth.service_accounts (name, kind) VALUES ('code:inventory.item:ended', 'code')`;
+    await expect(code.execute()).rejects.toMatchObject(ended);
   });
 
   test("the key of an app still belongs only to the account of an app", async () => {

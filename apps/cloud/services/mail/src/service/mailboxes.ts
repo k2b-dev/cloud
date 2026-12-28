@@ -1,4 +1,4 @@
-import { codeOwnerDeleted, codeOwnerTitleChanged, sql } from "@k2b/cloud";
+import { codeOwnerTitleChanged, resourceEnded, resourceRestored, sql } from "@k2b/cloud";
 import { type Authorized, authorizedId, createAccess, type PermissionLevel } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
@@ -560,7 +560,7 @@ export const deleteMailbox = async (context: MailRequestContext, mailboxId: stri
               updated_at = now()
             WHERE id = ${mailboxId}::uuid
           `;
-          await codeOwnerDeleted(tx, { type: "mail.mailbox", id: row.short_id });
+          await resourceEnded(tx, { type: "mail.mailbox", id: row.short_id });
           await tx`UPDATE mail.personal_mailbox_preferences SET large_view = NULL, phone_view = NULL WHERE mailbox_id = ${mailboxId}::uuid`;
           await tx`DELETE FROM mail.personal_mailbox_preferences WHERE mailbox_id = ${mailboxId}::uuid AND pinned_at IS NULL AND hidden_at IS NULL`;
           await tx`
@@ -647,6 +647,8 @@ export const restoreMailbox = async (context: MailRequestContext, mailboxId: str
           RETURNING ${mailboxColumns()}
         `;
         if (!restored) throw new Error("Mailbox restore returned no row");
+        const [named] = await tx<{ short_id: string }[]>`SELECT short_id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
+        await resourceRestored(tx, { type: "mail.mailbox", id: named!.short_id });
         transitioned = true;
         const deletedAt = toIso(current.deleted_at);
         activityId = await recordMailboxLifecycleActivity({

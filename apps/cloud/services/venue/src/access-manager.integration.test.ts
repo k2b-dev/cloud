@@ -3,12 +3,15 @@ import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
-import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { databaseSuite, initializeTestPlatform, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import { PublicSectionInputSchema } from "./contracts";
 import { newShortId } from "./lib/short-id";
 import { venueTestPermissions } from "./permissions.test-fixture";
 import { venueService } from "./service";
 import * as menuImages from "./service/menu-images";
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("venue");
 
 const suite = databaseSuite();
 const created = { venues: [] as string[], users: [] as string[], serviceAccounts: [] as string[] };

@@ -498,11 +498,10 @@ suiteFor(
     // An application with an older `@k2b/cloud` expects a list here and refuses the whole call.
     expect(decodeJwt(firstToken.replace("Bearer ", ""))).toMatchObject({ credential_id: credential.id, scopes: null });
 
-    seen.second = undefined;
-    await follow({ bearer: (await keyOf("object", null)).token }, { secondStatus: 403 });
+    // Neither has the key of an object, also at an application that does not own the object.
+    await follow({ bearer: (await keyOf("object", null)).token });
     expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
-    expect(limitAt(seen.first!, SECOND)).toMatchObject({ admitted: false });
-    expect(seen.second).toBeUndefined();
+    expect(limitAt(seen.second!, SECOND)).toEqual(noLimit);
   });
 
   test("an empty list from before still opens nothing at an object or for the organization", async () => {

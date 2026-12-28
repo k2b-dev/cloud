@@ -7,6 +7,7 @@ import { decodeAccountCategoryEnabled } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
 import { hasReservedEmergencyUid } from "./accounts/identity";
 import { isUniqueViolation } from "./postgres";
+import { isObjectEndedError } from "./resource-end";
 
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
 export type ServiceAccountStatus = "active" | "disabled";
@@ -117,7 +118,7 @@ export const serviceAccountFacts = (row: ServiceAccountFactsRow): ServiceAccount
 
 /**
  * An app looks after this account `sa`, so it gets no API key. Exempt is only the account with which an app itself
- * signs in. The database refuses such a key too (`check_service_account_credential_owner`).
+ * signs in. The database refuses such a key too (`refuse_key_of_managed_account`).
  */
 export const managedWithoutApiKeysSql = () =>
   sql`(sa.managed_by_app IS NOT NULL AND (sa.owned_by_type = 'cloud.app' AND sa.owned_by_id = sa.managed_by_app
@@ -226,7 +227,7 @@ const MANAGED_UNIQUE_CONSTRAINT = "uniq_service_accounts_managed";
 const STANDALONE_NAME_UNIQUE_CONSTRAINT = "uniq_service_accounts_standalone_name";
 const MAX_NAME_LENGTH = 120;
 
-/** The oldest account at a resource. For an app that is the account it looks after. */
+/** The oldest account at a resource that is not one an app keeps for the object. For an app it is the account it looks after. */
 export const getByResource = async (params: {
   appId: string;
   resourceType: string;
@@ -239,14 +240,15 @@ export const getByResource = async (params: {
       AND app_id = ${params.appId}
       AND resource_type = ${params.resourceType}
       AND resource_id = ${params.resourceId}
+      AND (sa.managed_by_app IS NULL OR sa.owned_by_type = 'cloud.app')
     ORDER BY sa.managed_by_app IS NULL, sa.created_at ASC, sa.id ASC
     LIMIT 1
   `;
   return row ? mapServiceAccount(row) : null;
 };
 
-export const get = async (params: { id: string }): Promise<ServiceAccount | null> => {
-  const [row] = await sql<DbServiceAccount[]>`
+export const get = async (params: { id: string }, db: SQL = sql): Promise<ServiceAccount | null> => {
+  const [row] = await db<DbServiceAccount[]>`
     SELECT ${accountSql()}
     FROM auth.service_accounts sa
     WHERE id = ${params.id}::uuid
@@ -356,6 +358,7 @@ const insertResourceBound = async (params: ResourceBoundInput, claim: boolean, d
   } catch (error) {
     if (isForeignKeyViolation(error)) return fail(err.notFound("Creator"));
     if (isUniqueViolation(error, MANAGED_UNIQUE_CONSTRAINT)) return null;
+    if (isObjectEndedError(error)) return fail(err.notFound("Object"));
     throw error;
   }
 };
@@ -461,18 +464,6 @@ export const delete_ = async (params: { id: string }): Promise<Result<void>> => 
   return ok();
 };
 
-export const deleteForResource = async (params: { appId: string; resourceType: string; resourceId: string }): Promise<number> => {
-  const result = await sql`
-    DELETE FROM auth.service_accounts
-    WHERE kind = 'resource_bound'
-      AND app_id = ${params.appId}
-      AND resource_type = ${params.resourceType}
-      AND resource_id = ${params.resourceId}
-  `;
-  if (result.count > 0) wakeIdentityAccessChanged();
-  return result.count;
-};
-
 export const serviceAccounts = {
   get,
   isActive,
@@ -487,5 +478,4 @@ export const serviceAccounts = {
   getOrCreateResourceBound,
   setStatus,
   delete: delete_,
-  deleteForResource,
 };

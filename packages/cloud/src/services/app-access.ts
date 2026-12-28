@@ -57,11 +57,8 @@ export const credentialAllows = (authority: RequestAuthority, appId: string): bo
   if (authority.scopes.includes("ai:inference")) return false;
   // Keys with scopes retain their caps; app-prefixed scopes are already used by applications.
   if (credentialKind === "session" || credentialKind === "mandate") return true;
-  if (isUnlimitedApiKey(authority)) {
-    // Without scopes, nothing limits the key of an object in another application, so it enters only its own.
-    const ownApp = actor.kind === "service_account" ? actor.serviceAccount.appId : null;
-    return ownApp === null || ownApp === appId;
-  }
+  // Without scopes only the access of the account decides, also for the account of an object in another application.
+  if (isUnlimitedApiKey(authority)) return true;
   return authority.scopes.some((scope) =>
     ["read", "write", "admin", `${appId}:read`, `${appId}:write`, `${appId}:admin`, `${appId}:*`].includes(scope),
   );

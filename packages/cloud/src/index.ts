@@ -39,7 +39,6 @@ export { assessRuntimeCompatibility } from "./_internal/runtime-compatibility";
 export { buildRuntimeFromRegistry } from "./_internal/runtime-context";
 export { type AppSkillDefinition, skill } from "./ai/app-skills";
 export { codeOwnerTitleChanged } from "./code/accounts";
-export { codeOwnerDeleted } from "./code/lifecycle";
 export type { AppAccessDeclaration, AppAccessRule, FixedAppAccessRule, ResourceAppAccessAdapter } from "./contracts/app-access";
 export { appAccess } from "./contracts/app-access";
 export { defineCapabilities } from "./contracts/capabilities";
@@ -65,6 +64,12 @@ export type {
   NotificationSendInput,
 } from "./contracts/notification-types";
 export { notification } from "./contracts/notification-types";
+export type {
+  ObjectServiceAccountGrants,
+  ObjectServiceAccountLevel,
+  ObjectServiceAccountsDeclaration,
+  ServiceAccountObject,
+} from "./contracts/object-service-accounts";
 export {
   DEFAULT_STORAGE_BUCKET_ID,
   parseStorageBucketId,
@@ -80,4 +85,6 @@ export {
   type PlatformConnections,
   type PlatformConnectionValues,
 } from "./runtime/connections";
+export { ensureManagedServiceAccount, removeManagedServiceAccount } from "./services/object-service-accounts";
 export { ObjectWriteError, type ObjectWriteErrorCode, type ObjectWriteOutcome, storage } from "./services/object-store";
+export { resourceEnded, resourceRestored } from "./services/resource-end";

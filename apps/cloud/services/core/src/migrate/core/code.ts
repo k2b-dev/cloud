@@ -208,16 +208,23 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       END IF;
       RETURN NEW;
     END $$ LANGUAGE plpgsql`.simple();
-    // A Core from before inserts the account without its Code, so the Code ties the two here.
     await tx`CREATE OR REPLACE FUNCTION code.guard_account() RETURNS TRIGGER AS $$
     BEGIN
-      IF NEW.service_account_id IS NOT NULL THEN
-        UPDATE auth.service_accounts SET managed_by_app = 'core', managed_for_type = 'core.code', managed_for_id = NEW.id
-          WHERE id = NEW.service_account_id AND kind = 'code' AND managed_by_app IS NULL;
-        IF NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id AND kind = 'code' AND managed_for_id = NEW.id
-          AND name = CASE WHEN NEW.owner_kind = 'app' THEN 'code:app:' || NEW.owner_app_id ELSE 'code:' || NEW.owner_type || ':' || NEW.owner_id END) THEN
-          RAISE EXCEPTION 'invalid code account' USING ERRCODE = '23514';
-        END IF;
+      IF NEW.service_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id
+        AND kind = 'code' AND name = CASE WHEN NEW.owner_kind = 'app' THEN 'code:app:' || NEW.owner_app_id ELSE 'code:' || NEW.owner_type || ':' || NEW.owner_id END) THEN
+        RAISE EXCEPTION 'invalid code account' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END $$ LANGUAGE plpgsql`.simple();
+    // A Core from before inserts the account without its Code, so the Code ties the two here. Such a Core writes its own text
+    // of the function above again at every start, so this has a name of its own.
+    await tx`CREATE OR REPLACE FUNCTION code.tie_account() RETURNS TRIGGER AS $$
+    BEGIN
+      UPDATE auth.service_accounts SET managed_by_app = 'core', managed_for_type = 'core.code', managed_for_id = NEW.id
+        WHERE id = NEW.service_account_id AND kind = 'code' AND managed_by_app IS NULL;
+      IF NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id AND managed_for_type = 'core.code'
+        AND managed_for_id = NEW.id) THEN
+        RAISE EXCEPTION 'invalid code account' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
     END $$ LANGUAGE plpgsql`.simple();
@@ -243,6 +250,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await tx`
         CREATE OR REPLACE TRIGGER immutable_identity BEFORE UPDATE ON code.codes FOR EACH ROW EXECUTE FUNCTION code.guard_identity();
         CREATE OR REPLACE TRIGGER valid_account BEFORE INSERT ON code.codes FOR EACH ROW EXECUTE FUNCTION code.guard_account();
+        CREATE OR REPLACE TRIGGER valid_account_tied BEFORE INSERT ON code.codes FOR EACH ROW
+          WHEN (NEW.service_account_id IS NOT NULL) EXECUTE FUNCTION code.tie_account();
         CREATE OR REPLACE TRIGGER deleted_code AFTER DELETE ON code.codes FOR EACH ROW EXECUTE FUNCTION code.cleanup_deleted_code();
         CREATE OR REPLACE TRIGGER deleted_access AFTER DELETE ON code.shares FOR EACH ROW EXECUTE FUNCTION code.cleanup_access();
         CREATE OR REPLACE TRIGGER bounded_call BEFORE INSERT OR UPDATE ON code.calls FOR EACH ROW EXECUTE FUNCTION code.guard_call();

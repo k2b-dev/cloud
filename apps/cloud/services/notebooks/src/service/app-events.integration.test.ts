@@ -5,7 +5,13 @@ import type { AppEventEnvelope } from "@k2b/cloud/events";
 import { appEventFixture, deliverAppEvent } from "@k2b/cloud/events/testing";
 import { createSync } from "@k2b/sync";
 import * as Y from "yjs";
-import { connectTestNats, suiteFor, testInfra, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
+import {
+  connectTestNats,
+  initializeTestPlatform,
+  suiteFor,
+  testInfra,
+  testSyncNamespace,
+} from "../../../../../../scripts/fixtures/test-infra";
 import * as producer from "../app-events";
 import { notebooksCapabilities } from "../capabilities";
 import { migrate } from "../migrate";
@@ -13,6 +19,9 @@ import { testPermissions, withAuthority } from "../permissions.test-fixture";
 import * as comments from "./comments";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("notebooks");
 
 setDefaultTimeout(30_000);
 const dateConfig = { timeZone: "UTC", locale: "en", firstDayOfWeek: 1 as const };

@@ -42,6 +42,7 @@ import {
   type ResourceReadableInput,
 } from "./capability-calls";
 import { CommandPathSchema } from "./commands";
+import { OBJECT_SERVICE_ACCOUNT_LEVELS, type ObjectServiceAccountsDeclaration } from "./object-service-accounts";
 import { type PlatformPermission, PlatformPermissionSchema } from "./outgoing-mail";
 import type { AccessSubject, RequestActor, User } from "./shared";
 import type { DashboardWidgetSize } from "./widget-limits";
@@ -156,6 +157,11 @@ export type CapabilityResourceTypeDefinition = {
   };
   /** Root-relative pages recognized when a person pastes a Cloud link. Requires a reader. */
   pages?: readonly string[];
+  /**
+   * People who manage an object of this type can give it service accounts with an API key. Cloud adds the routes; the
+   * declaration only says who manages an object and where its grants stand.
+   */
+  serviceAccounts?: ObjectServiceAccountsDeclaration;
 };
 
 export type CapabilitySearchTagDefinition = {
@@ -700,6 +706,11 @@ export const CapabilityResourceTypeModelSchema = z
     view: z.literal(true).optional(),
     /** Availability claim, retained in person catalogs even though the generated query is hidden. */
     readable: z.literal(true).optional(),
+    /** People can give objects of this type service accounts, with one of these levels. */
+    serviceAccounts: z
+      .object({ levels: z.array(z.enum(OBJECT_SERVICE_ACCOUNT_LEVELS)).min(1).max(OBJECT_SERVICE_ACCOUNT_LEVELS.length) })
+      .strict()
+      .optional(),
   })
   .strict();
 export type CapabilityResourceTypeModel = z.infer<typeof CapabilityResourceTypeModelSchema>;

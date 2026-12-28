@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { resourceEnded, sql } from "@k2b/cloud";
 import {
   type AccessEntry,
   authorizedId,
@@ -105,6 +105,8 @@ import { TODAY_SHIFTS_READ } from "./today-view";
 const log = logger("venue:service");
 const VENUE_APP_ID = "venue";
 const VENUE_RESOURCE_TYPE = "venue";
+/** The venue as Cloud names it for its service accounts. */
+const venueObject = (venueId: string) => ({ type: `${VENUE_APP_ID}.${VENUE_RESOURCE_TYPE}`, id: venueId });
 
 type DbVenue = {
   id: string;
@@ -969,6 +971,7 @@ const deleteVenue = async (targetId: string, permissions: VenuePermissions): Pro
     await tx`SELECT id FROM venue.venues WHERE id = ${id}::uuid FOR UPDATE`;
     const current = await currentVenue(tx, permissions, id);
     if (!current.ok) return current;
+    await resourceEnded(tx, venueObject(current.data));
     const [venue] = await tx<{ short_id: string | null }[]>`DELETE FROM venue.venues WHERE id = ${current.data}::uuid RETURNING short_id`;
     if (venue?.short_id) await enqueueMenuImageCleanup(tx, { venueShortId: venue.short_id }, [menuImagePrefix(venue.short_id)], true);
     return ok(Boolean(venue));
@@ -976,12 +979,6 @@ const deleteVenue = async (targetId: string, permissions: VenuePermissions): Pro
   if (!deleted.ok) return deleted;
   if (!deleted.data) return fail(err.notFound("Venue"));
   notifyMenuImageCleanup();
-
-  await serviceAccounts.deleteForResource({
-    appId: VENUE_APP_ID,
-    resourceType: VENUE_RESOURCE_TYPE,
-    resourceId: id,
-  });
   return ok();
 };
 
@@ -1006,7 +1003,7 @@ const grantAccess = async (
     const existing = await readAccessEntries(current.data, tx);
     if (existing.some((entry) => JSON.stringify(entry.principal) === JSON.stringify(principal)))
       return fail(err.conflict("Access entry already exists"));
-    const result = await createAccess({ principal, permission }, tx);
+    const result = await createAccess({ principal, permission, object: venueObject(venueId) }, tx);
     if (!result.ok) return result;
     await tx`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venueId}::uuid, ${result.data.id}::uuid)`;
     return result;
@@ -1048,7 +1045,9 @@ const writeAccess = async (
     // Venue's editor calls the admin level “Admin”; the message uses the same word.
     const guarded = ensureManagerRemains({ before, after, locale, level: venueMessages.resolve(locale ? [locale] : []).t.admin });
     if (!guarded.ok) return fail(guarded.error);
-    return permission === null ? deleteAccess({ id: accessId }, tx) : updateAccess({ id: accessId, permission }, tx);
+    return permission === null
+      ? deleteAccess({ id: accessId }, tx)
+      : updateAccess({ id: accessId, permission, object: venueObject(venueId) }, tx);
   });
 };
 

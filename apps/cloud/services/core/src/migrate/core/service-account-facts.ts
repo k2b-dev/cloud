@@ -12,7 +12,7 @@ import type { SQL } from "bun";
  * `cloud`, which would otherwise read as an app of its own.
  *
  * An account of Code has no columns for its owner. Its technical name `code:<type>:<id>` or `code:app:<app>` names it,
- * and `code.guard_account` ties that name to the Code.
+ * and `code.guard_account` checks that name against the Code.
  */
 const factsOf = (row: "" | "NEW." | "a.") => {
   const app = `'cloud.app' IN (${row}resource_type, ${row}app_id || '.' || ${row}resource_type)`;
@@ -36,7 +36,7 @@ const factsOf = (row: "" | "NEW." | "a.") => {
 const COLUMN_COMMENTS = {
   owned_by_user_id: "The person who owns the account. Without a person and without an object the organization owns it.",
   owned_by_type:
-    "Type of the object that owns the account. For an object of an app it is only the old names put together, <app_id>.<resource_type>, such as contacts.contact_book. The public type and id come when the app takes the account over. An app itself is cloud.app.",
+    "Type of the object that owns the account. For an object of an app it is only the old names put together, <app_id>.<resource_type>, such as inventory.item. The public type and id come when the app takes the account over. An app itself is cloud.app.",
   owned_by_id: "Id of the object that owns the account; until the app takes the account over, the old resource_id.",
   account_access: "own: only what was shared with this account. owner: all current rights of the person who owns it.",
   managed_by_app:
@@ -62,17 +62,18 @@ const factsCheck = () => {
     AND account_access IS NOT DISTINCT FROM ${row.access}
     AND (managed_by_app IS NULL OR COALESCE(
       (${row.isAppAccount} AND managed_by_app = app_id AND managed_for_type IS NULL)
+      OR (kind = 'resource_bound' AND owned_by_type <> 'cloud.app' AND managed_by_app = app_id AND managed_for_type IS NOT NULL)
       OR (kind = 'code' AND managed_by_app = 'core' AND managed_for_type = 'core.code'), false))
   END`;
 };
 
-/** Lets an account be without a `kind`, in that one form only. A start that finds it installed changes nothing. */
-const allowOwnAccountOfPerson = (tx: SQL) =>
+/** A start that finds the check in this form changes nothing. */
+const installFactsCheck = (tx: SQL) =>
   tx
     .unsafe(`DO $$ DECLARE installed text; BEGIN
       SELECT pg_get_constraintdef(oid) INTO installed FROM pg_constraint
         WHERE conrelid = 'auth.service_accounts'::regclass AND conname = 'service_accounts_facts_check';
-      IF installed LIKE '%kind IS NULL%' THEN RETURN; END IF;
+      IF installed LIKE '%kind IS NULL%' AND installed LIKE '%owned_by_type <> %' THEN RETURN; END IF;
       IF installed IS NOT NULL THEN ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check; END IF;
       ALTER TABLE auth.service_accounts ALTER COLUMN kind DROP NOT NULL,
         ADD CONSTRAINT service_accounts_facts_check CHECK (${factsCheck()});
@@ -155,7 +156,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     const [installed] = await tx`SELECT 1 FROM pg_attribute
       WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'account_access' AND NOT attisdropped`;
     if (!installed) await addFacts(tx);
-    await allowOwnAccountOfPerson(tx);
+    await installFactsCheck(tx);
 
     const row = factsOf("NEW.");
     const list = (prefix: string, columns: string[]) => `(${columns.map((column) => `${prefix}.${column}`).join(", ")})`;
@@ -190,7 +191,10 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
           NEW.owned_by_id := ${row.ownerId};
           NEW.account_access := ${row.access};
           -- An app keeps its account through a change of the name; otherwise only its first account counts.
-          NEW.managed_by_app := CASE WHEN ${row.isAppAccount} AND (NEW.managed_by_app IS NOT DISTINCT FROM NEW.app_id OR NOT EXISTS (
+          -- An account that an app keeps for one of its objects stays managed as long as it belongs to that object.
+          NEW.managed_by_app := CASE WHEN NEW.owned_by_type <> 'cloud.app' AND NEW.managed_by_app = NEW.app_id
+            AND (NEW.kind, NEW.app_id, NEW.resource_type, NEW.resource_id) = (OLD.kind, OLD.app_id, OLD.resource_type, OLD.resource_id)
+            THEN NEW.managed_by_app WHEN ${row.isAppAccount} AND (NEW.managed_by_app IS NOT DISTINCT FROM NEW.app_id OR NOT EXISTS (
             SELECT 1 FROM auth.service_accounts other WHERE other.id <> NEW.id AND other.kind = 'resource_bound'
               AND other.app_id = NEW.app_id AND other.resource_type = 'cloud.app' AND other.resource_id = NEW.app_id
           )) THEN NEW.app_id END;

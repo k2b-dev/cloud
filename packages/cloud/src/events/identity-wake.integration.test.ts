@@ -171,8 +171,7 @@ suiteFor(
     const bound = await serviceAccounts.createResourceBound({ name: "Wake resource", ...resource });
     if (!bound.ok) throw new Error(bound.error.message);
     accountIds.add(bound.data.id);
-    expect(await wakesOf(() => serviceAccounts.deleteForResource(resource))).toBe(1);
-    expect(await wakesOf(() => serviceAccounts.deleteForResource(resource))).toBe(0);
+    expect(await wakesOf(() => serviceAccounts.delete({ id: bound.data.id }))).toBe(1);
   });
 
   test("ending an API key wakes once it commits, one ended inside a caller's transaction does not", async () => {

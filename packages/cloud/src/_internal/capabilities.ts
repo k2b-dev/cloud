@@ -90,6 +90,11 @@ import {
 import { discussionContainersPageIssues, discussionsIssues } from "../contracts/discussions";
 import { fileProviderIssues } from "../contracts/file-provider";
 import { messageDraftsIssues } from "../contracts/message-drafts";
+import {
+  OBJECT_SERVICE_ACCOUNT_LEVELS,
+  type ObjectServiceAccountGrants,
+  type ObjectServiceAccountsDeclaration,
+} from "../contracts/object-service-accounts";
 import { typeViewIssues } from "../contracts/resource-types";
 import { canonicalLocale, localeFallbackChain, normalizeLocale } from "../shared/locale";
 import { capabilityActionReceiptIssues, capabilityActionReviewIssues, capabilityQueryChecksActionOutcome } from "./capability-reviews";
@@ -186,7 +191,35 @@ const TYPE_FIELDS = {
   pages: true,
   container: true,
   access: true,
+  serviceAccounts: true,
 } satisfies DefinedFields<CapabilityResourceTypeDefinition>;
+const OBJECT_SERVICE_ACCOUNT_FIELDS = {
+  levels: true,
+  authorize: true,
+  grants: true,
+} satisfies DefinedFields<ObjectServiceAccountsDeclaration>;
+const OBJECT_SERVICE_ACCOUNT_GRANT_FIELDS = {
+  read: true,
+  write: true,
+  remove: true,
+} satisfies DefinedFields<ObjectServiceAccountGrants>;
+/** Only the levels leave the server. */
+const objectServiceAccountsModel = (declaration: ObjectServiceAccountsDeclaration, localId: string) => {
+  const what = `Resource type ${localId} serviceAccounts`;
+  assertDefinedFields(declaration, OBJECT_SERVICE_ACCOUNT_FIELDS, what);
+  const { levels, authorize, grants } = declaration;
+  if (typeof authorize !== "function") throw new Error(`${what} needs authorize`);
+  if (grants) {
+    assertDefinedFields(grants, OBJECT_SERVICE_ACCOUNT_GRANT_FIELDS, `${what} grants`);
+    for (const name of Object.keys(OBJECT_SERVICE_ACCOUNT_GRANT_FIELDS) as (keyof ObjectServiceAccountGrants)[])
+      if (typeof grants[name] !== "function") throw new Error(`${what} grants need ${name}`);
+  }
+  const offered = OBJECT_SERVICE_ACCOUNT_LEVELS.filter((level) => levels?.includes(level));
+  if (offered.length === 0 || offered.length !== levels.length)
+    throw new Error(`${what}: levels must be different ones of read, write and admin`);
+  if (!grants && offered.length !== 1) throw new Error(`${what}: without grants there is exactly one level`);
+  return { levels: offered };
+};
 const QUERY_FIELDS = {
   target: true,
   refs: true,
@@ -1404,6 +1437,7 @@ export const compileCapabilities = (
       type: type.localId,
       ...(declaration?.container ? { container: declaration.container } : {}),
       ...(generated[`${type.localId}.readable`] ? { readable: true } : {}),
+      ...(declaration?.serviceAccounts ? { serviceAccounts: objectServiceAccountsModel(declaration.serviceAccounts, type.localId) } : {}),
     };
     const reader = type.reader ? queries.get(type.reader) : undefined;
     if (
@@ -1412,7 +1446,7 @@ export const compileCapabilities = (
         .length === 0
     )
       model.view = true;
-    return model.container || model.readable || model.view ? [model] : [];
+    return model.container || model.readable || model.view || model.serviceAccounts ? [model] : [];
   });
   const manifestBase = {
     ...(resourceTypes.length ? { resourceTypes } : {}),

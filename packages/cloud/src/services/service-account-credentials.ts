@@ -1,17 +1,18 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { isOwnAccountOfPerson } from "../access/service-account-facts";
 import { AI_INFERENCE_SCOPE, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
-import { type AccessSubject, lockAccessMutationAuthority } from "../server/services/access";
+import { AccessMutationBusyError, type AccessSubject, lockAccessMutationAuthority } from "../server/services/access";
 import { accounts } from "./accounts";
 import { ownAccountOfPersonSql } from "./accounts/group-sql";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
 import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
 import { audit } from "./audit";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
+import { isLockConflict, isObjectEndedError } from "./resource-end";
 import {
   currentOwnerPerson,
   managedWithoutApiKeysSql,
@@ -391,7 +392,7 @@ type ObjectOwner = {
   /** The person who asks, for the audit log, and the subject whose access to the object counts. */
   actor: User;
   accessSubject: AccessSubject;
-  authorize: (db: SQL) => Promise<Result<unknown>>;
+  authorize: (db: TransactionSQL) => Promise<Result<unknown>>;
 };
 
 /** Whom an account belongs to, with what proves that the caller may give it a key. */
@@ -404,7 +405,7 @@ export type NewServiceAccountOwner =
   | (Extract<ServiceAccountKeyOwner, { type: "person" }> & { access: ServiceAccountAccess })
   | (ObjectOwner & {
       /** Writes the first access of the account into the app's own table. Without it, belonging to the object is the right. */
-      grant?: (db: SQL, account: ServiceAccount) => Promise<Result<unknown>>;
+      grant?: (db: TransactionSQL, account: ServiceAccount) => Promise<Result<unknown>>;
     })
   | (Extract<ServiceAccountKeyOwner, { type: "organization" }> & { kind: StandaloneServiceAccountKind });
 
@@ -415,12 +416,12 @@ class KeyRefusedError extends Error {
   }
 }
 
-const orRefuse = <T>(result: Result<T>): T => {
+export const orRefuse = <T>(result: Result<T>): T => {
   if (!result.ok) throw new KeyRefusedError(result.error);
   return result.data;
 };
 
-const refuse = (reason: ServiceError): never => {
+export const refuse = (reason: ServiceError): never => {
   throw new KeyRefusedError(reason);
 };
 
@@ -439,9 +440,10 @@ const confirmBrowserSignIn = async (db: SQL, user: User, signIn: BrowserSignIn):
 
 /**
  * Locks accounts and people in the order that every change of access uses, then checks that the caller may give keys to
- * accounts of this owner. An object is locked last, by the app.
+ * accounts of this owner. An object is locked last, by the app. Two changes of the same account follow each other.
  */
-const authorizeKeyOwner = async (db: SQL, owner: ServiceAccountKeyOwner, serviceAccountId?: string): Promise<void> => {
+export const authorizeKeyOwner = async (db: TransactionSQL, owner: ServiceAccountKeyOwner, serviceAccountId?: string): Promise<void> => {
+  if (serviceAccountId) await db`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.change:' || ${serviceAccountId}, 0))`;
   const subject: AccessSubject =
     owner.type === "resource" ? owner.accessSubject : { type: "user", userId: owner.type === "person" ? owner.user.id : owner.actor.id };
   const active = await lockAccessMutationAuthority(
@@ -457,36 +459,49 @@ const authorizeKeyOwner = async (db: SQL, owner: ServiceAccountKeyOwner, service
 
 const keyActor = (owner: ServiceAccountKeyOwner): User => (owner.type === "person" ? owner.user : owner.actor);
 
-/** Commits everything or nothing, also no entry in the audit log that claims success. */
-const inKeyTransaction = async (
-  entry: { action: string; actor: User; label: string | null; metadata: Record<string, unknown> },
-  run: (db: SQL) => Promise<NewApiKey>,
-): Promise<Result<NewApiKey>> => {
-  const { action, metadata } = entry;
+type AuditedChange = {
+  action: string;
+  actor: User;
+  target: { type: "service_account" | "service_account_credential"; id: string | null; label: string | null };
+  metadata: Record<string, unknown>;
+  requestId?: string | null;
+};
+
+/**
+ * Commits everything or nothing, also no entry in the audit log that claims success. `run` adds to the entry what only the
+ * change knows. End it with `refuse()` or `orRefuse()`: the refusal gets an entry of its own.
+ */
+export const inAuditedTransaction = async <T>(
+  entry: AuditedChange,
+  run: (db: TransactionSQL) => Promise<{ data: T; target?: { id: string; label: string | null }; metadata?: Record<string, unknown> }>,
+): Promise<Result<T>> => {
+  const { action, requestId } = entry;
   const actor = actorForUser(entry.actor);
   try {
     return await sql.begin(async (db) => {
-      const created = await run(db);
+      const done = await run(db);
       return audit.recordResult({
         action,
         actor,
-        target: { type: "service_account_credential", id: created.credential.id, label: created.credential.name },
-        metadata: { ...metadata, serviceAccountId: created.credential.serviceAccountId, expiresAt: created.credential.expiresAt },
-        result: ok(created),
+        target: { ...entry.target, ...done.target },
+        metadata: { ...entry.metadata, ...done.metadata },
+        requestId,
+        result: ok(done.data),
         db,
       });
     });
   } catch (error) {
-    if (!(error instanceof KeyRefusedError)) throw error;
-    return audit.recordResult({
-      action,
-      actor,
-      target: { type: "service_account_credential", id: null, label: entry.label },
-      metadata,
-      result: fail(error.reason),
-    });
+    if (isLockConflict(error)) throw new AccessMutationBusyError();
+    const reason = error instanceof KeyRefusedError ? error.reason : isObjectEndedError(error) ? err.notFound("Object") : null;
+    if (!reason) throw error;
+    return audit.recordResult({ action, actor, target: entry.target, metadata: entry.metadata, requestId, result: fail(reason) });
   }
 };
+
+const createdKey = ({ credential }: NewApiKey) => ({
+  target: { id: credential.id, label: credential.name },
+  metadata: { serviceAccountId: credential.serviceAccountId, expiresAt: credential.expiresAt },
+});
 
 const createAccount = async (db: SQL, owner: NewServiceAccountOwner, name: string): Promise<Result<ServiceAccount>> => {
   const createdBy = keyActor(owner).id;
@@ -496,20 +511,26 @@ const createAccount = async (db: SQL, owner: NewServiceAccountOwner, name: strin
   return serviceAccounts.createResourceBound({ name, appId, resourceType, resourceId, createdBy }, db);
 };
 
-type NewServiceAccountWithKey = { owner: NewServiceAccountOwner; name: string; expiresAt?: string | null };
+type NewServiceAccountWithKey = { owner: NewServiceAccountOwner; name: string; expiresAt?: string | null; requestId?: string | null };
+
+const refusedNewOwner = (owner: NewServiceAccountOwner) => {
+  if (owner.type === "person" && owner.access !== "owner")
+    return err.badInput("An account of a person with rights of its own cannot be created yet");
+  if (owner.type === "resource" && isAppAccountBinding(owner)) return err.badInput("An app signs in with keys of its own");
+  return null;
+};
 
 const createAccountAndKey = async (
-  { owner, name, expiresAt = null }: NewServiceAccountWithKey,
+  { owner, name, expiresAt = null, requestId }: NewServiceAccountWithKey,
   modelsOnly = false,
 ): Promise<Result<NewApiKey>> => {
-  if (owner.type === "person" && owner.access !== "owner")
-    return fail(err.badInput("An account of a person with rights of its own cannot be created yet"));
-  if (owner.type === "resource" && isAppAccountBinding(owner)) return fail(err.badInput("An app signs in with keys of its own"));
-  return inKeyTransaction(
+  const refused = refusedNewOwner(owner);
+  if (refused) return fail(refused);
+  return inAuditedTransaction(
     {
       action: "service_account_credential.create",
       actor: keyActor(owner),
-      label: name,
+      target: { type: "service_account_credential", id: null, label: name },
       metadata: {
         kind: "api_token",
         access: modelsOnly ? "models" : "full",
@@ -519,6 +540,7 @@ const createAccountAndKey = async (
             ? { serviceAccountKind: owner.kind }
             : {}),
       },
+      requestId,
     },
     async (db) => {
       await authorizeKeyOwner(db, owner);
@@ -533,7 +555,74 @@ const createAccountAndKey = async (
         }),
       );
       if (owner.type === "resource" && owner.grant) orRefuse(await owner.grant(db, account));
-      return created;
+      return { data: created, ...createdKey(created) };
+    },
+  );
+};
+
+/** Creates the account of an object and its first access without a key. `createApiKey()` can give it one later. */
+export const createServiceAccountWithoutKey = async (params: {
+  owner: Extract<NewServiceAccountOwner, { type: "resource" }>;
+  name: string;
+  requestId?: string | null;
+}): Promise<Result<ServiceAccount>> => {
+  const { owner, name, requestId } = params;
+  const refused = refusedNewOwner(owner);
+  if (refused) return fail(refused);
+  const { appId, resourceType, resourceId } = owner;
+  return inAuditedTransaction(
+    {
+      action: "service_account.create",
+      actor: owner.actor,
+      target: { type: "service_account", id: null, label: name },
+      metadata: { appId, resourceType, resourceId },
+      requestId,
+    },
+    async (db) => {
+      await authorizeKeyOwner(db, owner);
+      const account = orRefuse(await createAccount(db, owner, name));
+      if (owner.grant) orRefuse(await owner.grant(db, account));
+      return { data: account, target: { id: account.id, label: account.name } };
+    },
+  );
+};
+
+/** Gives an account of an object that has no valid key a new one, without scopes. A key that has expired ends for good. */
+export const createApiKey = async (params: {
+  serviceAccountId: string;
+  owner: Extract<ServiceAccountKeyOwner, { type: "resource" }>;
+  expiresAt?: string | null;
+  requestId?: string | null;
+}): Promise<Result<NewApiKey>> => {
+  const { serviceAccountId, owner } = params;
+  const { appId, resourceType, resourceId } = owner;
+  return inAuditedTransaction(
+    {
+      action: "service_account_credential.create",
+      actor: owner.actor,
+      target: { type: "service_account_credential", id: null, label: null },
+      metadata: { kind: "api_token", access: "full", serviceAccountId, appId, resourceType, resourceId },
+      requestId: params.requestId,
+    },
+    async (db) => {
+      await authorizeKeyOwner(db, owner, serviceAccountId);
+      const account = await serviceAccounts.get({ id: serviceAccountId }, db);
+      if (!account || !isAccountOfOwner(account, owner)) return refuse(err.notFound("Service account"));
+      if (account.status !== "active") return refuse(err.conflict("This service account is not active, so it cannot get an API key"));
+      await db`
+        UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now(), revoked_by = ${owner.actor.id}::uuid
+        WHERE service_account_id = ${serviceAccountId}::uuid AND kind = 'api_token' AND status = 'active' AND expires_at <= now()
+      `;
+      const created = orRefuse(
+        await insertApiToken(db, {
+          serviceAccountId,
+          name: account.name,
+          expiresAt: params.expiresAt,
+          createdBy: owner.actor.id,
+          scopes: null,
+        }),
+      );
+      return { data: created, ...createdKey(created) };
     },
   );
 };
@@ -553,16 +642,18 @@ export const replaceApiKey = async (params: {
   credentialId: string;
   owner: ServiceAccountKeyOwner;
   expiresAt?: string | null;
+  requestId?: string | null;
 }): Promise<Result<NewApiKey>> => {
   const { credentialId, owner } = params;
   const known = await getOverview({ id: credentialId });
   if (!known || !isAccountOfOwner(known.serviceAccount, owner)) return fail(err.notFound("API key"));
-  const replaced = await inKeyTransaction(
+  const replaced = await inAuditedTransaction(
     {
       action: "service_account_credential.replace",
       actor: keyActor(owner),
-      label: known.name,
+      target: { type: "service_account_credential", id: null, label: known.name },
       metadata: { kind: "api_token", replacedCredentialId: credentialId },
+      requestId: params.requestId,
     },
     async (db) => {
       await authorizeKeyOwner(db, owner, known.serviceAccountId);
@@ -581,7 +672,7 @@ export const replaceApiKey = async (params: {
           last_used_at, created_by, created_at, revoked_at, revoked_by
       `;
       if (!old) return refuse(err.conflict("This API key was already replaced or revoked"));
-      return orRefuse(
+      const created = orRefuse(
         await insertApiToken(db, {
           serviceAccountId: known.serviceAccountId,
           name: old.name,
@@ -590,6 +681,7 @@ export const replaceApiKey = async (params: {
           scopes: old.scopes,
         }),
       );
+      return { data: created, ...createdKey(created) };
     },
   );
   if (replaced.ok) wakeIdentityAccessChanged();

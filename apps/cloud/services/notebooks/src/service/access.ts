@@ -57,6 +57,8 @@ type DbNotebookAccess = {
 
 export const NOTEBOOKS_APP_ID = "notebooks";
 export const NOTEBOOK_RESOURCE_TYPE = "notebook";
+/** The notebook as Cloud names it for its service accounts. */
+export const notebookObject = (notebookId: string) => ({ type: `${NOTEBOOKS_APP_ID}.${NOTEBOOK_RESOURCE_TYPE}`, id: notebookId });
 
 export type NotebookApiKey = ServiceAccountCredential & {
   permission: PermissionLevel;
@@ -350,7 +352,7 @@ const mutateNotebookAccess = async (params: {
     const changed =
       params.permission === undefined
         ? await deleteAccess({ id: params.accessId }, tx)
-        : await updateAccess({ id: params.accessId, permission: params.permission }, tx);
+        : await updateAccess({ id: params.accessId, permission: params.permission, object: notebookObject(params.notebookId) }, tx);
     if (changed.ok) await invalidated({ notebookId: params.notebookId, reason: "permissions", scopes: ["permissions"] }, tx);
     return changed;
   });
@@ -429,7 +431,7 @@ export const grantNotebookAccess = async (params: {
         message: "This principal already has access to this notebook",
         status: 409,
       });
-    const created = await createAccess({ principal, permission }, tx);
+    const created = await createAccess({ principal, permission, object: notebookObject(notebookId) }, tx);
     if (!created.ok) return created;
     await tx`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${notebookId}::uuid, ${created.data.id}::uuid)`;
     await invalidated({ notebookId, reason: "permissions", scopes: ["permissions"] }, tx);

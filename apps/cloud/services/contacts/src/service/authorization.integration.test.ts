@@ -5,7 +5,7 @@ import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { type ContactPermissions, contactBook } from "../permissions";
 import { createBookContext } from "../permissions.test-fixture";
 import "../../../../../../scripts/fixtures/authorization-preload";
@@ -13,6 +13,9 @@ import { newShortId } from "../lib/short-id";
 import { type BookCaller, contactsService } from ".";
 import { contactsLiveChannels } from "./live-channels";
 import * as notes from "./notes";
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("contacts");
 
 const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(30_000);

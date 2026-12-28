@@ -1,0 +1,818 @@
+// Service accounts of an object, for any application: two applications of this file, which nothing in Cloud names. One
+// keeps grants in a table of its own, in the other one belonging to the object is the whole right.
+
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { ok } from "@k2b/stdlib";
+import type { TransactionSQL } from "bun";
+import { Hono } from "hono";
+import { z } from "zod";
+import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
+import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
+import * as refreshTokens from "../../../apps/cloud/services/oauth/src/service/refresh-tokens";
+import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "../../../packages/cloud/src/api/object-service-accounts";
+import { type AppAccessRule, appAccess } from "../../../packages/cloud/src/contracts/app-access";
+import { CAPABILITY_PROTOCOL_VERSION, type CapabilityDefinitions } from "../../../packages/cloud/src/contracts/capabilities";
+import type { ObjectServiceAccountsDeclaration } from "../../../packages/cloud/src/contracts/object-service-accounts";
+import { sql } from "../../../packages/cloud/src/runtime/clients";
+import * as connectionState from "../../../packages/cloud/src/runtime/connections";
+import {
+  type AuthContext,
+  auth,
+  createAccess,
+  deleteAccess,
+  getEffectivePermission,
+  type PermissionLevel,
+  updateAccess,
+} from "../../../packages/cloud/src/server";
+import { appAccessRevalidator, requireAppAccess } from "../../../packages/cloud/src/server/middleware/app-access";
+import { ensureManagedServiceAccount, removeManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
+import { resourceEnded, resourceRestored } from "../../../packages/cloud/src/services/resource-end";
+import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
+import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
+import { createTestBrowserSignIn, createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
+import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
+import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../scripts/fixtures/sql-meter";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+
+if (testInfra.database && testInfra.valkey && testInfra.nats) {
+  const database = await useMigratedDatabase("object_accounts");
+  afterAll(() => database.drop());
+}
+await import("../../../scripts/fixtures/authorization-preload");
+
+const SHELVES = "shelves";
+const SENSORS = "sensors";
+const shelfRef = (id: string) => ({ type: `${SHELVES}.shelf`, id });
+const sensorRef = (id: string) => ({ type: `${SENSORS}.sensor`, id });
+
+const shelfAccess = async (tx: TransactionSQL | typeof sql, id: string) =>
+  (await tx<{ access_id: string }[]>`SELECT access_id FROM shelf_access WHERE shelf_id = ${id}`).map((row) => row.access_id);
+
+/** Runs inside `authorize`, after the lock on the object. A test holds a request there with it. */
+let whileLocked: (() => Promise<unknown>) | undefined;
+
+const shelfAccounts: ObjectServiceAccountsDeclaration = {
+  levels: ["read", "write", "admin"],
+  authorize: async (tx, { id }, { authority }) => {
+    const [shelf] = await tx`SELECT id FROM shelves WHERE id = ${id} FOR UPDATE`;
+    if (!shelf) return ok("none");
+    const level = await getEffectivePermission({ accessIds: await shelfAccess(tx, id), subject: authority.accessSubject }, tx);
+    await whileLocked?.();
+    return ok(level);
+  },
+  grants: {
+    read: (tx, { id }, accountIds) =>
+      tx<{ serviceAccountId: string; level: "read" | "write" | "admin" }[]>`
+        SELECT a.service_account_id AS "serviceAccountId", a.permission AS level FROM shelf_access s
+        JOIN auth.access a ON a.id = s.access_id
+        WHERE s.shelf_id = ${id} AND a.service_account_id IN ${tx(accountIds)} AND a.permission <> 'none'`,
+    write: async (tx, { id, ref }, { serviceAccountId, level }) => {
+      const [known] = await tx<{ id: string }[]>`SELECT a.id FROM shelf_access s JOIN auth.access a ON a.id = s.access_id
+        WHERE s.shelf_id = ${id} AND a.service_account_id = ${serviceAccountId}::uuid`;
+      if (known) return updateAccess({ id: known.id, permission: level, object: ref }, tx);
+      const created = await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: level, object: ref }, tx);
+      if (created.ok) await tx`INSERT INTO shelf_access (shelf_id, access_id) VALUES (${id}, ${created.data.id}::uuid)`;
+      return created;
+    },
+    remove: async (tx, { id }, serviceAccountId) => {
+      const [known] = await tx<{ id: string }[]>`SELECT a.id FROM shelf_access s JOIN auth.access a ON a.id = s.access_id
+        WHERE s.shelf_id = ${id} AND a.service_account_id = ${serviceAccountId}::uuid`;
+      return known ? deleteAccess({ id: known.id }, tx) : ok();
+    },
+  },
+};
+/** A sensor belongs to a site, and only an active site lets anybody change it. */
+const sensorAccounts: ObjectServiceAccountsDeclaration = {
+  levels: ["write"],
+  authorize: async (tx, { id }, { authority }) => {
+    const [sensor] = await tx<{ manager: string; editor: string }[]>`
+      SELECT manager, editor FROM sensors WHERE id = ${id} AND site_active FOR UPDATE`;
+    const { accessSubject } = authority;
+    if (!sensor || accessSubject.type !== "user") return ok("none");
+    return ok(sensor.manager === accessSubject.userId ? "admin" : sensor.editor === accessSubject.userId ? "write" : "none");
+  },
+};
+
+const definitionsOf = (localType: string, serviceAccounts: ObjectServiceAccountsDeclaration): CapabilityDefinitions => ({
+  protocolVersion: CAPABILITY_PROTOCOL_VERSION,
+  types: { [localType]: { title: "Example", description: "An example object", serviceAccounts } },
+});
+
+const CreatedSchema = z.object({
+  account: ObjectServiceAccountSchema,
+  key: z.object({ id: z.uuid(), expiresAt: z.string().nullable(), token: z.string() }).nullable(),
+});
+const ListSchema = z.object({ items: z.array(ObjectServiceAccountSchema), pagination: z.object({ total: z.number() }).loose() });
+const ErrorSchema = z.object({ code: z.string().optional(), message: z.string() }).loose();
+
+type Credential = { cookie: string } | { bearer: string } | null;
+const headersOf = (credential: Credential): Record<string, string> =>
+  !credential
+    ? {}
+    : "bearer" in credential
+      ? { authorization: `Bearer ${credential.bearer}` }
+      : { cookie: credential.cookie, "sec-fetch-mode": "cors", "sec-fetch-site": "same-origin", origin: "http://cloud.test" };
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("service accounts of an object", () => {
+  let count = 0;
+  let manager: string;
+  let editor: string;
+  let stranger: string;
+  let managerSession: Credential;
+  let editorSession: Credential;
+  let strangerSession: Credential;
+
+  const root = new Hono<AuthContext>();
+  const entry = (id: string, access: AppAccessRule) => requireAppAccess({ id, access }, async (c) => c.json({ message: "No entry" }, 403));
+  root.use("/api/shelves/*", entry(SHELVES, appAccess.signedIn()));
+  root.use("/api/sensors/*", entry(SENSORS, appAccess.signedIn()));
+  root.route("/api/shelves/_cloud/service-accounts", createObjectServiceAccountRoutes(SHELVES, definitionsOf("shelf", shelfAccounts))!);
+  root.route("/api/sensors/_cloud/service-accounts", createObjectServiceAccountRoutes(SENSORS, definitionsOf("sensor", sensorAccounts))!);
+  root.get("/api/shelves/shelves/:id", auth.requireRole("authenticated"), async (c) => {
+    const { accessSubject } = auth.getAuthority(c);
+    const level = await getEffectivePermission({ accessIds: await shelfAccess(sql, c.req.param("id")), subject: accessSubject });
+    return level === "none" ? c.json({ message: "Not found" }, 404) : c.json({ level });
+  });
+  root.get("/api/sensors/sensors/:id", auth.requireRole("authenticated"), async (c) => {
+    const { actor } = auth.getAuthority(c);
+    const account = actor.kind === "service_account" ? actor.serviceAccount : null;
+    const own =
+      account?.owner?.kind === "resource" && account.owner.ref.type === `${SENSORS}.sensor` && account.owner.ref.id === c.req.param("id");
+    return own ? c.json({ level: "write" }) : c.json({ message: "Not found" }, 404);
+  });
+
+  const SHELF_ROUTES = "/api/shelves/_cloud/service-accounts/shelf";
+  const SENSOR_ROUTES = "/api/sensors/_cloud/service-accounts/sensor";
+  const send = (credential: Credential, method: string, path: string, body?: unknown) =>
+    root.request(`http://cloud.test${path}`, {
+      method,
+      headers: {
+        ...headersOf(credential),
+        "x-forwarded-for": uniqueCallerAddress(),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const answered = async <T>(schema: z.ZodType<T>, response: Response, status = 200): Promise<T> => {
+    const body = await response.json();
+    expect({ status: response.status, body }).toMatchObject({ status });
+    return schema.parse(body);
+  };
+  const refusedWith = async (response: Response) => ({
+    status: response.status,
+    code: ErrorSchema.parse(await response.json()).code,
+  });
+  const levelAt = async (token: string, path: string) => {
+    const response = await send({ bearer: token }, "GET", path);
+    return response.ok ? z.object({ level: z.string() }).parse(await response.json()).level : response.status;
+  };
+
+  const person = async (admin = false) => {
+    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, admin)
+      VALUES (${`object-accounts-${++count}`}, 'local', 'user', 'Mia Muster', ${admin}) RETURNING id`;
+    return row!.id;
+  };
+  const sessionOf = async (userId: string): Promise<Credential> => ({ cookie: `session_token=${await createTestSession(userId)}` });
+  const share = async (shelfId: string, userId: string, permission: PermissionLevel) => {
+    const [access] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (user_id, permission) VALUES (${userId}::uuid, ${permission}) RETURNING id`;
+    await sql`INSERT INTO shelf_access (shelf_id, access_id) VALUES (${shelfId}, ${access!.id}::uuid)`;
+    return access!.id;
+  };
+  const shelf = async () => {
+    const id = `shelf-${++count}`;
+    await sql`INSERT INTO shelves (id) VALUES (${id})`;
+    await share(id, manager, "admin");
+    await share(id, editor, "write");
+    return id;
+  };
+  const sensor = async () => {
+    const id = `sensor-${++count}`;
+    await sql`INSERT INTO sensors (id, manager, editor) VALUES (${id}, ${manager}::uuid, ${editor}::uuid)`;
+    return id;
+  };
+  const create = async (path: string, level: string, credential = managerSession, key: { expiresAt?: string } | null = {}) =>
+    answered(CreatedSchema, await send(credential, "POST", path, { name: `Import ${++count}`, level, key }), 201);
+  const createWithKey = async (path: string, level = "write") => {
+    const { account, key } = await create(path, level);
+    if (!key) throw new Error("The key is missing");
+    return { account, key };
+  };
+  const listOf = async (path: string) => (await answered(ListSchema, await send(managerSession, "GET", path))).items;
+  const signsIn = async (token: string) => (await serviceAccountCredentials.authenticateApiToken(token)) !== null;
+
+  /** What this application's process would do. Every refusal of another application's object depends on this identity. */
+  const as = async <T>(appId: string, run: () => Promise<T>): Promise<T> => {
+    const own = connectionState.connections();
+    const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId });
+    try {
+      return await run();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const deleteShelf = (id: string) =>
+    as(SHELVES, () =>
+      sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM shelves WHERE id = ${id} FOR UPDATE`;
+        await resourceEnded(tx, shelfRef(id));
+        await tx`DELETE FROM shelves WHERE id = ${id}`;
+      }),
+    );
+  /** Until some transaction of this database waits for a lock: the other side then stands exactly where the test wants it. */
+  const untilSomebodyWaits = async (waiting = 1) => {
+    for (;;) {
+      const [row] = await sql<{ waiting: number }[]>`SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if (row!.waiting >= waiting) return;
+      await Bun.sleep(5);
+    }
+  };
+  const writtenAt = async (ref: { type: string; id: string }) => {
+    const [row] = await sql<{ accounts: number; keys: number }[]>`
+      SELECT count(DISTINCT sa.id)::int AS accounts, count(c.id)::int AS keys FROM auth.service_accounts sa
+      LEFT JOIN auth.service_account_credentials c ON c.service_account_id = sa.id
+      WHERE sa.owned_by_type = ${ref.type} AND sa.owned_by_id = ${ref.id}`;
+    return row;
+  };
+
+  beforeAll(async () => {
+    await sql`CREATE TABLE shelves (id text PRIMARY KEY)`;
+    await sql`CREATE TABLE shelf_access (shelf_id text NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+      access_id uuid NOT NULL REFERENCES auth.access(id) ON DELETE CASCADE)`;
+    await sql`CREATE TABLE sensors (id text PRIMARY KEY, manager uuid NOT NULL, editor uuid NOT NULL, site_active boolean NOT NULL DEFAULT true)`;
+    [manager, editor, stranger] = [await person(true), await person(), await person()];
+    managerSession = await sessionOf(manager);
+    editorSession = await sessionOf(editor);
+    strangerSession = await sessionOf(stranger);
+  });
+
+  test("a person who manages an object gives it accounts, each with one key and one level", async () => {
+    const id = await shelf();
+    const other = await shelf();
+    const path = `${SHELF_ROUTES}/${id}`;
+    const [reader, writer, admin] = [
+      await createWithKey(path, "read"),
+      await createWithKey(path, "write"),
+      await createWithKey(path, "admin"),
+    ];
+    for (const [{ key }, level] of [
+      [reader, "read"],
+      [writer, "write"],
+      [admin, "admin"],
+    ] as const) {
+      expect(await levelAt(key.token, `/api/shelves/shelves/${id}`)).toBe(level);
+      expect(await levelAt(key.token, `/api/shelves/shelves/${other}`)).toBe(404);
+    }
+
+    const listed = await listOf(path);
+    expect(listed.map(({ level, managedBy, status }) => ({ level, managedBy, status }))).toEqual([
+      { level: "read", managedBy: null, status: "active" },
+      { level: "write", managedBy: null, status: "active" },
+      { level: "admin", managedBy: null, status: "active" },
+    ]);
+    expect(listed[0]?.key).toMatchObject({ id: reader.key.id, expiresAt: null });
+    expect(listed[0]?.key?.lastUsedAt).not.toBeNull();
+    const secret = reader.key.token.split("_")[2]!;
+    expect(await (await send(managerSession, "GET", path)).text()).not.toContain(secret);
+    expect(await listOf(`${SHELF_ROUTES}/${other}`)).toEqual([]);
+
+    const account = `${path}/${writer.account.id}`;
+    const changed = await answered(
+      ObjectServiceAccountSchema,
+      await send(managerSession, "PATCH", account, { name: "Scale", level: "read" }),
+    );
+    expect(changed).toMatchObject({ name: "Scale", level: "read", key: { id: writer.key.id } });
+    expect(await levelAt(writer.key.token, `/api/shelves/shelves/${id}`)).toBe("read");
+
+    // A second key only takes the place of the first one.
+    expect((await send(managerSession, "POST", `${account}/key`, {})).status).toBe(409);
+    const replaced = await answered(CreatedSchema, await send(managerSession, "POST", `${account}/key/${writer.key.id}/replace`, {}), 201);
+    expect([await signsIn(writer.key.token), await signsIn(replaced.key!.token)]).toEqual([false, true]);
+    expect((await send(managerSession, "POST", `${account}/key/${writer.key.id}/replace`, {})).status).toBe(409);
+
+    // Without a key the account and its grant stay.
+    const without = await answered(ObjectServiceAccountSchema, await send(managerSession, "DELETE", `${account}/key/${replaced.key!.id}`));
+    expect(without).toMatchObject({ level: "read", key: null, status: "active" });
+    expect(await signsIn(replaced.key!.token)).toBe(false);
+    const again = await answered(CreatedSchema, await send(managerSession, "POST", `${account}/key`, {}), 201);
+    expect(await levelAt(again.key!.token, `/api/shelves/shelves/${id}`)).toBe("read");
+
+    expect((await send(managerSession, "DELETE", account)).status).toBe(200);
+    expect(await signsIn(again.key!.token)).toBe(false);
+    expect((await listOf(path)).map((item) => item.id)).toEqual([reader.account.id, admin.account.id]);
+    expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id = ${writer.account.id}::uuid`).toHaveLength(0);
+
+    const history = await sql<{ action: string; actor_user_id: string }[]>`
+      SELECT action, actor_user_id FROM audit.events WHERE outcome = 'allowed'
+        AND (target_id = ${writer.account.id} OR metadata->>'serviceAccountId' = ${writer.account.id}) ORDER BY created_at, id`;
+    expect(history.map((entry) => entry.action)).toEqual([
+      "service_account_credential.create",
+      "service_account.update",
+      "service_account_credential.replace",
+      "service_account_credential.revoke",
+      "service_account_credential.create",
+      "service_account.delete",
+    ]);
+    expect(new Set(history.map((entry) => entry.actor_user_id))).toEqual(new Set([manager]));
+  });
+
+  test("the picture is the robot of every service account, and a person can change it", async () => {
+    const path = `${SENSOR_ROUTES}/${await sensor()}`;
+    const { account, key } = await create(path, "write", managerSession, null);
+    expect(key).toBeNull();
+    const AvatarSchema = z.object({ kind: z.string(), hash: z.string().nullable() }).loose();
+    const before = await answered(AvatarSchema, await send(managerSession, "GET", `${path}/${account.id}/avatar`));
+    const photo = `data:image/png;base64,${Buffer.from(
+      "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001000500010d0a2db40000000049454e44ae426082",
+      "hex",
+    ).toString("base64")}`;
+    const after = await answered(
+      AvatarSchema,
+      await send(managerSession, "PUT", `${path}/${account.id}/avatar`, { kind: "photo", dataUrl: photo }),
+    );
+    expect([before.kind, after.kind]).toEqual([before.kind, "photo"]);
+    expect((await listOf(path))[0]?.avatarHash).toBe(after.hash);
+    const cleared = await answered(AvatarSchema, await send(managerSession, "DELETE", `${path}/${account.id}/avatar`));
+    expect(cleared.kind).not.toBe("photo");
+    expect((await send(editorSession, "GET", `${path}/${account.id}/avatar`)).status).toBe(403);
+  });
+
+  test("without grants, belonging to the object is the whole right", async () => {
+    const id = await sensor();
+    const other = await sensor();
+    const path = `${SENSOR_ROUTES}/${id}`;
+    const { account, key } = await createWithKey(path);
+    expect(account.level).toBe("write");
+    expect(await levelAt(key.token, `/api/sensors/sensors/${id}`)).toBe("write");
+    expect(await levelAt(key.token, `/api/sensors/sensors/${other}`)).toBe(404);
+    expect((await send(managerSession, "POST", path, { name: "Too much", level: "admin" })).status).toBe(400);
+    expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id = ${account.id}::uuid`).toHaveLength(0);
+    // The rule of this application: nothing changes while the site rests.
+    await sql`UPDATE sensors SET site_active = false WHERE id = ${id}`;
+    expect((await send(managerSession, "GET", path)).status).toBe(404);
+  });
+
+  describe("who may use the routes", () => {
+    /** Every route of one account. The body is valid, so a refusal is about the caller. */
+    const requests = (path: string, account: { id: string }, keyId: string): [string, string, unknown?][] => [
+      ["GET", path],
+      ["POST", path, { name: "Second", level: "write", key: {} }],
+      ["POST", path, { name: "Second", level: "write" }],
+      ["PATCH", `${path}/${account.id}`, { name: "Renamed" }],
+      ["PATCH", `${path}/${account.id}`, { level: "write" }],
+      ["GET", `${path}/${account.id}/avatar`],
+      ["PUT", `${path}/${account.id}/avatar`, { kind: "robot", params: null }],
+      ["DELETE", `${path}/${account.id}/avatar`],
+      ["POST", `${path}/${account.id}/key`, {}],
+      ["POST", `${path}/${account.id}/key/${keyId}/replace`, {}],
+      ["DELETE", `${path}/${account.id}/key/${keyId}`],
+      ["DELETE", `${path}/${account.id}`],
+    ];
+    const answersOf = async (credential: Credential, list: ReturnType<typeof requests>) => {
+      const answers: { status: number; code?: string }[] = [];
+      for (const [method, path, body] of list) answers.push(await refusedWith(await send(credential, method, path, body)));
+      return answers;
+    };
+    const statuses = async (credential: Credential, list: ReturnType<typeof requests>) => [
+      ...new Set((await answersOf(credential, list)).map((answer) => answer.status)),
+    ];
+    const keyFor = async (kind: "standalone" | "agent") => {
+      const [row] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Organization ${++count}`}, ${kind}) RETURNING id`;
+      const made = await serviceAccountCredentials.createApiToken({ serviceAccountId: row!.id, name: "Key", scopes: null });
+      if (!made.ok) throw new Error(made.error.message);
+      return { id: row!.id, token: made.data.token };
+    };
+    const limited = async (scopes: ("openid" | "read" | "write" | "admin")[]): Promise<Credential> => {
+      const client = await clients.getByClientId({ clientId: "cloud-cli" });
+      const refresh = await refreshTokens.reserve({
+        userId: manager,
+        authEpoch: 0,
+        client: client!,
+        scopes,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+      await sql`UPDATE oauth.refresh_token_families SET status = 'active' WHERE id = ${refresh.familyId}::uuid`;
+      const answer = await oauthRoutes.request("/oauth/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": uniqueCallerAddress() },
+        body: new URLSearchParams({ grant_type: "refresh_token", client_id: "cloud-cli", refresh_token: refresh.refreshToken }),
+      });
+      return { bearer: z.object({ access_token: z.string() }).parse(await answer.json()).access_token };
+    };
+
+    test.each(["with grants", "without grants"])("%s: nobody but a person who manages the object", async (kind) => {
+      const [id, elsewhere] = kind === "with grants" ? [await shelf(), await shelf()] : [await sensor(), await sensor()];
+      const base = kind === "with grants" ? SHELF_ROUTES : SENSOR_ROUTES;
+      const path = `${base}/${id}`;
+      const own = await createWithKey(path, kind === "with grants" ? "admin" : "write");
+      const other = await createWithKey(`${base}/${elsewhere}`, kind === "with grants" ? "admin" : "write");
+      const organization = await keyFor("standalone");
+      if (kind === "with grants") {
+        const granted = await createAccess({
+          principal: { type: "service_account", serviceAccountId: organization.id },
+          permission: "admin",
+        });
+        if (!granted.ok) throw new Error(granted.error.message);
+        await sql`INSERT INTO shelf_access (shelf_id, access_id) VALUES (${id}, ${granted.data.id}::uuid)`;
+      }
+      const list = requests(path, own.account, own.key.id);
+      const before = await sql`SELECT id, name, status FROM auth.service_accounts ORDER BY id`;
+      expect(await statuses(editorSession, list)).toEqual([403]);
+      expect(await statuses({ bearer: own.key.token }, list)).toEqual([403]);
+      expect(await statuses({ bearer: other.key.token }, list)).toEqual([403]);
+      expect(await statuses({ bearer: organization.token }, list)).toEqual([403]);
+      expect(await statuses(null, list)).toEqual([401]);
+      expect(await statuses(await limited(["openid", "read"]), list)).toEqual([403]);
+      expect(await statuses(await limited(["openid", "read", "write"]), list)).toEqual([403]);
+
+      // Hidden and missing look the same, on every route.
+      const missing = requests(`${base}/not-there`, own.account, own.key.id);
+      const hidden = await answersOf(strangerSession, list);
+      expect(new Set(hidden.map((answer) => answer.status))).toEqual(new Set([404]));
+      expect(hidden).toEqual(await answersOf(strangerSession, missing));
+      expect(hidden).toEqual(await answersOf(managerSession, missing));
+
+      // The account of one object cannot be reached through another one that the same person manages.
+      const crossed = requests(`${base}/${elsewhere}`, own.account, own.key.id).filter(([, route]) => route.includes(own.account.id));
+      expect(await statuses(managerSession, crossed)).toEqual([404]);
+
+      expect(await sql`SELECT id, name, status FROM auth.service_accounts ORDER BY id`).toEqual(before);
+      expect([await signsIn(own.key.token), await signsIn(other.key.token)]).toEqual([true, true]);
+      expect((await send(managerSession, "GET", path)).status).toBe(200);
+    });
+
+    test("a personal key manages accounts, but no key makes, replaces or ends a key", async () => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const own = await createWithKey(path);
+      const user = await loadCurrentUser({ userId: manager });
+      const personal = await serviceAccountCredentials.createUserApiToken({
+        user: user!,
+        browserSignIn: await createTestBrowserSignIn(manager),
+        name: "Laptop",
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      if (!personal.ok) throw new Error(personal.error.message);
+      const credential = { bearer: personal.data.token };
+      const account = `${path}/${own.account.id}`;
+      for (const [method, route, body] of [
+        ["POST", path, { name: "Second", level: "write", key: {} }],
+        ["POST", `${account}/key`, {}],
+        ["POST", `${account}/key/${own.key.id}/replace`, {}],
+        ["DELETE", `${account}/key/${own.key.id}`],
+        ["DELETE", account],
+      ] as const)
+        expect(await refusedWith(await send(credential, method, route, body))).toEqual({ status: 403, code: "API_KEY_CANNOT_CHANGE_KEYS" });
+      expect((await send(credential, "GET", path)).status).toBe(200);
+      expect((await send(credential, "PATCH", account, { level: "read" })).status).toBe(200);
+      expect((await create(path, "read", credential, null)).key).toBeNull();
+      expect(await signsIn(own.key.token)).toBe(true);
+    });
+  });
+
+  test("a new key enters every application for all signed-in people and finds only what is shared with its account", async () => {
+    const id = await shelf();
+    const { account, key } = await createWithKey(`${SENSOR_ROUTES}/${await sensor()}`);
+    const enters = async (access: AppAccessRule, appId = "elsewhere") => {
+      const app = new Hono<AuthContext>().use("*", entry(appId, access)).get("/", (c) => c.text("in"));
+      return (await app.request("http://cloud.test/", { headers: headersOf({ bearer: key.token }) })).status;
+    };
+    expect(await enters(appAccess.signedIn())).toBe(200);
+    expect(await enters(appAccess.roles("admin"))).toBe(403);
+    expect(await enters(appAccess.grants(), "listed")).toBe(403);
+    await sql`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES ('listed', now())
+      ON CONFLICT (app_id) DO UPDATE SET configured_at = now()`;
+    const listed = await createAccess({ principal: { type: "service_account", serviceAccountId: account.id }, permission: "read" });
+    if (!listed.ok) throw new Error(listed.error.message);
+    await sql`INSERT INTO auth.app_access (app_id, access_id) VALUES ('listed', ${listed.data.id}::uuid)`;
+    expect(await enters(appAccess.grants(), "listed")).toBe(200);
+
+    expect(await levelAt(key.token, `/api/shelves/shelves/${id}`)).toBe(404);
+    const shared = await createAccess({ principal: { type: "service_account", serviceAccountId: account.id }, permission: "write" });
+    if (!shared.ok) throw new Error(shared.error.message);
+    await sql`INSERT INTO shelf_access (shelf_id, access_id) VALUES (${id}, ${shared.data.id}::uuid)`;
+    expect(await levelAt(key.token, `/api/shelves/shelves/${id}`)).toBe("write");
+  });
+
+  describe("the account of an object manages only this object", () => {
+    test("for a new entry and for a raised one, whoever writes it", async () => {
+      const id = await shelf();
+      const other = await shelf();
+      const { account } = await createWithKey(`${SHELF_ROUTES}/${id}`, "read");
+      const principal = { type: "service_account" as const, serviceAccountId: account.id };
+      const refused = { ok: false, error: { code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT", status: 403 } };
+      for (const object of [undefined, shelfRef(other), { type: "other.shelf", id }])
+        expect(await createAccess({ principal, permission: "admin", object })).toMatchObject(refused);
+      const elsewhere = await createAccess({ principal, permission: "write" });
+      if (!elsewhere.ok) throw new Error(elsewhere.error.message);
+      for (const object of [undefined, shelfRef(other), { type: "other.shelf", id }])
+        expect(await updateAccess({ id: elsewhere.data.id, permission: "admin", object })).toMatchObject(refused);
+      const [entry] = await sql`SELECT permission FROM auth.access WHERE id = ${elsewhere.data.id}::uuid`;
+      expect(entry).toEqual({ permission: "write" });
+      expect(await createAccess({ principal, permission: "admin", object: shelfRef(id) })).toMatchObject({ ok: true });
+      expect(await updateAccess({ id: elsewhere.data.id, permission: "admin", object: shelfRef(id) })).toMatchObject({ ok: true });
+    });
+  });
+
+  describe("at the same moment", () => {
+    /** Runs `first` until it holds the object, then starts `second`, and lets `first` finish once `second` waits. */
+    const overlap = async <A, B>(first: () => Promise<A>, second: () => Promise<B>) => {
+      const reached = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      whileLocked = async () => {
+        whileLocked = undefined;
+        reached.resolve();
+        await go.promise;
+      };
+      const one = first();
+      await reached.promise;
+      const two = second();
+      await untilSomebodyWaits();
+      go.resolve();
+      return Promise.all([one, two]);
+    };
+
+    test("an object that ends while an account is created leaves none", async () => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const [created] = await overlap(
+        () => send(managerSession, "POST", path, { name: "Late", level: "admin", key: {} }),
+        () => deleteShelf(id),
+      );
+      // Created before the end: it ends with the object. The answer may already say that nothing is there.
+      expect([201, 404]).toContain(created.status);
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+    });
+
+    test("an account that is created while the object ends is refused", async () => {
+      const id = await shelf();
+      const reached = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      const ended = as(SHELVES, () =>
+        sql.begin(async (tx) => {
+          await tx`DELETE FROM shelves WHERE id = ${id}`;
+          await resourceEnded(tx, shelfRef(id));
+          reached.resolve();
+          await go.promise;
+        }),
+      );
+      await reached.promise;
+      const created = send(managerSession, "POST", `${SHELF_ROUTES}/${id}`, { name: "Late", level: "admin", key: {} });
+      await untilSomebodyWaits();
+      go.resolve();
+      await ended;
+      expect((await created).status).toBe(404);
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+    });
+
+    test("the database refuses an account for an application that did not lock its object", async () => {
+      const id = await shelf();
+      const reached = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      const ended = as(SHELVES, () =>
+        sql.begin(async (tx) => {
+          await resourceEnded(tx, shelfRef(id));
+          reached.resolve();
+          await go.promise;
+        }),
+      );
+      await reached.promise;
+      const created = serviceAccounts.createResourceBound({ name: "Late", appId: SHELVES, resourceType: "shelf", resourceId: id });
+      await untilSomebodyWaits();
+      go.resolve();
+      await ended;
+      expect(await created).toMatchObject({ ok: false, error: { status: 404 } });
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+    });
+
+    test("a person who loses the right to manage while creating creates nothing", async () => {
+      const id = await shelf();
+      const [entry] = await sql<{ id: string }[]>`SELECT a.id FROM shelf_access s JOIN auth.access a ON a.id = s.access_id
+        WHERE s.shelf_id = ${id} AND a.user_id = ${manager}::uuid`;
+      const reached = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      const lost = sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM shelves WHERE id = ${id} FOR UPDATE`;
+        await updateAccess({ id: entry!.id, permission: "write" }, tx);
+        reached.resolve();
+        await go.promise;
+      });
+      await reached.promise;
+      const created = send(managerSession, "POST", `${SHELF_ROUTES}/${id}`, { name: "Late", level: "admin", key: {} });
+      await untilSomebodyWaits();
+      go.resolve();
+      await lost;
+      expect((await created).status).toBe(403);
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+    });
+
+    test("of two replacements of one key one is refused, and one key works", async () => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const { account, key } = await createWithKey(path);
+      const replace = () => send(managerSession, "POST", `${path}/${account.id}/key/${key.id}/replace`, {});
+      const answers = await Promise.all([replace(), replace()]);
+      expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409]);
+      const [row] = await sql<{ active: number }[]>`SELECT count(*)::int AS active FROM auth.service_account_credentials
+        WHERE service_account_id = ${account.id}::uuid AND status = 'active'`;
+      expect(row).toEqual({ active: 1 });
+      expect(await signsIn(key.token)).toBe(false);
+    });
+  });
+
+  test("the account keeps working after the person who created it is gone", async () => {
+    const id = await shelf();
+    const creator = await person();
+    await share(id, creator, "admin");
+    const { key } = await create(`${SHELF_ROUTES}/${id}`, "write", await sessionOf(creator));
+    await sql`DELETE FROM auth.users WHERE id = ${creator}::uuid`;
+    expect(await levelAt(key!.token, `/api/shelves/shelves/${id}`)).toBe("write");
+  });
+
+  describe("the end of an object", () => {
+    const newCode = async (id: string) => {
+      const [row] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.service_accounts (name, title, kind, owned_by_type, owned_by_id, account_access, managed_by_app)
+        VALUES (${`code:${id}`}, 'Shelf', 'code', ${shelfRef(id).type}, ${id}, 'own', 'core') RETURNING id`;
+      return { id: row!.id };
+    };
+
+    test("ends every account in the same transaction, at every object and with an open connection", async () => {
+      const id = await shelf();
+      const other = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const byHand = await createWithKey(path, "admin");
+      const survivor = await createWithKey(`${SHELF_ROUTES}/${other}`);
+      const kept = await as(SHELVES, () =>
+        ensureManagedServiceAccount({ owner: shelfRef(id), for: { type: "shelves.rule", id: "1" }, name: "Rule" }),
+      );
+      if (!kept.ok) throw new Error(kept.error.message);
+      const code = await newCode(id);
+      for (const serviceAccountId of [byHand.account.id, kept.data.id, code.id]) {
+        const granted = await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: "write" });
+        if (!granted.ok) throw new Error(granted.error.message);
+        await sql`INSERT INTO shelf_access (shelf_id, access_id) VALUES (${other}, ${granted.data.id}::uuid)`;
+      }
+      let revalidate = async () => false;
+      const live = new Hono<AuthContext>().use(auth.requireRole("authenticated")).get("/", (c) => {
+        revalidate = appAccessRevalidator(c, { id: SHELVES, access: appAccess.signedIn() });
+        return c.text("open");
+      });
+      expect((await live.request("http://cloud.test/", { headers: headersOf({ bearer: byHand.key.token }) })).status).toBe(200);
+      expect([await revalidate(), await levelAt(byHand.key.token, `/api/shelves/shelves/${other}`)]).toEqual([true, "write"]);
+
+      // A rollback changes nothing.
+      await expect(
+        as(SHELVES, () =>
+          sql.begin(async (tx) => {
+            await resourceEnded(tx, shelfRef(id));
+            throw new Error("Rolled back");
+          }),
+        ),
+      ).rejects.toThrow("Rolled back");
+      expect([await revalidate(), await signsIn(byHand.key.token), (await listOf(path)).length]).toEqual([true, true, 3]);
+      expect(await sql`SELECT 1 FROM auth.ended_resources WHERE id = ${id}`).toHaveLength(0);
+
+      await sql`DELETE FROM events.outbox`;
+      await deleteShelf(id);
+      expect([await revalidate(), await signsIn(byHand.key.token)]).toEqual([false, false]);
+      const left = await sql`SELECT id, status FROM auth.service_accounts WHERE owned_by_id = ${id}`;
+      // Core ends the Code together with its account. Until then the account is disabled.
+      expect(left).toEqual([{ id: code.id, status: "disabled" }]);
+      expect(
+        await sql`SELECT 1 FROM auth.access WHERE service_account_id IN ${sql([byHand.account.id, kept.data.id, code.id])}`,
+      ).toHaveLength(0);
+      const told = await sql<{ kind: string; payload: unknown }[]>`SELECT kind, payload FROM events.outbox`;
+      expect(told.filter((row) => row.kind === "code_owner_deleted")).toHaveLength(1);
+      const heard = JSON.stringify(told.filter((row) => row.kind === "live"));
+      for (const accountId of [byHand.account.id, kept.data.id, code.id]) expect(heard).toContain(accountId);
+      expect(await signsIn(survivor.key.token)).toBe(true);
+      expect(
+        await serviceAccounts.setStatus({ id: code.id, status: "active" }).then(
+          () => "active",
+          () => "refused",
+        ),
+      ).toBe("refused");
+    });
+
+    test("nothing comes back, also not with a restored object, which gets new accounts", async () => {
+      const id = await shelf();
+      const { key } = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      await deleteShelf(id);
+      const late = () => serviceAccounts.createResourceBound({ name: "Late", appId: SHELVES, resourceType: "shelf", resourceId: id });
+      expect(await late()).toMatchObject({ ok: false, error: { status: 404 } });
+      expect(
+        await as(SHELVES, () => ensureManagedServiceAccount({ owner: shelfRef(id), for: { type: "shelves.rule", id: "1" }, name: "Rule" })),
+      ).toMatchObject({ ok: false, error: { status: 404 } });
+      await as(SHELVES, () =>
+        sql.begin(async (tx) => {
+          await tx`INSERT INTO shelves (id) VALUES (${id})`;
+          await resourceRestored(tx, shelfRef(id));
+        }),
+      );
+      await share(id, manager, "admin");
+      expect(await signsIn(key.token)).toBe(false);
+      expect(await listOf(`${SHELF_ROUTES}/${id}`)).toEqual([]);
+      const fresh = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      expect(await levelAt(fresh.key.token, `/api/shelves/shelves/${id}`)).toBe("write");
+    });
+
+    test("an application ends and restores only its own objects", async () => {
+      const id = await shelf();
+      for (const change of [resourceEnded, resourceRestored])
+        await expect(as(SENSORS, () => sql.begin((tx) => change(tx, shelfRef(id))))).rejects.toThrow("its own objects");
+    });
+
+    test("Code that is created while its object ends is refused", async () => {
+      // Core asked the application before. The database asks again under the lock.
+      const id = await shelf();
+      const reached = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      const ended = as(SHELVES, () =>
+        sql.begin(async (tx) => {
+          await resourceEnded(tx, shelfRef(id));
+          reached.resolve();
+          await go.promise;
+        }),
+      );
+      await reached.promise;
+      const created = newCode(id).then(
+        () => "created",
+        (error: { constraint?: string }) => error.constraint,
+      );
+      await untilSomebodyWaits();
+      go.resolve();
+      await ended;
+      expect(await created).toBe("service_account_object_ended");
+    });
+  });
+
+  describe("an account that the application keeps itself", () => {
+    const rule = (id: string) => ({ owner: shelfRef(id), for: { type: "shelves.rule", id: "1" } });
+
+    test("two calls at the same moment give one account, which gets neither a key nor Manage", async () => {
+      const id = await shelf();
+      const both = await as(SHELVES, () => Promise.all([1, 2].map(() => ensureManagedServiceAccount({ ...rule(id), name: "Rule" }))));
+      const ids = both.map((result) => (result.ok ? result.data.id : result.error.code));
+      expect(ids[0]).toBe(ids[1]!);
+      const account = ids[0]!;
+      expect((await serviceAccounts.get({ id: account }))?.access).toBe("own");
+      expect(await listOf(`${SHELF_ROUTES}/${id}`)).toMatchObject([
+        { id: account, key: null, managedBy: { appId: SHELVES, for: rule(id).for } },
+      ]);
+      const path = `${SHELF_ROUTES}/${id}/${account}`;
+      for (const [method, route, body] of [
+        ["PATCH", path, { name: "Mine" }],
+        ["DELETE", path],
+        ["POST", `${path}/key`, {}],
+        ["DELETE", `${path}/avatar`],
+      ] as const)
+        expect(await refusedWith(await send(managerSession, method, route, body))).toEqual({
+          status: 403,
+          code: "SERVICE_ACCOUNT_MANAGED",
+        });
+      expect(
+        await createAccess({
+          principal: { type: "service_account", serviceAccountId: account },
+          permission: "admin",
+          object: shelfRef(id),
+        }),
+      ).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(await as(SHELVES, () => removeManagedServiceAccount(rule(id)))).toBe(true);
+      expect(await as(SHELVES, () => removeManagedServiceAccount(rule(id)))).toBe(false);
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+    });
+
+    test("an application keeps none for the object of another one", async () => {
+      const id = await shelf();
+      await expect(as(SENSORS, () => ensureManagedServiceAccount({ ...rule(id), name: "Rule" }))).rejects.toThrow("its own objects");
+      await expect(
+        as(SENSORS, () => ensureManagedServiceAccount({ owner: sensorRef("1"), for: rule(id).for, name: "Rule" })),
+      ).rejects.toThrow("its own objects");
+    });
+  });
+
+  test("an ordinary request with a key needs no more statements than before", async () => {
+    const id = await sensor();
+    const { key } = await createWithKey(`${SENSOR_ROUTES}/${id}`);
+    const meter = await meterSql();
+    try {
+      await levelAt(key.token, `/api/sensors/sensors/${id}`);
+      const statements = await meter.during(() => levelAt(key.token, `/api/sensors/sensors/${id}`));
+      expect(statements.filter((statement) => /ended_resources|owned_by_type = /.test(statement))).toEqual([]);
+      expect(statements.length).toBeLessThanOrEqual(2);
+    } finally {
+      await meter.close();
+    }
+  });
+});

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as cloud from "@k2b/cloud";
-import { codeOwnerDeleted, sql } from "@k2b/cloud";
+import { resourceEnded, sql } from "@k2b/cloud";
 import { RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
@@ -188,13 +188,16 @@ suiteFor(
       f = await fixture(user),
       g = await grant(f, user);
     expect((await deleteMailbox(context(user), f.mailboxId)).ok).toBe(true);
+    // The account stops with the mailbox itself. Core only has to end the Code.
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE id=${f.principal}::uuid AND status='disabled'`).toHaveLength(1);
+    expect(await sql`SELECT id FROM auth.access WHERE id=${g.grantId}::uuid`).toHaveLength(0);
+    expect((await findCode(f.id))?.state).toBe("active");
     const reports = await deliver();
     expect(reports).toHaveLength(1);
     expect(await findCode(f.id)).toMatchObject({ state: "deleting" });
     expect(await sql`SELECT id FROM auth.mandates WHERE id=${f.mandateId}::uuid AND state='revoked'`).toHaveLength(1);
     expect(await sql`SELECT id FROM auth.service_accounts WHERE id=${f.principal}::uuid AND status='disabled'`).toHaveLength(1);
     expect(await sql`SELECT id FROM code.runs WHERE id=${f.runId}::uuid AND state='cancelled' AND generation=1`).toHaveLength(1);
-    expect(await sql`SELECT id FROM auth.access WHERE id=${g.grantId}::uuid`).toHaveLength(1);
     // Acknowledged or duplicated owner deliveries cannot create another cleanup batch.
     await processCodeOwnerDeleted(reports[0]!);
     expect((await listCodeCleanupJobs({ codeId: f.id }, context(user))).items).toHaveLength(1);
@@ -299,7 +302,7 @@ suiteFor(
     const user = await person(),
       f = await fixture(user),
       personal = await fixture(user, true);
-    await sql.begin((tx) => codeOwnerDeleted(tx, f.ref));
+    await sql.begin((tx) => resourceEnded(tx, f.ref));
     // Preserve PostgreSQL microseconds when comparing a creation after the report.
     await sql`UPDATE code.codes SET created_at=(SELECT created_at+interval '1 microsecond' FROM events.outbox
       WHERE kind='code_owner_deleted' ORDER BY seq DESC LIMIT 1) WHERE id=${f.id}`;

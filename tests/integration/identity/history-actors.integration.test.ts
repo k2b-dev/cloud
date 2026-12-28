@@ -1,7 +1,7 @@
 // Which account an audit entry knows, and what a history shows of it: real credentials, two applications in a row,
 // two requests at the same time, and every way in which an account can disappear.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
 import { auditActors } from "../../../apps/cloud/services/accounts/src/frontend/audit/actors";
@@ -12,6 +12,7 @@ import type { CloudCliContext } from "../../../packages/cloud/src/cli";
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { createAppEventTestHarness } from "../../../packages/cloud/src/events/testing";
 import { createSql, sql } from "../../../packages/cloud/src/runtime/clients";
+import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { withoutRequestSql, withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
 import {
   type AuthContext,
@@ -25,6 +26,7 @@ import {
 import { accountsAppService, audit, serviceAccounts } from "../../../packages/cloud/src/services";
 import type { AuditActor } from "../../../packages/cloud/src/services/audit";
 import { CODE_VERSION_MANDATE_WORKLOAD_TYPE, mandates } from "../../../packages/cloud/src/services/mandates";
+import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { createTestBrowserSignIn, createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
@@ -692,7 +694,14 @@ suiteFor(
     add(await ownAccount(anna, "Nightly key"), "Anna Berger via Nightly key", bySql);
     add(await createAccount("standalone", "Old warehouse"), "Old warehouse", (id) => serviceAccounts.delete({ id }));
     add(await createAccount("standalone", "Older warehouse"), "Older warehouse", bySql);
-    add(object, "Of an object", () => serviceAccounts.deleteForResource({ appId: FIRST, resourceType: "box", resourceId }));
+    add(object, "Of an object", async () => {
+      const own = spyOn(connectionState, "connections").mockReturnValue({ ...connectionState.connections(), appId: FIRST });
+      try {
+        await sql.begin((tx) => resourceEnded(tx, { type: `${FIRST}.box`, id: resourceId }));
+      } finally {
+        own.mockRestore();
+      }
+    });
     add(
       await codeAccount("c_history1", `code:${FIRST}.box:b_1`, { type: `${FIRST}.box`, id: "b_1" }),
       "Code of a resource",
