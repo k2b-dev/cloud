@@ -108,19 +108,18 @@ describe("the tab Darstellung", () => {
       const before = await top();
       await name.fill("Teil");
       await bar(tab).waitFor();
-      // the words stay, the bar says what is not saved, and nothing in the form moved for it
+      // the words stay, the bar says that it is not saved, and nothing in the form moved for it
       expect(await name.inputValue()).toBe("Teil");
-      expect(words(await bar(tab).innerText())).toContain("1 Änderung nicht gespeichert");
+      expect(words(await bar(tab).innerText())).toContain("Nicht gespeichert: Die Darstellung ließ sich nicht speichern");
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).waitFor();
       expect(await top()).toBe(before);
       // the bar alone says it: no toast repeats it
       const toasts = tab.locator(".k2-toast");
       expect(await toasts.count()).toBe(0);
       await shoot(tab, "grids-v2-darstellung-unsaved-light-1440");
-      // a second change while the base is down: both stay, both are counted
+      // a second change while the base is down: the reason stays in the number's place, and the retry sends both
       await tab.getByRole("combobox", { name: "Beginn" }).click();
       await tab.getByRole("option", { name: "keins" }).click();
-      await tab.waitForFunction(() => document.querySelector('[data-k2-part="UnsavedBar"]')?.textContent?.includes("2 Änderungen"));
       // a retry that fails again keeps the bar with the reason
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();
       await tab.waitForFunction(() => document.querySelector('[data-k2-part="UnsavedBar"]')?.hasAttribute("data-failed"));

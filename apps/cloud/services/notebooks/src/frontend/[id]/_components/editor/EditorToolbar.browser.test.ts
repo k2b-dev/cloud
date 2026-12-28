@@ -343,11 +343,11 @@ for (const [app, theme] of [
       });
       expect(await edit.evaluate((button) => [getComputedStyle(button).backgroundColor, getComputedStyle(button).color])).toEqual(blue);
       expect({ app, theme, pressed: (await onOwnGround(page, ".nb-edit", ".nb-edit")) >= 4.5 }).toEqual({ app, theme, pressed: true });
-      // the toggle and the way into Book are 32 px with the bar's inner radius, as the mockup draws them
+      // the toggle and the way into Book are 32 px with round ends, so their ground follows the end of the bar (#7009)
       for (const control of [edit, page.locator(".nb-pill a.nb-book-link"), page.locator(".nb-pill .nb-det")])
         expect(
           await control.evaluate((element) => [Math.round(element.getBoundingClientRect().height), getComputedStyle(element).borderRadius]),
-        ).toEqual([32, "8px"]);
+        ).toEqual([32, "999px"]);
       expect(await page.locator(".nb-pill").evaluate((pill) => getComputedStyle(pill).borderTopLeftRadius)).toBe("14px");
     } finally {
       await page.context().close();
@@ -1168,7 +1168,7 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
               // the floating bars' look (k2-floatbar): its surface is the bar's colour, not a red one
               floating: (() => {
                 const probe = document.createElement("span");
-                probe.style.background = "var(--k2-bar-bg)";
+                probe.style.background = "var(--k2-surface)";
                 pill.append(probe);
                 const bar = getComputedStyle(probe).backgroundColor;
                 probe.remove();

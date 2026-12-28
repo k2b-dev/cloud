@@ -9,9 +9,9 @@ const unsavedMessages = i18n.define({
   messages: {
     en: {
       region: "Unsaved changes",
-      changes: ({ count }: { count: number }) => (count === 1 ? "1 change" : `${count} changes`),
-      notSaved: "not saved",
-      unsaved: ({ count }: { count: number }) => (count === 1 ? "1 unsaved change" : `${count} unsaved changes`),
+      open: ({ count }: { count: number }): string => (count === 0 ? "Changes open" : count === 1 ? "change open" : "changes open"),
+      unsaved: ({ count }: { count: number }) =>
+        count === 0 ? "Unsaved changes" : count === 1 ? "1 unsaved change" : `${count} unsaved changes`,
       discard: "Discard",
       save: "Save",
       retry: "Try again",
@@ -23,9 +23,10 @@ const unsavedMessages = i18n.define({
     },
     de: {
       region: "Ungespeicherte Änderungen",
-      changes: ({ count }: { count: number }) => (count === 1 ? "1 Änderung" : `${count} Änderungen`),
-      notSaved: "nicht gespeichert",
-      unsaved: ({ count }: { count: number }) => (count === 1 ? "1 ungespeicherte Änderung" : `${count} ungespeicherte Änderungen`),
+      open: ({ count }: { count: number }): string =>
+        count === 0 ? "Änderungen offen" : count === 1 ? "Änderung offen" : "Änderungen offen",
+      unsaved: ({ count }: { count: number }) =>
+        count === 0 ? "Ungespeicherte Änderungen" : count === 1 ? "1 ungespeicherte Änderung" : `${count} ungespeicherte Änderungen`,
       discard: "Verwerfen",
       save: "Speichern",
       retry: "Erneut versuchen",

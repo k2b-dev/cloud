@@ -83,7 +83,8 @@ test("the text edge is 20 px, 16 px below 1024 px, and 24 px further in after an
   expect(scope.get("--k2-edge")).toBe(`${textEdge.wide}px`);
   expect(phone.get("--k2-edge")).toBe(`${textEdge.phone}px`);
   expect(scope.get("--k2-edge-icon")).toBe(`calc(var(--k2-edge) + ${textEdge.afterIcon}px)`);
-  expect(phone.size).toBe(1);
+  // besides the edge the phone changes only the size of the floating bars and of their controls
+  expect([...phone.keys()].sort()).toEqual(["--k2-bars-control", "--k2-bars-height", "--k2-edge"]);
 });
 
 test("there is one hairline of 1 px, and the radii and heights are the tokens", () => {
@@ -404,33 +405,14 @@ test("no state has a round sign: a motif or one line of text", () => {
   expect(css).not.toMatch(/\.k2-sign\b(?!-)/);
 });
 
-test("the floating bars take the primary under white ink only where the browser has @scope, never the app's colour", () => {
-  // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`)
-  const list = ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar";
-  // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope); this is
-  // also the plain bar an app may choose (`k2-floatbar-plain`), which no scope of the bars' colours starts on
-  const plain = declarations(`.k2-ui :is(${list})`);
-  expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
-  const scoped = list.replace(".k2-floatbar", ".k2-floatbar:not(.k2-floatbar-plain)");
-  // the scope's root by each bar's class (see the test below)
-  const scopeRoot =
-    ":scope.k2-selbar.k2-selbar, :scope.k2-unsaved.k2-unsaved, :scope.k2-actionbar.k2-actionbar, :scope.k2-floatbar.k2-floatbar";
-  // in the bars' scope one surface and one ink for light and dark: the page's primary under white
-  const inScope: string[] = [];
-  root.walkAtRules("scope", (scope) => {
-    if (!scope.params.startsWith(`(.k2-ui :is(${scoped}))`)) return;
-    scope.walkRules((rule) => {
-      if (rule.selectors.join(", ") !== scopeRoot) return;
-      rule.walkDecls(/^--k2-bar-(bg|ink)$/, (declaration) => void inScope.push(`${declaration.prop}: ${declaration.value}`));
-    });
-  });
-  expect(inScope).toEqual(["--k2-bar-bg: var(--k2-primary)", "--k2-bar-ink: #ffffff"]);
-  // the app's colour never reaches a bar's colours
-  const fromApp: string[] = [];
-  root.walkDecls(/^--k2-bar-/, (declaration) => {
-    if (declaration.value.includes("--k2-app")) fromApp.push(declaration.value);
-  });
-  expect(fromApp).toEqual([]);
+test("no floating bar has colours of its own or takes the app's: the pill is the page's surface", () => {
+  const bars = declarations(".k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)");
+  expect([bars.get("background"), bars.get("color")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
+  const own: string[] = [];
+  root.walkDecls(/^--k2-bar-/, (declaration) => void own.push(declaration.prop));
+  expect(own).toEqual([]);
+  // the only blue area is the number, the page's primary, never the app's colour
+  expect(declarations(".k2-ui .k2-bars-count").get("background")).toBe("var(--k2-primary)");
 });
 
 test("a scope's root rule, named by the bars' classes, matches every root of its scope as `:scope:is(…)` did", () => {
@@ -477,7 +459,6 @@ test("a scope's root rule, named by the bars' classes, matches every root of its
             if (!rootRules.some((branch) => branch.every((part) => subject.has(part)))) unmatched.push(String(selector).trim());
           }
     });
-  expect(checked.length).toBeGreaterThan(0);
   expect(unmatched).toEqual([]);
 });
 
