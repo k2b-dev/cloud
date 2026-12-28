@@ -216,7 +216,8 @@ databaseSuite()("the names of deleted service accounts", () => {
 
     await migrate();
     expect(await deleteAccount(sql, own)).toHaveLength(1);
-    expect(await sql`SELECT id, kind FROM auth.deleted_service_accounts ORDER BY deleted_at`).toEqual([
+    const names = await sql<{ id: string; kind: string | null }[]>`SELECT id, kind FROM auth.deleted_service_accounts ORDER BY deleted_at`;
+    expect(names).toEqual([
       { id: kept, kind: "resource_bound" },
       { id: own, kind: null },
     ]);
