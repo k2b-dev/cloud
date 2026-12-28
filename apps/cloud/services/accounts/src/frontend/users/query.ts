@@ -278,8 +278,8 @@ export const legacyUsersHref = (params: URLSearchParams): string | null => {
  */
 export const usersListContext = (query: UsersQuery, params: URLSearchParams): string => {
   const list = params.get("list");
-  const source = list !== null ? new URLSearchParams(list) : (legacyUsersParams(params) ?? params);
-  const address = parseUsersAddress(query, source);
+  const source = list !== null ? new URLSearchParams(list) : params;
+  const address = parseUsersAddress(query, legacyUsersParams(source) ?? source);
   const href = usersHref(query, address.state, address.page);
   return href.slice(USERS_PAGE_PATH.length).replace(/^\?/, "");
 };

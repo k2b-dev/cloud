@@ -181,6 +181,9 @@ describe("a user's page and the list it came from", () => {
       "/app/accounts/users?role=guest&q=ada&page=2",
     );
     expect(usersListHref(usersListContext(query, new URLSearchParams("")))).toBe("/app/accounts/users");
+    expect(usersListHref(usersListContext(query, new URLSearchParams({ list: "view=agents&kind=agent&page=2" })))).toBe(
+      "/app/accounts/users?view=service-accounts&kind=organization&page=2",
+    );
   });
 
   test("a list context names only this list: other parameters fall away", () => {
