@@ -1,10 +1,15 @@
 import { installPageSwap } from "@k2b/ssr/nav";
+import { createRoot } from "solid-js";
 import { mount } from "../../../../../../../../../packages/ssr/src/mount";
+import { followSlowPresses } from "../pressed-sign";
 import { afterEarlyPress } from "./early-input";
 import NoteEditor from "./NoteEditor";
 import NotePreview from "./NotePreview";
 
-if (document.querySelector("[data-nav-shell]")) installPageSwap();
+if (document.querySelector("[data-nav-shell]")) {
+  installPageSwap();
+  createRoot(followSlowPresses);
+}
 // As NoteWorkspace does: a press that began in the early view ends there.
 const anew = new URLSearchParams(location.search).get("anew");
 const editor = () => afterEarlyPress(() => mount(NoteEditor, 'solid-client[data-id="note-editor"]'));

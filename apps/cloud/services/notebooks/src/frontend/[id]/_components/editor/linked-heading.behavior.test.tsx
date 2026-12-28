@@ -11,7 +11,7 @@ const markdown = "# Guide\n\nIntro\n\n## Restore\n\nSteps";
 const book = { markdown, headings: [{ id: "heading-restore", line: 5 }] };
 
 /** Mounts an editor the way the note editor wires the jump; each Book request waits until the test answers it. */
-const mount = (initial: LinkedHeading | null = null) => {
+const mount = (initial: LinkedHeading | null = null, drawn?: typeof book) => {
   const dom = createDomTestHarness();
   const [linkedHeading, setLinkedHeading] = createSignal<LinkedHeading | null>(initial);
   const requests: { signal: AbortSignal; answer: () => Promise<void> }[] = [];
@@ -25,6 +25,7 @@ const mount = (initial: LinkedHeading | null = null) => {
       linkedHeading,
       view: editorView,
       focus: false,
+      drawn,
       loadHeadings: (signal) =>
         new Promise((resolve) => {
           requests.push({ signal, answer: () => (resolve(book), new Promise((done) => setTimeout(done, 0))) });
@@ -58,6 +59,16 @@ describe("note editor linked heading", () => {
     expect(editor.jump.open()).toBe(true);
     await editor.requests[0]!.answer();
     expect(editor.caret()).toBe(editor.line(5));
+  });
+
+  test("headings that came with the note open it there before the next frame, and later links ask Book", async () => {
+    using editor = mount({ noteId: "note01", id: "heading-restore" }, book);
+    expect(editor.jump.open()).toBe(true);
+    for (let microtask = 0; microtask < 5; microtask++) await Promise.resolve();
+    expect(editor.caret()).toBe(editor.line(5));
+    expect(editor.requests).toEqual([]);
+    editor.setLinkedHeading({ noteId: "note01", id: "heading-missing" });
+    expect(editor.requests).toHaveLength(1);
   });
 
   test("an address for another note or without a heading opens nothing", () => {

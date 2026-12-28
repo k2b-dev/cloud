@@ -130,6 +130,13 @@ also when you have scrolled on by then, and the note stays where you read. If
 someone changed that line in the meantime, a message asks you to press again.
 If you leave the note before that, Notebooks or your browser asks first.
 
+When you go to another note, the open one stays until the next is complete. If
+that takes longer than a second, the link you pressed slowly fades in and out.
+You can go on reading until then. If you write in the open note or begin a
+comment meanwhile, it stays open. Back, Forward and a reload return to the place
+where you were reading. If the next note cannot load, a message offers
+**Retry**, and the open note stays as it is.
+
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.
 

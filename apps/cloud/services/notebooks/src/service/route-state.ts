@@ -1,6 +1,8 @@
 import { logger } from "@k2b/cloud/services";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
+import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
+import type { AnnotationProjection } from "../lib/annotation-contracts";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
 import { extractOutline, extractTaskProgress, type OutlineItem, type TaskProgress } from "../lib/note-insights";
 import { type PresentationMode, resolvePresentationMode } from "../lib/presentation-mode";
@@ -13,6 +15,14 @@ import type { Note } from "./notes";
 import { extractTags } from "./tags";
 
 const log = logger("notebooks:route-state");
+
+/** What the note's first screen shows beside its text, so the next note stands complete at once. */
+export type NoteFirstView = {
+  /** Its drawn blocks and the sizes of its images; null where the reader asked for none. */
+  early: EarlyBlocks | null;
+  /** Its comments; their text is left out where it is the note's. */
+  annotations: (Omit<AnnotationProjection, "text"> & { text?: string }) | null;
+};
 
 export type NoteActivitySnapshot = {
   data: {
@@ -102,6 +112,7 @@ export type EditableNoteRouteData = {
     /** The note's symbol and cover, for the look above its title and the details head. */
     look: NoteLook;
   };
+  firstView: NoteFirstView;
 };
 
 export type NotebookRouteStateResponse =
@@ -220,10 +231,12 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
   };
 };
 
-type ResolveEditableRouteParams = Omit<LoadSelectedNoteParams, "noteId"> & {
+type ResolveEditableRouteParams = Omit<LoadSelectedNoteParams, "noteId" | "note"> & {
   href: string;
   origin: string;
   defaultPresentationMode: PresentationMode;
+  /** Reads the first view of a note that this person may write in. */
+  readFirstView: (note: Note) => Promise<NoteFirstView>;
 };
 
 const parseSameNotebookNoteHref = (
@@ -266,9 +279,14 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
     return { kind: "fallback", reason: "readonly" };
   }
 
-  const state = await loadSelectedNoteRouteState({ ...params, noteId: target.noteId });
+  const note = await notebooksService.note.getByShortId({ shortId: target.noteId });
+  if (note?.notebookId !== params.notebookId) return { kind: "fallback", reason: "not-found" };
+  if (note.lockedAt) return { kind: "fallback", reason: "readonly" };
+  const [state, firstView] = await Promise.all([
+    loadSelectedNoteRouteState({ ...params, noteId: target.noteId, note }),
+    params.readFirstView(note),
+  ]);
   if (!state) return { kind: "fallback", reason: "not-found" };
-  if (state.readonlyMode) return { kind: "fallback", reason: "readonly" };
 
   const noteHref = withSidebarFilter(
     `/app/notebooks/${encodeURIComponent(params.notebookShortId)}/notes/${encodeURIComponent(state.note.id)}`,
@@ -309,6 +327,7 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         namedBlocks: state.namedBlocks,
         look: { icon: state.note.icon ?? null, cover: state.note.cover ?? null },
       },
+      firstView,
     },
   };
 };

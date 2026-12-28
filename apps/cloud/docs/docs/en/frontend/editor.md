@@ -459,6 +459,15 @@ the handlers in the browser. Pass every value from the text through
 Bound the text before you draw it. The first screens are enough, however long
 the document is.
 
+### Draw diagrams ahead of an editor
+
+An editor that replaces another one should show its diagrams from its first
+frame. Call `drawDiagramsAhead(text, options)` from `@k2b/editor/markdown` with
+the same `configuration` as `mermaidExtension()`, and mount the editor when the
+promise settles. A diagram that cannot be drawn is left to the editor, which
+shows its error. Load the colors of code in the same way with
+`loadCodeLanguages(text)`.
+
 ## Keep a note in context
 
 Notebooks offers Edit and Book. Book sends the article, navigation, and chapter

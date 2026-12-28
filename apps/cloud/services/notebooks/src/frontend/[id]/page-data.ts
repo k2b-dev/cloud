@@ -1,7 +1,7 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { hasRole } from "@k2b/cloud/contracts";
 import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
-import { get, logger } from "@k2b/cloud/services";
+import { get } from "@k2b/cloud/services";
 import { loadCodeLanguages } from "@k2b/editor/markdown";
 import { extractNamedBlockSummaries } from "@k2b/editor/markdown/lib/named-blocks";
 import type { Context } from "hono";
@@ -14,27 +14,22 @@ import { SIDEBAR_PAGE_SIZE, type SidebarTreeState } from "@/lib/sidebar-tree";
 import { notebooksService } from "@/service";
 import { countOpenAnnotations } from "@/service/annotation-count";
 import * as annotations from "@/service/annotations";
-import * as attachments from "@/service/attachments";
-import { loadEarlyBlocks, readBookNote } from "@/service/book";
+import { readBookNote } from "@/service/book";
+import { readEarlyBlocks } from "@/service/first-view";
 import type { Note } from "@/service/notes";
 import { loadSelectedNoteRouteState, type SelectedNoteRouteState } from "@/service/route-state";
 import { type NotebookPermissions, workspacePermissions } from "../../permissions";
-import { buildAttachmentContentUrl, extractAttachmentIds } from "../lib/editor/attachment-url";
 import { buildNoteUrl } from "../params";
 import { extractTocFromMarkdown } from "./_components/detail/toc";
-import { drawEarlyView, earlyText, earlyViewNeedsBlocks } from "./_components/editor/early-view";
-import type { EarlyBlocks } from "./_components/editor/NoteEditor";
+import { drawEarlyView, earlyText } from "./_components/editor/early-view";
 import { type EarlyView, editorText } from "./_components/editor/note-preview";
 import { parseGraphViewState } from "./_components/graph/view-state";
 import { parseDetailPanelOpen, parseFullWidth, parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";
 import type { NotebookContext } from "./_components/sidebar/types";
 import { type LastChange, titleMetaHtml } from "./_components/title-meta";
 
-const log = logger("notebooks:page");
 /** How long the page waits for the drawings of the note's blocks. After it the editor asks for them, as it does for a draft. */
 const EARLY_BLOCKS_WAIT_MS = 500;
-/** Images the first view may hold; the size of each is read from its file. */
-const EARLY_IMAGES = 40;
 
 type SelectedNote = SelectedNoteRouteState["note"];
 type PageOptions = {
@@ -178,6 +173,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           userId: user.id,
           locale,
           text,
+          waitMs: EARLY_BLOCKS_WAIT_MS,
           linkMode: readonlyMode ? "readonly" : "write",
           bypassAccess: hasRole(user, "admin"),
           geoCaller: { cookie: cookieHeader, authorization: c.req.header("Authorization"), locale, signal: c.req.raw.signal },
@@ -307,44 +303,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     // Book's head names who wrote the note and who changed it last; without them it leaves the line out.
     bookAuthors,
     dateConfig: ctx.dateConfig,
-  };
-}
-
-/**
- * What the note's first view needs beside its text: the blocks as Book draws them for this reader, and the sizes of the
- * images. A drawing that fails or takes too long is left to the editor, which asks for it and says so if it fails.
- */
-async function readEarlyBlocks({
-  proof,
-  rule,
-  notebookId,
-  text,
-  ...note
-}: Omit<Parameters<typeof loadEarlyBlocks>[2], "early" | "markdown" | "pages"> & {
-  proof: Authorized<NotebookPermissions["rule"], "read">;
-  rule: NotebookPermissions["rule"];
-  notebookId: string;
-  text: string;
-}): Promise<EarlyBlocks> {
-  const early = earlyText(text);
-  const images = extractAttachmentIds(early).slice(0, EARLY_IMAGES);
-  const failed = (error: unknown) => {
-    log.warn("Early view without its blocks or image sizes", { noteId: note.noteId, error });
-    return null;
-  };
-  const [drawn, sizes] = await Promise.all([
-    earlyViewNeedsBlocks(text)
-      ? Promise.race([
-          loadEarlyBlocks(proof, rule, { ...note, early, markdown: text, pages: new Map() }).catch(failed),
-          Bun.sleep(EARLY_BLOCKS_WAIT_MS).then(() => null),
-        ])
-      : null,
-    attachments.imageSizes({ notebookId, shortIds: images }).catch(failed),
-  ]);
-  return {
-    blocks: drawn?.preview ?? null,
-    complete: drawn?.complete ?? false,
-    imageSizes: Object.fromEntries([...(sizes ?? [])].map(([id, size]) => [buildAttachmentContentUrl(note.notebookShortId, id), size])),
   };
 }
 

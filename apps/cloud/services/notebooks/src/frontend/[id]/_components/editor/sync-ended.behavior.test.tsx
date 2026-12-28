@@ -102,6 +102,7 @@ const routeGet = mock(async ({ query: { href } }: { query: { href: string } }) =
       href,
       note: { id, title: id, lockedAt: null, historyIncomplete: false, contentMd: savedTexts.get(id) ?? null },
       detail: detail(id),
+      firstView: { early: null, annotations: null },
     },
   });
 });

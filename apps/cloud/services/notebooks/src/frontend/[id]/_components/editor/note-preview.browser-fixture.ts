@@ -366,6 +366,10 @@ export const serverState = {
   routeStateDown: false,
   /** The other note of the notebook. */
   agendaMarkdown: "# Agenda\n\n",
+  /** More notes of the notebook, by id; the navigation links to each. */
+  others: {} as Record<string, string>,
+  /** The answer with another note waits for this. */
+  routeStateHeld: null as Promise<void> | null,
   /** Another person changes the open note, whose editor has connected. */
   someoneEdits: (_change: (text: Y.Text) => void) => {},
   /** Sends what stands behind the note in the page's HTML; with `late` the server holds it back until then. */
@@ -437,14 +441,17 @@ export const startNoteServer = async () => {
       if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
         return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1))));
       if (url.pathname === "/api/notebooks/ws" && server.upgrade(request, { data: undefined })) return;
-      if (url.pathname === "/api/notebooks/book01/notes/note01/document" || url.pathname === "/api/notebooks/book01/notes/note02/document")
+      const documentOf = /^\/api\/notebooks\/book01\/notes\/(\w+)\/document$/.exec(url.pathname)?.[1];
+      if (documentOf) {
+        const other = serverState.others[documentOf];
         return Response.json({
           generation: "0",
           mode: "current",
           historyIncomplete: false,
           locked: false,
-          durable: { state: serverState.snapshot, cursor: null },
+          durable: { state: other === undefined ? serverState.snapshot : snapshot(other), cursor: null },
         });
+      }
       if (url.pathname + url.search === PICTURE)
         return new Response(
           '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="teal"/></svg>',
@@ -554,15 +561,30 @@ export const startNoteServer = async () => {
       } satisfies ComponentProps<typeof NoteEditor>;
       if (url.pathname === "/api/notebooks/book01/route-state") {
         if (serverState.routeStateDown) return new Response(null, { status: 503 });
-        const id = url.searchParams.get("href")?.includes("/notes/note01") ? "note01" : "note02";
+        if (serverState.routeStateHeld) server.timeout(request, 0);
+        await serverState.routeStateHeld;
+        const id = /\/notes\/(\w+)/.exec(url.searchParams.get("href") ?? "")?.[1] ?? "note02";
         const href = `/app/notebooks/book01/notes/${id}`;
-        const own =
-          id === "note01" ? { title: props.noteTitle, contentMd: markdown } : { title: "Agenda", contentMd: serverState.agendaMarkdown };
-        const note = { id, ...own, lockedAt: null, historyIncomplete: false };
+        const contentMd = id === "note01" ? markdown : (serverState.others[id] ?? serverState.agendaMarkdown);
+        const title = id === "note01" ? props.noteTitle : (/^# (.*)/.exec(contentMd)?.[1] ?? "");
+        const note = { id, title, contentMd, lockedAt: null, historyIncomplete: false };
         serverState.snapshot = snapshot(note.contentMd);
         serverState.openedId = note.id;
         const detail = { ...props.initialDetail, noteId: note.id, noteTitle: note.title, contentMd: note.contentMd };
-        return Response.json({ kind: "ok", state: { href, note, detail } });
+        // The blocks as `readEarlyBlocks` brings them: of the first screen, or of the whole note.
+        const drawn = blocksOf(contentMd);
+        const drawnTo = url.searchParams.get("draw") === "whole" ? Number.POSITIVE_INFINITY : earlyText(contentMd).split("\n").length;
+        const firstView = {
+          early: url.searchParams.has("draw")
+            ? {
+                blocks: { ...drawn, blocks: drawn.blocks.filter(({ line }) => line <= drawnTo) },
+                complete: extractNotebookDirectiveRanges(contentMd).every(({ line }) => line <= drawnTo),
+                imageSizes: IMAGE_SIZES,
+              }
+            : null,
+          annotations: { contentHash: "fixture-hash", cursor: null, restoreRevision: "0", items: [], nextCursor: null },
+        };
+        return Response.json({ kind: "ok", state: { href, note, detail, firstView } });
       }
       const titleMeta = notePage ? titleMetaHtml(change.lastChange, { ...change, locale: "en" }) : null;
       // With Cloud's fonts and page, as Book has them.
@@ -631,7 +653,11 @@ export const startNoteServer = async () => {
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8">${cookie}<meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
+        </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a>${Object.keys(
+          serverState.others,
+        )
+          .map((id) => `<a href="/app/notebooks/book01/notes/${id}">${id}</a>`)
+          .join("")}</nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
         ${surface}
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {

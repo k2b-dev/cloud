@@ -88,6 +88,15 @@ export const previewReadingPosition = (preview: HTMLElement): ReadingPosition | 
   return { line: Number(edge.dataset.line), into: portTop - first.getBoundingClientRect().top };
 };
 
+/** Where the reader scrolled the note in the editor; null while it shows the top of the note. */
+export const editorReadingPosition = (view: EditorView, scroller: HTMLElement): ReadingPosition | null => {
+  if (scroller.scrollTop < 1) return null;
+  const portTop = scroller.getBoundingClientRect().top;
+  const row = [...view.contentDOM.children].find((row) => row.getBoundingClientRect().bottom > portTop);
+  if (!row) return null;
+  return { line: view.state.doc.lineAt(view.posAtDOM(row)).number, into: portTop - row.getBoundingClientRect().top };
+};
+
 /** Parsing the screen takes a few milliseconds; a slow phone gets more time before it shows the text unformatted. */
 const FIRST_SCREEN_PARSE_MS = 250;
 

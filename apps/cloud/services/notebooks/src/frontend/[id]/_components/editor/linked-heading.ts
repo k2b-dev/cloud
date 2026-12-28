@@ -18,6 +18,8 @@ export const createLinkedHeadingJump = (options: {
   noteId: string;
   linkedHeading: Accessor<LinkedHeading | null>;
   view: Accessor<EditorView | undefined>;
+  /** Book's rendering that came with the note: the heading a link opens the note at stands there from its first frame. */
+  drawn?: BookHeadings | null;
   /** Book's rendering of the note as this editor shows it. */
   loadHeadings: (abortSignal: AbortSignal) => Promise<BookHeadings>;
   focus: boolean;
@@ -28,12 +30,11 @@ export const createLinkedHeadingJump = (options: {
     request = undefined;
   };
 
-  const show = (id: string) => {
+  const show = (id: string, drawn?: BookHeadings | null) => {
     cancel();
     const current = new AbortController();
     request = current;
-    void options
-      .loadHeadings(current.signal)
+    void (drawn ? Promise.resolve(drawn) : options.loadHeadings(current.signal))
       .catch(() => null)
       .then((rendered) => {
         const view = options.view();
@@ -58,7 +59,7 @@ export const createLinkedHeadingJump = (options: {
     open: (): boolean => {
       const linked = options.linkedHeading();
       if (linked?.noteId !== options.noteId) return false;
-      show(linked.id);
+      show(linked.id, options.drawn);
       return true;
     },
   };
