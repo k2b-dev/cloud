@@ -20,7 +20,7 @@ type Entity =
         appId: string | null;
         resourceType: string | null;
         resourceId: string | null;
-        status: "active" | "disabled";
+        status: ServiceAccountStatus;
       };
     };
 /** A service account found by its handle, ready to become a row. */

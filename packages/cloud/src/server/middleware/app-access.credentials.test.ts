@@ -22,7 +22,7 @@ const account: ServiceAccount = {
   createdAt: "2026-10-01T00:00:00Z",
 };
 const token = "cld_0123456789abcdef01234567_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const key = (scopes: string[], delegated = false): AuthenticatedServiceAccountCredential => ({
+const key = (scopes: string[] | null, delegated = false): AuthenticatedServiceAccountCredential => ({
   serviceAccount: delegated ? { ...account, kind: "user_delegated", delegatedUserId: person.id } : account,
   delegatedUser: delegated ? person : null,
   credential: {
@@ -76,13 +76,15 @@ describe("fresh live credentials", () => {
     expect(await current()).toBe(false);
   });
 
-  test("a narrowed personal key cannot turn into the legacy empty-scope unrestricted form", async () => {
+  test("a personal key without a limit that is narrowed or emptied loses its connection", async () => {
     spies.push(spyOn(session, "authenticateRequest").mockResolvedValue(null));
-    const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue(key([], true));
+    const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue(key(null, true));
     spies.push(lookup);
     const current = await admit({ authorization: `Bearer ${token}` });
     expect(await current()).toBe(true);
     lookup.mockResolvedValue(key(["other:read"], true));
+    expect(await current()).toBe(false);
+    lookup.mockResolvedValue(key([], true));
     expect(await current()).toBe(false);
   });
 

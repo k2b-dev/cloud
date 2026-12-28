@@ -1,0 +1,18 @@
+---
+"@k2b/cloud": minor
+"@k2b/cloud-product": minor
+---
+
+**Breaking:** At its first start, the new Core converts the service accounts and API keys that are there, once. Stop all applications, back up the database, start Core, and then start the others. If your applications have separate database roles, give them read access to three tables before you start them; the update notes name the grants. The way back is the backup.
+
+- **These keys end:** keys of people with any scope, keys of agents without `admin`, and all keys that only open AI models. Run `count-service-accounts.ts` before the update: it lists them with their owners.
+- **These keys go on with the same rights:** personal keys with full access, keys of agents with `admin`, and keys of applications. Every personal key gets an account of its own that carries its name.
+- **These keys and OAuth clients pause:** keys of a Space, a notebook or another object are refused until the application of the object has taken their accounts over. Metrics tokens and the source keys of Pulse are such keys too. A new key works right after the update: create a new metrics token under **Admin > Observability > Metrics** or a new API key at the source in Pulse, and enter it in your monitoring or in the program that sends the data. An OAuth client that signs in as the account of an object pauses too: link it to the account of a new key at the same object with `cld oauth clients update <client> --service-account-id <id>`. Accounts shows the old accounts as "Waiting for its app". Nobody can end the wait by hand.
+- Accounts of people and objects that no valid key and no OAuth client uses are disabled, not deleted. The command lists them afterwards, and `cld admin service-accounts enable <id> --yes` enables one again.
+- Names of accounts no longer show the title of an object, also in the audit log and in the log of outgoing mail. They carry the name of their key, or "API key".
+
+A key of an agent with `admin` but without `read` may now search the shared directory. It finds only what an administrator shared with exactly this account. Such a key can also do more in an application from elsewhere that asks for `read` by its name.
+
+A key without scopes now works everywhere in Spaces, Notebooks, Grids and Pulse, also in lists, search, live updates and AI tools.
+
+If your application uses `@k2b/cloud`: an empty list of scopes allows nothing now, also for the key of a person. Ask `hasCredentialScope()` or `actorCredentialScopeCeiling()` from `@k2b/cloud/server` instead of comparing the name of a scope. `credentialScopeCeiling()` has no `accountKind` any more, `serviceAccountCredentials.createApiToken()` needs `scopes`, `serviceAccounts.setStatus()` returns the new status, and a service account can have the status `waiting`. `serviceAccounts.getByResource()` returns only the managed account of an application, and no account of an object that waits.

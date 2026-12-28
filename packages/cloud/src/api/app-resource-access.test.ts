@@ -286,6 +286,7 @@ test("probe authority preserves credential ceilings, including subject-only and 
         credentialId: "key",
         delegatedUser: person,
         scopes: [],
+        unscoped: true,
       },
       credentialKind: "api_key",
     },

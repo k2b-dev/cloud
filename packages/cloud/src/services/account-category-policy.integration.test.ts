@@ -294,7 +294,11 @@ suite("isolated account category policy", () => {
     const [resource] = await sql<
       { id: string }[]
     >`INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id) VALUES ('Category resource', 'resource_bound', 'mail', 'mailbox', ${crypto.randomUUID()}) RETURNING id`;
-    const independent = await serviceAccountCredentials.createApiToken({ serviceAccountId: resource!.id, name: "Independent" });
+    const independent = await serviceAccountCredentials.createApiToken({
+      serviceAccountId: resource!.id,
+      name: "Independent",
+      scopes: null,
+    });
     if (!independent.ok) throw new Error(independent.error.message);
     expect(await serviceAccountCredentials.authenticateApiToken(delegated.data.token)).not.toBeNull();
     await settings.set("user.category.login.enabled", false);

@@ -119,14 +119,14 @@ suite("Chat batched live authorization", () => {
       accessSubject: { type: "user", userId: read.id, delegatedByServiceAccountId: delegated.id },
       scopes: [],
     };
-    const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: delegated.id, name: "Personal key", scopes: [] });
+    const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: delegated.id, name: "Personal key", scopes: null });
     if (!token.ok) throw new Error(token.error.message);
     const { credential } = token.data;
-    expect(credential.scopes).toEqual([]);
+    expect(credential.scopes).toBeNull();
     const personalViewer: LiveViewer = {
       ...delegatedViewer,
       id: `user:${read.id}:scopes=`,
-      actor: { ...delegatedActor, credentialId: credential.id, scopes: [] },
+      actor: { ...delegatedActor, credentialId: credential.id, scopes: [], unscoped: true },
       scopes: [],
     };
     // Exercise the shared binding and scope rules for bound credentials.

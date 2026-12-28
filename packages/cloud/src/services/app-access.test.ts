@@ -126,7 +126,7 @@ describe("application entry rules", () => {
     authority.actor.credentialExpiresAt = "2026-10-22T12:00:00Z";
     expect(evaluateAppAccess(authority, app)).toBe(false);
   });
-  test("a key without scopes sets no limit, an empty list only for the key of a person", () => {
+  test("a key without scopes sets no limit, an empty list opens nothing for any owner", () => {
     const thing = { type: "contacts.book", id: "book" };
     const own = { access: "own" as const, managedBy: null };
     const accounts = {
@@ -166,14 +166,14 @@ describe("application entry rules", () => {
     const admitted = { signedIn: true, onList: true, notOnList: false, admins: false, ownApp: true };
     const refused = { signedIn: false, onList: false, notOnList: false, admins: false, ownApp: false };
     expect(enters("person", true)).toEqual(admitted);
-    expect(enters("person", false)).toEqual(admitted);
+    expect(enters("person", false)).toEqual(refused);
     expect(enters("person", true, true)).toEqual({ ...admitted, admins: true });
     expect(enters("agent", true)).toEqual(admitted);
     expect(enters("agent", false)).toEqual(refused);
     expect(enters("object", true)).toEqual(admitted);
     expect(enters("object", false)).toEqual(refused);
   });
-  test("personal full-access API keys keep their empty-scope meaning; prefixed scopes remain bounded", () => {
+  test("a personal key opens everything only without a limit; prefixed scopes remain bounded", () => {
     const authority = service();
     const app = { id: "invoices", access: appAccess.signedIn() };
     expect(evaluateAppAccess({ ...authority, scopes: ["invoices:read"] }, app)).toBe(true);
@@ -184,7 +184,8 @@ describe("application entry rules", () => {
       delegatedUser: user,
       serviceAccount: { ...authority.actor.serviceAccount, kind: "user_delegated", delegatedUserId: user.id },
     };
-    expect(evaluateAppAccess({ ...authority, scopes: [] }, app)).toBe(true);
+    expect(evaluateAppAccess({ ...authority, scopes: [] }, app)).toBe(false);
+    expect(evaluateAppAccess({ ...authority, scopes: [], actor: { ...authority.actor, scopes: [], unscoped: true } }, app)).toBe(true);
     expect(evaluateAppAccess({ ...authority, scopes: ["read", "ai:inference"] }, app)).toBe(false);
   });
   test("registry declarations contain no code and reject malformed policies", () => {

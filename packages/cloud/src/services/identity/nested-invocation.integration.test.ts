@@ -305,7 +305,7 @@ suite("nested invocation authority on shared infrastructure", () => {
   });
 
   test("source API-key scope changes and revocation cannot reuse the parent's previous scope", async () => {
-    const result = await createApiToken({ serviceAccountId: accountId, name: "Nested test", scopes: [] });
+    const result = await createApiToken({ serviceAccountId: accountId, name: "Nested test", scopes: null });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const credentialId = result.data.credential.id;
@@ -314,7 +314,7 @@ suite("nested invocation authority on shared infrastructure", () => {
       principal_type: "service_account" as const,
       credential_kind: "api_key" as const,
       credential_id: credentialId,
-      scopes: [],
+      scopes: null,
     };
     expect(await isNestedSourceCurrent({ kind: "api_key", credentialId }, claims)).toBe(true);
     await sql`UPDATE auth.service_account_credentials SET scopes = ARRAY['chat:read'] WHERE id = ${credentialId}`;

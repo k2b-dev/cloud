@@ -81,8 +81,15 @@ export type UserDirectoryEntry = z.infer<typeof UserDirectoryEntrySchema>;
 export const AccountDirectoryKindSchema = z.enum(["person", "agent", "api-key"]);
 export type AccountDirectoryKind = z.infer<typeof AccountDirectoryKindSchema>;
 
-/** Where an account stands: a person is active, invited or expired; a service account is active or disabled. */
-export const AccountDirectoryStatusSchema = z.enum(["active", "invited", "expired", "disabled"]);
+/**
+ * `waiting`: an account at an object from before the changeover to one account for each API key. It opens nothing until
+ * its app takes it over, and an administrator cannot make it active by hand.
+ */
+export const ServiceAccountStatusSchema = z.enum(["active", "disabled", "waiting"]);
+export type ServiceAccountStatus = z.infer<typeof ServiceAccountStatusSchema>;
+
+/** Where an account stands: a person is active, invited or expired; a service account is active, disabled or waiting. */
+export const AccountDirectoryStatusSchema = z.enum(["active", "invited", "expired", "disabled", "waiting"]);
 export type AccountDirectoryStatus = z.infer<typeof AccountDirectoryStatusSchema>;
 
 /** A person on the account list: the user list's entry, and whether another account shares its email address. */
@@ -99,7 +106,7 @@ export const AccountDirectoryServiceAccountSchema = z.object({
   name: z.string(),
   /** The app resource an API key account belongs to; null for an agent. */
   resource: z.object({ appId: z.string(), type: z.string(), id: z.string() }).nullable(),
-  status: z.enum(["active", "disabled"]),
+  status: ServiceAccountStatusSchema,
   avatarHash: z.string().nullable(),
   /** When one of its API keys was used last, or null when none was used. */
   lastUsed: z.string().nullable(),
@@ -328,7 +335,7 @@ export const EntityListItemSchema = z.discriminatedUnion("kind", [
       name: z.string(),
       /** Null for an account of the person who asks, with rights of its own. Nobody else finds it. */
       kind: ServiceAccountKindSchema.nullable(),
-      status: z.enum(["active", "disabled"]),
+      status: ServiceAccountStatusSchema,
       delegatedUserId: z.uuid().nullable(),
       appId: z.string().nullable(),
       resourceType: z.string().nullable(),
@@ -410,9 +417,6 @@ export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; erro
 
 export const PermissionLevelSchema = z.enum(["none", "read", "write", "admin"]);
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;
-
-export const ServiceAccountStatusSchema = z.enum(["active", "disabled"]);
-export type ServiceAccountStatus = z.infer<typeof ServiceAccountStatusSchema>;
 
 /**
  * A thing in Cloud by type and id, like `CloudResourceRef`. For an account that its app has not taken over yet, the type

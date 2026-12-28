@@ -13,7 +13,7 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import { hasPermission, type PermissionLevel } from "@k2b/cloud/server";
+import { actorCredentialScopeCeiling, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
 import { type AuditActor, audit, coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
@@ -71,7 +71,6 @@ import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
 import * as activity from "./service/activity";
 import { notebookActivityRow } from "./service/activity-timeline";
-import { resolveNotebookApiKeyPermission } from "./service/api-key-permissions";
 import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
@@ -144,16 +143,16 @@ export const decodeNotebookTreeCursor = (cursor: string | undefined, locale?: st
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const zUuid = (value: string | null | undefined): value is string => Boolean(value && UUID_PATTERN.test(value));
 
-const permissionFromScopes = (scopes: string[]): PermissionLevel => resolveNotebookApiKeyPermission("admin", scopes);
 const capabilityNotFound = (message: string): Result<never> => fail({ code: "NOT_FOUND", message, status: 404 });
 const capabilityMessages = (context: CapabilityExecutionContext) =>
   notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []).t;
 
 // Only a user-delegated credential acts as its user; every other service account is capped by its scopes.
-const effectivePermission = (permission: Exclude<PermissionLevel, "none">, context: CapabilityExecutionContext) =>
-  context.actor.kind === "service_account" && context.actor.serviceAccount.kind !== "user_delegated"
-    ? resolveNotebookApiKeyPermission(permission, context.actor.scopes)
-    : permission;
+const effectivePermission = (permission: Exclude<PermissionLevel, "none">, context: CapabilityExecutionContext) => {
+  if (context.actor.kind !== "service_account" || context.actor.serviceAccount.kind === "user_delegated") return permission;
+  const ceiling = actorCredentialScopeCeiling(context.actor, null);
+  return hasPermission(ceiling, permission) ? permission : ceiling;
+};
 
 const scopedNotebookId = (context: CapabilityExecutionContext, required: PermissionLevel): Result<string | null> => {
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
@@ -168,7 +167,7 @@ const scopedNotebookId = (context: CapabilityExecutionContext, required: Permiss
   if (serviceAccountUsesOwnGrants(account.kind)) {
     return context.accessSubject.type === "service_account" &&
       context.accessSubject.serviceAccountId === account.id &&
-      hasPermission(permissionFromScopes(context.actor.scopes), required)
+      hasPermission(actorCredentialScopeCeiling(context.actor, null), required)
       ? ok(null)
       : fail(err.forbidden(t.accessDenied));
   }
@@ -177,7 +176,7 @@ const scopedNotebookId = (context: CapabilityExecutionContext, required: Permiss
     account.resourceType !== NOTEBOOK_RESOURCE_TYPE ||
     !zUuid(account.resourceId) ||
     context.accessSubject.type !== "service_account" ||
-    !hasPermission(permissionFromScopes(context.actor.scopes), required)
+    !hasPermission(actorCredentialScopeCeiling(context.actor, null), required)
   ) {
     return fail(err.forbidden(t.accessDenied));
   }

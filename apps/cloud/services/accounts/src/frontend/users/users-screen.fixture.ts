@@ -117,7 +117,7 @@ const service = (
   index: number,
   kind: "agent" | "api-key",
   name: string,
-  status: "active" | "disabled",
+  status: "active" | "disabled" | "waiting",
   lastUsed: number | null,
   // an API key account belongs to one resource of an app
   resource: { appId: string; type: string; id: string } | null = kind === "api-key"
@@ -243,6 +243,7 @@ const worstAccounts: AccountDirectoryEntry[] = [
     type: "space-calendar-subscription-export",
     id: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
   }),
+  service(13, "api-key", "Terminübersicht", "waiting", 2, { appId: "spaces", type: "calendar", id: "werkstatt" }),
 ];
 export const FIXTURE_WORST_ACCOUNTS: AccountDirectoryEntry[] = withSharedAddresses(worstAccounts);
 /** The worst case in a Cloud of 1,284 accounts (break-ui "huge"): the first page holds 100 of them. */
@@ -295,7 +296,7 @@ const timeOf = (entry: AccountDirectoryEntry) => {
   return at ? Date.parse(at) : null;
 };
 const mailOf = (entry: AccountDirectoryEntry) => (entry.kind === "person" ? entry.mail?.trim().toLowerCase() || null : null);
-const SERVICE_STATUSES = ["active", "disabled"];
+const SERVICE_STATUSES = ["active", "disabled", "waiting"];
 const PERSON_STATUSES = ["active", "invited", "expired"];
 
 /**

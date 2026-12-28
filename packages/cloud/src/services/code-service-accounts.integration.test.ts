@@ -40,7 +40,7 @@ suite("code service-account boundaries", () => {
               query: {},
             }),
         ],
-        ["generic API token", () => serviceAccountCredentials.createApiToken({ serviceAccountId: id, name: "blocked" })],
+        ["generic API token", () => serviceAccountCredentials.createApiToken({ serviceAccountId: id, name: "blocked", scopes: null })],
         [
           "standalone API token",
           () => serviceAccountCredentials.createStandaloneApiToken({ serviceAccountId: id, actor, name: "blocked" }),

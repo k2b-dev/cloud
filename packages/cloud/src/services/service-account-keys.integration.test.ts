@@ -416,8 +416,8 @@ suiteFor(
     const user = await person();
     const { browserSignIn } = await ofPerson(user);
     const shared = valueOf(await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: user.id }));
-    const old = valueOf(await createApiToken({ serviceAccountId: shared.id, name: "Old", scopes: [] }));
-    const older = valueOf(await createApiToken({ serviceAccountId: shared.id, name: "Older", scopes: [] }));
+    const old = valueOf(await createApiToken({ serviceAccountId: shared.id, name: "Old", scopes: ["admin"] }));
+    const older = valueOf(await createApiToken({ serviceAccountId: shared.id, name: "Older", scopes: ["admin"] }));
     const create = async (name: string, access?: "models") => valueOf(await createUserApiToken({ user, browserSignIn, name, access }));
     const [laptop, server, models] = [await create("Laptop"), await create("Server"), await create("Models", "models")];
 

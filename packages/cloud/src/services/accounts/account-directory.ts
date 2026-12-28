@@ -1,11 +1,13 @@
 import type { SQL } from "bun";
-import type {
-  AccountDirectoryEntry,
-  AccountDirectoryKind,
-  AccountDirectoryStatus,
-  AccountDirectorySummary,
-  UserDirectoryRole,
-  UserProvider,
+import {
+  type AccountDirectoryEntry,
+  type AccountDirectoryKind,
+  type AccountDirectoryStatus,
+  type AccountDirectorySummary,
+  type ServiceAccountStatus,
+  ServiceAccountStatusSchema,
+  type UserDirectoryRole,
+  type UserProvider,
 } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
@@ -37,7 +39,7 @@ export type AccountDirectoryQuery = {
   roles?: readonly UserDirectoryRole[];
   /** Direct members of any of these groups. */
   groupIds?: readonly string[];
-  /** A person is active, invited or expired; a service account is active or disabled. */
+  /** A person is active, invited or expired; a service account is active, disabled or waiting. */
   statuses?: readonly AccountDirectoryStatus[];
   /** The last sign-in: within `[since, until)`, or `"never"` for accounts that never signed in. */
   lastLogin?: { since?: Date; until?: Date } | "never";
@@ -57,7 +59,7 @@ export type AccountDirectoryQuery = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERSON_STATUSES = new Set<AccountDirectoryStatus>(["active", "invited", "expired"]);
-const SERVICE_STATUSES = new Set<AccountDirectoryStatus>(["active", "disabled"]);
+const SERVICE_STATUSES = new Set<AccountDirectoryStatus>(ServiceAccountStatusSchema.options);
 /**
  * The service account kinds behind each listed kind; the list never reads another kind. Accounts from before agents
  * existed carry `standalone` and are agents (`isAgentServiceAccountKind`).
@@ -281,7 +283,7 @@ export const accountDirectory = async (
                   id: row.service_resource_id as string,
                 }
               : null,
-          status: row.service_status as "active" | "disabled",
+          status: row.service_status as ServiceAccountStatus,
           avatarHash: (row.service_avatar_hash as string | null) ?? null,
           lastUsed: iso(row.sort_time),
           createdAt: (row.service_created_at as Date).toISOString(),

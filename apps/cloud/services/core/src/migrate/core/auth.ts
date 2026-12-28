@@ -14,6 +14,7 @@ import { enrollDevelopmentAppKeys } from "./development-app-keys";
 import { migrateGroupLabels } from "./group-labels";
 import { repairEncodedMetadata } from "./jsonb-metadata";
 import { migratePosix } from "./posix";
+import { migrateSchema as migrateServiceAccountChangeoverSchema } from "./service-account-changeover";
 import { migrate as migrateServiceAccountFacts } from "./service-account-facts";
 import { migrate as migrateServiceAccountGroupManagers } from "./service-account-group-managers";
 import { migrate as migrateServiceAccountGroups } from "./service-account-groups";
@@ -732,6 +733,7 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   await migrateServiceAccountFacts();
   await migrateDeletedServiceAccounts();
+  await migrateServiceAccountChangeoverSchema();
   console.log("  ✓ auth.service_accounts table");
   await migrateServiceAccountGroups();
   await migrateServiceAccountGroupManagers();

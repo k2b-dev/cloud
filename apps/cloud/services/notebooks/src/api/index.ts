@@ -18,6 +18,7 @@ import {
 import { GEO_SNAPSHOT_MAX_BYTES, GEO_SNAPSHOT_MAX_METADATA_BYTES } from "@k2b/cloud/contracts/geo-snapshot";
 import {
   type AuthContext,
+  actorCredentialScopeCeiling,
   auth,
   expectUserBackedActor,
   getDateConfig,
@@ -922,13 +923,6 @@ const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
   return ok(user);
 };
 
-const permissionFromScopes = (scopes: string[]): PermissionLevel => {
-  if (scopes.includes("admin")) return "admin";
-  if (scopes.includes("write")) return "write";
-  if (scopes.includes("read")) return "read";
-  return "none";
-};
-
 const getNotebookAccessSubject = (c: Context<AuthContext>) => {
   const user = getUserBackedActor(c);
   const accessSubject = c.get("accessSubject");
@@ -939,7 +933,7 @@ const getNotebookAccessSubject = (c: Context<AuthContext>) => {
     userId: accessSubject.type === "user" ? accessSubject.userId : null,
     serviceAccountId: accessSubject.type === "service_account" ? accessSubject.serviceAccountId : null,
     serviceAccount,
-    serviceAccountScopes: actor.kind === "service_account" ? actor.scopes : [],
+    credentialCeiling: actorCredentialScopeCeiling(actor, null),
   };
 };
 
@@ -947,8 +941,7 @@ const getCollectionNotebookBinding = (subject: ReturnType<typeof getNotebookAcce
   if (!subject.serviceAccountId) return ok(null);
   // A standalone or agent account acts under its own grants, capped by its credential scopes.
   if (subject.serviceAccount && serviceAccountUsesOwnGrants(subject.serviceAccount.kind)) {
-    return subject.serviceAccount.id === subject.serviceAccountId &&
-      hasPermission(permissionFromScopes(subject.serviceAccountScopes), "read")
+    return subject.serviceAccount.id === subject.serviceAccountId && hasPermission(subject.credentialCeiling, "read")
       ? ok(null)
       : fail(err.forbidden(notebookApiMessages.resolve(locale ? [locale] : []).t.accessDenied));
   }
@@ -958,7 +951,7 @@ const getCollectionNotebookBinding = (subject: ReturnType<typeof getNotebookAcce
     subject.serviceAccount.resourceType !== NOTEBOOK_RESOURCE_TYPE ||
     !subject.serviceAccount.resourceId ||
     !z.uuid().safeParse(subject.serviceAccount.resourceId).success ||
-    !hasPermission(permissionFromScopes(subject.serviceAccountScopes), "read")
+    !hasPermission(subject.credentialCeiling, "read")
   ) {
     return fail(err.forbidden(notebookApiMessages.resolve(locale ? [locale] : []).t.accessDenied));
   }

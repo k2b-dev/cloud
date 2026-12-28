@@ -21,8 +21,7 @@ export const enrollDevelopmentAppKeys = async (db: SQL, { enabled = env.CLOUD_DE
     for (const key of DEVELOPMENT_APP_KEYS) {
       // Idempotent enrollment preserves disabled accounts and revoked keys.
       let [account] = await tx<{ id: string }[]>`SELECT id FROM auth.service_accounts
-        WHERE kind = 'resource_bound' AND app_id = ${key.appId} AND resource_type = 'cloud.app' AND resource_id = ${key.appId}
-        ORDER BY managed_by_app IS NULL, created_at, id LIMIT 1`;
+        WHERE kind = 'resource_bound' AND managed_by_app = ${key.appId}`;
       if (!account)
         [account] = await tx<{ id: string }[]>`INSERT INTO auth.service_accounts
           (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app)

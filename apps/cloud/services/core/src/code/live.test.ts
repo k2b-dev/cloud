@@ -137,7 +137,7 @@ test("owner checks are bounded to eight concurrent calls per authorization batch
   expect(peak).toBe(8);
 });
 
-test("delegated API keys keep legacy empty scopes; OAuth credentials do not gain that exception", async () => {
+test("a personal API key without a limit reads its Code; an empty list of scopes opens nothing", async () => {
   const grant = spyOn(server, "getEffectivePermissions").mockResolvedValue([]);
   spies.push(grant);
   const own = viewer(owner);
@@ -164,8 +164,10 @@ test("delegated API keys keep legacy empty scopes; OAuth credentials do not gain
       },
     },
   };
+  const unlimited = { ...account, id: `${own.id}:unscoped`, actor: { ...account.actor, unscoped: true as const } };
   const oauth = { ...account, actor: { ...account.actor, oauthClientId: "client" } };
-  expect(await codeLiveReaders(code, [account])).toEqual(new Set([account.id]));
+  expect(await codeLiveReaders(code, [unlimited])).toEqual(new Set([unlimited.id]));
+  expect(await codeLiveReaders(code, [account])).toEqual(new Set());
   expect(await codeLiveReaders(code, [oauth])).toEqual(new Set());
 });
 

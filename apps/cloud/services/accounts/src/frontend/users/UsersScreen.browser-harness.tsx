@@ -17,10 +17,11 @@ const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const failed = document.documentElement.dataset.failed === "true";
 const sample = fixtureSample(document.documentElement.dataset.sample);
+const locale = document.documentElement.lang === "en" ? "en" : "de";
 const params = new URLSearchParams(location.search);
 
 const users = () => {
-  const address = parseUsersAddress(usersQuery("de"), params);
+  const address = parseUsersAddress(usersQuery(locale), params);
   // the server pages the list: one page of the matching accounts, and how many match in all
   const matching = fixtureDirectory(address.state, sample);
   const entries = matching.slice((address.page - 1) * USERS_PER_PAGE, address.page * USERS_PER_PAGE);
@@ -81,5 +82,5 @@ const groups = () => {
   );
 };
 
-render(() => <LocaleProvider locale="de">{location.pathname.endsWith("/groups") ? groups() : users()}</LocaleProvider>, host);
+render(() => <LocaleProvider locale={locale}>{location.pathname.endsWith("/groups") ? groups() : users()}</LocaleProvider>, host);
 performance.mark("accounts-ready");

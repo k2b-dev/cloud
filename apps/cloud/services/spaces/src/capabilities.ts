@@ -22,7 +22,14 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import { actorWorkload, authorizedId, createPermissionContext, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
+import {
+  actorCredentialScopeCeiling,
+  actorWorkload,
+  authorizedId,
+  createPermissionContext,
+  hasPermission,
+  type PermissionLevel,
+} from "@k2b/cloud/server";
 import { type AuditActor, audit, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { get as settingsGet } from "@k2b/cloud/services/settings";
 import { normalizeTimeZone } from "@k2b/cloud/shared";
@@ -151,13 +158,7 @@ import { summarizeRecurrence } from "./presentation/recurrence";
 import { buildSpaceItemHref } from "./routes";
 import type { ItemAcrossKind, SpaceWithPermission } from "./service";
 import { spacesService } from "./service";
-import {
-  isSpaceResourceId,
-  readableSpacePrincipals,
-  resolveSpaceApiKeyPermission,
-  SPACE_RESOURCE_TYPE,
-  SPACES_APP_ID,
-} from "./service/access";
+import { isSpaceResourceId, readableSpacePrincipals, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./service/access";
 import * as activity from "./service/activity";
 import { spaceActivityRow } from "./service/activity-timeline";
 import { authorizedSpace } from "./service/authorized-space";
@@ -295,8 +296,6 @@ const pageResult = <T>(
     page: capabilityPage(page.hasNext ? encodeCursor(page.page + 1) : undefined),
   });
 
-const permissionFromScopes = (scopes: string[]): PermissionLevel => resolveSpaceApiKeyPermission("admin", scopes);
-
 const scopedSpaceId = (context: CapabilityExecutionContext, required: PermissionLevel): Result<string | null> => {
   if (context.actor.kind === "user") {
     return context.accessSubject.type === "user" ? ok(null) : capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
@@ -311,7 +310,7 @@ const scopedSpaceId = (context: CapabilityExecutionContext, required: Permission
   if (serviceAccountUsesOwnGrants(account.kind)) {
     return context.accessSubject.type === "service_account" &&
       context.accessSubject.serviceAccountId === account.id &&
-      hasPermission(permissionFromScopes(context.actor.scopes), required)
+      hasPermission(actorCredentialScopeCeiling(context.actor, null), required)
       ? ok(null)
       : capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
   }
@@ -320,7 +319,7 @@ const scopedSpaceId = (context: CapabilityExecutionContext, required: Permission
     account.resourceType !== SPACE_RESOURCE_TYPE ||
     !isSpaceResourceId(account.resourceId) ||
     context.accessSubject.type !== "service_account" ||
-    !hasPermission(permissionFromScopes(context.actor.scopes), required)
+    !hasPermission(actorCredentialScopeCeiling(context.actor, null), required)
   ) {
     return capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
   }
@@ -328,10 +327,11 @@ const scopedSpaceId = (context: CapabilityExecutionContext, required: Permission
 };
 
 // Only a user-delegated credential acts as its user; every other service account is capped by its scopes.
-const effectivePermission = (permission: Exclude<PermissionLevel, "none">, context: CapabilityExecutionContext) =>
-  context.actor.kind === "service_account" && context.actor.serviceAccount.kind !== "user_delegated"
-    ? resolveSpaceApiKeyPermission(permission, context.actor.scopes)
-    : permission;
+const effectivePermission = (permission: Exclude<PermissionLevel, "none">, context: CapabilityExecutionContext) => {
+  if (context.actor.kind !== "service_account" || context.actor.serviceAccount.kind === "user_delegated") return permission;
+  const ceiling = actorCredentialScopeCeiling(context.actor, null);
+  return hasPermission(ceiling, permission) ? permission : ceiling;
+};
 
 type SpaceCapability = CapabilityExecutionContext & SpaceRequest;
 

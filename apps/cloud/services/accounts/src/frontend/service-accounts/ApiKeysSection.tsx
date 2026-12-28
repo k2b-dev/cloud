@@ -38,6 +38,8 @@ export type KeyAccount = KeyOwner & {
    * the app or resource it belongs to: those keys are only revoked here.
    */
   active: boolean;
+  /** The account waits until its app takes it over, so it is not active, but nobody disabled it. */
+  waiting?: boolean;
   /**
    * Where the account's keys are managed instead, such as an app's own account (`cloud.app`), whose rotating keys the
    * app's administration owns (`/admin/apps?app=<id>&view=keys`): revoking one there switches the whole app off, so
@@ -214,7 +216,13 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
           </Notice>
         </Show>
         <Show when={props.account.kind !== "person" && !props.account.active}>
-          <Notice tone="warn">{props.account.kind === "agent" ? words().agentInactive : words().accountInactive}</Notice>
+          <Notice tone="warn">
+            {props.account.kind === "agent"
+              ? words().agentInactive
+              : props.account.waiting
+                ? words().accountWaiting
+                : words().accountInactive}
+          </Notice>
         </Show>
         <Show when={props.account.managedAt}>
           {(href) => (

@@ -12,73 +12,167 @@ updated: 2026-12-28
 
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
 
-## Start Core first when service accounts get their owner
+## Change over to one account for each API key
 
-At its first start, the new Core adds the owner, the access and the managing
-application to every row of `auth.service_accounts`. There is no manual step.
+At its first start, the new Core converts the service accounts and API keys that are
+there. [What happens to each of them](/en/docs/identity/service-accounts#accounts-and-keys-from-before-the-changeover)
+is described for the people who use them. For you, three things matter:
 
-- Start the new Core before the other applications of the same release. Their
-  sign-in reads the new columns. Applications of the release before keep working
-  meanwhile.
-- Core changes the table in one transaction. Sign-ins with a key wait until it
-  ends. If it fails, the table is as before and Core does not start. The next start
-  tries again.
-- A later start finds the columns and changes no row.
+- **All applications stop for the update.** An application of the release before
+  cannot sign in a converted key.
+- **Two sorts of keys end:** keys that only open AI models, and keys of people and
+  agents with limited scopes.
+- **Keys of a Space, a notebook or another object are refused** until a version of
+  their application takes their accounts over. Metrics tokens and the source keys
+  of Pulse are such keys too. You do not have to wait: a new key works right after the
+  update. An OAuth client that signs in as the account of an object is refused as well,
+  until you link it to another account.
 
-### Let applications read the names of deleted accounts
+### Find the keys that end
 
-Core also creates `auth.deleted_service_accounts`, which keeps the
-[name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
-for histories. If all applications share one database role, there is nothing to do.
+Run the command that counts before you update. It only reads, and it works with the
+release that runs now. Take `apps/cloud/services/core/scripts/count-service-accounts.ts`
+from the new release:
 
-With separate database roles, grant each application role read access after the new
-Core has started and before you start the applications of the same release (replace
-`application_role`):
-
-```sql
-GRANT USAGE ON SCHEMA auth TO application_role;
-GRANT SELECT ON auth.deleted_service_accounts TO application_role;
-GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
+```bash
+docker compose exec -T app-core bun run - < count-service-accounts.ts
 ```
 
-Without the grant, Accounts cannot show or search entries of a service account in the
-audit log, and an application cannot show a history that names one. Deleting an
-account or a person needs no grant: the database keeps and removes the names itself,
-also for applications of the release before. Do not grant write access to this table.
+Part 3 lists every key that ends, with its owner and its last use. Tell the owners
+to create a new key after the update. Part 5 says how many OAuth clients use the
+account of an object. Part 6 says how many accounts Core disables.
+The output contains names of people, so only administrators may see it.
 
-`auth.ended_resources` lists the objects that are deleted, so that nobody can add a
-service account or Code to them. It holds only the type and the ID of each object. Without
-its grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and every other application that
-calls `resourceEnded()` cannot delete or restore an object. Deleting an object also changes
-`auth.service_accounts` and `auth.access` and adds an entry to `events.outbox`. If you
-grant rights table by table, grant `SELECT`, `UPDATE` and `DELETE` on the first two.
+### Update
 
-### If an older Core starts again
+1. Stop all applications of Cloud, also Core.
+2. Back up the database. This backup is the only way back.
+3. Start the new Core and wait until it is ready.
+4. If your applications have separate database roles,
+   [grant them access](#grant-access-to-separate-database-roles).
+5. Start the other applications of the same release.
+6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
+7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
 
-A Core of the release before can start on this database until someone has a second personal
-API key. It then creates the index `uniq_service_accounts_user_delegated` again, and creating a
-second personal key fails. Start the new Core again: it removes the index at its start. The
-other new rules for service accounts stay in force meanwhile.
+Core converts everything in one transaction and records that it did. If something
+fails, the database is as before and Core does not start; the next start tries again.
+A later start changes nothing, and of two Cores that start together only one converts.
+Every key that ended, every new account and every disabled account has an entry in the
+audit log with the reason "Changeover to one account for each API key".
 
-### Let applications that change people read the service accounts
+Work that was stored before the update keeps the limit of the key that ordered it. A
+mail that waits to be sent with such a key, a permanent removal in Grids or a link to a
+file can be refused afterwards. It then shows as failed, and you start it again with a
+key that works. Work in the background that runs as the account of an object is refused
+as long as this account waits.
 
-When something changes for a person, Core now also tells the open connections of the
-service accounts that this person owns. The change therefore reads
-`auth.service_accounts`. If all applications share one database role, there is nothing
-to do. A separate role needs `SELECT` on this table as soon as the new Core runs if it
-does one of the following:
+### Grant access to separate database roles
 
-- gives a permission to a person, changes it, or removes it
-- adds a person to a group or removes them
-- locks or deletes a person, or changes when their account expires
-
-Without the grant, the database refuses the change. The table exists already, so grant
-it before you start the new Core:
+If all applications share one database role, there is nothing to do. With separate
+database roles, run this for each application role after the new Core has started and
+before you start the other applications (replace `application_role`):
 
 ```sql
 GRANT USAGE ON SCHEMA auth TO application_role;
 GRANT SELECT ON auth.service_accounts TO application_role;
+GRANT SELECT ON auth.deleted_service_accounts TO application_role;
+GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
+GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
 ```
+
+Each table is needed for something else:
+
+- **`auth.service_accounts`** exists already, so your roles may have this right. When
+  something changes for a person, the database now also tells the open connections of
+  the service accounts that this person owns. Without the grant, it refuses to change a
+  permission of a person or the members of a group, to lock or delete a person, and to
+  change when their account expires.
+- **`auth.deleted_service_accounts`** is new and keeps the
+  [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
+  for histories. Without the grant, Accounts cannot show or search entries of a service
+  account in the audit log, and an application cannot show a history that names one.
+  Deleting an account or a person needs no grant on it: the database keeps and removes
+  the names itself.
+- **`auth.changeover_disabled_accounts`** is new and lists the accounts that the
+  changeover disabled. Without the grant, an application cannot find or create the
+  account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
+  a source key in Pulse, and Gateway cannot list, create or revoke metrics tokens.
+- **`auth.ended_resources`** is new and lists the objects that are deleted, so that
+  nobody can add a service account or Code to them. It holds only the type and the ID of
+  each object. Without the grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and
+  every other application that calls `resourceEnded()` cannot delete or restore an
+  object. Deleting an object also changes `auth.service_accounts` and `auth.access` and
+  adds an entry to `events.outbox`. If you grant rights table by table, grant `SELECT`,
+  `UPDATE` and `DELETE` on the first two.
+
+Do not grant write access to `auth.deleted_service_accounts` and
+`auth.changeover_disabled_accounts`. Only an application from elsewhere
+that enables accounts itself with `serviceAccounts.setStatus()` also needs
+`GRANT UPDATE (enabled_at) ON auth.changeover_disabled_accounts TO application_role;`.
+
+### Replace metrics tokens and source keys
+
+After the update, `/metrics` refuses the old metrics tokens and Pulse refuses the old
+source keys. Create new ones:
+
+- **Metrics token:** open **Admin > Observability > Metrics** and create a token. Enter
+  it where the old one stands: in your monitoring, or in the metrics source of Pulse
+  that reads `/metrics`. The list there no longer shows the old token.
+- **Source key of Pulse:** open the source in Pulse and create an API key in its
+  details. Enter it in the program that sends the data.
+
+Keys of other objects work the same way: create a new key at the Space, the notebook or
+the other object, and enter it where the old one was used.
+
+An old key works again when its application takes over its account. If you do not want
+that, revoke it in **Accounts**, where its account shows **Waiting for its app**.
+
+### Link OAuth clients of objects to another account
+
+A program can sign in as the account of an object with an OAuth client instead of a
+key. After the update this account waits, so Cloud refuses the program. Nobody can end
+the wait by hand. Link the client to the account of a new key at the same object:
+
+1. Find the clients. `serviceAccountId` in the list is the account that a client uses,
+   and the second command says whether this account is waiting for its app:
+
+   ```bash
+   cld oauth clients list --json
+   cld admin service-accounts show <account-id>
+   ```
+
+2. Create a new key at the same object, with the permission that the program needs.
+3. Look up the account of the new key. It is `serviceAccountId` in the answer:
+
+   ```bash
+   cld accounts service-accounts list --search "<name of the key>" --json
+   ```
+
+4. Link the client to this account. The program keeps its client ID and its secret:
+
+   ```bash
+   cld oauth clients update <client> --service-account-id <account-id>
+   ```
+
+The account of an agent works too if the object can be shared with an agent, as a Space
+or a notebook can. A source of Pulse accepts only accounts of its own.
+
+### Check the result
+
+Run the command that counts again. It now says when the changeover ran, how many
+accounts wait for each application, and which accounts it disabled. An application that
+you removed long ago can stand there too. To enable a disabled account:
+
+```bash
+cld admin service-accounts enable <account-id> --yes
+```
+
+### Go back
+
+Stop all applications, restore the backup and start the previous release. Everything
+that happened since the backup is lost: new content, messages, accounts and keys. The
+previous release does not work with a converted database: signing in with a converted
+key fails with an error there.
 
 ## Move to the new deployment folder
 
@@ -211,9 +305,12 @@ have seen your data in the first one.
 Moving the files changes no data, so you can move them back. In your own copy,
 restore the previous `compose.prod.yml`. In a checkout, check out the previous
 release, move `.env`, `secrets/` and your own Compose files back to the top
-folder, and start there. `COMPOSE_PROJECT_NAME` can stay in `.env`. Whether the
-previous release can run with the database of the new one depends on the release;
-see [Roll back](/en/docs/contributing/release-process#roll-back).
+folder, and start there. `COMPOSE_PROJECT_NAME` can stay in `.env`.
+
+Whether the previous release can run with the database of the new one depends on the
+release; see [Roll back](/en/docs/contributing/release-process#roll-back). After the
+[changeover to one account for each API key](#change-over-to-one-account-for-each-api-key)
+it cannot, so [restore the backup](#go-back) first.
 
 ## Upgrade Assistant Action policies
 

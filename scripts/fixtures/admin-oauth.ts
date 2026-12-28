@@ -109,7 +109,7 @@ export async function withPersonalApiKey(userId: string, run: (headers: Record<s
     const credential = await serviceAccountCredentials.createApiToken({
       serviceAccountId: account!.id,
       name: "Scope regression",
-      scopes: [],
+      scopes: null,
     });
     if (!credential.ok) throw new Error(credential.error.message);
     await run({ authorization: `Bearer ${credential.data.token}` });

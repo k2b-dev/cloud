@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
 import { isAppSessionActor, userFromActor } from "../../server/actor";
+import { isUnlimitedApiKey } from "../../server/credential-scope";
 import type { RequestActor, RequestAuthority } from "../../server/middleware/auth";
 import { get as getUser, hasInstallationAdminInTransaction } from "../accounts/users";
 
@@ -21,8 +22,7 @@ export const approvalAdminActor = (userId: string, authority: RequestAuthority):
       (actor.credentialExpiresAt && new Date(actor.credentialExpiresAt).getTime() <= Date.now()))
   )
     return null;
-  const personalKey = credential === "api_key" && actor.kind === "service_account" && scopes.length === 0;
-  if (credential !== "session" && !personalKey && !scopes.includes("admin")) return null;
+  if (credential !== "session" && !isUnlimitedApiKey(authority) && !scopes.includes("admin")) return null;
   return actor.kind === "user" ? actor : { kind: "user", user };
 };
 

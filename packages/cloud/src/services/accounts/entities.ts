@@ -416,7 +416,7 @@ const mapEntityRow = (row: DbRow): EntityListItem => {
         id: String(row.id),
         name: String(row.name ?? ""),
         kind: serviceAccountKind(row.service_account_kind),
-        status: row.status === "disabled" ? "disabled" : "active",
+        status: row.status as ServiceAccountStatus,
         delegatedUserId: typeof row.delegated_user_id === "string" ? row.delegated_user_id : null,
         appId: typeof row.app_id === "string" ? row.app_id : null,
         resourceType: typeof row.resource_type === "string" ? row.resource_type : null,

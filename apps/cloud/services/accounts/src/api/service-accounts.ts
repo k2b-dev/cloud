@@ -1,4 +1,4 @@
-import { apiKeyAnswer } from "@k2b/cloud/contracts";
+import { apiKeyAnswer, ServiceAccountStatusSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, expectUserBackedActor, getLocale, jsonResponse, requiresAdmin, respond, v } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
@@ -37,7 +37,7 @@ const ServiceAccountCredentialOverviewSchema = z.object({
     id: z.string(),
     name: z.string(),
     kind: ServiceAccountKindSchema,
-    status: z.enum(["active", "disabled"]),
+    status: ServiceAccountStatusSchema,
     delegatedUserId: z.string().nullable(),
     appId: z.string().nullable(),
     resourceType: z.string().nullable(),

@@ -1003,7 +1003,9 @@ suiteFor(
           GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "${name}" TO ${role}`,
         )
         .simple();
-    await sql.unsafe(`REVOKE ALL ON auth.ended_resources, auth.deleted_service_accounts FROM ${role}`).simple();
+    await sql
+      .unsafe(`REVOKE ALL ON auth.ended_resources, auth.deleted_service_accounts, auth.changeover_disabled_accounts FROM ${role}`)
+      .simple();
     const application = createSql({ max: 4, connection: { role } });
     const asApplication = async <T>(run: () => Promise<T>): Promise<T> => {
       const restore = bindPlatformClients({ sql: application, redis });

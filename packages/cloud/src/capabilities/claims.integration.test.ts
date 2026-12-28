@@ -272,8 +272,8 @@ suite("platform capability idempotency claims", () => {
   test("a weaker key of the same person gets no result that a stronger one stored, and does not repeat the call", () =>
     withPeople(1, async ([mia]) => {
       const signIn = async (scopes: string[] | null) => (await signInWithPersonalKey(mia!, scopes)).authority;
-      const full = [await signIn(null), await signIn([]), await signIn(["admin"])];
-      const [write, read] = [await signIn(["write"]), await signIn(["read"])];
+      const full = [await signIn(null), await signIn(["admin"])];
+      const [write, read, nothing] = [await signIn(["write"]), await signIn(["read"]), await signIn([])];
       const { calls, fetch } = counted();
 
       const key = `stronger-${crypto.randomUUID()}`;
@@ -282,7 +282,8 @@ suite("platform capability idempotency claims", () => {
       const withheld = await invoke({ key, fetch, authority: write });
       expect(withheld).toMatchObject({ status: 409, body: { code: "IDEMPOTENCY_UNCERTAIN" } });
       expect(JSON.stringify(withheld.body)).not.toContain("item-1");
-      expect(await invoke({ key, fetch, authority: read })).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
+      for (const authority of [read, nothing])
+        expect(await invoke({ key, fetch, authority })).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
       for (const authority of full) expect(await invoke({ key, fetch, authority })).toEqual(answer);
       expect(calls.forwarded).toBe(1);
 

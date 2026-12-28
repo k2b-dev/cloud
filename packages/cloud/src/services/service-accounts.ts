@@ -12,7 +12,8 @@ import { isUniqueViolation } from "./postgres";
 import { isLockConflict, isObjectEndedError } from "./resource-end";
 
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
-export type ServiceAccountStatus = "active" | "disabled";
+/** `waiting`: the account belongs to an object since before the changeover, and its app has not taken it over yet. */
+export type ServiceAccountStatus = "active" | "disabled" | "waiting";
 
 /**
  * Kinds of a standalone principal: not delegated by a user and not bound to one
@@ -229,7 +230,11 @@ const MANAGED_UNIQUE_CONSTRAINT = "uniq_service_accounts_managed";
 const STANDALONE_NAME_UNIQUE_CONSTRAINT = "uniq_service_accounts_standalone_name";
 const MAX_NAME_LENGTH = 120;
 
-/** The oldest account at a resource that is not one an app keeps for the object. For an app it is the account it looks after. */
+/**
+ * The account of an app, which is the one that it looks after, or the oldest account at an object that no app keeps for
+ * it. An account at an object from before the changeover does not count until its app has taken it over: a key there would
+ * open nothing. One that an administrator disabled counts, so that nobody gets around the block with a second account.
+ */
 export const getByResource = async (params: {
   appId: string;
   resourceType: string;
@@ -242,8 +247,11 @@ export const getByResource = async (params: {
       AND app_id = ${params.appId}
       AND resource_type = ${params.resourceType}
       AND resource_id = ${params.resourceId}
+      AND (sa.resource_type <> 'cloud.app' OR sa.managed_by_app = sa.app_id)
       AND (sa.managed_by_app IS NULL OR sa.owned_by_type = 'cloud.app')
-    ORDER BY sa.managed_by_app IS NULL, sa.created_at ASC, sa.id ASC
+      AND sa.status <> 'waiting'
+      AND NOT (sa.status = 'disabled' AND ${disabledByChangeoverSql()})
+    ORDER BY sa.created_at ASC, sa.id ASC
     LIMIT 1
   `;
   return row ? mapServiceAccount(row) : null;
@@ -322,10 +330,14 @@ export const createOwnOfPerson = async (
   }
 };
 
+/** The changeover to one account for each key disabled the account `sa`, and nobody has enabled it since. */
+const disabledByChangeoverSql = () => sql`EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts changeover
+  WHERE changeover.service_account_id = sa.id AND changeover.enabled_at IS NULL)`;
+
 type ResourceBoundInput = { name: string; appId: string; resourceType: string; resourceId: string; createdBy?: string | null };
 
 /**
- * An app looks after one account of its own, the oldest one. `claim` asks for that place also when another account may
+ * An app looks after one account of its own. `claim` asks for that place also when another account may
  * have appeared meanwhile. `null`: somebody else got the place first.
  */
 const insertResourceBound = async (params: ResourceBoundInput, claim: boolean, db: SQL = sql): Promise<Result<ServiceAccount> | null> => {
@@ -446,15 +458,40 @@ export const getOrCreateResourceBound = async (params: ResourceBoundInput): Prom
   return raced ? ok(raced) : fail(err.internal("Failed to load resource service account"));
 };
 
-export const setStatus = async (params: { id: string; status: ServiceAccountStatus }): Promise<Result<void>> => {
-  const result = await sql`
-    UPDATE auth.service_accounts
-    SET status = ${params.status}
-    WHERE id = ${params.id}::uuid
-  `;
-  if (result.count === 0) return fail(err.notFound("Service account"));
-  wakeIdentityAccessChanged();
-  return ok();
+/**
+ * Enables or disables an account by hand and returns its new status. Only its app ends the wait of an account at an
+ * object, so one that is enabled before waits again.
+ */
+export const setStatus = async (params: { id: string; status: "active" | "disabled" }): Promise<Result<ServiceAccountStatus>> => {
+  const changed = await sql.begin(async (tx): Promise<Result<ServiceAccountStatus>> => {
+    const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean }[]>`
+      SELECT status, awaits_app FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
+    if (!account) return fail(err.notFound("Service account"));
+    if (params.status === "active" && account.status === "waiting")
+      return fail({
+        code: "SERVICE_ACCOUNT_WAITING",
+        status: 409,
+        message: "This account waits until its app takes it over. An administrator cannot make it active before.",
+      });
+    const status = params.status === "active" && account.awaits_app ? "waiting" : params.status;
+    await tx`UPDATE auth.service_accounts SET status = ${status} WHERE id = ${params.id}::uuid`;
+    if (params.status === "active")
+      await tx`UPDATE auth.changeover_disabled_accounts SET enabled_at = now()
+        WHERE service_account_id = ${params.id}::uuid AND enabled_at IS NULL`;
+    return ok(status);
+  });
+  if (changed.ok) wakeIdentityAccessChanged();
+  return changed;
+};
+
+/**
+ * An account from before the changeover to one account for each key: at an object whose app has not taken it over, or one
+ * that the changeover disabled. An administrator can block and enable it, whatever sort of account it is.
+ */
+export const isFromBeforeChangeover = async (params: { id: string }): Promise<boolean> => {
+  const [row] = await sql`SELECT 1 FROM auth.service_accounts sa WHERE sa.id = ${params.id}::uuid
+    AND (sa.awaits_app OR EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts d WHERE d.service_account_id = sa.id))`;
+  return row !== undefined;
 };
 
 /**
@@ -484,5 +521,6 @@ export const serviceAccounts = {
   getByResource,
   getOrCreateResourceBound,
   setStatus,
+  isFromBeforeChangeover,
   delete: delete_,
 };

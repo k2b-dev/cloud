@@ -40,7 +40,7 @@ tells the cases apart:
   `standalone` and behave the same. Interfaces show both as "Agent".
 - `user_delegated` carries one API key of a person, has the name of that key and
   acts with the person's current access. A person has one such account for each
-  key. Keys created before this rule can share one account.
+  key.
 - `resource_bound` carries an API key at one resource, such as a Space or a
   Pulse source, and reaches that resource. The key can also sign in to other
   applications that are open to all signed-in people. There it gets only what is
@@ -100,7 +100,9 @@ the owner is not.
 
 `serviceAccounts.createOwnOfPerson({ name, userId })` from `@k2b/cloud/services`
 creates the account. It has no permission at first. Give it a key with
-`serviceAccountCredentials.createApiToken()`. There is no OAuth client for it.
+`serviceAccountCredentials.createApiToken()` and pass `scopes: null`, so that only
+the access of the account limits the key. A key with an empty list opens nothing.
+There is no OAuth client for it.
 
 ### Add it to an object
 
@@ -227,11 +229,11 @@ Studio machine execution is retired. See [Studio retirement](/en/docs/operations
 ## Keys have no scopes of their own
 
 An API key proves which account calls. What the account may do stands in the
-access of the objects, and not a second time in the key. A new key therefore has
-no scopes: `scopes` is `null` in the credential that the server reads and in
-[`auth.getCaller(c)`](/en/docs/identity/authentication). `null` means that the
-key sets no limit. An empty list is something else, see
-[Older keys](#older-keys).
+access of the objects, and not a second time in the key. The key of a person or of
+an agent therefore has no scopes: `scopes` is `null` in the credential that the
+server reads and in [`auth.getCaller(c)`](/en/docs/identity/authentication).
+`null` means that the key sets no limit. An empty list is something else: it
+allows nothing, whoever owns the key.
 
 These rules hold for every new API key:
 
@@ -276,9 +278,6 @@ repeated requests with the same idempotency key. The history still names the key
 that acted. An account with rights of its own, such as an agent, keeps its things
 to itself.
 
-An older key with fewer rights does not get the stored result of a request that a
-stronger key of the same person made.
-
 Two things stay with the single key. Only the key that confirmed a permanent
 removal in Grids can retry it, and only the key that began a file upload in Grids
 can finish it.
@@ -295,18 +294,94 @@ const mine = await sql`
 `;
 ```
 
-### Older keys
+### Ask the platform what a credential allows
 
-Keys from before keep their scopes and their rights. An empty list means "no
-limit" for the key of a person. For every other key it allows nothing.
+`actor.scopes` is an empty list for a key without scopes, and `actor.unscoped` is
+`true`. An application that compares scopes by name refuses such a key. Use a
+[permission context](/en/docs/identity/permission-context), or one of these
+functions from `@k2b/cloud/server`, which know every sort of credential:
 
-An application that compares scopes by name refuses a key without scopes, because
-`actor.scopes` is an empty list there. `actor.unscoped` is `true` for such a key.
-Use a [permission context](/en/docs/identity/permission-context), which knows both
-cases, instead of comparing names. An application that stores a caller for later
-work must also store that the key had no limit, or read the key again. An empty
-list alone means "nothing". An application with an older `@k2b/cloud`
-refuses a request that another application passes on for such a key.
+- `hasCredentialScope(authority, appId, "read", "write", "admin")` says whether the
+  credential reaches one of the named levels in your application.
+- `actorCredentialScopeCeiling(actor, appId)` returns the highest level that the
+  credential allows. Take the lower one of this level and the access of the object.
+
+An application that stores a caller for later work must also store that the key had
+no limit, or read the key again. An empty list alone allows nothing. An application
+with an older `@k2b/cloud` refuses a request that another application passes on for
+such a key.
+
+## Accounts and keys from before the changeover
+
+Earlier, a person had one account for all their API keys, and a key could limit its
+account. The new Core converts what is there at its first start. Administrators
+[prepare the update](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+and can list all keys that end beforehand.
+
+| Before | After |
+| --- | --- |
+| Valid personal key without scopes | Works as before, with an account of its own that carries the name of the key |
+| Personal key with any scope, also one only for AI models | Ended |
+| Valid key of an agent with the scope `admin` | Works as before and has no limit any more |
+| Any other key of an agent, also one only for AI models | Ended |
+| Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
+| OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key |
+| Key of an application | Works as before |
+
+If one of your keys has ended, create a new one. A key of an object that is refused can
+be replaced the same way: create a new key at the object and enter it where the old one
+was used. For monitoring and data collection, see
+[Replace metrics tokens and source keys](/en/docs/operations/deployment-upgrades#replace-metrics-tokens-and-source-keys).
+For a program with an OAuth client, an administrator can
+[link the client to another account](/en/docs/operations/deployment-upgrades#link-oauth-clients-of-objects-to-another-account).
+
+A key of an agent with `admin` but without `read` could already do everything that
+the access of the agent allows. One thing is new: it may search the
+[shared directory](/en/docs/identity/directory-shares), and finds only what an
+administrator shared with exactly this account.
+
+### Accounts that wait for their application
+
+An account of an object from before the changeover has the status **Waiting for its
+app**, `waiting` in the API. No key, no OAuth client, no call that another
+application passes on and no order in the background works with it. Its access stays
+as it is. It works again when a version of the application has taken it over. Until
+then, a new key at the object works, because it gets an account of its own.
+
+Nobody can end the wait by hand, neither in Accounts nor with `cld` or the API,
+which answers `409`. A waiting account can be disabled. When it is enabled later, it
+waits again.
+
+### Accounts that the changeover disabled
+
+An account without a valid key and without an OAuth client is disabled. It is not
+deleted, so older entries still show its name. The
+[command that counts](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+lists these accounts with their ids. Administrators enable one again:
+
+```bash
+cld admin service-accounts show <account-id>
+cld admin service-accounts enable <account-id> --yes
+```
+
+### Names without a title
+
+Several applications wrote the title of an object into the name of its account, such
+as "Salaries API keys". Everybody who can read a history could read this title. The
+changeover replaces the whole name, also in the audit log and in the log of outgoing
+mail: an account with exactly one key gets the name of the key, every other one is
+called "API key". This includes the names of accounts that were deleted before.
+
+Names of accounts of people, the organization, Code and applications stay in old
+entries. The id in the entry decides whose account it is. Two sorts of old entries do not
+say it, and their name becomes "API key" as well:
+
+- An entry without an id, if an account at an object has or had the same name, or if
+  Cloud knows no account with this name.
+- An entry or a mail with the id of a deleted account, if nothing in the audit log says to
+  whom the account belonged.
+
+The former name in these entries can only be read in the backup.
 
 ## Code accounts
 
@@ -461,7 +536,7 @@ matter which code deletes it. Three limits apply:
   leave deleted accounts out.
 
 With separate database roles, each application role needs
-[read access to the kept names](/en/docs/operations/deployment-upgrades#let-applications-read-the-names-of-deleted-accounts).
+[read access to the kept names](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 
 ## Create the account
 
@@ -522,18 +597,9 @@ count. The answer still lists `read`, `write`, and `admin`, because older
 versions of `cld` expect a list. A key can also enter applications open to every
 signed-in account and create resources where the account is eligible.
 
-Spaces, Notebooks and Grids still compare scopes by name in some places. A key
-without scopes opens a single space, notebook or base there with the account's
-grant, but lists, search and AI tools refuse it until these applications are
-changed. The same is true for live updates in Spaces and Grids, and for imports
-and exports in Grids. In Grids and Pulse, such a key cannot create a base yet.
-Use an OAuth client or an existing key there.
-
 The API still accepts explicit `scopes` and stores them unchanged; an empty
 list is refused with `400`. This input is deprecated for new keys: omit it. Issuing a key never
-changes an existing key. Older limited keys retain their limits; keys with no
-scopes still receive `app_access_denied`. Create a new key and revoke the old
-one when replacing it. In the Accounts key list, **Replace** on a key marked
+changes an existing key. In the Accounts key list, **Replace** on a key marked
 "Legacy, limited" creates a key that acts as the agent, shows it once, and
 revokes the old key only when you choose to; until then both keys work.
 
@@ -554,7 +620,9 @@ Content-Type: application/json
 A disabled account rejects every credential immediately: the token endpoint
 answers `invalid_client`, access tokens that were already issued stop resolving
 to an actor, and API keys fail authentication. Setting `status` back to
-`active` restores them. Rotating an OAuth client secret invalidates the previous
+`active` restores them. An account that
+[waits for its application](#accounts-that-wait-for-their-application) cannot be made
+active. Rotating an OAuth client secret invalidates the previous
 secret at once but leaves already issued access tokens valid until they expire.
 
 Creation, status changes, API-key creation, and OAuth client operations are
@@ -596,9 +664,9 @@ Two limits apply to every request, and the lower one wins:
 
 - the account's grant on the resource, resolved through the same shared
   resolver as for a user (direct grant, local group grants, authenticated, and public grants);
-- the scopes of an OAuth token or of an older API key. A token with only `read`
-  cannot write, even with a `write` grant; a token without `read` reaches
-  nothing. A new API key has no scopes, so only the grant counts.
+- the scopes of an OAuth token or of an API key that has some. A token with only
+  `read` cannot write, even with a `write` grant; a token without `read` reaches
+  nothing. A key without scopes sets no limit, so only the grant counts.
 
 Scopes never add access to an existing resource, and there is no resource
 binding to widen or narrow. [Choose the credential](#choose-the-credential) lists
@@ -697,7 +765,7 @@ required. See [Machine group management](./machine-group-management.md).
 ## Find names through a directory share
 
 An administrator can share exact people, groups, or accounts under **Accounts →
-API keys → Directory access**. A machine credential with `read` can
-then resolve those entries through `/api/accounts/entities`. Sharing a name
+API keys → Directory access**. A key without scopes, or another machine
+credential with `read`, can then resolve those entries through `/api/accounts/entities`. Sharing a name
 does not grant resource access or disclose group relationships. See
 [Directory shares](/en/docs/identity/directory-shares).

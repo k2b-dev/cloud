@@ -21,8 +21,9 @@ export const maxApiKeyPermission = (permissions: ApiKeyPermission[]): ApiKeyPerm
   return max;
 };
 
-const permissionFromScopes = (scopes: string[]): PermissionLevel => {
-  if (scopes.includes("admin")) return "admin";
+const permissionFromScopes = (scopes: string[] | null): PermissionLevel => {
+  // The key has no limit of its own, only the access of its account counts.
+  if (scopes === null || scopes.includes("admin")) return "admin";
   if (scopes.includes("write")) return "write";
   if (scopes.includes("read")) return "read";
   return "none";
@@ -30,5 +31,5 @@ const permissionFromScopes = (scopes: string[]): PermissionLevel => {
 
 const minPermission = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (PERMISSION_RANK[a] <= PERMISSION_RANK[b] ? a : b);
 
-export const resolveNotebookApiKeyPermission = (accessPermission: PermissionLevel, credentialScopes: string[]): PermissionLevel =>
+export const resolveNotebookApiKeyPermission = (accessPermission: PermissionLevel, credentialScopes: string[] | null): PermissionLevel =>
   minPermission(accessPermission, permissionFromScopes(credentialScopes));

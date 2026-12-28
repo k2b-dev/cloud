@@ -35,6 +35,7 @@ import { metricsCommands } from "./metrics";
 import { natsCommands } from "./nats";
 import { notificationCommands } from "./notifications";
 import { outgoingMailCommands } from "./outgoing-mail";
+import { serviceAccountCommands } from "./service-accounts";
 import { settingsCommands } from "./settings";
 import { syncCommands } from "./sync";
 import { telemetryCommands } from "./telemetry";
@@ -124,6 +125,7 @@ const build = (locale?: string) =>
       postgres: "Inspect Postgres diagnostics.",
       redis: "Inspect Valkey diagnostics.",
       routes: "Inspect gateway routes.",
+      "service-accounts": "Show, enable, and disable a service account from before the changeover to one account for each API key.",
       settings: "Inspect environment migration and change administrator settings.",
       sync: "Inspect Sync resources, schedules, and dead letters.",
       "sync dead-letters": "Inspect, replay, requeue, or remove dead letters.",
@@ -148,6 +150,7 @@ const build = (locale?: string) =>
       ...appStatusCommands,
       ...appDomainCommands(locale),
       ...agentCommands,
+      ...serviceAccountCommands,
       ...documentationCommands,
       ...appSignInCommands,
       ...accountCategoryCommands,
