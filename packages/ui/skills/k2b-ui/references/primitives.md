@@ -804,7 +804,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   colour, symbol, word): under the lines on the title's text edge; they
   wrap to more lines instead of being cut, on the phone too, and the row
   grows only when they are there.
-- `action` takes one action. For related shortcuts put controls together
+- `action` takes one action. On the phone a two-line row without a time
+  puts it under the text; `actionBeside` keeps it beside both lines at every
+  width, for a list whose every row has a deed of one short word ("Take"). For related shortcuts put controls together
   in `end`. `titleId` lets a control reference the title with `aria-labelledby`.
   `endOnHover` reserves the space and reveals the end on hover or focus.
   It hides on touch. See [row actions](rules.md#before-building-a-screen).
@@ -1656,7 +1658,8 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
   dialog keeps its size when the choice changes. The hidden versions keep their text and are out of the form: a
   required field in one holds nothing up, and its value is not sent. Never put it in a `Field.Row` with `end`: put it
-  below that row, or the button in a row of its own.
+  below that row, or the button in a row of its own. A `List` and the `Bar`
+  below it also stand on its edge, such as the shifts to choose from.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
@@ -2614,7 +2617,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
   `dismissible={false}`: a press outside, a swipe and the back gesture do
-  not close it; Escape, the close button and the foot still do.
+  not close it; Escape, the close button and the foot still do. With
+  `dismissible="buttons"` Escape does not either: work is under way in it,
+  such as an event made for a mail.
   `busy` while the main action runs (a base being made): nothing closes the
   dialog, the close button included, so the result (a new page or an error)
   has a place; keep the screen's Cancel disabled as long. Say a failed

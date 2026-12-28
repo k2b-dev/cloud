@@ -349,7 +349,7 @@ A `Row` is one entry of a [`List`](/en/ui/v2/lists-and-tables/list) or a [`Virtu
 - **Long text.** Three-line rows and all rows in a `VirtualList` cut each line. Set `wrapMiddle` to let the second line of a three-line row wrap, such as a note in a history.
 - **Marks.** Keep `marks` in a three-line row to one `Chip` or `Text` beside small icons. States that people must always read in full go into `states`, below the lines.
 - **Levels.** `level` from 1 to 6 indents a row, such as the headings of a note. With `treeLines` on the list, lines connect the levels.
-- **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text.
+- **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text. In a list whose every row has an action of one short word, set `actionBeside` to keep it beside the text in two-line rows.
 - **Actions on hover.** `endOnHover` shows `end` only under the pointer or with the focus. Touch screens do not show it at all, so offer the same actions in a [`Menu.Context`](/en/ui/v2/actions-and-menus/menu-context) or where the entry opens.
 
 <Props of="Row" />

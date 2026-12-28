@@ -4777,32 +4777,33 @@
 
 /* A multiline row's action owns the last column beside its time. Three-line rows also reserve this column without
    a time, so neither their third line nor marks fall into an implicit phone track (#5117). One-line rows and
-   two-line rows without a time keep the approved phone deed under their text. */
-.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]) {
+   two-line rows without a time keep the approved phone deed under their text. A two-line row that asks for its deed
+   beside its text (`actionBeside`) has that column as well. */
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"]:is([data-time], [data-beside])) {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 marks end";
 }
-.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"]:is([data-time], [data-beside])):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
   grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas: "l1 time end" "l2 spare end" "l3 marks end";
 }
-.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]) > .k2-row-end {
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"]:is([data-time], [data-beside])) > .k2-row-end {
   grid-area: end;
   align-self: center;
 }
 /* Marks of a two-line row stand on its second line, as without an action, so the row keeps its two lines; line 2
    then ends before them. */
-.k2-ui .k2-row[data-action][data-lines="2"][data-time] {
+.k2-ui .k2-row[data-action][data-lines="2"]:is([data-time], [data-beside]) {
   grid-template-areas: "lead l1 time end" "lead l2 marks end";
 }
-.k2-ui .k2-row[data-action][data-lines="2"][data-time]:not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+.k2-ui .k2-row[data-action][data-lines="2"]:is([data-time], [data-beside]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
   grid-template-areas: "l1 time end" "l2 marks end";
 }
-.k2-ui .k2-row[data-action][data-lines="2"][data-time] > .k2-row-marks {
+.k2-ui .k2-row[data-action][data-lines="2"]:is([data-time], [data-beside]) > .k2-row-marks {
   align-self: center; /* symbols have no text baseline to share; they would push the second line down */
 }
-.k2-ui .k2-row[data-action][data-lines="2"][data-time][data-marks] > .k2-row-l2,
-.k2-ui .k2-row[data-action="direct"][data-lines="2"][data-time] > .k2-row-l2 {
+.k2-ui .k2-row[data-action][data-lines="2"]:is([data-time], [data-beside])[data-marks] > .k2-row-l2,
+.k2-ui .k2-row[data-action="direct"][data-lines="2"]:is([data-time], [data-beside]) > .k2-row-l2 {
   grid-column-end: auto;
 }
 /* A timestamp alone beside two lines of text shares the centre of the adjacent direct action.
@@ -4812,9 +4813,9 @@
   align-self: center;
 }
 /* Without a time the title also takes the room above the marks. */
-.k2-ui .k2-row[data-action][data-lines="3"]:not([data-time]) > .k2-row-l1,
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-beside]):not([data-time]) > .k2-row-l1,
 .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-l2,
-.k2-ui .k2-row[data-action="menu"][data-lines="2"][data-time]:not([data-marks]) > .k2-row-l2,
+.k2-ui .k2-row[data-action="menu"][data-lines="2"]:is([data-time], [data-beside]):not([data-marks]) > .k2-row-l2,
 .k2-ui .k2-row[data-action][data-lines="3"]:not([data-marks]) > .k2-row-l3 {
   grid-column-end: end-start;
 }
@@ -11055,6 +11056,10 @@
 }
 .k2-ui .k2-fswap-version > .k2-frow {
   padding: 0;
+}
+/* so do the rows of a list and the bar below it */
+.k2-ui .k2-fswap-version > :is(.k2-list, .k2-bar) {
+  --k2-edge: 0px;
 }
 /* as a cell of a row, the one field of a version stands on the row's lines: labels, controls and hints. Several fields
    stand below each other, and the height they need more goes under the controls of the row, not between them. */
@@ -21776,15 +21781,15 @@
   .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks > .k2-chip {
     margin-block: 0;
   }
-  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])) {
+  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])) {
     grid-template-areas: "lead l1" "lead l2" "lead time";
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
     grid-template-areas: "l1" "l2" "time";
     grid-template-columns: minmax(0, 1fr);
   }
-  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])) > .k2-row-end {
+  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])) > .k2-row-end {
     grid-area: time;
     justify-content: flex-start;
     padding: 8px 0 4px;

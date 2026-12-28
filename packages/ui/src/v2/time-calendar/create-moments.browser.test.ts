@@ -142,7 +142,7 @@ test("every way to create counts for what lay there when it was pressed, also wh
   }
 }, 90_000);
 
-test("a double press whose first one meant an event, or that pulls, creates nothing", async () => {
+test("a double press whose first one meant an event creates nothing, and one that pulls draws instead", async () => {
   await pages.open(scene({ step: "week" }), WIDE, async (page) => {
     const { x, y } = await inside(page, "tour");
     await page.mouse.click(x, y);
@@ -156,10 +156,26 @@ test("a double press whose first one meant an event, or that pulls, creates noth
     const free = await atTime(page, DAY.week, 12.2);
     await page.mouse.click(free.x, free.y);
     await page.mouse.down({ clickCount: 2 });
-    await page.mouse.move(free.x + 12, free.y + 20, { steps: 4 });
+    const later = await atTime(page, DAY.week, 13.5);
+    await page.mouse.move(later.x, later.y, { steps: 4 });
     await page.mouse.up({ clickCount: 2 });
     await page.waitForTimeout(100);
-    expect([await newWindow(page), await leftovers(page)]).toEqual([undefined, []]);
+    expect((await newWindow(page))?.when).toBe("Mi, 10. März, 12:00–13:30");
+    await page.keyboard.press("Escape");
+    // back where it was pressed it still means what is marked, and after Escape nothing
+    for (const when of ["Mi, 10. März, 12:00–12:15", undefined]) {
+      await page.waitForTimeout(600);
+      await page.mouse.click(free.x, free.y);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.move(later.x, later.y, { steps: 4 });
+      if (!when) await page.keyboard.press("Escape");
+      await page.mouse.move(free.x, free.y, { steps: 4 });
+      await page.mouse.up({ clickCount: 2 });
+      await page.waitForTimeout(100);
+      expect((await newWindow(page))?.when).toBe(when);
+      await page.keyboard.press("Escape");
+    }
+    expect(await leftovers(page)).toEqual([]);
   });
 }, 20_000);
 

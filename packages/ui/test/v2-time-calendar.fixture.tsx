@@ -78,8 +78,8 @@ export type CalendarScene = {
 
 /** A change that the page heard of, with its times on the clock of UTC. */
 export type SceneChange = {
-  what: "create";
-  /** The title of the new one. */
+  what: "create" | "move" | "copy" | "resize";
+  /** The id of the entry, or the title of a new one. */
   name: string;
   start: string;
   end: string;
@@ -103,7 +103,7 @@ export type CalendarPage = {
   days: { date: string; aborted: () => boolean; answer: (events: TimeCalendarEvent[]) => void; refuse: () => void }[];
   checks: { id: string; done: boolean; answer: (value?: unknown) => void; refuse: (message: string) => void }[];
   changes: SceneChange[];
-  /** What was sent on to the page's own form, or chosen in a menu. */
+  /** What was sent on to the page's own form, dropped from outside, or chosen in a menu. */
   heard: string[];
   controller?: TimeCalendarController;
   /** The state behind the picture, as the parts of the calendar see it. */
@@ -119,6 +119,8 @@ export type CalendarPage = {
   setOpen: (id: string | undefined) => void;
   setWeekStart: (day: 0 | 1) => void;
   setSteps: (steps: TimeCalendarProps["steps"]) => void;
+  /** `false`: from now on this person may not change anything any more. */
+  setWrites: (writes: boolean) => void;
   /** Gives or takes the right to create. */
   setCreates: (allowed: boolean) => void;
   /** The page asks something in front of the calendar, in the dialog of either generation. */
@@ -168,6 +170,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [omitted, setOmitted] = createSignal(scene.omitted);
   const [weekStart, setWeekStart] = createSignal(scene.weekStart);
   const [steps, setSteps] = createSignal(scene.steps);
+  const [writes, setWrites] = createSignal(true);
   const clock = scene.manual ? manualClock() : undefined;
   const [open, setOpen] = createSignal(scene.open);
   const [creates, setCreates] = createSignal(true);
@@ -195,6 +198,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     setOpen,
     setWeekStart,
     setSteps,
+    setWrites,
     setCreates,
     ask: (generation) => void (generation === "v1" ? prompts.confirm("Sicher?") : Dialog.confirm({ title: "Sicher?", confirm: "Ja" })),
     leave: () => setThere(false),
@@ -211,11 +215,18 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
       page.changes.push({ what, name, ...plain(times), kind, answer: done, refuse: (message) => reject(new Error(message)) });
       if (scene.edits === "apply") done();
     });
+  const placed = (id: string, times: TimeCalendarTimes) => () =>
+    setEvents((all) =>
+      all.map((event) => (event.id === id ? { ...event, start: times.start, end: times.end, allDay: times.allDay } : event)),
+    );
   let added = 0;
   const add = (event: Omit<TimeCalendarEvent, "id">) => () => setEvents((all) => [...all, { ...event, id: `added ${++added}` }]);
   const edits: Partial<TimeCalendarProps> = scene.edits
     ? {
         onCreate: ({ title, kind, ...times }) => heard("create", title, times, add({ title, kind, ...times }), kind),
+        onMove: (event, times) => heard("move", event.id, times, placed(event.id, times)),
+        onResize: (event, times) => heard("resize", event.id, times, placed(event.id, times)),
+        onCopy: (event, times) => heard("copy", event.id, times, add({ ...event, ...times })),
       }
     : {};
   const need = ({ from, to }: TimeCalendarRange, signal: AbortSignal) => {
@@ -267,7 +278,10 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         card={given() ? own(scene.card) : undefined}
         onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
         onCheck={scene.checks ? own(check) : undefined}
-        onCreate={creates() ? own(edits.onCreate) : undefined}
+        onCreate={creates() && writes() ? own(edits.onCreate) : undefined}
+        onMove={writes() ? own(edits.onMove) : undefined}
+        onResize={writes() ? own(edits.onResize) : undefined}
+        onCopy={writes() ? own(edits.onCopy) : undefined}
         createKinds={given() ? own(scene.createKinds) : undefined}
         onCreateMore={scene.more ? own(more) : undefined}
         eventMenu={scene.menus ? own(eventMenu) : undefined}
