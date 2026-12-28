@@ -12,7 +12,7 @@ apps/cloud/services/core/src/api/identity-oauth-issuance.ts | 7
 apps/cloud/services/core/src/app-listing.ts | 2
 apps/cloud/services/core/src/app-status-reader.ts | 2
 apps/cloud/services/core/src/capabilities.ts | 3
-apps/cloud/services/core/src/code/access.ts | 8
+apps/cloud/services/core/src/code/access.ts | 6
 apps/cloud/services/core/src/code/activation.ts | 2
 apps/cloud/services/core/src/code/chat-pages.ts | 1
 apps/cloud/services/core/src/code/chat-runner.ts | 2
@@ -32,6 +32,7 @@ apps/cloud/services/core/src/migrate/core/auth.ts | 22
 apps/cloud/services/core/src/migrate/core/code-account-handles.ts | 2
 apps/cloud/services/core/src/migrate/core/code.ts | 3
 apps/cloud/services/core/src/migrate/core/development-app-keys.ts | 1
+apps/cloud/services/core/src/migrate/core/service-account-changeover.ts | 4
 apps/cloud/services/core/src/migrate/core/service-account-facts.ts | 9
 apps/cloud/services/core/src/pages/admin/ai/BudgetsScreen.tsx | 1
 apps/cloud/services/core/src/pages/admin/apps/page.tsx | 1
