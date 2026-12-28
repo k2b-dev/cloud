@@ -205,7 +205,7 @@ for (const view of [desktop, phone]) {
         await page.keyboard.press("Escape");
         await page.getByRole("listbox").waitFor({ state: "detached" });
         await dialog.getByText(lang === "de" ? "Du, 7 Personen und 1 Gruppe" : "You, 7 people, and 1 group").waitFor();
-        expect(await people.getAttribute("placeholder")).toBe(eight.join(", "));
+        expect(await people.getAttribute("placeholder")).toBe(eight.toReversed().join(", "));
         await same();
         await rules();
         await shoot(page, `people-chosen-${lang}-${view.width}`);
@@ -220,14 +220,14 @@ for (const view of [desktop, phone]) {
         await audience.click();
         await option(page, t.everyone).click();
         await page.keyboard.press("Escape");
-        expect(await audience.getAttribute("placeholder")).toBe(`Team Werkstatt, ${t.everyone}`);
+        expect(await audience.getAttribute("placeholder")).toBe(`${t.everyone}, Team Werkstatt`);
         await about.fill("Was wann wohin zieht");
         await createChannel.and(page.locator(":not([aria-disabled])")).waitFor();
         await same();
         await rules();
         await shoot(page, `channel-filled-${lang}-${view.width}`);
         await chat.check();
-        expect(await people.getAttribute("placeholder")).toBe(eight.join(", "));
+        expect(await people.getAttribute("placeholder")).toBe(eight.toReversed().join(", "));
         await same();
         expect(await startChat.isEnabled()).toBe(true);
         await cancel.click();
@@ -797,7 +797,8 @@ for (const view of [desktop, phone]) {
         ...groups.map((group) => [group.name, { type: "group", groupId: group.id }] as const),
         [robot.name, { type: "service_account", serviceAccountId: robot.id }],
       ]);
-      expect(body.members).toEqual(shown.map((name) => members.get(name)));
+      // the field shows the newest first, the request keeps the order of choice
+      expect(body.members).toEqual(shown.toReversed().map((name) => members.get(name)));
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -825,7 +826,7 @@ for (const view of [desktop, phone]) {
       await option(page, t.everyone).click();
       await searchFor(page, audience, far.name, t.everyone);
       await changesMind(page, audience, far.name);
-      expect(await audience.getAttribute("placeholder")).toBe(`Team Einkauf, ${far.name}`);
+      expect(await audience.getAttribute("placeholder")).toBe(`${far.name}, Team Einkauf`);
       await page.keyboard.press("Escape");
       await page.getByRole("listbox").waitFor({ state: "detached" });
       await name.fill("Neues Lager");
@@ -866,6 +867,87 @@ test("a guest who contacts somebody can take them out and choose them again", as
   }
 }, 60_000);
 
+test("390 px: with ten people chosen, the name just taken can be read in the field", async () => {
+  const { page, dialog, people, startChat, errors, close } = await open(phone, { contact });
+  try {
+    const field = async () => (await people.getAttribute("placeholder")) ?? "";
+    /** The name leads the line and stands whole in what the field shows of it. */
+    const reads = async (name: string) => {
+      expect((await field()).split(", ")[0]).toBe(name);
+      const { needs, has, moved } = await people.evaluate((input, words) => {
+        if (!(input instanceof HTMLInputElement)) throw new Error("no text input");
+        const style = getComputedStyle(input);
+        const probe = document.createElement("span");
+        Object.assign(probe.style, { position: "fixed", whiteSpace: "pre", font: style.font, letterSpacing: style.letterSpacing });
+        probe.textContent = words;
+        input.parentElement!.append(probe);
+        const needs = probe.getBoundingClientRect().width;
+        probe.remove();
+        const has = input.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+        return { needs, has, moved: input.scrollLeft };
+      }, name);
+      expect(needs).toBeGreaterThan(0);
+      expect(needs).toBeLessThan(has);
+      expect(moved).toBe(0);
+    };
+    const rows = () =>
+      page
+        .getByRole("option")
+        .evaluateAll((all) =>
+          all.filter((row) => row.checkVisibility({ visibilityProperty: true })).map((row) => row.getAttribute("aria-label")),
+        );
+    // the dialog opens with one person already in the field
+    await reads(contact.name);
+    const chosen = [contact.name];
+    await people.click();
+    await option(page, "Ada Albers").waitFor();
+    const start = await rows();
+    expect(start[0]).toBe(contact.name);
+    // four from the first entries: nothing in the list changes its place
+    for (const name of ["Ada Albers", "Ben Albers", "Clara Albers", "David Albers"]) {
+      await option(page, name).click();
+      chosen.push(name);
+      await reads(name);
+      expect(await rows()).toEqual(start);
+    }
+    // five by a search: after each, the list begins with the chosen ones in the order of the field
+    for (const name of ["Greta Jansen 3", "Hugo Ebert", "Clara Dietz 2", "Ida Ihde", "Jan Franke 3"]) {
+      await searchFor(page, people, name, "Ada Albers");
+      chosen.push(name);
+      await reads(name);
+      expect((await rows()).slice(0, chosen.length)).toEqual(chosen.toReversed());
+    }
+    expect(chosen.length).toBe(10);
+    await shoot(page, "ten-open-390");
+    // taken out and chosen again they are the newest, and their row stays where it is
+    const before = await rows();
+    await outAndIn(page, people, "Clara Albers");
+    expect(await rows()).toEqual(before);
+    chosen.push(...chosen.splice(chosen.indexOf("Clara Albers"), 1));
+    await reads("Clara Albers");
+    await page.keyboard.press("Escape");
+    await page.getByRole("listbox").waitFor({ state: "detached" });
+    await reads("Clara Albers");
+    await shoot(page, "ten-chosen-390");
+    expect(await field()).toBe(chosen.toReversed().join(", "));
+    const heard = await people.evaluate((input) =>
+      (input.getAttribute("aria-describedby") ?? "").split(" ").map((part) => document.getElementById(part)?.textContent?.trim()),
+    );
+    expect(heard).toContain(`10 ausgewählt ${chosen.toReversed().join(", ")}`);
+    await people.click();
+    await option(page, "Ada Albers").waitFor();
+    expect((await rows()).slice(0, 10)).toEqual(chosen.toReversed());
+    await page.keyboard.press("Escape");
+    await page.getByRole("listbox").waitFor({ state: "detached" });
+    // the request keeps the order in which they were chosen
+    const body = await created(page, dialog, () => startChat.click());
+    expect(body.members).toEqual(chosen.map((name) => ({ type: "user", userId: directory.find((person) => person.name === name)!.id })));
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 /**
  * Searches each name and presses its row twice in the same place, with the pauses of a double click, while the directory
  * answers at once, soon and late.
@@ -894,7 +976,12 @@ const doubleClicks = async (page: Page, view: View, field: Locator, names: reado
     if (pause) await page.waitForTimeout(pause);
     await press();
     await option(page, first).waitFor();
-    expect(await field.getAttribute("placeholder")).toBe(names.slice(0, index + 1).join(", "));
+    expect(await field.getAttribute("placeholder")).toBe(
+      names
+        .slice(0, index + 1)
+        .toReversed()
+        .join(", "),
+    );
   }
   await page.keyboard.press("Escape");
   await page.getByRole("listbox").waitFor({ state: "detached" });
@@ -993,7 +1080,7 @@ test("only who was chosen gets into the chat, also when the directory answers du
     await pressed("Greta", "Dietz", () => page.mouse.down());
     await page.mouse.up();
     await option(page, "Ada Albers").waitFor();
-    expect(await holds()).toEqual(["Clara Albers", "Greta Dietz"]);
+    expect(await holds()).toEqual(["Greta Dietz", "Clara Albers"]);
     await page.keyboard.press("Escape");
     await page.getByRole("listbox").waitFor({ state: "detached" });
     const body = await created(page, dialog, () => startChat.click());

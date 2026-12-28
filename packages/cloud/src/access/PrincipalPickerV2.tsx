@@ -33,7 +33,8 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
         single?: false;
         /**
          * The picker is one field that keeps its height however many are chosen, for a dialog that must not move: their
-         * names stand in one line, and the list opens with the chosen ones and the first entries of the directory.
+         * names stand in one line, the newest first, and the list opens with the chosen ones and the first entries of the
+         * directory.
          */
         oneLine: true;
         /** The words of the empty field, such as "Choose people". */

@@ -73,7 +73,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const [draft, setDraft] = createSignal<string>();
   const text = () => (draft() ?? "").trim();
   const [begins, setBegins] = createSignal<readonly string[]>([]);
-  const begin = (chosen: readonly string[]) => select.oneLine && setBegins(chosen);
+  /** The list begins with these, the newest first as in the field; they keep their places until it starts over. */
+  const begin = (chosen: readonly string[]) => select.oneLine && setBegins(chosen.toReversed());
   const searching = () => remote && (found.phase() === "waiting" || found.phase() === "loading");
 
   const settled = (options: readonly SelectOption[], more: boolean): View => {

@@ -929,12 +929,12 @@ export type SelectSearchProps = SelectShared & {
         /** Several values may be chosen: each is a chip in the field. A list of `options` stays open. */
         multiple: true;
         /**
-         * The field stays one line however many are chosen: their names stand in it, cut at its end, and the open list
-         * begins with them, so they are taken out there. For a dialog whose height must not change. With `load` and
-         * `openOnFocus`.
+         * The field stays one line however many are chosen: their names stand in it, the newest first and cut at its
+         * end, and the open list begins with them, so they are taken out there. For a dialog whose height must not
+         * change. With `load` and `openOnFocus`.
          */
         oneLine?: boolean;
-        /** The chosen values, in the order of their chips. With `onChange` the caller holds them. */
+        /** The chosen values in the order they were chosen, which is the order of their chips. With `onChange` the caller holds them. */
         value?: readonly string[];
         /** Called with all chosen values after each change. */
         onChange?: (values: string[]) => void;

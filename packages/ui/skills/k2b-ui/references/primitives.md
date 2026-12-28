@@ -1796,8 +1796,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   for the empty text, and the arrow takes the place of the magnifier.
   `oneLine`, with `multiple`, `load` and `openOnFocus`, keeps the field one
   line for a dialog that must not move: the chosen names stand in it
-  instead of chips, the open list begins with them and is where one is
-  taken out, and the `Field`'s hint says how many there are.
+  instead of chips, the newest first (`value` keeps the order of choice),
+  the open list begins with them and is where one is taken out, and the
+  `Field`'s hint says how many there are.
   `placeholder` is required and says what is searched ("Search people").
   `known` names the chosen values for the first picture (the field
   remembers each name it had), `resolve` finds

@@ -330,34 +330,41 @@ for (const width of [1440, 390])
       // the list stays open and nothing changes its place while a person picks
       for (const name of eight.toReversed()) await page.getByRole("option", { name, exact: true }).click();
       expect(await rows(page)).toEqual(eight);
-      expect(await names()).toBe(eight.toReversed().join(", "));
+      // the newest stands first: the line is cut at its end
+      expect(await names()).toBe(eight.join(", "));
       // typing takes the place of the names, and a choice brings them back
       await search(page, "Personen", "clara h", "Clara Haas");
       await page.keyboard.press("Enter");
       await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
       expect(await people.inputValue()).toBe("");
-      const nine = [...eight.toReversed(), "Clara Haas"];
+      const nine = ["Clara Haas", ...eight];
       expect((await rows(page)).slice(0, 9)).toEqual(nine);
       // Backspace shows nothing it could take, so it takes nothing
       await page.keyboard.press("Backspace");
       expect(await names()).toBe(nine.join(", "));
       await shot(page, `line-open-${width}`);
       // the list is where a chosen one is taken out again, and it stays in its place there
-      await page.getByRole("option", { name: "Ada Haas", exact: true }).click();
-      expect(await names()).toBe(nine.slice(1).join(", "));
+      const eightLeft = nine.filter((name) => name !== "Ada Conrad");
+      await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+      expect(await names()).toBe(eightLeft.join(", "));
       expect((await rows(page)).slice(0, 9)).toEqual(nine);
+      // chosen again they are the newest in the field, while their row still stays
+      await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+      expect(await names()).toBe(["Ada Conrad", ...eightLeft].join(", "));
+      expect((await rows(page)).slice(0, 9)).toEqual(nine);
+      await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
       await page.keyboard.press("Escape");
       await list(page).waitFor({ state: "detached" });
       expect(await places()).toEqual(before);
       const described = await people.evaluate((input) =>
         (input.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent),
       );
-      expect(described).toEqual(["Sie sehen den Chat.", `8 ausgewählt ${nine.slice(1).join(", ")}`]);
+      expect(described).toEqual(["Sie sehen den Chat.", `8 ausgewählt ${eightLeft.join(", ")}`]);
       await shot(page, `line-closed-${width}`);
       // opened again, the chosen ones lead the list, all marked
       await page.keyboard.press("ArrowDown");
       await opened(page);
-      expect((await rows(page)).slice(0, 8)).toEqual(nine.slice(1));
+      expect((await rows(page)).slice(0, 8)).toEqual(eightLeft);
       expect(await list(page).locator('[aria-selected="true"]').count()).toBe(8);
     });
   }, 30_000);
@@ -1129,12 +1136,16 @@ const middle = async (row: Locator): Promise<Point> => {
   const { x, y, width, height } = (await row.boundingBox())!;
   return { x: x + width / 2, y: y + height / 2 };
 };
-/** Opens the list of the field and gives what it holds, and the way to search in it. */
+/** Opens the list of the field and gives what it holds, in the order of choice, and the way to search in it. */
 const enter = async (page: Page) => {
   const input = field(page, "Personen");
   await input.click();
   await page.getByRole("option").first().waitFor();
-  const holds = async () => ((await input.getAttribute("placeholder")) ?? "").split(", ").filter((each) => each !== "Personen auswählen");
+  const holds = async () =>
+    ((await input.getAttribute("placeholder")) ?? "")
+      .split(", ")
+      .filter((each) => each !== "Personen auswählen")
+      .toReversed();
   /** The middle of the only row that matches. */
   const find = async (text: string) => {
     await input.fill(text);
@@ -1407,7 +1418,7 @@ for (const by of ["the wheel", "a key", "the page"] as const)
           await input.press("Enter");
           await again(name);
         }
-        const row = page.getByRole("option", { name: "Greta Conrad", exact: true });
+        const row = page.getByRole("option", { name: "Greta Dörr", exact: true });
         await list(page).evaluate((element) => {
           element.scrollTop = 0;
         });
@@ -1426,10 +1437,10 @@ for (const by of ["the wheel", "a key", "the page"] as const)
             element.scrollTop = 72;
           });
         await page.waitForFunction(
-          (before) => Math.abs(document.querySelector('[aria-label="Greta Conrad"]')!.getBoundingClientRect().y - before) > 40,
+          (before) => Math.abs(document.querySelector('[aria-label="Greta Dörr"]')!.getBoundingClientRect().y - before) > 40,
           top,
         );
-        expect(await under()).not.toBe("Greta Conrad");
+        expect(await under()).not.toBe("Greta Dörr");
         await page.mouse.up();
         await settled(page);
         expect(await holds()).toEqual(expected);

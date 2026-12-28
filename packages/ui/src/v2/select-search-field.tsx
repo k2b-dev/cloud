@@ -80,10 +80,14 @@ export const SearchField = (props: {
   });
   const clearable = () => one() !== undefined && !field?.required && !select.disabled;
   const searched = isSearched(select);
-  /** The chosen names of a field that stays one line. They stand in the empty input, and typing takes their place. */
+  /**
+   * The chosen names of a field that stays one line. They stand in the empty input, and typing takes their place. The
+   * newest comes first: the line is cut at its end, and a person has to see whom they just took.
+   */
   const line = () =>
     select.oneLine
       ? values()
+          .toReversed()
           .map((value) => model.entry(value).label)
           .join(", ")
       : "";
