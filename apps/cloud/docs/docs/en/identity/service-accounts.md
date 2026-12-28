@@ -244,7 +244,8 @@ in an application:
 
 - `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
   its key and its first access in one transaction. The owner is a person, an
-  object or the organization. If one step fails, nothing remains.
+  object or the organization. If one step fails, nothing remains. For now, the
+  function refuses an account of a person with rights of its own.
 - `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
   new one for the same account. The old key is refused from the next request on
   and its live connections end. The account keeps its access everywhere. Without
