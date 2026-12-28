@@ -381,7 +381,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
           <Menu label={t().more} items={menu()} disabled={busy()} />
         </span>
       </Show>
-      <span class="k2-selbar-clear">
+      <span>
         <Button variant="ghost" icon="x" label={t().clearSelection} tip={t().clearTip} disabled={busy()} onClick={clear} />
       </span>
     </div>

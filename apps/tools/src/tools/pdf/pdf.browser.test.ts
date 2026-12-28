@@ -1404,9 +1404,7 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
         ).toBe(true);
         expect(await place(), `${width}: ${text}`).toBe(before);
         const [notice, acts] = [(await words.boundingBox())!, (await bar.boundingBox())!];
-        // a notice stands above the bar, or beside it where the bar is narrow enough to leave it its place
-        const clear = notice.y + notice.height <= acts.y || notice.x >= acts.x + acts.width || notice.x + notice.width <= acts.x;
-        expect(clear, `${width}: clear of the bar`).toBe(true);
+        expect(notice.y + notice.height, `${width}: above the bar`).toBeLessThanOrEqual(acts.y);
       };
       await drop(page, [{ name: "cut.pdf", bytes: cut }]);
       await inSight("cut.pdf is damaged or cut off");
