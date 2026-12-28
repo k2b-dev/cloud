@@ -337,26 +337,33 @@ const count = (page: Page) =>
   });
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { __seen: { reads: number; writes: number } }).__seen);
 
+/** What twenty steps down a long list read and write, on the page with this setting. */
+const scrolling = async (width: number, settings: Settings, steps: number, way: number) => {
+  let found = { reads: 0, writes: 0, under: 0 };
+  await withPage(width, { rows: 400, ...settings }, async (page) => {
+    if (!settings.bare) await pick(page, 3);
+    await count(page);
+    for (let step = 1; step <= steps; step++) await scroll(page, (way * step) / steps);
+    found = { ...(await seen(page)), under: settings.bare ? 0 : (await view(page)).under };
+  });
+  return found;
+};
+
+// the split's grips read and write on a scroll without the bar too: the bar adds nothing to that
 for (const width of [390, 1100])
-  test(`${width}: a scroll that leaves the pinned bar where it is reads and writes nothing`, async () => {
-    await withPage(width, { rows: 400 }, async (page) => {
-      await pick(page, 3);
-      await count(page);
-      for (let step = 1; step <= 20; step++) await scroll(page, step / 20);
-      expect(await seen(page)).toEqual({ reads: 0, writes: 0 });
-      // and still stands where it stood
-      expect((await view(page)).under).toBe(width < 1024 ? 16 : 22);
-    });
+  test(`${width}: a scroll that leaves the pinned bar where it is reads and writes nothing of its own`, async () => {
+    const without = await scrolling(width, { bare: true }, 20, 1);
+    const found = await scrolling(width, {}, 20, 1);
+    expect({ reads: found.reads, writes: found.writes }).toEqual({ reads: without.reads, writes: without.writes });
+    // and still stands where it stood
+    expect(found.under).toBe(width < 1024 ? 16 : 22);
   }, 60_000);
 
 test("1100: beside a bar that moves with the scroll, a scroll writes only when the bar's place changes", async () => {
-  await withPage(1100, { own: "actions", rows: 400 }, async (page) => {
-    await pick(page, 3);
-    await count(page);
-    // far above the column below: its bar is out of sight and the pinned one stays
-    for (let step = 1; step <= 10; step++) await scroll(page, step / 40);
-    expect((await seen(page)).writes).toBe(0);
-  });
+  // far above the column below: its bar is out of sight and the pinned one stays
+  const without = await scrolling(1100, { own: "actions", bare: true }, 10, 0.25);
+  const found = await scrolling(1100, { own: "actions" }, 10, 0.25);
+  expect(found.writes).toBe(without.writes);
 }, 60_000);
 
 for (const width of [320, 390, 599])

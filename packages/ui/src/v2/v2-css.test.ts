@@ -463,6 +463,7 @@ test("everything v2.css fixes or sticks to a bottom is a bar the SelectionBar st
     const declared = (prop: string) =>
       rule.nodes.find((node) => node.type === "decl" && node.prop === prop) as postcss.Declaration | undefined;
     if (!["fixed", "sticky"].includes(declared("position")?.value ?? "")) return;
+    if (!["bottom", "inset"].some((prop) => (declared(prop)?.value ?? "auto") !== "auto")) return;
     for (const selector of postcss.list.comma(rule.selector)) {
       // the part the rule is about: its last compound, without what it asks of others
       const subject = postcss.list.space(selector.replace(/:(has|not|is|where)\((?:[^()]|\([^()]*\))*\)/g, "")).at(-1)!;

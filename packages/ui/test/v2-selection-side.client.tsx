@@ -26,6 +26,8 @@ declare global {
       touch?: boolean;
       /** The list stands in a dialog. */
       dialog?: boolean;
+      /** The page without the bar, to compare what a scroll costs. */
+      bare?: boolean;
     };
     __pick: (count: number) => void;
     __state: (state: { busy?: boolean; disabled?: boolean; failed?: boolean }) => void;
@@ -42,29 +44,37 @@ function Chosen() {
   const [state, setState] = createSignal<{ busy?: boolean; disabled?: boolean; failed?: boolean }>({});
   window.__pick = setChosen;
   window.__state = setState;
-  const others = () => settings.others ?? ["Verschieben", "Herunterladen"];
   return (
     <>
       <List label="Belege">
         <For each={ids(settings.rows ?? 60)}>{(id) => <Row lines={[`Beleg ${id + 1}`, "4,40 €"]} />}</For>
       </List>
+      {settings.bare ? undefined : <Bars chosen={chosen()} state={state()} clear={() => setChosen(0)} />}
+    </>
+  );
+}
+
+function Bars(props: { chosen: number; state: { busy?: boolean; disabled?: boolean; failed?: boolean }; clear: () => void }) {
+  const others = () => settings.others ?? ["Verschieben", "Herunterladen"];
+  return (
+    <>
       <SelectionBar
-        count={chosen()}
+        count={props.chosen}
         all={settings.total ? { total: settings.total, selected: false, onSelect: () => {} } : undefined}
         actions={[
           {
             label: settings.main ?? "Verbuchen",
             icon: "check",
             primary: true,
-            busy: state().busy,
-            disabled: state().disabled,
-            reason: state().disabled ? "Ein Beleg ist gesperrt." : undefined,
+            busy: props.state.busy,
+            disabled: props.state.disabled,
+            reason: props.state.disabled ? "Ein Beleg ist gesperrt." : undefined,
             onClick: () => {},
           },
           ...others().map((label) => ({ label, icon: "folder", onClick: () => {} })),
         ]}
-        failure={state().failed ? { title: "Nicht verbucht", reason: "Das Konto ist gesperrt.", onRetry: () => {} } : undefined}
-        onClear={() => setChosen(0)}
+        failure={props.state.failed ? { title: "Nicht verbucht", reason: "Das Konto ist gesperrt.", onRetry: () => {} } : undefined}
+        onClear={props.clear}
       />
     </>
   );
