@@ -1,5 +1,6 @@
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
+import { withTransaction } from "../_internal/sql-transaction";
 import { type CloudResourceRef, CloudResourceRefSchema, cloudResourceRefAppId } from "../contracts/capabilities";
 import type {
   ObjectServiceAccountLevel,
@@ -423,6 +424,7 @@ const ownRefs = (params: ManagedServiceAccount) => {
  * The service account that this application keeps for something of its own, such as an automation. The first call creates
  * it, every later one returns the same account, also a disabled one. It has rights of its own, so give it what it needs
  * with `createAccess()`, at most `write`. It never gets an API key, and it ends with its object.
+ * Pass your transaction as `db` to create it together with something else; a refusal leaves that transaction usable.
  */
 export const ensureManagedServiceAccount = async (
   params: ManagedServiceAccount & {
@@ -460,7 +462,7 @@ export const ensureManagedServiceAccount = async (
     return known ? ok(known) : fail(err.conflict("The service account was removed at the same time. Try again."));
   };
   try {
-    return options.db ? await run(options.db) : await sql.begin(run);
+    return await withTransaction(options.db, run);
   } catch (error) {
     if (isObjectEndedError(error)) return fail(err.notFound("Object"));
     throw error;

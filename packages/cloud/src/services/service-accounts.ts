@@ -1,5 +1,6 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { withTransaction } from "../_internal/sql-transaction";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
@@ -347,13 +348,17 @@ const insertResourceBound = async (params: ResourceBoundInput, claim: boolean, d
           AND other.app_id = ${appId} AND other.resource_type = 'cloud.app' AND other.resource_id = ${appId}) THEN ${appId} END`;
 
   try {
-    const [row] = await db<DbServiceAccount[]>`
+    // The database can refuse the account. In a transaction of the caller everything before it stays usable.
+    const [row] = await withTransaction(
+      db,
+      (tx) => tx<DbServiceAccount[]>`
       INSERT INTO auth.service_accounts AS sa
         (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app, created_by)
       VALUES (${name}, 'resource_bound', ${appId}, ${resourceType}, ${resourceId}, ${owner.type},
         ${owner.id}, 'own', ${managedBy}, ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}
-    `;
+    `,
+    );
     return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
   } catch (error) {
     if (isForeignKeyViolation(error)) return fail(err.notFound("Creator"));

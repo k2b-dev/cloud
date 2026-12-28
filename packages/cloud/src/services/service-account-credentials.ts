@@ -12,7 +12,7 @@ import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./account
 import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
 import { audit } from "./audit";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
-import { isLockConflict, isObjectEndedError } from "./resource-end";
+import { isLockConflict } from "./resource-end";
 import {
   currentOwnerPerson,
   managedWithoutApiKeysSql,
@@ -492,9 +492,8 @@ export const inAuditedTransaction = async <T>(
     });
   } catch (error) {
     if (isLockConflict(error)) throw new AccessMutationBusyError();
-    const reason = error instanceof KeyRefusedError ? error.reason : isObjectEndedError(error) ? err.notFound("Object") : null;
-    if (!reason) throw error;
-    return audit.recordResult({ action, actor, target: entry.target, metadata: entry.metadata, requestId, result: fail(reason) });
+    if (!(error instanceof KeyRefusedError)) throw error;
+    return audit.recordResult({ action, actor, target: entry.target, metadata: entry.metadata, requestId, result: fail(error.reason) });
   }
 };
 

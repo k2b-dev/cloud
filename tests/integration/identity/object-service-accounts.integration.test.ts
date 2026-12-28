@@ -26,6 +26,7 @@ import {
   updateAccess,
 } from "../../../packages/cloud/src/server";
 import { appAccessRevalidator, requireAppAccess } from "../../../packages/cloud/src/server/middleware/app-access";
+import { AccessMutationBusyError } from "../../../packages/cloud/src/server/services/access";
 import { ensureManagedServiceAccount, removeManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
 import { resourceEnded, resourceRestored } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
@@ -577,23 +578,42 @@ suiteFor(
     });
 
     test("the database refuses an account for an application that did not lock its object", async () => {
-      const id = await shelf();
-      const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
-      const ended = as(SHELVES, () =>
-        sql.begin(async (tx) => {
-          await resourceEnded(tx, shelfRef(id));
-          reached.resolve();
-          await go.promise;
-        }),
-      );
-      await reached.promise;
-      const created = serviceAccounts.createResourceBound({ name: "Late", appId: SHELVES, resourceType: "shelf", resourceId: id });
-      await untilSomebodyWaits();
-      go.resolve();
-      await ended;
-      expect(await created).toMatchObject({ ok: false, error: { status: 404 } });
-      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+      const actor = await loadCurrentUser({ userId: manager });
+      const creations = [
+        (id: string) => serviceAccounts.createResourceBound({ name: "Late", appId: SHELVES, resourceType: "shelf", resourceId: id }),
+        (id: string) =>
+          serviceAccountCredentials.createServiceAccountWithKey({
+            owner: {
+              type: "resource",
+              appId: SHELVES,
+              resourceType: "shelf",
+              resourceId: id,
+              actor: actor!,
+              accessSubject: { type: "user", userId: manager },
+              authorize: async () => ok(),
+            },
+            name: "Late",
+          }),
+      ];
+      for (const create of creations) {
+        const id = await shelf();
+        const reached = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const ended = as(SHELVES, () =>
+          sql.begin(async (tx) => {
+            await resourceEnded(tx, shelfRef(id));
+            reached.resolve();
+            await go.promise;
+          }),
+        );
+        await reached.promise;
+        const created = create(id);
+        await untilSomebodyWaits();
+        go.resolve();
+        await ended;
+        expect(await created).toMatchObject({ ok: false, error: { status: 404 } });
+        expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+      }
     });
 
     test("a person who loses the right to manage while creating creates nothing", async () => {
@@ -725,6 +745,39 @@ suiteFor(
       const id = await shelf();
       for (const change of [resourceEnded, resourceRestored])
         await expect(as(SENSORS, () => sql.begin((tx) => change(tx, shelfRef(id))))).rejects.toThrow("its own objects");
+    });
+
+    test("a refused account leaves the transaction of the application usable", async () => {
+      const id = await shelf();
+      await deleteShelf(id);
+      const creations = [
+        (tx: TransactionSQL) =>
+          serviceAccounts.createResourceBound({ name: "Late", appId: SHELVES, resourceType: "shelf", resourceId: id }, tx),
+        (tx: TransactionSQL) =>
+          ensureManagedServiceAccount({ owner: shelfRef(id), for: { type: "shelves.rule", id: "1" }, name: "Rule" }, { db: tx }),
+      ];
+      for (const create of creations) {
+        const done = await as(SHELVES, () =>
+          sql.begin(async (tx) => {
+            const refused = await create(tx);
+            const [after] = await tx`SELECT 1 AS works`;
+            return { refused, after };
+          }),
+        );
+        expect(done).toMatchObject({ refused: { ok: false, error: { status: 404 } }, after: { works: 1 } });
+      }
+    });
+
+    test("an end that waits too long for one of the accounts says that it can run again", async () => {
+      const id = await shelf();
+      const { account } = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      await sql.begin(async (holder) => {
+        await holder`SELECT 1 FROM auth.service_accounts WHERE id = ${account.id}::uuid FOR UPDATE`;
+        await expect(deleteShelf(id)).rejects.toBeInstanceOf(AccessMutationBusyError);
+      });
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 1, keys: 1 });
+      await deleteShelf(id);
+      expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
     });
 
     test("Code that is created while its object ends is refused", async () => {
