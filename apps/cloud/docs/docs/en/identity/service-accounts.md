@@ -38,8 +38,9 @@ tells the cases apart:
 
 - `agent` is an agent; accounts created before agents existed carry
   `standalone` and behave the same. Interfaces show both as "Agent".
-- `user_delegated` carries a person's API key and acts with that person's
-  current access.
+- `user_delegated` carries one API key of a person, has the name of that key and
+  acts with the person's current access. A person has one such account for each
+  key. Keys created before this rule can share one account.
 - `resource_bound` carries an API key at one resource, such as a Space or a
   Pulse source, and reaches that resource. It can also sign in to other
   applications, where it gets only what is public or shared with this account;
@@ -77,6 +78,89 @@ manageable. The platform and the database refuse `admin` for every account that
 Core or another application manages.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
+
+## Keys have no scopes of their own
+
+An API key proves which account calls. What the account may do stands in the
+access of the objects, and not a second time in the key. A new key therefore has
+no scopes: `scopes` is `null` in the credential that the server reads and in
+[`auth.getCaller(c)`](/en/docs/identity/authentication). `null` means that the
+key sets no limit. An empty list is something else, see
+[Older keys](#older-keys).
+
+These rules hold for every new API key:
+
+- An account that a person created for themselves or for an object has one valid
+  key. To change the key, replace it. An agent can have several keys.
+- An account that an application manages gets no API key. The one exception is
+  the account with which an application itself signs in, `cloud.app/<appId>`. Its
+  keys keep their scopes, and a new one can overlap with the old one. The
+  database refuses a key at any other managed account too.
+- A key only for AI models keeps the scope `ai:inference`.
+
+Two functions of `serviceAccountCredentials` in `@k2b/cloud/services` create and
+replace keys. [Resource API keys](/en/docs/identity/resource-api-keys) shows them
+in an application:
+
+- `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
+  its key and its first access in one transaction. The owner is a person, an
+  object or the organization. If one step fails, nothing remains.
+- `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
+  new one for the same account. The old key is refused from the next request on
+  and its live connections end. The account keeps its access everywhere. Without
+  `expiresAt`, the new key ends when the old one would have ended.
+
+When a person ends one of their keys, Cloud also disables its account, so that
+older history entries still show its name. `serviceAccounts.delete()` refuses such
+an account; it goes together with the person.
+
+Nobody finds the keys of another person. The
+[directory search](/en/docs/identity/authorization#discover-principals-safely)
+leaves out every account that acts with all rights of a person, also after its
+key has ended. Only administrators can ask for them. A history still names the
+key that acted.
+
+### What the keys of one person share
+
+What is somebody's own follows whose rights apply. A personal key acts with all
+rights of its person, so all personal keys of this person share what one of them
+made, also after that key has ended. This covers saved SQL queries and runs in
+Grids, comments and Undo in Mail, comments on notes, claimed tasks in Spaces, and
+repeated requests with the same idempotency key. The history still names the key
+that acted. An account with rights of its own, such as an agent, keeps its things
+to itself.
+
+An older key with fewer rights does not get the stored result of a request that a
+stronger key of the same person made.
+
+Two things stay with the single key. Only the key that confirmed a permanent
+removal in Grids can retry it, and only the key that began a file upload in Grids
+can finish it.
+
+An application that stores the id of the acting account must not compare it with
+`===`. `serviceAccounts.ownIds({ kind, id })` in `@k2b/cloud/services` returns all
+ids that count as the same owner, the oldest first. `serviceAccounts.ownIdsSql()`
+is the same as a subquery:
+
+```ts
+const mine = await sql`
+  SELECT id FROM app.notes
+  WHERE author_id IN ${serviceAccounts.ownIdsSql({ kind: "service_account", id: account.id })}
+`;
+```
+
+### Older keys
+
+Keys from before keep their scopes and their rights. An empty list means "no
+limit" for the key of a person. For every other key it allows nothing.
+
+An application that compares scopes by name refuses a key without scopes, because
+`actor.scopes` is an empty list there. `actor.unscoped` is `true` for such a key.
+Use a [permission context](/en/docs/identity/permission-context), which knows both
+cases, instead of comparing names. An application that stores a caller for later
+work must also store that the key had no limit, or read the key again. An empty
+list alone means "nothing". An application with an older `@k2b/cloud`
+refuses a request that another application passes on for such a key.
 
 ## Code accounts
 
@@ -283,10 +367,17 @@ The Accounts key list hides automatic app runtime keys by default; **Show**
 includes them, while CLI and administrator API lists always include them.
 
 New **Full access** keys act as their account. Send `access: "full"` and omit
-`scopes`; issuance stores `read`, `write`, and `admin`. The lower of the
-account's grant and the key's scope applies on each resource. A key can also
-enter applications open to every signed-in account and create resources where
-the account is eligible.
+`scopes`. The key then has no scopes of its own, and only the account's grants
+count. The answer still lists `read`, `write`, and `admin`, because older
+versions of `cld` expect a list. A key can also enter applications open to every
+signed-in account and create resources where the account is eligible.
+
+Spaces, Notebooks and Grids still compare scopes by name in some places. A key
+without scopes opens a single space, notebook or base there with the account's
+grant, but lists, search and AI tools refuse it until these applications are
+changed. The same is true for live updates in Spaces and Grids, and for imports
+and exports in Grids. In Grids and Pulse, such a key cannot create a base yet.
+Use an OAuth client or an existing key there.
 
 The API still accepts explicit `scopes` and stores them unchanged; an empty
 list is refused with `400`. This input is deprecated for new keys: omit it. Issuing a key never
@@ -355,8 +446,9 @@ Two limits apply to every request, and the lower one wins:
 
 - the account's grant on the resource, resolved through the same shared
   resolver as for a user (direct grant, local group grants, authenticated, and public grants);
-- the scopes of the credential it presents. A token with only `read` cannot
-  write, even with a `write` grant; a token without `read` reaches nothing.
+- the scopes of an OAuth token or of an older API key. A token with only `read`
+  cannot write, even with a `write` grant; a token without `read` reaches
+  nothing. A new API key has no scopes, so only the grant counts.
 
 Scopes never add access to an existing resource, and there is no resource
 binding to widen or narrow. [Choose the credential](#choose-the-credential) lists

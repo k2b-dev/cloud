@@ -23,7 +23,7 @@ export const hasReservedWorkloadScope = (scopes: readonly string[]): boolean =>
   scopes.some((scope) => workloadScopes.has(scope) || scope === "identity:oauth-issue");
 
 export const isReservedWorkloadApiCredential = (authenticated: AuthenticatedServiceAccountCredential): boolean =>
-  authenticated.serviceAccount.kind === "resource_bound" && hasReservedWorkloadScope(authenticated.credential.scopes);
+  authenticated.serviceAccount.kind === "resource_bound" && hasReservedWorkloadScope(authenticated.credential.scopes ?? []);
 
 /** Resolve one app workload credential without exposing or retaining its raw token. */
 export const authenticateWorkloadCredential = async (params: {
@@ -54,7 +54,7 @@ export const authenticateWorkloadCredential = async (params: {
     serviceAccount.appId !== appId ||
     serviceAccount.resourceType !== "cloud.app" ||
     serviceAccount.resourceId !== appId ||
-    !credential.scopes.includes(params.scope)
+    !credential.scopes?.includes(params.scope)
   ) {
     return null;
   }

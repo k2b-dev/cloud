@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AccessMember, hasRole, toAccessMember } from "@k2b/cloud/contracts";
+import { type AccessMember, apiKeyAnswer, hasRole, type ServiceAccountCredential, toAccessMember } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
@@ -17,13 +17,7 @@ import {
   updateAccess,
   userFromActor,
 } from "@k2b/cloud/server";
-import {
-  accounts,
-  audit,
-  type ServiceAccountCredential,
-  serviceAccountCredentials,
-  serviceAccountUsesOwnGrants,
-} from "@k2b/cloud/services";
+import { accounts, audit, serviceAccountCredentials, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import type { ContactPermissions } from "../permissions";
@@ -515,6 +509,6 @@ export const listContactBookApiKeys = async (bookId: string): Promise<ContactBoo
   return keys.items.map((item) => {
     const permission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
     const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, permission };
+    return { ...apiKeyAnswer(credential, "own"), permission };
   });
 };

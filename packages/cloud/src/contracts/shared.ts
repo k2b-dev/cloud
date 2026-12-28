@@ -475,14 +475,26 @@ export type ServiceAccountCredential = z.infer<typeof ServiceAccountCredentialSc
 
 export const AI_INFERENCE_SCOPE = "ai:inference" as const;
 
-export const isModelsOnlyApiKey = (credential: { scopes: readonly string[] }): boolean => credential.scopes.includes(AI_INFERENCE_SCOPE);
+/** `scopes: null` is a key without scopes of its own. Only the access of its account limits it. */
+export const isModelsOnlyApiKey = (credential: { scopes: readonly string[] | null }): boolean =>
+  credential.scopes?.includes(AI_INFERENCE_SCOPE) ?? false;
 
 /**
  * An agent's or standalone account's key from before keys acted as their account: its scopes leave out part of
  * `read write admin`. It keeps that limit; replacing it means issuing a new key and revoking this one.
  */
-export const isLegacyLimitedApiKey = (credential: { scopes: readonly string[] }): boolean =>
-  !isModelsOnlyApiKey(credential) && !["read", "write", "admin"].every((scope) => credential.scopes.includes(scope));
+export const isLegacyLimitedApiKey = ({ scopes }: { scopes: readonly string[] | null }): boolean =>
+  scopes !== null && !isModelsOnlyApiKey({ scopes }) && !["read", "write", "admin"].every((scope) => scopes.includes(scope));
+
+/**
+ * A key as an API answers it. Installed versions of `cld` expect a list of scopes, so a key without scopes answers the
+ * list that a key with the same rights had before: empty for the key of a person, otherwise all three levels. Only for
+ * people to read; whoever decides about access uses the key itself.
+ */
+export const apiKeyAnswer = <T extends { scopes: string[] | null }>(
+  key: T,
+  access: ServiceAccountAccess | undefined,
+): Omit<T, "scopes"> & { scopes: string[] } => ({ ...key, scopes: key.scopes ?? (access === "owner" ? [] : ["read", "write", "admin"]) });
 
 export const CreateUserApiKeySchema = z.object({
   access: z.enum(["full", "models"]).optional(),
@@ -720,6 +732,8 @@ export type ServiceAccountRequestActor = {
   serviceAccount: ServiceAccount;
   delegatedUser: User | null;
   scopes: string[];
+  /** An API key without scopes of its own; see the server's `ServiceAccountRequestActor`. */
+  unscoped?: true;
   credentialId?: string | null;
   /** Public OAuth client identifier, never the bearer token. */
   oauthClientId?: string | null;

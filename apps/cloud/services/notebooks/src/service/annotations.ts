@@ -2,6 +2,7 @@ import { createSql, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 
 import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
+import { serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import { SQL, type TransactionSQL } from "bun";
@@ -224,15 +225,17 @@ type OperationRow = {
   actor_kind: "user" | "service_account";
   actor_id: string;
 };
-const mutable = (row: ReplyRow, context: AnnotationContext, canWrite: boolean) => {
-  const identity = actor(context);
-  return (
-    canWrite &&
-    row.author_kind === identity.kind &&
-    row.author_id === identity.id &&
-    Date.now() - row.created_at.getTime() <= COMMENT_MUTATION_WINDOW_MS
-  );
+/** Whose comments the caller may edit or repeat. The API keys of one person share theirs. */
+type Writer = { kind: ReplyRow["author_kind"]; ids: readonly string[] };
+const writerOf = async (context: AnnotationContext): Promise<Writer> => {
+  const { kind, id } = actor(context);
+  return { kind, ids: await serviceAccounts.ownIds({ kind, id }) };
 };
+const mutable = (row: ReplyRow, writer: Writer, canWrite: boolean) =>
+  canWrite &&
+  row.author_kind === writer.kind &&
+  writer.ids.includes(row.author_id) &&
+  Date.now() - row.created_at.getTime() <= COMMENT_MUTATION_WINDOW_MS;
 const person = (row: ReplyRow) => ({ kind: row.author_kind, id: row.author_id, name: row.author_name, avatarHash: row.author_avatar_hash });
 const suggestionProjection = (row: SuggestionRow) => ({
   suggestion: row.suggestion,
@@ -244,7 +247,7 @@ const suggestionProjection = (row: SuggestionRow) => ({
   suggestionStateAt: row.suggestion_state_at?.toISOString() ?? null,
   suggestionStateVia: row.suggestion_state_via,
 });
-const mapReply = (row: ReplyRow, context: AnnotationContext, canWrite: boolean) => ({
+const mapReply = (row: ReplyRow, writer: Writer, canWrite: boolean) => ({
   id: row.id,
   body: row.body,
   ...suggestionProjection(row),
@@ -252,8 +255,8 @@ const mapReply = (row: ReplyRow, context: AnnotationContext, canWrite: boolean) 
   via: row.via,
   createdAt: row.created_at.toISOString(),
   editedAt: row.edited_at?.toISOString() ?? null,
-  canEdit: !row.deleted_at && mutable(row, context, canWrite),
-  canDelete: !row.deleted_at && row.suggestion_state !== "accepted" && mutable(row, context, canWrite),
+  canEdit: !row.deleted_at && mutable(row, writer, canWrite),
+  canDelete: !row.deleted_at && row.suggestion_state !== "accepted" && mutable(row, writer, canWrite),
 });
 // Match Bun SQL's default pool size (10), separately from the text store's
 // pool: independent notes can progress while a write replays a large document,
@@ -309,7 +312,7 @@ const projectRoot = async (
   row: RootRow,
   head: Awaited<ReturnType<typeof loadHead>>,
   noteId: string,
-  context: AnnotationContext,
+  writer: Writer,
   canWrite: boolean,
 ): Promise<Annotation> => {
   const range = resolveAnnotation({
@@ -332,7 +335,7 @@ const projectRoot = async (
     { id: string }[]
   >`SELECT id FROM notebooks.annotation_operations WHERE annotation_id = ${row.id}::uuid AND kind = 'accept' AND status = 'applied' ORDER BY created_at DESC, id DESC LIMIT 1`;
   const visible = replies.slice(0, ANNOTATION_PAGE_SIZE);
-  while (visible.length > 1 && bytes(visible.map((reply) => mapReply(reply, context, canWrite))) > DATA_BUDGET / 3) visible.pop();
+  while (visible.length > 1 && bytes(visible.map((reply) => mapReply(reply, writer, canWrite))) > DATA_BUDGET / 3) visible.pop();
   return {
     id: row.id,
     noteId,
@@ -355,9 +358,9 @@ const projectRoot = async (
     via: row.via,
     createdAt: row.created_at.toISOString(),
     editedAt: row.edited_at?.toISOString() ?? null,
-    canEdit: !row.deleted_at && mutable(row, context, canWrite),
-    canDelete: !row.deleted_at && row.state !== "accepted" && mutable(row, context, canWrite) && replies.length === 0,
-    replies: visible.map((reply) => mapReply(reply, context, canWrite)),
+    canEdit: !row.deleted_at && mutable(row, writer, canWrite),
+    canDelete: !row.deleted_at && row.state !== "accepted" && mutable(row, writer, canWrite) && replies.length === 0,
+    replies: visible.map((reply) => mapReply(reply, writer, canWrite)),
     repliesNextCursor: replies.length > visible.length ? encodeCursor(visible[visible.length - 1]!) : null,
     headingPath: annotationHeadingPath(head.text, range.from),
     acceptedOperationId: row.state === "accepted" ? (accepted?.id ?? null) : null,
@@ -407,13 +410,14 @@ export const list = async (
   } catch {
     return fail(err.badInput(words(context).cursor));
   }
-  const author = parsed.data.author === "me" ? actor(context).id : parsed.data.author;
+  const writer = await writerOf(context);
+  const authors = parsed.data.author === "me" ? writer.ids : parsed.data.author ? [parsed.data.author] : null;
   const head = await loadHead(access.data.note.id, context);
   try {
     const rows = await sql<RootRow[]>`SELECT *, created_at::text AS cursor_at, restore_revision::text FROM notebooks.annotations
       WHERE note_id = ${access.data.note.id}::uuid AND deleted_at IS NULL
         AND (${parsed.data.state} = 'all' OR state = ${parsed.data.state})
-        AND (${author ?? null}::uuid IS NULL OR author_id = ${author ?? null}::uuid)
+        AND (${authors === null} OR author_id = ANY(${toPgUuidArray([...(authors ?? [])])}::uuid[]))
         AND (${cursor?.at ?? null}::timestamptz IS NULL OR (created_at, id) > (${cursor?.at ?? null}::timestamptz, ${cursor?.id ?? null}::uuid))
       ORDER BY created_at, id LIMIT ${parsed.data.limit + 1}`;
     const projection: AnnotationProjection = {
@@ -426,7 +430,7 @@ export const list = async (
     };
     for (const row of rows.slice(0, parsed.data.limit)) {
       context.signal.throwIfAborted();
-      const item = await projectRoot(row, head, noteId, context, access.data.canWrite);
+      const item = await projectRoot(row, head, noteId, writer, access.data.canWrite);
       if (projection.items.length && bytes([...projection.items, item]) > DATA_BUDGET) break;
       projection.items.push(item);
     }
@@ -447,7 +451,7 @@ export const read = async (noteId: string, id: string, context: AnnotationContex
   if (!row || row.deleted_at) return notFound(context);
   const head = await loadHead(access.data.note.id, context);
   try {
-    return ok(await projectRoot(row, head, noteId, context, access.data.canWrite));
+    return ok(await projectRoot(row, head, noteId, await writerOf(context), access.data.canWrite));
   } finally {
     head.doc.destroy();
   }
@@ -478,13 +482,14 @@ export const create = async (noteId: string, input: z.input<typeof AnnotationCre
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
   const identity = actor(context);
+  const writer = await writerOf(context);
   const value = parsed.data;
   const hash = noteContentHash(JSON.stringify({ ...value, suggestion: value.suggestion ?? null }));
   const result = await withNoteLock(access.data, context, async (tx) => {
     const [existing] = await sql<
       RootRow[]
     >`SELECT *, created_at::text AS cursor_at, restore_revision::text FROM notebooks.annotations WHERE note_id = ${access.data.note.id}::uuid
-      AND author_kind = ${identity.kind} AND author_id = ${identity.id}::uuid AND idempotency_key = ${value.idempotencyKey}`;
+      AND author_kind = ${identity.kind} AND author_id = ANY(${toPgUuidArray([...writer.ids])}::uuid[]) AND idempotency_key = ${value.idempotencyKey}`;
     if (existing) {
       if (existing.payload_hash !== hash) return conflict(words(context).key);
       return ok(existing.id);
@@ -553,6 +558,7 @@ export const reply = async (noteId: string, id: string, input: z.input<typeof An
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
   const identity = actor(context);
+  const writer = await writerOf(context);
   return withNoteLock(access.data, context, async (tx) => {
     const root = await loadRoot(access.data.note.id, id);
     if (!root || root.deleted_at) return notFound(context);
@@ -564,11 +570,11 @@ export const reply = async (noteId: string, id: string, input: z.input<typeof An
         : `suggestion:${noteContentHash(JSON.stringify({ body: parsed.data.body, suggestion }))}`;
     const [existing] = await sql<
       ReplyRow[]
-    >`SELECT *, created_at::text AS cursor_at FROM notebooks.annotation_replies WHERE annotation_id = ${id}::uuid AND author_kind = ${identity.kind} AND author_id = ${identity.id}::uuid AND idempotency_key = ${parsed.data.idempotencyKey}`;
+    >`SELECT *, created_at::text AS cursor_at FROM notebooks.annotation_replies WHERE annotation_id = ${id}::uuid AND author_kind = ${identity.kind} AND author_id = ANY(${toPgUuidArray([...writer.ids])}::uuid[]) AND idempotency_key = ${parsed.data.idempotencyKey}`;
     if (existing) {
       if (existing.payload_hash !== hash) return conflict(words(context).key);
       await changed(access.data.note, tx);
-      return ok(mapReply(existing, context, true));
+      return ok(mapReply(existing, writer, true));
     }
     if (!(await replyHasContent(root, parsed.data.body, suggestion, context))) return fail(err.badInput(words(context).invalid));
     const [row] = await tx<
@@ -576,7 +582,7 @@ export const reply = async (noteId: string, id: string, input: z.input<typeof An
     >`INSERT INTO notebooks.annotation_replies (annotation_id, author_kind, author_id, author_name, author_avatar_hash, via, body, suggestion, suggestion_state, idempotency_key, payload_hash, request_id)
       VALUES (${id}::uuid, ${identity.kind}, ${identity.id}::uuid, ${identity.name}, ${identity.avatarHash}, ${via(context)}, ${parsed.data.body}, ${suggestion}, ${suggestion === null ? null : "open"}, ${parsed.data.idempotencyKey}, ${hash}, ${context.requestId}) RETURNING *, created_at::text AS cursor_at`;
     await changed(access.data.note, tx);
-    return ok(mapReply(row!, context, true));
+    return ok(mapReply(row!, writer, true));
   });
 };
 export const replies = async (noteId: string, id: string, input: z.input<typeof AnnotationPageSchema>, context: AnnotationContext) => {
@@ -598,9 +604,10 @@ export const replies = async (noteId: string, id: string, input: z.input<typeof 
   >`SELECT *, created_at::text AS cursor_at FROM notebooks.annotation_replies WHERE annotation_id = ${id}::uuid AND deleted_at IS NULL
     AND (${cursor?.at ?? null}::timestamptz IS NULL OR (created_at, id) > (${cursor?.at ?? null}::timestamptz, ${cursor?.id ?? null}::uuid)) ORDER BY created_at, id LIMIT ${parsed.data.limit + 1}`;
   const visible = rows.slice(0, parsed.data.limit);
-  while (visible.length > 1 && bytes(visible.map((row) => mapReply(row, context, access.data.canWrite))) > DATA_BUDGET) visible.pop();
+  const writer = await writerOf(context);
+  while (visible.length > 1 && bytes(visible.map((row) => mapReply(row, writer, access.data.canWrite))) > DATA_BUDGET) visible.pop();
   return ok({
-    items: visible.map((row) => mapReply(row, context, access.data.canWrite)),
+    items: visible.map((row) => mapReply(row, writer, access.data.canWrite)),
     nextCursor: rows.length > visible.length ? encodeCursor(visible[visible.length - 1]!) : null,
   });
 };
@@ -639,7 +646,7 @@ export const mutate = async (
       const identity = actor(context);
       await tx`UPDATE notebooks.annotations SET state = ${input.kind === "resolve" ? "resolved" : "open"}, state_by_kind = ${identity.kind}, state_by_id = ${identity.id}::uuid, state_by_name = ${identity.name}, state_at = now(), state_via = ${via(context)}, updated_at = now() WHERE id = ${id}::uuid`;
     } else {
-      if (!mutable(row, context, true)) return fail(err.forbidden(words(context).own));
+      if (!mutable(row, await writerOf(context), true)) return fail(err.forbidden(words(context).own));
       if (input.kind === "edit") {
         const parsed = AnnotationEditSchema.safeParse({
           body: input.body,
@@ -774,6 +781,7 @@ export const operate = async (
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
   const identity = actor(context);
+  const writer = await writerOf(context);
   return withNoteLock(access.data, context, async () => {
     const root = await loadRoot(access.data.note.id, id);
     if (!root || root.deleted_at) return notFound(context);
@@ -790,7 +798,7 @@ export const operate = async (
         operation.kind !== kind ||
         (kind === "accept" && operation.reply_id !== (parsed.data.replyId ?? null)) ||
         operation.actor_kind !== identity.kind ||
-        operation.actor_id !== identity.id ||
+        !writer.ids.includes(operation.actor_id) ||
         (input.expectedText !== undefined && input.expectedText !== operation.expected_text)
       )
         return conflict(words(context).operation);

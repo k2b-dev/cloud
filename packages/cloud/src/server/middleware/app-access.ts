@@ -10,6 +10,7 @@ import { AppAccessUnavailableError, appAccessAuthority, canUseApp } from "../../
 import { recordAppAccessDenied } from "../../services/app-access-metrics";
 import { createLoginRedirectUrl } from "../../shared/redirect";
 import { userFromActor } from "../actor";
+import { signedInScopes } from "../credential-scope";
 import { type AuthContext, auth, loadAuthenticatedActor, type RequestAuthority } from "./auth";
 
 type AccessApp = Pick<AppMeta, "id" | "access"> & { name?: string };
@@ -50,6 +51,12 @@ export const appPublicRouteMatcher = (app: AccessApp): ((path: string) => boolea
   const router = new TrieRouter<boolean>();
   for (const path of app.access?.publicRoutes ?? []) router.add("ALL", path, true);
   return (path) => router.match("ALL", path)[0].length > 0;
+};
+
+/** The limit of a credential as text. A key without scopes differs from one with an empty list, which allows nothing. */
+const scopeKey = (authority: RequestAuthority): string => {
+  const scopes = signedInScopes(authority);
+  return JSON.stringify(scopes && [...new Set(scopes)].sort());
 };
 
 /** Resolve afresh rather than reuse the original Context's authentication cache. */
@@ -106,8 +113,7 @@ export const appAccessRevalidation = (c: Context<AuthContext>, app: AccessApp): 
           return fresh.body(null, 401);
         // A stream retains its initial domain context. Reconnect on changed scopes so
         // neither a narrowed key nor an empty-scope personal key keeps stale authority.
-        if (JSON.stringify([...new Set(authority.scopes)].sort()) !== JSON.stringify([...new Set(original.scopes)].sort()))
-          return fresh.body(null, 401);
+        if (scopeKey(authority) !== scopeKey(original)) return fresh.body(null, 401);
         allowed = await canUseApp(authority, app);
         return fresh.body(null, 204);
       });

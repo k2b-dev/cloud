@@ -1,4 +1,5 @@
 import { sql } from "../runtime/clients";
+import { hasPermission, type PermissionLevel } from "../server/services/access";
 import { logger } from "../services/logging";
 import { capabilityValueDigest } from "./calls";
 
@@ -29,7 +30,7 @@ export type CapabilityClaimOutcome =
   | { state: "claimed" }
   /** A definitive earlier success for the same input; return this response verbatim. */
   | { state: "replay"; status: number; body: unknown }
-  /** An earlier success whose response exceeded the retained body cap. */
+  /** An earlier success whose response exceeded the retained body cap, or that a stronger credential made. */
   | { state: "not_retained" }
   /** Same key, different input. */
   | { state: "conflict" }
@@ -60,21 +61,35 @@ const sha256 = (value: string): string => new Bun.CryptoHasher("sha256").update(
 
 export const capabilityIdempotencyKeyHash = (key: string): string => sha256(key);
 
-type ClaimRow = { state: CapabilityClaimState; request_hash: string; response_status: number | null; response_body: unknown };
+type ClaimRow = {
+  permission: PermissionLevel;
+  state: CapabilityClaimState;
+  request_hash: string;
+  response_status: number | null;
+  response_body: unknown;
+};
 
 /**
  * Claim the scope before forwarding. Inserts `in_flight`; on conflict it reads
  * the existing row and never re-forwards a call whose outcome is already known
  * or still unknown.
+ *
+ * `permission` is the most that the credential of the caller allows in the application. One principal can call with
+ * credentials of different strength, and a replay skips the checks of the application. So a caller with less than the
+ * first one learns that the call succeeded, but not its result.
  */
-export const claimCapabilityIdempotency = async (scope: CapabilityClaimScope, requestHash: string): Promise<CapabilityClaimOutcome> => {
+export const claimCapabilityIdempotency = async (
+  scope: CapabilityClaimScope,
+  requestHash: string,
+  permission: PermissionLevel = "admin",
+): Promise<CapabilityClaimOutcome> => {
   // A key holds for the retention window from its first claim; afterwards the same key starts a new
   // call at once, atomically, without waiting for the retention sweep to delete the old row.
   const [inserted] = await sql<{ inserted: boolean }[]>`
-    INSERT INTO capabilities.idempotency_claims (app_id, capability, principal, key_hash, request_hash, state)
-    VALUES (${scope.appId}, ${scope.capability}, ${scope.principal}, ${scope.keyHash}, ${requestHash}, 'in_flight')
+    INSERT INTO capabilities.idempotency_claims (app_id, capability, principal, key_hash, request_hash, permission, state)
+    VALUES (${scope.appId}, ${scope.capability}, ${scope.principal}, ${scope.keyHash}, ${requestHash}, ${permission}, 'in_flight')
     ON CONFLICT (app_id, capability, principal, key_hash) DO UPDATE
-      SET request_hash = EXCLUDED.request_hash, state = 'in_flight', response_status = NULL, response_body = NULL,
+      SET request_hash = EXCLUDED.request_hash, permission = EXCLUDED.permission, state = 'in_flight', response_status = NULL, response_body = NULL,
         created_at = now(), updated_at = now()
       WHERE capabilities.idempotency_claims.created_at <= now() - make_interval(hours => ${CAPABILITY_CLAIM_RETENTION_HOURS})
     RETURNING true AS inserted
@@ -82,7 +97,7 @@ export const claimCapabilityIdempotency = async (scope: CapabilityClaimScope, re
   if (inserted) return { state: "claimed" };
 
   const [existing] = await sql<ClaimRow[]>`
-    SELECT state, request_hash, response_status, response_body
+    SELECT permission, state, request_hash, response_status, response_body
     FROM capabilities.idempotency_claims
     WHERE app_id = ${scope.appId} AND capability = ${scope.capability}
       AND principal = ${scope.principal} AND key_hash = ${scope.keyHash}
@@ -91,8 +106,8 @@ export const claimCapabilityIdempotency = async (scope: CapabilityClaimScope, re
   // attempt releases a definitive failure. Retrying the claim once is safe.
   if (!existing) {
     const [second] = await sql<{ inserted: boolean }[]>`
-      INSERT INTO capabilities.idempotency_claims (app_id, capability, principal, key_hash, request_hash, state)
-      VALUES (${scope.appId}, ${scope.capability}, ${scope.principal}, ${scope.keyHash}, ${requestHash}, 'in_flight')
+      INSERT INTO capabilities.idempotency_claims (app_id, capability, principal, key_hash, request_hash, permission, state)
+      VALUES (${scope.appId}, ${scope.capability}, ${scope.principal}, ${scope.keyHash}, ${requestHash}, ${permission}, 'in_flight')
       ON CONFLICT (app_id, capability, principal, key_hash) DO NOTHING
       RETURNING true AS inserted
     `;
@@ -101,7 +116,7 @@ export const claimCapabilityIdempotency = async (scope: CapabilityClaimScope, re
   if (existing.request_hash !== requestHash) return { state: "conflict" };
   if (existing.state === "in_flight") return { state: "in_flight" };
   if (existing.state === "uncertain") return { state: "uncertain" };
-  if (existing.response_status === null) return { state: "not_retained" };
+  if (existing.response_status === null || !hasPermission(permission, existing.permission)) return { state: "not_retained" };
   return { state: "replay", status: existing.response_status, body: existing.response_body };
 };
 

@@ -71,6 +71,9 @@ const facts = async (accountId: string) => {
 const toReleaseSchema = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
   await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();
+  await sql`CREATE OR REPLACE TRIGGER service_account_credential_transition
+    BEFORE UPDATE OF kind, app_id, resource_type, resource_id ON auth.service_accounts
+    FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_transition()`.simple();
   await sql`CREATE OR REPLACE FUNCTION auth.check_code_access_permission() RETURNS trigger AS $$
     DECLARE account_kind TEXT;
     BEGIN

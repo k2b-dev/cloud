@@ -116,22 +116,17 @@ const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount & ServiceAcco
 
 /** An OAuth program keeps its limits through another app. The operation itself checks whether it needs `read` or `write`. */
 const actingUser = (user: User, claims: InvocationPrincipalClaims): User =>
-  claims.credential_kind === "oauth" ? oauthActingUser(user, claims.scopes, "write") : user;
+  claims.credential_kind === "oauth" ? oauthActingUser(user, claims.scopes ?? [], "write") : user;
 
 export const resolveInvocationAuthority = async (
   claims: InvocationPrincipalClaims,
   query: typeof sql = sql,
 ): Promise<ResolvedInvocationAuthority | null> => {
+  const scopes = [...(claims.scopes ?? [])];
   // A visibility proof exists only while this exact mandate's resource delivery is claimed.
   // It permits the ordinary reader, never a workload execution or an Action.
   if (claims.workload_event) {
-    if (
-      claims.credential_kind !== "mandate" ||
-      !claims.mandate_id ||
-      !claims.mandate_revision ||
-      !claims.workload_id ||
-      claims.scopes.length
-    )
+    if (claims.credential_kind !== "mandate" || !claims.mandate_id || !claims.mandate_revision || !claims.workload_id || scopes.length)
       return null;
     const [delivery] = await query<{ id: string }[]>`SELECT delivery.id FROM events.app_deliveries delivery
       JOIN events.app_subscriptions subscription ON subscription.id=delivery.subscription_id
@@ -177,7 +172,7 @@ export const resolveInvocationAuthority = async (
       !claims.mandate_revision ||
       !claims.workload_id ||
       (!claims.workload_run && !claims.workload_event) ||
-      claims.scopes.length !== 0
+      scopes.length !== 0
     )
       return null;
   }
@@ -215,12 +210,12 @@ export const resolveInvocationAuthority = async (
         kind: "user",
         user,
         delegation,
-        ...(claims.credential_kind === "oauth" ? { oauthScopes: [...claims.scopes] } : {}),
+        ...(claims.credential_kind === "oauth" ? { oauthScopes: scopes } : {}),
         ...(app ? { sessionKind: "app" as const } : {}),
       },
       accessSubject: { type: "user", userId: user.id },
       credentialKind: "invocation",
-      scopes: [...claims.scopes],
+      scopes,
     };
   }
 
@@ -267,7 +262,7 @@ export const resolveInvocationAuthority = async (
       !claims.mandate_revision ||
       claims.workload_type !== "code.version" ||
       !claims.workload_id ||
-      claims.scopes.length !== 0
+      scopes.length !== 0
     )
       return null;
   }
@@ -295,7 +290,8 @@ export const resolveInvocationAuthority = async (
     // Legacy app resolvers intersect their live grants with actor.scopes. The mandate
     // replaces credential scopes for Code; project only a non-admin compatibility ceiling.
     // Signed claims and RequestAuthority.scopes stay empty. This grants no resource access.
-    scopes: serviceAccount.kind === "code" ? ["read", "write"] : [...claims.scopes],
+    scopes: serviceAccount.kind === "code" ? ["read", "write"] : scopes,
+    ...(claims.scopes === null ? { unscoped: true as const } : {}),
     credentialId: claims.credential_id ?? null,
     oauthClientId: claims.oauth_client_id ?? null,
     credentialExpiresAt: new Date(credentialExpiresAt).toISOString(),
@@ -304,5 +300,5 @@ export const resolveInvocationAuthority = async (
   const accessSubject: AccessSubject = delegatedUser
     ? { type: "user", userId: delegatedUser.id, delegatedByServiceAccountId: serviceAccount.id }
     : { type: "service_account", serviceAccountId: serviceAccount.id };
-  return { actor, accessSubject, credentialKind: "invocation", scopes: [...claims.scopes] };
+  return { actor, accessSubject, credentialKind: "invocation", scopes };
 };

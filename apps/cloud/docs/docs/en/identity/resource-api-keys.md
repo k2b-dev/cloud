@@ -44,6 +44,85 @@ A resource API key gives an integration access to one application resource.
 Each create, list, and revoke route requires a user-backed actor with `admin`
 permission on that resource.
 
+Every key has an account of its own, which carries the name of the key. The key
+has no scopes. What it may do stands only in the grant of its account, so a
+person sees and changes it where they manage access to the resource.
+
+`createServiceAccountWithKey()` creates the account, the key and the first grant
+in one transaction. If one step fails, nothing remains:
+
+```ts
+const created = await serviceAccountCredentials.createServiceAccountWithKey({
+  owner: {
+    type: "resource",
+    appId: "inventory",
+    resourceType: "item",
+    resourceId: item.id,
+    actor: user,
+    accessSubject: { type: "user", userId: user.id },
+    authorize: (db) => requireItemManager(db, item.id, user),
+    grant: (db, account) => grantItemAccess(db, item.id, account.id, "write"),
+  },
+  name: "Warehouse sync",
+  expiresAt: "2027-01-01T00:00:00.000Z",
+});
+
+if (!created.ok) return created;
+```
+
+| Input | Required | Meaning |
+| --- | --- | --- |
+| `appId`, `resourceType`, `resourceId` | Yes | The resource that owns the account |
+| `actor` | Yes | The person who creates the key, for the audit log |
+| `accessSubject` | Yes | The subject whose access to the resource counts |
+| `authorize(db)` | Yes | Checks that the caller may manage the resource |
+| `grant(db, account)` | No | Writes the first grant into the table of your application. Omit it when belonging to the resource is the right, as for a source of measurements |
+| `name` | Yes | Name of the account and of its key |
+| `expiresAt` | No | ISO timestamp or `null` |
+
+`authorize` and `grant` run inside the transaction. Use the connection they
+receive, return a `Result`, and call no other application and no network there.
+Cloud locks accounts and people first, so lock the resource in `authorize`.
+If another change holds the accounts for too long, the call throws
+`AccessMutationBusyError`, and the route answers with `409`. The caller can try
+again.
+
+The raw key is returned once. Never log it.
+
+To change the key, replace it. The old key is refused from the next request on,
+its live connections end, and the account keeps every grant:
+
+```ts
+const replaced = await serviceAccountCredentials.replaceApiKey({
+  credentialId,
+  owner: {
+    type: "resource",
+    appId: "inventory",
+    resourceType: "item",
+    resourceId: item.id,
+    actor: user,
+    accessSubject: { type: "user", userId: user.id },
+    authorize: (db) => requireItemManager(db, item.id, user),
+  },
+});
+```
+
+An account has one valid key. A second one is refused, and of two replacements at
+the same time only one succeeds.
+
+> **Read the permission from the grant, not from scopes.**
+>
+> `actor.scopes` is an empty list for a key without scopes, so code that looks
+> for `"write"` there refuses the key. Check requests with a
+> [permission context](/en/docs/identity/permission-context) before you create
+> such keys.
+
+## Share one account between keys
+
+`createResourceApiToken()` creates a key with scopes at an account that several
+keys share. Applications that compare scopes by name still use it. For a new
+application, use `createServiceAccountWithKey()`.
+
 Provision one `resource_bound` account for the resource's keys in the application's serialized
 resource lifecycle:
 
@@ -82,8 +161,7 @@ Grant the service-account principal a stable maximum permission through the
 application's resource adapter. For example, grant `admin` when this
 integration family may create read, write, or admin keys.
 
-Several keys can share the account. Each key scope can only lower the stable
-grant. Creating or revoking a key does not reconcile the grant.
+Each key scope can only lower the stable grant. Creating or revoking a key does not reconcile the grant.
 
 Before creating a key, load the selected account and verify its exact binding:
 
@@ -128,6 +206,8 @@ if (!created.ok) return created;
 The raw token is returned once. Later list operations return metadata and the
 token prefix.
 
+## List and revoke keys
+
 List keys with resource filters:
 
 ```ts
@@ -143,9 +223,10 @@ const page = await serviceAccountCredentials.listOverview({
 });
 ```
 
-Map each credential's scopes to one `PermissionLevel` before returning it to
-`ResourceApiKeys`. Use the highest recognized value: `admin`, then `write`,
-then `read`, otherwise `none`.
+Give each key one `PermissionLevel` before returning it to `ResourceApiKeys`. For
+a key without scopes (`scopes` is `null`), this is the grant of its account. For
+a key with scopes, use the highest recognized value: `admin`, then `write`, then
+`read`, otherwise `none`.
 
 Before revoking a credential, load its overview and verify that it belongs to
 the requested resource. `revoke()` only checks the credential ID and current
@@ -178,13 +259,14 @@ Revocation disables the secret. It does not remove the service account or its
 resource grant.
 
 Every request made with the key must match its exact `appId`, `resourceType`,
-and `resourceId`. Resolve the service-account grant and cap it with the
-credential scope. Scopes never create access.
+and `resourceId`. Resolve the service-account grant. For a key with scopes, cap
+it with them. Scopes never create access.
 
 Your application can also receive the key of a resource of another application,
 because [app access](/en/docs/identity/app-access) does not depend on the
 binding. Compare `appId` before you use `resourceId`, and require a person with
-`auth.requireUser()` for personal data.
+`auth.requireUser()` for personal data. This applies to a key with scopes. A key
+without scopes enters only the application that owns the resource.
 
 Use the canonical
 [resource-credential authorization recipe](/en/docs/identity/authorization#limit-resource-bound-credentials)

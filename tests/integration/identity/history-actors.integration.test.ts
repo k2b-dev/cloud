@@ -78,18 +78,16 @@ suiteFor(
       INSERT INTO auth.service_accounts (name, kind, delegated_user_id) VALUES (${name}, 'user_delegated', ${personId}::uuid) RETURNING id`;
     return account!.id;
   };
-  const keyOf = async (personId: string) => {
+  const keyOf = async (personId: string, name = "Backup script") => {
     const created = await serviceAccountCredentials.createUserApiToken({
       user: await load(personId),
       browserSignIn: await createTestBrowserSignIn(personId),
-      name: "Backup script",
+      name,
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     });
     if (!created.ok) throw new Error(created.error.message);
-    const accountId = created.data.credential.serviceAccountId;
-    // The name that every key gives its own account with #7054.
-    await sql`UPDATE auth.service_accounts SET name = 'Backup script' WHERE id = ${accountId}::uuid`;
-    return { accountId, headers: { authorization: `Bearer ${created.data.token}` } };
+    const { id, serviceAccountId } = created.data.credential;
+    return { id, accountId: serviceAccountId, headers: { authorization: `Bearer ${created.data.token}` } };
   };
   const browserOf = async (personId: string) => ({
     cookie: `session_token=${await createTestSession(personId)}`,
@@ -191,8 +189,6 @@ suiteFor(
 
   let anna = "";
   beforeAll(async () => {
-    // With #7054 each key of a person has an account of its own, and names may repeat.
-    await sql`DROP INDEX auth.uniq_service_accounts_user_delegated`;
     anna = await createPerson("Anna Berger");
     for (const id of ["core", FIRST, SECOND])
       await appRegistry().upsert({
@@ -243,6 +239,44 @@ suiteFor(
     );
     expect(signIn).toBeDefined();
     expect(signIn!.actor).not.toHaveProperty("account");
+  });
+
+  test("each key of a person has its own name, which stays after the key is replaced and after it ends", async () => {
+    const mia = await createPerson("Mia Muster");
+    // The one account that all keys of a person shared before.
+    const shared = await ownAccount(mia, "Personal API keys");
+    const [backup, report] = [await keyOf(mia, "Backup script"), await keyOf(mia, "Monthly report")];
+    expect(new Set([shared, backup.accountId, report.accountId]).size).toBe(3);
+    const wrote = async (action: string, headers: Record<string, string>) => {
+      work = async () => {
+        await write(action);
+        return null;
+      };
+      return (await get(headers)).status;
+    };
+    expect(await wrote("test.history.report", report.headers)).toBe(200);
+    expect(await wrote("test.history.before", backup.headers)).toBe(200);
+    const user = await load(mia);
+    const replaced = await serviceAccountCredentials.replaceApiKey({
+      credentialId: backup.id,
+      owner: { type: "person", user, browserSignIn: await createTestBrowserSignIn(mia) },
+    });
+    if (!replaced.ok) throw new Error(replaced.error.message);
+    expect(await wrote("test.history.refused", backup.headers)).toBe(401);
+    expect(await wrote("test.history.after", { authorization: `Bearer ${replaced.data.token}` })).toBe(200);
+    const shown = async () => {
+      for (const action of ["test.history.before", "test.history.after"]) {
+        expect((await entry(action)).actor).toMatchObject({ userId: mia, account: { kind: "service_account", id: backup.accountId } });
+        expect(await read(action)).toBe("Mia Muster via Backup script");
+      }
+      expect((await entry("test.history.report")).actor.account).toEqual({ kind: "service_account", id: report.accountId });
+      expect(await read("test.history.report")).toBe("Mia Muster via Monthly report");
+    };
+    await shown();
+    for (const credentialId of [replaced.data.credential.id, report.id])
+      expect((await serviceAccountCredentials.revokeForDelegatedUser({ credentialId, user })).ok).toBe(true);
+    expect((await serviceAccounts.get({ id: backup.accountId }))?.status).toBe("disabled");
+    await shown();
   });
 
   test("a key of an object and of the organization: the account alone, although a person created it", async () => {
@@ -592,7 +626,6 @@ suiteFor(
     const add = (id: string, name: string, remove: (id: string) => Promise<unknown>) => ways.push({ id, name, remove: () => remove(id) });
     const bySql = (id: string) => sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
     add(await ownAccount(anna, "Nightly key"), "Anna Berger via Nightly key", bySql);
-    add(await ownAccount(anna, "Nightly key"), "Anna Berger via Nightly key", (id) => serviceAccounts.delete({ id }));
     add(await createAccount("standalone", "Old warehouse"), "Old warehouse", (id) => serviceAccounts.delete({ id }));
     add(await createAccount("standalone", "Older warehouse"), "Older warehouse", bySql);
     add(object, "Of an object", () => serviceAccounts.deleteForResource({ appId: FIRST, resourceType: "box", resourceId }));

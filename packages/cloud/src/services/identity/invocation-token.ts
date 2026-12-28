@@ -68,10 +68,12 @@ const InvocationPayloadBaseSchema = z
     credential_id: BoundedIdentifierSchema.optional(),
     oauth_client_id: z.string().min(1).max(200).optional(),
     credential_expires_at: z.iso.datetime().optional(),
+    /** `null` only for an API key without scopes of its own. An older application refuses such a call. */
     scopes: z
       .array(ScopeSchema)
       .max(100)
-      .refine((scopes) => new Set(scopes).size === scopes.length, "Scopes must be unique"),
+      .refine((scopes) => new Set(scopes).size === scopes.length, "Scopes must be unique")
+      .nullable(),
     op: OperationSchema,
     schema_hash: SchemaHashSchema,
     ver: z.literal(CLOUD_INVOCATION_PROTOCOL_VERSION),
@@ -124,8 +126,11 @@ const validateInvocationClaims = (claims: z.infer<typeof InvocationPayloadBaseSc
   if (claims.session_kind && claims.credential_kind !== "session") {
     context.addIssue({ code: "custom", message: "Only a session invocation has a session kind" });
   }
-  if (claims.credential_kind === "session" && claims.scopes.length > 0) {
+  if (claims.credential_kind === "session" && claims.scopes?.length) {
     context.addIssue({ code: "custom", message: "A session invocation cannot carry credential scopes" });
+  }
+  if (claims.credential_kind !== "api_key" && claims.scopes === null) {
+    context.addIssue({ code: "custom", message: "Only an API-key invocation can be without scopes" });
   }
   if (claims.credential_kind === "api_key" && !claims.credential_id) {
     context.addIssue({ code: "custom", message: "An API-key invocation requires credential provenance" });

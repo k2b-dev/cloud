@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess, revokeMailboxAccess } from "./access";
@@ -476,6 +477,61 @@ suite("mail collaboration backend", () => {
     const outsiderRead = await listActivity({ context: outsiderContext, mailboxId });
     expect(outsiderRead.ok).toBe(false);
   }, 30_000);
+
+  test("the API keys of one person edit and delete each other's comments, another person's key does not", async () => {
+    const keyOf = async (user: typeof owner): Promise<MailRequestContext> => {
+      const account = await serviceAccounts.createUserDelegated({ name: `${user.displayName} key`, delegatedUserId: user.id });
+      const delegatedUser = await accounts.users.get({ id: user.id });
+      if (!account.ok || !delegatedUser) throw new Error("Missing personal key fixture");
+      return {
+        actor: {
+          kind: "service_account",
+          serviceAccount: account.data,
+          delegatedUser,
+          scopes: [],
+          unscoped: true,
+          credentialId: account.data.id,
+        },
+        accessSubject: { type: "user", userId: user.id },
+        requestId: `mail-comment-${account.data.id}`,
+      };
+    };
+    const [first, second, stranger] = [await keyOf(owner), await keyOf(owner), await keyOf(outsider)];
+    const access = await grantMailboxAccess({
+      context: ownerContext,
+      mailboxId,
+      principal: { type: "user", userId: outsider.id },
+      permission: "write",
+    });
+    if (!access.ok) throw new Error(access.error.message);
+    accessIds.push(access.data.id);
+    try {
+      const target = { mailboxId, conversationId };
+      const created = await createConversationComment({ ...target, context: first, input: { body: "Called back" } });
+      if (!created.ok) throw new Error(created.error.message);
+      const comment = { ...target, commentId: created.data.id };
+      const canEdit = async (context: MailRequestContext) => {
+        const listed = await listConversationComments({ ...target, context, order: "newest" });
+        return listed.ok ? listed.data.items.find((item) => item.id === created.data.id)?.canEdit : null;
+      };
+      if (first.actor.kind !== "service_account") throw new Error("Missing key");
+      await serviceAccounts.setStatus({ id: first.actor.serviceAccount.id, status: "disabled" });
+      expect([await canEdit(second), await canEdit(stranger), await canEdit(ownerContext)]).toEqual([true, false, false]);
+      const edit = (context: MailRequestContext) =>
+        updateConversationComment({ ...comment, context, input: { body: "Called back twice", expectedRevision: 1 } });
+      expect(await edit(stranger)).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(await edit(second)).toMatchObject({ ok: true, data: { body: "Called back twice", canEdit: true } });
+      // The history names the key that acted, the comment still the one that wrote it.
+      const editors = await sql<{ editor_id: string }[]>`SELECT editor_id FROM mail.conversation_comment_versions
+        WHERE comment_id = ${created.data.id}::uuid ORDER BY revision`;
+      expect(editors.map((row) => row.editor_id)).toEqual(
+        [first, second].map(({ actor }) => (actor.kind === "service_account" ? actor.serviceAccount.id : "")),
+      );
+      expect(await deleteConversationComment({ ...comment, context: second, input: { expectedRevision: 2 } })).toMatchObject({ ok: true });
+    } finally {
+      await revokeMailboxAccess({ context: ownerContext, mailboxId, accessId: access.data.id });
+    }
+  });
 
   test("keeps editable summaries on an independent optimistic revision", async () => {
     const initial = await getConversationSummary({ context: writerContext, mailboxId, conversationId });

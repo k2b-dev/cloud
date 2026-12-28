@@ -5,10 +5,57 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Deprecations and migrations
+
+## New API keys have no scopes
+
+A key that a person creates for themselves, and a new **Full access** key of an
+agent, has no scopes of its own. Only the access of its account limits it. Keys
+from before keep their scopes and their rights, and there is no manual step.
+
+- **Your application compares scopes by name.** It refuses such a key, because
+  `actor.scopes` is an empty list. Use a
+  [permission context](/en/docs/identity/permission-context), or check
+  `actor.unscoped`.
+- **Your application reads `serviceAccountCredentials` from
+  `@k2b/cloud/services`.** `scopes` can now be `null`. This means "no limit", while
+  an empty list allows nothing outside the key of a person.
+- **Your application looks up the account of a person's API keys.** A person now
+  has one account for each new key. `serviceAccounts.getUserDelegated()` and
+  `serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount()` are gone.
+  `serviceAccounts.delete()` refuses such an account.
+- **Your application searches for accounts.** `GET /api/accounts/entities` and
+  `accountsAppService.entity.list()` no longer return the accounts of personal
+  keys, because their names are private. Only administrators get them, when they
+  ask for the kind `user_delegated`. See
+  [Discover principals safely](/en/docs/identity/authorization#discover-principals-safely).
+- **Your application stores which account made something.** Personal keys of the
+  same person have different accounts now. Compare with
+  `serviceAccounts.ownIds()` or `serviceAccounts.ownIdsSql()`, so that a second key
+  still reaches it. See
+  [What the keys of one person share](/en/docs/identity/service-accounts#what-the-keys-of-one-person-share).
+- **Your application stores a caller and builds it again later.** An empty list
+  of scopes still allows nothing. Store as well that the key had no limit, or read
+  the key again.
+- **You update an installation.** Update Core and the applications together. An
+  application with an older `@k2b/cloud` refuses new keys. After a person has a
+  second key, an older Core does not start on this database, because it wants to
+  allow one account per person again.
+- **You replace the key of an agent.** In Spaces, Notebooks and Grids, a new key
+  opens a single object with the access of the agent, but lists, search and AI
+  tools refuse it until these applications are changed. The same is true for live
+  updates in Spaces and Grids, and for imports and exports in Grids. In Grids and
+  Pulse it cannot create a base. Use an OAuth client or an existing key there.
+- **You replace a personal key.** The new key reaches what the old one made, with
+  two exceptions in Grids: only the key that confirmed a permanent removal can
+  retry it, and only the key that began a file upload can finish it. An older key
+  with fewer rights does not get the stored result of a request that a stronger
+  key made.
+
+See [Agents](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
 
 ## Service accounts name their owner
 

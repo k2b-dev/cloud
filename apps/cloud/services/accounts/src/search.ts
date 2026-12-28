@@ -4,17 +4,15 @@ import { err, fail, ok } from "@k2b/stdlib";
 
 import { accountsSearchMessages } from "./search-messages";
 
-type FoundServiceAccount = { id: string; name: string; kind: string; delegatedUserId: string | null };
+type FoundServiceAccount = { id: string; name: string; kind: string };
 
 /**
- * Where a found service account opens: an agent or an API key account in its record, a person's own key at the person,
- * any other kind (such as a Code account) in the account list searched by its name.
+ * Where a found service account opens: an agent or an API key account in its record, any other kind (such as a Code
+ * account) in the account list searched by its name. The directory never returns the account of a personal key here.
  */
 export const serviceAccountHref = (account: FoundServiceAccount): string => {
   if (account.kind === "agent" || account.kind === "standalone" || account.kind === "resource_bound")
     return `/app/accounts/users/${encodeURIComponent(account.id)}`;
-  if (account.kind === "user_delegated" && account.delegatedUserId)
-    return `/app/accounts/users/${encodeURIComponent(account.delegatedUserId)}`;
   const params = new URLSearchParams({ q: account.name });
   return `/app/accounts/users?${params}`;
 };

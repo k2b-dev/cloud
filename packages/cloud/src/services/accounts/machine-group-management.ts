@@ -1,6 +1,7 @@
 import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 
+import { signedInScopes } from "../../server/credential-scope";
 import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
 import { err, fail, ok, type Result } from "../../server/services";
 import { audit } from "../audit";
@@ -33,7 +34,7 @@ export async function mutateMachineGroupMember(params: {
   if (
     actor.delegatedUser ||
     !["standalone", "agent"].includes(actor.serviceAccount.kind) ||
-    !actor.scopes.some((scope) => scope === "write" || scope === "admin") ||
+    !(actor.scopes.some((scope) => scope === "write" || scope === "admin") || signedInScopes({ actor, scopes: actor.scopes }) === null) ||
     !unexpired(actor.credentialExpiresAt) ||
     (!actor.credentialId && (!actor.oauthClientId || !actor.credentialExpiresAt))
   )
@@ -52,7 +53,7 @@ export async function mutateMachineGroupMember(params: {
       const [credential] = await db<{ expires_at: Date | null }[]>`SELECT expires_at FROM auth.service_account_credentials
         WHERE id = ${actor.credentialId}::uuid AND service_account_id = ${actor.serviceAccount.id}::uuid
           AND status = 'active' AND (expires_at IS NULL OR expires_at > clock_timestamp())
-          AND scopes && ARRAY['write','admin']::text[] FOR SHARE`;
+          AND (scopes IS NULL OR scopes && ARRAY['write','admin']::text[]) FOR SHARE`;
       allowed = Boolean(credential);
       storedExpiration = credential?.expires_at ?? null;
     } else if (allowed) {

@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/contracts";
 import { ok } from "@k2b/cloud/server";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { z } from "zod";
 import { ALERT_CHECKS_PER_HOUR, ALERT_MAX_EXECUTION_MS } from "../alert-contracts";
 import { prepareSql, SqlInputError } from "../sql-params";
@@ -36,7 +37,11 @@ type RunBaseSqlInput = BaseSqlInput & {
   via: "api" | "capability" | "sources";
   runId?: string;
 };
-const actorKey = (actor: RequestActor) => (actor.kind === "user" ? `user:${actor.user.id}` : `service_account:${actor.serviceAccount.id}`);
+/** Who may cancel a query. The API keys of one person share it. */
+const actorKey = async (actor: RequestActor) =>
+  actor.kind === "user"
+    ? `user:${actor.user.id}`
+    : `service_account:${(await serviceAccounts.ownIds({ kind: "service_account", id: actor.serviceAccount.id }))[0]}`;
 const running = new Map<string, AbortController>();
 export const sqlFailure = (error: unknown): Extract<SqlServiceResult<never>, { ok: false }> => {
   if (error instanceof SqlError) return { ok: false, error: error.resultError() };
@@ -88,7 +93,7 @@ export const runBaseSql = async (input: RunBaseSqlInput): Promise<SqlServiceResu
   try {
     return await executeBaseSql(await authorizedBase(input), {
       ...input,
-      ownerKey: actorKey(input.actor),
+      ownerKey: await actorKey(input.actor),
       countQuota: input.via === "api" || input.via === "capability",
     });
   } catch (error) {
@@ -226,7 +231,7 @@ export const cancelBaseSql = async (input: BaseSqlInput & { runId: string }): Pr
   try {
     const base = await authorizedBase(input);
     if (!z.uuid().safeParse(input.runId).success) throw new SqlError("SQL_ERROR", "runId must be a UUID");
-    if (!(await sqlAdmission.cancel(base.id, input.runId, actorKey(input.actor))))
+    if (!(await sqlAdmission.cancel(base.id, input.runId, await actorKey(input.actor))))
       throw new SqlError("NO_READ_ACCESS", "Only the query's own actor can cancel it");
     running.get(`${base.id}:${input.runId}`)?.abort();
     await sqlRunner.kill(base.id, input.runId);

@@ -92,6 +92,12 @@ export const nestedInvocationLeases = {
   },
 };
 
+/** A key that got scopes meanwhile, or lost them, is another limit. */
+const sameScopes = (claimed: readonly string[] | null, current: readonly string[] | null): boolean =>
+  claimed === null || current === null
+    ? claimed === current
+    : claimed.length === current.length && claimed.every((scope) => current.includes(scope));
+
 /** Recheck the source's revocation coordinates; no reusable credential is stored. */
 export const isNestedSourceCurrent = async (
   proof: RequestCredentialProof,
@@ -113,8 +119,7 @@ export const isNestedSourceCurrent = async (
       credential.status === "active" &&
       credential.serviceAccountId === parent.sub &&
       (!credential.expiresAt || Date.parse(credential.expiresAt) > Date.now()) &&
-      parent.scopes.length === credential.scopes.length &&
-      parent.scopes.every((scope) => credential.scopes.includes(scope))
+      sameScopes(parent.scopes, credential.scopes)
     );
   }
   if (typeof proof.payload.exp !== "number" || proof.payload.exp * 1000 <= Date.now()) return false;
@@ -123,7 +128,7 @@ export const isNestedSourceCurrent = async (
     !!current &&
     current.kind === parent.principal_type &&
     (current.kind === "user" ? current.user.id : current.serviceAccount.id) === parent.sub &&
-    parent.scopes.every((scope) => current.scopes.includes(scope))
+    (parent.scopes?.every((scope) => current.scopes.includes(scope)) ?? false)
   );
 };
 

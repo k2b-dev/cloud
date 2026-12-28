@@ -58,13 +58,42 @@ export const machineActor = (actor: RequestActor) =>
 export function filesScope(actor: RequestActor): PermissionLevel {
   return actorCredentialScopeCeiling(actor, "filesv2");
 }
+/**
+ * Files stores nothing for an object or an app: no storage, favorites, recent files, shares or templates. Its key may
+ * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it. An account that does
+ * not say who owns it gets nothing either.
+ */
+export const hasNoStorage = (actor: RequestActor): boolean => {
+  if (actor.kind !== "service_account") return false;
+  const { owner, managedBy } = actor.serviceAccount;
+  if (managedBy?.appId === "core" && managedBy.for?.type === "core.code") return false;
+  return owner?.kind !== "person" && owner?.kind !== "organization";
+};
+
 export async function currentMachine(actor: RequestActor) {
   if (actor.kind !== "service_account" || !machineActor(actor) || actor.delegatedUser) throw new FilesError("forbidden", 403);
   return currentCredential(actor);
 }
+/**
+ * The caller of a link that was issued earlier, checked against its live account and key. The link stores a key without
+ * scopes as an empty list, so whether the key sets no limit comes from the key itself.
+ */
+export async function currentLinkActor(
+  stored: Omit<Extract<RequestActor, { kind: "service_account" }>, "unscoped">,
+): Promise<Extract<RequestActor, { kind: "service_account" }>> {
+  await currentCredential(stored);
+  const credential =
+    stored.credentialId && stored.scopes.length === 0 ? await serviceAccountCredentials.getOverview({ id: stored.credentialId }) : null;
+  return credential?.scopes === null ? { ...stored, unscoped: true } : stored;
+}
 export async function currentCredential(actor: Extract<RequestActor, { kind: "service_account" }>) {
   const account = await serviceAccounts.get({ id: actor.serviceAccount.id });
-  if (!account || account.status !== "active" || account.kind !== actor.serviceAccount.kind || account.kind === "resource_bound")
+  if (
+    !account ||
+    account.status !== "active" ||
+    account.kind !== actor.serviceAccount.kind ||
+    hasNoStorage({ ...actor, serviceAccount: account })
+  )
     throw new FilesError("forbidden", 403);
   if (account.kind === "user_delegated" && (!actor.delegatedUser || account.delegatedUserId !== actor.delegatedUser.id))
     throw new FilesError("forbidden", 403);
@@ -85,7 +114,7 @@ export async function currentCredential(actor: Extract<RequestActor, { kind: "se
       credential.serviceAccountId !== account.id ||
       credential.status !== "active" ||
       (credential.expiresAt && Date.parse(credential.expiresAt) <= Date.now()) ||
-      actor.scopes.some((scope) => !credential.scopes.includes(scope))
+      actor.scopes.some((scope) => !credential.scopes?.includes(scope))
     )
       throw new FilesError("forbidden", 403);
   }
@@ -467,7 +496,7 @@ export async function readTransferTicket(token: string) {
       (!delegatedUser || (delegatedUser.accountExpires && Date.parse(delegatedUser.accountExpires) <= Date.now()))
     )
       throw new FilesError("forbidden", 403);
-    const machine: Extract<RequestActor, { kind: "service_account" }> = {
+    actor = await currentLinkActor({
       kind: "service_account",
       serviceAccount: account,
       delegatedUser,
@@ -475,9 +504,7 @@ export async function readTransferTicket(token: string) {
       credentialId: ticket.credential_id,
       oauthClientId: ticket.oauth_client_id,
       credentialExpiresAt: ticket.credential_expires_at?.toISOString() ?? null,
-    };
-    await currentCredential(machine);
-    actor = machine;
+    });
   }
   const payload: unknown = await secrets.decrypt(ticket.payload);
   // Encrypted, application-generated values only; never accept a caller-selected upstream URL.

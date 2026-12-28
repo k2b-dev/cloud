@@ -378,8 +378,8 @@ COMMIT;
 ## New machine credentials
 
 New standalone and agent API keys created with `access: "full"` and omitted
-`scopes` act as their account. Issuance stores `read`, `write`, and `admin`;
-resource grants still limit every operation. Explicit scopes remain accepted
+`scopes` act as their account. They have no scopes of their own, so only
+resource grants limit an operation. Explicit scopes remain accepted
 but are deprecated for new keys. Existing keys are unchanged, including empty
 scope lists. Replace a limited key by issuing a new one and revoking the old
 one. New OAuth clients created with `cld admin agents create` include `admin`;

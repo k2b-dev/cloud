@@ -6,6 +6,7 @@ import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.tes
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
+import { signedInLimit } from "../../../../../../scripts/fixtures/personal-api-keys";
 import { KeptConversationExportSchema, MAX_CONVERSATION_ACTION_MESSAGES } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "./access";
@@ -185,7 +186,7 @@ suite("Mail conversation keeps", () => {
           createdAt: "2026-10-09T10:00:00.000Z",
         },
         delegatedUser: kind === "user_delegated" ? user : null,
-        scopes: personal?.ok ? personal.data.credential.scopes : ["mail:admin"],
+        ...signedInLimit(personal?.ok ? personal.data.credential : { scopes: ["mail:admin"] }),
         credentialId: personal?.ok ? personal.data.credential.id : null,
         credentialExpiresAt: personal?.ok ? personal.data.credential.expiresAt : null,
       },

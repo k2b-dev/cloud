@@ -1,6 +1,7 @@
 import type { User } from "../contracts/shared";
 import { originalSignIn } from "../services/identity/invocation-authority";
 import { serviceAccountAccess } from "../services/service-accounts";
+import { signedInScopes } from "./credential-scope";
 import type { RequestAuthority } from "./middleware/auth";
 
 /**
@@ -74,8 +75,10 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
     const signIn = originalSignIn(authority);
     const mobile = signedInWith === "session" && actor.kind === "user" && actor.sessionKind === "app";
     const keyId = actor.kind === "service_account" ? actor.credentialId : null;
-    // A key that acts with the full rights of its person carries no scopes.
-    const unlimited = signedInWith === "session" || (signedInWith === "api_key" && access === "owner" && authority.scopes.length === 0);
+    // A key from before that acts with the full rights of its person says "no limit" with an empty list.
+    const scopes = signedInScopes(authority);
+    const unlimited =
+      signedInWith === "session" || scopes === null || (signedInWith === "api_key" && access === "owner" && scopes.length === 0);
     credential = {
       kind: mobile ? "mobile" : signedInWith,
       id: (signedInWith === "oauth" ? signIn.oauthClientId : keyId) ?? null,

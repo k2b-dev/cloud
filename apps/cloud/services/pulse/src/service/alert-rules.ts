@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
-import { isUniqueViolation } from "@k2b/cloud/services";
+import { isUniqueViolation, serviceAccounts } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type AlertRule, AlertThresholdSchema, type AlertThresholds } from "../alert-contracts";
 import { withShortId } from "../lib/short-id";
@@ -98,10 +98,17 @@ const get = async (input: BaseInput & { ruleId: string }): Promise<Result<AlertR
 };
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const actorId = (actor: RequestActor) => (actor.kind === "user" ? actor.user.id : actor.serviceAccount.id);
-const receiptKey = (input: BaseInput & { idempotencyKey?: string }, operation: string) =>
-  input.idempotencyKey === undefined
-    ? null
-    : digest([operation, input.actor.kind, actorId(input.actor), input.accessSubject, input.idempotencyKey]);
+const receiptKey = async (input: BaseInput & { idempotencyKey?: string }, operation: string) => {
+  if (input.idempotencyKey === undefined) return null;
+  // The API keys of one person share their receipts, so the oldest account stands for all of them.
+  const { kind } = input.actor;
+  const [actor] = await serviceAccounts.ownIds({ kind, id: actorId(input.actor) });
+  const subject =
+    input.accessSubject.type === "user" && input.accessSubject.delegatedByServiceAccountId
+      ? { ...input.accessSubject, delegatedByServiceAccountId: actor }
+      : input.accessSubject;
+  return digest([operation, kind, actor, subject, input.idempotencyKey]);
+};
 const idempotencyValid = (key: string | undefined) =>
   key === undefined || (key.trim().length > 0 && new TextEncoder().encode(key).length <= 200);
 const receipt = async <T>(db: typeof sql, baseId: string, key: string | null, hash: string): Promise<Result<T> | null> => {
@@ -141,7 +148,7 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
   }
   const params = Object.fromEntries(Object.entries(input.params ?? {}).sort(([a], [b]) => a.localeCompare(b)));
   const { baseId: target, scope } = authorized.data,
-    key = receiptKey(input, "save"),
+    key = await receiptKey(input, "save"),
     hash = digest([input.ruleId ?? null, input.expectedRevision ?? null, name, checked.sql, params, rule]);
   try {
     return await withShortId("alert_rule", (shortId) =>
@@ -207,7 +214,7 @@ const remove = async (input: BaseInput & { ruleId: string; expectedRevision: num
   if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1)
     return fail(err.badInput("expectedRevision is required for deletion"));
   const { baseId: target, scope } = authorized.data,
-    key = receiptKey(input, "delete"),
+    key = await receiptKey(input, "delete"),
     hash = digest([input.ruleId, input.expectedRevision]);
   return sql.begin(async (tx): Promise<Result<void>> => {
     await tx`SELECT id FROM pulse.bases WHERE id=${target}::uuid FOR UPDATE`;

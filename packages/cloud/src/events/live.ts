@@ -3,6 +3,7 @@ import { type Context, Hono } from "hono";
 import { upgradeWebSocket } from "hono/bun";
 import type { z } from "zod";
 import { userFromActor } from "../server/actor";
+import { signedInScopes } from "../server/credential-scope";
 import { credentialExpiresAt, guardAppAccessSocket, watchCredentialExpiry } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { rateLimit } from "../server/middleware/rate-limit";
@@ -58,13 +59,16 @@ export const startLiveOutbox = async (appId: string): Promise<(() => Promise<voi
 const viewerOf = <Env extends AuthContext>(c: Context<Env>): LiveViewer => {
   const accessSubject = c.get("accessSubject");
   const scopes = c.get("credentialScopes") ?? [];
+  const unscoped = signedInScopes({ actor: c.get("actor"), scopes }) === null;
   const principal = accessSubject.type === "user" ? `user:${accessSubject.userId}` : `service_account:${accessSubject.serviceAccountId}`;
   const credential =
     c.get("credentialKind") === "session"
       ? c.get("sessionKind") === "app"
         ? ":app"
         : ""
-      : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
+      : unscoped
+        ? ":unscoped"
+        : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
   return {
     id: `${principal}${credential}`,
     actor: c.get("actor"),

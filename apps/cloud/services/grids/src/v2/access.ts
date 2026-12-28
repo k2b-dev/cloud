@@ -58,9 +58,12 @@ const permissionFromCredentialScopes = (scopes: readonly string[]): PermissionLe
   if (scopes.includes("read") || scopes.includes("grids:read")) return "read";
   return "none";
 };
-/** A service account that does not act as its person is capped by its credential scopes; scopes never grant. */
-export const scopeCap = (actor: RequestActor): PermissionLevel =>
-  actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated"
+/**
+ * A service account that does not act as its person is capped by its credential scopes; scopes never grant. A stored job
+ * was admitted with the real limit of its key, so there a key without scopes sets none.
+ */
+export const scopeCap = (actor: RequestActor, storedJob = false): PermissionLevel =>
+  actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated" && !(storedJob && actor.unscoped)
     ? permissionFromCredentialScopes(actor.scopes)
     : "admin";
 
@@ -176,7 +179,9 @@ export const basePermissions = async (baseId: string, callers: readonly BaseIden
     },
     db,
   );
-  return callers.map((caller, n) => (boundElsewhere(caller.actor, baseId) ? "none" : lower(granted[n] ?? "none", scopeCap(caller.actor))));
+  return callers.map((caller, n) =>
+    boundElsewhere(caller.actor, baseId) ? "none" : lower(granted[n] ?? "none", scopeCap(caller.actor, "destruction" in caller)),
+  );
 };
 
 const accessRow = (): Required<AccessPrincipalColumns> => ({

@@ -1,5 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { codeAccountPresenter, type RequestActor } from "@k2b/cloud/server";
+import { serviceAccounts } from "@k2b/cloud/services";
+import type { SQL } from "bun";
 
 /**
  * Who did something in a base or whom a person field names, as the engine stores it: `account:<user id>`,
@@ -19,6 +21,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Identity that performed the request, independent of whose grants authorize it. */
 export const actorIdOf = (actor: RequestActor) =>
   actor.kind === "user" ? `account:${actor.user.id}` : `service_account:${actor.serviceAccount.id}`;
+
+/** Every identity whose things this actor may treat as its own: the accounts of one person's API keys share them. */
+export const ownActorIds = async (actor: RequestActor, db?: SQL): Promise<string[]> => {
+  const [kind = "", id = ""] = actorIdOf(actor).split(":");
+  return (await serviceAccounts.ownIds({ kind, id }, db)).map((own) => `${kind}:${own}`);
+};
 
 export type PersonRow = {
   id: string;

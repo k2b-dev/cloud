@@ -75,3 +75,28 @@ test("direct and forwarded credentials apply the same operation scope admission"
     }
   }
 });
+
+test("a key without scopes has no limit of its own; code that compares names still refuses it", () => {
+  for (const kind of ["user_delegated", "standalone", "agent", "resource_bound"] as const) {
+    expect(credentialScopeCeiling({ credentialKind: "api_key", accountKind: kind, scopes: null }, "demo")).toBe("admin");
+    const serviceAccount = { ...actor.serviceAccount, kind };
+    const unscoped: RequestActor = { ...actor, serviceAccount, delegatedUser: null, credentialId: "new-key", unscoped: true };
+    const authority: RequestAuthority = {
+      actor: unscoped,
+      accessSubject: { type: "service_account", serviceAccountId: serviceAccount.id },
+      credentialKind: "api_key",
+      scopes: [],
+    };
+    expect(unscoped.scopes).toEqual([]);
+    expect(actorCredentialScopeCeiling(unscoped, "demo")).toBe("admin");
+    expect(hasCredentialScope(authority, "demo", "write", "admin")).toBe(true);
+    // A limit that stands beside the fact wins.
+    expect(hasCredentialScope({ ...authority, scopes: ["read"] }, "demo", "write", "admin")).toBe(false);
+    expect(hasCredentialScope({ ...authority, actor: { ...unscoped, scopes: ["read"] }, scopes: ["read"] }, "demo", "write", "admin")).toBe(
+      false,
+    );
+  }
+  // Only an API key can be without scopes; every other sign-in without them opens nothing.
+  for (const kind of ["oauth", "mandate", "session"] as const)
+    expect(credentialScopeCeiling({ credentialKind: kind, accountKind: "standalone", scopes: null }, "demo")).toBe("none");
+});

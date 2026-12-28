@@ -20,6 +20,7 @@ import {
   requestCaller,
 } from "@k2b/cloud/server";
 import { type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import type { SQL } from "bun";
 import { type Context, Hono } from "hono";
 
 export function ownerCodeAccount(c: Context, owner: CloudResourceRef) {
@@ -115,6 +116,39 @@ const item = grantRule({
 export const requireItemPermission = (permissions: PermissionContext, id: string, required: Exclude<PermissionLevel, "none">) =>
   permissions.require(item, id, required, err.forbidden("Access denied"));
 
+type ItemKeyRequest = {
+  itemId: string;
+  actor: User;
+  /** Locks the item and checks that the caller may manage it. */
+  requireManager: (db: SQL, itemId: string, actor: User) => Promise<Result<void>>;
+};
+
+const itemKeyOwner = ({ itemId, actor, requireManager }: ItemKeyRequest) => ({
+  type: "resource" as const,
+  appId: "inventory",
+  resourceType: "item",
+  resourceId: itemId,
+  actor,
+  accessSubject: { type: "user" as const, userId: actor.id },
+  authorize: (db: SQL) => requireManager(db, itemId, actor),
+});
+
+export const createItemKeyWithAccount = (
+  input: ItemKeyRequest & {
+    name: string;
+    expiresAt?: string | null;
+    grantItemAccess: (db: SQL, itemId: string, serviceAccountId: string, permission: PermissionLevel) => Promise<Result<void>>;
+  },
+) =>
+  serviceAccountCredentials.createServiceAccountWithKey({
+    owner: { ...itemKeyOwner(input), grant: (db, account) => input.grantItemAccess(db, input.itemId, account.id, "write") },
+    name: input.name,
+    expiresAt: input.expiresAt,
+  });
+
+export const replaceItemKey = (input: ItemKeyRequest & { credentialId: string }) =>
+  serviceAccountCredentials.replaceApiKey({ credentialId: input.credentialId, owner: itemKeyOwner(input) });
+
 export const createItemApiKey = async (input: {
   itemId: string;
   serviceAccountId: string;
@@ -160,7 +194,8 @@ export const listItemApiKeys = async (itemId: string): Promise<Array<ServiceAcco
 
   return page.items.map(({ serviceAccount: _account, owner: _owner, ...key }) => ({
     ...key,
-    permission: permissionFromScopes(key.scopes),
+    // An account that several keys share belongs to keys with scopes.
+    permission: permissionFromScopes(key.scopes ?? []),
   }));
 };
 

@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { AccessUser, PermissionLevel } from "@k2b/cloud/server";
+import { serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type {
   ActorRef,
@@ -218,7 +219,16 @@ const decodeActivityCursor = (value: string | undefined): Result<string | null> 
 const parseMetadata = (value: Record<string, unknown> | string): Record<string, unknown> =>
   typeof value === "string" ? (JSON.parse(value) as Record<string, unknown>) : value;
 
-const actorIdentity = (context: MailRequestContext): { kind: CommentActorKind; id: string } => {
+type CommentActor = { kind: CommentActorKind; id: string };
+/** `ownIds`: under which ids the comments of this actor are stored. The API keys of one person share them. */
+type CommentReader = CommentActor & { ownIds: readonly string[] };
+
+const commentReader = async (context: MailRequestContext, db: SqlClient = sql): Promise<CommentReader> => {
+  const actor = actorIdentity(context);
+  return { ...actor, ownIds: await serviceAccounts.ownIds(actor, db) };
+};
+
+const actorIdentity = (context: MailRequestContext): CommentActor => {
   const actor = actorRefFromRequest(context);
   if (actor.kind === "user") return { kind: "user", id: actor.userId };
   if (actor.kind === "service_account") return { kind: "service_account", id: actor.serviceAccountId };
@@ -1169,17 +1179,17 @@ const commentColumns = (access?: MailboxAccess) => sql`
 
 const canMutateComment = (
   row: Pick<CommentRow, "author_kind" | "author_id" | "created_at" | "deleted_at">,
-  actor?: { kind: CommentActorKind; id: string },
+  actor?: CommentReader,
 ): boolean =>
   Boolean(
     actor &&
       !row.deleted_at &&
       row.author_kind === actor.kind &&
-      row.author_id === actor.id &&
+      actor.ownIds.includes(row.author_id) &&
       Date.now() - new Date(row.created_at).getTime() <= COMMENT_MUTATION_WINDOW_MS,
   );
 
-const mapComment = (row: CommentRow, actor?: { kind: CommentActorKind; id: string }): ConversationComment => {
+const mapComment = (row: CommentRow, actor?: CommentReader): ConversationComment => {
   const summary = row.summary_metadata;
   const canMutate = !summary && canMutateComment(row, actor);
   return {
@@ -1216,7 +1226,7 @@ const loadComment = async (params: {
   mailboxId: string;
   conversationId: string;
   commentId: string;
-  actor?: { kind: CommentActorKind; id: string };
+  actor?: CommentReader;
   access?: MailboxAccess;
 }): Promise<ConversationComment | null> => {
   const [row] = await params.db<CommentRow[]>`
@@ -1243,7 +1253,7 @@ export const getConversationComment = async (params: {
   if (!allowed.ok) return allowed;
   const visible = await requireVisibleConversation(allowed.data, params.conversationId);
   if (!visible.ok) return visible;
-  const comment = await loadComment({ db: sql, ...params, actor: actorIdentity(params.context), access: allowed.data });
+  const comment = await loadComment({ db: sql, ...params, actor: await commentReader(params.context), access: allowed.data });
   return comment ? ok(comment) : fail(err.notFound("Comment"));
 };
 
@@ -1270,7 +1280,7 @@ const lockCommentForMutation = async (params: {
   conversationId: string;
   commentId: string;
   expectedRevision: number;
-  actor: { kind: CommentActorKind; id: string };
+  actor: CommentReader;
   action: "edit" | "delete";
 }): Promise<Result<MutableCommentRow>> => {
   const [comment] = await params.db<MutableCommentRow[]>`
@@ -1294,7 +1304,7 @@ const lockCommentForMutation = async (params: {
   if (comment.deleted_at)
     return fail(err.badInput(params.action === "edit" ? "Deleted comments cannot be edited" : "Comment is already deleted"));
   if (Number(comment.revision) !== params.expectedRevision) return fail(err.conflict("Comment was changed by another collaborator"));
-  const owner = comment.author_kind === params.actor.kind && comment.author_id === params.actor.id;
+  const owner = comment.author_kind === params.actor.kind && params.actor.ownIds.includes(comment.author_id);
   if (!owner) return fail(err.forbidden(`Only the comment author can ${params.action} this comment`));
   if (Date.now() - new Date(comment.created_at).getTime() > COMMENT_MUTATION_WINDOW_MS) {
     return fail(err.forbidden(`Comments can only be ${params.action === "edit" ? "edited" : "deleted"} within 10 minutes`));
@@ -1344,7 +1354,7 @@ export const listConversationComments = async (params: {
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const cursorRow = pageRows.at(-1);
-  const actor = actorIdentity(params.context);
+  const actor = await commentReader(params.context);
   const items = pageRows.map((row) => mapComment(row, actor));
   if (newestFirst) items.reverse();
   return ok({
@@ -1383,7 +1393,7 @@ export const createConversationComment = async (params: {
         referencedMessageId: params.input.referencedMessageId,
       });
       if (!references.ok) return references;
-      const actor = actorIdentity(params.context);
+      const actor = await commentReader(params.context, tx);
       const commentRows = await withShortIdDb(
         tx,
         "comment",
@@ -1458,7 +1468,7 @@ export const updateConversationComment = async (params: {
     const result = await sql.begin(async (tx): Promise<Result<CollaborationMutation<ConversationComment>>> => {
       const allowed = await lockMailboxForCollaboration(params.context, params.mailboxId, "read", tx, params.conversationId);
       if (!allowed.ok) return allowed;
-      const actor = actorIdentity(params.context);
+      const actor = await commentReader(params.context, tx);
       const current = await lockCommentForMutation({
         db: tx,
         context: params.context,
@@ -1487,7 +1497,7 @@ export const updateConversationComment = async (params: {
         SET body_markdown = ${params.input.body}, revision = ${revision}, edited_at = now()
         WHERE id = ${params.commentId}::uuid
           AND author_kind = ${actor.kind}
-          AND author_id = ${actor.id}::uuid
+          AND author_id = ANY(${toPgUuidArray([...actor.ownIds])}::uuid[])
           AND created_at >= now() - interval '10 minutes'
         RETURNING id
       `;
@@ -1544,7 +1554,7 @@ export const deleteConversationComment = async (params: {
     const result = await sql.begin(async (tx): Promise<Result<CollaborationMutation<ConversationComment>>> => {
       const allowed = await lockMailboxForCollaboration(params.context, params.mailboxId, "read", tx, params.conversationId);
       if (!allowed.ok) return allowed;
-      const actor = actorIdentity(params.context);
+      const actor = await commentReader(params.context, tx);
       const current = await lockCommentForMutation({
         db: tx,
         context: params.context,
@@ -1562,7 +1572,7 @@ export const deleteConversationComment = async (params: {
         SET revision = ${revision}, edited_at = now(), deleted_at = now()
         WHERE id = ${params.commentId}::uuid
           AND author_kind = ${actor.kind}
-          AND author_id = ${actor.id}::uuid
+          AND author_id = ANY(${toPgUuidArray([...actor.ownIds])}::uuid[])
           AND created_at >= now() - interval '10 minutes'
         RETURNING id
       `;

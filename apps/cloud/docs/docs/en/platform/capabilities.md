@@ -972,7 +972,10 @@ uncertain; the outcome is genuinely unknown, so Cloud never re-forwards it and
 the caller must read the current state with a Query before deciding.
 
 Stored responses larger than 256 KiB are not retained; replaying one returns
-`IDEMPOTENCY_UNCERTAIN` with a "result not retained" message. Claims expire 24
+`IDEMPOTENCY_UNCERTAIN` with a "result not retained" message. A caller gets the
+same answer when the first call came with a stronger credential of the same
+principal, for example a full API key, and the retry with an older key that has
+only the scope `write`. Cloud does not run the call again. Claims expire 24
 hours after they are created, pruned by the same maintenance that prunes
 execution history. Reuse a key only to retry the same call.
 

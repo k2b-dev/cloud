@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { signedInLimit } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrateCloudAi } from "../ai/migrate";
 import { aiProjects } from "../ai/projects";
@@ -25,13 +26,13 @@ const authorityOf = async (token: string): Promise<RequestAuthority> => {
       kind: "service_account",
       serviceAccount: key.serviceAccount,
       delegatedUser: null,
-      scopes: key.credential.scopes,
+      ...signedInLimit(key.credential),
       credentialId: key.credential.id,
       credentialExpiresAt: key.credential.expiresAt,
     },
     accessSubject: { type: "service_account", serviceAccountId: key.serviceAccount.id },
     credentialKind: "api_key",
-    scopes: key.credential.scopes,
+    scopes: key.credential.scopes ?? [],
   };
 };
 

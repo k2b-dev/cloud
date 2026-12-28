@@ -5,7 +5,7 @@ import { findTargetHandler } from "hono/utils/handler";
 import { bindAppAccessRequest } from "../../_internal/app-access-request";
 import { measureServerPhase } from "../../_internal/server-timing";
 import {
-  AI_INFERENCE_SCOPE,
+  isModelsOnlyApiKey,
   type MessageResponse,
   type Role,
   type RoleOrSpecial,
@@ -76,6 +76,7 @@ export type ServiceAccountRequestActor =
       serviceAccount: ServiceAccount;
       delegatedUser: User;
       scopes: string[];
+      unscoped?: true;
       credentialId?: string | null;
       /** Public OAuth client identifier; safe to retain, never the bearer token. */
       oauthClientId?: string | null;
@@ -87,6 +88,11 @@ export type ServiceAccountRequestActor =
       serviceAccount: ServiceAccount;
       delegatedUser: null;
       scopes: string[];
+      /**
+       * An API key without scopes of its own: only the access of its account limits it. `scopes` is then empty, so code
+       * that compares names refuses. Ask `actorCredentialScopeCeiling` or `hasCredentialScope` instead of this field.
+       */
+      unscoped?: true;
       credentialId?: string | null;
       /** Public OAuth client identifier; safe to retain, never the bearer token. */
       oauthClientId?: string | null;
@@ -244,23 +250,25 @@ const loadAuthenticatedActorUncached = async (
     // handlers, which authenticate their exact app binding directly.
     if (isReservedWorkloadApiCredential(authResult)) return { token: null, user: null, actor: null };
     // Restrict by rejection: a forgotten route check makes a models-only key work nowhere, never grants full access.
-    if (authResult.credential.scopes.includes(AI_INFERENCE_SCOPE)) return { token: null, user: null, actor: null };
+    if (isModelsOnlyApiKey(authResult.credential)) return { token: null, user: null, actor: null };
     if (authResult.delegatedUser && isAccountExpired(authResult.delegatedUser.accountExpires)) {
       return { token: null, user: null, actor: null };
     }
 
+    const scopes = authResult.credential.scopes ?? [];
     const actor: RequestActor = {
       kind: "service_account",
       serviceAccount: authResult.serviceAccount,
       delegatedUser: authResult.delegatedUser,
-      scopes: authResult.credential.scopes,
+      scopes,
+      ...(authResult.credential.scopes === null ? { unscoped: true as const } : {}),
       credentialId: authResult.credential.id,
       credentialExpiresAt: authResult.credential.expiresAt,
     };
     c.set("actor", actor);
     c.set("credentialKind", "api_key");
     c.set("credentialProof", { kind: "api_key", credentialId: authResult.credential.id });
-    c.set("credentialScopes", authResult.credential.scopes);
+    c.set("credentialScopes", scopes);
     if (authResult.delegatedUser) {
       c.set("accessSubject", { type: "user", userId: authResult.delegatedUser.id });
       c.set("user", authResult.delegatedUser);

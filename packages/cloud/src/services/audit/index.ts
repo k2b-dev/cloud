@@ -128,6 +128,7 @@ const SELF_SERVICE_ACTION_LABELS = {
   "accounts.request.withdraw": "Account request withdrawn",
   "accounts.user.extend_account": "Account extended",
   "service_account_credential.create": "API key created",
+  "service_account_credential.replace": "API key replaced",
   "service_account_credential.revoke": "API key revoked",
   "service_account_credential.authenticate": "API key used",
   "webauthn_credential.create": "Passkey added",

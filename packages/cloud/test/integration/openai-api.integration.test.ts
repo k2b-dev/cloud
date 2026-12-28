@@ -88,7 +88,7 @@ suite("models-only API identity and inference boundaries", () => {
       });
       if (!models.ok || !full.ok) throw new Error("Key fixtures failed");
       expect(models.data.credential.scopes).toEqual(["ai:inference"]);
-      expect(full.data.credential.scopes).toEqual([]);
+      expect(full.data.credential.scopes).toBeNull();
       for (const key of [models.data, full.data]) {
         const secret = key.token.split("_")[2];
         if (!secret) throw new Error("Key secret missing");
@@ -96,11 +96,11 @@ suite("models-only API identity and inference boundaries", () => {
           SELECT secret_hash FROM auth.service_account_credentials WHERE id = ${key.credential.id}::uuid`;
         if (!stored) throw new Error("Stored credential missing");
         const oldPlatformHash = `sha256:${createHash("sha256").update(secret).digest("hex")}`;
-        expect(stored.secret_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+        // An older platform knows only its own form and refuses the others.
+        expect(stored.secret_hash).not.toBe(oldPlatformHash);
         if (key === models.data) {
-          expect(stored.secret_hash).not.toBe(oldPlatformHash);
           expect(stored.secret_hash).toBe(`sha256:${createHash("sha256").update(`ai:inference:${secret}`).digest("hex")}`);
-        } else expect(stored.secret_hash).toBe(oldPlatformHash);
+        } else expect(stored.secret_hash).toBe(`unscoped:${oldPlatformHash}`);
         expect((await serviceAccountCredentials.authenticateApiToken(key.token))?.credential.id).toBe(key.credential.id);
       }
       const auditRows = await sql<{ access: string }[]>`

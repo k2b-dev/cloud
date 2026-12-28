@@ -2,6 +2,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { signedInScopes } from "../../server/credential-scope";
 import type { RequestActor } from "../../server/middleware/auth";
 import { audit } from "../audit";
 
@@ -135,7 +136,7 @@ export const directoryShares = {
         actor.kind !== "service_account" ||
         actor.delegatedUser ||
         !["standalone", "agent"].includes(actor.serviceAccount.kind) ||
-        !actor.scopes.includes("read")
+        !(actor.scopes.includes("read") || signedInScopes({ actor, scopes: actor.scopes }) === null)
       )
         return fail(err.forbidden("Directory read access required"));
       // Sharing an entry never shares its membership or management relationships.

@@ -12,6 +12,7 @@ import { z } from "zod";
 import {
   AccountActivityListResponseSchema,
   AvatarStateSchema,
+  apiKeyAnswer,
   BrowserNotificationConfigurationSchema,
   BrowserNotificationEndpointSchema,
   BrowserPushSubscriptionSchema,
@@ -796,15 +797,16 @@ const app = new Hono<AuthContext>()
             );
           const browserSignIn = await auth.browserSignIn(c);
           if (!browserSignIn) throw new Error("Browser sign-in gate was not applied");
+          const created = await serviceAccountCredentials.createUserApiToken({
+            browserSignIn,
+            access: data.access,
+            user,
+            name: data.name,
+            expiresAt: data.expiresAt ?? null,
+          });
           return localizeLastingAccessResult(
             c,
-            await serviceAccountCredentials.createUserApiToken({
-              browserSignIn,
-              access: data.access,
-              user,
-              name: data.name,
-              expiresAt: data.expiresAt ?? null,
-            }),
+            created.ok ? ok({ ...created.data, credential: apiKeyAnswer(created.data.credential, "owner") }) : created,
           );
         },
         201,
@@ -826,7 +828,7 @@ const app = new Hono<AuthContext>()
     async (c) =>
       respond(c, async () => {
         const items = await serviceAccountCredentials.listForDelegatedUser({ userId: c.get("user").id });
-        return ok({ items });
+        return ok({ items: items.map((key) => apiKeyAnswer(key, "owner")) });
       }),
   )
 
