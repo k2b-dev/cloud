@@ -41,6 +41,7 @@ import {
   type LightboxGesture,
   MAX_ZOOM,
   MIN_ZOOM,
+  outgrows,
   type ReadingPlace,
   ZOOM_CHOICES,
   ZOOM_STEP,
@@ -562,18 +563,22 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       if (found(node)) return true;
     return false;
   };
-  /** A box under the finger that is wider than its view, such as an enlarged picture, a wide table or a line of code. */
-  const sideways = (element: Element) =>
-    element.scrollWidth > element.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(element).overflowX);
+  /** A box under the finger that is larger than its view, such as an enlarged picture, a wide table or a line of code. */
+  const larger = (side: "Width" | "Height") => (element: Element) =>
+    outgrows(element, side) && /auto|scroll/.test(getComputedStyle(element)[side === "Width" ? "overflowX" : "overflowY"]);
   const touchStart = (event: TouchEvent) => {
     const first = event.touches.length === 1 ? event.touches[0] : undefined;
     // the film strip, the controls and the panel keep their own touches
     const own =
       sheet() || (event.target instanceof Element && event.target.closest(".k2-lightbox-strip, .k2-lightbox-head, .k2-lightbox-panel"));
     touch =
-      first && expanded() && kind() !== "table" && !own && !inside(event.target, sideways)
+      first && expanded() && kind() !== "table" && !own && !inside(event.target, larger("Width"))
         ? // a pull down first scrolls back up what is scrolled down, such as a PDF's pages
-          { x: first.clientX, y: first.clientY, top: !inside(event.target, (element) => element.scrollTop > 0) }
+          {
+            x: first.clientX,
+            y: first.clientY,
+            top: !inside(event.target, (element) => element.scrollTop > 0 && larger("Height")(element)),
+          }
         : null;
     if (!first) setPull(0);
   };
@@ -641,12 +646,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       "touchmove",
       (event) => {
         // Let the viewer finish its own swipe. Otherwise the next tap can be
-        // consumed by Chromium to stop inertial scrolling. A picture that reaches
-        // out of the view keeps the finger: the browser moves it.
-        const scrolls = (element: Element) =>
-          element.scrollWidth > element.clientWidth + 1 ||
-          (element.matches(".k2-lightbox-picture") && element.scrollHeight > element.clientHeight + 1);
-        if (gallery() && event.cancelable && event.touches.length === 1 && !inside(event.target, scrolls)) event.preventDefault();
+        // consumed by Chromium to stop inertial scrolling. An enlarged picture
+        // keeps the finger: the browser moves it.
+        if (!gallery() || !event.cancelable || event.touches.length !== 1) return;
+        if (!inside(event.target, larger("Width")) && !inside(event.target, larger("Height"))) event.preventDefault();
       },
       { passive: false, signal: scope.signal },
     );

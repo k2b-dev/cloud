@@ -95,7 +95,8 @@ export const createGround = (area: HTMLElement, stack: HTMLElement) => {
       return ({ width, height }: { width: number; height: number }, corner: LightboxPoint) => {
         const x = along(corner.x - edge.left, width, across);
         const y = along(corner.y - edge.top, height, down);
-        stack.style.cssText = `min-width:0;min-height:0;padding:${y.before}px ${x.after}px ${y.after}px ${x.before}px`;
+        stack.dataset.ground = "";
+        stack.style.cssText = `box-sizing:content-box;min-width:0;min-height:0;padding:${y.before}px ${x.after}px ${y.after}px ${x.before}px`;
         area.scrollTo(x.scroll, y.scroll);
         moved = { width, height, left: x.before, top: y.before };
       };
@@ -104,10 +105,21 @@ export const createGround = (area: HTMLElement, stack: HTMLElement) => {
       if (!moved) return;
       const { left, top } = plain();
       moved = undefined;
+      stack.removeAttribute("data-ground");
       stack.removeAttribute("style");
       area.scrollTo(left, top);
     },
   };
+};
+
+/**
+ * Whether what `area` shows is larger than its view, so that one finger moves it there. The ground a gesture left around
+ * a file does not count: a file that fits stays one that fits, wherever two fingers put it.
+ */
+export const outgrows = (area: Element, side: "Width" | "Height") => {
+  const stack = area.querySelector(":scope > [data-ground]");
+  const size = stack ? Number.parseFloat(getComputedStyle(stack)[side === "Width" ? "width" : "height"]) : area[`scroll${side}`];
+  return size > area[`client${side}`] + 1;
 };
 
 /** The person chose no zoom yet: the file still has the one it opened with. */

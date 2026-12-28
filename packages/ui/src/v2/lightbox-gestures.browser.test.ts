@@ -20,7 +20,7 @@ const result = await Bun.build({
     [entry]: `
     import { createSignal, Show } from "solid-js";
     import { createComponent, render } from "solid-js/web";
-    import { Button, Lightbox } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
+    import { Button, Lightbox, Pane, Workspace } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
     import { lightboxRenderers } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
     const picture = (fill, width, height) => "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='" + width + "' height='" + height + "'><rect width='100%' height='100%' fill='" + fill + "'/><circle cx='50%' cy='50%' r='20%' fill='#fff7'/></svg>");
     const query = new URLSearchParams(location.search);
@@ -46,7 +46,7 @@ const result = await Bun.build({
     window.showFile = setIndex;
     window.newerState = (src) => setItems(files.map((file, n) => n === index() ? { ...file, src } : file));
     const mode = query.has("embedded") ? { embedded: true } : { onClose: () => { window.viewerClosed++; setOpen(false); } };
-    render(() => [
+    const viewer = () => [
       createComponent(Button, { variant: "secondary", onClick: () => setOpen(true), children: "View files" }),
       createComponent(Show, { get when() { return open(); }, get children() {
         return createComponent(Lightbox, {
@@ -54,7 +54,11 @@ const result = await Bun.build({
           renderers: lightboxRenderers, initialPages: query.get("initial") ?? "closed", ...mode,
         });
       } }),
-    ], document.getElementById("app"));
+    ];
+    // a touch workspace shows pictures as a gallery
+    render(() => query.has("gallery")
+      ? createComponent(Workspace, { touch: true, get children() { return createComponent(Pane, { get children() { return viewer(); } }); } })
+      : viewer(), document.getElementById("app"));
   `,
   },
   target: "browser",
@@ -109,6 +113,7 @@ const load = async ({ files, search = "", width = 1440, phone, hold }: Options):
   page.setDefaultTimeout(20_000);
   await page.addInitScript(() => {
     let touched: Element | undefined;
+    let held: Point[] = [];
     const under = ({ x, y }: Point) => document.elementFromPoint(x, y) ?? document.documentElement;
     const send = (target: Element, type: string, values: Record<string, unknown>) => {
       const event = new Event(type, { bubbles: true, cancelable: true });
@@ -120,8 +125,12 @@ const load = async ({ files, search = "", width = 1440, phone, hold }: Options):
       touch: (type, fingers) => {
         if (type === "touchstart") touched = under(fingers[0]!);
         const target = touched ?? document.documentElement;
-        const touches = fingers.map(({ x, y }, identifier) => ({ identifier, target, clientX: x, clientY: y }));
-        return send(target, type, { touches, changedTouches: touches });
+        const touch = ({ x, y }: Point, identifier: number) => ({ identifier, target, clientX: x, clientY: y });
+        // what lifts was the last to stand somewhere
+        const lifted = held.slice(fingers.length).map(touch);
+        held = fingers;
+        const touches = fingers.map(touch);
+        return send(target, type, { touches, changedTouches: lifted.length ? lifted : touches });
       },
       gesture: (type, scale, at) => {
         if (type === "gesturestart") touched = under(at);
@@ -230,6 +239,34 @@ const zoomWith = async (page: Page, how: How, at: Point, by: number, { to = at, 
     },
     [how, at, to, by, steps] as const,
   );
+};
+/** The fingers of a person on a phone: real ones in Chromium, their events elsewhere. Each movement goes in ten steps. */
+const handOn = async (page: Page) => {
+  const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
+  const send = async (type: "touchStart" | "touchMove" | "touchEnd", fingers: Point[]) => {
+    if (cdp) await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: fingers });
+    else
+      await page.evaluate(
+        ([type, fingers]) =>
+          window.hands.touch(type === "touchStart" ? "touchstart" : type === "touchMove" ? "touchmove" : "touchend", fingers),
+        [type, fingers] as const,
+      );
+  };
+  const go = async (steps: (share: number) => Point[]) => {
+    await send("touchStart", steps(0));
+    for (let step = 1; step <= 10; step++) await send("touchMove", steps(step / 10));
+    await send("touchEnd", []);
+    await settled(page);
+  };
+  const between = (from: Point, to: Point, share: number) => ({ x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share });
+  return {
+    /** Two fingers around `from` zoom by `by` and move on to `to`. */
+    pinch: (from: Point, to: Point, by: number) => {
+      const apart = by > 1 ? 80 : 160;
+      return go((share) => pair(between(from, to, share), apart * (1 + (by - 1) * share)));
+    },
+    move: (from: Point, to: Point) => go((share) => [between(from, to, share)]),
+  };
 };
 const end = (page: Page, how: How, at: Point) =>
   page.evaluate(
@@ -415,33 +452,19 @@ describe("two fingers over the file", () => {
     }
   });
 
-  test("change no file when the first one lifts, and one finger swipes as before", async () => {
+  test("change no file when the first one lifts", async () => {
     const page = await load({ files: "photo,stamp", width: 390, phone: true });
     try {
       await drawn(page, "photo");
-      const at = { x: 190, y: 380 };
-      await zoomWith(page, "touch", at, 0.7);
-      const index = () => page.evaluate(() => window.shownIndex());
+      await zoomWith(page, "touch", { x: 190, y: 380 }, 0.7);
       await page.evaluate(() => {
         const { touch } = window.hands;
         touch("touchend", [{ x: 300, y: 380 }]);
         touch("touchmove", [{ x: 80, y: 380 }]);
         touch("touchend", []);
       });
-      expect(await index()).toBe(0);
+      expect(await page.evaluate(() => window.shownIndex())).toBe(0);
       expect(await page.evaluate(() => window.viewerClosed)).toBe(0);
-      const swipe = () =>
-        page.evaluate(() => {
-          const { touch } = window.hands;
-          touch("touchstart", [{ x: 300, y: 380 }]);
-          touch("touchmove", [{ x: 80, y: 380 }]);
-          const target = window.hands.touched()!;
-          const event = new Event("touchend", { bubbles: true });
-          Object.defineProperties(event, { touches: { value: [] }, changedTouches: { value: [{ clientX: 80, clientY: 380 }] } });
-          target.dispatchEvent(event);
-        });
-      await swipe();
-      expect(await index()).toBe(1);
     } finally {
       await close(page);
     }
@@ -514,6 +537,118 @@ describe("two fingers over the file", () => {
       );
       await sharp(page);
       expect(await offFrom(page, part, at)).toBeLessThan(1.5);
+    } finally {
+      await close(page);
+    }
+  });
+});
+
+// What one finger does depends on the size of the file at its scale, never on where two fingers left it.
+describe("one finger after two", () => {
+  const index = (page: Page) => page.evaluate(() => window.shownIndex());
+  const scrolledTo = (page: Page, side: "Left" | "Top") =>
+    page.evaluate((side) => document.querySelector(".k2-lightbox-picture, .k2-lightbox-pdf")![`scroll${side}`], side);
+  const right = { x: 300, y: 380 };
+  const left = { x: 80, y: 380 };
+
+  for (const [where, file, search] of [
+    ["a photo", "photo", ""],
+    ["a PDF", "offer", ""],
+    ["a photo in the gallery of a touch workspace", "photo", "&gallery"],
+  ] as const)
+    for (const [what, pinches] of [
+      ["moved it 30 px aside", [[{ x: 190, y: 380 }, { x: 220, y: 380 }, 1]]],
+      ["made it a little smaller and moved it 40 px aside", [[{ x: 190, y: 380 }, { x: 230, y: 380 }, 0.92]]],
+      [
+        "zoomed in at one place and out at another",
+        [
+          [{ x: 120, y: 340 }, { x: 120, y: 340 }, 2],
+          [{ x: 230, y: 400 }, { x: 230, y: 400 }, 0.45],
+        ],
+      ],
+    ] as const)
+      test(`steps from ${where} that fits, after they ${what}`, async () => {
+        const page = await load({ files: `${file},stamp,notes`, search, width: 390, phone: true });
+        try {
+          await drawn(page, file);
+          const hand = await handOn(page);
+          for (const [from, to, by] of pinches) await hand.pinch(from, to, by);
+          await hand.move(right, left);
+          expect(await index(page)).toBe(1);
+          // the next file stands in its own place, in the middle
+          await drawn(page, "stamp");
+          const box = (await page.locator(".k2-lightbox-stage .k2-lightbox-sheet").first().boundingBox())!;
+          expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThanOrEqual(1);
+          await hand.move(left, right);
+          expect(await index(page)).toBe(0);
+        } finally {
+          await close(page);
+        }
+      });
+
+  test("closes a photo that fits with a pull, also when they moved it up out of the view", async () => {
+    const page = await load({ files: "photo,stamp", width: 390, phone: true });
+    try {
+      await drawn(page, "photo");
+      const hand = await handOn(page);
+      await hand.pinch({ x: 190, y: 380 }, { x: 190, y: 110 }, 1);
+      await hand.move({ x: 190, y: 300 }, { x: 190, y: 480 });
+      expect(await page.evaluate(() => window.viewerClosed)).toBe(1);
+    } finally {
+      await close(page);
+    }
+  });
+
+  for (const [where, search] of [
+    ["a photo", ""],
+    ["a photo in the gallery of a touch workspace", "&gallery"],
+  ] as const)
+    test(`moves ${where} that is larger than the view, and stays with it at its edge`, async () => {
+      const page = await load({ files: "photo,stamp", search, width: 390, phone: true });
+      try {
+        await drawn(page, "photo");
+        const hand = await handOn(page);
+        await hand.pinch({ x: 190, y: 380 }, { x: 190, y: 380 }, 2);
+        const before = await scrolledTo(page, "Left");
+        await hand.move(right, left);
+        // only real fingers scroll
+        if (browserName === "chromium") expect(await scrolledTo(page, "Left")).toBeGreaterThan(before + 50);
+        for (let n = 0; n < 3; n++) await hand.move(right, left);
+        expect(await index(page)).toBe(0);
+      } finally {
+        await close(page);
+      }
+    });
+
+  test("stays with a PDF while one of its pages is wider than the view, also on a page that fits", async () => {
+    const page = await load({ files: "offer,stamp", width: 390, phone: true });
+    try {
+      await drawn(page, "offer");
+      const hand = await handOn(page);
+      await hand.pinch({ x: 190, y: 250 }, { x: 190, y: 250 }, 1.3);
+      const box = (await page.locator(".k2-lightbox-pdf-page").first().boundingBox())!;
+      expect(box.width).toBeLessThan(390);
+      await hand.move({ x: 300, y: 250 }, { x: 80, y: 250 });
+      expect(await index(page)).toBe(0);
+    } finally {
+      await close(page);
+    }
+  });
+
+  test.skipIf(browserName !== "chromium")("scrolls a long PDF up and down", async () => {
+    const page = await load({ files: "offer,stamp", width: 390, phone: true });
+    try {
+      await drawn(page, "offer");
+      const hand = await handOn(page);
+      await hand.pinch({ x: 190, y: 380 }, { x: 220, y: 380 }, 1);
+      const before = await scrolledTo(page, "Top");
+      await hand.move({ x: 190, y: 560 }, { x: 190, y: 260 });
+      const down = await scrolledTo(page, "Top");
+      expect(down).toBeGreaterThan(before + 150);
+      await hand.move({ x: 190, y: 260 }, { x: 190, y: 400 });
+      expect(await scrolledTo(page, "Top")).toBeLessThan(down - 50);
+      expect(await index(page)).toBe(0);
+      expect(await page.evaluate(() => window.viewerClosed)).toBe(0);
     } finally {
       await close(page);
     }

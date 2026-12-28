@@ -532,9 +532,11 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // above an open dialog (#6703): frame 73,985 B. Measured 27.12.2026 with Enter in its fields kept from a form around
 // the viewer (#7032): frame 77,940 B, 245 B of it for that rule. Measured 28.12.2026 with the panel on the right (#7013):
 // frame 89,264 B, 4,660 B of it for the panel and the facts, 1,336 B for the names of the file kinds, and the rest for
-// the sheet from below, the words, and the state of the panel.
+// the sheet from below, the words, and the state of the panel. Measured 28.12.2026 with two fingers that zoom the file
+// (#6893): frame 93,918 B, 2,054 B of it for the gestures and the rest for the ground around a file and what one finger
+// does with a file on it.
 const lightboxShellBudget = Math.ceil(16_817 * 1.1);
-const lightboxFrameBudget = Math.ceil(89_264 * 1.05);
+const lightboxFrameBudget = Math.ceil(93_918 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
   "content/FileTypeIcon.tsx",
