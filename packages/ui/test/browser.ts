@@ -1161,6 +1161,71 @@ export const waitInPageAsync = async <Arg = void>(
   }
 };
 
+/** One stretch in which something was marked. `ms` is how long it lasted, and is missing while it is still there. */
+export type Mark = { of: string; ms?: number };
+
+declare global {
+  interface Window {
+    marks: Mark[];
+  }
+}
+
+/**
+ * Records every element that matches `selector` in `window.marks`: from when it first does until it no longer does,
+ * named by its closest `name` attribute. For a state that ends by itself, such as a highlight: it can be over before a
+ * slow machine looks for it, so install this before the state starts, with `page.evaluate` or `addInitScript`, and
+ * read the marks with `marksOnceOver`.
+ */
+export const recordMarks = ({ selector, name }: { selector: string; name: string }) => {
+  const marks: Mark[] = [];
+  const open = new Map<Element, { mark: Mark; since: number }>();
+  window.marks = marks;
+  new MutationObserver(() => {
+    const matching = new Set(document.querySelectorAll(selector));
+    for (const [element, { mark, since }] of open) {
+      if (matching.has(element)) continue;
+      mark.ms = performance.now() - since;
+      open.delete(element);
+    }
+    for (const element of matching) {
+      if (open.has(element)) continue;
+      const mark: Mark = { of: element.closest(`[${name}]`)?.getAttribute(name) ?? "" };
+      marks.push(mark);
+      open.set(element, { mark, since: performance.now() });
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true });
+};
+
+/**
+ * Waits until `recordMarks` has seen `count` marks and every one of them is over, and returns what they were on. Fails
+ * when one lasted less than `lasting` milliseconds: a state nobody can see is none. A busy machine only makes a mark
+ * longer, so give a bound well below the product's own duration.
+ */
+export const marksOnceOver = async (page: Page, { lasting, count = 1 }: { lasting: number; count?: number }): Promise<string[]> => {
+  try {
+    await page.waitForFunction(
+      (count) => window.marks.length >= count && window.marks.every((mark) => mark.ms !== undefined),
+      count,
+      // Below the test's own limit, so that the message still reaches the report.
+      { timeout: 10_000 },
+    );
+  } catch (cause) {
+    const marks = await page.evaluate(() => window.marks);
+    const there = marks.filter((mark) => mark.ms === undefined).map((mark) => mark.of);
+    const seen = marks.map((mark) => mark.of).join(", ");
+    const what = there.length
+      ? `the mark on ${there.join(", ")} is still there`
+      : marks.length
+        ? `only ${marks.length} of ${count} marks came, on ${seen}`
+        : "no mark came";
+    throw missedWait(page, `marksOnceOver: ${what}`, cause, () => []);
+  }
+  const marks = await page.evaluate(() => window.marks);
+  for (const { of, ms = 0 } of marks)
+    if (ms < lasting) throw new Error(`marksOnceOver: the mark on ${of} lasted ${Math.round(ms)} ms, expected at least ${lasting}`);
+  return marks.map((mark) => mark.of);
+};
+
 /**
  * Waits until no document view transition is active. Every enhanced link starts one. While it is active, WebKit
  * sends pointer input to `<html>`, so a click is lost, and it can stay active after its own animations ended, so
