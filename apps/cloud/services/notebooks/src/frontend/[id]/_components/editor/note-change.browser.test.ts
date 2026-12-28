@@ -518,8 +518,11 @@ for (const hash of ["", "#heading-far-down"])
             { id: "long03", title: "Long note" },
             { id: "kinds1", title: "Every kind" },
           ];
-          await change(page, () => go(page, "short2"), "Short");
-          if (way === "Forward") await change(page, () => go(page, other.id), other.title);
+          if (way === "Forward") {
+            // The note before has to be the other one. Its title is that of the first note, so another one shows in between.
+            await change(page, () => go(page, "short2"), "Short");
+            await change(page, () => go(page, other.id), other.title);
+          }
           await change(page, () => go(page, read.id, hash), hash ? "Far down" : read.title);
           await scrollTo(page, (height) => height * 0.6);
           const place = await placeIn(page);
