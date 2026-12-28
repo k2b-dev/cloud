@@ -359,8 +359,13 @@ const protectedPaths: Record<string, string[]> = {
   spaces: [
     "/api/spaces/calendar",
     "/api/spaces/calendar/events",
+    "/api/spaces/calendar/sources",
+    "/api/spaces/calendar/overlap",
     "/api/spaces/calendar/ical",
     "/api/spaces/calendar/ical/address.ics/extra",
+    "/api/spaces/calendar/icalendar/address.ics",
+    "/api/spaces/calendar/ical-token",
+    "/api/spaces/calendar/address.ics",
     "/admin/spaces",
   ],
   tools: ["/tools/document-markdown", "/tools/markdown-pdf", "/tools/api/webhooks/endpoints", "/tools/api/webhooks/send"],
