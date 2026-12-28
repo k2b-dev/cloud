@@ -93,6 +93,7 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
         name: "Skill reader key",
         kind: "api_token",
         status: "active",
+        state: "active",
         tokenPrefix: "cld_fixture",
         scopes: ["read"],
         expiresAt: null,

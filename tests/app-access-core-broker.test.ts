@@ -109,6 +109,7 @@ const fixture = (): AuthenticatedServiceAccountCredential => ({
     name: "Notebook fixture key",
     kind: "api_token",
     status: "active",
+    state: "active",
     tokenPrefix: "cld_fixture",
     scopes: ["read"],
     expiresAt: null,
