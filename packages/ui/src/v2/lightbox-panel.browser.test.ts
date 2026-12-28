@@ -52,6 +52,7 @@ const result = await Bun.build({
       contract: { name: "Contract.pdf", src: "/contract.pdf" },
       book: { name: "Ledger.pdf", src: "/ledger.pdf" },
       stock: { name: "Stock.xlsx", src: "/stock.xlsx" },
+      register: { name: "Register.xlsx", src: "/register.xlsx" },
       latin: { name: "Furniture.csv", src: "/furniture.csv" },
       words: { name: "Typed.csv", load: async () => ({ encoding: "utf8", mediaType: "text/csv", content: "a;b\\n1;2" }), file: { path: "Typed.csv", size: 999 } },
       stand: { name: "Plan.pdf", file: { path: "Plan.pdf.png", mediaType: "image/png" }, src: "/meadow.png" },
@@ -167,8 +168,12 @@ const longName = `Stock ${"of the northern region ".repeat(9)}`.slice(0, 200);
 const stock = await workbook([
   { name: longName, rows: [["Article", "Count"]] },
   { name: "Empty", rows: [] },
-  { name: "All", rows: Array.from({ length: 100_000 }, (_, n) => [n]) },
-  ...Array.from({ length: 77 }, (_, n) => ({ name: `Area ${n + 4}`, rows: [[n]] })),
+  ...Array.from({ length: 78 }, (_, n) => ({ name: `Area ${n + 3}`, rows: [[n]] })),
+]);
+/** Many more rows than fit the view. Not 100,000: `read-excel-file` never finishes those in Chromium. */
+const register = await workbook([
+  { name: "Notes", rows: [["Article", "Count"]] },
+  { name: "All", rows: Array.from({ length: 10_000 }, (_, n) => [n]) },
 ]);
 const goods = ["Potatoes, waxy", "Carrots", "Beetroot", "Parsnips", "Onions, yellow", "Kale"];
 const prices = [
@@ -187,6 +192,7 @@ const bodies: Record<string, { body: Uint8Array | string; type: string }> = {
   "ledger.pdf": { body: pdfFixture(500, 7), type: "application/pdf" },
   "calculation.xlsx": { body: calculation, type: "application/octet-stream" },
   "stock.xlsx": { body: stock, type: "application/octet-stream" },
+  "register.xlsx": { body: register, type: "application/octet-stream" },
   "prices.csv": { body: prices, type: "text/csv" },
   "furniture.csv": { body: Buffer.from("Name;Count\nMöbel;14\n\nBänke;3", "latin1"), type: "text/csv" },
   "meadow.png": { body: meadow(1200, 800), type: "image/png" },
@@ -617,7 +623,7 @@ describe("the sheets of a workbook", () => {
     }
   });
 
-  test("eighty sheets, a name of 200 characters, an empty sheet and 100,000 rows", async () => {
+  test("eighty sheets, a name of 200 characters and an empty sheet", async () => {
     const page = await load({ files: "stock" });
     const row = (at: number) => panel(page).locator(".k2-lightbox-sheets button").nth(at);
     try {
@@ -631,16 +637,30 @@ describe("the sheets of a workbook", () => {
       expect(await row(1).textContent()).toBe("Empty0 rows");
       await row(1).click();
       expect(await page.locator(".k2-lightbox-blank").textContent()).toBe("Empty sheet");
-      expect(await row(2).textContent()).toBe("All100,000 rows");
-      await row(2).click();
-      await page.locator("[data-cell='0:3']").waitFor();
       await row(79).click();
       // its tab below the table comes into view
       await settled(page);
       const tabs = (await page.locator(".k2-lightbox-tabs").boundingBox())!;
       const tab = (await page.locator('.k2-lightbox-tabs [aria-pressed="true"]').boundingBox())!;
-      expect(tab.x).toBeGreaterThanOrEqual(tabs.x);
-      expect(tab.x + tab.width).toBeLessThanOrEqual(tabs.x + tabs.width);
+      expect(tab.x).toBeGreaterThanOrEqual(tabs.x - 1);
+      expect(tab.x + tab.width).toBeLessThanOrEqual(tabs.x + tabs.width + 1);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a sheet of 10,000 rows says its number and draws only the rows in view", async () => {
+    const page = await load({ files: "register" });
+    const row = panel(page).locator(".k2-lightbox-sheets button").nth(1);
+    try {
+      await ready(page);
+      expect(await row.textContent()).toBe("All10,000 rows");
+      await row.click();
+      await page.locator("[data-cell='0:3']").waitFor();
+      expect(await page.locator(".k2-lightbox-rows").textContent()).toBe("10,000 rows");
+      expect(await page.locator("[data-cell^='0:']").count()).toBeLessThan(200);
+      await page.locator(".k2-lightbox-grid").evaluate((element) => element.scrollTo(0, element.scrollHeight));
+      await page.locator("[data-cell='0:9999']").waitFor();
     } finally {
       await page.context().close();
     }

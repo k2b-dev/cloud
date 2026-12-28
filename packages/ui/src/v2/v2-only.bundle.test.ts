@@ -536,7 +536,8 @@ const lightboxShellBudget = Math.ceil(16_817 * 1.1);
 const lightboxFrameBudget = Math.ceil(89_264 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
-  "content/FileTypeIcon.tsx", // the kind of a file in words, as the lists of files name it
+  "content/FileTypeIcon.tsx",
+  "content/file-kind.ts", // the kind of a file in words, as the lists of files name it
   "content/file-list-messages.ts",
   "content/file-view-preview.ts",
   "internal/focus-return.ts",

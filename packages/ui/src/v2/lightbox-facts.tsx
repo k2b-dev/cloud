@@ -1,5 +1,5 @@
 import { For, type JSX, Show } from "solid-js";
-import { fileKindLabel } from "../content/FileTypeIcon";
+import { fileKindLabel } from "../content/file-kind";
 import { fileViewExtension, formatFileViewSize } from "../content/file-view-preview";
 import { useLocale } from "../intl/locale";
 import { Icon } from "./icon";
