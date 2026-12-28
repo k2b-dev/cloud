@@ -5,7 +5,7 @@ section: Contributing
 order: 1307
 description: Run Chromium and WebKit suites, diagnose browser failures, and verify page swaps.
 tags: [contributing, testing, ci]
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 # Browser testing
@@ -117,6 +117,17 @@ fails when even its fastest scene after the first takes half of a test's 5 s,
 against about 1 s on a normal runner: such a runner makes the tests fail one by
 one at their limit, and they read as hangs in the code they cover
 ([#3526](https://github.com/k2b-dev/cloud/issues/3526)).
+
+When a test fails with `did not arrive (net::ERR_NETWORK_CHANGED)`, the
+machine is the cause and not the change: Chromium ends every request on its way
+when a network address comes or goes, for example with a new Docker network, and
+`launchBrowser()` fails the running test on the spot instead of letting it go on
+with a page that lacks a file.
+
+A test that waits for the focus names the element, such as
+`button.and(page.locator(":focus")).waitFor()`, because
+`document.activeElement?.textContent?.includes(…)` is already true while the
+focus is on `body`, which holds every text of the page.
 
 Open each URL state that a test checks in its own page. Navigate a loaded page
 in place only when the test checks navigation itself: reload, Back, Forward,

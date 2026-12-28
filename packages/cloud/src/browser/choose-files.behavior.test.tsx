@@ -1086,7 +1086,7 @@ domTest("the restored folder takes focus from wherever opening put it, but never
       await until(() => Boolean(view.row("scan.txt")));
       await settle();
       if (personActs) expect(view.dom.document.activeElement).toBe(filter);
-      else expect(view.dom.document.activeElement?.textContent).toContain("scan.txt");
+      else expect(view.dom.document.activeElement).toBe(view.row("scan.txt")!);
     } finally {
       view.cleanup();
     }

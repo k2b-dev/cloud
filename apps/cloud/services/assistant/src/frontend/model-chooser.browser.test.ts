@@ -299,7 +299,7 @@ describe("model chooser in the composer", () => {
     await page.click(".ai-model-chip");
     await page.keyboard.press("Enter");
     await page.waitForSelector("body[data-retried=true]");
-    await page.waitForFunction(() => document.activeElement?.textContent?.includes("Erneut versuchen"));
+    await page.getByRole("button", { name: "Erneut versuchen", exact: true }).and(page.locator(":focus")).waitFor();
     expect(await page.locator('.k2b-anchored-popover [data-ai-model-card="error"]').count()).toBe(1);
     await page.close();
   });
