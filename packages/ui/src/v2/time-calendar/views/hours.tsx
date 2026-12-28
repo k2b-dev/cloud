@@ -328,6 +328,7 @@ const Hours = (props: ViewProps) => {
         engine.revealHour(Math.floor(minute / 60) * 60);
       },
       finish: (there) => engine.finish(there),
+      endPull,
       wheel: { pages: { axis: "x", swipe: engine.swipe } },
       stretch: {
         hold: (at) => engine.hold("day" in at ? undefined : at),

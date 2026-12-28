@@ -5,6 +5,7 @@ import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages, swing, swingUnevenly, swingWithHangs } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
+import type { TimeCalendarPlace } from "./types";
 
 /** Day and week with their hours: how they swipe, roll and stretch. What they show is in `hours-picture`. */
 
@@ -204,6 +205,90 @@ test("the application hears once that the picture rests, and an address moves it
     expect(await page.evaluate(() => window.calendarPage.places.length)).toBe(1);
   });
 }, 20_000);
+
+test("a place that the application goes to in the middle of a movement stands as it was asked for, and one that only comes back moves nothing", async () => {
+  const at = { x: 620, y: 500 };
+  const wheel = (page: Page, ...steps: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }[]) =>
+    page.evaluate(
+      ({ at, steps }) => {
+        for (const [index, step] of steps.entries()) {
+          if (index) window.calendarPage.clock!.run(16);
+          const event = new WheelEvent("wheel", { ...step, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true });
+          document.elementFromPoint(at.x, at.y)!.dispatchEvent(event);
+        }
+      },
+      { at, steps },
+    );
+  const pullTo = async (page: Page, frame: boolean) => {
+    await page.mouse.move(30, 400);
+    await page.mouse.down();
+    await page.mouse.move(30, 440);
+    if (frame) await page.evaluate(() => window.calendarPage.clock!.run(16));
+    await page.mouse.move(30, 460);
+  };
+  const MOVEMENTS: Record<string, (page: Page) => Promise<unknown>> = {
+    "a pull at the times": (page) => pullTo(page, true),
+    "a pull at the times that nobody has seen yet": (page) => pullTo(page, false),
+    "a double click on the times": (page) => page.mouse.dblclick(30, 460),
+    "a pinch": (page) => wheel(page, ...Array.from({ length: 5 }, () => ({ deltaY: -4, ctrlKey: true }))),
+    "a swipe": (page) => wheel(page, ...Array.from({ length: 5 }, () => ({ deltaX: 40 }))),
+    "the arrow": (page) => arrow(page, "on").click(),
+    Today: (page) => page.locator(".k2-tcal-today").click(),
+    "the pulled slider": async (page) => {
+      await page.locator('.k2-tcal-step[aria-checked="true"]').hover();
+      await page.mouse.down();
+      await page.locator('.k2-tcal-step[data-step="day"]').hover({ force: true });
+    },
+  };
+  const start: TimeCalendarPlace = { step: "week", date: "2027-03-10", hourHeight: 60, minute: 480 };
+  const wishes: TimeCalendarPlace[] = [
+    start,
+    { step: "week", date: "2027-06-02", hourHeight: 80, minute: 600 },
+    { step: "day", date: "2027-06-02", hourHeight: 90, minute: 300 },
+  ];
+  const wrong: string[] = [];
+  const work = (wish: TimeCalendarPlace) =>
+    pages.open(scene({ manual: true, remembers: { hourHeight: 60, minute: 480 } }), WIDE, async (page) => {
+      const looks = async () => {
+        await page.evaluate(async () => {
+          for (let frames = 0; frames < 8; frames++) {
+            window.calendarPage.clock!.run(250);
+            await new Promise(requestAnimationFrame);
+          }
+        });
+        await settled(page);
+        return { ...(await stand(page)), step: await page.locator(".k2-tcal").getAttribute("data-step") };
+      };
+      const go = (place: TimeCalendarPlace) => page.evaluate((place) => window.calendarPage.setPlace(place), place);
+      const asked = {
+        day: wish.step === "day" ? wish.date : keyOfDay(dayOfKey(wish.date) - 2),
+        off: 0,
+        hour: wish.hourHeight,
+        minute: wish.minute,
+        step: wish.step,
+      };
+      for (const [name, move] of Object.entries(MOVEMENTS)) {
+        await go(start);
+        await looks();
+        await move(page);
+        await go(wish);
+        const compare = async (when: string) => {
+          const { head: _, ...now } = await looks();
+          if (!Bun.deepEquals(now, asked)) wrong.push(`${name}${when}: ${JSON.stringify(now)} instead of ${JSON.stringify(asked)}`);
+        };
+        await compare("");
+        // What the pointer still does counts for nothing.
+        await page.mouse.move(34, 520);
+        await compare(", moved on");
+        await page.mouse.up();
+        await compare(", let go");
+        await page.evaluate(() => window.calendarPage.giveBack({ step: "week", date: "2027-01-13", hourHeight: 44, minute: 60 }));
+        await compare(", and another place came back");
+      }
+    });
+  await Promise.all(wishes.map(work));
+  expect(wrong).toEqual([]);
+}, 60_000);
 
 test("dragging the times stretches the hours, the time under the pointer goes along, and a double click resets", async () => {
   await pages.open(scene(), WIDE, async (page) => {

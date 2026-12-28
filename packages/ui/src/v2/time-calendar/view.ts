@@ -44,6 +44,8 @@ export type ViewHandle = {
    * stands where it was going, because zooming and another step begin from there.
    */
   finish: (there?: boolean) => void;
+  /** A pull inside the view ends like one of the slider (`Calendar.endPull`). */
+  endPull?: () => void;
   /** What the wheel does here besides scrolling. */
   readonly wheel?: WheelUse;
   /** Where the height of the rows or the hours can be stretched. */

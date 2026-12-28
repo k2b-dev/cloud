@@ -727,7 +727,10 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
         const moves = go > highest;
         if (!moves && sameShape(nextShape, shape())) return;
         // An open zoom comes to rest in the picture it began in. A place also ends a pull, or letting go would lead away from it.
-        if (moves) calendar.endPull();
+        if (moves) {
+          calendar.endPull();
+          handle()?.endPull?.();
+        }
         calendar.begin();
         if (!moves) {
           const old = lens();
