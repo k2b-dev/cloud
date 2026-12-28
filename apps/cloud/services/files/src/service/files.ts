@@ -4,7 +4,7 @@ import { fail, ok, type Result } from "@k2b/stdlib";
 import { type Entry, MAX_REQUEST_BYTES } from "../contracts";
 import { canonicalId, requireEntries, type StorageCaller } from "../permissions";
 import { changeEntries } from "./access";
-import { entryState, recordActivity } from "./activity";
+import { activityOfOne, entryState } from "./activity";
 import { announceContent, type ContentStore, claimContent, contentKey, contentStore } from "./contents";
 import { placeIn, presentEntry, written } from "./entries";
 import { createFingerprint } from "./fingerprint";
@@ -98,20 +98,20 @@ export const createFile = async (
     const place = await placeIn(tx, caller.locale, folder, { name: name.data });
     if (!place.ok) return place;
     const [id, versionId] = [Bun.randomUUIDv7(), Bun.randomUUIDv7()];
-    const stored = await tx`
+    const file = { id, storage_id: folder.storage_id, parent_id: folder.id, name: name.data, version_id: versionId };
+    // Without the content nothing of this is stored, because the refusal below undoes it.
+    const [stored] = await tx<{ created_at: Date }[]>`
       WITH content AS (${claimContent(contentId)}),
       file AS (
         INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-        SELECT ${id}::uuid, ${folder.storage_id}::uuid, ${folder.id}::uuid, ${name.data}, ${versionId}::uuid FROM content
-      )
+        SELECT ${id}::uuid, ${file.storage_id}::uuid, ${file.parent_id}::uuid, ${file.name}, ${versionId}::uuid FROM content
+      ),
+      noted AS (${activityOfOne(caller.authority, { storageId: file.storage_id, action: "file.created", entryId: id, after: entryState(file) })})
       INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
-      SELECT ${id}::uuid, ${versionId}::uuid, content_id, ${size}::bigint, decode(${fingerprint}, 'hex') FROM content RETURNING id`;
-    if (stored.length === 0) return refuse(caller.locale, "EXPIRED");
-    const after = { storage_id: folder.storage_id, parent_id: folder.id, name: name.data, version_id: versionId };
-    await recordActivity(tx, caller.authority, [
-      { storageId: folder.storage_id, action: "file.created", entryId: id, after: entryState(after) },
-    ]);
-    return written(tx, id);
+      SELECT ${id}::uuid, ${versionId}::uuid, content_id, ${size}::bigint, decode(${fingerprint}, 'hex') FROM content RETURNING created_at`;
+    if (!stored) return refuse(caller.locale, "EXPIRED");
+    const { created_at } = stored;
+    return ok(presentEntry({ ...file, created_at, content_id: contentId, size, fingerprint, version_created_at: created_at }));
   });
 };
 
@@ -145,31 +145,28 @@ export const replaceFile = async (
   return changeEntries(caller, [{ id, minimum: "write", lock: "adds" }], async (tx, [file]) => {
     if (!file) return refuse(caller.locale, "NOT_FOUND");
     const versionId = Bun.randomUUIDv7();
-    const [stored] = await tx<{ claimed: boolean; replaced: boolean }[]>`
+    const before = entryState({ ...file, version_id: expected });
+    const after = entryState({ ...file, version_id: versionId });
+    // When it does not replace anything, the refusals below undo the rest.
+    const [stored] = await tx<{ claimed: boolean; replaced_at: Date | null }[]>`
       WITH content AS (${claimContent(contentId)}),
       version AS (
         INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
-        SELECT ${file.id}::uuid, ${versionId}::uuid, content_id, ${size}::bigint, decode(${fingerprint}, 'hex') FROM content
+        SELECT ${file.id}::uuid, ${versionId}::uuid, content_id, ${size}::bigint, decode(${fingerprint}, 'hex') FROM content RETURNING created_at
       ),
       file AS (
         UPDATE files.entries SET version_id = ${versionId}::uuid
         WHERE id = ${file.id}::uuid AND version_id = ${expected}::uuid AND EXISTS (SELECT 1 FROM content) RETURNING id
-      )
-      SELECT EXISTS (SELECT 1 FROM content) AS claimed, EXISTS (SELECT 1 FROM file) AS replaced`;
+      ),
+      noted AS (${activityOfOne(caller.authority, { storageId: file.storage_id, action: "file.replaced", entryId: file.id, before, after })})
+      SELECT EXISTS (SELECT 1 FROM content) AS claimed, (SELECT version.created_at FROM version, file) AS replaced_at`;
     if (!stored?.claimed) return refuse(caller.locale, "EXPIRED");
-    const now = await written(tx, file.id);
-    if (!now.ok) return now;
-    if (!stored.replaced) return versionConflict(caller.locale, now.data);
-    await recordActivity(tx, caller.authority, [
-      {
-        storageId: file.storage_id,
-        action: "file.replaced",
-        entryId: file.id,
-        before: entryState({ ...file, version_id: expected }),
-        after: entryState({ ...file, version_id: versionId }),
-      },
-    ]);
-    return now;
+    if (!stored.replaced_at) {
+      const now = await written(tx, file.id);
+      return now.ok ? versionConflict(caller.locale, now.data) : now;
+    }
+    const version = { version_id: versionId, content_id: contentId, size, fingerprint, version_created_at: stored.replaced_at };
+    return ok(presentEntry({ ...file, ...version }));
   });
 };
 

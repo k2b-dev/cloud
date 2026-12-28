@@ -57,6 +57,19 @@ export const activityColumns = {
   },
 };
 
+const activityStatement = (operation: string, authority: RequestAuthority | null, entry: ActivityEntry) => {
+  const { storageId, action, entryId, before, after } = entry;
+  const actor = authority && actingAccount(authority);
+  return sql`
+    INSERT INTO files.activity (operation_id, actor_type, actor_id, actor_name, action, storage_id, entry_id, before, after)
+    VALUES (${operation}::uuid, ${actor?.type ?? null}, ${actor?.id ?? null}::uuid, ${actor?.name ?? null}, ${action}, ${storageId}::uuid,
+      ${entryId ?? null}::uuid,
+      ${before ? JSON.stringify(before) : null}::text::jsonb, ${after ? JSON.stringify(after) : null}::text::jsonb)`;
+};
+
+/** The one row of an action that changes one entry, as a part of the statement that changes it. */
+export const activityOfOne = (authority: RequestAuthority, entry: ActivityEntry) => activityStatement(Bun.randomUUIDv7(), authority, entry);
+
 /** Writes what one action changed, in its transaction. All rows of one action share an operation ID. No caller means Cloud itself. */
 export const recordActivity = async (
   tx: typeof sql,
@@ -64,12 +77,5 @@ export const recordActivity = async (
   entries: readonly ActivityEntry[],
 ): Promise<void> => {
   const operation = Bun.randomUUIDv7();
-  const actor = authority && actingAccount(authority);
-  for (const { storageId, action, entryId, before, after } of entries) {
-    await tx`
-      INSERT INTO files.activity (operation_id, actor_type, actor_id, actor_name, action, storage_id, entry_id, before, after)
-      VALUES (${operation}::uuid, ${actor?.type ?? null}, ${actor?.id ?? null}::uuid, ${actor?.name ?? null}, ${action}, ${storageId}::uuid,
-        ${entryId ?? null}::uuid,
-        ${before ? JSON.stringify(before) : null}::text::jsonb, ${after ? JSON.stringify(after) : null}::text::jsonb)`;
-  }
+  for (const entry of entries) await tx`${activityStatement(operation, authority, entry)}`;
 };

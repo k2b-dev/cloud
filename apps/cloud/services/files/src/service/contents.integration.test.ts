@@ -50,18 +50,25 @@ const storeWith = (change: (file: ReturnType<ContentStore["file"]>) => Partial<R
   },
 });
 /** A body that waits in the middle until something else has happened. */
-const interrupted = (between: () => Promise<unknown>, end: "completes" | "breaks" = "completes") => ({
-  length: 8,
-  body: new ReadableStream<Uint8Array>({
-    async start(controller) {
-      controller.enqueue(bytesOf("half"));
-      await between();
-      if (end === "breaks") return controller.error(new Error("The connection broke"));
-      controller.enqueue(bytesOf("half"));
-      controller.close();
-    },
-  }),
-});
+const interrupted = (between: () => Promise<unknown>, end: "completes" | "breaks" = "completes") => {
+  let cancelled = false;
+  return {
+    length: 8,
+    body: new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(bytesOf("half"));
+        await between();
+        if (cancelled) return;
+        if (end === "breaks") return controller.error(new Error("The connection broke"));
+        controller.enqueue(bytesOf("half"));
+        controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }),
+  };
+};
 
 suite("Contents of files", () => {
   useObjectStorage();
@@ -123,7 +130,14 @@ suite("Contents of files", () => {
             { ...caller, signal: abort.signal },
             storage,
             { name: "x" },
-            interrupted(async () => abort.abort()),
+            interrupted(() => new Promise(() => {})),
+            storeWith((file) => ({
+              write(data, options) {
+                const writing = file.write(data, options);
+                abort.abort();
+                return writing;
+              },
+            })),
           ),
         code: "INCOMPLETE",
         stored: false,
@@ -232,7 +246,8 @@ suite("Contents of files", () => {
     const child = Bun.spawn(
       [process.execPath, `${import.meta.dir}/contents-killed.test-fixture.ts`, JSON.stringify({ caller: known, folderId: storage })],
       {
-        env: { ...process.env },
+        // The fixtures of the child take its database from here.
+        env: { ...process.env, CLOUD_TEST_DATABASE_URL: process.env.DATABASE_URL },
         stdout: "pipe",
         stderr: "pipe",
       },

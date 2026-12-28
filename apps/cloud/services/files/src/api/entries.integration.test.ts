@@ -146,8 +146,9 @@ suite("Files and folders", () => {
     expect(await send(owner, "POST", `/entries/${storage}/folders`, { name: grows })).toEqual(tooLong);
     expect((await createFolder(owner, storage, "\u0958".repeat(42))).name).toHaveLength(84);
     expect((await createFolder(owner, storage, "x".repeat(255))).name).toHaveLength(255);
+  });
 
-    const file = await createFile(owner, storage, "a.txt");
+  test("a name that cannot be one is refused in every place, in the language of the request", async () => {
     for (const [name, code] of [
       ["", "NAME_EMPTY"],
       ["  ", "NAME_EMPTY"],
@@ -161,6 +162,9 @@ suite("Files and folders", () => {
       ["\ud800", "NAME_CONTROL"],
       ["x".repeat(256), "NAME_LONG"],
     ] as const) {
+      // Somebody else for each name, because one person can only send so many requests.
+      const { owner, storage } = await setUp();
+      const file = await createFile(owner, storage, "a.txt");
       expect(await refusal(send(owner, "POST", `/entries/${storage}/folders`, { name }))).toBe(`400 ${code}`);
       expect(await refusal(send(owner, "PATCH", `/entries/${file.id}`, { name }))).toBe(`400 ${code}`);
       expect(await refusal(send(owner, "POST", `/entries/${file.id}/copy`, { folderId: storage, name }))).toBe(`400 ${code}`);
@@ -171,6 +175,8 @@ suite("Files and folders", () => {
       );
       expect(await refusal(send(owner, "GET", `/entries/${storage}/children?name=${encodeURIComponent(name)}`))).toBe(`400 ${code}`);
     }
+    const { owner, storage } = await setUp();
+    await createFolder(owner, storage, "Übersicht");
     const german = await request(owner, `/entries/${storage}/folders`, {
       method: "POST",
       headers: { "content-type": "application/json", "accept-language": "de" },

@@ -72,7 +72,30 @@ suite("What files and folders cost the database", () => {
         };
       }
       // The reached numbers, not the limits, so that every statement more is noticed. Limits: 10 to open a folder, 20 to upload.
-      expect(counts).toEqual({ person: {}, "service account": {} } as never);
+      expect(counts).toEqual({
+        person: {
+          "open a folder": 5,
+          "get an entry": 4,
+          download: 5,
+          upload: 18,
+          replace: 16,
+          "create a folder": 14,
+          rename: 13,
+          "copy a folder": 13,
+          "move a folder to another storage": 14,
+        },
+        "service account": {
+          "open a folder": 6,
+          "get an entry": 5,
+          download: 6,
+          upload: 19,
+          replace: 17,
+          "create a folder": 15,
+          rename: 14,
+          "copy a folder": 14,
+          "move a folder to another storage": 15,
+        },
+      });
     } finally {
       await meter.close();
     }
