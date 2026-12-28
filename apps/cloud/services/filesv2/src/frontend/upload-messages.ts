@@ -55,10 +55,9 @@ const messages = i18n.define({
         })[status],
       failed: "Could not be uploaded",
       // "Try again" sends the file under the name it was chosen with, so only a new name in Files makes it work.
-      folderThere:
-        "Not possible because a folder has this name. Rename the folder here and try again, or rename the file and choose it again",
+      folderThere: "A folder here has this name. Rename it and try again, or choose the file again under another name.",
       fileThere: (folder: string) =>
-        `Not possible because “${folder}” is a file here, not a folder. Rename the file here and try again, or rename the folder and choose it again`,
+        `“${folder}” is a file here, not a folder. Rename it and try again, or choose the folder again under another name.`,
       notFoldersTitle: (n: number) => `${n === 1 ? "Folder" : "Folders"} not created`,
       notFolders: (names: readonly string[]) =>
         names.length === 1
@@ -87,7 +86,7 @@ const messages = i18n.define({
           case "progress":
             return `${said.percent}% uploaded, ${said.done} of ${enFiles(said.count)}.`;
           case "failed":
-            return `${said.name} could not be uploaded: ${said.reason}.`;
+            return `${said.name} could not be uploaded: ${said.reason.replace(/\.$/, "")}.`;
           case "failures":
             return `${enFiles(said.count)} could not be uploaded.`;
           case "retrying":
@@ -150,9 +149,9 @@ const messages = i18n.define({
         })[status],
       failed: "Konnte nicht hochgeladen werden",
       folderThere:
-        "Nicht möglich, weil ein Ordner so heißt. Benenne den Ordner hier um und versuch es erneut, oder benenne die Datei um und wähl sie neu aus",
+        "Hier heißt schon ein Ordner so. Benenne ihn um und versuch es erneut, oder wähl die Datei unter einem anderen Namen neu aus.",
       fileThere: (folder: string) =>
-        `Nicht möglich, weil „${folder}“ hier eine Datei ist und kein Ordner. Benenne die Datei hier um und versuch es erneut, oder benenne den Ordner um und wähl ihn neu aus`,
+        `„${folder}“ ist hier eine Datei, kein Ordner. Benenne sie um und versuch es erneut, oder wähl den Ordner unter einem anderen Namen neu aus.`,
       notFoldersTitle: () => "Ordner nicht erstellt",
       notFolders: (names: readonly string[]) =>
         names.length === 1
@@ -181,7 +180,7 @@ const messages = i18n.define({
           case "progress":
             return `${said.percent} % hochgeladen, ${said.done} von ${deFiles(said.count)}.`;
           case "failed":
-            return `${said.name} konnte nicht hochgeladen werden: ${said.reason}.`;
+            return `${said.name} konnte nicht hochgeladen werden: ${said.reason.replace(/\.$/, "")}.`;
           case "failures":
             return `${deFiles(said.count)} konnten nicht hochgeladen werden.`;
           case "retrying":

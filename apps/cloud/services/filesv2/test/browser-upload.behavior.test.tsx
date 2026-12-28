@@ -752,7 +752,7 @@ test.each([false, true])("the question leaves out a name a folder has, and the u
   const failed = dom.document.querySelector('.filesv2-upload-row[data-status="failed"]')!;
   expect(failed.textContent).toContain("Plan");
   expect(failed.querySelector(".filesv2-upload-row__reason")?.textContent).toBe(
-    "Not possible because a folder has this name. Rename the folder here and try again, or rename the file and choose it again",
+    "A folder here has this name. Rename it and try again, or choose the file again under another name.",
   );
   expect(calls).toContain("commit");
 });

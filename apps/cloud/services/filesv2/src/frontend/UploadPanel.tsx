@@ -65,8 +65,9 @@ export function UploadSurface<G>(props: { queue: UploadQueue<G> }) {
 
 /*
  * One surface for a whole upload batch, in the toast's layout: the icon tile, the title and one summary line, then
- * the byte-weighted total, the files, and the count with the one batch action. Rows have a fixed height and only the
- * visible ones are rendered, so a folder with thousands of files costs a handful of rows.
+ * the byte-weighted total, the files, and the count with the one batch action. Only the visible rows are rendered, so a
+ * folder with thousands of files costs a handful of rows. They have one height, except a failed one: it shows its whole
+ * reason, because a phone has no hint for it.
  */
 export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
   const u = useUploadMessages();
@@ -163,12 +164,64 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
   // Only the rows in view exist; the list keeps the full height so the scrollbar tells the size of the batch.
   let scroll: HTMLDivElement | undefined;
   const [scrollTop, setScrollTop] = createSignal(0);
-  const rowHeight = () => scroll?.querySelector("li")?.getBoundingClientRect().height || 36;
+  /** The height of a row with one line under its name, which is the least a row has. */
+  const rowHeight = () => {
+    const row = scroll?.querySelector("li");
+    return (row && Number.parseFloat(getComputedStyle(row).minHeight)) || 36;
+  };
+  /** What the reasons of failed rows need beyond their first line, as measured, and what the layout gives them. */
+  const needs = new Map<number, number>();
+  const [extras, setExtras] = createSignal<ReadonlyMap<number, number>>(new Map());
+  const [listExtra, setListExtra] = createSignal(0);
+  /** How far the rows above push a row down. */
+  const shift = (id: number) => {
+    let sum = 0;
+    for (const [other, extra] of extras()) if (other < id) sum += extra;
+    return sum;
+  };
+  const [pressed, setPressed] = createSignal(false);
+  /** Growth above the visible part, which the scroll position follows, so what a person reads stays where it is. */
+  let grownAbove = 0;
+  /**
+   * Gives the failed rows the height of their reasons. Under a pressed pointer no button moves, and while files are on
+   * their way nothing gets smaller: a file that is tried again keeps its place, and so do the buttons after it.
+   */
+  const settleRows = () => {
+    const next = new Map(extras());
+    for (const [id, need] of needs) {
+      const had = next.get(id) ?? 0;
+      if (had === need || (pressed() && batch.rows.some((row) => row.id > id && row.status === "failed"))) continue;
+      if (id * rowHeight() + shift(id) < scrollTop()) grownAbove += need - had;
+      next.set(id, need);
+    }
+    const settled = batch.phase !== "running" && !pressed();
+    if (settled)
+      for (const id of next.keys()) {
+        if (batch.rows[id]?.status === "failed") continue;
+        if (id * rowHeight() + shift(id) < scrollTop()) grownAbove -= next.get(id)!;
+        next.delete(id);
+        needs.delete(id);
+      }
+    setExtras(next);
+    const total = [...next.values()].reduce((sum, extra) => sum + extra, 0);
+    if (settled) setListExtra(total);
+    else if (!pressed()) setListExtra((had) => Math.max(had, total));
+  };
+  createEffect(on([() => batch.phase, pressed], settleRows, { defer: true }));
+  createEffect(
+    on(extras, () => {
+      if (scroll && grownAbove) scroll.scrollTop += grownAbove;
+      grownAbove = 0;
+    }),
+  );
   const rendered = createMemo(() => {
     const height = rowHeight();
-    const first = Math.max(0, Math.floor(scrollTop() / height) - OVERSCAN);
-    const last = Math.min(batch.rows.length, Math.ceil(scrollTop() / height) + VISIBLE_ROWS + OVERSCAN);
-    return Array.from({ length: Math.max(0, last - first) }, (_, index) => first + index);
+    let first = 0;
+    let end = height + (extras().get(0) ?? 0);
+    while (first < batch.rows.length - 1 && end <= scrollTop()) end += height + (extras().get(++first) ?? 0);
+    const from = Math.max(0, first - OVERSCAN);
+    const last = Math.min(batch.rows.length, first + 1 + VISIBLE_ROWS + OVERSCAN);
+    return Array.from({ length: last - from }, (_, index) => from + index);
   });
 
   // The list follows the file in flight and keeps one row above it, until a pointer or focus is inside it.
@@ -176,7 +229,8 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
   const [focusInside, setFocusInside] = createSignal(false);
   const showRow = (id: number) => {
     if (!scroll || !expanded()) return;
-    const top = Math.max(0, (id - 1) * rowHeight());
+    const above = Math.max(0, id - 1);
+    const top = above * rowHeight() + shift(above);
     if (typeof scroll.scrollTo === "function") scroll.scrollTo({ top, behavior: reducedMotion() ? "auto" : "smooth" });
     else scroll.scrollTop = top;
   };
@@ -223,8 +277,27 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
       }
       if (hot() && !panel?.contains(target)) setHot(!!panel?.contains(document.activeElement));
     };
+    // The click of a tap comes after the finger is up, so what waits for it waits a moment longer.
+    let released: ReturnType<typeof setTimeout> | undefined;
+    const pointerDown = (event: PointerEvent) => {
+      clearTimeout(released);
+      setPressed(event.target instanceof Node && !!panel?.contains(event.target));
+    };
+    const pointerUp = () => {
+      clearTimeout(released);
+      if (pressed()) released = setTimeout(() => setPressed(false), ACTION_SETTLE_MS);
+    };
     document.addEventListener("pointerover", pointerOver, true);
-    onCleanup(() => document.removeEventListener("pointerover", pointerOver, true));
+    document.addEventListener("pointerdown", pointerDown, true);
+    document.addEventListener("pointerup", pointerUp, true);
+    document.addEventListener("pointercancel", pointerUp, true);
+    onCleanup(() => {
+      clearTimeout(released);
+      document.removeEventListener("pointerover", pointerOver, true);
+      document.removeEventListener("pointerdown", pointerDown, true);
+      document.removeEventListener("pointerup", pointerUp, true);
+      document.removeEventListener("pointercancel", pointerUp, true);
+    });
   });
 
   // A double-click on "Try again" must not land its second click on the "Cancel all" the first one turned it into.
@@ -326,7 +399,7 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
         role="region"
         aria-label={u().list}
         tabIndex={0}
-        style={{ "--filesv2-upload-visible": Math.min(VISIBLE_ROWS, batch.rows.length) }}
+        style={{ "--filesv2-upload-visible": Math.min(VISIBLE_ROWS, batch.rows.length), "--filesv2-upload-extra": `${listExtra()}px` }}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         onPointerEnter={() => setPointerInside(true)}
         onPointerLeave={() => {
@@ -340,13 +413,22 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
           follow();
         }}
       >
-        <ol class="filesv2-upload__list" style={{ "--filesv2-upload-rows": batch.rows.length }}>
+        <ol
+          class="filesv2-upload__list"
+          style={{ "--filesv2-upload-rows": batch.rows.length, "--filesv2-upload-extra": `${shift(batch.rows.length)}px` }}
+        >
           <For each={rendered()}>
             {(id) => (
               <UploadRowView
                 row={batch.rows[id]!}
                 folder={showsFolder(batch, batch.rows[id]!)}
                 total={batch.rows.length}
+                shift={shift(id)}
+                extra={extras().get(id) ?? 0}
+                onNeed={(need) => {
+                  needs.set(id, need);
+                  settleRows();
+                }}
                 onRetry={(event) => {
                   props.queue.retry([id]);
                   // The retry button leaves with the failure; keyboard focus stays in the list. A pointer leaves focus
@@ -393,7 +475,28 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
   );
 }
 
-function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; onRetry: (event: MouseEvent) => void }) {
+function UploadRowView(props: {
+  row: UploadRow;
+  folder: boolean;
+  total: number;
+  /** How far the rows above push this one down, and what it has itself beyond the height of a row, in px. */
+  shift: number;
+  extra: number;
+  /** Tells what the reason of a failure needs beyond its first line, also after the panel changed its width. */
+  onNeed: (need: number) => void;
+  onRetry: (event: MouseEvent) => void;
+}) {
+  const [reason, setReason] = createSignal<HTMLElement>();
+  createEffect(() => {
+    const element = reason();
+    if (!element || props.row.status !== "failed" || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => {
+      // a collapsed list has no height
+      if (element.offsetHeight) props.onNeed(element.offsetHeight - Number.parseFloat(getComputedStyle(element).lineHeight));
+    });
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  });
   const u = useUploadMessages();
   const locale = useLocale();
   const bytes = (value: number) => text.pprintBytes(value, { locale: locale() });
@@ -403,20 +506,17 @@ function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; 
   const note = () =>
     props.row.status !== "working" ? props.row.reason : finishing() ? u().finishing : props.row.wait ? u().wait(props.row.wait) : null;
   const share = () => (props.row.size ? Math.min(1, props.row.sent / props.row.size) : 0);
-  const hint = () => (
-    <>
-      <strong>{props.row.reason}</strong>
-      <br />
-      {u().retryHint}
-    </>
-  );
   return (
     <li
       class="filesv2-upload-row"
       data-status={props.row.status}
       data-wait={props.row.status === "working" ? (props.row.wait ?? undefined) : undefined}
       data-phase={props.row.status === "working" ? (props.row.phase ?? undefined) : undefined}
-      style={{ "--filesv2-upload-index": props.row.id }}
+      style={{
+        "--filesv2-upload-index": props.row.id,
+        "--filesv2-upload-shift": `${props.shift}px`,
+        "--filesv2-upload-extra": `${props.extra}px`,
+      }}
       aria-posinset={props.row.id + 1}
       aria-setsize={props.total}
     >
@@ -442,7 +542,9 @@ function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; 
             </span>
           }
         >
-          <span class="filesv2-upload-row__reason">{note()}</span>
+          <span ref={setReason} class="filesv2-upload-row__reason">
+            {note()}
+          </span>
         </Show>
       </span>
       <span class="filesv2-upload-row__status">
@@ -459,7 +561,7 @@ function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; 
             </span>
           </Match>
           <Match when={props.row.status === "failed"}>
-            <IconButton size="sm" label={u().retryFile(props.row.name)} tooltip={hint()} onClick={props.onRetry}>
+            <IconButton size="sm" label={u().retryFile(props.row.name)} tooltip={u().retryHint} onClick={props.onRetry}>
               <i class="ti ti-refresh" aria-hidden="true" />
             </IconButton>
           </Match>

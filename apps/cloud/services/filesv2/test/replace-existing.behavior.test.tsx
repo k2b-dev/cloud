@@ -198,10 +198,9 @@ test("the same name in another case is another file and asks nothing", async () 
   expect(checks).toBe(0);
 });
 
-const FOLDER_THERE =
-  "Not possible because a folder has this name. Rename the folder here and try again, or rename the file and choose it again";
+const FOLDER_THERE = "A folder here has this name. Rename it and try again, or choose the file again under another name.";
 const fileThere = (name: string) =>
-  `Not possible because “${name}” is a file here, not a folder. Rename the file here and try again, or rename the folder and choose it again`;
+  `“${name}” is a file here, not a folder. Rename it and try again, or choose the folder again under another name.`;
 const reasons = () => queue.batch.rows.map((row) => row.reason);
 
 test.each([
