@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Continuous integration checks
@@ -52,6 +52,12 @@ normal job. A job without a time budget gets its longest time in recent green
 runs plus 5 minutes, and at least 5 minutes. Test shards are described under
 [What CI runs](#what-ci-runs). When a job grows toward its limit, make it faster
 or raise the limit with new measurements.
+
+Sometimes the code of the repository arrives slowly: a download that stays
+below 500 kB/s for 20 seconds is given up, and `actions/checkout` starts it
+again in the same job, at most three times in all. Every workflow that checks
+out the repository sets `GIT_HTTP_LOW_SPEED_LIMIT` and
+`GIT_HTTP_LOW_SPEED_TIME` for this.
 
 ### When a job may be started again
 

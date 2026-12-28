@@ -51,6 +51,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # A fetch that stays below 500 kB/s for 20 seconds is given up, and actions/checkout fetches again,
+  # at most three times. A connection sometimes drips at about 100 kB/s for many minutes, while the
+  # next one is as fast as usual. Every workflow with a checkout sets both.
+  GIT_HTTP_LOW_SPEED_LIMIT: "500000"
+  GIT_HTTP_LOW_SPEED_TIME: "20"
   BUN_VERSION: 1.4.4
   TEST_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 

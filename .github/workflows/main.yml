@@ -36,6 +36,11 @@ concurrency:
   group: main-release-${{ github.ref }}-${{ inputs.version }}
   cancel-in-progress: false
 
+env:
+  # A fetch of the code that hardly moves is given up and started anew, see ci.yml.
+  GIT_HTTP_LOW_SPEED_LIMIT: "500000"
+  GIT_HTTP_LOW_SPEED_TIME: "20"
+
 jobs:
   # CI never runs on main. Only default-branch caches are visible to every
   # pull request and merge-queue run, so main writes the cache. PR runs only
