@@ -875,6 +875,11 @@ test("390 px: with ten people chosen, the name just taken can be read in the fie
     const field = async () => (await people.getAttribute("placeholder")) ?? "";
     /** The name leads the line and stands whole in what the field shows of it. */
     const reads = async (name: string) => {
+      await page.waitForFunction(
+        (words) => [...document.querySelectorAll("input")].some((input) => input.placeholder.split(", ")[0] === words),
+        name,
+      );
+      await settled(page);
       expect((await field()).split(", ")[0]).toBe(name);
       const { needs, has, moved } = await people.evaluate((input, words) => {
         if (!(input instanceof HTMLInputElement)) throw new Error("no text input");
