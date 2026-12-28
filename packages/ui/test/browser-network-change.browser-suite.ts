@@ -27,6 +27,7 @@ const serve = async (page: Page, end: "network change" | "test" | "served") => {
   });
   await page.goto(`${origin}/`);
 };
+// settled: `goto` ended with the load event, so each stylesheet has arrived or failed.
 const color = (page: Page) => page.locator("p").evaluate((element) => getComputedStyle(element).color);
 
 test("a page that lost its stylesheet to a network change", async () => {
