@@ -146,13 +146,15 @@ const heightOf = async (tx: Db, folderId: string): Promise<number> => {
  * with its distance from the first one, how many there are, and the greatest distance. It stops one entry after the
  * limit. `allowed` is the same, or empty when the limit or the levels do not allow the action. LATERAL with OFFSET makes
  * the database look up the children of one folder after the other, instead of reading the whole table for a small one.
+ * `copy_id` and `copy_folder_id` are the new IDs of a copy, handed down from folder to entry. A join of the tree with
+ * itself would find them too, but PostgreSQL expects a few rows here and would compare every entry with every other.
  */
 const wholeTree = (entry: Pick<TreeEntry, "id" | "storage_id">, limit: number, level: number) => sql`
   tree AS (
-    SELECT id, parent_id, name, version_id, 0 AS depth FROM files.entries
+    SELECT id, parent_id, name, version_id, 0 AS depth, gen_random_uuid() AS copy_id, NULL::uuid AS copy_folder_id FROM files.entries
     WHERE id = ${entry.id}::uuid AND storage_id = ${entry.storage_id}::uuid
     UNION ALL
-    SELECT child.id, child.parent_id, child.name, child.version_id, tree.depth + 1 FROM tree
+    SELECT child.id, child.parent_id, child.name, child.version_id, tree.depth + 1, gen_random_uuid(), tree.copy_id FROM tree
     CROSS JOIN LATERAL (
       SELECT id, parent_id, name, version_id FROM files.entries WHERE parent_id = tree.id AND storage_id = ${entry.storage_id}::uuid OFFSET 0
     ) child
@@ -268,37 +270,34 @@ export const copyEntry = async (caller: StorageCaller, id: string, input: CopyEn
       const { level } = place.data;
       const [copy] = await tx<(TreeSize & { id: string | null })[]>`
         WITH RECURSIVE ${wholeTree(source, MAX_COPIED_ENTRIES, level)},
-        named AS MATERIALIZED (
-          SELECT allowed.*, gen_random_uuid() AS new_id, CASE WHEN version_id IS NOT NULL THEN gen_random_uuid() END AS new_version_id
+        copies AS MATERIALIZED (
+          SELECT id, version_id, depth, copy_id, COALESCE(copy_folder_id, ${folder.id}::uuid) AS folder_id,
+            CASE WHEN depth = 0 THEN ${name} ELSE name END AS name,
+            CASE WHEN version_id IS NOT NULL THEN gen_random_uuid() END AS copy_version_id
           FROM allowed
         ),
-        copies AS MATERIALIZED (
-          SELECT named.new_id, named.new_version_id, named.depth, COALESCE(inside.new_id, ${folder.id}::uuid) AS folder_id,
-            CASE WHEN named.depth = 0 THEN ${name} ELSE named.name END AS name
-          FROM named LEFT JOIN named inside ON inside.id = named.parent_id
-        ),
         held AS MATERIALIZED (
-          SELECT files.new_id, files.new_version_id, version.content_id, version.size, version.fingerprint
-          FROM (SELECT * FROM named WHERE version_id IS NOT NULL ORDER BY id) files
+          SELECT files.copy_id, files.copy_version_id, version.content_id, version.size, version.fingerprint
+          FROM (SELECT * FROM copies WHERE version_id IS NOT NULL ORDER BY id) files
           CROSS JOIN LATERAL (
             SELECT content_id, size, fingerprint FROM files.versions WHERE entry_id = files.id AND id = files.version_id FOR KEY SHARE
           ) version
         ),
         entries AS (
           INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-          SELECT new_id, ${folder.storage_id}::uuid, folder_id, name, new_version_id FROM copies
+          SELECT copy_id, ${folder.storage_id}::uuid, folder_id, name, copy_version_id FROM copies
         ),
         versions AS (
           INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
-          SELECT new_id, new_version_id, content_id, size, fingerprint FROM held
+          SELECT copy_id, copy_version_id, content_id, size, fingerprint FROM held
         ),
         noted AS (
           INSERT INTO files.activity (${activityColumns.names()}, storage_id, entry_id, after)
-          SELECT ${activityColumns.values(caller.authority, "entry.copied")}, ${folder.storage_id}::uuid, new_id,
-            jsonb_build_object('storageId', ${folder.storage_id}::uuid, 'folderId', folder_id, 'name', name, 'versionId', new_version_id)
+          SELECT ${activityColumns.values(caller.authority, "entry.copied")}, ${folder.storage_id}::uuid, copy_id,
+            jsonb_build_object('storageId', ${folder.storage_id}::uuid, 'folderId', folder_id, 'name', name, 'versionId', copy_version_id)
           FROM copies
         )
-        SELECT total, height, (SELECT new_id FROM copies WHERE depth = 0) AS id FROM picked LIMIT 1`;
+        SELECT total, height, (SELECT copy_id FROM copies WHERE depth = 0) AS id FROM picked LIMIT 1`;
       const fits = treeFits(caller.locale, copy, MAX_COPIED_ENTRIES, level, "TOO_MANY_TO_COPY");
       if (!fits.ok) return fits;
       return written(tx, copy?.id ?? "");

@@ -397,7 +397,7 @@ suite("Files and folders", () => {
     expect(await brokenEntries([storage, other])).toEqual([]);
   });
 
-  test("too many entries are refused before anything changes", async () => {
+  test("too many entries to move are refused before anything changes, and exactly the limit moves", async () => {
     const { owner, storage, other } = await setUp(2);
     const folder = await createFolder(owner, storage, "Large");
     await fillWith(storage, folder.id, MAX_MOVED_ENTRIES);
@@ -408,20 +408,19 @@ suite("Files and folders", () => {
     await sql`UPDATE files.entries SET parent_id = ${storage}::uuid WHERE parent_id = ${folder.id}::uuid AND name = 'file 000001'`;
     await changeEntry(owner, folder.id, { folderId: other });
     expect((await operationsOf(other)).at(-1)).toEqual({ action: "entry.moved", entries: MAX_MOVED_ENTRIES });
+  });
 
-    await sql`
-      WITH file AS (SELECT gen_random_uuid() AS id, gen_random_uuid() AS version_id, position FROM generate_series(1, 50001) position),
-      entries AS (
-        INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-        SELECT id, ${other}::uuid, ${folder.id}::uuid, 'more ' || position, version_id FROM file)
-      INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
-      SELECT id, version_id, gen_random_uuid(), 3, sha256('') FROM file`;
-    const copied = await send(owner, "POST", `/entries/${folder.id}/copy`, { folderId: storage });
+  test("too many entries to copy are refused before anything changes, and exactly the limit is copied", async () => {
+    const { owner, storage, other } = await setUp(2);
+    const folder = await createFolder(owner, storage, "Large");
+    // Right after this the database has no statistics about the new rows and expects only a few. The copy must be fast even then.
+    await fillWith(storage, folder.id, MAX_COPIED_ENTRIES);
+    const copied = await send(owner, "POST", `/entries/${folder.id}/copy`, { folderId: other });
     expect(copied).toMatchObject({ status: 409, body: { code: "TOO_MANY_TO_COPY", message: expect.stringContaining("100,000") } });
-    expect(await namesIn(owner, storage)).toEqual(["file 000001"]);
-    await sql`UPDATE files.entries SET parent_id = ${other}::uuid WHERE parent_id = ${folder.id}::uuid AND name = 'more 1'`;
-    await copyEntry(owner, folder.id, { folderId: storage });
-    expect((await operationsOf(storage)).at(-1)).toEqual({ action: "entry.copied", entries: MAX_COPIED_ENTRIES });
+    expect(await namesIn(owner, other)).toEqual([]);
+    await sql`UPDATE files.entries SET parent_id = ${storage}::uuid WHERE parent_id = ${folder.id}::uuid AND name = 'file 000001'`;
+    await copyEntry(owner, folder.id, { folderId: other });
+    expect((await operationsOf(other)).at(-1)).toEqual({ action: "entry.copied", entries: MAX_COPIED_ENTRIES });
   });
 
   test("the preview counts the people and groups the other storage is shared with, and says nothing else", async () => {
