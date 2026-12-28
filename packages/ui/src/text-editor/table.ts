@@ -185,6 +185,12 @@ const cellAtPos = (state: EditorState, pos: number): Hit | null => {
   return null;
 };
 
+/** The element that shows this cell now. */
+const elementOf = (view: EditorView, hit: Hit | null): HTMLElement | null => {
+  const wrap = hit && findWrap(view, tablesIn(view.state).indexOf(hit.table));
+  return wrap && cellAt(wrap, hit.r, hit.c);
+};
+
 const cellSurvives = (sync: Sync): boolean => {
   const survived = new Set<number>();
   sync.desc.iterGaps((from, _newFrom, length) => {
@@ -248,6 +254,14 @@ const renderCell = (view: EditorView, element: HTMLElement, raw: string, table: 
   else element.innerHTML = renderInline(raw);
 };
 
+/** Ends the editing of a cell and draws it again. */
+const restoreCell = (view: EditorView, el: HTMLElement) => {
+  el.dataset.editing = "0";
+  const wrap = el.closest<HTMLElement>(".k2b-ste-table");
+  const table = wrap && currentTable(view, wrap);
+  if (table) renderCell(view, el, el.dataset.raw ?? "", table, Number(el.dataset.r), Number(el.dataset.c));
+};
+
 const cellAt = (dom: HTMLElement, r: number, c: number) => dom.querySelector<HTMLElement>(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`);
 
 const selectionOffsets = (el: HTMLElement): [number, number] => {
@@ -282,6 +296,7 @@ const renderedDocuments = new WeakMap<HTMLElement, Text>();
 /** The height a table was last drawn with, handed from widget to widget while its shape stays. */
 type DrawnHeight = { shape: string; height: number | null };
 const drawnHeights = new WeakMap<HTMLElement, DrawnHeight>();
+const paddingLeft = (element: HTMLElement | null) => (element ? Number.parseFloat(getComputedStyle(element).paddingLeft) : 0);
 /**
  * How far the grid may reach left of the text: its grip gutter and the first
  * cell's padding sit there, so cell text lines up with the paragraphs. It
@@ -296,13 +311,9 @@ const bleed = (view: EditorView, wrap: HTMLElement): number => {
     probe.className = "cm-line";
     line = probe;
   }
-  const cell = wrap.querySelector<HTMLElement>(".k2b-ste-cell");
-  const wanted =
-    Number.parseFloat(getComputedStyle(wrap).paddingLeft) +
-    (cell ? Number.parseFloat(getComputedStyle(cell).paddingLeft) : 0) -
-    (line ? Number.parseFloat(getComputedStyle(line).paddingLeft) : 0);
+  const wanted = paddingLeft(wrap) + paddingLeft(wrap.querySelector(".k2b-ste-cell")) - paddingLeft(line);
   probe?.remove();
-  const start = content.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(content).paddingLeft);
+  const start = content.getBoundingClientRect().left + paddingLeft(content);
   let limit = 0;
   for (let element = content.parentElement; element; element = element.parentElement)
     if (getComputedStyle(element).overflowX !== "visible") {
@@ -765,11 +776,7 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
       cell.contentEditable = "false";
       // Losing edit access must restore presentation and detach the mutable
       // cell baseline before later remote updates reconcile the document.
-      if (cell.dataset.editing === "1") {
-        cell.dataset.editing = "0";
-        const table = currentTable(view, wrap);
-        if (table) renderCell(view, cell, cell.dataset.raw ?? "", table, Number(cell.dataset.r), Number(cell.dataset.c));
-      }
+      if (cell.dataset.editing === "1") restoreCell(view, cell);
       if (syncs.get(view)?.el === cell) syncs.delete(view);
       if (missingCells.get(view)?.el === cell) missingCells.delete(view);
     } else {
@@ -1024,19 +1031,14 @@ const closeTitle = (view: EditorView): boolean => {
 /** Closes the title unless its cell still has the focus, for example after a redraw or while another window is in front. */
 const leaveTitle = (view: EditorView) => {
   const edit = titleEdits.get(view);
-  const hit = edit && cellAtPos(view.state, edit.at);
-  const wrap = hit && findWrap(view, tablesIn(view.state).indexOf(hit.table));
-  if (edit && !(wrap && cellAt(wrap, hit.r, hit.c) === view.dom.ownerDocument.activeElement)) closeTitle(view);
+  if (edit && elementOf(view, cellAtPos(view.state, edit.at)) !== view.dom.ownerDocument.activeElement) closeTitle(view);
 };
 
 const recoverMissingCell = (view: EditorView, el: HTMLElement) => {
   const input = el.textContent ?? "";
   if (input) view.state.facet(tableHost)?.onRecovery(input);
   view.state.facet(tableHost)?.onError("cellRemoved");
-  el.dataset.editing = "0";
-  const wrap = el.closest<HTMLElement>(".k2b-ste-table");
-  const table = wrap && currentTable(view, wrap);
-  if (table) renderCell(view, el, el.dataset.raw ?? "", table, Number(el.dataset.r), Number(el.dataset.c));
+  restoreCell(view, el);
   el.blur();
 };
 
@@ -1124,10 +1126,7 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   // Keep the focused input's full extent, including a just-typed trailing space.
   // The Markdown parser trims padding and cannot distinguish it from that space.
   const raw = view.state.sliceDoc(from, to);
-  const current = cellAtPos(view.state, from);
-  const index = current ? tablesIn(view.state).findIndex((table) => table.from === current.table.from) : -1;
-  const currentWrap = findWrap(view, index);
-  const target = current && currentWrap && cellAt(currentWrap, current.r, current.c);
+  const target = elementOf(view, cellAtPos(view.state, from));
   if (!target) {
     syncs.delete(view);
     // The key ended the row, as `~~~` does, or erasing its only letter. The person writes on in the text, at the caret.
@@ -1137,11 +1136,7 @@ const commitCell = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   // Composition deferred reconciliation. Even a connected element may now
   // occupy another column after a same-size structural edit.
   if (target !== el) {
-    if (el.isConnected) {
-      el.dataset.editing = "0";
-      const oldTable = currentTable(view, wrap);
-      if (oldTable) renderCell(view, el, el.dataset.raw ?? "", oldTable, Number(el.dataset.r), Number(el.dataset.c));
-    }
+    if (el.isConnected) restoreCell(view, el);
     focusCell(target, 0);
   }
   target.dataset.raw = raw;
@@ -1184,9 +1179,7 @@ const followChanges = EditorView.updateListener.of((update) => {
   sync.refocusSelection = null;
   const hit = cellAtPos(view.state, sync.desc.mapPos(sync.baseFrom, 1));
   if (!hit) return;
-  const index = tablesIn(view.state).findIndex((t) => t.from === hit.table.from);
-  const wrap = findWrap(view, index);
-  const el = wrap && cellAt(wrap, hit.r, hit.c);
+  const el = elementOf(view, hit);
   if (!el) return;
   const survives = cellSurvives(sync);
   const from = survives ? sync.desc.mapPos(sync.baseFrom, -1) : hit.cell.from,
@@ -1197,12 +1190,7 @@ const followChanges = EditorView.updateListener.of((update) => {
     const at = mapped.offsets.findIndex((n) => n >= pos - from);
     return at < 0 ? mapped.text.length : at;
   };
-  if (el !== sync.el && sync.el.isConnected) {
-    sync.el.dataset.editing = "0";
-    const oldWrap = sync.el.closest<HTMLElement>(".k2b-ste-table");
-    const oldTable = oldWrap && currentTable(view, oldWrap);
-    if (oldTable) renderCell(view, sync.el, sync.el.dataset.raw ?? "", oldTable, Number(sync.el.dataset.r), Number(sync.el.dataset.c));
-  }
+  if (el !== sync.el && sync.el.isConnected) restoreCell(view, sync.el);
   el.dataset.stale = "0";
   const next: [number, number] = [offset(anchor), offset(head)];
   if (hadFocus) {
@@ -1583,11 +1571,7 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     if (view.state.readOnly) {
       // A read-only cell selects rendered text; it never enters source editing.
       // Keyboard entry may have prepared editable text before focusing it.
-      if (el.dataset.editing === "1") {
-        el.dataset.editing = "0";
-        const table = currentTable(view, wrap);
-        if (table) renderCell(view, el, el.dataset.raw ?? "", table, Number(el.dataset.r), Number(el.dataset.c));
-      }
+      if (el.dataset.editing === "1") restoreCell(view, el);
       syncs.delete(view);
       missingCells.delete(view);
       wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-focus", { bubbles: true, detail: { cell: el } }));
@@ -1626,11 +1610,9 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
       // removed widget has no mapping in the newly configured source view.
       if (!wrap.isConnected) return;
       const focused = el.ownerDocument.activeElement;
-      const table = currentTable(view, wrap);
       // Read-only focus never changed presentation. Replacing it on blur would
       // detach the text nodes held by the person's native selection.
-      if (table && !view.state.readOnly && el.dataset.editing !== "1")
-        renderCell(view, el, el.dataset.raw ?? "", table, Number(el.dataset.r), Number(el.dataset.c));
+      if (!view.state.readOnly && el.dataset.editing !== "1") restoreCell(view, el);
       if (!wrap.contains(focused)) {
         delete wrap.dataset.activeR;
         wrap.querySelectorAll<HTMLElement>(".k2b-ste-columnMenu[data-current]").forEach((grip) => delete grip.dataset.current);
@@ -1897,13 +1879,7 @@ export const formatActiveCell = (view: EditorView, name: InlineFormat): boolean 
   if (sync) sync.committing = false;
   if (!accepted) return true;
   const hit = cellAtPos(view.state, selection.head);
-  const currentWrap =
-    hit &&
-    findWrap(
-      view,
-      tablesIn(view.state).findIndex((t) => t.from === hit.table.from),
-    );
-  const target = hit && currentWrap && cellAt(currentWrap, hit.r, hit.c);
+  const target = elementOf(view, hit);
   if (target && hit) {
     focusCell(target, 0);
     placeSelection(
