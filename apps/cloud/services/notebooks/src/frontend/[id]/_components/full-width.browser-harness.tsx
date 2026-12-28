@@ -66,7 +66,7 @@ function Harness() {
             editor.mermaidExtension(notebookMermaidOptions),
             editor.katexExtension(),
             editor.codeFontExtension(),
-            editor.tagPillExtension("book01"),
+            editor.tagPillExtension("book01", "de"),
           ],
         }),
       });

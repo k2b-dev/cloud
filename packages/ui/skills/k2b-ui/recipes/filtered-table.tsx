@@ -195,8 +195,7 @@ export default function FilteredOrders(props: Props) {
     },
     onChange: (next: State) => change(next),
   });
-  const matches = createMemo(() => {
-    const { filters, search } = state();
+  const find = ({ filters, search }: State) => {
     const needle = search?.trim().toLowerCase();
     return orders.filter((row) => {
       if (needle && ![row.number, row.title, customer(row)].some((word) => word.toLowerCase().includes(needle))) return false;
@@ -204,7 +203,8 @@ export default function FilteredOrders(props: Props) {
       if (filters.customer && !filters.customer.includes(row.customer)) return false;
       return row.amount >= (filters.amount?.min ?? 0) && row.amount <= (filters.amount?.max ?? Infinity);
     });
-  });
+  };
+  const matches = createMemo(() => find(state()));
   const weekMatches = createMemo(() => matches().filter(thisWeek));
   const count = (hits: Order[], base: Order[]) =>
     props.loading ? undefined : hits.length === base.length ? hits.length : `${hits.length} of ${base.length}`;
@@ -264,19 +264,28 @@ export default function FilteredOrders(props: Props) {
     ids: () => rows().map(number),
     scope: () => ({ key: JSON.stringify([weekly(), state().filters, state().search]), total: rows().length }),
   });
-  const pending = () =>
-    STATUS.flatMap(({ value }) => {
+  // Each tile sets the status filter, and takes it away while it is set. The counts leave this filter out, so the
+  // tiles stay when one of them is pressed.
+  const pending = () => {
+    const anyStatus = orderQuery.clear(state(), "status");
+    const waiting = find(anyStatus).filter((row) => !weekly() || thisWeek(row));
+    return STATUS.flatMap(({ value }) => {
       if (value === "done") return [];
-      const count = rows().filter((row) => row.status === value).length;
+      const count = waiting.filter((row) => row.status === value).length;
       if (!count) return [];
+      const current = state().filters.status?.join() === value;
       return [
         {
+          mark: { icon: value === "open" ? "calendar-check" : "tool" },
           label: value === "open" ? "Confirm delivery dates" : "Check production",
           count,
-          onOpen: () => change(orderQuery.set(state(), "status", [value]) ?? state()),
+          detail: value === "open" ? "Not started yet" : "In the workshop",
+          current,
+          onOpen: () => change(current ? anyStatus : (orderQuery.set(state(), "status", [value]) ?? state())),
         },
       ];
     });
+  };
   const [summary, setSummary] = createSignal(false);
   const total = () => rows().reduce((sum, row) => sum + (selection.selected().has(row.number) ? row.amount : 0), 0);
 
@@ -381,7 +390,7 @@ export default function FilteredOrders(props: Props) {
             />
           }
         >
-          <Pending title="Upcoming" items={props.pending ? pending() : []} />
+          <Pending label="Upcoming work" items={props.pending ? pending() : []} />
           <Show
             when={rows().length}
             fallback={

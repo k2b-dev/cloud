@@ -74,6 +74,8 @@ A button without words needs a `label`. It is the button's name and its tip. If 
 
 **Variants.** `secondary` is the default. `ghost` and `text` are for quiet actions. `ai` marks an action the assistant does with the person, such as “Investigate” on a failed run, and may stand beside the primary one. Write only the verb: assistive technology adds “Assistant” by itself.
 
+**A day or number that changes.** Set `evenDigits` where the words name a value that changes while the button shows, such as “Extend until 04/01/2027”. All digits then have one width, and the button keeps its place.
+
 **Tip.** A button without words shows its `label` in a tip: on hover after a moment, on the next button at once, and on keyboard focus at once. A press, Escape or an open menu closes it, and a touch never opens it. Use `tip` for shorter words, such as `label="Open invoice IN-1840"` with `tip="Open"` in a list. On a button with words, `tip` adds what the words leave out. For a symbol you draw yourself, set `aria-label` and `data-k2-tip={tipText()}`; never use the browser's `title`. Older code that still has a `title` on a button or link without visible words gets the same tip: the page takes the `title` over on the first hover or focus and uses it as the name where there is none.
 
 **Links.** Give a button that leads to an address an `href`, never an `onClick`. It is then a real link that also opens in a new tab. Add `onNavigate` when the page changes only a part of itself, such as another view of the same list.
@@ -114,7 +116,8 @@ One below the other, tiles may stand directly in a section, a dialog, its form o
 - **Any of several:** `type="checkbox"`. `onChange` receives `true` or `false`.
 - **An action:** `onClick`. Add `pressed` for a toggle. A tile never submits a form.
 - **A link:** `href`. Set `current` on the page that is open.
-- **Pictures:** set `labelHidden` and pass a `visual`, for example to choose an avatar. The `label` stays the name for assistive technology. These tiles are square and as wide as their column, so put them in a grid with fixed columns instead of an `Inline`.
+- **A picture above the words:** `picture`, drawn from the shapes of [Picture](/en/ui/v2/forms-and-input/picture), when people have to understand the difference first. With `onClick` such a tile answers a question with one click, so only **Cancel** stands below. Do that only if an undo follows or nothing has happened yet; otherwise use a [Choice](/en/ui/v2/forms-and-input/choice) and the button of the dialog. Two to four tiles share an `<Inline wrap>`; three need a dialog with `wide`.
+- **Only a picture:** set `labelHidden` and pass a `visual`, for example to choose an avatar. The `label` stays the name for assistive technology. These tiles are square and as wide as their column, so put them in a grid with fixed columns instead of an `Inline`.
 
 <Props of="TileButton" />
 

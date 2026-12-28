@@ -292,6 +292,9 @@ export const fixtureSources: PulseSource[] = [
     id: "s9Nn0Pp1",
     name: "Kühlraum Sensoren",
     endpointUrl: "http://10.0.0.31:9100/metrics",
+    // set up with a filter and an interval that is none of the usual ones
+    scrapeIntervalSeconds: 120,
+    metricFilters: ["node_hwmon_temp_celsius", "node_cooling_*"],
     seriesCount: 24,
     todayCount: 15_408,
   }),

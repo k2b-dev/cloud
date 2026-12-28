@@ -31,8 +31,11 @@ re-rendering follow:
 - state that exists only in the server HTML inside an island, such as a scroll
   position, is replaced on mount. Focus and typed text are kept: an element
   focused before the island mounted passes its focus to the element at the
-  same place in the new markup, which hears the focus like any other, and
-  typed text moves to the same field (see below);
+  same place in the new markup, which hears the focus like any other, and typed
+  text moves to the same field (see below). Nothing scrolls for it: the page
+  and every scroll area around that element stay where the person scrolled
+  them, inside the island and around it. Only if one of them cannot, the
+  element is scrolled into view, unless it did not take the focus;
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 
@@ -581,8 +584,8 @@ Any failure loads the requested URL as a normal document: a status other than
 200, a response that is not HTML, a redirect out of the scope, a missing shell
 or root, a different signature, a different module prefix, `<base>`, or stylesheet set,
 and a module that fails to load or to evaluate. The old column stays until
-then. Inline scripts in the fetched page do not run, and only the title of
-its head is used.
+then. Inline scripts in the fetched page do not run, and only the title and
+the description of its head are used.
 
 Back and Forward fetch another server page's column without a document load.
 Within the shown page, `listenPopState()` lets islands restore state from the
@@ -744,7 +747,8 @@ dialog. While rollback is pending, all further popstates are absorbed without
 more checks. Nav uses an absolute
 `navigation.traverseTo()` target when the departure key is available, otherwise
 `history.go()` using marker positions.
-A failed rollback reloads, unless a newer swap committed meanwhile.
+A failed rollback reloads, unless a newer swap committed meanwhile and history
+stands on its entry.
 With relative rollback, a rapid second traversal can force a reload.
 If the traversal delta is unknown or zero, nav cannot roll back and asks no
 checks.

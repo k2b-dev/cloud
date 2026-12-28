@@ -187,7 +187,13 @@ const bindSheetContext = (handle: MenuHandle, element: HTMLElement, skip?: () =>
   };
 };
 
-const levelParts = (handle: MenuHandle, choices: Choices, sheet: () => boolean = () => false): MenuLevelParts => {
+const levelParts = (
+  handle: MenuHandle,
+  choices: Choices,
+  sheet: () => boolean = () => false,
+  // a second right-click moves the open menu to a new place, and its submenus with it
+  anchor: () => unknown = () => handle.api.anchor(),
+): MenuLevelParts => {
   handle.instance.use(menuCheckable);
   // Core returns the focus to the element that had it as the menu opened, else to the menu's button. Opened by
   // `openAt`, the element it opened against is the open's payload (each open sets its own) and the focus goes there.
@@ -195,7 +201,7 @@ const levelParts = (handle: MenuHandle, choices: Choices, sheet: () => boolean =
     const anchor = handle.api.getPayload();
     return anchor instanceof HTMLElement ? anchor : undefined;
   };
-  const Content = popupComponent(handle, "content", () => ({ finalFocus: opener }));
+  const Content = popupComponent(handle, "content", () => ({ finalFocus: opener }), anchor);
   return {
     Trigger: slotComponent(handle, "trigger", "button"),
     Popup: (props) => (
@@ -256,6 +262,8 @@ const levelParts = (handle: MenuHandle, choices: Choices, sheet: () => boolean =
       levelParts(
         usePrimitive(menuPrimitive, () => ({ parent: handle.api })),
         choices,
+        undefined,
+        anchor,
       ),
     onChoice: (group, choose) => {
       choices.set(group, choose);

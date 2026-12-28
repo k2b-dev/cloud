@@ -76,6 +76,22 @@ describe("Mermaid editor widget", () => {
     }
   });
 
+  test("text above moves a diagram with what is open in it, and a press shows its source where it stands now", async () => {
+    const { dom, view } = await mount("flowchart LR\n  G-->H");
+    try {
+      await waitForDiagram(dom.root);
+      const widget = dom.root.querySelector<HTMLElement>(".cm-mermaid-widget")!;
+      view.dispatch({ changes: { from: 0, insert: "Before\n\n" } });
+      expect(dom.root.querySelector(".cm-mermaid-widget") === widget).toBe(true);
+      widget.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      expect(view.state.selection.main.anchor).toBe(view.state.doc.toString().indexOf("```mermaid"));
+      view.destroy();
+      expect(dom.document.querySelector(".k2b-zoom-pan")).toBeNull();
+    } finally {
+      dom.cleanup();
+    }
+  });
+
   test("a widget destroyed before its debounce never renders", async () => {
     const before = renders.length;
     const { dom, view } = await mount("flowchart LR\n  E-->F");
