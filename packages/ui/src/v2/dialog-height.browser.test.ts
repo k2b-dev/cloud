@@ -19,6 +19,8 @@ const short = "Es fehlt: Begründung.";
 const long =
   "Es fehlt noch die Begründung für diese Änderung. Ohne sie wird die Anfrage nicht gesendet, bitte ergänze sie. Die Leitung prüft sie danach zusammen mit der Buchhaltung und meldet sich bei Rückfragen.";
 
+const many = ["Abbrechen", "Noch einmal vorbereiten", "Auf diesem Gerät speichern"];
+
 let browser: Browser;
 let client: string;
 beforeAll(async () => {
@@ -88,6 +90,9 @@ const loads: [name: string, start: State, steps: Partial<State>[]][] = [
   ["content that shrinks after a status", { fields: 5 }, [{ status: long }, { fields: 1 }]],
   ["a part that opens after a status", { fields: 3, group: false }, [{ status: long }, { group: true }]],
   ["a part that closes after a status", { fields: 3, group: true }, [{ status: long }, { group: false }]],
+  ["buttons that need more lines", { fields: 2, status: short }, [{ buttons: many }]],
+  ["buttons that go", { fields: 2 }, [{ buttons: [] }]],
+  ["content, then buttons that need more lines", { fields: 1 }, [{ fields: 3 }, { buttons: many }]],
 ];
 for (const width of [1440, 390])
   test(`${width} px: content that comes last makes the dialog as high as one that opens like that, whatever its status did`, async () => {

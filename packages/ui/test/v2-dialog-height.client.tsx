@@ -1,4 +1,4 @@
-import { batch, createSignal, Index, Show } from "solid-js";
+import { batch, createSignal, For, Index, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { Button, Dialog, Disclosure, Field, Input, Pane, Text, Workspace } from "../src/v2";
 
@@ -22,6 +22,8 @@ export type State = {
   /** A part that opens, by whether it is open. */
   group?: boolean;
   status?: string;
+  /** The buttons of the foot; "Abbrechen" and "Senden" without it. */
+  buttons?: string[];
 };
 
 declare global {
@@ -54,10 +56,9 @@ window.__k2ShowDialog = (start) => {
           onOpenChange={() => undefined}
           status={state().status}
           foot={
-            <>
-              <Button>Abbrechen</Button>
-              <Button variant="primary">Senden</Button>
-            </>
+            <For each={state().buttons ?? ["Abbrechen", "Senden"]}>
+              {(name, index) => <Button variant={index() ? "primary" : undefined}>{name}</Button>}
+            </For>
           }
         >
           {/* rows keep their elements by place, so the field in use keeps the focus while others come and go */}

@@ -182,8 +182,8 @@ const DialogRoot = (incoming: DialogProps) => {
   // "Right before" needs no memory: the foot's slot has the height of its bar written on it, so new words change nothing
   // around them until `settle` has measured. It then gives the slot its new height and limits the content (`max-height`)
   // and, on the sheet, which stands on the window's bottom, the dialog (`min-height`). Content of another size takes
-  // these limits away. Lines that a person types into the field in use are no other content: they keep the limits. A
-  // stage has one fixed size and none of this.
+  // these limits away, and so do buttons that need another height on the sheet: they are no status. Lines that a person
+  // types into the field in use are no other content: they keep the limits. A stage has one fixed size and none of this.
   const keepBox = (slot: HTMLDivElement) => {
     foot = slot;
     unkeep?.();
@@ -210,20 +210,24 @@ const DialogRoot = (incoming: DialogProps) => {
       anchor = topOf(dialog);
       stand(dialog, anchor, dialog.offsetHeight);
     };
-    // the height the content needs (with the head's, which may grow too), and the height of the field a person types in
+    // the height the content needs (with the head's, which may grow too), the height of the sheet's buttons, which stand
+    // under the status there, and the height of the field a person types in
     const look = (content: HTMLElement) => {
       const focused = document.activeElement;
       const field = focused instanceof HTMLElement && content.contains(focused) && typed(focused) ? focused : undefined;
-      return { content: content.offsetTop + content.scrollHeight, field, typed: field?.offsetHeight ?? 0 };
+      const dialog = dialogOf();
+      const buttons = dialog && isSheet(dialog) ? (line.querySelector<HTMLElement>(":scope > .k2-bar-end")?.offsetHeight ?? 0) : 0;
+      return { content: content.offsetTop + content.scrollHeight, buttons, field, typed: field?.offsetHeight ?? 0 };
     };
     let seen: ReturnType<typeof look> | undefined;
-    // how much the content's height changed, and whether that is more than what a person typed into the field in use
-    const change = (content: HTMLElement) => {
+    // how much the content's height changed, and whether more changed than what a person typed into the field in use
+    const change = (body: HTMLElement) => {
       if (!seen) return { by: 0, other: true };
-      const now = look(content);
+      const now = look(body);
       const by = now.content - seen.content;
       const own = now.field === seen.field ? now.typed - seen.typed : 0;
-      return { by, other: Math.abs(by) >= 1 && (by * own <= 0 || Math.abs(by) > Math.abs(own) + 1) };
+      const content = Math.abs(by) >= 1 && (by * own <= 0 || Math.abs(by) > Math.abs(own) + 1);
+      return { by, other: content || now.buttons !== seen.buttons };
     };
     // a field takes the focus: from here on its own height is what a person's typing changes
     const focus = () => {
@@ -285,11 +289,14 @@ const DialogRoot = (incoming: DialogProps) => {
       if (other || footChanged || (by && limited(dialog))) {
         const field = fieldIn(content);
         const hidden = field ? below(content, field) : 0;
+        const scrolled = content.scrollTop;
         // a field the person has scrolled out of sight is not brought back
         const inUse = footChanged && field && hidden < field.offsetHeight && hidden + content.clientHeight > 0 ? field : undefined;
         if (other) free(dialog, content);
         else hold(dialog, content, inUse, grown, by);
         slot.style.height = getComputedStyle(line).height;
+        // WebKit moves the scrolled content only now for a part that grew above it before
+        if (!other) content.scrollTop = scrolled;
         // The content scrolls as little as shows the whole field over the grown foot; of a field taller than the room,
         // its end stays in sight if it was.
         const covered = inUse ? below(content, inUse) : 0;
