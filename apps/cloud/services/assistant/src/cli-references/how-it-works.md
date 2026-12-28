@@ -175,9 +175,9 @@ again for each turn and the owning app checks current access on every call.
 Revoked access takes effect on the next call. Turns started from the Cloud
 mobile app run without the administrator role.
 
-An agent account signed in with client credentials cannot chat with the
-Assistant, because chats need a person. A service account can still create a
-Project and becomes its `admin`. Grant the person `admin` with
+A service account signed in with client credentials cannot chat with the
+Assistant, because chats need a person. It can still create a Project and
+becomes its `admin`. Grant the person `admin` with
 `projects access grant "<project>" <user-id> --type user --permission admin`.
 A Project always keeps at least one `admin`, so the service account can then
 remove its own entry with `projects access revoke`.
@@ -220,8 +220,8 @@ For Project access commands, userless callers use recipient UUIDs and need
 both the resource grant and an adequate `read`, `write`, or `admin` scope.
 Skill access commands and other Skill writes require a user-backed caller
 with Core access; granting a machine account access does not remove this
-requirement. Standalone and agent accounts can read Skills granted to them
-within their credential scopes. Resource-bound credentials cannot use Projects or
+requirement. Service accounts of the organization can read Skills granted to
+them within the scopes of their credential. Resource-bound credentials cannot use Projects or
 shared Skills. They can read the Skills of apps they may enter, with a Skill
 grant.
 Project and Skill grants do not change the user requirements of personal
