@@ -4,13 +4,17 @@
  *
  * A block is drawn whatever the caret does. A click, an arrow key, Backspace or Delete marks it: the whole source is
  * then the selection, so copy, cut and other people's cursors work as with text. Only the button `</>`, and writing in the
- * source itself, show the source. Which sources are open is a state of this view and never part of the note.
+ * source itself, show the source.
+ *
+ * Marked and open are states of this view, never part of the note. A person sets and ends them. Until then they follow
+ * their block through every edit, also through a moment in which its text is no block. So nothing here may ask the
+ * selection whether a block is marked: `markedBlock` knows it, and the selection follows the mark (`followMark`).
  *
  * A kind (`BlockKind`) says where its blocks are and how each is drawn. The note is read again after every edit, and a
  * block keeps its element only when its source and its drawing are the same as before.
  */
 import { isolateHistory } from "@codemirror/commands";
-import { syntaxTree } from "@codemirror/language";
+import { foldedRanges, syntaxTree } from "@codemirror/language";
 import {
   ChangeSet,
   EditorSelection,
@@ -28,6 +32,7 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, type WidgetType } from "@codemirror/view";
 import { tablesIn } from "@k2b/ui/text-editor";
+import { markdownMessages, pageLocale } from "../messages";
 import { markdownEditorFocused, placeMarkdownCaret, pointerSelectionHeld, treeOrDocChanged } from "./cursor-zone-field";
 import { escapeHtml } from "./escape-html";
 import { HtmlWidget } from "./html-widget";
@@ -75,23 +80,41 @@ export const noteText = (doc: Text): string => {
 
 const blockKinds = Facet.define<BlockKind>();
 
+type Span = { from: number; to: number };
 /** `asked`: opened with the button, so it stays until it is closed. Otherwise it closes when the caret leaves it. */
-type OpenSource = { from: number; to: number; asked: boolean };
+type OpenSource = Span & { asked: boolean };
 type BlocksState = {
   found: readonly SourceBlock[];
   drawn: readonly SourceBlock[];
+  /** Also the place of a source that is no block at the moment. */
   open: readonly OpenSource[];
-  marked: readonly SourceBlock[];
+  /** The place of the marked block, also while its text is no block. */
+  mark: Span | null;
+  /** The marked block with its frame. */
+  marked: SourceBlock | null;
   widgets: DecorationSet;
   sources: DecorationSet;
 };
 
-export const openSource = StateEffect.define<{ from: number; to: number }>();
-const closeSource = StateEffect.define<{ from: number; to: number }>();
+export const openSource = StateEffect.define<Span>();
+const closeSource = StateEffect.define<Span>();
+/** The selection of this transaction follows the mark; the person did not move it. */
+const followsMark = StateEffect.define<void>();
 
-type Span = { from: number; to: number };
+const same = (span: Span, other: Span) => span.from === other.from && span.to === other.to;
 const touches = (span: Span, other: Span) => span.from <= other.to && span.to >= other.from;
-const covers = (range: SelectionRange, block: Span) => range.from === block.from && range.to === block.to;
+const covers = (range: SelectionRange, block: Span) => same(range, block);
+/** What folds a block away, or `null`. No key and no edit reaches a block that nobody sees. */
+const foldOf = (state: EditorState, block: Span): Span | null => {
+  let fold: Span | null = null;
+  // Somebody can write its last line again, which is then no longer in the fold.
+  foldedRanges(state).between(block.from, block.to, (from, to) => {
+    if (from >= block.to || to <= block.from) return;
+    fold = { from, to };
+    return false;
+  });
+  return fold;
+};
 /** The selection lies in the source, and not around all of it. */
 const inside = (range: SelectionRange, block: Span) =>
   range.empty
@@ -104,6 +127,25 @@ const toggleHtml = (label: string, pressed: boolean) =>
 /** What keeps a press for itself inside a block: controls, a map, a diagram that is zoomed in and can be moved. */
 const KEEPS_PRESS =
   'a, button, input, select, textarea, label, summary, canvas, [contenteditable="true"], [tabindex="0"]:not(.k2b-zoom-pan), .k2b-zoom-pan[data-zoomed]';
+
+/**
+ * Whether a press on `element` may give the text the focus. A tap may not, unless the person writes already: the keyboard
+ * of a phone would open.
+ */
+const mayFocus = (element: HTMLElement, view: EditorView): (() => boolean) => {
+  let may = true;
+  element.addEventListener(
+    "pointerdown",
+    ({ pointerType }) => {
+      const active = view.dom.ownerDocument.activeElement;
+      const writes = !!active && view.contentDOM.contains(active) && active.matches('[contenteditable]:not([contenteditable="false"])');
+      may = pointerType !== "touch" || writes;
+    },
+    true,
+  );
+  element.addEventListener("keydown", () => (may = true), true);
+  return () => may;
+};
 
 class BlockWidget extends HtmlWidget {
   private end?: () => void;
@@ -145,14 +187,17 @@ class BlockWidget extends HtmlWidget {
   protected override connect(element: HTMLElement, view: EditorView) {
     const from = () => view.posAtDOM(element);
     const here = () => blockAt(view.state, from());
+    const focus = mayFocus(element, view);
     element.addEventListener("mousedown", (event) => {
       event.stopPropagation();
       const control = event.target instanceof Element ? event.target.closest(KEEPS_PRESS) : null;
       if (event.button !== 0 || view.state.readOnly || (control && element.contains(control))) return;
       event.preventDefault();
       const block = here();
-      if (block) view.dispatch({ selection: whole(block), userEvent: "select.pointer" });
-      view.focus();
+      const focuses = focus();
+      // For a pointer the editor sets the selection of the page, and that alone gives the text the focus.
+      if (block) view.dispatch({ selection: whole(block), userEvent: focuses ? "select.pointer" : "select" });
+      if (focuses) view.focus();
     });
     element.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || event.defaultPrevented || view.state.readOnly) return;
@@ -194,10 +239,11 @@ class SourceToggleWidget extends HtmlWidget {
     return `<span class="cm-block-source-toggle">${toggleHtml(this.label, true)}</span>`;
   }
   protected override connect(element: HTMLElement, view: EditorView) {
+    const focus = mayFocus(element, view);
     const close = () => {
       const at = view.posAtDOM(element);
       const source = view.state.field(blocksField, false)?.open.find(({ from, to }) => from <= at && at <= to);
-      if (source) closeBlock(view, source);
+      if (source) closeBlock(view, source, focus());
     };
     element.addEventListener("mousedown", (event) => event.stopPropagation());
     element.addEventListener("click", close);
@@ -215,23 +261,19 @@ class SourceToggleWidget extends HtmlWidget {
 
 const sourceLine = Decoration.line({ class: "cm-block-source-line" });
 
-/** The blocks that are marked: the selection is exactly one, or the caret of a person who acts here rests on its edge. */
-const markedBlocks = (state: EditorState, drawn: readonly SourceBlock[]): readonly SourceBlock[] => {
-  if (state.readOnly || drawn.length === 0) return [];
-  const acts = state.field(markdownEditorFocused, false) === true;
-  return state.selection.ranges.flatMap((range) =>
-    drawn.filter((block) => (range.empty ? acts && touches(range, block) : covers(range, block))),
-  );
-};
-
-const draw = (state: EditorState, found: readonly SourceBlock[], open: readonly OpenSource[]): BlocksState => {
+const draw = (
+  state: EditorState,
+  found: readonly SourceBlock[],
+  open: readonly OpenSource[],
+  markOf: (drawn: readonly SourceBlock[]) => Span | null,
+): BlocksState => {
   const drawn: SourceBlock[] = [];
   const sources: Range<Decoration>[] = [];
   let end = -1;
   for (const block of found) {
     // A drawn block hides what stands in its source, an open one does not.
     if (block.from < end) continue;
-    if (!open.some((source) => source.from === block.from && source.to === block.to)) {
+    if (!open.some((source) => same(source, block))) {
       drawn.push(block);
       end = block.to;
       continue;
@@ -242,15 +284,17 @@ const draw = (state: EditorState, found: readonly SourceBlock[], open: readonly 
       Decoration.widget({ widget: new SourceToggleWidget(block.showSource), side: 1 }).range(line.to),
     );
   }
-  const marked = markedBlocks(state, drawn);
+  const mark = markOf(drawn);
+  const marked = (mark && drawn.find((block) => same(block, mark))) ?? null;
   return {
     found,
     drawn,
     open,
+    mark,
     marked,
     widgets: Decoration.set(
       drawn.map((block) =>
-        Decoration.replace({ widget: new BlockWidget(block, marked.includes(block)), block: true }).range(block.from, block.to),
+        Decoration.replace({ widget: new BlockWidget(block, block === marked), block: true }).range(block.from, block.to),
       ),
     ),
     sources: Decoration.set(sources, true),
@@ -267,27 +311,41 @@ const findBlocks = (state: EditorState): SourceBlock[] => {
   return found.filter((block) => !tables.some(({ from, to }) => from < block.from && block.from <= to));
 };
 
-/** Follows an open source through an edit to the block that holds it now. */
-const follow = (tr: Transaction, source: OpenSource, found: readonly SourceBlock[]): OpenSource | null => {
-  let from = tr.changes.mapPos(source.from, 1);
-  let to = tr.changes.mapPos(source.to, -1);
+/**
+ * Follows an open source or a mark through an edit to the block that holds it now. While its text is no block, such as
+ * when somebody writes its closing line again, it keeps its place.
+ */
+const follow = (tr: Transaction, span: Span, found: readonly SourceBlock[]): Span | null => {
+  let from = tr.changes.mapPos(span.from, 1);
+  let to = tr.changes.mapPos(span.to, -1);
   // All of it was replaced at once: the new text is still its source.
-  if (from >= to) [from, to] = [tr.changes.mapPos(source.from, -1), tr.changes.mapPos(source.to, 1)];
+  if (from >= to) [from, to] = [tr.changes.mapPos(span.from, -1), tr.changes.mapPos(span.to, 1)];
   if (from >= to) return null;
   let best: SourceBlock | null = null;
   let shared = 0;
   for (const block of found) {
     const common = Math.min(block.to, to) - Math.max(block.from, from);
-    if (common > shared) [best, shared] = [block, common];
+    // Of a block and the one that it stands in, the inner one.
+    if (common > shared || (best && common === shared && block.to - block.from < best.to - best.from)) [best, shared] = [block, common];
   }
-  if (best) return { from: best.from, to: best.to, asked: source.asked };
-  // CodeMirror reads a long note in steps: a fence it has not reached yet is still there.
-  return syntaxTree(tr.state).length < to ? { from, to, asked: source.asked } : null;
+  return best ? { from: best.from, to: best.to } : { from, to };
 };
 
-/** An edit of this person that says where the caret goes: typing, deleting, pasting, a command. Not undo or redo. */
+const undoes = (tr: Transaction) => tr.isUserEvent("undo") || tr.isUserEvent("redo");
+/** An edit of this person: typing, deleting, cutting, pasting, a command. Not undo or redo, and nobody else's. */
 const writes = (tr: Transaction) =>
-  tr.docChanged && !!tr.selection && !tr.isUserEvent("undo") && !tr.isUserEvent("redo") && !tr.annotation(Transaction.remote);
+  tr.docChanged && (!!tr.selection || !!tr.annotation(Transaction.userEvent)) && !undoes(tr) && !tr.annotation(Transaction.remote);
+
+/** The caret above a block that the note begins with. It can be seen there, so it marks nothing. */
+const isAbove = (range: SelectionRange, block: Span) => range.empty && range.head === 0 && block.from === 0;
+
+/** The block that a selection is on: it is all of it, or a caret that would be hidden at its edge. */
+const selectedBlock = (state: EditorState, drawn: readonly SourceBlock[]): SourceBlock | null => {
+  const { main, ranges } = state.selection;
+  if (state.readOnly || ranges.length > 1) return null;
+  const block = drawn.find((block) => covers(main, block) || (main.empty && touches(main, block) && !isAbove(main, block)));
+  return block && !foldOf(state, block) ? block : null;
+};
 
 const update = (value: BlocksState, tr: Transaction): BlocksState => {
   const { state } = tr;
@@ -296,8 +354,8 @@ const update = (value: BlocksState, tr: Transaction): BlocksState => {
   const found = again ? findBlocks(state) : value.found;
   let open = again
     ? value.open.flatMap((source) => {
-        const next = tr.docChanged ? follow(tr, source, found) : source;
-        return next ? [next] : [];
+        const next = follow(tr, source, found);
+        return next ? [{ ...next, asked: source.asked }] : [];
       })
     : value.open;
   // An edit can join two open sources to one.
@@ -310,6 +368,13 @@ const update = (value: BlocksState, tr: Transaction): BlocksState => {
 
   const { main } = state.selection;
   const written = writes(tr);
+  /** The person moved the caret or wrote. Everything else leaves the mark where it is. */
+  const acts = written || (!!tr.selection && !tr.effects.some((effect) => effect.is(followsMark)));
+  // Somebody can put the marked block into a source that is open here. It is text there, and no block.
+  const closed = found.filter((block) => !open.some((source) => same(source, block)));
+  const followed = acts || state.readOnly || !value.mark ? null : again ? follow(tr, value.mark, closed) : value.mark;
+  // Somebody can put it into another block, too, which is then the one that shows.
+  const kept = (followed && closed.find((block) => block.from <= followed.from && block.to >= followed.to)) ?? followed;
   // While a button is down nothing may move under the pointer; the update after its release comes back to it.
   if (written || state.field(pointerSelectionHeld, false) !== true) {
     if (open.some((source) => !source.asked && !touches(main, source)))
@@ -317,24 +382,37 @@ const update = (value: BlocksState, tr: Transaction): BlocksState => {
     const placed = tr.effects.some((effect) => effect.is(placeMarkdownCaret));
     const isNew = (block: SourceBlock) =>
       !value.drawn.some(({ from, source }) => source === block.source && tr.changes.mapPos(from, 1) === block.from);
+    // A long note is read in steps, so what a person writes can become a block a moment later.
+    const writing = written || (!tr.docChanged && syntaxTree(tr.startState) !== syntaxTree(state));
     const shown = found.filter(
       (block) =>
-        !open.some(({ from, to }) => from === block.from && to === block.to) &&
-        (inside(main, block) || (main.empty && touches(main, block) && (placed || (written && isNew(block))))),
+        !(kept && same(kept, block)) &&
+        !open.some((source) => same(source, block)) &&
+        (inside(main, block) || (main.empty && touches(main, block) && (placed || (writing && isNew(block) && !isAbove(main, block))))),
     );
     if (shown.length > 0) open = [...open, ...shown.map(({ from, to }) => ({ from, to, asked: false }))];
   }
 
+  const markOf = (drawn: readonly SourceBlock[]): Span | null => {
+    if (!kept) {
+      const block = selectedBlock(state, drawn);
+      // Only a person marks a block. A caret that somebody else's block comes to stand at goes beside it (`followMark`).
+      return block && (acts || covers(main, block)) ? block : null;
+    }
+    const block = found.find((block) => same(block, kept));
+    return !block || (drawn.includes(block) && !foldOf(state, block)) ? kept : null;
+  };
   if (!again && open === value.open) {
-    const marked = markedBlocks(state, value.drawn);
-    if (marked.length === value.marked.length && marked.every((block, index) => block === value.marked[index])) return value;
+    const mark = markOf(value.drawn);
+    if (mark === value.mark || (mark && value.mark && same(mark, value.mark))) return value;
   }
-  return draw(state, found, open);
+  return draw(state, found, open, markOf);
 };
 
 const NO_ATTRIBUTES = {};
 
-const blocksField = StateField.define<BlocksState>({
+/** The blocks of a view: what is drawn, marked and open. */
+export const blocksField = StateField.define<BlocksState>({
   create(state) {
     const found = findBlocks(state);
     const { main } = state.selection;
@@ -342,6 +420,7 @@ const blocksField = StateField.define<BlocksState>({
       state,
       found,
       found.filter((block) => inside(main, block)).map(({ from, to }) => ({ from, to, asked: false })),
+      (drawn) => selectedBlock(state, drawn),
     );
   },
   update,
@@ -349,16 +428,30 @@ const blocksField = StateField.define<BlocksState>({
     EditorView.decorations.from(field, (value) => value.widgets),
     EditorView.decorations.from(field, (value) => value.sources),
     EditorView.atomicRanges.of((view) => view.state.field(field).widgets),
-    EditorView.editorAttributes.from(field, (value) => (value.marked.length > 0 ? { class: "cm-block-marked" } : NO_ATTRIBUTES)),
+    EditorView.editorAttributes.compute([field, markdownEditorFocused, "selection", EditorState.readOnly], (state) => {
+      if (blockBelowCaret(state)) return { class: "cm-block-above" };
+      if (!state.field(field).marked) return NO_ATTRIBUTES;
+      // A tap marks a block without the focus, and its frame shows all the same.
+      return { class: state.field(markdownEditorFocused) ? "cm-block-marked cm-block-reached" : "cm-block-marked" };
+    }),
   ],
 });
 
-/** Where sources are open in this view. */
-export const openSources = (state: EditorState): readonly Span[] => state.field(blocksField, false)?.open ?? [];
+/** The marked block. Everything that a key or an edit does with a block asks this. */
+const markedBlock = (state: EditorState): SourceBlock | null => (state.readOnly ? null : state.field(blocksField).marked);
 
-/** The drawn block that `position` lies in or at the edge of. */
-const blockAt = (state: EditorState, position: number) =>
-  state.field(blocksField, false)?.drawn.find(({ from, to }) => from <= position && position <= to);
+/** The block that the note begins with, while the caret stands above it. */
+const blockBelowCaret = (state: EditorState): SourceBlock | null => {
+  const { main, ranges } = state.selection;
+  const first = state.field(blocksField).drawn[0];
+  return first && !state.readOnly && ranges.length === 1 && isAbove(main, first) ? first : null;
+};
+
+/** The drawn block that `position` lies in or at the edge of, unless it is folded away. */
+const blockAt = (state: EditorState, position: number): SourceBlock | undefined => {
+  const block = state.field(blocksField, false)?.drawn.find(({ from, to }) => from <= position && position <= to);
+  return block && !foldOf(state, block) ? block : undefined;
+};
 
 const whole = ({ from, to }: Span, goalColumn?: number) => EditorSelection.range(from, to, goalColumn);
 
@@ -383,35 +476,34 @@ const focusAfterToggle = (view: EditorView, { from, to }: Span) => {
   }
 };
 
-const closeBlock = (view: EditorView, source: Span) => {
+const closeBlock = (view: EditorView, source: Span, focus = true) => {
   view.dispatch({
     selection: touches(view.state.selection.main, source) ? beside(view.state, source) : undefined,
     effects: closeSource.of(source),
     scrollIntoView: true,
   });
-  focusAfterToggle(view, source);
-};
-
-/** The block that the only selection is on, and whether its frame shows. */
-const onBlock = (state: EditorState): { block: SourceBlock; marked: boolean } | null => {
-  if (state.readOnly || state.selection.ranges.length > 1) return null;
-  const { main } = state.selection;
-  const block = blockAt(state, main.head);
-  if (!block || !(main.empty || covers(main, block))) return null;
-  return { block, marked: state.field(blocksField).marked.includes(block) };
+  if (focus) focusAfterToggle(view, source);
 };
 
 /**
  * Keeps every selection off the hidden source: a caret that lands on a block marks it, and a longer selection takes it
- * whole. A search result in the source and `placeMarkdownCaret` are exempt, because they show the source.
+ * whole. A block is marked alone, so of several carets those on a block go. A search result in the source and
+ * `placeMarkdownCaret` are exempt, because they show the source.
  */
 const wholeBlocks = (tr: Transaction): Transaction | readonly TransactionSpec[] => {
   const state = tr.startState;
-  if (tr.effects.some((effect) => effect.is(openSource) || effect.is(closeSource) || effect.is(placeMarkdownCaret))) return tr;
+  if (
+    tr.effects.some((effect) => effect.is(openSource) || effect.is(closeSource) || effect.is(placeMarkdownCaret) || effect.is(followsMark))
+  )
+    return tr;
   const next = tr.newSelection;
-  const ranges = next.ranges.map((range) => {
+  const isOn = (range: SelectionRange) => {
+    const block = blockAt(state, range.from);
+    return !!block && covers(range, block);
+  };
+  let ranges = next.ranges.map((range) => {
     const start = blockAt(state, range.from);
-    if (range.empty) return start ? whole(start, range.goalColumn) : range;
+    if (range.empty) return start && !isAbove(range, start) ? whole(start, range.goalColumn) : range;
     const end = blockAt(state, range.to);
     if (start && start === end) return range;
     const from = start && range.from > start.from && range.from < start.to ? start.from : range.from;
@@ -422,32 +514,44 @@ const wholeBlocks = (tr: Transaction): Transaction | readonly TransactionSpec[] 
         ? EditorSelection.range(from, to)
         : EditorSelection.range(to, from);
   });
-  const main = ranges[next.mainIndex]!;
-  const block = blockAt(state, main.from);
-  const news = block && covers(main, block) && !covers(state.selection.main, block);
-  if (!news && ranges.every((range, index) => range === next.ranges[index])) return tr;
+  const last = ranges[next.mainIndex]!;
+  if (ranges.length > 1 && ranges.some(isOn)) {
+    ranges = ranges.filter((range) => !isOn(range));
+    if (ranges.length === 0) ranges = [last];
+  }
+  const main = ranges.includes(last) ? last : ranges.at(-1)!;
+  const marked = isOn(main) ? blockAt(state, main.from) : undefined;
+  const news = marked && marked !== markedBlock(state);
+  if (!news && ranges.length === next.ranges.length && ranges.every((range, index) => range === next.ranges[index])) return tr;
   return [
     tr,
     {
-      selection: EditorSelection.create(ranges, next.mainIndex),
-      effects: news ? EditorView.announce.of(block.name) : [],
+      selection: EditorSelection.create(ranges, ranges.indexOf(main)),
+      effects: news ? EditorView.announce.of(marked.name) : [],
       sequential: true,
     },
   ];
 };
 
 /**
- * Only deleting removes a marked block. Text that would take its place, or stand on its line, goes to a line below it;
- * any other edit that would leave half of the block, such as a format around it, does nothing.
+ * Only deleting and cutting remove a marked block, and only all of it. Text that would take its place, or stand on its
+ * line, goes to a line below it; any other edit that would leave half of the block, such as a format around it, does
+ * nothing. Text at a caret above the first block gets a line of its own there.
  */
-const writeBelow = (tr: Transaction): Transaction | TransactionSpec => {
-  const on = writes(tr) ? onBlock(tr.startState) : null;
-  if (!on) return tr;
-  const { from, to, source } = on.block;
-  if (tr.changes.empty) return tr;
+const writeBeside = (tr: Transaction): Transaction | TransactionSpec | readonly TransactionSpec[] => {
+  if (!writes(tr) || tr.changes.empty) return tr;
   const edits: { from: number; to: number; at: number; text: Text }[] = [];
   tr.changes.iterChanges((from, to, at, _end, text) => edits.push({ from, to, at, text }));
   const edit = edits[0]!;
+  const first = blockBelowCaret(tr.startState);
+  if (first) {
+    if (edits.length > 1 || edit.to > 0) return edits.some((edit) => touches(edit, first)) ? {} : tr;
+    const ends = edit.text.line(edit.text.lines).length === 0;
+    return ends ? tr : [tr, { changes: { from: edit.text.length, insert: "\n" }, sequential: true }];
+  }
+  const block = markedBlock(tr.startState);
+  if (!block) return tr;
+  const { from, to, source } = block;
   const instead = edit.from === from && edit.to === to;
   const between = edit.from === edit.to && edit.from >= from && edit.to <= to;
   // A link around the block has its source in it: that is a format too. A copy of the block that is pasted is not.
@@ -469,7 +573,8 @@ const writeBelow = (tr: Transaction): Transaction | TransactionSpec => {
   }
   const start = tr.changes.mapPos(from, 1);
   const end = tr.changes.mapPos(to, -1);
-  if (start >= end) return tr;
+  // A clipboard without text pastes nothing in place of it.
+  if (start >= end) return tr.isUserEvent("input") ? {} : tr;
   const stands = (now: string, before: string) => now === "" || now === "\n" || now === before;
   const { doc } = tr.startState;
   const next = tr.newDoc;
@@ -479,6 +584,32 @@ const writeBelow = (tr: Transaction): Transaction | TransactionSpec => {
     ? tr
     : {};
 };
+
+/**
+ * Brings the selection back to the mark after an edit or a fold that the person did not make: around all of a marked
+ * block, behind its text when that is no block any more, and to a place that can be seen when nothing is marked there.
+ */
+const followMark = EditorView.updateListener.of(({ view, startState }) => {
+  const { state } = view;
+  // An input method loses its word when the selection moves.
+  if (state.readOnly || view.composing || state.selection.ranges.length > 1) return;
+  const { mark, marked, drawn } = state.field(blocksField);
+  const { main } = state.selection;
+  if (mark) {
+    const place = marked ? whole(marked, main.goalColumn) : EditorSelection.cursor(mark.to);
+    if (same(place, main)) return;
+    const news = marked && !startState.field(blocksField, false)?.mark;
+    view.dispatch({
+      selection: EditorSelection.create([place]),
+      effects: [followsMark.of(), ...(news ? [EditorView.announce.of(marked.name)] : [])],
+    });
+    return;
+  }
+  const block = drawn.find((block) => covers(main, block) || (main.empty && touches(main, block) && !isAbove(main, block)));
+  const fold = block && foldOf(state, block);
+  if (fold && !main.empty) view.dispatch({ selection: { anchor: fold.from } });
+  else if (block && !fold) view.dispatch({ selection: beside(state, block) });
+});
 
 /** Selects one range. A range on its own would lose the column that the arrow keys come back to. */
 const select = (view: EditorView, range: SelectionRange) => {
@@ -500,7 +631,7 @@ const nextBlock = (view: EditorView, head: number, down: boolean, goalColumn?: n
   const block = down
     ? drawn.find(({ from }) => from > head && doc.lineAt(from).number <= line + 1)
     : drawn.findLast(({ to }) => to < head && doc.lineAt(to).number >= line - 1);
-  if (!block) return null;
+  if (!block || foldOf(view.state, block)) return null;
   const step = view.moveVertically(EditorSelection.cursor(head, undefined, undefined, goalColumn), down);
   // A long line goes on in the next row.
   return step.head !== head && doc.lineAt(step.head).number === line && blockAt(view.state, step.head) !== block
@@ -522,29 +653,47 @@ const pastBlock = (view: EditorView, block: Span, down: boolean, goalColumn?: nu
   return at === null ? edge : Math.max(line.from, Math.min(at, line.to));
 };
 
+/** Puts the caret above a block that the note begins with. There is no text to go to, so nothing is written yet. */
+const goAbove = (view: EditorView, block: SourceBlock) => {
+  if (block.from > 0) return mark(view, block);
+  const { above } = markdownMessages.resolve([pageLocale()]).t;
+  view.dispatch({
+    selection: EditorSelection.cursor(0),
+    effects: EditorView.announce.of(`${above}: ${block.name}`),
+    scrollIntoView: true,
+    userEvent: "select",
+  });
+  return true;
+};
+
 const stepVertically = (down: boolean) => (view: EditorView) => {
-  if (view.state.readOnly || view.state.selection.ranges.length > 1 || !view.state.field(blocksField).drawn.length) return false;
-  const { main } = view.state.selection;
-  const on = onBlock(view.state);
-  if (!on) {
+  const { state } = view;
+  if (state.readOnly || state.selection.ranges.length > 1 || !state.field(blocksField).drawn.length) return false;
+  const { main } = state.selection;
+  const first = blockBelowCaret(state);
+  if (first) return down ? mark(view, first, main.goalColumn) : true;
+  const block = markedBlock(state);
+  if (!block) {
     const next = main.empty ? nextBlock(view, main.head, down, main.goalColumn) : null;
     return next ? mark(view, next.block, next.goalColumn) : false;
   }
-  const past = on.marked ? pastBlock(view, on.block, down, main.goalColumn) : null;
+  const past = pastBlock(view, block, down, main.goalColumn);
   // At the end of the note there is no text to go to.
-  if (past === null) return mark(view, on.block, main.goalColumn);
-  const next = blockAt(view.state, past);
-  if (next && next !== on.block) return mark(view, next, main.goalColumn);
+  if (past === null) return down ? mark(view, block, main.goalColumn) : goAbove(view, block);
+  const next = blockAt(state, past);
+  if (next && next !== block) return mark(view, next, main.goalColumn);
   return select(view, EditorSelection.cursor(past, undefined, undefined, main.goalColumn));
 };
 
 const stepSideways = (forward: boolean) => (view: EditorView) => {
-  const on = onBlock(view.state);
-  if (!on?.marked) return false;
-  const past = pastBlock(view, on.block, forward);
-  const next = past === null ? on.block : (blockAt(view.state, past) ?? null);
-  if (next) return mark(view, next);
-  return select(view, EditorSelection.cursor(past!));
+  const first = blockBelowCaret(view.state);
+  if (first) return forward ? mark(view, first) : true;
+  const block = markedBlock(view.state);
+  if (!block) return false;
+  const past = pastBlock(view, block, forward);
+  if (past === null) return forward ? mark(view, block) : goAbove(view, block);
+  const next = blockAt(view.state, past);
+  return next ? mark(view, next) : select(view, EditorSelection.cursor(past));
 };
 
 /** Shift and an arrow take a block into the selection, or let go of it, as one line. */
@@ -552,11 +701,11 @@ const extend = (down: boolean) => (view: EditorView) => {
   const { state } = view;
   if (state.readOnly || state.selection.ranges.length > 1 || !state.field(blocksField).drawn.length) return false;
   const { main } = state.selection;
-  const on = onBlock(state);
-  const block = on?.block ?? blockAt(state, main.head);
-  const anchor = on ? (down ? on.block.from : on.block.to) : main.anchor;
+  const marked = markedBlock(state);
+  const block = marked ?? blockAt(state, main.head);
+  const anchor = marked ? (down ? marked.from : marked.to) : main.anchor;
   let head: number;
-  if (block && (on || main.head === (down ? block.to : block.from))) {
+  if (block && (marked || main.head === (down ? block.to : block.from))) {
     const past = pastBlock(view, block, down);
     if (past === null) return true;
     const next = blockAt(state, past);
@@ -570,12 +719,24 @@ const extend = (down: boolean) => (view: EditorView) => {
   return select(view, EditorSelection.range(anchor, head, main.goalColumn));
 };
 
+/** The same to the left and right. Next to no block, the editor moves by a letter. */
+const extendSideways = (forward: boolean) => (view: EditorView) => {
+  const { state } = view;
+  if (state.readOnly || state.selection.ranges.length > 1) return false;
+  const { main } = state.selection;
+  const block = markedBlock(state) ?? blockAt(state, main.head);
+  if (!block) return false;
+  const [near, far] = forward ? [block.from, block.to] : [block.to, block.from];
+  if (covers(main, block) || main.head === far) return extend(forward)(view);
+  return main.head === near ? select(view, EditorSelection.range(main.anchor, far)) : false;
+};
+
 /** The first press beside a block marks it, the next one removes it. */
 const remove = (forward: boolean) => (view: EditorView) => {
   const { state } = view;
-  const on = onBlock(state);
-  if (on?.marked) {
-    const { from, to } = on.block;
+  const marked = markedBlock(state);
+  if (marked) {
+    const { from, to } = marked;
     view.dispatch({
       changes: { from, to },
       selection: { anchor: from },
@@ -585,23 +746,38 @@ const remove = (forward: boolean) => (view: EditorView) => {
     });
     return true;
   }
+  const first = blockBelowCaret(state);
+  if (first) return forward ? mark(view, first) : true;
   const { main } = state.selection;
   if (state.readOnly || state.selection.ranges.length > 1 || !main.empty) return false;
-  const block = on?.block ?? state.field(blocksField).drawn.find(({ from, to }) => main.head === (forward ? from - 1 : to + 1));
-  return block ? mark(view, block) : false;
+  const block = state.field(blocksField).drawn.find(({ from, to }) => main.head === (forward ? from - 1 : to + 1));
+  return block && !foldOf(state, block) ? mark(view, block) : false;
 };
 
-/** A new line below the block that the caret is on, with `text` in it. */
+/** `text` in a new line: below the marked block, or above the first one when the caret stands there. */
 const writeOnBlock = (view: EditorView, text: string) => {
-  const on = onBlock(view.state);
-  if (!on) return false;
-  const { to } = on.block;
+  const marked = markedBlock(view.state);
+  if (!marked && !blockBelowCaret(view.state)) return false;
+  const start = marked ? marked.to + 1 : 0;
   view.dispatch({
-    changes: { from: to, insert: `\n${text}` },
-    selection: { anchor: to + 1 + text.length },
+    changes: marked ? { from: marked.to, insert: `\n${text}` } : { from: 0, insert: `${text}\n` },
+    selection: { anchor: start + text.length },
     scrollIntoView: true,
     userEvent: "input.type",
   });
+  return true;
+};
+
+/**
+ * `text` in place of a selection that has a drawn block in it. A browser that does this on its own takes the element of
+ * the block out of the page, and the letters can get lost with it.
+ */
+const writeOverBlocks = (view: EditorView, text: string) => {
+  const { state } = view;
+  const { main, ranges } = state.selection;
+  if (state.readOnly || ranges.length > 1 || main.empty) return false;
+  if (!state.field(blocksField).drawn.some(({ from, to }) => main.from <= from && main.to >= to)) return false;
+  view.dispatch(state.replaceSelection(text), { scrollIntoView: true, userEvent: text ? "input.type" : "delete.selection" });
   return true;
 };
 
@@ -611,12 +787,13 @@ const elementOf = (view: EditorView, block: Span) =>
 const escape = (view: EditorView) => {
   const { state } = view;
   if (state.selection.ranges.length > 1) return false;
-  const on = onBlock(state);
-  if (on?.marked) {
-    const selection = beside(state, on.block);
-    return covers(selection, on.block) ? false : select(view, selection);
+  const marked = markedBlock(state);
+  if (marked) {
+    const selection = beside(state, marked);
+    return covers(selection, marked) ? false : select(view, selection);
   }
-  const source = state.field(blocksField).open.findLast((open) => touches(state.selection.main, open));
+  const { open, found } = state.field(blocksField);
+  const source = open.findLast((source) => touches(state.selection.main, source) && found.some((block) => same(block, source)));
   if (!source) return false;
   closeBlock(view, source);
   return true;
@@ -626,17 +803,17 @@ const blockRules: Extension = [
   markdownEditorFocused,
   blocksField,
   EditorState.transactionFilter.of((tr) => {
-    if (tr.startState.readOnly || !tr.selection || !tr.startState.field(blocksField, false)?.drawn.length) return tr;
-    return tr.docChanged ? writeBelow(tr) : wholeBlocks(tr);
+    if (tr.startState.readOnly || !tr.startState.field(blocksField, false)?.drawn.length) return tr;
+    return tr.docChanged ? writeBeside(tr) : tr.selection ? wholeBlocks(tr) : tr;
   }),
   Prec.highest([
     keymap.of([
       { key: "ArrowUp", run: stepVertically(false), shift: extend(false) },
       { key: "ArrowDown", run: stepVertically(true), shift: extend(true) },
-      { key: "ArrowLeft", run: stepSideways(false) },
-      { key: "ArrowRight", run: stepSideways(true) },
-      { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: stepSideways(false) },
-      { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: stepSideways(true) },
+      { key: "ArrowLeft", run: stepSideways(false), shift: extendSideways(false) },
+      { key: "ArrowRight", run: stepSideways(true), shift: extendSideways(true) },
+      { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: stepSideways(false), shift: extendSideways(false) },
+      { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: stepSideways(true), shift: extendSideways(true) },
       { key: "Backspace", run: remove(false), shift: remove(false) },
       { key: "Delete", run: remove(true) },
       { key: "Mod-Backspace", mac: "Alt-Backspace", run: remove(false) },
@@ -645,8 +822,8 @@ const blockRules: Extension = [
       {
         key: "Tab",
         run: (view) => {
-          const on = onBlock(view.state);
-          const button = on?.marked && elementOf(view, on.block)?.querySelector<HTMLElement>("button:not(:disabled)");
+          const marked = markedBlock(view.state);
+          const button = marked && elementOf(view, marked)?.querySelector<HTMLElement>("button:not(:disabled)");
           if (!button) return false;
           button.focus();
           return true;
@@ -657,19 +834,25 @@ const blockRules: Extension = [
     EditorView.domEventHandlers({
       // Otherwise the browser takes the block's element out of the page before the editor hears of the letter.
       beforeinput: (event, view) => {
-        if (event.inputType !== "insertText" || event.isComposing || !event.data || !writeOnBlock(view, event.data)) return false;
+        if (event.inputType !== "insertText" || event.isComposing || !event.data) return false;
+        if (!writeOnBlock(view, event.data) && !writeOverBlocks(view, event.data)) return false;
         event.preventDefault();
         return true;
       },
       // An input method writes where the caret is, so the line has to be there first.
       compositionstart: (_event, view) => {
-        writeOnBlock(view, "");
+        if (!writeOnBlock(view, "")) writeOverBlocks(view, "");
         return false;
       },
+      // Without a selection the editor would take a line of the hidden source.
+      copy: (_event, view) => !!blockBelowCaret(view.state),
+      cut: (_event, view) => !!blockBelowCaret(view.state),
     }),
   ]),
   // After the menus of suggestions, which close first.
   Prec.high(keymap.of([{ key: "Escape", run: escape }])),
+  // Last, so that nobody hears of the new selection before the edit that led to it.
+  Prec.lowest(followMark),
 ];
 
 /** Draws the blocks of one kind by the rule above. */

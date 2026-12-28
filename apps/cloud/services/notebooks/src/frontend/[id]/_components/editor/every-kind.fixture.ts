@@ -1,6 +1,7 @@
 import type { BlockPreviewRange } from "@k2b/editor/markdown";
 import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
+import { fictionalMap } from "../../../../lib/map.test-fixture";
 import type { NoteBlockKind } from "../../../lib/editor/note-blocks";
 
 export const directives: Record<BlockPreviewRange["type"], string> = {
@@ -30,6 +31,15 @@ export const KIND_SAMPLES: Record<NoteBlockKind, string> = {
   section: "## A section\n\nText of the section.\n\n### Inside\n\nMore text.\n\n## The next section\n\nIts text.",
   code: "```js\nconst team = await notes.list();\n```\n\n    indented code",
   mermaid: "```mermaid\ngraph LR\n  Draft --> Review\n```",
+};
+
+/** The blocks that one rule draws in place of their source (`drawn-blocks.ts` in `@k2b/editor`), each on its own. */
+export const DRAWN_BLOCKS = {
+  ...directives,
+  map: `:::map\n${JSON.stringify(fictionalMap())}\n:::`,
+  data: KIND_SAMPLES.data,
+  formula: "$$\nE = mc^2\n$$",
+  diagram: KIND_SAMPLES.mermaid,
 };
 
 /** Names the anchor of a table must stand right above, so the note keeps both together. */

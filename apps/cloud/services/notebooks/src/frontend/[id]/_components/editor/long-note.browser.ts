@@ -1,5 +1,5 @@
 /** Opens a made-up note in the browser fixture and waits until every block of it is drawn. */
-import type { Browser, Page } from "playwright";
+import type { Browser, BrowserContextOptions, Page } from "playwright";
 
 /** Diagrams and previews arrive one after the other; the note is drawn when nothing in it changes any more. */
 const drawn = (page: Page) =>
@@ -26,9 +26,14 @@ export const openNote = async (
   /** The text at the top of the page area. */
   at: string,
   viewport: { width: number; height: number },
-  { bare = false, drawings, wait = false }: { bare?: boolean; drawings?: Record<string, string>; wait?: boolean } = {},
+  {
+    bare = false,
+    drawings,
+    wait = false,
+    device,
+  }: { bare?: boolean; drawings?: Record<string, string>; wait?: boolean; device?: BrowserContextOptions } = {},
 ) => {
-  const page = await browser.newPage({ viewport });
+  const page = await browser.newPage({ ...device, viewport });
   await page.addInitScript(
     ([drawings, wait]) => {
       window.noteDrawings = drawings;

@@ -31,6 +31,7 @@ import { render } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
+import { blocksField } from "../../../../../../../../../packages/editor/src/markdown/_lib/drawn-blocks";
 import { notebookChartOptions } from "../../../../lib/chart-options";
 import type { NoteTableActionRequest } from "../../../../lib/table-actions";
 import { notebookTableOptions } from "../../../../lib/table-options";
@@ -399,6 +400,19 @@ function Harness() {
         for (const origin of undone) undoManager.addTrackedOrigin(origin);
         return drawn;
       },
+      blocks() {
+        const { state } = view()!;
+        const { drawn, mark, marked, open } = state.field(blocksField);
+        const { from, to } = state.selection.main;
+        return {
+          drawn: drawn.map(({ source }) => source),
+          marked: marked?.source ?? null,
+          keeps: !!mark,
+          open: open.map((source) => state.sliceDoc(source.from, source.to)),
+          selected: state.sliceDoc(from, to),
+          caret: to,
+        };
+      },
       peerReplace(find, insert) {
         const text = peer.getText("codemirror");
         const at = text.toString().indexOf(find);
@@ -558,6 +572,11 @@ export type NoteHarness = {
   readAgain: (how: "click" | "leave") => Promise<void>;
   /** What the editor draws now, and what one shows that is built from the same text and selection. */
   besideNew: () => { open: string[]; built: string[] };
+  /**
+   * The sources of the blocks of `drawn-blocks.ts` as this view has them, what is selected, and where the caret is.
+   * `keeps`: a mark is there, also while its text is no block.
+   */
+  blocks: () => { drawn: string[]; marked: string | null; keeps: boolean; open: string[]; selected: string; caret: number };
   /** The second person writes something else in one place. */
   peerReplace: (find: string, insert: string) => void;
   peerTable: (action: MenuAction, column: number) => Promise<void>;

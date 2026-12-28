@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { history, undo } from "@codemirror/commands";
-import { forceParsing } from "@codemirror/language";
+import { codeFolding, foldEffect, forceParsing } from "@codemirror/language";
 import { EditorSelection, EditorState, type Extension, Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { isServer } from "solid-js/web";
@@ -40,13 +40,16 @@ afterEach(() => {
 const open = async (doc: string, extension: Extension, readOnly = false) => {
   const editor = new EditorView({
     parent: dom.root,
-    state: EditorState.create({ doc, extensions: [history(), markdownExtension(), extension, EditorState.readOnly.of(readOnly)] }),
+    state: EditorState.create({
+      doc,
+      extensions: [history(), codeFolding(), markdownExtension(), extension, EditorState.readOnly.of(readOnly)],
+    }),
   });
   view = editor;
   forceParsing(editor, doc.length, 5000);
   editor.dispatch({ effects: refreshMarkdownDecorationsEffect.of() });
-  const press = (key: string) => {
-    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  const press = (key: string, shiftKey = false) => {
+    const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
     return runScopeHandlers(editor, event, "editor");
   };
   return {
@@ -57,6 +60,10 @@ const open = async (doc: string, extension: Extension, readOnly = false) => {
     marked: () => editor.contentDOM.querySelectorAll(".cm-drawn-block--marked").length,
     source: () => editor.contentDOM.querySelector<HTMLElement>(".cm-block-source-toggle > button"),
     caret: (anchor: number) => editor.dispatch({ selection: { anchor }, userEvent: "select" }),
+    /** An edit of somebody else: nobody here moved the caret for it. */
+    theirs: (from: number, to: number, insert = "") => editor.dispatch({ changes: { from, to, insert } }),
+    type: (text: string) => editor.dispatch(editor.state.replaceSelection(text), { userEvent: "input.type" }),
+    above: () => editor.dom.classList.contains("cm-block-above"),
     selected: () => {
       const { from, to } = editor.state.selection.main;
       return editor.state.sliceDoc(from, to);
@@ -134,6 +141,10 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     expect(note.text()).toBe(`Above\n${source}\npasted\nBelow`);
     expect(note.view.state.selection.main.head).toBe(to + 1 + "pasted".length);
     expect(note.drawn().length).toBe(1);
+    // A picture has no text.
+    note.caret(from);
+    note.view.dispatch(note.view.state.replaceSelection(""), { userEvent: "input.paste" });
+    expect(note.text()).toBe(`Above\n${source}\npasted\nBelow`);
     // A copy of the block itself, too.
     note.caret(from);
     note.view.dispatch(note.view.state.replaceSelection(source), { userEvent: "input.paste" });
@@ -172,20 +183,47 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     expect(note.drawn()).toEqual([before[1]!]);
   });
 
-  test("a note that is nothing but the block keeps it at every key, and takes text below it", async () => {
+  test("a note that is nothing but the block keeps it at every key, and takes text above and below it", async () => {
     const note = await open(source, await extension());
     note.view.focus();
-    note.caret(0);
-    for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowLeft", "ArrowRight", "Escape"]) {
+    for (const [key, marked] of [
+      ["ArrowDown", 1],
+      ["ArrowDown", 1],
+      ["ArrowUp", 0],
+      ["ArrowUp", 0],
+      ["Backspace", 0],
+      ["Delete", 1],
+      ["ArrowLeft", 0],
+      ["ArrowRight", 1],
+      ["ArrowRight", 1],
+      ["Escape", 1],
+    ] as const) {
       note.press(key);
       expect(note.text()).toBe(source);
       expect(note.drawn().length).toBe(1);
-      expect(note.marked()).toBe(1);
+      expect([key, note.marked(), note.above()]).toEqual([key, marked, marked === 0]);
     }
     note.press("Enter");
     expect(note.text()).toBe(`${source}\n`);
     note.press("Backspace");
     expect(note.marked()).toBe(1);
+    note.press("ArrowUp");
+    note.type("Intro");
+    expect(note.text()).toBe(`Intro\n${source}\n`);
+    note.type(" goes on");
+    expect(note.text()).toBe(`Intro goes on\n${source}\n`);
+    expect(note.drawn().length).toBe(1);
+  });
+
+  test("Enter above the first block makes a line there, and no edit there takes a line of its source", async () => {
+    const note = await open(`${source}\nBelow`, await extension());
+    expect(note.above()).toBe(true);
+    note.view.dispatch({ changes: { from: 0, to: source.indexOf("\n") + 1 }, userEvent: "delete.line" });
+    expect(note.text()).toBe(`${source}\nBelow`);
+    note.press("Enter");
+    expect(note.text()).toBe(`\n${source}\nBelow`);
+    expect(note.view.state.selection.main.head).toBe(0);
+    expect(note.above()).toBe(false);
   });
 
   test("a selection that ends inside the block takes it whole, so cutting leaves no half of it", async () => {
@@ -196,6 +234,162 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     expect(note.text()).toBe("Ab\nBelow");
     undo(note.view);
     expect(note.text()).toBe(doc);
+    expect(note.drawn().length).toBe(1);
+  });
+
+  test("Shift and an arrow select on from a marked block and back, and never show its source", async () => {
+    const note = await open(doc, await extension());
+    for (const [key, anchor, head, selected] of [
+      ["ArrowRight", from, to, `${source}\n`],
+      ["ArrowDown", from, to, `${source}\n`],
+      ["ArrowLeft", from, to, `\n${source}`],
+      ["ArrowUp", from, to, `\n${source}`],
+      ["ArrowRight", 2, from, `ove\n${source}`],
+      ["ArrowLeft", 2, to, "ove\n"],
+      ["ArrowLeft", to + 3, to, `${source}\nBe`],
+      ["ArrowRight", to + 3, from, "\nBe"],
+    ] as const) {
+      note.view.dispatch({ selection: { anchor, head }, userEvent: "select" });
+      expect(note.press(key, true)).toBe(true);
+      expect([key, note.selected()]).toEqual([key, selected]);
+      expect([note.drawn().length, note.source()]).toEqual([1, null]);
+    }
+  });
+
+  // Each edit of somebody else at the marked block: where, how many characters it takes, and what it writes.
+  const edges: [name: string, at: number, length: number, insert: string][] = [
+    ["a space behind it", to, 0, " "],
+    ["a letter behind it", to, 0, "x"],
+    ["its last character away", to - 1, 1, ""],
+    ["its last line away", doc.lastIndexOf("\n", to), to - doc.lastIndexOf("\n", to), ""],
+    ["a word in front of it", from, 0, "Hi"],
+    ["a space in front of it", from, 0, " "],
+    ["a name above it", from, 0, "@name\n"],
+    ["its first character away", from, 1, ""],
+    ["a word in the middle", from + source.indexOf("\n", source.indexOf("\n") + 1), 0, " more"],
+  ];
+  test.each(edges)("a marked block: somebody writes or takes %s, and nothing of the block is lost", async (_name, at, length, insert) => {
+    const gone = doc.slice(at, at + length);
+    for (const back of [false, true])
+      for (const write of ["type", "Enter", "paste"]) {
+        const note = await open(doc, await extension());
+        note.caret(from);
+        note.theirs(at, at + length, insert);
+        if (back) note.theirs(at, at + insert.length, gone);
+        const before = note.text();
+        const drawn = note.drawn().length;
+        // What shows a frame is marked and selected, and a text that is no block has a caret behind it.
+        expect(note.marked()).toBe(drawn);
+        expect(note.source()).toBeNull();
+        const { main } = note.view.state.selection;
+        expect(main.empty).toBe(drawn === 0);
+        if (back) {
+          expect(before).toBe(doc);
+          expect(note.selected()).toBe(source);
+        }
+        if (write === "type") note.type("hello");
+        else if (write === "paste") note.view.dispatch(note.view.state.replaceSelection("hello"), { userEvent: "input.paste" });
+        else if (!note.press("Enter")) note.type("\n");
+        const added = write === "Enter" ? "\n" : drawn ? "\nhello" : "hello";
+        expect(note.text()).toBe(`${before.slice(0, main.to)}${added}${before.slice(main.to)}`);
+        note.view.destroy();
+      }
+  });
+
+  test("a marked block that somebody changes is removed whole, and one that somebody deletes leaves a caret", async () => {
+    const note = await open(doc, await extension());
+    note.caret(from);
+    note.theirs(from, from + 1);
+    note.theirs(from, from, source[0]);
+    const middle = source.lastIndexOf("\n");
+    note.theirs(from + middle, from + middle, "4");
+    expect(note.selected()).toBe(`${source.slice(0, middle)}4${source.slice(middle)}`);
+    note.press("Backspace");
+    expect(note.text()).toBe("Above\n\nBelow");
+    undo(note.view);
+    note.theirs(from + middle, from + middle + 1);
+    expect(note.text()).toBe(doc);
+    note.caret(from);
+    note.theirs(from, to);
+    expect(note.view.state.selection.main).toMatchObject({ from, to: from });
+    note.type("hello");
+    expect(note.text()).toBe("Above\nhello\nBelow");
+  });
+
+  test("a block that somebody writes where the caret stands leaves the caret in the text beside it", async () => {
+    const note = await open("Above\nBelow", await extension());
+    note.caret(from);
+    note.theirs(from, from, `${source}\n`);
+    expect([note.drawn().length, note.marked()]).toEqual([1, 0]);
+    expect(note.view.state.selection.main).toMatchObject({ from: to + 1, to: to + 1 });
+  });
+
+  test("a caret that comes to its edge marks it whole", async () => {
+    const note = await open(doc, await extension());
+    note.view.dispatch({ changes: { from: 0, to: from }, selection: { anchor: 0 }, userEvent: "delete.selection" });
+    // Nothing is above it any more, so the caret can be seen there.
+    expect([note.marked(), note.above()]).toEqual([0, true]);
+    undo(note.view);
+    note.view.dispatch({ changes: { from: 0, to: from - 1 }, selection: { anchor: 0 }, userEvent: "delete.selection" });
+    note.caret(0);
+    note.view.dispatch({ changes: { from: 0, insert: "One\nTwo" }, selection: { anchor: 7 }, userEvent: "input.type" });
+    expect(note.text()).toBe(`One\nTwo\n${source}\nBelow`);
+    note.view.dispatch({ changes: { from: 4, to: 8 }, selection: { anchor: 4 }, userEvent: "delete.selection" });
+    expect(note.text()).toBe(`One\n${source}\nBelow`);
+    expect(note.marked()).toBe(1);
+    expect(note.selected()).toBe(source);
+  });
+
+  test("a block is marked alone: of several carets those on it go", async () => {
+    const note = await open(`${doc}\nEnd`, await extension());
+    note.view.dispatch({ selection: EditorSelection.create([EditorSelection.cursor(2), EditorSelection.cursor(from + 2)], 1) });
+    expect(note.marked()).toBe(0);
+    note.view.dispatch(note.view.state.replaceSelection("x"), { userEvent: "input.type" });
+    expect(note.text()).toBe(`Abxove\n${source}\nBelow\nEnd`);
+  });
+
+  test("no key reaches a block that is folded away, and a fold over a marked one ends the mark", async () => {
+    const heading = "## Folded";
+    const folded = `${heading}\nInside\n${source}`;
+    const note = await open(`${folded}\n## Next\nEnd`, await extension());
+    const fold = { from: heading.length, to: folded.length };
+    note.caret(folded.length);
+    expect(note.marked()).toBe(1);
+    note.view.dispatch({ effects: foldEffect.of(fold) });
+    expect(note.marked()).toBe(0);
+    expect(note.view.state.selection.main).toMatchObject({ from: fold.from, to: fold.from });
+    for (const [caret, keys] of [
+      [fold.to + 1, ["Backspace", "ArrowUp", "ArrowLeft"]],
+      [fold.from, ["Delete", "ArrowDown", "ArrowRight"]],
+      [fold.to, ["Backspace", "Delete", "Enter"]],
+    ] as const)
+      for (const key of keys) {
+        note.caret(caret);
+        expect(note.view.state.selection.main).toMatchObject({ from: caret, to: caret });
+        expect(note.press(key)).toBe(false);
+        expect(note.marked()).toBe(0);
+      }
+  });
+
+  test("a source that was opened with the button stays open through a moment without a block", async () => {
+    const note = await open(doc, await extension());
+    note.drawn()[0]!.querySelector<HTMLElement>(".cm-drawn-block__toggle > button")!.click();
+    for (const [at, length] of [
+      [to - 1, 1],
+      [from, 1],
+    ] as const) {
+      const gone = doc.slice(at, at + length);
+      note.theirs(at, at + length);
+      note.caret(0);
+      note.theirs(at, at, gone);
+      expect(note.text()).toBe(doc);
+      expect(note.drawn()).toEqual([]);
+      expect(note.source()).not.toBeNull();
+      note.caret(from + 1);
+      note.caret(0);
+      expect(note.source()).not.toBeNull();
+    }
+    note.source()!.click();
     expect(note.drawn().length).toBe(1);
   });
 
@@ -241,6 +435,22 @@ describe.each(kinds)("%s block", (_kind, { source, name, extension }) => {
     note.view.dispatch({ selection: { anchor: from }, effects: placeMarkdownCaret.of() });
     expect(note.drawn()).toEqual([]);
   });
+});
+
+test("a marked block that somebody puts into an open source leaves a caret behind it, and is marked again once it is out", async () => {
+  const { extension } = KINDS.data!;
+  const first = ":::data\nweek: 3\n:::";
+  const second = ":::data\nweek: 4\n:::";
+  const note = await open(`${first}\n${second}\nBelow`, await extension());
+  note.drawn()[0]!.querySelector<HTMLElement>(".cm-drawn-block__toggle > button")!.click();
+  note.caret(first.length + 1);
+  expect(note.selected()).toBe(second);
+  note.theirs(first.length - 1, first.length);
+  expect(note.drawn()).toEqual([]);
+  expect(note.view.state.selection.main).toMatchObject({ from: first.length + second.length, to: first.length + second.length });
+  note.theirs(first.length - 1, first.length - 1, ":");
+  expect(note.marked()).toBe(1);
+  expect(note.selected()).toBe(second);
 });
 
 test("an edit in another line turns a block into text and text into a block", async () => {

@@ -11,6 +11,7 @@ export const markdownMessages = i18n.define({
       data: "Data",
       diagram: "Diagram",
       formula: "Formula",
+      above: "Above",
     },
     de: {
       invalidMermaid: "Ungültige Mermaid-Syntax",
@@ -20,6 +21,7 @@ export const markdownMessages = i18n.define({
       data: "Daten",
       diagram: "Diagramm",
       formula: "Formel",
+      above: "Darüber",
     },
   },
 });

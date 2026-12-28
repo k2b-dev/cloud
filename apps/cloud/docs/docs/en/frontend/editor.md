@@ -413,11 +413,16 @@ Data blocks, diagrams, formulas on lines of their own, and the blocks of
 `createBlockPreviews` stay drawn wherever the caret goes. A click or an arrow
 key selects the whole block and shows a frame around it; the next arrow key goes
 past it. Backspace after a block and Delete before it select it first, and a
-second press removes it. Text typed or pasted on a selected block goes to a new
-line below it. **Show source** on the block opens its source, which stays open
+second press removes it. Cut and copy take it whole. Text typed or pasted on a
+selected block goes to a new line below it. Arrow up on a selected block at the
+start of the document puts the caret above it, and typing or Enter there makes a
+line. **Show source** on the block opens its source, which stays open
 until the person presses the button again or Escape. A source opened by typing
 the block, or by a search result inside it, closes when the caret leaves it.
-Which sources are open belongs to the view and never to the document.
+Which block is selected and which sources are open belong to the view and never
+to the document. Both follow their block through edits by other people, also
+while its text is no block for a moment. A block in a folded range takes no part
+in any of this. A tap selects a block without moving the focus into the editor.
 
 On iOS, CodeMirror uses the browser's native highlight for the main selection
 and draws selection handles. Other selections keep their editor highlights.

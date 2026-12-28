@@ -5,9 +5,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
-import { fictionalMap } from "../../../../lib/map.test-fixture";
 import type { NoteBlockKind } from "../../../lib/editor/note-blocks";
-import { directives, drawingsOf, KIND_SAMPLES } from "./every-kind.fixture";
+import { DRAWN_BLOCKS, drawingsOf, KIND_SAMPLES } from "./every-kind.fixture";
 import { openNote } from "./long-note.browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
@@ -22,17 +21,8 @@ afterAll(async () => {
   server?.stop();
 });
 
-/** The blocks this rule draws, each on its own. */
-const BLOCKS = {
-  ...directives,
-  map: `:::map\n${JSON.stringify(fictionalMap())}\n:::`,
-  data: KIND_SAMPLES.data,
-  formula: "$$\nE = mc^2\n$$",
-  diagram: KIND_SAMPLES.mermaid,
-};
-
 /** Every kind of the fixture, and the two blocks of this rule that it has only as part of another kind or not at all. */
-const SAMPLES: Record<string, string> = { ...KIND_SAMPLES, map: BLOCKS.map, formula: BLOCKS.formula };
+const SAMPLES: Record<string, string> = { ...KIND_SAMPLES, map: DRAWN_BLOCKS.map, formula: DRAWN_BLOCKS.formula };
 /** Kinds that hold still. */
 const STILL: readonly NoteBlockKind[] = ["preview", "data", "mermaid"];
 /** Kinds that still follow the caret, and by how many pixels a click moves them today, at 1440 and at 390 px. */
@@ -161,7 +151,7 @@ const editor = (page: Page) => ({
     }),
 });
 
-test.each(Object.entries(BLOCKS))(
+test.each(Object.entries(DRAWN_BLOCKS))(
   "the keys reach a %s block, its buttons and its source, and never lose it",
   async (_kind, source) => {
     const note = `# Title\n\nAbove\n${source}\nBelow\n\nThe end.`;
@@ -289,7 +279,7 @@ test.each(Object.entries(BLOCKS))(
 );
 
 test("a block keeps its element while others write above it, and its room before it is drawn", async () => {
-  const blocks = Object.entries(BLOCKS);
+  const blocks = Object.entries(DRAWN_BLOCKS);
   const note = `# Title\n\nAbove\n\n${blocks.map(([kind, source]) => `${begins(kind)}\n\n${source}\n\n${ends(kind)}`).join("\n\n")}`;
   const drawings = drawingsOf(note);
   const viewport = { width: 1440, height: 3200 };
@@ -324,7 +314,7 @@ test("a block keeps its element while others write above it, and its room before
 test.if(browserName === "chromium")(
   "an input method writes below a marked block and beside a block, and never into its source",
   async () => {
-    const source = BLOCKS.formula;
+    const source = DRAWN_BLOCKS.formula;
     const note = `# Title\n\nAbove\n${source}\nBelow`;
     const page = await openNote(browser, server.url, note, "Title", { width: 1440, height: 1000 });
     const errors = pageErrors(page);

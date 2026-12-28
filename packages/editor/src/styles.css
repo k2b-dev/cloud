@@ -379,18 +379,29 @@
 .k2b-ui .cm-mermaid-widget .k2b-zoom-pan__controls {
   right: 2.5rem;
 }
-/* The block that the arrow keys or a click have reached. The frame takes no room. */
-.cm-focused .cm-drawn-block--marked:not(.cm-query-block-widget),
-.cm-focused .cm-drawn-block--marked.cm-query-block-widget::before {
+/* The marked block. The frame takes no room, and shows without the focus after a tap. */
+:is(.cm-focused, .cm-block-reached) .cm-drawn-block--marked:not(.cm-query-block-widget),
+:is(.cm-focused, .cm-block-reached) .cm-drawn-block--marked.cm-query-block-widget::before {
   outline: 2px solid var(--k2b-focus-ring);
   outline-offset: 2px;
 }
-.cm-focused .cm-drawn-block--marked.cm-query-block-widget::before {
+:is(.cm-focused, .cm-block-reached) .cm-drawn-block--marked.cm-query-block-widget::before {
   outline-offset: -1px;
 }
 /* The frame says where the person is; a caret in a corner of the block would say it again. */
-.cm-block-marked .cm-cursor-primary {
+:is(.cm-block-marked, .cm-block-above) .cm-cursor-primary {
   display: none !important;
+}
+/* The caret above a block that the note begins with. There is no line for it yet, so it lies on the edge of the block. */
+.cm-focused.cm-block-above .cm-content > .cm-drawn-block:first-child::after {
+  content: "";
+  position: absolute;
+  z-index: 10;
+  top: 0;
+  left: 0;
+  width: 1.25rem;
+  border-top: 2px solid var(--k2b-action);
+  pointer-events: none;
 }
 /* The way back from a block's source rests on its first line and takes no room from the text. */
 .cm-block-source-line {
