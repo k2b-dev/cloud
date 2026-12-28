@@ -992,9 +992,9 @@ for (const [width, list] of [
         const line = [...document.querySelectorAll(".cm-line")].find((row) => row.textContent?.includes("Rule 6"))?.getBoundingClientRect();
         return line !== undefined && line.top >= port.top && line.top < port.top + 80;
       });
-      // what was written during the press is there now; the contents are drawn once they are in view
+      // what was written during the press is there now; the contents are drawn once the top is near, and hidden at 880 px
       await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 0));
-      await tab.locator(`${LIVE} .nb-contents li`, { hasText: "Rule 0" }).waitFor();
+      await tab.locator(`${LIVE} .nb-contents li`, { hasText: "Rule 0" }).waitFor({ state: "attached" });
     } finally {
       await close();
     }
