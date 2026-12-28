@@ -8,7 +8,7 @@ import {
   NumberInput,
   PanelDialog,
   panelDialogOptions,
-  SegmentedControl,
+  Select,
   TextInput,
   toast,
 } from "@k2b/ui";
@@ -170,10 +170,15 @@ function ShareForm(props: {
               required
               maxLength={200}
             />
-            <fieldset class="flex flex-col gap-2">
-              <legend class="text-sm font-medium">{b().shareValidity}</legend>
-              <SegmentedControl<Validity> ariaLabel={b().shareValidity} options={options} value={validity} onValueChange={setValidity} />
-            </fieldset>
+            <Select
+              label={b().shareValidity}
+              value={validity}
+              onValueChange={(value) => {
+                const next = options.find((option) => option.value === value);
+                if (next) setValidity(next.value);
+              }}
+              options={options}
+            />
             <Show when={props.kind === "inbox"}>
               <NumberInput label={b().maxFileSize} value={maxFileSize} onValueChange={setMaxFileSize} min={1} step={1} required />
               <NumberInput label={b().maxTotalSize} value={maxTotalSize} onValueChange={setMaxTotalSize} min={1} step={1} required />

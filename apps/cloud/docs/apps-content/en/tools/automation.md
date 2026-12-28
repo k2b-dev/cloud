@@ -37,7 +37,17 @@ cld --profile work --json tools speedtest --mode quick
 ```
 
 Progress goes to standard error. Read the completed result from standard
-output. The test reports median ping and the mean difference between
+output. A script needs `--json`. Without it the command prints short lines for
+a person:
+
+```text
+Ping:           12.3 ms (Jitter 1.5 ms)
+Download:       93.5 Mbit/s
+Upload:         8 Mbit/s (not stable)
+Loaded latency: 140.1 ms
+```
+
+The test reports median ping and the mean difference between
 successive pings (jitter). Throughput excludes ramp-up. Compare `ping_ms` and
 `loaded_latency_ms` to see the effect of traffic. Use `--mode accurate` for a
 longer run. **Ctrl+C** cancels the test.

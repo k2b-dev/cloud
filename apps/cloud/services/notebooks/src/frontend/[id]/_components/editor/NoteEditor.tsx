@@ -15,6 +15,7 @@ import {
   notebookSourceFormulasExtension,
   pressMissedEditor,
 } from "@k2b/editor/markdown";
+import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import {
   linkClick,
@@ -29,7 +30,8 @@ import {
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
-import { TextEditor } from "@k2b/ui/text-editor";
+import { TextEditor, tablesIn } from "@k2b/ui/text-editor";
+import { gridLine } from "@k2b/ui/text-editor/model";
 import { type Accessor, createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
@@ -130,12 +132,13 @@ import {
   type NoteNavigationTarget,
   resolveSameNotebookNoteTarget,
 } from "./note-navigation";
-import { NOTE_PREVIEW_ID } from "./note-preview";
+import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
 import { createNotePrintCopy } from "./note-print-copy";
 import { isBlankNoteText } from "./page-templates";
 import { participantCursors, presenceLocations } from "./presence-locations";
 import {
   drawFirstScreen,
+  drawnAt,
   keepReadingPosition,
   previewReadingPosition,
   type ReadingPosition,
@@ -205,6 +208,9 @@ export type EarlyBlocks = {
   /** By the image's address. */
   imageSizes: Record<string, { width: number; height: number }>;
 };
+
+/** Comes with the editor's own code file, see `load-editor.ts`. */
+export { loadCodeLanguages } from "@k2b/editor/markdown";
 
 const CURSOR_IDLE_TIMEOUT_MS = 8_000;
 const liveDictationSource = createLiveDictationSource({ app: "notebooks" });
@@ -601,7 +607,7 @@ function EditorInstance(
   const doc = new Y.Doc({ gc: true });
   const ytext = doc.getText("codemirror");
   /** The saved text the editor shows until collaboration starts; a newer save by someone else replaces it. */
-  const baseText = (props.initialContent ?? "").replace(/\r\n?/g, "\n");
+  const baseText = editorText(props.initialContent ?? "", !!props.readOnly);
   const awareness = new Awareness(doc);
 
   // The websocket supplies the authenticated identity for remote cursor presence.
@@ -873,13 +879,33 @@ function EditorInstance(
     ? null
     : followEarlyTyping({
         noteId: props.noteId,
+        text: baseText,
         port: () => scrollPort,
         settling: () => settling() && deviceOpenError() !== "access",
         writable: () => deviceReady() && !syncEnded.ended(),
       });
-  if (earlyTyping) addExtension(earlyTyping.extension);
   // Tab indents unless the person prefers focus movement; Esc, then Tab always leaves the editor.
   addExtension(tabKeys.extension);
+  let earlyPresses: ReturnType<typeof followEarlyPresses> | undefined;
+  addExtension(
+    EditorView.updateListener.of((update) => {
+      // A saved text that replaces the shown one brings no edits, only the difference (`settleFirstEdits`, and the
+      // comments of a note that is read); edits of other people come one by one.
+      for (const tr of update.transactions)
+        if (tr.docChanged) {
+          const compared = tr.annotation(Transaction.remote) === true && !tr.annotation(ySyncAnnotation);
+          earlyPresses?.moved(tr, compared);
+          earlyTyping?.moved(tr, compared);
+        }
+    }),
+  );
+  /** Something put the caret into the text since the editor came: a link to a heading, a selection, a press. */
+  let caretPlaced = false;
+  addExtension(
+    EditorView.updateListener.of((update) => {
+      if (update.selectionSet) caretPlaced = true;
+    }),
+  );
   // List keys work whatever the Tab preference; toolbar formats follow the caret.
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
   addExtension(() =>
@@ -1439,27 +1465,23 @@ function EditorInstance(
       if (startPosition && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
       else drawFirstScreen(view);
     });
-    // A press or a selection the reader made just before the editor came (early-input.ts), and what they typed since.
-    let selected = false;
+    // What the reader pressed or selected before the note could be written in (early-input.ts), and what they typed since.
     const presses = followEarlyPresses({
       noteId: props.noteId,
+      text: baseText,
       view: editorView,
-      writable: () => deviceReady() && !syncEnded.ended(),
-      lost: () => toast(t().pressAgain, { title: t().pressAgainTitle }),
+      writing: () => (settling() ? "soon" : props.readOnly || syncEnded.ended() ? "never" : "now"),
+      headingLine: (id) => (props.early?.blocks ? renderedHeadingLine(props.early.blocks, id, currentText()) : null),
+      tableLine: (view, from, row) => {
+        const table = tablesIn(view.state).find((table) => table.from <= from && from <= table.to);
+        const line = table && gridLine(table, row);
+        return line ? view.state.doc.lineAt(line.from).number : null;
+      },
+      openComment: comments.open,
+      drawnAt: (view, pos, act) => (scrollPort ? drawnAt(view, scrollPort, pos, act) : act()),
+      notDone: (why) => toast(why === "changed" ? t().pressAgain : t().pressAgainLate, { title: t().pressAgainTitle }),
     });
-    createEffect(() => {
-      const view = editorView();
-      if (!view) return;
-      deviceReady();
-      syncEnded.ended();
-      // After the first scroll position (above), and before the next paint.
-      queueMicrotask(() => {
-        if (disposed) return;
-        selected = takeEarlySelection(view, props.noteId) || selected;
-        presses.replay();
-        earlyTyping?.replay(view);
-      });
-    });
+    earlyPresses = presses;
     onCleanup(() => {
       presses.stop();
       earlyTyping?.stop();
@@ -1475,16 +1497,31 @@ function EditorInstance(
           initialFocusHandled = true;
           queueMicrotask(() => {
             if (disposed || document.activeElement !== document.body) return;
-            if (consumeInitialTitleSelection(props.noteId)) selectInitialTitle();
-            // What the reader selected in the early view stays selected.
-            else if (selected) editorView()?.focus();
-            // A reader who scrolled the preview keeps reading there; the caret still starts the note.
-            else if (!opensHeading) focusEditor(0, "start", !startPosition);
+            const newNote = consumeInitialTitleSelection(props.noteId);
+            // Where the reader went before stays: a heading they opened, or what they selected.
+            if (caretPlaced) editorView()?.focus();
+            else if (newNote) selectInitialTitle();
+            // A reader who scrolled keeps reading there; the caret still starts the note.
+            else if (!opensHeading) focusEditor(0, "start", !startPosition && !scrollPort?.scrollTop);
           });
         }),
       );
       scheduleCursorIdleHide();
     }
+    createEffect(() => {
+      const view = editorView();
+      if (!view) return;
+      deviceReady();
+      syncEnded.ended();
+      // After the first scroll position and the first focus (above), so that neither undoes what a press opened, and before
+      // the next paint.
+      queueMicrotask(() => {
+        if (disposed) return;
+        takeEarlySelection(view, props.noteId, baseText);
+        earlyTyping?.replay(view);
+        presses.replay();
+      });
+    });
     // First emit so the panel reflects the current doc immediately on mount,
     // not only after the first keystroke.
     emitDerivedDocState();
@@ -1708,10 +1745,12 @@ function EditorInstance(
               undo: () => runHistory("undo"),
               redo: () => runHistory("redo"),
               boundary: () => undoManager?.stopCapturing(),
+              groupUndo: () => provider?.groupUndo() ?? (() => {}),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
               renderCell: taggedCells(props.notebookId, locale, tablePresentation).renderCell,
               settling,
+              formulas: tablePresentation.formulas,
               onCellSelection: publishCellSelection,
             }}
             // Clipboard image files upload through the surface's paste handler; only images without a file need the hint.

@@ -7,6 +7,7 @@ import { clipboard } from "@k2b/stdlib/browser";
 import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
 import { displayCell, type Table } from "@k2b/ui/text-editor/model";
 import { isFormula } from "../formula";
+import { moveTableFormulas, renameTableColumn } from "../formula-references";
 import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
 import { escapeHtml } from "./_lib/escape-html";
 import { applyLigatures } from "./ligatures";
@@ -246,7 +247,7 @@ const activeFormulaPreview = (options: TablePresentationOptions): Extension =>
     };
   });
 
-/** Spread renderCell into the parent's existing TableHost; add extension only in grid mode.
+/** Spread renderCell and formulas into the parent's existing TableHost; add extension only in grid mode.
  * `cellHtml` is what it draws and `connectCell` what a person can do in it; a page without a browser uses the first alone.
  * This factory does not install tableGrid, the old tablesExtension, or any key handlers. */
 export const createNotebookTablePresentation = (
@@ -255,6 +256,7 @@ export const createNotebookTablePresentation = (
   cellHtml: (raw: string, table: Table, row: number, column: number) => string;
   connectCell: (element: HTMLElement) => void;
   renderCell: NonNullable<TableHost["renderCell"]>;
+  formulas: NonNullable<TableHost["formulas"]>;
   extension: Extension;
   /** The cells' look alone, which `extension` holds too. */
   theme: Extension;
@@ -299,6 +301,7 @@ export const createNotebookTablePresentation = (
   };
   return {
     extension: [presentationTheme, activeFormulaPreview(options)],
+    formulas: { move: moveTableFormulas, rename: renameTableColumn },
     theme: presentationTheme,
     cellHtml,
     connectCell,

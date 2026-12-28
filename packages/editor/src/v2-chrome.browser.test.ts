@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, settled } from "../../ui/test/browser";
+import { hoverInPlace, launchBrowser, settled, waitInPageAsync } from "../../ui/test/browser";
 import { solidTestPlugin } from "../../ui/test/solid-test-plugin";
 
 // The compact MarkdownEditor and the CodeMirror editor inside a v2 screen of Cloud (Cloud's stylesheet, v1 and v2).
@@ -249,7 +249,7 @@ const ringsCut = async (page: Page, bar: string) => {
   for (let step = 0; step < 30; step++) {
     // Focus scrolls a narrow row. Wait for the focused control to stop moving.
     // A tooltip can fade in separately while the next button already has focus.
-    await page.waitForFunction(async () => {
+    await waitInPageAsync(page, "the focused toolbar control stops moving", async () => {
       const current = document.activeElement;
       if (!current) return false;
       const box = current.getBoundingClientRect();

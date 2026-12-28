@@ -928,6 +928,73 @@ export const pressAcrossRebuild = async (page: Page, target: Locator, rebuild: (
 export const touchTargetMin = 44 - 0.01;
 
 /**
+ * The controls that give a finger less than 44 × 44 px, each with how far a press from its middle still lands on it.
+ * It asks the page what lies under the point, so it sees what a box or a computed style does not: a press area that a
+ * container with hidden overflow cuts off, or a neighbour that covers it (#6911).
+ */
+export const missedByFinger = (controls: Locator): Promise<string[]> =>
+  controls.evaluateAll((elements) => {
+    if (!elements.length) throw new Error("missedByFinger: no control to measure");
+    // half of 44 px, less the half pixel at the edge, which no engine promises to either side
+    const enough = 21.5;
+    return elements.flatMap((element) => {
+      // the window cuts too, but a person scrolls on
+      element.scrollIntoView({ block: "center", inline: "center" });
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const reach = (dx: number, dy: number) => {
+        let px = 0;
+        while (
+          px < enough &&
+          element.contains(document.elementFromPoint(left + width / 2 + dx * (px + 0.5), top + height / 2 + dy * (px + 0.5)))
+        )
+          px += 0.5;
+        return px;
+      };
+      const found = { up: reach(0, -1), down: reach(0, 1), left: reach(-1, 0), right: reach(1, 0) };
+      if (Object.values(found).every((px) => px >= enough)) return [];
+      const name = element.getAttribute("aria-label") ?? element.textContent?.trim();
+      return [
+        `${name}: ${Object.entries(found)
+          .map(([side, px]) => `${side} ${px}`)
+          .join(", ")}`,
+      ];
+    });
+  });
+
+/**
+ * What is not the quiet look of a segmented control (#6911) in it or in a copy of it: the chosen value raised in white
+ * with a 6 px corner, the others without a fill, on a grey track with an 8 px corner. `values` are the painted values.
+ * It reads what the page computes, so it sees a rule of the place around the control that wins over the control's own,
+ * also one that only counts on a narrow screen or for a finger. Call it on a settled page, without a pointer on a value.
+ */
+export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Promise<string[]> =>
+  values.evaluateAll((elements, theme) => {
+    const chosen = elements.map((element) =>
+      element.matches('[aria-checked="true"], [aria-current="true"], [aria-pressed="true"], [data-chosen], :has(> input:checked)'),
+    );
+    if (!chosen.includes(true)) throw new Error(`offLook: no chosen value among ${elements.length}`);
+    const [track, raised, ink, quiet] =
+      theme === "light"
+        ? ["rgb(236, 238, 241)", "rgb(255, 255, 255)", "rgb(27, 30, 36)", "rgb(98, 102, 111)"]
+        : ["rgb(32, 36, 42)", "rgb(62, 68, 78)", "rgb(250, 250, 250)", "rgb(161, 164, 173)"];
+    const paint = (element: Element) => {
+      const css = getComputedStyle(element);
+      return `${css.backgroundColor}, corner ${css.borderTopLeftRadius}, ${css.boxShadow === "none" ? "flat" : "raised"}, edge ${css.borderTopWidth}`;
+    };
+    const off = (name: string, found: string, expected: string) => (found === expected ? [] : [`${name}: ${found}; expected ${expected}`]);
+    return elements.flatMap((element, index) => {
+      const name = element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "";
+      const value = `${paint(element)}, words ${getComputedStyle(element).color}`;
+      return [
+        ...(index === 0 ? off("track", paint(element.parentElement!), `${track}, corner 8px, flat, edge 0px`) : []),
+        ...(chosen[index]
+          ? off(`${name}, chosen`, value, `${raised}, corner 6px, raised, edge 0px, words ${ink}`)
+          : off(name, value, `rgba(0, 0, 0, 0), corner 6px, flat, edge 0px, words ${quiet}`)),
+      ];
+    });
+  }, theme);
+
+/**
  * Moves the pointer onto `position` inside `target` without scrolling, after checking that the target is the
  * element there, as `hover()` does. Use it where a test compares boxes in viewport coordinates around a hover:
  * `Locator.hover()` retries a failed actionability check with its own `scrollIntoView` (`block: "end"`, then
@@ -978,6 +1045,21 @@ export const hoverInPlace = async (target: Locator, position?: { x: number; y: n
 // `settled` ships with @k2b/ui/v2/testing, so apps measure their screens after the same wait; tests import it from here.
 export { settled };
 
+/** The error of a wait that missed: what it waited for, why it ended, and what the page reported by then. */
+const missedWait = (page: Page, what: string, cause: unknown, reported: () => readonly string[]) => {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  const evidence = bootEvidence.get(page);
+  const loading = [...(evidence?.loading.values() ?? [])];
+  const lines = [
+    ...(evidence?.failed.length ? [`scripts and documents that failed to load: ${evidence.failed.join(" | ")}`] : []),
+    ...(evidence?.refused.length ? [`scripts and documents answered with 400 and above: ${evidence.refused.join(" | ")}`] : []),
+    ...(loading.length ? [`scripts and documents still loading: ${loading.join(" | ")}`] : []),
+  ];
+  const said = reported();
+  if (said.length > 0) lines.push(`the page reported: ${said.join(" | ")}`);
+  return new Error([`${what}: ${reason}`, ...lines].join("\n"), { cause });
+};
+
 /**
  * Waits until `condition` holds in the page. A miss fails with `what`, Playwright's own reason (a timeout, a closed
  * page, a destroyed context; also kept as `cause`) and what the page reported by then, so a red run names its cause
@@ -985,6 +1067,7 @@ export { settled };
  * launchBrowser() also names its scripts and documents that failed to load, were answered with 400 and above, or are
  * still loading since it opened: a client module that never loaded is the usual reason a page never boots (#4402,
  * #4393, #1016). `timeout` bounds the wait below the test's own timeout, so the evidence still reaches the report.
+ * `condition` must answer at once; use `waitInPageAsync` for one that returns a promise.
  */
 export const waitInPage = async (
   page: Page,
@@ -996,17 +1079,39 @@ export const waitInPage = async (
   try {
     await page.waitForFunction(condition, undefined, { timeout });
   } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
-    const evidence = bootEvidence.get(page);
-    const loading = [...(evidence?.loading.values() ?? [])];
-    const lines = [
-      ...(evidence?.failed.length ? [`scripts and documents that failed to load: ${evidence.failed.join(" | ")}`] : []),
-      ...(evidence?.refused.length ? [`scripts and documents answered with 400 and above: ${evidence.refused.join(" | ")}`] : []),
-      ...(loading.length ? [`scripts and documents still loading: ${loading.join(" | ")}`] : []),
-    ];
-    const said = reported();
-    if (said.length > 0) lines.push(`the page reported: ${said.join(" | ")}`);
-    throw new Error([`${what}: ${reason}`, ...lines].join("\n"), { cause });
+    throw missedWait(page, what, cause, reported);
+  }
+};
+
+/**
+ * `waitInPage` for a condition that returns a promise, such as one that reads a service worker, IndexedDB or the
+ * server. `waitForFunction` calls its condition once and takes the promise for a yes, also when it resolves to
+ * `false`. This asks again until the answer is truthy. `arg` goes to the condition, `polling` is the pause between two
+ * answers. The wait ends after Playwright's own 30 s at the latest, earlier when the test's time limit closes the
+ * browser. It does not survive a navigation.
+ */
+export const waitInPageAsync = async <Arg = void>(
+  page: Page,
+  what: string,
+  condition: (arg: Arg) => Promise<unknown>,
+  { arg, timeout = 30_000, polling = 50 }: { arg?: Arg; timeout?: number; polling?: number } = {},
+) => {
+  const expired = Promise.withResolvers<never>();
+  let over = false;
+  const timer = setTimeout(() => {
+    over = true;
+    expired.reject(new Error(`Timeout ${timeout}ms exceeded`));
+  }, timeout);
+  const ask = async () => {
+    while (!over && !(await page.evaluate(condition as (arg: unknown) => Promise<unknown>, arg)))
+      await new Promise((next) => setTimeout(next, polling));
+  };
+  try {
+    await Promise.race([ask(), expired.promise]);
+  } catch (cause) {
+    throw missedWait(page, what, cause, () => []);
+  } finally {
+    clearTimeout(timer);
   }
 };
 

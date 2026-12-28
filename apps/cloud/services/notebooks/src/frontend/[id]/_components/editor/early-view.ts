@@ -2,19 +2,20 @@
  * The first view of a note as HTML, drawn on the server from the editor's own decorations (`note-blocks.ts`), so nothing
  * moves when the editor takes over. It holds what the highest screen shows and ends between two blocks.
  */
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { EditorState, type Extension, StateEffect, Text } from "@codemirror/state";
+import { type Extension, Text } from "@codemirror/state";
 import {
   type BlockPreviewResult,
   type MarkdownUrlOptions,
-  markdownExtension,
   notebookSourceFormulasExtension,
   renderStaticRows,
   staticHighlighting,
+  staticSpecialChars,
+  staticState,
 } from "@k2b/editor/markdown";
 import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import { createNotebookTablePresentation } from "@k2b/editor/markdown/shared-tables";
 import { personColor } from "@k2b/ui";
+import { tableCheck } from "@k2b/ui/text-editor";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { notebookTableOptions } from "../../../../lib/table-options";
 import { type AnnotationMark, staticAnnotations } from "../../../lib/editor/annotations";
@@ -23,7 +24,7 @@ import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 import { earlyViewClasses } from "./early-view-styles";
-import type { EarlyView } from "./note-preview";
+import { type EarlyView, editorAnnotations, editorText } from "./note-preview";
 import { titleLineExtension } from "./title-line";
 
 /** Lines for a 2160 px viewport plus the 1000 px CodeMirror draws beyond it, at Source mode's 19.6 px a line. */
@@ -51,8 +52,6 @@ type Input = {
   imageSize?: MarkdownUrlOptions["imageSize"];
 };
 
-const normalized = (text: string) => text.replace(/\r\n?/g, "\n");
-
 /** Where a construct begins that is open at the end of `text`: drawn from a part of it, it would look like something else. */
 const openConstruct = (text: string): number | null => {
   const directive = [...text.matchAll(/^ {0,3}:::.*$/gm)].at(-1);
@@ -67,31 +66,44 @@ const openConstruct = (text: string): number | null => {
 
 const TABLE_ROW = /^[ \t]*\|/;
 
-/** The first part of a note that the early view draws, bounded however long the note is. Formatted, it ends between two blocks. */
-export const earlyText = (source: string, mode: "rich" | "source" = "rich"): string => {
-  const text = normalized(source);
+/** The parser looks at every open bracket of a paragraph once for each link in it. More than so many take far too long. */
+const MOST_BRACKETS = 2000;
+/** What stands before the first paragraph with more open brackets than any text has. */
+const beforeBrackets = (text: string): string => {
+  let end = 0;
+  for (const paragraph of text.split("\n\n")) {
+    if (paragraph.split("[").length > MOST_BRACKETS) return text.slice(0, Math.max(0, end - 2));
+    end += paragraph.length + 2;
+  }
+  return text;
+};
+
+/**
+ * The first part of a note's text (`editorText`) that the early view draws, bounded however long the note is. Formatted,
+ * it ends between two blocks.
+ */
+export const earlyText = (text: string, mode: "rich" | "source" = "rich"): string => {
   let end = 0;
   for (let line = 0; line < EARLY_VIEW_BUDGET.lines && end <= text.length; line++) {
     const next = text.indexOf("\n", end);
     if ((next < 0 ? text.length : next) > EARLY_VIEW_BUDGET.characters) break;
     end = (next < 0 ? text.length : next) + 1;
   }
-  if (end > text.length) return text;
   const lines = text.slice(0, Math.max(0, end - 1)).split("\n");
   if (mode === "source") return lines.join("\n");
   // The next empty line ends a paragraph, a list or a table.
-  const blank = text.indexOf("\n\n", Math.max(0, end - 2));
+  const blank = end > text.length ? -1 : text.indexOf("\n\n", Math.max(0, end - 2));
   const next = blank < 0 ? text.length : blank;
   // A list or a text without one ends at a line; the rows of a table are drawn together or not at all.
   if (next > LONGEST_CHARACTERS && TABLE_ROW.test(text.slice(end, end + 80))) while (TABLE_ROW.test(lines.at(-1) ?? "")) lines.pop();
-  let part = next > LONGEST_CHARACTERS ? lines.join("\n") : text.slice(0, next);
+  let part = beforeBrackets(next > LONGEST_CHARACTERS ? lines.join("\n") : text.slice(0, next));
   if (part === text) return text;
   for (let open = openConstruct(part); open !== null; open = openConstruct(part)) part = part.slice(0, Math.max(0, open - 1));
   return part;
 };
 
 /** Whether the early view needs the drawing of the note's blocks, which the server renders once for the whole note. */
-export const earlyViewNeedsBlocks = (source: string): boolean => extractNotebookDirectiveRanges(earlyText(source)).length > 0;
+export const earlyViewNeedsBlocks = (text: string): boolean => extractNotebookDirectiveRanges(earlyText(text)).length > 0;
 
 /** The open comments' passages in the note's text, moved by any edit saved after the comments were read. */
 const openMarks = (projection: AnnotationProjection | null, text: string, me: string, locale: string): AnnotationMark[] => {
@@ -139,21 +151,19 @@ export const earlyViewExtensions = (
 };
 
 export const drawEarlyView = (input: Input): EarlyView => {
-  const text = normalized(input.text);
+  const text = editorText(input.text, !input.editable);
   const part = earlyText(text, input.mode);
   const rich = input.mode === "rich";
-  const marks = openMarks(input.annotations, text, input.me, input.locale).filter(({ from }) => from <= part.length);
-  // The tree is read whole before the decorations are made: they are made once, from the text as it is.
-  const bare = EditorState.create({ doc: Text.of(part.split("\n")), extensions: [markdownExtension(), EditorState.tabSize.of(2)] });
-  const read = !rich || syntaxTree(bare).length >= bare.doc.length || ensureSyntaxTree(bare, bare.doc.length, 200) !== null;
+  const marks = openMarks(input.annotations && editorAnnotations(input.annotations, !input.editable), text, input.me, input.locale).filter(
+    ({ from }) => from <= part.length,
+  );
   // The blocks were drawn from the whole note; this state holds its beginning, where their lines are the same.
   const blocks = input.blocks?.markdown === text ? { ...input.blocks, markdown: part } : undefined;
-  const state = bare.update({
-    effects: StateEffect.appendConfig.of([
-      staticAnnotations(marks),
-      rich ? earlyViewExtensions({ ...input, blocks }) : notebookSourceFormulasExtension({ locale: () => input.locale }),
-    ]),
-  }).state;
+  const state = staticState(Text.of(part.split("\n")), [
+    staticAnnotations(marks),
+    staticSpecialChars,
+    rich ? earlyViewExtensions({ ...input, blocks }) : notebookSourceFormulasExtension({ locale: () => input.locale }),
+  ]);
 
   const parts: (string | number)[] = [""];
   const add = (html: string) => {
@@ -163,7 +173,7 @@ export const drawEarlyView = (input: Input): EarlyView => {
   };
   let size = 0;
   let rows = 0;
-  for (const row of read ? renderStaticRows(state, part.length, "notebook-note-preview__line") : []) {
+  for (const row of renderStaticRows(state, part.length, "notebook-note-preview__line")) {
     size += row.html.length;
     if (size > LONGEST_HTML) break;
     // Markdown's rows stay cells of one grid.
@@ -181,5 +191,9 @@ export const drawEarlyView = (input: Input): EarlyView => {
     }
   }
   if (rich && rows > GROUP_ROWS) add("</div>");
-  return { parts, lastNumber: "9".repeat(String(text.split("\n").length).length) };
+  return {
+    parts,
+    lastNumber: "9".repeat(String(text.split("\n").length).length),
+    check: beforeBrackets(text) === text ? tableCheck(text, input.locale) : null,
+  };
 };

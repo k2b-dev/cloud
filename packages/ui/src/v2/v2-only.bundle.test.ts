@@ -36,7 +36,7 @@ const allowed: Record<string, number> = {
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
   "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
-  "internal/open-layers.ts": 1_008, // 806 B: the Lightbox stands above an open dialog, shared with the v1 surfaces, and a popover stays open below one, measured 25.12.2026
+  "internal/open-layers.ts": 2_110, // 1,688 B: the Lightbox stands above an open dialog, shared with the v1 surfaces, a popover stays open below one, and the one order in which everything opened, so the last gets Escape first, measured 26.12.2026
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
@@ -296,6 +296,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A separator in a menu is keyed by the entry after it, so a section that arrives in an open menu moves no entry and the
 // focus stays (#6739). Every `Menu` draws its entries this way. Measured 25.12.2026 on main 99dee43cf3: 71 664 bytes,
 // with it 71 727 (63 more). The reserve stays.
+// An open menu stays on its side of the button while the page moves a little, and a second right-click finds the side
+// anew (#6799). Every `Menu` needs this. Measured 27.12.2026 against main 63599a4f5f: 71 733 bytes, with it 72 607 (874
+// more). The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -335,7 +338,8 @@ const leanBudget =
   1_067 +
   100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
   636 +
-  63;
+  63 +
+  874;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

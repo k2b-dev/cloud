@@ -17,6 +17,7 @@ export {
   type TableFocusTarget,
   type TableHost,
   type TableTarget,
+  tableCheck,
   tableGrid,
   tableGridHtml,
   tableHost,

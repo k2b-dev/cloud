@@ -1,7 +1,7 @@
 import type { BlockPreviewResult } from "@k2b/editor/markdown";
 import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { prompts, ScrollArea, useLocale } from "@k2b/ui";
+import { Button, prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
 import {
@@ -76,8 +76,8 @@ export default function NotePreview(props: Props) {
     <div
       ref={view}
       id={NOTE_PREVIEW_ID}
-      data-mode={props.mode}
       data-note={props.noteId}
+      data-mode={props.mode}
       data-label={t().editorSurface}
       data-readonly={props.readOnly ? "" : undefined}
       class="notebook-note-preview relative flex-1 min-w-0 flex flex-col overflow-hidden"
@@ -91,6 +91,23 @@ export default function NotePreview(props: Props) {
         {/* k2b-ui gap: no v2 scroll area; the editor's scroller is the same v1 ScrollArea, so nothing moves when it mounts. */}
         <ScrollArea class="relative min-h-0 flex-1 cursor-text" style={{ "scroll-padding-block": fadeScrollPadding }}>
           {props.head}
+          {/* The bar of the shared text editor. Its button works once the person can write. */}
+          <Show when={props.view.check}>
+            {(check) => (
+              <div class="k2b-ste-status">
+                <span />
+                <span class="k2b-ste-check" title={check().detail}>
+                  <i class="ti ti-alert-triangle" aria-hidden="true" />
+                  {check().text}
+                </span>
+                <Show when={!props.readOnly}>
+                  <Button size="sm" variant="ghost" disabled>
+                    {check().action}
+                  </Button>
+                </Show>
+              </div>
+            )}
+          </Show>
           <div class="notebook-note-preview__scroller">
             <div class="notebook-note-preview__content">
               {props.mode === "source" && (
@@ -117,7 +134,13 @@ export default function NotePreview(props: Props) {
                   </button>
                 </div>
               </Show>
-              <div class="notebook-note-preview__rows" innerHTML={earlyViewHtml(props.view, props.blocks)} />
+              {props.mode === "source" ? (
+                // Its text is code, and a page with code gets the font for it before its first frame. `font-sans`: a line
+                // names its own font, and what stands in it, such as the result of a formula, has the page's.
+                <pre class="notebook-note-preview__rows font-sans" innerHTML={earlyViewHtml(props.view, props.blocks)} />
+              ) : (
+                <div class="notebook-note-preview__rows" innerHTML={earlyViewHtml(props.view, props.blocks)} />
+              )}
             </div>
           </div>
         </ScrollArea>

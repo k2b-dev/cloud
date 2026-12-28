@@ -87,7 +87,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
     if (!props.note || loading()) return;
     setLoading(true);
     try {
-      const loaded = await loadNoteEditor(props.note.editor);
+      const loaded = await loadNoteEditor(props.note.editor, props.note.text ?? "");
       // A press that began in the early view ends there.
       await new Promise<void>(afterEarlyPress);
       // The text keeps its place: the editor starts below the room the message took, however often it wrapped.

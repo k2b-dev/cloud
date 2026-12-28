@@ -364,8 +364,8 @@ describe("@k2b/ui Cloud content contract", () => {
       }),
     );
 
-    expect(html).toMatch(/<a [^>]*role="radio" aria-checked="true"[^>]*href="\/calendar\?view=timeline"\s*>Timeline<\/a>/);
-    expect(html).toMatch(/<a [^>]*role="radio" aria-checked="false"[^>]*href="\/calendar\?view=month"\s*>Month<\/a>/);
+    expect(html).toMatch(/<a [^>]*role="radio" aria-checked="true"[^>]*href="\/calendar\?view=timeline"\s*><span>Timeline<\/span><\/a>/);
+    expect(html).toMatch(/<a [^>]*role="radio" aria-checked="false"[^>]*href="\/calendar\?view=month"\s*><span>Month<\/span><\/a>/);
     expect(html).not.toContain("view=year");
     expect(html).toContain("Wednesday, July 15, 2026");
     expect(html).toContain('href="/calendar?view=timeline&amp;date=2026-07-14"');

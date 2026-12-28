@@ -248,9 +248,9 @@ const taskPress = ViewPlugin.define(() => ({}), {
       }
       return true;
     },
-    // Cancelling mousedown does not stop the box's own toggle on click, so a read-only note keeps the box as it is.
-    click(event, view) {
-      if (!view.state.readOnly || !(event.target instanceof Element)) return;
+    // Cancelling mousedown does not stop the box's own toggle on click. The box shows what the note says and nothing else.
+    click(event) {
+      if (!(event.target instanceof Element)) return;
       if (!event.target.closest(".custom-list-task-marker")) return;
       event.preventDefault();
       return true;

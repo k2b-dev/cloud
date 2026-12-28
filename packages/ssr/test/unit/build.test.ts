@@ -232,6 +232,7 @@ describe("buildIslands()", () => {
     const outdir = join(workspaceRoot, "_ssr");
     const islandPath = join(workspaceRoot, "cloud-core", "src", "Counter.island.tsx");
     writeTempFile(join(outdir, "chunk-stale.js"), "stale");
+    writeTempFile(join(outdir, "chunk-stale.js.map"), "stale");
     writeTempFile(join(outdir, "keep.txt"), "unmanaged");
 
     // Simulate monorepo layout where entrypoint package differs from island package.
@@ -260,6 +261,7 @@ describe("buildIslands()", () => {
     expect(existsSync(entryChunk)).toBe(true);
     expect(existsSync(sourceMap)).toBe(true);
     expect(existsSync(join(outdir, "chunk-stale.js"))).toBe(false);
+    expect(existsSync(join(outdir, "chunk-stale.js.map"))).toBe(false);
     expect(existsSync(join(outdir, "keep.txt"))).toBe(true);
     const entrySource = readFileSync(entryChunk, "utf8");
     expect(entrySource).toContain(`//# sourceMappingURL=${id}.js.map`);
@@ -290,6 +292,44 @@ describe("buildIslands()", () => {
       expect(entrySource).toMatch(/import\s*\{[^}]*\bmount\b[^}]*\}\s*from\s*"\.\/chunk-/);
       expect(entrySource).not.toContain("This part of the page could not be displayed.");
     }
+  });
+
+  test("two files with the same island ID fail the build instead of sharing one bundle", async () => {
+    const workspaceRoot = makeTempRoot();
+    // IDs are the first 48 bits of an MD5 hash; these two names were searched for because they share them.
+    const files = ["I38f7a6ae98a9.island.tsx", "Ibac9cbf67f50.island.tsx"];
+    for (const file of files) writeTempFile(join(workspaceRoot, file), `export default () => <b>Ready</b>;`);
+    expect(islandIdFromFile(join(workspaceRoot, files[0]!), workspaceRoot)).toBe(
+      islandIdFromFile(join(workspaceRoot, files[1]!), workspaceRoot),
+    );
+
+    const build = buildIslands({
+      pattern: "**/*.{island,client}.tsx",
+      cwd: workspaceRoot,
+      outdir: join(workspaceRoot, "_ssr"),
+      verbose: false,
+      dev: true,
+    });
+    await expect(build).rejects.toThrow("Island ID collision");
+  });
+
+  test("production builds emit no source maps, also with a development source map option", async () => {
+    const workspaceRoot = makeTempRoot();
+    const outdir = join(workspaceRoot, "_ssr");
+    writeTempFile(join(workspaceRoot, "Counter.island.tsx"), `export default () => <button>Count</button>;`);
+
+    await buildIslands({
+      pattern: "**/*.{island,client}.tsx",
+      cwd: workspaceRoot,
+      outdir,
+      verbose: false,
+      dev: false,
+      devSourcemap: "inline",
+    });
+
+    const files = [...new Bun.Glob("*").scanSync({ cwd: outdir })];
+    expect(files.filter((file) => file.endsWith(".map"))).toEqual([]);
+    for (const file of files) expect(readFileSync(join(outdir, file), "utf8")).not.toContain("sourceMappingURL");
   });
 
   test("supports explicit inline development source maps", async () => {
@@ -636,6 +676,22 @@ describe("buildIslands() asset manifest", () => {
     expect(JSON.parse(readFileSync(join(outdir, "manifest.json"), "utf8")).version).not.toBe(manifest.version);
   });
 
+  test("variants with the same JavaScript still get versions of their own", async () => {
+    const cwd = makeTempRoot();
+    const outdir = join(cwd, "_ssr");
+    writeTempFile(join(cwd, "App.island.tsx"), `export default () => <b>App</b>;`);
+    await buildIslands({
+      pattern: "**/*.{island,client}.tsx",
+      cwd,
+      outdir,
+      dev: false,
+      verbose: false,
+      variants: { names: ["en", "de", "fr"], transform: (source) => source },
+    });
+    const { version, variants = {} }: AssetManifest = JSON.parse(readFileSync(join(outdir, "manifest.json"), "utf8"));
+    expect(new Set([version, variants.de!.version, variants.fr!.version]).size).toBe(3);
+  });
+
   test("production with zero islands writes an empty manifest after removing stale assets", async () => {
     const cwd = makeTempRoot();
     const outdir = join(cwd, "_ssr");
@@ -792,6 +848,58 @@ describe("buildIslands() barrel imports", () => {
     );
     const id = islandIdFromFile(join(cwd, "src", "OnDemand.island.tsx"), cwd);
     expect(existsSync(join(cwd, "_ssr", `${id}.js`))).toBe(true);
+  });
+
+  test("warns once per build, not once per variant", async () => {
+    const cwd = makeTempRoot();
+    writeBarrelProject(cwd);
+    writeTempFile(
+      join(cwd, "src", "OnDemand.island.tsx"),
+      `export default () => <button onClick={async () => (await import("fixture-ui")).used()}>Load</button>;`,
+    );
+    const variants = { names: ["en", "de"], transform: (source: string) => source };
+    expect(await warnings(() => buildIslands({ ...options(cwd), variants }))).toHaveLength(1);
+    expect(existsSync(join(cwd, "_ssr", "de"))).toBe(true);
+  });
+
+  test("does not warn about a barrel that nothing imports statically", async () => {
+    const cwd = makeTempRoot();
+    writeBarrelProject(cwd);
+    for (const name of ["Static", "Lazy"])
+      writeTempFile(join(cwd, "src", `${name}.island.tsx`), `export default () => <span>${name}</span>;`);
+    writeTempFile(
+      join(cwd, "src", "OnDemand.island.tsx"),
+      `export default () => <button onClick={async () => (await import("fixture-ui")).used()}>Load</button>;`,
+    );
+    expect(await warnings(() => buildIslands(options(cwd)))).toEqual([]);
+  });
+
+  test("does not warn about a package entry with code of its own", async () => {
+    const cwd = makeTempRoot();
+    writeBarrelProject(cwd);
+    writeTempFile(
+      join(cwd, "node_modules", "fixture-ui", "index.js"),
+      `export { Sheet } from "./layout/Sheet.js"; export { used } from "./used.js"; export function own() { return "OWN_CODE"; }`,
+    );
+    writeTempFile(join(cwd, "src", "Static.island.tsx"), `import { own } from "fixture-ui"; export default () => <span>{own()}</span>;`);
+    writeTempFile(
+      join(cwd, "src", "OnDemand.island.tsx"),
+      `export default () => <button onClick={async () => (await import("fixture-ui")).own()}>Load</button>;`,
+    );
+    expect(await warnings(() => buildIslands(options(cwd)))).toEqual([]);
+  });
+
+  test("does not warn about a re-export module of the application itself", async () => {
+    const cwd = makeTempRoot();
+    writeTempFile(join(cwd, "src", "one.ts"), `export const one = () => "ONE_CODE";`);
+    writeTempFile(join(cwd, "src", "two.ts"), `export const two = () => "TWO_CODE";`);
+    writeTempFile(join(cwd, "src", "both.ts"), `export { one } from "./one"; export { two } from "./two";`);
+    writeTempFile(join(cwd, "src", "Static.island.tsx"), `import { one } from "./both"; export default () => <span>{one()}</span>;`);
+    writeTempFile(
+      join(cwd, "src", "OnDemand.island.tsx"),
+      `export default () => <button onClick={async () => (await import("./both")).two()}>Load</button>;`,
+    );
+    expect(await warnings(() => buildIslands(options(cwd)))).toEqual([]);
   });
 
   test("warns once when a dependency imports a statically imported barrel on demand", async () => {

@@ -239,6 +239,8 @@ Use it for the picture of the open item at the top of its details, such as the f
 
 The preview keeps its shape in every state, so the page does not move. Its icon shows while the picture loads, when it fails and when there is none, so always pass a fitting `icon`. `label` describes the picture for screen readers. `emptyText` shows only when you pass no `image`.
 
+`count` puts a number of photos on the bottom right corner, across from `kind`, such as "6 photos". Pass the finished words, so your app decides the language and the plural. Screen readers hear it with `label`. It stays while the picture loads or fails, and is left out while `emptyText` shows. The number stands in white on a dark, slightly transparent gray, the same in light and dark mode and in every app, not in `color`. While a number shows, `kind` has the same ground, so both labels match.
+
 <Props of="Preview" />
 
 ### Lightbox
@@ -309,7 +311,7 @@ Put it directly in a `Section` or a `Pane`, without a plain element around it. G
 - **Height:** pass a number in pixels, or `"fill"` to take the rest of a [Pane](/en/ui/v2/frame/pane). With `"fill"` it takes one child and is at least 240 px high.
 - **States:** put `Loading`, `Empty` or `Failed` inside a `Canvas` with a `height`. It keeps that height, so the page does not move when the drawing arrives.
 - **Border:** the `Canvas` draws none. Do not add a frame around a chart.
-- **Colour:** set `appAccent` when buttons and choices inside should use the colour of the app.
+- **Colour:** set `appAccent` when primary buttons inside should use the colour of the app.
 - **Scrolling:** a drawing with a `height` scrolls itself. Without one, set `sticky` when parts of the drawing should stay in view while the page scrolls (`position: sticky`).
 
 <Props of="Canvas" />

@@ -169,6 +169,9 @@
    set per element, as in the editor theme, because Cloud's global stylesheet
    gives every element the Sans family. */
 .notebook-note-preview__scroller {
+  /* The free room left of the text, as far as a table's row handles and a fold arrow need it. The editor measures it; here
+     it comes from the surface's width without the scroller's track. */
+  --text-room: min(40px, 1rem + max(0px, (100cqi - var(--scroll-track, 0px) - 46rem) / 2));
   padding: 1rem;
   font-size: 16px;
   line-height: 1.6;
@@ -176,6 +179,14 @@
 }
 .dark .notebook-note-preview__scroller {
   color: var(--color-zinc-100);
+}
+/* The fixed track of `.k2b-scroll-area` (layout-parity.css in @k2b/ui), under the same conditions. */
+@media (pointer: fine) and (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    .notebook-note-preview__scroller {
+      --scroll-track: 0.5rem;
+    }
+  }
 }
 .notebook-note-preview__content {
   max-width: min(100%, var(--notebook-measure));
@@ -186,20 +197,21 @@
   overflow-wrap: anywhere;
   tab-size: 2;
 }
-/* The rows as the server drew them; they stand directly in the column (and in Markdown's grid). */
+/* The rows as the server drew them; they stand directly in the column (and in Markdown's grid, there from a `pre`). */
 .notebook-note-preview__rows {
   display: contents;
+  font: inherit;
+  white-space: inherit;
 }
 /* Rows below a common screen (`early-view.ts`): while the page starts, its parts read positions many times, and each time
    the browser would lay out every row of the note. A group far from the screen waits instead. Its height is a guess until
    it comes near, which moves nothing above it. What stands beside the text, such as a fold arrow or a table's handles,
    needs the free room inside the group, because a group cuts off what hangs out of it. */
 .notebook-note-preview__later {
-  --later-room: min(40px, 1rem + max(0px, (100cqi - 46rem) / 2));
   content-visibility: auto;
   contain-intrinsic-block-size: auto 64rem;
-  margin-inline: calc(-1 * var(--later-room));
-  padding-inline: var(--later-room);
+  margin-inline: calc(-1 * var(--text-room));
+  padding-inline: var(--text-room);
 }
 /* CodeMirror's base theme for the empty images it sets beside a widget, which give the line its height. */
 .notebook-note-preview__content .cm-widgetBuffer {
@@ -208,9 +220,15 @@
   height: 1em;
   vertical-align: text-top;
 }
-/* The room a table takes beside the text for its row handles: the editor measures it, here the column's own width gives it. */
+/* The sign for a character that a person cannot see, also from the base theme. */
+.notebook-note-preview__content .cm-specialChar {
+  color: red;
+}
+.dark .notebook-note-preview__content .cm-specialChar {
+  color: #f78;
+}
 .notebook-note-preview__content .k2b-ste-table {
-  --k2b-ste-bleed: min(40px, 1rem + max(0px, (100cqi - 46rem) / 2));
+  --k2b-ste-bleed: var(--text-room);
 }
 /* Source mode: Mono, CodeMirror's line height and the line numbers, which
    center with the column. The grid keeps a number beside its wrapped line. */
@@ -254,8 +272,8 @@
   .notebook-document-surface[data-full-width] {
     --notebook-measure: 100%;
   }
-  .notebook-document-surface[data-full-width] .notebook-note-preview__later {
-    --later-room: 1rem;
+  [data-full-width] .notebook-note-preview__scroller {
+    --text-room: 1rem;
   }
 }
 /* The navigation button in the editor's and the graph's toolbar: those pages
@@ -1486,6 +1504,20 @@
   }
 }
 
+/* The details stand behind the note in the page's HTML, so the browser often lays the note out before they arrive. Until
+   then their room (360 px with the line, at least 301 px, as NoteDetails.tsx sets it) stays free beside the note's
+   column: the text keeps its lines. The column itself must keep its width: when it gets narrower, WebKit also keeps the
+   room of a scroll bar that a wide table or a data block shows for a moment. Ask for the missing details, not for the
+   last column: a browser knows the last one only when the page has arrived. Below 1024 px the details are a sheet. */
+@media (min-width: 1024px) {
+  div:not(:has(> section[data-detail])):has(> section > * > * > .notebook-document-surface[data-detail-open])::after {
+    content: "";
+    flex: 0 1 auto;
+    width: 360px;
+    min-width: 301px;
+  }
+}
+
 /* Where comments stand depends only on the width of the note's surface, never
    on how many there are (F2): beside the centered column from 90 rem, beside
    the column moved to the left from 69.5 rem, otherwise as dots beside the
@@ -1508,8 +1540,13 @@
   [data-comments] .notebook-note-preview__content {
     max-width: min(100% - 5rem, var(--notebook-measure));
   }
-  [data-comments] .notebook-note-preview__content .k2b-ste-table {
-    --k2b-ste-bleed: 40px;
+  [data-comments] .notebook-note-preview__scroller {
+    --text-room: 40px;
+  }
+  /* Markdown's text alone leaves that room; its line numbers stand beside it. */
+  [data-comments] [data-mode="source"] .notebook-note-preview__content {
+    grid-template-columns: auto minmax(0, min(100% - 5rem, var(--notebook-measure)));
+    max-width: none;
   }
 }
 @container notebook-surface (min-width: 69.5rem) {
@@ -1521,11 +1558,17 @@
     max-width: var(--notebook-measure);
     margin-inline: max(1.5rem, (100cqi - 66.5rem) / 2) auto;
   }
+  /* In Markdown the line numbers travel with the column: they take the margin, and the text stands beside them. */
   .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host .cm-gutters {
     margin-left: max(1.5rem, (100cqi - 66.5rem) / 2);
   }
+  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host .cm-gutters + .cm-content {
+    margin-left: 0;
+  }
   .notebook-document-surface:not([data-full-width], [data-detail-open]) [data-mode="source"] .notebook-note-preview__content {
+    grid-template-columns: auto minmax(0, var(--notebook-measure));
     justify-content: start;
+    max-width: none;
     margin-inline: 0;
     padding-inline-start: max(1.5rem, (100cqi - 66.5rem) / 2);
   }

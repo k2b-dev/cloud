@@ -3,12 +3,14 @@
  * (`early-input.ts`) until the note's document has been read. The clicked places move along with every change of the
  * text, and the letters go through the editor's own input, as if they were typed now.
  */
-import { type ChangeDesc, type EditorSelection, findClusterBreak, type Text } from "@codemirror/state";
+import { type ChangeDesc, type EditorSelection, findClusterBreak, type Text, type Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
-import { cellDisplayMap, escapeCell, gridLine, insertRow, rowCount } from "@k2b/ui/text-editor/model";
+import { renameTableColumn } from "@k2b/editor/formula-references";
+import { cellDisplayMap, displayCell, escapeCell, gridLine, insertRow, rowCount, type Table } from "@k2b/ui/text-editor/model";
 import { dropEarlyTyping, EARLY_INPUT, type EarlyCell, type EarlyClick, type EarlyKey, type EarlyStep, editorRow } from "./early-input";
-import { drawFirstScreen, keepReadingPosition } from "./reading-position";
+import { drawnAt, keepReadingPosition } from "./reading-position";
+import { sameLine } from "./same-line";
 
 type Range = { from: number; to: number };
 
@@ -23,19 +25,15 @@ const inCell = ({ state }: EditorView, lineFrom: number, { row, column, text, of
 };
 
 /** Where the editor puts the caret for a click made in the early view. The rows stand at the same places in both. */
-const positionOf = (view: EditorView, click: EarlyClick): number => {
+const positionOf = (view: EditorView, port: HTMLElement, click: EarlyClick): number => {
   const line = view.state.doc.line(Math.min(click.line, view.state.doc.lines));
   if (click.cell) return inCell(view, line.from, click.cell) ?? line.to;
-  let row = editorRow(view, click);
-  if (!row) {
-    // The person scrolled on since, and the editor draws only what is near the screen.
-    view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
-    drawFirstScreen(view);
-    row = editorRow(view, click);
-  }
-  if (!row) return line.to;
-  const box = row.getBoundingClientRect();
-  return view.posAtCoords({ x: box.left + click.x, y: box.top + click.y }, false);
+  const inRow = () => {
+    const box = editorRow(view, click)?.getBoundingClientRect();
+    return box ? view.posAtCoords({ x: box.left + click.x, y: box.top + click.y }, false) : line.to;
+  };
+  // The person may have scrolled on since, and the editor draws only what is near the screen.
+  return editorRow(view, click) ? inRow() : drawnAt(view, port, line.from, inRow);
 };
 
 /** Words at once, and every other sign alone: brackets, lists and tasks watch single signs. */
@@ -112,6 +110,8 @@ const deletes = (changes: ChangeDesc, doc: Text, pos: number) => {
 
 export const followEarlyTyping = (options: {
   noteId: string;
+  /** The text that the early view shows. */
+  text: string;
   port: () => HTMLElement | undefined;
   /** The note's document has not been read yet, and nothing speaks against writing in it. */
   settling: () => boolean;
@@ -122,6 +122,8 @@ export const followEarlyTyping = (options: {
   let shown: Range | null = null;
   /** The caret is in a cell of a table. */
   let cell = false;
+  /** The title of a column that is being typed, and the table before that. */
+  let title: { at: number; column: number; was: string; start: Table } | null = null;
   /** The person's own selection, while the letters go elsewhere. */
   let kept: EditorSelection | null = null;
   const typing = () => {
@@ -132,12 +134,35 @@ export const followEarlyTyping = (options: {
   /** Clicks become places in the text at once, so they follow each change from then on. */
   const resolve = (view: EditorView) => {
     const early = typing();
-    if (!early?.steps.some((step) => "click" in step)) return;
     const port = options.port();
-    const restore = port && keepReadingPosition(view, port);
+    if (!port || !early?.steps.some((step) => "click" in step)) return;
     early.near = () => view.dom;
-    early.steps = early.steps.map((step) => ("click" in step ? { pos: positionOf(view, step.click), cell: !!step.click.cell } : step));
-    restore?.();
+    const now = view.state.doc.toString();
+    early.steps = early.steps.map((step) => {
+      if (!("click" in step)) return step;
+      const { click } = step;
+      const line = sameLine(options.text, now, click.line);
+      // The text is another one already, and the clicked line cannot be told in it.
+      if (line === null) return { pos: view.state.doc.line(Math.min(click.line, view.state.doc.lines)).to, cell: false, gone: true };
+      return { pos: positionOf(view, port, { ...click, line }), cell: !!click.cell };
+    });
+  };
+
+  /** Formulas name a column by its title, so they take over the new one, as when it is typed in the finished editor. */
+  const closeTitle = (view: EditorView) => {
+    const table = title && tableAround(view.state, title.at);
+    if (title && table)
+      view.dispatch({
+        changes: renameTableColumn(table, title.column, { title: title.was, start: title.start, shown: new Set() }),
+        userEvent: "input.type",
+      });
+    title = null;
+  };
+  const openTitle = (view: EditorView) => {
+    const at = view.state.selection.main.head;
+    const table = cell ? tableAround(view.state, at) : null;
+    const typed = table && cellAt(table, at);
+    if (table && typed?.row === 0) title = { at: typed.from, column: typed.column, was: displayCell(typed.text), start: table };
   };
 
   const write = (view: EditorView, text: string) => {
@@ -153,13 +178,17 @@ export const followEarlyTyping = (options: {
     if ("text" in step) {
       write(view, step.text);
       shown = null;
-    } else if ("pos" in step) {
+      return;
+    }
+    closeTitle(view);
+    if ("pos" in step) {
       const table = step.cell ? tableAround(view.state, step.pos) : null;
       const at = table && cellAt(table, step.pos);
       cell = !!at;
       view.dispatch({ selection: { anchor: at ? Math.max(at.from, Math.min(step.pos, at.to)) : step.pos } });
     } else if (cell) cell = pressCellKey(view, step);
     else pressKey(view, step);
+    openTitle(view);
   };
 
   const onScreen = (view: EditorView) => {
@@ -197,6 +226,7 @@ export const followEarlyTyping = (options: {
     } else {
       field.value = "";
       run(view, { text: last });
+      closeTitle(view);
     }
     if (kept) view.dispatch({ selection: kept });
     kept = null;
@@ -219,12 +249,6 @@ export const followEarlyTyping = (options: {
     dropEarlyTyping(options.noteId);
   };
 
-  const replay = (current: EditorView) => {
-    if (!view) options.port()?.addEventListener("click", onClick);
-    view = current;
-    resolve(view);
-    deliver(view);
-  };
   /** The editor stands there, but takes no input yet. */
   const onClick = (event: MouseEvent) => {
     const target = event.target;
@@ -246,20 +270,36 @@ export const followEarlyTyping = (options: {
   // After the key or the composition that it tells of has ended.
   const told = () => setTimeout(() => view?.dom.isConnected && deliver(view));
   window.addEventListener(EARLY_INPUT, told);
+  /** Finds the clicked places at once, before a press changes the text. The letters come after the presses. */
+  const replay = (current: EditorView) => {
+    if (!view) options.port()?.addEventListener("click", onClick);
+    view = current;
+    resolve(view);
+    told();
+  };
 
   return {
-    extension: EditorView.updateListener.of(({ docChanged, changes, startState, transactions }) => {
-      if (!docChanged) return;
+    /** The text changed: what waits stays at its place. `compared` as in `followEarlyPresses`. */
+    moved: (tr: Transaction, compared: boolean) => {
+      const { changes, newDoc: after } = tr;
+      const before = tr.startState.doc;
       // Letters written at the same place before stand before these.
-      const side = transactions.some((transaction) => transaction.isUserEvent("input")) ? 1 : -1;
-      for (const step of typing()?.steps ?? [])
-        if ("pos" in step) {
-          step.gone ||= deletes(changes, startState.doc, step.pos);
+      const side = tr.isUserEvent("input") ? 1 : -1;
+      for (const step of typing()?.steps ?? []) {
+        if (!("pos" in step)) continue;
+        const line = before.lineAt(step.pos);
+        const same = compared ? sameLine(before.toString(), after.toString(), line.number) : null;
+        const now = same === null ? null : after.line(same);
+        if (now?.text === line.text) step.pos += now.from - line.from;
+        else {
+          step.gone ||= deletes(changes, before, step.pos);
           step.pos = changes.mapPos(step.pos, side);
         }
+      }
       if (shown) shown = { from: changes.mapPos(shown.from, -1), to: changes.mapPos(shown.to, 1) };
+      if (title) title.at = changes.mapPos(title.at, -1);
       kept = kept?.map(changes) ?? null;
-    }),
+    },
     replay,
     stop: () => {
       window.removeEventListener(EARLY_INPUT, told);

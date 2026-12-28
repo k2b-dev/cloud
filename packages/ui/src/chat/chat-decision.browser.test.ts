@@ -242,6 +242,7 @@ test("a rejected outcome action reaches onActionError instead of going unhandled
     await again.click();
     // A second press while the first is still running does not repeat it.
     await again.click();
+    await page.evaluate(() => window.__release!());
     await page.waitForFunction(() => window.__errors.length === 1);
     expect(await page.evaluate(() => window.__calls)).toBe(1);
     expect(await page.evaluate(() => window.__errors)).toEqual(["Error: offline"]);
@@ -306,6 +307,7 @@ test("a line action that switches lines keeps the focus on the outcome instead o
     await page.keyboard.press("Enter");
     expect(await activeOutcome(page).textContent()).toBe("Sending the request again.");
     expect(await focusedOutcome(page)).toBe(true);
+    await page.evaluate(() => window.__release!());
     await spoken(page, "Asked the managers again.");
     expect(await focusedOutcome(page)).toBe(true);
   } finally {
@@ -335,6 +337,7 @@ test("a reopen that passes through sending still returns the focus to the senten
     await page.evaluate(() => window.__expireSlow());
     await page.getByRole("button", { name: "Load and ask again", exact: true }).click();
     expect(await page.locator(".k2b-chat-decision").first().getAttribute("data-state")).toBe("sending");
+    await page.evaluate(() => window.__release!());
     await page.waitForFunction(() => document.querySelector(".k2b-chat-decision")?.getAttribute("data-state") === "open");
     expect(
       await page

@@ -17,6 +17,27 @@ materials.
 
 - IBM Plex, Onest and Geist Mono fonts are provided under the SIL Open Font
   License 1.1.
+- The photo editor (`packages/luma`) delivers six fonts for text on a photo. Their
+  files come unchanged from the packages of [Fontsource](https://fontsource.org):
+  - Onest, `@fontsource/onest` 5.3.1, SIL Open Font License 1.1.
+    Copyright 2021 The Onest Project Authors (https://github.com/simpals/onest)
+  - Lora, `@fontsource/lora` 5.3.0, SIL Open Font License 1.1.
+    Copyright 2011 The Lora Project Authors
+    (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name "Lora"
+  - Geist Mono, `@fontsource/geist-mono` 5.3.0, SIL Open Font License 1.1.
+    Copyright 2024 The Geist Project Authors
+    (https://github.com/vercel/geist-font.git)
+  - Caveat, `@fontsource/caveat` 5.3.0, SIL Open Font License 1.1.
+    Copyright 2014 The Caveat Project Authors
+    (https://github.com/googlefonts/caveat)
+  - Permanent Marker, `@fontsource/permanent-marker` 5.3.0, Apache-2.0.
+    Copyright (c) 2010 by Font Diner, Inc. All rights reserved.
+  - Anton, `@fontsource/anton` 5.3.0, SIL Open Font License 1.1.
+    Copyright 2020 The Anton Project Authors
+    (https://github.com/googlefonts/AntonFont.git)
+
+  Licenses: [OFL-1.1](https://openfontlicense.org),
+  [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0).
 - Tabler Icons are used for UI iconography. The package metadata for
   `@tabler/icons-webfont` may omit the `license` field in some published
   versions; the upstream project describes the icon set as MIT-licensed.
@@ -37,6 +58,19 @@ materials.
   [libheif](https://github.com/strukturag/libheif),
   [libde265](https://github.com/strukturag/libde265).
   License: [LGPL-3.0](https://www.gnu.org/licenses/lgpl-3.0.html).
+
+- The tools website (`apps/tools`) delivers `@cantoo/pdf-lib` 2.11.1 to change
+  PDF files. It is MIT-licensed, with parts from pdf.js under Apache-2.0, and
+  brings `culori` (MIT), `fflate` (MIT), `node-html-better-parser` (MIT),
+  `html-entities` (MIT), and `tslib` (0BSD).
+  Source: [cantoo-scribe/pdf-lib](https://github.com/cantoo-scribe/pdf-lib).
+- The tools website delivers `pdfjs-dist` 6.5.438 (Apache-2.0, Mozilla
+  Foundation) to draw PDF pages, including `core-js` polyfills (MIT, © Denis
+  Pushkarev and CoreJS Company) and the decoders for JBIG2 (from PDFium,
+  BSD-3-Clause, with a wrapper under Apache-2.0) and JPEG 2000 (OpenJPEG,
+  BSD-2-Clause). Source: [mozilla/pdf.js](https://github.com/mozilla/pdf.js).
+  Both libraries reach a browser only when somebody opens a PDF file. The full
+  license texts follow this list in the site's `licenses.txt`.
 
 ## Dependency Licenses
 

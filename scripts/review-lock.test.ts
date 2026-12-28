@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { lockCommands, workflowSchema } from "./checks/ci-gate";
@@ -54,17 +54,17 @@ const path = {
   statuses: (number: number) => `/repos/${repo}/commits/${heads[number]}/status?per_page=100`,
 };
 
-let answers: Record<string, Reply | (() => Reply)>;
+let answers: Record<string, Reply | ((body: unknown) => Reply)>;
 let requests: { method: string; path: string }[];
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: (request) => {
+  fetch: async (request) => {
     const { pathname, search } = new URL(request.url);
     requests.push({ method: request.method, path: `${pathname}${search}` });
     const answer = answers[`${pathname}${search}`] ?? { status: 404, body: { message: "Not Found" } };
-    const { status = 200, body } = typeof answer === "function" ? answer() : answer;
+    const { status = 200, body } = typeof answer === "function" ? answer(request.body && (await request.json())) : answer;
     return Response.json(body, { status });
   },
 });
@@ -232,6 +232,83 @@ test("a green entry does not carry an unreviewed one ahead of it onto main", asy
   answers[path.statuses(12)] = { body: statuses({}) };
   const ahead = { ref: `refs/heads/gh-readonly-queue/main/pr-11-${main}`, sha: queued[11], carried: true };
   expect(await check(ahead)).toEqual([]);
+});
+
+describe("the queue of a line", () => {
+  const line = `refs/heads/gh-readonly-queue/line/new-2-rights/pr-12-${queued[11]}`;
+  /** Answers with the queue of the branch that the lock asks for. */
+  const queues = (entries: Record<string, [number, string, string][]>) => {
+    const asked: unknown[] = [];
+    answers[path.queue] = (body) => {
+      const { query, variables } = body as { query: string; variables: { branch: string } };
+      // The name comes from the ref, so it never becomes part of the query itself.
+      expect(query).not.toContain("new-2-rights");
+      asked.push(variables);
+      return { body: queue(entries[variables.branch] ?? []) };
+    };
+    return asked;
+  };
+
+  test("lands with the same statuses as the queue of main, and the critical paths come from main", async () => {
+    queues({ "line/new-2-rights": [[12, queued[12], main]] });
+    expect(await check({ ref: line })).toEqual([]);
+    expect(await check({ ref: line, carried: true })).toEqual([]);
+    answers[path.statuses(12)] = { body: statuses({}) };
+    expect(await check({ ref: line })).toEqual([refusal(12, '"review"')]);
+    answers[path.files(12)] = { body: [{ filename: "migrate.ts" }] };
+    answers[path.statuses(12)] = { body: statuses({ review: "success" }) };
+    const why = " It needs an approval because it touches critical paths: migrate.ts.";
+    expect(await check({ ref: line, carried: true })).toEqual([refusal(12, '"approval"', why)]);
+    expect(requests.map((request) => request.path).filter((asked) => asked.includes("factory.json"))).toEqual(Array(4).fill(path.factory));
+  });
+
+  test("a run reads only the queue of its own branch, also for those ahead of it", async () => {
+    answers[path.statuses(11)] = { body: statuses({}) };
+    const both: [number, string, string][] = [
+      [11, queued[11], main],
+      [12, queued[12], queued[11]],
+    ];
+    const asked = queues({ "line/new-2-rights": both, main: [[12, queued[12], main]] });
+    expect(await check({ ref: line, carried: true })).toEqual([refusal(11, '"review"')]);
+    expect(await check({ carried: true })).toEqual([]);
+    expect(asked).toEqual(["line/new-2-rights", "main"].map((branch) => ({ owner: "example", name: "cloud", branch })));
+    // An entry that only the queue of another branch holds does not count.
+    queues({ main: both });
+    await expect(check({ ref: line, carried: true })).rejects.toThrow("is not in the merge queue any more");
+  });
+
+  test("the branch of the release pull request needs a review there, because only main releases", async () => {
+    answers[path.pull(12)] = { body: pull(12, { ref: "changeset-release/main" }) };
+    answers[path.statuses(12)] = { body: statuses({ approval: "success" }) };
+    expect(await check()).toEqual([]);
+    expect(await check({ ref: line })).toEqual([refusal(12, '"review"')]);
+  });
+
+  test("the queue of any other branch is refused before anything is asked", async () => {
+    const names = [
+      "release/1",
+      "line",
+      "line/",
+      "line/A",
+      "line/a_b",
+      "line/a.b",
+      "line/a/b",
+      "line/ä",
+      'line/a"',
+      "main/a",
+      "xline/a",
+      "lines/a",
+    ];
+    // The name of a branch may look like an entry of another queue.
+    names.push("line/a/pr-11-0", "main/pr-11-0", "line/a\nline/b");
+    for (const name of names) {
+      const ref = `refs/heads/gh-readonly-queue/${name}/pr-12-${queued[11]}`;
+      await expect(check({ ref })).rejects.toThrow(`${ref} is no branch of the merge queue`);
+    }
+    for (const ref of ["", "refs/heads/line/a", "refs/pull/12/merge", `${line}/more`, `${line}\n`, `x${line}`])
+      await expect(check({ ref })).rejects.toThrow("is no branch of the merge queue");
+    expect(requests).toEqual([]);
+  });
 });
 
 test("whatever cannot be read stops the landing in plain words", async () => {
