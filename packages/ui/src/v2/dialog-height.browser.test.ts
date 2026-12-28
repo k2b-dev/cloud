@@ -113,11 +113,10 @@ for (const width of [1440, 390])
       await open(page, { fields: 2, letters: true });
       await set(page, { status: long });
       const before = await read(page);
-      await page.evaluate(async (data) => {
-        const late = new FontFace("Late", `url(data:font/woff2;base64,${data})`, { sizeAdjust: "150%" });
-        document.fonts.add(late);
-        await late.load();
-      }, font.toString("base64"));
+      await page.addStyleTag({
+        content: `@font-face { font-family: Late; size-adjust: 150%; src: url(data:font/woff2;base64,${font.toString("base64")}); }`,
+      });
+      await page.evaluate(() => document.fonts.load("16px Late"));
       await settled(page);
       const now = await read(page);
       expect(now.height).toBeGreaterThan(before.height);
