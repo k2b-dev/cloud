@@ -27,6 +27,7 @@ const messages = i18n.define({
       damaged: "This picture is damaged, and a part of it is missing. Try the original file again.",
       unreadable: "The file can no longer be read. It may have been moved or changed. Choose it again.",
       tooLargeToOpen: "This picture is too large for this browser. Make it smaller first, or open it on a computer with more memory.",
+      notLoaded: "The picture could not be loaded. The connection may be interrupted, or the picture was moved or deleted.",
       invalidState: "The edits of this picture cannot be read. Open the picture again.",
       unknown: "Something in the editor did not work. Try again.",
 
@@ -256,6 +257,8 @@ const messages = i18n.define({
       unreadable: "Die Datei lässt sich nicht mehr lesen. Vielleicht wurde sie verschoben oder geändert. Wähle sie noch einmal aus.",
       tooLargeToOpen:
         "Dieses Bild ist zu groß für diesen Browser. Verkleinere es zuerst, oder öffne es an einem Computer mit mehr Speicher.",
+      notLoaded:
+        "Das Bild konnte nicht geladen werden. Vielleicht ist die Verbindung unterbrochen, oder das Bild wurde verschoben oder gelöscht.",
       invalidState: "Die Änderungen an diesem Bild lassen sich nicht lesen. Öffne das Bild noch einmal.",
       unknown: "Im Editor hat etwas nicht geklappt. Versuche es noch einmal.",
 

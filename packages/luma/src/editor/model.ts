@@ -4,6 +4,7 @@ import type { Edits } from "./edits";
 import { createMarking } from "./marking";
 import type { Pictures } from "./pictures";
 import { createPlace } from "./place";
+import type { StandIn } from "./standIn";
 import type { StripRoom } from "./stripRoom";
 import { createView } from "./view";
 
@@ -11,7 +12,16 @@ export type EditorArea = "crop" | "adjust" | "mark" | "export";
 const whole = { x: 0, y: 0, width: 1, height: 1 };
 
 /** Everything that the parts of the editor share about one open photo. The parts only show it and call it. */
-export const createModel = (edits: Edits, options: { pictures: Pictures; room: StripRoom; close?: () => void }) => {
+export const createModel = (
+  edits: Edits,
+  options: {
+    pictures: Pictures;
+    room: StripRoom;
+    /** What stands in the place of the photo, as long as that one loads. */
+    standIn?: StandIn;
+    close?: () => void;
+  },
+) => {
   const { photo, session, output, saving } = edits;
   const [area, setArea] = options.pictures.area;
   /** Where the line between before and after stands, as a share of the picture, while the person compares. */
@@ -55,6 +65,7 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
     fonts: edits.fonts,
     pictures: options.pictures,
     room: options.room,
+    standIn: options.standIn,
     close: options.close,
     area,
     setArea: goTo,
