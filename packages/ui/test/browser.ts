@@ -995,156 +995,138 @@ export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Pro
   }, theme);
 
 /**
- * Scrolls a table that draws only the rows in and near its view from the top to its end and calls `read` at each place.
- * It goes by the rows, which `aria-rowindex` names, and not by a distance: each place starts at or before the row that
- * follows the last one read. A row counts as read when it is drawn both before and after `read`; a place whose next
- * row is gone afterwards is looked at again, at most three times for the same row. A row from the first
- * one to the one `aria-rowcount` names that no place shows fails with its number, and so does a row the table draws
- * beyond that count. Without a count (-1 or none) the reading ends at the table's end. Each wait for a place ends at the
- * page's time limit. The table stands where it stood afterwards.
+ * Scrolls a table that draws only the rows in and near its view from the top to its end and returns what `read` makes of
+ * each row, by its `aria-rowindex` and in that order. `read` runs in the page, for every drawn row, in the same step that
+ * finds the window standing (#6799): a table cannot change a row between the two. It is sent there as its source and sees
+ * nothing of the test but `arg`, which goes as JSON.
  *
- * `read` runs only once the window of its place stands (#6799). A table draws the window of a new place in a frame that
- * its scroll listener asks for, so each place first waits for a frame asked for by a listener added after the table's,
- * however late the engine brings it. Then no spacer may show below the head, and two more frames must bring no other
- * rows. A read such as `allInnerTexts` finds the rows first and reads them later: a row that the table removes in
- * between gives a second, unbroken spelling of itself.
+ * It goes by the rows and not by a distance: each place holds the first row not read yet, or leads back or on to it. A
+ * place waits for the frame the table draws it in, for no spacer in view and for that row, as long as the page's time
+ * limit, and then fails with the row's number. It fails at once on a row that the rows in view leave out, on rows without
+ * `aria-rowindex` and on a row beyond a positive `aria-rowcount`. The reading ends at the end of the scrolling, with
+ * every row up to the count, or, without one (-1 or none), up to the last row drawn there. The table stands where it
+ * stood afterwards.
  */
-export const readThroughRows = async (scroller: Locator, read: () => Promise<void>): Promise<void> => {
+export const readThroughRows = async <Value, Arg = undefined>(
+  scroller: Locator,
+  read: (row: HTMLTableRowElement, arg: Arg) => Value,
+  arg?: Arg,
+): Promise<Map<number, Value>> => {
   const page = scroller.page();
   const element = await scroller.elementHandle();
+  // `read` goes to the page as its source, with `arg` written beside it
+  const reader = await page.evaluateHandle<{ row: (row: HTMLTableRowElement) => Value }>(
+    `({ row: (row) => (${read})(row, ${JSON.stringify(arg ?? null)}) })`,
+  );
   const start = await scroller.evaluate((view) => view.scrollTop);
-  // the number of the first row that no place has shown yet
-  let next: number | undefined;
-  /** Scrolls to `top` and returns the rows of the window that then stands. */
-  const show = async (top: number) => {
-    // what the wait below looks for, kept in the page: whether the table's frame came, and the rows at the last look
-    const frames = await scroller.evaluateHandle((view, top) => {
-      const frames = { drawn: false, last: "", same: 0 };
+  /** Scrolls to `top`; `drawn` turns true in a frame asked for after the one the table's scroll listener asks for. */
+  const scrollTo = (top: number) =>
+    scroller.evaluateHandle((view, top) => {
+      const frame = { drawn: false };
       const before = view.scrollTop;
       const scrolled = () =>
         requestAnimationFrame(() => {
-          frames.drawn = true;
+          frame.drawn = true;
         });
       view.addEventListener("scroll", scrolled, { once: true });
       view.scrollTop = top;
       // an offset that stays as it was brings no scroll event and no new window
       if (view.scrollTop === before) {
         view.removeEventListener("scroll", scrolled);
-        frames.drawn = true;
+        frame.drawn = true;
       }
-      return frames;
+      return frame;
     }, top);
-    const stands = page.waitForFunction(
-      ([view, frames]) => {
-        if (!(view instanceof HTMLElement) || !frames.drawn) return false;
-        const box = view.getBoundingClientRect();
-        const from = Math.max(box.top, view.querySelector("thead")?.getBoundingClientRect().bottom ?? box.top);
-        const to = box.top + view.clientTop + view.clientHeight;
-        const gap = Array.from(view.querySelectorAll(".k2-virtual-gap")).some((gap) => {
-          const rect = gap.getBoundingClientRect();
-          return Math.min(rect.bottom, to) - Math.max(rect.top, from) > 1;
-        });
-        const rows = Array.from(view.querySelectorAll("tbody > tr[aria-rowindex]"), (row) => row.getAttribute("aria-rowindex"));
-        const now = `${view.scrollTop} ${view.scrollHeight} ${rows.join()}`;
-        frames.same = !gap && now === frames.last ? frames.same + 1 : 0;
-        frames.last = now;
-        // the first look comes before the next frame, so the second one after it is past the table's own
-        return frames.same >= 2;
-      },
-      [element, frames] as const,
-      { polling: "raf" },
-    );
-    await stands.catch((cause) => {
-      throw new Error(`readThroughRows: row ${next ?? 2} of the table was not seen: no window stood at offset ${top}`, { cause });
-    });
-    await frames.dispose();
-    return scroller.evaluate((view) => {
-      const box = view.getBoundingClientRect();
-      const from = view.querySelector("thead")?.getBoundingClientRect().bottom ?? box.top;
-      const to = box.top + view.clientTop + view.clientHeight;
-      const table = view.querySelector("table[aria-rowcount]");
-      return {
-        top: view.scrollTop,
-        height: view.clientHeight,
-        end: view.scrollHeight - view.clientHeight,
-        count: Number(table?.getAttribute("aria-rowcount") ?? -1),
-        first: (view.querySelector("thead")?.querySelectorAll("tr").length ?? 0) + 1,
-        all: view.querySelectorAll("tbody > tr:not(.k2-virtual-gap)").length,
-        rows: Array.from(view.querySelectorAll("tbody > tr[aria-rowindex]"), (row) => {
-          const rect = row.getBoundingClientRect();
-          return {
-            index: Number(row.getAttribute("aria-rowindex")),
-            // a group's head stays at the top of the view while other rows scroll below it, so it says no place
-            seen: !row.hasAttribute("data-group") && rect.bottom > from && rect.top < to,
-            // the offset that puts the row right below the head
-            top: view.scrollTop + rect.top - from,
-          };
-        }),
-      };
-    });
-  };
-  const drawnNow = () =>
-    scroller.evaluate((view) =>
-      Array.from(view.querySelectorAll("tbody > tr[aria-rowindex]"), (row) => Number(row.getAttribute("aria-rowindex"))),
-    );
-  // how often the place of the next row was looked at again, because the table took it out while it was read
-  let again = 0;
-  // the places looked at since the last new row: one that comes again would come forever
+  /** What one look at a standing window says: the end, a failure, or where to look next, with the rows read there. */
+  type Step =
+    | { done: true }
+    | { failure: string }
+    | { read: (readonly [number, Value])[]; next: number; to: number }
+    | { place: string; next: number; to: number };
+  const rows = new Map<number, Value>();
+  // the number of the first row not read yet
+  let next: number | undefined;
+  // the places that led back or on since the last row read: one that comes again would come forever
   const looked = new Set<string>();
   for (let top = 0; ; ) {
-    const place = await show(top);
-    if (!place.height) throw new Error("readThroughRows: the table has no view to scroll");
-    next ??= place.first;
-    const drawn = new Map(place.rows.map((row) => [row.index, row]));
-    // a table that draws its rows anew may need more than one look to have them back
-    if (!drawn.has(next) && again > 0 && again < 3) {
-      again++;
-      continue;
-    }
-    if (!drawn.size && place.all) throw new Error("readThroughRows: the table's rows have no aria-rowindex");
-    const beyond = place.count > 0 ? place.rows.find((row) => row.index > place.count) : undefined;
-    if (beyond) throw new Error(`readThroughRows: row ${beyond.index} of the table lies beyond its aria-rowcount of ${place.count}`);
-    const unseen = () => new Error(`readThroughRows: row ${next} of the table was not seen`);
-    const key = `${place.top} ${place.rows.map((row) => row.index).join()}`;
-    if (looked.has(key)) throw unseen();
-    looked.add(key);
-    const atEnd = place.top >= place.end - 1;
-    const held = drawn.has(next);
-    // a table without rows is read once too
-    if (held || (!drawn.size && atEnd)) {
-      await read();
-      // a row that the table removed meanwhile may be one that `read` did not get
-      const still = new Set(await drawnNow());
-      while (drawn.has(next) && still.has(next)) {
-        next++;
-        again = 0;
-        looked.clear();
-      }
-    }
-    if (atEnd && place.rows.every((row) => row.index < next!)) {
-      if (place.count > 0 && next <= place.count) throw unseen();
-      break;
-    }
-    const on = place.top + Math.ceil(place.height / 2);
-    if (drawn.has(next)) {
-      // gone before it was read: look at this place again, where a row that stays away is one the place does not show
-      if (++again > 3) throw unseen();
-      looked.delete(key);
-      top = place.top;
-    } else if (held) {
-      // the last row read goes below the head, so the window there holds the one after it
-      const last = drawn.get(next - 1)?.top;
-      top = last !== undefined && last > place.top ? last : on;
+    const frame = await scrollTo(top);
+    const stood = await page
+      .waitForFunction(
+        ({ view, frame, reader, wanted }): false | Step => {
+          if (!(view instanceof HTMLElement) || !frame.drawn) return false;
+          const box = view.getBoundingClientRect();
+          const head = view.querySelector("thead");
+          const from = Math.max(box.top, head?.getBoundingClientRect().bottom ?? box.top);
+          const to = box.top + view.clientTop + view.clientHeight;
+          const gap = Array.from(view.querySelectorAll(".k2-virtual-gap")).some((gap) => {
+            const rect = gap.getBoundingClientRect();
+            return Math.min(rect.bottom, to) - Math.max(rect.top, from) > 1;
+          });
+          if (gap) return false;
+          if (!view.clientHeight) return { failure: "the table has no view to scroll" };
+          const first = (head?.querySelectorAll("tr").length ?? 0) + 1;
+          let next = wanted ?? first;
+          const count = Number(view.querySelector("table[aria-rowcount]")?.getAttribute("aria-rowcount") ?? -1);
+          // a count that names no row beside the head's
+          if (count > 0 && count < first) return { done: true };
+          const drawn = new Map(
+            Array.from(view.querySelectorAll<HTMLTableRowElement>("tbody > tr[aria-rowindex]"), (row) => [
+              Number(row.getAttribute("aria-rowindex")),
+              row,
+            ]),
+          );
+          if (!drawn.size && view.querySelector("tbody > tr:not(.k2-virtual-gap)"))
+            return { failure: "the table's rows have no aria-rowindex" };
+          const beyond = [...drawn.keys()].find((index) => count > 0 && index > count);
+          if (beyond) return { failure: `row ${beyond} of the table lies beyond its aria-rowcount of ${count}` };
+          const half = Math.ceil(view.clientHeight / 2);
+          const atEnd = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
+          if (drawn.has(next)) {
+            const read = Array.from(drawn, ([index, row]) => [index, reader.row(row)] as const);
+            while (drawn.has(next)) next++;
+            // the last row read goes below the head, so the window there holds the one after it
+            const last = view.scrollTop + drawn.get(next - 1)!.getBoundingClientRect().top - from;
+            return { read, next, to: last > view.scrollTop ? last : view.scrollTop + half };
+          }
+          if (atEnd && drawn.size && [...drawn.keys()].every((index) => index < next) && !(count > 0 && next <= count))
+            return { done: true };
+          // a group's head stays at the top of the view while other rows scroll below it, so it says no place
+          const seen = [...drawn].flatMap(([index, row]) => {
+            const rect = row.getBoundingClientRect();
+            return !row.hasAttribute("data-group") && rect.bottom > from && rect.top < to ? [index] : [];
+          });
+          const place = `${view.scrollTop} ${seen.join()}`;
+          if (seen.some((index) => index < next) && seen.some((index) => index > next))
+            return { failure: `row ${next} of the table was not seen` };
+          if (view.scrollTop > 0 && seen.length && seen[0]! > next) return { place, next, to: Math.max(0, view.scrollTop - half) };
+          if (!atEnd && seen.length && seen[0]! < next) return { place, next, to: view.scrollTop + half };
+          return false;
+        },
+        { view: element, frame, reader, wanted: next },
+        { polling: "raf" },
+      )
+      .catch((cause: unknown) => {
+        if (!(cause instanceof errors.TimeoutError)) throw cause;
+        throw new Error(`readThroughRows: row ${next ?? 2} of the table was not seen: no window with it stood at offset ${top}`, {
+          cause,
+        });
+      });
+    const place = await stood.jsonValue();
+    await frame.dispose();
+    if (!place) continue;
+    if ("failure" in place) throw new Error(`readThroughRows: ${place.failure}`);
+    if ("done" in place) break;
+    if ("read" in place) {
+      for (const [index, value] of place.read) rows.set(index, value);
+      looked.clear();
     } else {
-      // Rows of other heights moved the content: go back, or on, until the place holds the row. A row that is missing
-      // between the ones in view, or past either end of the table, is one that no place shows.
-      const seen = place.rows.filter((row) => row.seen).map((row) => row.index);
-      if (place.top > 0 && seen.every((index) => index > next!)) top = Math.max(0, place.top - Math.ceil(place.height / 2));
-      else if (!atEnd && seen.every((index) => index < next!)) top = on;
-      else throw unseen();
+      if (looked.has(place.place)) throw new Error(`readThroughRows: row ${place.next} of the table was not seen`);
+      looked.add(place.place);
     }
+    ({ next, to: top } = place);
   }
-  await show(start);
+  await page.waitForFunction((frame) => frame.drawn, await scrollTo(start));
+  return new Map([...rows].sort(([a], [b]) => a - b));
 };
 
 /**

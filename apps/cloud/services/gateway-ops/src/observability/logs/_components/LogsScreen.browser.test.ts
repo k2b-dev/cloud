@@ -633,12 +633,8 @@ describe("the log list on v2", () => {
       expect(await tab.getByRole("link", { name: "Newest entries" }).isVisible()).toBe(true);
       // Group heads change how many rows fit. Compare the entire page across its windows.
       const allRounds = async () => {
-        const grid = tab.locator('[data-k2-part="Table"]');
-        const rounds = new Set<string>();
-        await readThroughRows(grid, async () => {
-          for (const row of await rowTexts(tab)) if (row.includes("Abgleich")) rounds.add(row);
-        });
-        return [...rounds];
+        const rows = await readThroughRows(tab.locator('[data-k2-part="Table"]'), (row) => row.innerText);
+        return [...rows.values()].filter((row) => row.includes("Abgleich"));
       };
       const before = await allRounds();
       expect(before.length).toBeGreaterThan(0);
