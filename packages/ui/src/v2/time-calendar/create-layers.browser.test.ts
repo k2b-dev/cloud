@@ -379,6 +379,8 @@ test("what the page hides takes no Escape from what it shows", async () => {
       details.open = true;
       two.before(details);
       details.append(document.createElement("summary"), two);
+      // the page gives its height to the calendar, and `details` has none of its own
+      two.style.height = "760px";
     });
     for (const [name, hide] of Object.entries(hiding)) {
       await openers.new(page, "#one");

@@ -84,9 +84,13 @@ const pass = (page: Page, ms: number) =>
     const { clock } = window.calendarPage;
     return clock ? clock.run(ms) : new Promise<void>((done) => setTimeout(done, ms));
   }, ms);
-const touch = (page: Page, type: string, at: At) =>
+const touch = (page: Page, type: "touchstart" | "touchend", at: At) =>
   page.evaluate(
-    ({ type, at }) => document.elementFromPoint(at.x, at.y)!.dispatchEvent(new Event(type, { bubbles: true, cancelable: true })),
+    ({ type, at }) => {
+      const target = document.elementFromPoint(at.x, at.y)!;
+      const touches = type === "touchstart" ? [{ target, clientX: at.x, clientY: at.y }] : [];
+      target.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches }));
+    },
     { type, at },
   );
 /** The ways to create at a point. */

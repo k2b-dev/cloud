@@ -63,6 +63,8 @@ export type EntryLinkProps = {
 export const EntryLink = (props: EntryLinkProps) => {
   const calendar = useCalendar();
   const overdue = createMemo(() => isOverdue(calendar, props.entry));
+  // A block has its title, time and place below each other as well, and one row for all of them with 0 lines.
+  const block = () => props.look === "block";
   const title = () => props.entry.title || calendar.words().messages.untitled;
   // A week holds hundreds of entries, so the parts of one are drawn together instead of each listening by itself.
   const shown = createMemo(
@@ -91,9 +93,7 @@ export const EntryLink = (props: EntryLinkProps) => {
     const { entry, look, lines, place, after, first, words } = shown();
     const { event, from, clockEnd, allDay, last } = entry;
     const { busy, icon, repeats } = event;
-    const card = look === "card";
-    // A block has its title, time and place below each other as well, and one row for all of them with 0 lines.
-    const block = look === "block";
+    const [card, block] = [look === "card", look === "block"];
     const [dots, flag] = busy ? [] : [event.dots, event.flag];
     const time = card && clockEnd !== undefined ? words.times(from, clockEnd) : words.time(from);
     const where = (card || block) && place && !busy ? event.lines?.[0] : undefined;
@@ -134,7 +134,7 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-look={props.look}
         data-before={props.before ? "" : undefined}
         data-after={props.after ? "" : undefined}
-        data-flat={props.look === "block" && !props.lines ? "" : undefined}
+        data-flat={block() && !props.lines ? "" : undefined}
         data-tiny={props.tiny ? "" : undefined}
         data-above={props.above ? "" : undefined}
         data-fits={props.fits}
