@@ -8,9 +8,9 @@ const drawing = (shapes: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 160 120">${shapes}</svg>`)}`;
 /** What the application knows about a file: the viewer adds its kind, size, and pages, pixels or rows. */
 const facts: LightboxFact[] = [
-  { label: "Changed", value: "12 January 2027, 09:40", icon: "ti ti-calendar" },
+  { label: "Changed on Tuesday, 09:40", value: "12 January 2027", place: "heading" },
   { label: "Changed by", value: "Mira Sample", icon: "ti ti-pencil" },
-  { label: "Folder", value: "Projects / Lake house", icon: "ti ti-folder" },
+  { label: "Folder", value: "Projects / Lake house", icon: "ti ti-folder", place: "foot" },
 ];
 const photo = (name: string, src: string): LightboxItem => ({ name, meta: "800 × 600", src, thumbnail: src, downloadUrl: src, facts });
 const photos = [
