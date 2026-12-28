@@ -823,23 +823,41 @@ export const providerBusyRetryAfterMs = (error: unknown): number => {
   return Number.isFinite(value) && value > 0 ? value : LEASE_RETRY_MAX_MS;
 };
 
-const lifecycleBarrierMutex = lazySync((sync) =>
-  sync.mutex({
-    id: "mail:remote-resource-sync",
-    ttlMs: MAIL_PROVIDER_OPERATION_LEASE_MS,
-    retry: { maxAttempts: 41, delayMs: 250 },
-  }),
-);
+// A person waits for the barrier for about ten seconds.
+const BARRIER_MAX_ATTEMPTS = 41;
+const BARRIER_RETRY_MS = 250;
+
+/**
+ * Takes the lease of one resource for the barrier. The barrier stands in the lease line as a user
+ * command while it tries, so work that holds the lease in units, such as a mailbox's folder check,
+ * lets go after its current unit, and work behind it in line does not take the free lease first. It
+ * takes a free lease at once, whatever its position, also while the breaker is open: what a person
+ * changes here is often why the mail server does not answer. Valkey errors only cost the place.
+ */
+const acquireBarrierLease = async (resource: string): Promise<Lock | null> => {
+  const waiter = `barrier:${crypto.randomUUID()}`;
+  let lock: Lock | null = null;
+  try {
+    for (let attempt = 1; !lock && attempt <= BARRIER_MAX_ATTEMPTS; attempt += 1) {
+      if (attempt > 1) await Bun.sleep(BARRIER_RETRY_MS);
+      await enterLeaseLine(resource, waiter, "command", false).catch(() => undefined);
+      lock = await mailProviderOperationMutex().acquire({ resource, ttlMs: MAIL_PROVIDER_OPERATION_LEASE_MS });
+    }
+    return lock;
+  } finally {
+    await leaveProviderLeaseLine(resource, waiter, { wake: !lock });
+  }
+};
 
 const acquireMailboxProviderBarrier = async (remoteResourceIds: readonly string[]): Promise<Lock[] | null> => {
   const locks: Lock[] = [];
   try {
     for (const remoteResourceId of [...new Set(remoteResourceIds)].sort()) {
-      const lock = await lifecycleBarrierMutex().acquire({ resource: remoteResourceId, ttlMs: MAIL_PROVIDER_OPERATION_LEASE_MS });
+      const lock = await acquireBarrierLease(remoteResourceId);
       if (!lock) {
         await Promise.all(
           locks.map((held) =>
-            lifecycleBarrierMutex()
+            mailProviderOperationMutex()
               .release(held)
               .catch(() => undefined),
           ),
@@ -852,7 +870,7 @@ const acquireMailboxProviderBarrier = async (remoteResourceIds: readonly string[
   } catch (error) {
     await Promise.all(
       locks.map((held) =>
-        lifecycleBarrierMutex()
+        mailProviderOperationMutex()
           .release(held)
           .catch(() => undefined),
       ),
@@ -865,7 +883,7 @@ const acquireMailboxProviderBarrier = async (remoteResourceIds: readonly string[
 const releaseMailboxProviderBarrier = async (locks: readonly Lock[]): Promise<void> => {
   await Promise.all(
     locks.map((lock) =>
-      lifecycleBarrierMutex()
+      mailProviderOperationMutex()
         .release(lock)
         .catch(() => undefined),
     ),
@@ -890,7 +908,7 @@ const withHeldProviderLocks = <T>(locks: readonly Lock[], work: (assertLeaseActi
     heartbeat: async () => {
       const extended = await Promise.all(
         locks.map((lock) =>
-          lifecycleBarrierMutex()
+          mailProviderOperationMutex()
             .extend(lock, { ttlMs: MAIL_PROVIDER_OPERATION_LEASE_MS })
             .catch(() => false),
         ),

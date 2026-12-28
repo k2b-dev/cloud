@@ -8,6 +8,7 @@ import { type CheckedMailbox, useCheckedMailboxes } from "./folder-check-fixture
 import * as folderChecks from "./folder-check-queue";
 import * as places from "./folder-places";
 import * as hydrationWork from "./hydration-work";
+import { deleteMailbox } from "./mailboxes";
 import * as providerLeases from "./provider-operation-lock";
 import * as pacer from "./provider-pacer";
 import { takeFolderSyncActivity } from "./sync-activity";
@@ -1168,6 +1169,84 @@ suite("mail folder checks", () => {
       }
       expect((await turn(second, checkId)).next).toBeNull();
       expect(server.checked(second)).toEqual(["INBOX", "Folder-1"]);
+    });
+
+    /** A person's action that takes the barrier asks while the server answers for `path`. */
+    const barrierDuring = (mailbox: CheckedMailbox, path: string) => {
+      const seen = { checked: [] as string[], done: Promise.resolve({ acquired: false }) as Promise<{ acquired: boolean }> };
+      server.onStatus = async (_account, asked) => {
+        if (asked !== path) return;
+        server.onStatus = null;
+        seen.done = providerLeases.withMailboxProviderOperationBarrier(mailbox.mailboxId, [mailbox.resourceId], async () => {
+          seen.checked = server.checked(mailbox);
+        });
+        await waitFor(async () => (await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "barrier:")) === 1, "the action");
+      };
+      return seen;
+    };
+
+    test("an action that takes the whole mailbox, such as a new password, goes first after the folder that is being checked", async () => {
+      const mailbox = await server.connect("barrier-first", { folders: 6 });
+      const action = barrierDuring(mailbox, "Folder-1");
+      await turns(mailbox, await addDue(mailbox));
+      expect((await action.done).acquired).toBeTrue();
+      expect(action.checked).toEqual(["INBOX", "Folder-1"]);
+      expect(server.checked(mailbox)).toEqual([...mailbox.folders.keys()]);
+      expect(await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "barrier:")).toBe(0);
+    });
+
+    test("deleting a mailbox waits for one folder of its check", async () => {
+      const mailbox = await server.connect("deleted-during", { folders: 6 });
+      let deleted: ReturnType<typeof deleteMailbox> | null = null;
+      server.onStatus = async (_account, path) => {
+        if (path !== "Folder-1") return;
+        server.onStatus = null;
+        deleted = deleteMailbox(server.context, mailbox.mailboxId);
+        await waitFor(async () => (await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "barrier:")) === 1, "the deletion");
+      };
+      const checkId = await addDue(mailbox);
+      await turn(mailbox, checkId);
+      expect((await deleted!).ok).toBeTrue();
+      expect(server.checked(mailbox)).toEqual(["INBOX", "Folder-1"]);
+    });
+
+    test("an action that gives up leaves the line, and lets go of the mailboxes it already had", async () => {
+      const [first, second] = [
+        await server.connect("gives-up-first", { folders: 2 }),
+        await server.connect("gives-up-second", { folders: 2 }),
+      ];
+      const [free, held] = [first, second].sort((left, right) => (left.resourceId < right.resourceId ? -1 : 1)) as [
+        CheckedMailbox,
+        CheckedMailbox,
+      ];
+      const command = await holdLease(held);
+      const checkId = await addDue(held);
+      expect((await turn(held, checkId)).next).toBeNull();
+      const sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined);
+      try {
+        // Named in the other order: every action takes its mailboxes in the same one.
+        expect(await providerLeases.withProviderOperationBarrier([held.resourceId, free.resourceId], async () => "ran")).toEqual({
+          acquired: false,
+        });
+        expect(sleep).toHaveBeenCalledTimes(40);
+      } finally {
+        sleep.mockRestore();
+      }
+      for (const mailbox of [free, held]) expect(await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "barrier:")).toBe(0);
+      await providerLeases.releaseProviderLease(await holdLease(free));
+      await providerLeases.releaseProviderLease(command);
+      await turns(held, checkId);
+      expect(server.checked(held)).toHaveLength(2);
+    });
+
+    test("an action reaches a mailbox whose mail server is left alone", async () => {
+      const mailbox = await server.connect("barrier-breaker", { folders: 1 });
+      await providerLeases.recordProviderFailure(mailbox.resourceId, timedOut());
+      expect(await providerLeases.withProviderOperationBarrier([mailbox.resourceId], async () => "ran")).toEqual({
+        acquired: true,
+        value: "ran",
+      });
+      expect(await providerLeases.providerBreakerOpenForMs(mailbox.resourceId)).toBeGreaterThan(0);
     });
 
     test("a check that waited for its mailbox and finds no free place does not lose the mailbox to other work", async () => {
