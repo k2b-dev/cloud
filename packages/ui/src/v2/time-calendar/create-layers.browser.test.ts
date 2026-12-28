@@ -130,12 +130,12 @@ test("of the layers of the calendar that stand over each other, Escape closes th
       }),
     ),
   );
-  // a finger that holds is such a layer as well, until another way to create takes its place
+  // A finger that holds is such a layer as well. No key opens anything over it, but the page can still ask something.
   await pages.open(layered(), { ...WIDE, touch: true }, async (page) => {
-    for (const [from, key, kind] of [
-      [LINK, "Enter", "card"],
-      [MORE, "Enter", "day"],
-      ['.k2-tcal-week [data-day="2027-03-25"]', "n", "new"],
+    for (const [from, key] of [
+      [LINK, "Enter"],
+      [MORE, "Enter"],
+      ['.k2-tcal-week [data-day="2027-03-25"]', "n"],
     ] as const) {
       const at = await inDay(page, "2027-03-03");
       await page.locator(from).first().focus();
@@ -143,12 +143,15 @@ test("of the layers of the calendar that stand over each other, Escape closes th
       await page.waitForTimeout(450);
       await page.keyboard.press(key);
       await nextFrames(page);
-      expect([kind, (await standing(page)).shown]).toEqual([kind, [kind]]);
+      expect([from, (await standing(page)).shown, await marked(page)]).toEqual([from, [], ["2027-03-03"]]);
+      await ask(page);
+      expect([from, await soon(async () => (await standing(page)).shown, ["question"])]).toEqual([from, ["question"]]);
+      // as above
+      await page.waitForTimeout(100);
       await page.keyboard.press("Escape");
-      await nextFrames(page);
-      expect([kind, (await standing(page)).shown, await marked(page)]).toEqual([kind, [], kind === "new" ? [] : ["2027-03-03"]]);
+      expect([from, await soon(async () => (await standing(page)).shown, []), await marked(page)]).toEqual([from, [], ["2027-03-03"]]);
       await page.keyboard.press("Escape");
-      expect([kind, await marked(page)]).toEqual([kind, []]);
+      expect([from, await marked(page)]).toEqual([from, []]);
       await finger(page, "pointerup", at);
     }
   });

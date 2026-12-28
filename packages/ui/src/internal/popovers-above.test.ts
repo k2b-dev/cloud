@@ -15,6 +15,7 @@ const stands = new Map([
   ["v2/toast.tsx", "outlasts the layers in v2 itself"],
   ["v2/layout.tsx", "a region of progress, which outlasts the layers in v2 itself"],
   ["v2/code-field.tsx", "the list below the text, where the focus and Escape stay in the field"],
+  ["v2/time-calendar/carry.ts", "the picture under the pointer while it drags, which takes no press and no key"],
   ["v2/table-edit.tsx", "the wait in a cell, which hears the keys before the layers do"],
   ["v2/table-edit-live.tsx", "the editor of a cell, which hears the keys before the layers do"],
 ]);
