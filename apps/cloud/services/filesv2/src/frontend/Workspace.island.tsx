@@ -2,8 +2,16 @@ import { openCommand } from "@k2b/cloud/browser/commands";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
-import { beginNavigation, navigate as commitHistory, type LinkNavigateEvent, listenPopState, swapPage } from "@k2b/ssr/nav";
-import { AppWorkspace, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
+import {
+  beginNavigation,
+  captureScroll,
+  navigate as commitHistory,
+  type EnhancedNavigateOptions,
+  type LinkNavigateEvent,
+  listenPopState,
+  swapPage,
+} from "@k2b/ssr/nav";
+import { AppWorkspace, Button, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import type { ActivityEntry } from "../activity-contracts";
 import { apiClient } from "../api/client";
@@ -57,6 +65,8 @@ const viewUrl = (baseId: string | null | undefined, view: "trash" | "shares" | "
 /** Listings are polled while the tab is visible; Filegate has no change feed yet. */
 const LIVE_REFRESH_MS = 20_000;
 const fingerprint = (items: readonly FileEntry[]) => JSON.stringify(items);
+/** Marks the history entry of a document opened from a list here: the entry before it is that list. */
+const OPENED_HERE = "filesv2Document";
 
 export default function Workspace(props: {
   initial: WorkspaceSnapshot;
@@ -359,7 +369,12 @@ export default function Workspace(props: {
     );
     if (!event.signal.aborted) await resetCursor(target);
   };
-  const go = async (target: string, replace = false, signal?: AbortSignal) => {
+  const go = async (
+    target: string,
+    replace = false,
+    signal?: AbortSignal,
+    history?: Pick<EnhancedNavigateOptions, "state" | "scrollSnapshot">,
+  ) => {
     if (!signal) workspace.cancelNavigationActions();
     if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void swapPage(target, { replace });
     if (editorGuard && !(await editorGuard())) return;
@@ -371,7 +386,7 @@ export default function Workspace(props: {
         target,
         () => {
           intent?.finish();
-          commitHistory(target, { replace, scroll: "manual" });
+          commitHistory(target, { replace, scroll: "manual", ...history });
         },
         undefined,
         intent?.signal,
@@ -441,7 +456,8 @@ export default function Workspace(props: {
       layout.handleUp((href) => {
         const url = new URL(href, window.location.origin);
         if (url.pathname !== "/app/filesv2") return false;
-        void go(`${url.pathname}${url.search}`);
+        if (currentView() === "edit" && isDocumentFolder(url)) closeDocument();
+        else void go(`${url.pathname}${url.search}`);
         return true;
       }),
     ),
@@ -535,8 +551,50 @@ export default function Workspace(props: {
   const centered = (content: () => ReturnType<typeof Placeholder>) => (
     <div class="flex min-h-0 flex-1 items-center justify-center">{content()}</div>
   );
-  const editorBack = (launch: NonNullable<WorkspaceSnapshot["editor"]>) =>
-    filesUrl(launch.base.id, launch.entry.path.split("/").slice(0, -1).join("/"), null, launch.entry.path);
+  /** The open document's storage, path and folder, read from the address, which also holds when it failed to open. */
+  const documentPlace = () => {
+    const params = new URL(snapshot().source, "https://files.invalid").searchParams;
+    const path = params.get("file") ?? "";
+    return { baseId: params.get("base") ?? undefined, path, folder: path.split("/").slice(0, -1).join("/") };
+  };
+  /** The folder of the open document with its file selected. */
+  const documentFolder = () => filesUrl(documentPlace().baseId, documentPlace().folder, null, documentPlace().path);
+  /** Whether an address shows that folder, such as the shell's way up, which may carry the folder's sort or search. */
+  const isDocumentFolder = (url: URL) =>
+    !url.searchParams.has("view") &&
+    url.searchParams.get("base") === documentPlace().baseId &&
+    (url.searchParams.get("path") ?? "") === documentPlace().folder;
+  /** Opens a document from the list. The way back leads to this list as it stands, with the file selected. */
+  const openDocument = (entry: FileEntry) => {
+    // the list is gone when the document's address is pushed: take its scroll position now
+    const scrollSnapshot = captureScroll();
+    const list = new URL(workspace.committedSource(), window.location.origin);
+    if (list.searchParams.get("file") !== entry.path) {
+      list.searchParams.set("file", entry.path);
+      const source = `${list.pathname}${list.search}`;
+      workspace.rememberSource(source);
+      commitHistory(source, { replace: true, scroll: "manual", viewTransition: false });
+    }
+    void go(editorUrl(snapshot().directory!.base.id, entry.path), false, undefined, { state: { [OPENED_HERE]: true }, scrollSnapshot });
+  };
+  let closing = false;
+  /**
+   * The one way back from a document, the same as Back in the browser. A document opened by its address has no list
+   * before it in history: its folder takes the place of the document, so Back never opens it again.
+   */
+  const closeDocument = () => {
+    if (!(window.history.state as Record<string, unknown> | null)?.[OPENED_HERE]) return void go(documentFolder(), true);
+    // one step back, also when the close button is pressed twice
+    if (!closing) window.history.back();
+    closing = true;
+  };
+  onMount(() => {
+    const arrived = () => {
+      closing = false;
+    };
+    window.addEventListener("popstate", arrived, { capture: true });
+    onCleanup(() => window.removeEventListener("popstate", arrived, { capture: true }));
+  });
   // The shell shows the folder path, or the open document below its folder, and follows every in-page navigation.
   createEffect(
     on(
@@ -564,6 +622,11 @@ export default function Workspace(props: {
       />
     );
   };
+  const backToFolder = () => (
+    <Button type="button" size="sm" variant="secondary" onClick={closeDocument}>
+      {b().backToFolder}
+    </Button>
+  );
   const editorView = () => (
     <AppWorkspace mobileSurface="flush">
       <FilesPhoneNav {...navigation()} />
@@ -575,14 +638,17 @@ export default function Workspace(props: {
             <AppWorkspace.Main class="flex min-h-0 flex-col gap-3 p-[var(--ui-space-shell)]" aria-busy={workspace.pending()}>
               <Show
                 when={!workspace.pending()}
-                fallback={centered(() => <Placeholder state="loading" variant="panel" description={b().editorLoading} />)}
+                fallback={centered(() => (
+                  <Placeholder state="loading" variant="panel" description={b().editorLoading} action={backToFolder()} />
+                ))}
               >
                 {centered(() => (
                   <Placeholder
                     state="error"
                     variant="panel"
                     description={b().editorFailed}
-                    inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
+                    action={backToFolder()}
+                    onRetry={() => void go(retryHref(), true)}
                     illustration={<Illustration name="error" />}
                   />
                 ))}
@@ -598,10 +664,10 @@ export default function Workspace(props: {
                 onGuard={(guard) => {
                   editorGuard = guard;
                 }}
-                onBack={() => void go(editorBack(launch))}
+                onBack={closeDocument}
               />
             ) : (
-              <Editor launch={launch} onBack={() => void go(editorBack(launch))} />
+              <Editor launch={launch} onBack={closeDocument} />
             )
           }
         </Show>
@@ -790,7 +856,7 @@ export default function Workspace(props: {
         void dialog?.openShareDialog({ baseId: shown.base.id, entries, defaultTitle });
       }}
       editor={snapshot().bases.editor}
-      onEdit={(entry) => void go(editorUrl(directory().base.id, entry.path))}
+      onEdit={openDocument}
       onNavigate={onNavigate}
       uploads={uploads}
     />

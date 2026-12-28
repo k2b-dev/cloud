@@ -260,6 +260,12 @@ at publication. Unmanaged roots check timestamp and size with no atomic
 protection against external writers. Resolve an editor conflict before saving
 over another person's work.
 
+The document takes the whole workspace of Files. To come back to the folder,
+with your place in the list and the file selected, use the editor's close
+button, **Back to folder** while it loads or after it failed, or Back in your
+browser. On a phone, choose the folder's name at the top. Escape does not close
+a document.
+
 The editor opens in the Cloud language and theme. Close and reopen it after
 a theme change; Files never reloads an active editor just to change its theme.
 If the editor does not open within a minute, choose **Try again** or **Back to
