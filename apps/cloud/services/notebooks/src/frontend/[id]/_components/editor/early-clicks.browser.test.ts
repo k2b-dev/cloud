@@ -320,6 +320,135 @@ for (const selected of [false, true])
       expect(differ).toEqual([]);
     }, 150_000);
 
+/** A line of each kind, before and behind the pressed place, and what another person writes above it. */
+const HELD_LINES = [
+  ["a line", "Unten gute ", "neue Plan hier.", "Ganz neu.\n\n"],
+  ["a heading", "## Zweiter guter ", "neuer Teil hier", "## Ganz neu\n\n"],
+  ["a list entry", "- Punkt guter ", "zwei hier", "- Ganz neu\n"],
+  ["a task", "- [ ] Offene gute ", "Arbeit hier", "- [ ] Ganz neu\n"],
+  ["a table cell", "| Grosse gute ", "Mutter hier | 7 |", "| Ganz neu | 3 |\n"],
+  ["an empty line", "Oben leer.\n", "\nUnten leer.", "Ganz neu.\n\n"],
+] as const;
+const HELD_NOTE = note(
+  "Unten gute neue Plan hier.",
+  NOTICE,
+  "## Zweiter guter neuer Teil hier",
+  "- Punkt eins\n- Punkt guter zwei hier",
+  "Dazwischen.",
+  "- [ ] Erste Arbeit\n- [ ] Offene gute Arbeit hier",
+  "| Artikel | Lager |\n| --- | --- |\n| Schraube | 12 |\n| Grosse gute Mutter hier | 7 |",
+  "Oben leer.\n\nUnten leer.",
+);
+type Held = { what: string; spot: Spot; saved: string; expected: string; drag?: Spot };
+const HELD: Held[] = [
+  ...HELD_LINES.flatMap(([kind, before, after, above]): Held[] => {
+    const line = before + after;
+    const empty = kind === "an empty line";
+    const [first, last] = [before, after].map((part) => part.replace(/^(#+|-( \[ \])?|\|) | \| 7 \|$/g, "")) as [string, string];
+    const spot = empty ? near("Oben ", "leer", 0, 26) : near(first, last);
+    const goes = (what: string, one: string, other: string): Held => ({
+      what: `${kind}, ${what}`,
+      spot,
+      saved: HELD_NOTE.replace(line, one + other),
+      expected: HELD_NOTE.replace(line, `${one}Hallo${other}`),
+    });
+    const all = [goes("and nothing changes", before, after), goes("and there is more above", above + before, after)];
+    if (empty) return all;
+    const gone = /^[-|]/.test(line) ? "\n\nHallo" : "\nHallo\n\n";
+    return [
+      ...all,
+      goes("and there is more before the place", before.replace("gute", "ganz gute"), after),
+      goes("and there is more behind the place", before, after.replace("hier", "hier mehr")),
+      {
+        what: `${kind}, and it is gone`,
+        spot,
+        saved: HELD_NOTE.replace(gone.startsWith("\n\n") ? `\n${line}` : `${line}\n\n`, ""),
+        expected: HELD_NOTE.replace(gone.startsWith("\n\n") ? `\n${line}` : `\n${line}\n\n`, gone),
+      },
+    ];
+  }),
+  // The release reads nothing from what stands under the pointer by then.
+  ...[
+    ["a notice, and there is more above", near("Im Kasten ", "steht"), "Ganz neu.\n\nUnten gute", NOTICE, `${NOTICE}\n\nHallo`] as const,
+    [
+      "a line, and a task takes its place",
+      near("U", "nten gute"),
+      "- [ ] Ganz neu\n\nUnten gute",
+      "Unten gute",
+      "UHallonten gute",
+    ] as const,
+  ].map(([what, spot, above, line, typed]): Held => {
+    const saved = HELD_NOTE.replace("Unten gute", above);
+    return { what, spot, saved, expected: saved.replace(line, typed) };
+  }),
+  {
+    what: "a selected word, and there is more before it",
+    spot: near("Unten gute ", "neue"),
+    drag: near("neue ", "Plan"),
+    saved: HELD_NOTE.replace("Unten gute", "Unten ganz gute"),
+    expected: HELD_NOTE.replace("Unten gute neue ", "Unten ganz gute Hallo"),
+  },
+];
+const holds = async ({ what, spot, saved, drag }: Held, width: number) => {
+  const page = await browser.newPage({ viewport: { width, height: 1200 } });
+  try {
+    await page.routeWebSocket(/\/ws/, () => {});
+    const document = { generation: "0", mode: "current", historyIncomplete: false, locked: false };
+    const { takeOver, read } = await openHeld(page, "given&parity", (route) =>
+      route.fulfill({ json: { ...document, durable: { state: snapshot(saved), cursor: null } } }),
+    );
+    await takeOver();
+    await settle(page);
+    const from = await spot(page);
+    const to = await drag?.(page);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    if (to) await page.mouse.move(to.x, to.y, { steps: 4 });
+    read();
+    await page.locator(WRITABLE).waitFor();
+    await settle(page);
+    await page.mouse.up();
+    await settle(page);
+    // The click alone changes nothing, also where a line is gone.
+    expect(await noteText(page), what).toBe(saved);
+    await page.keyboard.type("Hallo");
+    await settle(page);
+    return await noteText(page);
+  } finally {
+    await page.close();
+  }
+};
+for (const width of [1440, 390])
+  test(`the letters go where the button went down, although another person's change arrives before it is up: ${width} px`, async () => {
+    serverState.given = HELD_NOTE;
+    const waiting = width === 1440 ? [...HELD] : HELD.filter(({ what }) => what.endsWith("more above"));
+    const said: Record<string, string> = {};
+    const cases = [...waiting];
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        for (let next = waiting.shift(); next; next = waiting.shift()) said[next.what] = await holds(next, width);
+      }),
+    );
+    for (const { what, expected } of cases) expect(said[what], what).toBe(expected);
+  }, 90_000);
+
+test("a click into a word counts while the same word is selected somewhere else", async () => {
+  // The bar over the selected word must not cover the other one.
+  const given = note("Der Plan steht.", "Eins.", "Zwei.", "Drei.", "Vier.", "Noch ein Plan.");
+  const act = async (page: Page) => {
+    // Before the editor marks the word, which divides the text of its line.
+    const first = await pointAt(page, "Der Pl", "an");
+    const second = await pointAt(page, "Noch ein ", "Plan");
+    await page.mouse.dblclick(second.x + 4, second.y);
+    await settle(page);
+    await page.mouse.click(first.x, first.y);
+    await page.keyboard.type("AAA");
+    await settle(page);
+  };
+  const expected = given.replace("Der Plan", "Der PlAAAan");
+  for (const [state, text] of Object.entries(await inEveryState(given, act))) expect(text, state).toBe(expected);
+}, 60_000);
+
 test("a click counts when the editor becomes ready while the button is down", async () => {
   for (const [spot, expected] of [
     [behindBread, SHORT.replace("Brot.", "Brot. Hallo du")],

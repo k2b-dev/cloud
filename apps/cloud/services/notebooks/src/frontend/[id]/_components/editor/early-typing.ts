@@ -223,6 +223,8 @@ export const followEarlyTyping = (options: {
   let title: { at: number; column: number; was: string; start: Table } | null = null;
   /** The caret in the typed text, while the rest of it is written. */
   let caret: number | null = null;
+  /** The caret stands where a line is gone, and nothing is typed there yet. */
+  let gap: number | null = null;
   /** The person's own selection, while the letters go elsewhere. */
   let kept: EditorSelection | null = null;
   const typing = () => {
@@ -292,6 +294,7 @@ export const followEarlyTyping = (options: {
     else {
       const same = selected && selected.to > selected.from && view.state.sliceDoc(selected.from, selected.to) === selected.text;
       view.dispatch({ selection: same ? { anchor: selected.from, head: selected.to } : { anchor: pos } });
+      gap = apart ? pos : null;
     }
     openTitle(view);
   };
@@ -420,11 +423,15 @@ export const followEarlyTyping = (options: {
     const end = view.state.doc.length;
     return view.lineBlockAt(end).widget ? besideBlock(view, end) : { pos: end, cell: false };
   };
-  /** Where the last press went down while the editor took no input. The line may show its source before the button is up. */
-  let down: { place: EarlyPos; doc: Text; target: Element } | null = null;
+  /**
+   * Where the last press went down while the editor took no input. It follows each change until the button is up: by then
+   * something else can stand under the pointer, because the line shows its source or another person wrote above it.
+   */
+  let down: { place: EarlyPos } | null = null;
   const onMouseDown = (event: MouseEvent) => {
+    gap = null;
     const at = options.settling() ? pressed(event) : undefined;
-    down = at ? { place: placeOf(at, event), doc: at.view.state.doc, target: at.target } : null;
+    down = at ? { place: placeOf(at, event) } : null;
     if (!at || at.row?.classList.contains("cm-line")) return;
     // Any press ends the old selection. In a line the editor does that itself.
     const { main } = at.view.state.selection;
@@ -435,20 +442,20 @@ export const followEarlyTyping = (options: {
     event.preventDefault();
     event.stopPropagation();
   };
-  /** Its click counts, also when the editor is ready by then. */
-  const onClick = (event: MouseEvent) => {
-    const at = down && (options.settling() || options.writable()) ? pressed(event) : undefined;
-    if (!down || !at) return;
-    const { view, input } = at;
+  /**
+   * It counts once the button is up, also when the editor is ready by then. The browser may send no click if the pressed
+   * text was drawn anew, by the press itself or by another person's change. Selected text is let go only by the click.
+   */
+  const onRelease = (event: MouseEvent) => {
+    const input = window.notebookEarlyInput;
+    if (!down || !view || !input || !(options.settling() || options.writable())) return;
     input.selectWhole(event);
     if (document.getSelection()?.isCollapsed === false || !view.state.selection.main.empty) return;
     const { dom } = view;
-    input.write(options.noteId, down.doc === view.state.doc ? down.place : placeOf(at, event), event, () => dom);
+    input.write(options.noteId, down.place, event, () => dom);
+    // From here on it is one of the places that wait.
+    down = null;
     told();
-  };
-  /** The browser sends no click if the press took its element away, such as the mark on a word that is also selected. */
-  const onMouseUp = (event: MouseEvent) => {
-    if (down?.target.isConnected === false) onClick(event);
   };
   /** The same for text selected there, by the first key that replaces it. */
   const onKeyDown = (event: KeyboardEvent) => {
@@ -460,6 +467,14 @@ export const followEarlyTyping = (options: {
     const ends: [EarlyPos, EarlyPos] = [posOf(view, anchorNode, anchorOffset), posOf(view, focusNode, focusOffset)];
     input.write(options.noteId, selectedText(view, ends), event, () => dom);
   };
+  /** The first letter in the finished editor makes the paragraph, too: until then the click has not changed the note. */
+  const onFirstLetter = ({ key, ctrlKey, metaKey }: KeyboardEvent) => {
+    if (gap === null || !view?.hasFocus || !options.writable() || view.compositionStarted || ctrlKey || metaKey) return;
+    if (key.length > 1 && !/^(Dead|Process|Unidentified)$/.test(key)) return;
+    const { main } = view.state.selection;
+    if (main.empty && main.head === gap) ownParagraph(view, gap);
+    gap = null;
+  };
   const listening = new AbortController();
   const { signal } = listening;
   // After the key or the composition that it tells of has ended.
@@ -469,10 +484,11 @@ export const followEarlyTyping = (options: {
   const replay = (current: EditorView) => {
     if (!view) {
       options.port()?.addEventListener("mousedown", onMouseDown, { signal, capture: true });
-      options.port()?.addEventListener("click", onClick, { signal });
+      options.port()?.addEventListener("click", onRelease, { signal });
       // The editor ends its own selection on the document first.
-      window.addEventListener("mouseup", onMouseUp, { signal });
+      window.addEventListener("mouseup", onRelease, { signal });
       window.addEventListener("keydown", onKeyDown, { signal, capture: true });
+      window.addEventListener("keydown", onFirstLetter, { signal, capture: true });
     }
     view = current;
     resolve(view);
@@ -495,7 +511,8 @@ export const followEarlyTyping = (options: {
         const gone = compared ? !now && !writtenOn(before, line.text, after.lineAt(moved).text) : deletes(changes, before, pos);
         return { pos: moved, gone };
       };
-      for (const { place } of typing()?.places ?? []) {
+      const places = typing()?.places.map(({ place }) => place) ?? [];
+      for (const place of down ? [...places, down.place] : places) {
         if (!("pos" in place)) continue;
         const { selected } = place;
         const now = move(place.pos, selected ? -1 : side(place));
@@ -511,6 +528,7 @@ export const followEarlyTyping = (options: {
       }
       if (title) title.at = changes.mapPos(title.at, -1);
       if (caret !== null) caret = changes.mapPos(caret, -1);
+      if (gap !== null) gap = changes.mapPos(gap, -1);
       kept = kept?.map(changes) ?? null;
     },
     replay,
