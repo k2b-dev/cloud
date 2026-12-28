@@ -89,14 +89,22 @@ const budgets = [
   // 3,510,194 B; nine more KiB, 1,102 B headroom.
   // Measured 2026-12-27 in CI together with histories that name the account that acted (#6933): 3,511,745 B, +1,551 B; one
   // more KiB, 575 B headroom.
-  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3430 },
+  // Measured 2026-12-28 in the merge queue: 3,511,187 B, 109 B below the limit, after a note opens with its whole first
+  // screen (#6950, +412 B) and the dialogs for keys, tools and accounts (#7086, +68 B). The finished pull requests that
+  // follow add 938 B, nearly all of it sentences: files written in pieces (#7098) 578 B, the dialogs of #7099, #7104
+  // and #7096 together 360 B. Two more KiB, 1,219 B headroom.
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3431 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),
   // and the shared "+" menu of Spaces with its catalog; the quick add field loads when it opens.
   // Measured 2026-11-05: 1,079,170 B.
-  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1152 },
+  // Measured 2026-12-28 in the merge queue: 1,179,096 B, 552 B below the limit. Two finished pull requests that follow
+  // add 2,128 B: deleting and moving "this and the following ones" of a series (#6996) 977 B, and the dialogs with
+  // picture cards (#7104) 1,151 B, for an input that keeps its height, a card with room for its other sentence and the
+  // texts of the date cards. Three more KiB, 1,496 B headroom.
+  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1155 },
 ];
 const manifestSchema = z.object({ entries: z.record(z.string(), z.array(z.string())) });
 

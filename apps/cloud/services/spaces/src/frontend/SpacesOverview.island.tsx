@@ -448,7 +448,10 @@ export default function SpacesOverview(props: Props) {
     const { actor, item, space, metadata } = entry;
     const labels: Record<string, string> = actionLabels();
     // an entry of a kind this version no longer records still says what it is about
-    const label = Object.hasOwn(labels, entry.action) ? labels[entry.action]! : t().activityUpdatedTask;
+    const removed: Record<string, string> = { series: t().activityDeletedSeries, following: t().activityDeletedFollowing };
+    const label =
+      (entry.action === "event.deleted" && removed[String(metadata.removed)]) ||
+      (Object.hasOwn(labels, entry.action) ? labels[entry.action]! : t().activityUpdatedTask);
     const title = entry.action.startsWith("space.") ? space.name : (item?.title ?? String(metadata.itemTitle ?? space.name));
     const from = typeof metadata.fromName === "string" ? metadata.fromName : t().activityFormerHolder;
     // Split only the catalog template. Names can contain any of its words or placeholders.

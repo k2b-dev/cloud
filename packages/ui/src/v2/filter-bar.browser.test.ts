@@ -845,10 +845,9 @@ test("lookup: Arrow up from the second entry goes to the first, and from the fir
     await page.getByRole("option", { name: /Haus Bergmann/ }).waitFor();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
-    const focused = () => page.evaluate(() => document.activeElement?.textContent ?? "");
-    expect(await focused()).toContain("Haus Bergmann");
+    await page.locator('[role="option"]:focus', { hasText: "Haus Bergmann" }).waitFor();
     await page.keyboard.press("ArrowUp");
-    expect(await focused()).toContain("Nachlass Kessler");
+    await page.locator('[role="option"]:focus', { hasText: "Nachlass Kessler" }).waitFor();
     await page.keyboard.press("ArrowUp");
     expect(await page.evaluate(() => document.activeElement?.getAttribute("type"))).toBe("search");
   });

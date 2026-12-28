@@ -244,11 +244,10 @@ const Weeks = (props: ViewProps) => {
       }),
     );
     // Someone takes over in the middle of a glide: from here on it counts where they take it.
-    const takeOver = (event: Event) => {
-      if (event instanceof WheelEvent && (event.ctrlKey || !event.deltaY)) return;
+    const takeOver = () => {
       if (band?.take()) calendar.take();
     };
-    scroller.addEventListener("wheel", takeOver, { passive: true });
+    const unwatch = calendar.moves(() => band?.brake());
     scroller.addEventListener("touchstart", takeOver, { passive: true });
 
     const reveal = (day: Day) => {
@@ -282,13 +281,13 @@ const Weeks = (props: ViewProps) => {
       },
       rectOf({ day, days = 1 }) {
         if (!band) return undefined;
-        const { from, weeks: count } = shown();
-        const first = Math.max(day, from);
-        if (first >= Math.min(day + days, from + 7 * count)) return undefined;
+        const area = band.box();
+        // While the band rolls, a part of one more week is in the picture.
+        const first = Math.max(day, band.weekAt(Math.floor(band.rowAt(area.top) + 0.01)));
+        if (first >= Math.min(day + days, band.weekAt(Math.ceil(band.rowAt(area.bottom) - 0.01)))) return undefined;
         const { left, column } = calendar.columns();
         const row = band.rowOf(first);
         const inRow = first - band.weekAt(row);
-        const area = band.box();
         return new DOMRect(
           area.left + left + inRow * column,
           band.edgeOfRow(row),
@@ -296,6 +295,8 @@ const Weeks = (props: ViewProps) => {
           band.rowHeight(),
         );
       },
+      layerOf: ({ day }) =>
+        root.querySelector<HTMLElement>(`[data-week="${keyOfDay(startOfWeek(day, calendar.weekStart()))}"]`) ?? undefined,
       rollAt(at, { time }) {
         const by = band?.rollAt(at, time, calendar.columns().left) ?? 0;
         if (by) calendar.roll(by);
@@ -306,7 +307,13 @@ const Weeks = (props: ViewProps) => {
         reveal(day);
       },
       finish: (there) => band?.finish(there),
-      wheel: { tallRows: () => (band?.rowHeight() ?? 0) >= 170 },
+      wheel: {
+        tallRows: () => (band?.rowHeight() ?? 0) >= 170,
+        rolls(by) {
+          takeOver();
+          return band?.rolls(by) ?? false;
+        },
+      },
       stretch: {
         hold(at) {
           calendar.take();
@@ -328,6 +335,7 @@ const Weeks = (props: ViewProps) => {
     });
     onCleanup(() => {
       nextFrame?.();
+      unwatch();
       band?.dispose();
       document.fonts?.removeEventListener("loadingdone", arrived);
     });

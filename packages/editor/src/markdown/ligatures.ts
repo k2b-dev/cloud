@@ -11,8 +11,8 @@
  * visible candidate needs it.
  */
 import { syntaxTree } from "@codemirror/language";
-import { type Text as DocText, type EditorSelection, type Extension, Prec, type Range } from "@codemirror/state";
-import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
+import { type Text as DocText, type EditorSelection, type EditorState, type Extension, Prec, type Range } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, type WidgetType } from "@codemirror/view";
 import {
   holdsDecorations,
   markdownEditorFocused,
@@ -20,6 +20,8 @@ import {
   refreshesMarkdownDecorations,
   revealedSelection,
 } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget, mapHtmlText } from "./_lib/html-widget";
 import type { MarkdownRangeOptions } from "./_lib/list-structure";
 import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
 import { findLigatures, frontMatterLength, type LigatureMatch } from "./lib/ligatures";
@@ -73,11 +75,15 @@ const notebookSyntax = (doc: DocText, options: MarkdownRangeOptions, cache: Weak
   return spans;
 };
 
-/** Ligature candidates in the visible prose. */
-const findVisibleLigatures = (view: EditorView, options: MarkdownRangeOptions, cache: WeakMap<DocText, Span[]>): LigatureMatch[] => {
-  const { state } = view;
+/** Ligature candidates in the prose of these ranges. */
+const ligaturesIn = (
+  state: EditorState,
+  ranges: readonly Span[],
+  options: MarkdownRangeOptions,
+  cache: WeakMap<DocText, Span[]>,
+): LigatureMatch[] => {
   const matches: LigatureMatch[] = [];
-  for (const visible of view.visibleRanges) {
+  for (const visible of ranges) {
     const excluded: Span[] = [];
     syntaxTree(state).iterate({
       from: visible.from,
@@ -111,7 +117,7 @@ const touched = (selection: EditorSelection | null, match: LigatureMatch): boole
 const touchedKey = (selection: EditorSelection | null, matches: readonly LigatureMatch[]): string =>
   matches.flatMap((match, index) => (touched(selection, match) ? [index] : [])).join(",");
 
-class LigatureWidget extends WidgetType {
+class LigatureWidget extends HtmlWidget {
   constructor(private readonly symbol: string) {
     super();
   }
@@ -120,11 +126,8 @@ class LigatureWidget extends WidgetType {
     return other instanceof LigatureWidget && other.symbol === this.symbol;
   }
 
-  override toDOM() {
-    const span = document.createElement("span");
-    span.className = "cm-ligature";
-    span.textContent = this.symbol;
-    return span;
+  override html() {
+    return `<span class="cm-ligature">${escapeHtml(this.symbol)}</span>`;
   }
 
   /** Let the editor place the cursor on click, which then reveals the typed characters. */
@@ -165,7 +168,7 @@ export const ligaturesExtension = (options: MarkdownRangeOptions = {}): Extensio
           decorations: DecorationSet;
 
           constructor(view: EditorView) {
-            this.matches = findVisibleLigatures(view, options, cache);
+            this.matches = ligaturesIn(view.state, view.visibleRanges, options, cache);
             this.selection = revealedSelection(view.state);
             this.key = touchedKey(this.selection, this.matches);
             this.decorations = decorate(this.selection, this.matches);
@@ -185,7 +188,7 @@ export const ligaturesExtension = (options: MarkdownRangeOptions = {}): Extensio
             }
             const rescan =
               update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state) || refresh;
-            if (rescan) this.matches = findVisibleLigatures(update.view, options, cache);
+            if (rescan) this.matches = ligaturesIn(update.state, update.view.visibleRanges, options, cache);
             else if (!update.selectionSet || update.transactions.every(holdsDecorations)) return;
             const key = touchedKey(this.selection, this.matches);
             if (!rescan && key === this.key) return;
@@ -199,34 +202,30 @@ export const ligaturesExtension = (options: MarkdownRangeOptions = {}): Extensio
   ];
 };
 
-const LIGATURE_SKIP = "code, pre, a, time, .katex, .md-formula-ok, .md-formula-error";
+/** What `ligaturesExtension` draws before the person edits, for the whole document of a state without a view. */
+export const staticLigatures = (options: MarkdownRangeOptions = {}): Extension =>
+  Prec.highest(
+    EditorView.decorations.compute(["doc"], (state) =>
+      decorate(null, ligaturesIn(state, [{ from: 0, to: state.doc.length }], options, new WeakMap())),
+    ),
+  );
+
+const LIGATURE_SKIP = /^<(?:code|pre|a|time)[\s>]|\bclass="[^"]*\b(?:katex|md-formula-ok|md-formula-error)\b/;
 
 /**
- * Applies the same display ligatures to prose inside a rendered widget (notice
- * cards, table previews), so they match the editor text and the Book.
+ * The same display ligatures in the HTML of a rendered widget (notice cards, table cells), so its prose matches the
+ * editor text and the Book.
  */
-export const applyLigatures = (root: HTMLElement): void => {
-  const textNodes = (node: Node): ChildNode[] =>
-    Array.from(node.childNodes).flatMap((child) =>
-      child.nodeType !== child.TEXT_NODE ? textNodes(child) : child.parentElement?.closest(LIGATURE_SKIP) ? [] : [child],
-    );
-  for (const node of textNodes(root)) {
-    const text = node.textContent ?? "";
+export const applyLigatures = (html: string): string =>
+  mapHtmlText(html, LIGATURE_SKIP, (text) => {
     const matches = findLigatures(text);
-    if (matches.length === 0) continue;
-    const parts: Array<string | HTMLElement> = [];
+    if (matches.length === 0) return null;
+    let drawn = "";
     let last = 0;
     for (const match of matches) {
-      const span = root.ownerDocument.createElement("span");
-      span.className = "cm-ligature";
-      span.title = match.source;
-      span.textContent = match.symbol;
-      parts.push(text.slice(last, match.from), span);
+      drawn += `${escapeHtml(text.slice(last, match.from))}<span class="cm-ligature" title="${escapeHtml(match.source)}">${match.symbol}</span>`;
       last = match.to;
     }
     // One wrapper keeps the text a single item in flex containers such as table cells.
-    const wrapper = root.ownerDocument.createElement("span");
-    wrapper.append(...parts, text.slice(last));
-    node.replaceWith(wrapper);
-  }
-};
+    return `<span>${drawn}${escapeHtml(text.slice(last))}</span>`;
+  });

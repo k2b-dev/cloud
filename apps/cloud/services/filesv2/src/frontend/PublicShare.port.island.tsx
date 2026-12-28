@@ -167,7 +167,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
     file && file.size > 0 && entryPictureKind(file.name)
       ? {
           name: file.name,
-          file: { path: file.name + ".webp", mediaType: "image/webp" },
+          file: { path: file.name + ".webp", mediaType: "image/webp", size: file.size },
           newTab: false as const,
           src: async (signal: AbortSignal) => {
             const result = await loadPreview(picture("large", file.path), signal);

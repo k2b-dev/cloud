@@ -37,9 +37,10 @@ export type DialogProps = {
   /**
    * `false`: a press outside, a swipe on the phone's sheet and Android's back gesture do not close it, so nothing in
    * it is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still do.
-   * `true` by default.
+   * `true` by default. `"buttons"`: Escape does not close it either, for a dialog that has work under way in it, such as
+   * an event made for a mail; only its close button and the buttons of its foot do.
    */
-  dismissible?: boolean;
+  dismissible?: boolean | "buttons";
   /**
    * A dialog that holds a list, a table or settings in sections, such as all chats of a project: 720 px wide instead
    * of 480, within the window. On the phone it is the same sheet.
@@ -65,6 +66,11 @@ export type DialogProps = {
    * sheet leaves it out, its foot holds only the buttons: the screen offers that task another way there.
    */
   footStart?: JSX.Element;
+  /**
+   * The field that takes the focus first where that is not the first one, such as the name below the cards of a
+   * question that is answered already. On the phone a text field never does: the keyboard would cover the sheet.
+   */
+  firstFocus?: () => HTMLElement | undefined;
   /**
    * The dialog's main action runs, such as a base being made: until it answers, nothing closes the dialog (Escape,
    * the close button, a press outside, a swipe), so its result, a new page or an error, has a place to show. The
@@ -99,7 +105,7 @@ const DialogRoot = (incoming: DialogProps) => {
     },
     presentation: phone() ? "sheet" : "dialog",
     // core's `dismissible: false` refuses Escape too; Escape still closes, everything else that is refused stays
-    dismissible: props.dismissible !== false && !props.busy,
+    dismissible: (props.dismissible ?? true) === true && !props.busy,
     onDismissAttempt: (reason) => {
       if (props.dismissible === false && !props.busy && reason === "escape-key") props.onOpenChange(false);
     },
@@ -116,7 +122,8 @@ const DialogRoot = (incoming: DialogProps) => {
   const first = (part: HTMLElement | undefined) =>
     [...(part?.querySelectorAll<HTMLElement>(focusable) ?? [])].find((element) => !phone() || !typed(element));
   const firstFocus = () => {
-    const target = first(body) ?? first(foot) ?? null;
+    const wanted = props.firstFocus?.();
+    const target = (wanted && !(phone() && typed(wanted)) ? wanted : first(body)) ?? first(foot) ?? null;
     // the first focus shows no ring unless a key opened the dialog; a text field keeps its own (the caret's place)
     if (target && !typed(target)) quietFocus(target);
     return target;

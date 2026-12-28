@@ -170,7 +170,10 @@ test("the form stands where a plain search stands: at the end of the head, 36 px
       expect(await width()).toBe(36);
       expect(await height()).toBe(44);
       await field(tab).tap();
-      await tab.waitForFunction(() => (document.activeElement?.parentElement?.getBoundingClientRect().width ?? 0) > 36);
+      // the body's parent is wider than 36 px too, so the field itself has to have the focus
+      await tab.waitForFunction(
+        () => document.activeElement?.tagName === "INPUT" && document.activeElement.parentElement!.getBoundingClientRect().width > 36,
+      );
       await field(tab).fill("Vase");
       await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => document.activeElement?.tagName !== "INPUT");

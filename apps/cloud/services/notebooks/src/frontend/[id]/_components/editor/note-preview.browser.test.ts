@@ -1,431 +1,22 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
-import { toJSON } from "seroval";
-import type { ComponentProps } from "solid-js";
-import { createComponent, renderToString } from "solid-js/web";
-import * as Y from "yjs";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
-import { renderNotebookBook } from "../../../../lib/book-renderer";
-import { notebooksYjs } from "../../../../lib/yjs";
-import type NoteEditor from "./NoteEditor";
-import "../detail/ssr-test-plugin";
-import { NOTE_PREVIEW_BUDGET, NOTE_PREVIEW_ID, notePreviewChart, notePreviewLines } from "./note-preview";
+import { EARLY_VIEW_BUDGET } from "./early-view";
+import { NOTE_PREVIEW_ID } from "./note-preview";
+import {
+  collectErrors,
+  headingMarkdown,
+  markdown,
+  parityWords,
+  serverState,
+  settle,
+  startNoteServer,
+} from "./note-preview.browser-fixture";
 
-const { default: NotePreview } = await import("./NotePreview");
-const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
-
-const markdown = [
-  "# Wochenplan",
-  "",
-  "Wir sammeln **wichtige** Gedanken für das Team und besprechen *offene Fragen* mit allen Beteiligten. Der Befehl `cld notes list` hält die Informationen griffbereit, während wir gemeinsam die nächste Woche planen und unsere Erfahrungen aus dem letzten Projekt für alle festhalten.",
-  "",
-  "## Nächste Schritte",
-  "",
-  "Wir halten die Ergebnisse und Entscheidungen für alle fest.",
-  "",
-  "```js",
-  "const team = await notes.list();",
-  "const count = team.length;",
-  "```",
-  "",
-  "- a list item",
-].join("\n");
-const headingMarkdown = markdown.replace(
-  "## Nächste Schritte",
-  "## Nächste Schritte mit `code` **bold** und *italic*\n\n### `Code heading`\n\nSetext **heading**\n================",
-);
-const snapshot = (text: string) => {
-  const doc = new Y.Doc();
-  doc.getText("codemirror").insert(0, text);
-  const result = Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
-  doc.destroy();
-  return result;
-};
-// Long enough to scroll at every viewport; each line wraps on a phone.
-const longMarkdown = Array.from(
-  { length: 120 },
-  (_, index) => `Zeile ${index + 1}: Wir sammeln **wichtige** Gedanken für das Team und halten sie für alle fest.`,
-).join("\n");
-// More lines than the preview holds: the editor's gutter has four digits, the preview's rows only three.
-const manyMarkdown = Array.from({ length: 1200 }, (_, index) => `Zeile ${index + 1}`).join("\n");
-// A chart right below the preview's lines: the preview reserves the box of the editor's chart widget.
-const chartMarkdown = [
-  "# Umsatz",
-  "",
-  "Wir vergleichen **Umsatz** und Kosten der ersten Monate.",
-  "",
-  ":::chart",
-  "type: area",
-  "title: Umsatz 2026 nach Monaten, mit einem Titel, der auf einem Telefon umbricht",
-  "subtitle: In Euro",
-  "columns: [Datum, Umsatz, Kosten]",
-  "rows:",
-  "  - [2026-01-01, 1200, 800]",
-  "  - [2026-02-01, 1500, 900]",
-  "  - [2026-03-01, 1400, 1000]",
-  "x: Datum",
-  "y: [Umsatz, Kosten]",
-  ":::",
-  "",
-  "Danach geht es weiter.",
-].join("\n");
-// Bar charts of 5, 15 and 30 categories: a few columns, rows of the usual height and rows that make the frame grow.
-const barMarkdown = (count: number) =>
-  [
-    "# Besuche",
-    "",
-    "Wir vergleichen die Besuche aller Standorte im Oktober.",
-    "",
-    ":::chart",
-    "type: bar",
-    "title: Besuche nach Standort",
-    "columns: [Standort, Besuche]",
-    "rows:",
-    ...Array.from({ length: count }, (_, index) => `  - [Standort ${index + 1}, ${(index + 1) * 37}]`),
-    "x: Standort",
-    "y: Besuche",
-    ":::",
-    "",
-    "Danach geht es weiter.",
-  ].join("\n");
-// A note of paragraphs far longer than the editor draws at once, for printing.
-const printMarkdown = `# Feldnotizen\n\n${Array.from({ length: 150 }, (_, index) => `Absatz ${index + 1}: Das Team notiert Beobachtungen für den nächsten Besuch.`).join("\n\n")}`;
-// Everything Edit and Book draw by different means: the editor's widgets there, the page's markup here.
-const parityMarkdown = [
-  "# Gleich wie beim Schreiben",
-  "",
-  "Vorher ein Absatz mit #lager darin und danach.",
-  "",
-  "| Format | Verantwortlich | Zeitpunkt |",
-  "| --- | --- | --- |",
-  "| Rundgang | Hochregal zuerst prüfen und danach alle Tore im Erdgeschoss | Montag |",
-  "| Abgleich | Frühschicht | Dienstag |",
-  "",
-  "Nachher steht der Text unter der Tabelle.",
-  "",
-  "- Erster Punkt",
-  "- Zweiter Punkt mit **#fett** gesetzt",
-  "  - Darin eins",
-  "    - Ganz innen",
-  "- Letzter Punkt #lager/tor dahinter",
-  "",
-  "1. Nummer eins",
-  "2. Nummer zwei",
-  "   1. Innere Nummer",
-  "   2. Innere zweite",
-  "",
-  "- [ ] Offene Aufgabe",
-  "- [x] Fertige Aufgabe",
-  "  - [ ] Offen darin",
-  "",
-  "1. [ ] Gezählte Aufgabe",
-  "2. [x] Gezählt und fertig",
-  "   - Unter der Zahl",
-  "",
-  "- Lockerer Punkt",
-  "",
-  "- Lockerer zweiter",
-  "",
-  "> Zitat mit **betonten** Worten und **#allgemein** im ersten Satz, der auf dem Telefon in die nächste Zeile läuft",
-  "> Zweite Zeile im Zitat",
-  ">",
-  "> Dritte Zeile im Zitat",
-  "",
-  "Siehe [Wareneingang](note://note02) für mehr.",
-  "#rampe steht am Anfang der Zeile.",
-  "Quelle: [Beispielseite](https://example.test/plan)",
-  "",
-  ":::info",
-  "Im Kasten steht",
-  "",
-  "ein zweiter Absatz.",
-  ":::",
-  "",
-  "Unter dem Kasten",
-  "",
-  "#eins #zwei",
-  "",
-  "Ende der Notiz.",
-].join("\n");
-/** The first words of every line and cell, and what stands behind a tag or a link. */
-const parityWords = [
-  "Gleich wie",
-  "Vorher ein",
-  "darin und",
-  "Format",
-  "Verantwortlich",
-  "Zeitpunkt",
-  "Rundgang",
-  "Hochregal",
-  "Montag",
-  "Abgleich",
-  "Frühschicht",
-  "Dienstag",
-  "Nachher steht",
-  "Erster Punkt",
-  "Zweiter Punkt",
-  "#fett",
-  "gesetzt",
-  "Darin eins",
-  "Ganz innen",
-  "Letzter Punkt",
-  "dahinter",
-  "Nummer eins",
-  "Nummer zwei",
-  "Innere Nummer",
-  "Innere zweite",
-  "Offene Aufgabe",
-  "Fertige Aufgabe",
-  "Offen darin",
-  "Gezählte Aufgabe",
-  "Gezählt und",
-  "Unter der",
-  "Lockerer Punkt",
-  "Lockerer zweiter",
-  "Zitat mit",
-  "betonten",
-  "Worten",
-  "#allgemein",
-  "Zweite Zeile",
-  "Dritte Zeile",
-  "Siehe",
-  "Wareneingang",
-  "für mehr",
-  "steht am",
-  "Quelle",
-  "Beispielseite",
-  "Im Kasten",
-  "ein zweiter",
-  "Unter dem",
-  "Ende der",
-];
-const notes = {
-  short: { text: "# Start\n\n", snapshot: snapshot("# Start\n\n") },
-  markdown: { text: markdown, snapshot: snapshot(markdown) },
-  chart: { text: chartMarkdown, snapshot: snapshot(chartMarkdown) },
-  bars5: { text: barMarkdown(5), snapshot: snapshot(barMarkdown(5)) },
-  bars15: { text: barMarkdown(15), snapshot: snapshot(barMarkdown(15)) },
-  bars30: { text: barMarkdown(30), snapshot: snapshot(barMarkdown(30)) },
-  print: { text: printMarkdown, snapshot: snapshot(printMarkdown) },
-  headings: { text: headingMarkdown, snapshot: snapshot(headingMarkdown) },
-  long: { text: longMarkdown, snapshot: snapshot(longMarkdown) },
-  many: { text: manyMarkdown, snapshot: snapshot(manyMarkdown) },
-  parity: { text: parityMarkdown, snapshot: snapshot(parityMarkdown) },
-};
-/** Who changed the note last, for the line under its title. */
-const change = {
-  lastChange: {
-    by: { kind: "user", id: "user01", displayName: "Lena Hartwig", avatarHash: null },
-    at: "2026-10-16T17:26:00.000Z",
-  },
-  now: "2026-10-16T17:30:00.000Z",
-  timeZone: "Europe/Berlin",
-} satisfies Pick<ComponentProps<typeof NoteEditor>, "lastChange" | "now" | "timeZone">;
 let browser: Browser;
-let server: ReturnType<typeof Bun.serve>;
-/** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
-let servedSnapshot = notes.markdown.snapshot;
-let openedId = "note01";
-/** The server cannot open another note for now. */
-let routeStateDown = false;
-
+let server: Awaited<ReturnType<typeof startNoteServer>>;
 beforeAll(async () => {
-  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
-  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
-  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
-  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
-  const build = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "note-preview.browser-harness.ts")],
-    target: "browser",
-    conditions: ["browser"],
-    format: "iife",
-    plugins: [
-      {
-        name: "solid-note-preview-test",
-        setup(builder) {
-          // Exercise the real composition with current UI source, as the shared
-          // editor fixture does; a previous dist build must not mask a handoff.
-          builder.onResolve({ filter: /^@k2b\/ui$/ }, () => ({ path: resolve(ui, "src/index.ts") }));
-          builder.onResolve({ filter: /^@k2b\/ui\/text-editor$/ }, () => ({ path: resolve(ui, "src/text-editor.ts") }));
-          builder.onResolve({ filter: /^@k2b\/ui\/text-editor\/model$/ }, () => ({
-            path: resolve(ui, "src/text-editor/markdown-table.ts"),
-          }));
-          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
-            const result = await transformAsync(await Bun.file(path).text(), {
-              filename: path,
-              babelrc: false,
-              configFile: false,
-              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
-            });
-            return { contents: result.code, loader: "js" };
-          });
-        },
-      },
-    ],
-  });
-  if (!build.success) throw new AggregateError(build.logs, "Could not bundle the real note editor.");
-  const bundle = await build.outputs[0]!.text();
-  const outputs = await Promise.all(
-    [
-      resolve(import.meta.dir, "../../../../styles/app.css"),
-      resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
-    ].map(async (entry) => {
-      const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
-      if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);
-      return build.outputs[0]!.text();
-    }),
-  );
-  const css = [
-    "@layer properties, theme, base, components, utilities;",
-    ...outputs,
-    await Bun.file(resolve(ui, "src/styles/text-editor.css")).text(),
-  ].join("\n");
-  // The page of a note and Book are v2 pages with Cloud's fonts, whose signs take room in the lines.
-  const v2 = await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text();
-  const fonts = '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css">';
-  server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request, server) {
-      const url = new URL(request.url);
-      if (url.pathname === "/editor.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } });
-      if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
-        return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1))));
-      if (url.pathname === "/api/notebooks/ws" && server.upgrade(request, { data: undefined })) return;
-      if (url.pathname === "/api/notebooks/book01/notes/note01/document" || url.pathname === "/api/notebooks/book01/notes/note02/document")
-        return Response.json({
-          generation: "0",
-          mode: "current",
-          historyIncomplete: false,
-          locked: false,
-          durable: { state: servedSnapshot, cursor: null },
-        });
-      if (url.pathname.endsWith("/block-preview")) {
-        // Book's rendering of the posted draft, as the API returns it; the saved note in read-only mode.
-        const body: unknown = await request.json();
-        const draft =
-          typeof body === "object" && body && "markdown" in body && typeof body.markdown === "string" ? body.markdown : markdown;
-        const { blocks } = renderNotebookBook({ markdown: draft, notebookId: "book01", noteId: "note01", locale: "en", linkMode: "write" });
-        return Response.json({ markdown: draft, blocks, diagnostics: [], headings: [] });
-      }
-      const { text: note, snapshot: served } =
-        notes[
-          (["short", "many", "long", "headings", "chart", "bars5", "bars15", "bars30", "print", "parity"] as const).find((name) =>
-            url.searchParams.has(name),
-          ) ?? "markdown"
-        ];
-      // Only the page itself names the note; other requests, such as the icon, fall through to the default one.
-      const inShell = url.pathname === "/app/notebooks/book01/notes/note01";
-      if (url.pathname === "/" || inShell) {
-        servedSnapshot = served;
-        openedId = "note01";
-      }
-      const mode = url.searchParams.get("mode") === "source" ? "source" : "rich";
-      const readOnly = url.searchParams.has("readonly");
-      const historyIncomplete = url.searchParams.has("historyIncomplete");
-      // The personal "Full width": the server renders the attribute from the cookie the editor reads at mount.
-      const fullWidth = url.searchParams.has("fullWidth");
-      // The note's page around it: its title's type and the line of its last change (note.port.css).
-      const notePage = url.searchParams.has("lastChange");
-      const props = {
-        ...(notePage ? change : {}),
-        noteId: "note01",
-        noteTitle: "Wochenplan",
-        notebookId: "book01",
-        notebookName: "Team",
-        noteLockedAt: null,
-        historyIncomplete,
-        appUrl: url.origin,
-        userId: "writer",
-        displayName: "Writer",
-        initialContent: note,
-        initialPanelOpen: false,
-        initialRichMode: mode,
-        readOnly,
-        canWrite: !readOnly,
-        initialAnnotations: { text: note, contentHash: "fixture-hash", cursor: null, restoreRevision: "0", items: [], nextCursor: null },
-        initialHref: "/app/notebooks/book01/notes/note01",
-        initialDetail: {
-          noteAuthors: { createdBy: null, lastEditedBy: null },
-          noteId: "note01",
-          noteTitle: "Wochenplan",
-          contentMd: note,
-          createdAt: "2026-10-01T00:00:00.000Z",
-          updatedAt: "2026-10-01T00:00:00.000Z",
-          lockedAt: null,
-          historyIncomplete,
-          isLocked: false,
-          tocItems: [],
-          taskProgress: { done: 0, total: 0 },
-          attachments: [],
-          backlinks: [],
-          backlinksTotal: 0,
-          relations: { outgoing: [], tags: [] },
-          namedBlocks: [],
-        },
-      } satisfies ComponentProps<typeof NoteEditor>;
-      if (url.pathname === "/api/notebooks/book01/route-state") {
-        if (routeStateDown) return new Response(null, { status: 503 });
-        const id = url.searchParams.get("href")?.includes("/notes/note01") ? "note01" : "note02";
-        const href = `/app/notebooks/book01/notes/${id}`;
-        const own = id === "note01" ? { title: props.noteTitle, contentMd: markdown } : { title: "Agenda", contentMd: "# Agenda\n\n" };
-        const note = { id, ...own, lockedAt: null, historyIncomplete: false };
-        servedSnapshot = snapshot(note.contentMd);
-        openedId = note.id;
-        const detail = { ...props.initialDetail, noteId: note.id, noteTitle: note.title, contentMd: note.contentMd };
-        return Response.json({ kind: "ok", state: { href, note, detail } });
-      }
-      const titleMeta = notePage ? titleMetaHtml(change.lastChange, { ...change, locale: "en" }) : null;
-      const parity = url.searchParams.has("parity");
-      if (url.searchParams.has("book")) {
-        // Book's own markup (BookReader.tsx), as the server sends it, in the same place of the page.
-        const { html } = renderNotebookBook({ markdown: note, notebookId: "book01", noteId: "note01", locale: "en" });
-        return new Response(
-          `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fonts}<style>${css}${v2}</style>
-        <style>#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="navigation"></nav><main id="main" style="container:k2b-app-area / inline-size">
-        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withTitleMeta(html, titleMeta)}</article></div></div></div>
-        </main></div></body></html>`,
-          { headers: { "content-type": "text/html; charset=utf-8" } },
-        );
-      }
-      const preview = renderToString(() => createComponent(NotePreview, { text: note, mode, historyIncomplete, titleMeta }));
-      const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
-      return new Response(
-        `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${parity ? fonts : ""}<style>${css}${parity ? v2 : ""}</style>
-        <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
-        <div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
-        </main></div><script type="module" src="/editor.js"></script></body></html>`,
-        {
-          headers: {
-            "content-type": "text/html; charset=utf-8",
-            ...(fullWidth
-              ? { "set-cookie": `settings-app-notebooks=${encodeURIComponent(JSON.stringify({ fullWidth: true }))}; Path=/` }
-              : {}),
-          },
-        },
-      );
-    },
-    websocket: {
-      open(socket) {
-        // The first edit connects; the server sends the note's state before it is ready, as the real one does.
-        const updates = [{ cursor: null, payload: servedSnapshot, originPeerId: null, restoreRevision: "0" }];
-        socket.send(
-          JSON.stringify({ type: notebooksYjs.wsType.syncPush, payload: { noteId: openedId, historyIncomplete: false, updates } }),
-        );
-        socket.send(
-          JSON.stringify({ type: notebooksYjs.wsType.replayReady, payload: { noteId: openedId, cursor: null, restoreRevision: "0" } }),
-        );
-      },
-      message() {},
-    },
-  });
+  server = await startNoteServer();
   browser = await launchBrowser();
 }, 120_000);
 afterAll(async () => {
@@ -433,14 +24,6 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-// WebKit resolves `document.fonts.ready` only once the document has loaded, which
-// the held editor script prevents; the font set's status does not wait for it.
-const settle = (page: Page) =>
-  page.evaluate(async () => {
-    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    while (document.fonts.status !== "loaded") await frame();
-    for (let index = 0; index < 5; index++) await frame();
-  });
 const measure = (page: Page, selector: string, count: number) =>
   page.evaluate(
     ({ selector, count }) =>
@@ -468,15 +51,6 @@ const measure = (page: Page, selector: string, count: number) =>
     { selector, count },
   );
 const closeTo = (actual: number, expected: number, context: string) => expect(Math.abs(actual - expected), context).toBeLessThanOrEqual(1);
-const collectErrors = (page: Page) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
-  return errors;
-};
-
 /** The note in the Cloud shell, between an entry for another note and one for a heading of this note. */
 const openBetweenEntries = async (page: Page) => {
   const current = `${server.url.origin}/app/notebooks/book01/notes/note01`;
@@ -563,13 +137,13 @@ test("a Back that cannot load its note keeps the open one, and its retry leaves 
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
   try {
     const { hrefs, editable, entry, length } = await openBetweenEntries(page);
-    routeStateDown = true;
+    serverState.routeStateDown = true;
     await page.evaluate(() => history.back());
     const retry = page.getByRole("button", { name: "Retry", exact: true });
     await retry.waitFor();
     expect(page.url()).toBe(hrefs.current);
     expect(await editable.textContent()).toContain("Wochenplan");
-    routeStateDown = false;
+    serverState.routeStateDown = false;
     await retry.click();
     await editable.filter({ hasText: "Agenda" }).waitFor();
     expect(page.url()).toBe(hrefs.before);
@@ -578,7 +152,7 @@ test("a Back that cannot load its note keeps the open one, and its retry leaves 
     await editable.filter({ hasText: "Wochenplan" }).waitFor();
     expect(await entry()).toEqual({ note: "current", length });
   } finally {
-    routeStateDown = false;
+    serverState.routeStateDown = false;
     await page.close();
   }
 }, 60_000);
@@ -662,10 +236,9 @@ for (const fixture of [
       // Rich mode shows no mark before the title: the editor reveals none until the person acts in it.
       expect(await rows.nth(0).textContent()).toBe(fixture.mode === "source" ? "# Wochenplan" : "Wochenplan");
       expect(await rows.nth(2).textContent()).toContain("Wir sammeln");
-      expect(await preview.locator("script, img").count()).toBe(0);
-      const count = notePreviewLines(fixture.headings ? headingMarkdown : markdown, fixture.mode).length;
+      const count = (fixture.headings ? headingMarkdown : markdown).split("\n").length;
       expect(await rows.count()).toBe(count);
-      if (fixture.mode === "rich") expect(await preview.textContent()).not.toContain("a list item");
+      expect(await rows.nth(count - 1).textContent()).toContain("a list item");
       await settle(page);
       const before = await measure(page, ".notebook-note-preview__line", count);
       // The paragraph fills the note beside the 288px navigation instead of the 44rem (704px) column.
@@ -888,7 +461,7 @@ test("a note longer than the preview keeps the editor's gutter and lines: source
     await page.goto(`${server.url}?many&mode=source`, { waitUntil: "commit" });
     const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
     await preview.waitFor({ state: "visible" });
-    expect(await preview.locator(".notebook-note-preview__line").count()).toBe(NOTE_PREVIEW_BUDGET.lines);
+    expect(await preview.locator(".notebook-note-preview__line").count()).toBe(EARLY_VIEW_BUDGET.lines);
     await settle(page);
     const before = await measure(page, ".notebook-note-preview__line", 20);
     release?.();
@@ -923,12 +496,13 @@ const topLine = (page: Page, line: string) =>
   }, line);
 
 for (const fixture of [
-  { mode: "rich", width: 1280, height: 800, readOnly: false },
-  { mode: "rich", width: 390, height: 844, readOnly: false },
-  { mode: "rich", width: 390, height: 844, readOnly: true },
-  { mode: "source", width: 1280, height: 800, readOnly: false },
+  { mode: "rich", width: 1280, height: 800, readOnly: false, anew: false },
+  { mode: "rich", width: 1280, height: 800, readOnly: false, anew: true },
+  { mode: "rich", width: 390, height: 844, readOnly: false, anew: true },
+  { mode: "rich", width: 390, height: 844, readOnly: true, anew: false },
+  { mode: "source", width: 1280, height: 800, readOnly: false, anew: false },
 ] as const) {
-  test(`the editor opens where the reader scrolled the preview: ${fixture.mode}, ${fixture.width}px, ${fixture.readOnly ? "read-only" : "write"}`, async () => {
+  test(`the editor opens where the reader scrolled the preview: ${fixture.mode}, ${fixture.width}px, ${fixture.readOnly ? "read-only" : "write"}${fixture.anew ? ", drawn anew before" : ""}`, async () => {
     const page = await browser.newPage({
       viewport: { width: fixture.width, height: fixture.height },
       isMobile: fixture.width === 390,
@@ -944,7 +518,9 @@ for (const fixture of [
       await route.continue();
     });
     try {
-      await page.goto(`${server.url}?long&mode=${fixture.mode}${fixture.readOnly ? "&readonly" : ""}`, { waitUntil: "commit" });
+      await page.goto(`${server.url}?long&mode=${fixture.mode}${fixture.readOnly ? "&readonly" : ""}${fixture.anew ? "&anew" : ""}`, {
+        waitUntil: "commit",
+      });
       const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
       await preview.waitFor({ state: "visible" });
       await settle(page);
@@ -997,11 +573,7 @@ for (const [note, width] of [
   ["bars15", 375],
   ["bars30", 375],
 ] as const) {
-  test(`a chart keeps the box the preview reserved, while it loads and once it is drawn: ${note}, ${width}px`, async () => {
-    const text = notes[note].text;
-    expect(notePreviewChart(text, notePreviewLines(text, "rich"), "en")).toMatchObject(
-      note === "chart" ? { kind: "line", area: true } : { kind: "bar" },
-    );
+  test(`a chart that the server could not draw in time keeps its box while it loads and once it is drawn: ${note}, ${width}px`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width < 600, hasTouch: width < 600 });
     const errors = collectErrors(page);
     let releaseEditor: (() => void) | undefined;
@@ -1030,7 +602,7 @@ for (const [note, width] of [
         closeTo(actual[property], expected[property], `${context}: ${property}`);
     };
     try {
-      await page.goto(`${server.url}?${note}&mode=rich`, { waitUntil: "commit" });
+      await page.goto(`${server.url}?${note}&mode=rich&late`, { waitUntil: "commit" });
       const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
       await preview.waitFor({ state: "visible" });
       await settle(page);

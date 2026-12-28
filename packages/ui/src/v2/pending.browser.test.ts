@@ -217,7 +217,7 @@ test("a tile that leaves hands its focus to the one after it", () =>
     await change(page, { count: 6 });
     await target(page, "Termine abstimmen").focus();
     await change(page, { count: 5 });
-    await page.waitForFunction(() => document.activeElement?.textContent?.includes("Belege prüfen"));
+    await target(page, "Belege prüfen").and(page.locator(":focus")).waitFor();
   }));
 
 test("a set filter is told on the link and on the button, and both say that they clear it", async () => {
@@ -303,14 +303,13 @@ test("a narrow section shows three tiles and one for the rest, and nobody reache
 
 test("turning the phone leaves the list and the focus in order, open and closed", () =>
   demo(1440, async (page) => {
-    const active = () => page.evaluate(() => document.activeElement?.textContent ?? "");
     await change(page, { count: 8 });
     await widen(page, 390);
     await page.locator("[data-more] button").focus();
     // "Show more" goes: the first of the tiles it stood for takes over
     await widen(page, 700);
     expect((await seen(page)).length).toBe(8);
-    expect(await active()).toContain("Etiketten drucken");
+    await target(page, "Etiketten drucken").and(page.locator(":focus")).waitFor();
     // the tile with the focus stays, though it stands behind the third place
     await widen(page, 390);
     expect(await seen(page)).toEqual([
@@ -320,7 +319,7 @@ test("turning the phone leaves the list and the focus in order, open and closed"
       "Etiketten drucken",
       "4 weitere anzeigen",
     ]);
-    expect(await active()).toContain("Etiketten drucken");
+    await target(page, "Etiketten drucken").and(page.locator(":focus")).waitFor();
     await target(page, "Angebote freigeben").focus();
     await widen(page, 700);
     await widen(page, 390);

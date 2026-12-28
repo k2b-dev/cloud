@@ -8,6 +8,7 @@ import { SaxesParser } from "saxes";
 import { einvoice } from "../src/finance";
 import { validateInvoiceSchema } from "../src/finance/einvoice-validator";
 import { validateInvoiceXml } from "../src/finance/validate";
+import { download } from "./download";
 import expected from "./einvoice-external-expected.json";
 import sources from "./einvoice-external-sources.json";
 
@@ -26,23 +27,16 @@ const validators = [
 ];
 const cache = join(tmpdir(), "stdlib-finance-conformance");
 await mkdir(cache, { recursive: true });
-async function download(source: { name: string; url: string; sha256: string }) {
+async function cached(source: { name: string; url: string; sha256: string }) {
   const file = join(cache, `${source.sha256}-${source.name}`);
-  if (!(await Bun.file(file).exists())) {
-    const response = await fetch(source.url, { signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) throw new Error(`Download failed: ${source.url}: ${response.status}`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== source.sha256)
-      throw new Error(`Download integrity failure: ${source.name}`);
-    await Bun.write(file, bytes);
-  }
+  if (!(await Bun.file(file).exists())) await Bun.write(file, await download(source));
   const bytes = await Bun.file(file).bytes();
   if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== source.sha256)
     throw new Error(`Cached integrity failure: ${source.name}`);
   return file;
 }
-const engines = await Promise.all(validators.map(download));
-const originals = await Promise.all(sources.map((source) => download({ ...source, name: `${source.name}.xml` })));
+const engines = await Promise.all(validators.map(cached));
+const originals = await Promise.all(sources.map((source) => cached({ ...source, name: `${source.name}.xml` })));
 const work = await mkdtemp(join(tmpdir(), "stdlib-external-cii-"));
 try {
   await mkdir(join(work, "originals"));

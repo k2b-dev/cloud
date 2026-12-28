@@ -44,6 +44,18 @@ const open = async (options: BrowserContextOptions = {}): Promise<Page> => {
   return page;
 };
 
+/** Stops the page's time with Playwright's clock; the page keeps the browser's real animation frames, in which the stack lays out. */
+const holdTime = async (page: Page) => {
+  await page.clock.install({ time: new Date("2026-12-06T09:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-12-06T09:00:01Z"));
+  await page.evaluate(() => {
+    const builtins: unknown = Reflect.get(globalThis, "__pwClock")?.builtins;
+    if (!builtins || typeof builtins !== "object") throw new Error("toast: Playwright's clock keeps no builtins");
+    window.requestAnimationFrame = Reflect.get(builtins, "requestAnimationFrame");
+    window.cancelAnimationFrame = Reflect.get(builtins, "cancelAnimationFrame");
+  });
+};
+
 /** Waits until every toast has arrived in the stack. */
 const arrived = (page: Page) =>
   page.waitForFunction(() => [...document.querySelectorAll(".k2b-toast")].every((card) => card.getAttribute("data-open") === "true"));
@@ -161,16 +173,8 @@ test("a new toast keeps the scroll offset and the focus inside a custom slot", a
 test("all three messages are readable at rest, and pointing to one pauses every timer", async () => {
   const page = await open();
   try {
-    // Playwright's clock, paused: the toasts' 400 ms pass only when the test lets them (a slow engine loses none before
-    // the pointer arrives); the page keeps the browser's real animation frames, in which the stack lays out.
-    await page.clock.install({ time: new Date("2026-12-06T09:00:00Z") });
-    await page.clock.pauseAt(new Date("2026-12-06T09:00:01Z"));
-    await page.evaluate(() => {
-      const builtins: unknown = Reflect.get(globalThis, "__pwClock")?.builtins;
-      if (!builtins || typeof builtins !== "object") throw new Error("toast: Playwright's clock keeps no builtins");
-      window.requestAnimationFrame = Reflect.get(builtins, "requestAnimationFrame");
-      window.cancelAnimationFrame = Reflect.get(builtins, "cancelAnimationFrame");
-    });
+    // The toasts' 400 ms pass only when the test lets them, so a slow engine loses none before the pointer arrives.
+    await holdTime(page);
     await page.evaluate(() => {
       const { toast } = window as unknown as ToastWindow;
       toast.success("Saved", { duration: 400 });
@@ -429,12 +433,17 @@ test("Alt+T focuses the stack, Tab reaches each close button by name, and Escape
   const page = await open();
   try {
     await page.focus("#opener");
+    // The success toast's 300 ms must not run out before the stack has the focus.
+    await holdTime(page);
     await page.evaluate(() => {
       const { toast } = window as unknown as ToastWindow;
       toast.success("Budget 2027.xlsx", { title: "Export finished", duration: 300 });
       toast.error("No connection to the server.", { title: "Could not save", duration: 0 });
     });
     await arrived(page);
+    // Most of the success toast's 300 ms pass before the focus arrives.
+    await page.clock.runFor(200);
+    expect(await page.locator(".k2b-toast:not([data-closing])").count()).toBe(2);
     await page.keyboard.press("Alt+t");
     await page.waitForFunction(() => document.activeElement?.matches("[data-k2b-toast-container]"));
     // Focus pauses timers immediately; the frame that expands the stack also makes older slots tabbable.
@@ -443,9 +452,11 @@ test("Alt+T focuses the stack, Tab reaches each close button by name, and Escape
       const slots = [...(rail?.querySelectorAll<HTMLElement>(".k2b-toast-slot:not([data-state='closing'])") ?? [])];
       return rail?.dataset.expanded === "true" && slots.length === 2 && slots.every((slot) => !slot.inert);
     });
-    // fixed wait: longer than the success toast's 300 ms, which waits while the stack holds focus.
-    await page.waitForTimeout(500);
+    // Longer than the success toast's 300 ms, which waits while the stack holds focus.
+    await page.clock.runFor(500);
     expect(await page.locator(".k2b-toast:not([data-closing])").count()).toBe(2);
+    // A closed toast leaves through a timer.
+    await page.clock.resume();
     await page.keyboard.press("Tab");
     await settled(page);
     const focused = await page.evaluate(() => {
@@ -546,6 +557,8 @@ test("a loading toast turns into its result in place, without changing its size"
 test("the same toast again renews the one in front: same card and place, timer restarted, said once more", async () => {
   const page = await open();
   try {
+    // The second copy must reach the first while it still stands, so the test lets the time pass itself.
+    await holdTime(page);
     await page.evaluate(() => (window as unknown as ToastWindow).toast.success("Link copied", { duration: 2_000 }));
     await arrived(page);
     await settled(page);
@@ -562,29 +575,26 @@ test("the same toast again renews the one in front: same card and place, timer r
             (line) => line.textContent === "Link copied",
           ).length,
       );
+    // A screen reader hears a toast after a moment.
+    await page.clock.runFor(100);
     await page.waitForFunction(() => document.querySelectorAll("[data-k2b-live] > [data-politeness] > div").length === 1);
     const before = await card();
-    // The second copy, well before the first one's 2 s run out; it measures from here how long the toast stays.
-    const stayed = page.evaluate(async () => {
-      const first = document.querySelector<HTMLElement>(".k2b-toast")!;
-      first.dataset.first = "";
-      await new Promise((done) => setTimeout(done, 300));
-      const { toast } = window as unknown as ToastWindow;
-      toast.success("Link copied", { duration: 2_000 });
-      const from = performance.now();
-      await new Promise<void>((done) => {
-        const check = () => (first.hasAttribute("data-closing") || !first.isConnected ? done() : requestAnimationFrame(check));
-        check();
-      });
-      return performance.now() - from;
+    await page.clock.runFor(200);
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>(".k2b-toast")!.dataset.first = "";
+      (window as unknown as ToastWindow).toast.success("Link copied", { duration: 2_000 });
     });
+    await page.clock.runFor(100);
     await page.waitForFunction(() => document.querySelectorAll("[data-k2b-live] > [data-politeness] > div").length === 2);
     await settled(page);
     expect(await card()).toEqual({ ...before, marked: true });
     expect(await page.evaluate(() => document.querySelector(".k2b-toast__content")?.hasAttribute("data-swap"))).toBe(false);
     expect(await said()).toBe(2);
     // Restarted: the card stays the whole 2 s from the second copy, not the 1.7 s the first had left.
-    expect(await stayed).toBeGreaterThanOrEqual(1_950);
+    await page.clock.runFor(1_850);
+    expect(await card()).toEqual({ ...before, marked: true });
+    await page.clock.runFor(100);
+    await page.waitForFunction(() => !document.querySelector(".k2b-toast:not([data-closing])"));
 
     // A repeat behind a newer toast, one with an action, or one in another variant still stacks.
     const shown = () => page.evaluate(() => document.querySelectorAll(".k2b-toast:not([data-closing])").length);

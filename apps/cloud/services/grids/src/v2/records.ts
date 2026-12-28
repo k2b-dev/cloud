@@ -53,7 +53,7 @@ const RECORD_ID = /^[1-9][0-9]{0,15}$/;
 const tableOf = (base: GridsBase, name: string): Table | undefined => base.schema.tables.find((t) => t.name === name);
 
 /** Person ids a set of rows names: their person fields and who made and last changed them. */
-const personIds = (t: Table, rows: Row[]) => {
+export const personIds = (t: Table, rows: Row[]) => {
   const ids = new Set<string>();
   const add = (value: unknown) => {
     if (typeof value === "string" && /^(account|service_account|group):/.test(value)) ids.add(value);
@@ -94,7 +94,7 @@ const trashContext = async (baseId: string, table: Table, rows: TrashedRow[]) =>
 };
 
 /** Engine refusals as answers with stable codes; what the caller can fix is 4xx, a base that cannot answer is 503. */
-function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
+export function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
   if (!(error instanceof GridsDbError)) throw error;
   switch (error.code) {
     case "not_found":
@@ -146,7 +146,7 @@ function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
 }
 
 /** Opens the base for `need` and finds the table; Read for reading, Write for changing records. */
-async function open(baseId: string, table: string, caller: BaseCaller, need: "read" | "write") {
+export async function openTable(baseId: string, table: string, caller: BaseCaller, need: "read" | "write") {
   const admitted = await requireBase(baseId, caller, need);
   if (!admitted) return fail(err.notFound("Base"));
   if (!admitted.id) return fail(err.forbidden("This needs Write."));
@@ -162,7 +162,7 @@ export const recordPage = async (
   query: PageQuery,
   caller: BaseCaller,
 ): Promise<Result<V2RecordPage, RecordRefusal>> => {
-  const opened = await open(baseId, table, caller, "read");
+  const opened = await openTable(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   try {
     const page = await tablePage(opened.data.base, table, query);
@@ -179,7 +179,7 @@ export const recordTitles = async (
   query: TitleQuery,
   caller: BaseCaller,
 ): Promise<Result<{ items: TitleItem[] }, RecordRefusal>> => {
-  const opened = await open(baseId, table, caller, "read");
+  const opened = await openTable(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   try {
     return ok({ items: await tableTitles(opened.data.base, table, query) });
@@ -195,7 +195,7 @@ export const getRecord = async (
   caller: BaseCaller,
 ): Promise<Result<V2Record, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
-  const opened = await open(baseId, table, caller, "read");
+  const opened = await openTable(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   try {
     const row = await opened.data.base.get(table, Number(record));
@@ -211,7 +211,7 @@ export const createRecord = async (
   values: Row,
   caller: BaseCaller,
 ): Promise<Result<V2Written, RecordRefusal>> => {
-  const opened = await open(baseId, table, caller, "write");
+  const opened = await openTable(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   // a record sets only files uploaded to its base
   const files = await checkFileRefs(opened.data.base, opened.data.table, values, {
@@ -239,7 +239,7 @@ export const updateRecord = async (
   caller: BaseCaller,
 ): Promise<Result<V2Written, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
-  const opened = await open(baseId, table, caller, "write");
+  const opened = await openTable(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   const { base } = opened.data;
   const files = await checkFileRefs(base, opened.data.table, input.values, {
@@ -274,7 +274,7 @@ export const nextRecordNumber = async (
   table: string,
   caller: BaseCaller,
 ): Promise<Result<{ number: string }, RecordRefusal>> => {
-  const opened = await open(baseId, table, caller, "write");
+  const opened = await openTable(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   try {
     return ok({ number: await opened.data.base.nextNumber(table) });
@@ -292,7 +292,7 @@ export const reverseRecord = async (
   caller: BaseCaller,
 ): Promise<Result<V2Written, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
-  const opened = await open(baseId, table, caller, "write");
+  const opened = await openTable(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   const { base } = opened.data;
   const files = await checkFileRefs(base, opened.data.table, input.values ?? {}, {
@@ -344,7 +344,7 @@ export const recordHistory = async (
   caller: BaseCaller,
 ): Promise<Result<RecordHistory, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
-  const opened = await open(baseId, table, caller, "read");
+  const opened = await openTable(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   // each order has its own cursor: `after` reads on from the oldest, `before` back from the newest
   if (query.order === "newest" ? query.after !== undefined : query.before !== undefined)
@@ -385,7 +385,7 @@ export const deleteRecord = async (
   caller: BaseCaller,
 ): Promise<Result<void, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
-  const opened = await open(baseId, table, caller, "write");
+  const opened = await openTable(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   const { base } = opened.data;
   try {
@@ -409,7 +409,7 @@ export const getTrashedRecord = async (
   caller: BaseCaller,
 ): Promise<Result<TrashRecord, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
-  const opened = await open(baseId, table, caller, "read");
+  const opened = await openTable(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   try {
     const saved = await opened.data.base.getTrashed(table, Number(record));
@@ -432,7 +432,7 @@ export const listTrashedRecords = async (
   input: TrashPageInput,
   caller: BaseCaller,
 ): Promise<Result<TrashRecordsPage, RecordRefusal>> => {
-  const opened = await open(baseId, table, caller, "read");
+  const opened = await openTable(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   const page = trashPage(input, `record:${baseId}:${table}`);
   if (!page.ok) return page;

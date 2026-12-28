@@ -50,25 +50,28 @@ const works = async (page: Page) => {
   return (await from()) > before;
 };
 /**
- * Waits until the weeks have not moved for a while. A band that stretches or straightens itself is not there yet, and after
- * a gesture it stands still for up to 0.8 seconds before it does. It counts how often it has looked and not the time: a busy
- * machine can hold a page for a second, and nothing has moved then because nothing could.
+ * Waits until the picture has not moved for a while, the weeks or the hours that zooming led to. A band that stretches or
+ * straightens itself is not there yet, and after a gesture it stands still for up to 0.8 seconds before it does. As long as
+ * a gesture lasts, the slider leans with it and glides to its step only afterwards. It counts how often it has looked and
+ * not the time: a busy machine can hold a page for a second, and nothing has moved then because nothing could.
  */
 const rested = async (page: Page, cause: string) => {
   // settled: this is the wait itself
   await page.evaluate(
     async (looks) => {
       const at = () => {
-        const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
-        return `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
+        const shown = document.querySelector<HTMLElement>(".k2-tcal-band, .k2-tcal-hours-scroll")!;
+        const { scrollLeft, scrollTop, scrollHeight, style, dataset } = shown;
+        const leans = document.querySelector(".k2-tcal-slider")!.hasAttribute("data-dragging");
+        return `${shown.className} ${scrollLeft} ${scrollTop} ${scrollHeight} ${style.gridAutoRows} ${leans} ${dataset.free}`;
       };
       for (let [before, same, tries] = [at(), 0, 0]; tries < 200; tries++) {
         await new Promise((done) => setTimeout(done, 50));
         await new Promise(requestAnimationFrame);
         if (at() !== before) [before, same] = [at(), 0];
-        else if (++same >= looks && before.endsWith("undefined")) return;
+        else if (++same >= looks && before.endsWith("false undefined")) return;
       }
-      throw new Error(`the weeks never came to rest: ${at()}`);
+      throw new Error(`the picture never came to rest: ${at()}`);
     },
     /wheel|pinch/.test(cause) ? 18 : 5,
   );
@@ -155,6 +158,14 @@ const MOTION = {
   wheel: (page: Page, at?: At) => move(page, "wheel", at),
   "pinch in": (page: Page, at?: At) => move(page, "pinch in", at),
   "pinch out": (page: Page, at?: At) => move(page, "pinch out", at),
+  "pinch into the hours and back": async (page: Page, at?: At) => {
+    do {
+      await move(page, "pinch in", at);
+      await rested(page, "pinch in");
+    } while (!(await page.locator(".k2-tcal-hours-scroll").count()));
+    await move(page, "pinch out", at);
+    await page.locator(".k2-tcal-band").waitFor();
+  },
   "another step": (page: Page) => setPlace(page, "2weeks"),
   "another start of the week": (page: Page) => page.evaluate(() => window.calendarPage.setWeekStart(0)),
   "a place years away": (page: Page) =>

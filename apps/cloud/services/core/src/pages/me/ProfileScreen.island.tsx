@@ -21,7 +21,7 @@ import type { AccountUserView } from "./account-view";
 import { useFreeIpaRequest } from "./freeipa-request";
 import { ACCOUNT_KINDS } from "./kinds";
 import { ACCOUNT_ACTIVITY_PATH } from "./paths";
-import { type ProfileActionsUser, useProfileActions } from "./profile-actions";
+import { type AccountExtension, type ProfileActionsUser, useProfileActions } from "./profile-actions";
 import ScreenSection, { type ScreenSettings } from "./ScreenSection";
 
 type Fact = { label: string; value: string };
@@ -35,6 +35,8 @@ export type ProfileScreenProps = {
   extendHint: boolean;
   /** The account's expiry as the server read it, with its date formatted; null without an expiry. */
   expiry: { title: string; tone: "bad" | "warn" | "note"; before: string } | null;
+  /** What "Extend account" does; null where only the server's answer says it. */
+  extension: AccountExtension | null;
   /**
    * The person's groups, each once in the place of its strongest part (managed, member, inherited): the first six, or
    * every one with the inherited ones on "All groups" (`?groups=all`). Links into the Accounts app while it runs.
@@ -54,7 +56,12 @@ export type ProfileScreenProps = {
 
 export default function ProfileScreen(props: ProfileScreenProps) {
   const t = useAccountMessages();
-  const actions = useProfileActions({ user: props.actionsUser, appName: props.appName, freeIpaEnabled: props.freeIpaEnabled });
+  const actions = useProfileActions({
+    user: props.actionsUser,
+    appName: props.appName,
+    freeIpaEnabled: props.freeIpaEnabled,
+    extension: props.extension,
+  });
   const [visibility, setVisibility] = createSignal(false);
   const holders = () => (props.appName ? t().holdersNamed({ appName: props.appName }) : t().holdersAll);
   const changePicture = () => void changeAccountPicture(props.user.name, t());

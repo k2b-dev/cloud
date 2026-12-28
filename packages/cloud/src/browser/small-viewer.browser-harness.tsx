@@ -66,4 +66,17 @@ const Pane = () => {
     </section>
   );
 };
-render(() => <Pane />, document.body);
+/** `?form`: the application's form around the pane, which counts every submit that reaches it. */
+const Form = () => (
+  <form
+    onSubmit={(event) => {
+      event.preventDefault();
+      Object.assign(window, { submitted: Number(Reflect.get(window, "submitted") ?? 0) + 1 });
+    }}
+  >
+    <Pane />
+    {/* the form's own button: with it, Enter in any of its fields submits */}
+    <button type="submit">Review</button>
+  </form>
+);
+render(() => (location.search === "?form" ? <Form /> : <Pane />), document.body);

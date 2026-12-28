@@ -16,6 +16,8 @@ afterAll(() => pages?.close());
 const TODAY = "2027-03-10";
 /** Every step with a day before today and one after it, near enough that "Today" glides. */
 const STARTS = [
+  ["day", ["2027-03-09", "2027-03-12"]],
+  ["week", ["2027-03-03", "2027-03-17"]],
   ["2weeks", ["2027-02-10", "2027-04-14"]],
   ["3weeks", ["2027-02-10", "2027-04-14"]],
   ["4weeks", ["2027-02-10", "2027-04-14"]],
@@ -55,13 +57,18 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
       from: cal.from(),
       day: days[0],
       today: days.includes(today),
-      left: lead && Math.round(lead.left - box.left),
+      // `+ 0`: a hair above or left of its place rounds to -0, which is not equal to 0.
+      left: lead && Math.round(lead.left - box.left) + 0,
       // The hours name their time, the weeks how far the first one is from the upper edge.
-      top: net ? Math.round((scroller().scrollTop / net) * 1440) : lead && Math.round(lead.top - box.top),
+      top: net ? Math.round((scroller().scrollTop / net) * 1440) : lead && Math.round(lead.top - box.top) + 0,
       hour: Math.round(net / 24),
     };
   };
-  /** Lets the time run until nothing has changed for four frames and a second. */
+  /**
+   * Lets the time run until nothing has changed for four frames and a second, and the new picture has come in. Its
+   * entrance runs in the browser's own time: what it scales can read the same for four frames, and WebKit can give two
+   * rectangles of one reading two different times of it.
+   */
   const rest = async () => {
     let last = "";
     for (let [same, frames] = [0, 0]; same < 4; frames++) {
@@ -74,7 +81,7 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
         scroller().dataset.free,
         all(".k2-tcal-band, .k2-tcal-hours-scroll").length,
       ]);
-      same = now === last ? same + 1 : 0;
+      same = now === last && !document.querySelector(".k2-tcal-area")!.getAnimations().length ? same + 1 : 0;
       last = now;
     }
   };
@@ -196,3 +203,24 @@ for (const [step, dates] of STARTS) {
     expect(await wrongOf(cases)).toEqual([]);
   }, 60_000);
 }
+
+test("the end is read once the new picture has come in, however long that takes", async () => {
+  await pages.open(
+    { views: "real", manual: true, step: "week", date: "2026-06-10", events: shopEvents(), steps: STARTS.map(([step]) => step) },
+    { width: 1126, height: 820 },
+    async (page) => {
+      const one = { step: "2weeks", date: "2027-02-10", change: "notch in", jump: "today", first: "jump", today: TODAY } as const;
+      const right = await page.evaluate(played, one);
+      // Ten times as long, so that the entrance surely still runs when nothing else moves any more.
+      await page.evaluate(() => {
+        const { animate } = Element.prototype;
+        Element.prototype.animate = function (...args) {
+          const animation = animate.apply(this, args);
+          animation.playbackRate = 0.1;
+          return animation;
+        };
+      });
+      expect(await page.evaluate(played, { ...one, at: 0.5 })).toEqual(right);
+    },
+  );
+}, 60_000);

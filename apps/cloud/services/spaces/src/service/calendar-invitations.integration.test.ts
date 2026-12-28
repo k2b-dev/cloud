@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { AccessSubject } from "@k2b/cloud/server";
+import { coreSettings } from "@k2b/cloud/services";
 import { crypto as stdCrypto } from "@k2b/stdlib";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import type { User } from "../contracts";
@@ -111,7 +112,15 @@ suite("Spaces calendar invitation imports", () => {
         organizer: { name: "Organizer", address: "organizer@example.test" },
         attendees: [{ name: "Attendee", address: "attendee@example.test" }],
       };
-      expect(await prepareEventInvitationAttachment(params)).toMatchObject({ ok: true });
+      const timeZone = (await coreSettings.get<string>("app.timezone")) || "UTC";
+      const prepared = await prepareEventInvitationAttachment(params);
+      if (!prepared.ok) throw new Error(prepared.error.message);
+      // 10:00 UTC in summer, on the clock of the installation.
+      expect(prepared.data.calendar).toContain(
+        timeZone === "UTC"
+          ? "DTSTART:20260812T100000Z\r\n"
+          : `DTSTART;TZID=${timeZone}:${Temporal.Instant.from("2026-08-12T10:00:00Z").toZonedDateTimeISO(timeZone).toPlainDateTime().toString().replace(/[-:]/gu, "")}\r\n`,
+      );
       const [source] = await sql<{ sequence: number; organizer: CalendarAddress; attendees: CalendarAddress[] }[]>`
         SELECT sequence, organizer, attendees
         FROM spaces.calendar_invitation_sources
