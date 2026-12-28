@@ -53,6 +53,7 @@ export const waitForFolderPlace = async (heartbeat: () => Promise<void>, first =
   const place = tryFolderPlace();
   if (place) return place;
   // A delivery that is lost goes to another process; the provider lease keeps the two apart.
+  // runtime-timer: heartbeat of a job already in flight; quiesce drains that job, so it must keep running.
   const beat = setInterval(() => void heartbeat().catch(() => undefined), HEARTBEAT_MS);
   try {
     await new Promise<void>((resolve) => (first ? line.unshift(resolve) : line.push(resolve)));
