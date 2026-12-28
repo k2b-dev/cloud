@@ -205,11 +205,10 @@ test("on the phone an UnsavedBar in the same pane stands 8 px above the foot, an
   await open(390, { unsaved: true }, async (page) => {
     const foot = await place(page);
     const bar = await unsavedBox(page);
-    // the foot keeps the window's bottom; the bar stands on it, across the pane 12 px from its edges
+    // the foot keeps the window's bottom; the bar stands on it, in the middle
     expect(Math.abs(foot.bottom - foot.window.height)).toBeLessThanOrEqual(1);
     expect(Math.round(foot.top - bar.bottom)).toBe(8);
-    expect(Math.round(bar.left)).toBe(12);
-    expect(Math.round(foot.window.width - bar.right)).toBe(12);
+    expect(Math.abs(bar.left - (foot.window.width - bar.right))).toBeLessThanOrEqual(1);
     if (shots) await page.screenshot({ path: `${shots}/pane-foot-unsaved-390-top.png` });
     // at the column's end the content ends 24 px above the bar: neither covers a field
     await toEnd(page);

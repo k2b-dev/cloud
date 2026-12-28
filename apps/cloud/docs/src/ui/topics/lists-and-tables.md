@@ -67,7 +67,7 @@ Tap a row to select it. Tap the round arrow to inspect the person. Close the dia
 
 Choose `Workspace touch` for the whole task, including landscape with a keyboard. Pass `touch={{ menu, back }}` to place navigation at the lower left and `primary` for the current action at the lower right. The workspace adjusts to the visible keyboard area. The app supplies the destinations.
 
-The touch selection bar gives each action a subtle background. Shortcut hints stay hidden even with a trackpad. Escape still clears the selection after closing any open menu or dialog.
+Shortcut hints stay hidden even with a trackpad. Escape still clears the selection after closing any open menu or dialog.
 
 Choose `select.mode="row"` separately on each `Row` or `Table`. Put the detail button in `Row.end` or `Table.rowAction`. In this mode the table uses the row for selection and ignores `open`. Use a regular list for rows with two actions. A listbox option cannot contain another interactive control.
 
