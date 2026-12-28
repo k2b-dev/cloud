@@ -804,7 +804,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   colour, symbol, word): under the lines on the title's text edge; they
   wrap to more lines instead of being cut, on the phone too, and the row
   grows only when they are there.
-- `action` takes one action. For related shortcuts put controls together
+- `action` takes one action. On the phone a two-line row without a time
+  puts it under the text; `actionBeside` keeps it beside both lines at every
+  width, for a list whose every row has a deed of one short word ("Take"). For related shortcuts put controls together
   in `end`. `titleId` lets a control reference the title with `aria-labelledby`.
   `endOnHover` reserves the space and reveals the end on hover or focus.
   It hides on touch. See [row actions](rules.md#before-building-a-screen).
@@ -1656,7 +1658,8 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
   dialog keeps its size when the choice changes. The hidden versions keep their text and are out of the form: a
   required field in one holds nothing up, and its value is not sent. Never put it in a `Field.Row` with `end`: put it
-  below that row, or the button in a row of its own.
+  below that row, or the button in a row of its own. A `List` and the `Bar`
+  below it also stand on its edge, such as the shifts to choose from.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
@@ -1684,13 +1687,16 @@ For mutation outcomes follow [Changes](data.md#changes).
   `set(key, value)` from each control, `changes()` (fields that differ; a
   field changed back is no change), `discard()` and `saved(stored, sent)`
   (a field changed while the save ran keeps its change). `UnsavedBar draft
-  onSave`, last in the form's `Pane`, shows "• **1 change** not saved ·
-  Discard · Save" on a floating bar at the bottom of the pane (across it on the phone)
-  only while something changed. Below 380 px of its pane it breaks into two
-  lines, the count whole across it and the buttons under it at its end, so
-  nothing is cut. While it shows, the pane keeps a room of its
-  own at its bottom and the column ends above it, so it covers no field,
-  scrolled or not, also over a form a `Canvas` draws; it moves nothing.
+  onSave`, last in the form's `Pane`, is a small white pill at the bottom of
+  the pane, there only while something changed: the number in a blue circle
+  ("9999+" from five digits), "changes open · Discard · Save". In a pane below
+  600 px it is as wide as the pane allows, its buttons stand at its right end
+  whatever it counts, and the words wrap between words; below 380 px the
+  buttons stand on a line under them. While it shows, the pane keeps a room of
+  its own at its bottom and the column ends above it, so it covers no field,
+  scrolled or not, also over a form a `Canvas` draws. After a failed save a red
+  sign takes the number's place, the reason stands on lines of its own above
+  the buttons, and what floats around the bar stands clear of its real height.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Try again".
   `saveLabel` names a save that takes a step first ("Preview" for a change
@@ -1700,7 +1706,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   leaving the page with changes asks first. No footer save `Bar` beside it.
   Changes that are not fields of one form (a list of grants saved as a
   whole) pass `changes={{ count, discard, save }}` instead of `draft` and
-  `onSave`; a `save` that throws keeps the bar with the reason. With typed
+  `onSave`; a `save` that throws keeps the bar with the reason. A page that also
+  saves by itself reports that save's failure through `changes.failure` (the
+  reason, until stored or discarded), not with a toast. With typed
   dates or times pass `changes` too and add `pending()` of
   `createTypedFields` to `count`: the draft does not hold refused text. In a
   `Dialog`'s `foot` the bar is docked as the foot's own line, without its
@@ -2609,7 +2617,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
   `dismissible={false}`: a press outside, a swipe and the back gesture do
-  not close it; Escape, the close button and the foot still do.
+  not close it; Escape, the close button and the foot still do. With
+  `dismissible="buttons"` Escape does not either: work is under way in it,
+  such as an event made for a mail.
   `busy` while the main action runs (a base being made): nothing closes the
   dialog, the close button included, so the result (a new page or an error)
   has a place; keep the screen's Cancel disabled as long. Say a failed
@@ -2834,8 +2844,8 @@ spacing and level-three section headings.
   `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
   onClick?, disabled?, busy? }`. The actions on one thing as a floating
   pill at the bottom of a scrolling column, in the middle, on the surface
-  of `UnsavedBar`, with one tinted `primary` and the others without a frame,
-  `keys` ("⌘↵") beside the words. Put it last in a column that scrolls in
+  of `UnsavedBar`, with the words of one `primary` in blue and no filled
+  button, `keys` ("⌘↵") beside the words. Put it last in a column that scrolls in
   its own flex column (a preview): it sticks 16 px above the bottom and
   keeps the room of its own height at the end, so it never covers the last
   line. On the phone it spans the column above the safe area without keys;
@@ -2849,19 +2859,21 @@ spacing and level-three section headings.
   `Button` does; in "…" the reason stands under its words.
   Never put a `SelectionBar` inside a `Dialog`. Put the count in `status` and the actions in `foot`.
   What is chosen in a list or table: the count, its deeds, "…" and
-  "Clear selection" (Escape) on a floating card at the bottom of the pane, in the
-  middle, in the shape of `UnsavedBar` (across the pane on the phone, where
-  the floating main action gives way). Put it last in the `Pane` of the list, also while
+  "Clear selection" (Escape) on a floating pill at the bottom of the pane, in the
+  middle, in the shape of `UnsavedBar` (on the phone the floating main action
+  gives way). The count stands in a blue circle and is read as "5 selected";
+  the `primary` action has blue words, every other one is its symbol with a
+  tooltip. Put it last in the `Pane` of the list, also while
   nothing is chosen: its room stays at the end of the list, so nothing
   moves when it comes. A column of a split fades its end while more lies
   below. While entries are chosen, the column at whose bottom the bar stands
   does not fade, so the bar keeps its colour: the list's own column, or the
   column around the pane or split that holds the list. Deeper nesting, such
   as a split in a split inside a column, still fades the bar.
-  Below 600 px of the pane the actions keep their
-  symbols; what has no room goes into "…" from the end, before `more`. A
-  deed that destroys stands best in `more`, `danger`, and asks first; on the solid
-  bar an action with `danger` keeps the bar's ink and is red in the "…". While
+  Below 600 px of the pane the `primary`
+  action keeps only its symbol too; what has no room goes into "…" from the
+  end, before `more`. A deed that destroys stands best in `more`, `danger`, and
+  asks first; on the bar its symbol is red. While
   an action is busy the views and filters rest in place. Keep the same
   `createCollectionSelection` across views. Its optional `scope` returns the
   confirmed result key and eligible total. Change the key on a filter or
@@ -2872,38 +2884,28 @@ spacing and level-three section headings.
   number and runs the deed on the whole list. Use it in place of
   `StatusRow selection` in a list.
 - The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
-  look in every app, light and dark: the page's primary (`--k2-primary`,
-  blue) with an edge a step darker. Their words, count, dot, symbols and text
-  buttons are white (5.17:1 on the blue); a hover and a line on the bar are
-  reckoned from the blue. The filled action is inverted: white with the blue
-  as its words. The app's colour never reaches a bar. The room from the
-  bar's edge to its controls' surface is the same above, below and at both
-  ends (at the start only where a control leads; a count or statement keeps
-  its text edge), and no group at an end adds room of its own toward the
-  outside. Each is concentric: its radius is that of the button in its
-  corner plus that room. `readFloatingBars` of `@k2b/ui/v2/testing` reads
-  both for an app's own bar.
+  look in every app: a white pill (in dark mode the surface's colour) with a
+  fine edge, a soft shadow and fully round ends, 48 px high (52 on the phone)
+  with controls of 36 px (44 on a touch screen). The number stands on the left
+  in a blue circle, a pill from three digits; it is the only blue area. The
+  main action has blue words and no filled button, hover and pressed are
+  light tints, a failure puts a red sign in the number's place. The app's
+  colour never reaches a bar. The controls are concentric with the bar's
+  ends. `readFloatingBars` of `@k2b/ui/v2/testing` reads both for an app's own
+  bar.
   An app's own floating toolbar (an editor's formatting pill) takes the
-  same look with the class `k2-floatbar`: surface, edge, shadow and the
-  variables `--k2-bar-bg`, `--k2-bar-ink`, `--k2-bar-quiet` and
-  `--k2-bar-bad` for its own controls, light and dark. Its radius stays the
-  app's: `--k2-r-control` for its controls and that plus their inset for
-  the bar; v2 buttons in it are 32 px. Its words take `--k2-bar-ink` in
-  full, a hovered control or a track `--k2-bar-hover` (a ground that keeps
-  the words' contrast), and a pressed control is filled with the ink, as the
-  filled action. An app whose toolbar is always part of its page (an
-  editor's formatting pill) may add `k2-floatbar-plain`: the page's surface
-  with its line as the edge, the float shadow and the page's words, light and
-  dark; the variables follow and its v2 buttons are the page's own. With
-  `k2-floatbar-dock` the bar docks where the app area is
-  narrower than 75rem: the page's surface, words and a line above it, light
-  and dark, and the variables follow. Put it last in a `Pane` (a child of
-  its column, no position of its own): it sticks 22 px above the column's
+  same look with the class `k2-floatbar`; its controls use the page's own
+  colours (`--k2-text`, `--k2-surface`, `--k2-bad`) and have round grounds.
+  An app whose toolbar is always part of its page (an editor's formatting
+  pill) may add `k2-floatbar-plain`: its v2 buttons stay 32 px. With
+  `k2-floatbar-dock` the bar docks where the app area is narrower than
+  75rem: a line above it and square corners. Put it last in a `Pane` (a child
+  of its column, no position of its own): it sticks 22 px above the column's
   bottom in the middle (16 px and the safe area on the phone), and scrolled
   to the end the last row stands whole above it, as with the other bars.
   The floating controls of the v1 PDF viewer carry the class too (zoom,
-  pages and paging arrows), so on a v2 page they wear this look and their
-  v1 buttons its colours; on a v1 page they keep their glass. `Lightbox`
+  pages and paging arrows), so on a v2 page they wear this look; on a v1 page
+  they keep their glass. `Lightbox`
   has no floating controls.
 - `ProgressTray`: `title`, `icon`, `summary`, `progress` (0 to 1), `rows:
   { key, label, mark?, state: "waiting" | "running" | "done" | "failed",

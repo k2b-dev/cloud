@@ -676,11 +676,11 @@ for (const width of [1440, 390]) {
         };
       });
       expect(measured.height).toBe(44);
-      expect(measured.radius).toBe("14px");
+      expect(measured.radius).toBe("999px");
       expect(measured.padding).toBe("6px");
       expect(measured.ground).toBe("rgb(255, 255, 255)");
       expect(measured.controls.length).toBeGreaterThanOrEqual(2);
-      for (const control of measured.controls) expect(control).toEqual([32, "8px"]);
+      for (const control of measured.controls) expect(control).toEqual([32, "999px"]);
       expect(measured.inside).toBe(true);
       // the way on stands clear above it: at the end of a long page, and where the page just fits and never scrolls
       const clearance = async () => {

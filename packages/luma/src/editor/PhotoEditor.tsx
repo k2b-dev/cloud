@@ -4,7 +4,8 @@ import { Editor } from "./Editor";
 import { openingText } from "./errors";
 import { useMessages } from "./messages";
 import { NotSaved } from "./NotSaved";
-import { createPictures, type EditorPhoto, type SavePhoto } from "./pictures";
+import type { EditorPhoto, PhotoKey } from "./photos";
+import { createPictures, type SavePhoto } from "./pictures";
 import { Strip } from "./Strip";
 import { createStripRoom } from "./stripRoom";
 
@@ -18,10 +19,13 @@ export type PhotoEditorHandle = {
 };
 export type PhotoEditorProps = {
   /**
-   * The photos to edit, at least one. The first one is open. With more than one, a strip shows all of them. The list may
-   * change: before a photo leaves it, the editor asks if something would be lost.
+   * The photos to edit, at least one. With more than one, a strip shows all of them. A photo is either there with its file,
+   * or the editor loads it when a person opens it. The list may change: before a photo leaves it, the editor asks if
+   * something would be lost.
    */
   photos: readonly EditorPhoto[];
+  /** The photo that is open first: its `id`, or its `source`. Without it, or if `photos` does not have it, it is the first one. */
+  first?: PhotoKey;
   /**
    * Stores a finished picture. `photo` says which one it is, which need not be the one that is open by then. The editor
    * waits for the promise. If it rejects, the editor shows the message of the error to the person, keeps the edits and
@@ -43,6 +47,7 @@ export const PhotoEditor = (props: PhotoEditorProps) => {
   const pictures = createPictures(
     {
       photos: () => props.photos,
+      first: () => props.first,
       onSave: (...saved) => props.onSave(...saved),
       onKept: (photos) => props.onPhotosKept?.(photos),
     },
@@ -50,6 +55,12 @@ export const PhotoEditor = (props: PhotoEditorProps) => {
   );
   const room = createStripRoom();
   const { shown, mayLeave } = pictures;
+  /** The photo in sight, or what stands there while one loads. */
+  const inSight = createMemo(() => {
+    const { edits, standIn } = shown();
+    if (edits) return { edits };
+    return standIn && { edits: standIn.edits, standIn };
+  });
   const close = async () => {
     if (await mayLeave()) props.onClose?.();
   };
@@ -58,26 +69,27 @@ export const PhotoEditor = (props: PhotoEditorProps) => {
     props.ref?.({ mayLeave });
     // Without a picture nobody measures the bar, so the strip takes the whole width once the place has another one.
     const watch = new ResizeObserver(() => {
-      if (!shown().edits && section.clientWidth !== room.taken().width) room.measure({ left: 0, right: 0, width: 0 });
+      if (!inSight() && section.clientWidth !== room.taken().width) room.measure({ left: 0, right: 0, width: 0 });
     });
     watch.observe(section);
     onCleanup(() => watch.disconnect());
   });
-  const several = () => pictures.sources().length > 1 || props.onAdd !== undefined;
+  const several = () => pictures.keys().length > 1 || props.onAdd !== undefined;
   /** Without a picture in sight, the strip is the way to another one, wherever it has room. Before the first one, nobody needs it. */
-  const wasOpened = createMemo<boolean>((before) => before || (shown().source !== undefined && !shown().opening), false);
-  const hasStrip = () => several() && wasOpened() && (room.beside() || !shown().edits);
-  const name = () => {
-    const { source } = shown();
-    return source && props.photos.find((photo) => photo.source === source)?.name;
-  };
+  const wasOpened = createMemo<boolean>(
+    (before) => before || (shown().key !== undefined && (!shown().opening || inSight() !== undefined)),
+    false,
+  );
+  const hasStrip = () => several() && wasOpened() && (room.beside() || !inSight());
+  const name = () => pictures.find(shown().key)?.name;
 
   return (
     <section ref={section} class="luma" aria-label={name() ? t().editorOf({ name: name()! }) : t().editor}>
-      <Show keyed when={shown().edits}>
-        {(edits) => (
+      <Show when={inSight()}>
+        {(inSight) => (
           <Editor
-            edits={edits}
+            edits={inSight().edits}
+            standIn={inSight().standIn}
             pictures={pictures}
             room={room}
             name={name()}
@@ -88,7 +100,7 @@ export const PhotoEditor = (props: PhotoEditorProps) => {
           />
         )}
       </Show>
-      <Show when={shown().opening}>
+      <Show when={shown().opening && !shown().standIn}>
         <div class="luma-opening" data-over={shown().edits ? "" : undefined} role="status">
           <Text>{t().opening}</Text>
         </div>

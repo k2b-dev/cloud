@@ -93,20 +93,16 @@
   margin: -44px 16px 0;
   padding: 0 6px;
   border: 0;
-  /* concentric: the radius of a 32 px control in its corner and the 6 px around it */
-  border-radius: calc(var(--k2-r-control) + 6px);
+  /* round ends, about the round 32 px control in them and the 6 px around it */
+  border-radius: var(--k2-r-round);
   white-space: nowrap;
   pointer-events: auto;
 }
-/* The plain floating bar of @k2b/ui (`k2-floatbar k2-floatbar-plain` in the markup) gives the surface; its edge here is
-   a control's, a step stronger than a line, as the mockup draws it. */
-:is(.nb-note, .nb-book) .nb-pill.nb-pill.k2b-pill {
-  box-shadow: 0 0 0 1px var(--k2-line-control), var(--k2-float);
-}
-/* its controls in the control radius, also over @k2b/ui's round pill buttons (the same selector, outside its menus) */
+/* The plain floating bar of @k2b/ui (`k2-floatbar k2-floatbar-plain` in the markup) gives the surface and its edge.
+   Its controls are round, so the ground of a hovered, focused or pressed one follows the bar's end. */
 :is(.nb-note, .nb-book) .nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-done),
 :is(.nb-note, .nb-book) .nb-pill .k2b-button:not(.k2b-pill :is([popover], [role="menu"], [role="dialog"]) .k2b-button) {
-  border-radius: var(--k2-r-control);
+  border-radius: var(--k2-r-round);
 }
 /* The bar's own controls: a word or a symbol on the bar, 32 px, 8 px inside. */
 :is(.nb-note, .nb-book) .nb-pill :is(.nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments) {
@@ -120,7 +116,7 @@
   min-width: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--k2-r-control);
+  border-radius: var(--k2-r-round);
   background: none;
   font: var(--k2-t-row);
   font-weight: 500;
@@ -151,7 +147,7 @@
   }
   :scope.nb-pill.nb-pill.nb-pill
     :is(.k2b-button, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments):not(:disabled, [aria-pressed="true"], [aria-expanded="true"]):hover {
-    background: var(--k2-bar-hover);
+    background: color-mix(in srgb, var(--k2-text) 8%, var(--k2-surface));
   }
   :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) {
     background: var(--k2-blue-tint);
@@ -476,10 +472,9 @@
   }
 }
 /* It floats as the note's own bar does (@k2b/ui `k2-floatbar k2-floatbar-plain`): the page's surface with its words,
-   its edge and shadow, not the red surface; the stopped state is its words and its sign, in the bar's own colour for
-   what went wrong. Its 1 px edge becomes room inside it (the edge is the floating bar's ring), so it is as high as the
-   page half beside it, and its words have the type of that half's. Concentric: the radius of its controls and the room
-   around them. */
+   its edge and shadow, not the red surface; the stopped state is its words and its red sign. Its 1 px edge becomes
+   room inside it (the edge is the floating bar's ring), so it is as high as the page half beside it, and its words
+   have the type of that half's. Round ends about round controls, as that half's. */
 .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] :is(.k2b-toolbar__label, .k2b-toolbar__text) {
   font-size: 13px;
 }
@@ -489,26 +484,26 @@
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] {
   border-width: 0;
   padding: calc(var(--k2b-pill-inset) + 1px);
-  border-radius: calc(var(--k2-r-control) + var(--k2b-pill-inset) + 1px);
-  background: var(--k2-bar-bg);
-  color: var(--k2-bar-ink);
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+  color: var(--k2-text);
   box-shadow: 0 0 0 1px var(--k2-line-control), var(--k2-float);
 }
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-toolbar__label i {
-  color: var(--k2-bar-bad);
+  color: var(--k2-bad);
 }
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button {
-  border-radius: var(--k2-r-control);
-  color: var(--k2-bar-ink);
+  border-radius: var(--k2-r-round);
+  color: var(--k2-text);
 }
 .k2b-ui
   .notebooks-editor-toolbar[data-sync-ended]
   .k2b-toolbar[data-variant="floating"][data-tone="danger"]
   .k2b-button:not(:disabled, [aria-disabled="true"]):hover {
-  background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
+  background: color-mix(in srgb, var(--k2-text) 14%, transparent);
 }
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button:focus-visible {
-  outline: 2px solid var(--k2-bar-ink);
+  outline: 2px solid var(--k2-text);
   outline-offset: 2px;
 }
 
