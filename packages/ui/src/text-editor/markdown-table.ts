@@ -4,7 +4,7 @@
  * tables or prose is attempted. Extra and missing body cells remain inspectable.
  */
 import type { ChangeDesc } from "@codemirror/state";
-import { GFM, parser } from "@lezer/markdown";
+import { scanTables, tableIssues } from "./table-scan";
 
 export type Align = "left" | "center" | "right" | null;
 export type Change = { from: number; to: number; insert: string };
@@ -29,7 +29,6 @@ export type Table = {
   columns: number;
 };
 
-const gfm = parser.configure(GFM);
 const index = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const normalizeBreaks = (value: string) => value.replace(/\r\n|[\r\n\u2028\u2029]/g, " ");
 const splitsCharacter = (value: string, at: number): boolean => {
@@ -38,148 +37,14 @@ const splitsCharacter = (value: string, at: number): boolean => {
   return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 };
 
-const parseLine = (text: string, from: number, lineBreak: string): Line => {
-  const pipes: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "\\") i++;
-    else if (text[i] === "|") pipes.push(from + i);
-  }
-  const leadingPipe = pipes[0] === from + text.search(/[^ \t]/);
-  const trailingPipe = pipes.length > (leadingPipe ? 1 : 0) && pipes.at(-1) === from + text.trimEnd().length - 1;
-  const cells: Cell[] = [];
-  let start = leadingPipe ? pipes[0]! + 1 : from;
-  const addCell = (end: number) => {
-    const segment = text.slice(start - from, end - from);
-    const trimmed = segment.trim();
-    const at = start + (trimmed ? segment.length - segment.trimStart().length : Math.min(1, segment.length));
-    cells.push({ from: at, to: at + trimmed.length, text: trimmed });
-  };
-  for (const pipe of leadingPipe ? pipes.slice(1) : pipes) {
-    addCell(pipe);
-    start = pipe + 1;
-  }
-  if (!trailingPipe) addCell(from + text.length);
-  return { from, to: from + text.length, pipes, leadingPipe, trailingPipe, cells, lineBreak };
-};
-
-const alignOf = (text: string): Align =>
-  text.startsWith(":") ? (text.endsWith(":") ? "center" : "left") : text.endsWith(":") ? "right" : null;
-
 /** Only top-level Lezer GFM tables: never code, block quotes, or list items. */
-export const findTables = (doc: string): Table[] => {
-  // GFM requires a pipe. Avoid another whole-document parse on every edit to ordinary prose.
-  if (!doc.includes("|")) return [];
-  const lines: { text: string; from: number; normalizedFrom: number; lineBreak: string }[] = [];
-  let from = 0,
-    normalizedFrom = 0;
-  for (const match of doc.matchAll(/([^\r\n]*)(\r\n|\r|\n|$)/g)) {
-    if (match[0] === "" && from === doc.length) break;
-    const text = match[1]!,
-      lineBreak = match[2]!;
-    lines.push({ text, from, normalizedFrom, lineBreak });
-    from += match[0].length;
-    normalizedFrom += text.length + (lineBreak ? 1 : 0);
-  }
-  if (!lines.length) return [];
-  const lineAt = (pos: number) => {
-    let low = 0,
-      high = lines.length;
-    while (low + 1 < high) {
-      const mid = (low + high) >>> 1;
-      if (lines[mid]!.normalizedFrom <= pos) low = mid;
-      else high = mid;
-    }
-    return low;
-  };
-  const tree = gfm.parse(lines.map((line) => line.text + (line.lineBreak ? "\n" : "")).join(""));
-  const tables: Table[] = [];
-  for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
-    if (node.name !== "Table") continue;
-    const rows = lines.slice(lineAt(node.from), lineAt(node.to) + 1).map((line) => parseLine(line.text, line.from, line.lineBreak));
-    const header = rows[0]!,
-      separator = rows[1];
-    if (!separator) continue;
-    tables.push({
-      from: header.from,
-      to: rows.at(-1)!.to,
-      lines: rows,
-      align: separator.cells.map((cell) => alignOf(cell.text)),
-      columns: header.cells.length,
-    });
-  }
-  return tables;
-};
+export const findTables = (doc: string): Table[] => scanTables(doc).tables;
 
 export const tableAt = (doc: string, pos: number): Table | null =>
   findTables(doc).find((table) => pos >= table.from && pos <= table.to) ?? null;
 
-const DELIMITER = /^[ \t]*\|?([ \t]*:?-+:?[ \t]*\|)+([ \t]*:?-+:?[ \t]*)?$/;
-/**
- * Whether the lines alone leave open that a table needs review: only then the note is worth a parse. It errs on the side
- * of asking the parser.
- */
-const mayNeedReview = (lines: readonly string[]): boolean => {
-  let before: Line | null = null;
-  /** How many columns the header above has, and how many lines framed by pipes stand one after the other. */
-  let columns: number | null = null;
-  let framed = 0;
-  let sound = false;
-  let begins = true;
-  for (const text of lines) {
-    if (!text.trim()) {
-      before = columns = null;
-      framed = 0;
-      sound = false;
-      begins = true;
-      continue;
-    }
-    const line = parseLine(text, 0, "");
-    if (columns !== null && line.cells.length > columns) return true;
-    const delimits = before !== null && DELIMITER.test(text);
-    if (before && delimits) columns = Math.min(columns ?? before.cells.length, before.cells.length);
-    if (line.leadingPipe && line.trailingPipe) {
-      framed++;
-      // The second line of a block is the delimiter of a whole table, or its parser has to say what this is.
-      if (framed === 2) sound = begins && delimits && line.cells.length === before?.cells.length;
-      if (framed >= 2 && !sound) return true;
-    } else {
-      framed = 0;
-      sound = false;
-    }
-    begins = before === null;
-    before = line;
-  }
-  return false;
-};
-
-/**
- * Problems that must stay visible before formatted output is sent. A damaged
- * separator makes GFM fall back to a paragraph: two adjacent pipe-framed rows
- * there still need review. This only inspects top-level paragraph nodes, never
- * code, quotations or lists, and does not repair or rewrite any text.
- */
-export const inspectTableStructure = (doc: string): { extraCells: boolean; missingSeparator: boolean } => {
-  // Both GFM tables and the damaged pipe-framed rows below require a pipe.
-  // Avoid parsing large prose twice on every editor update and mail preview.
-  const normalized = doc.replace(/\r\n?/g, "\n");
-  if (!doc.includes("|") || !mayNeedReview(normalized.split("\n"))) return { extraCells: false, missingSeparator: false };
-  const extraCells = findTables(doc).some((table) => table.lines.some((line) => line.cells.length > table.columns));
-  const tree = gfm.parse(normalized);
-  let missingSeparator = false;
-  for (let node = tree.topNode.firstChild; node && !missingSeparator; node = node.nextSibling) {
-    if (node.name !== "Paragraph") continue;
-    let consecutive = 0;
-    for (const text of normalized.slice(node.from, node.to).split("\n")) {
-      const line = parseLine(text, 0, "");
-      consecutive = line.leadingPipe && line.trailingPipe ? consecutive + 1 : 0;
-      if (consecutive >= 2) {
-        missingSeparator = true;
-        break;
-      }
-    }
-  }
-  return { extraCells, missingSeparator };
-};
+/** Problems that must stay visible before formatted output is sent. This only inspects; it does not repair any text. */
+export const inspectTableStructure = (doc: string): { extraCells: boolean; missingSeparator: boolean } => tableIssues(scanTables(doc));
 export const gridLine = (table: Table, row: number): Line | undefined => (index(row) ? table.lines[row === 0 ? 0 : row + 1] : undefined);
 export const rowCount = (table: Table): number => table.lines.length - 1;
 

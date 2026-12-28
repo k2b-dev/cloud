@@ -146,6 +146,55 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
+  for (const by of ["typed", "written by another person"] as const)
+    test(`a tag with a slash that is ${by} becomes one pill, and its x removes all of it`, async () => {
+      const { page, close } = await open({ doc: "# Costs\n\nWrite here\n\nLast line" });
+      try {
+        const words = " #project/alpha for the kickoff";
+        if (by === "typed") {
+          await page.evaluate(() => window.noteHarness.placeCaret("Write here", "Write here".length));
+          await page.keyboard.type(words);
+        } else
+          await page.evaluate((words) => {
+            for (let at = 0; at < words.length; at++) window.noteHarness.peerType(`Write here${words.slice(0, at)}`, words[at]!);
+          }, words);
+        await page.locator(".cm-line", { hasText: "Last line" }).click();
+        const pill = page.locator(".cm-tag-pill");
+        await playwrightExpect(pill).toHaveText(["#project/alpha"]);
+        expect(await pill.getAttribute("href")).toBe("/app/notebooks/Book01/tags/project%2Falpha");
+        await page.locator(".nb-inline-tag").hover();
+        await page.locator(".cm-tag-remove").click();
+        expect(await text(page)).toBe("# Costs\n\nWrite here for the kickoff\n\nLast line");
+      } finally {
+        await close();
+      }
+    });
+
+  // A valid definition of a link lets the tag below begin an HTML block, and the table in it is only text. An edit in one
+  // line so decides about a table two lines below, which the edited line does not show.
+  for (const [change, link, tag, keys, before, after] of [
+    ["makes a link definition invalid", "[site]: https://example.com", '<a id="costs">', [..." our site"], 0, 1],
+    ["makes a link definition valid", "[a]: /x y", "<br>", ["Backspace", "Backspace"], 1, 0],
+  ] as const)
+    test(`an edit that ${change} above an HTML line changes the table below at once`, async () => {
+      const { page, close } = await open({
+        doc: `# Note\n\n${link}\n${tag}\n| A | B |\n| - | - |\n| 1 | 2 |\n\nLast line`,
+      });
+      try {
+        const tables = page.locator(".k2b-ste-table");
+        await playwrightExpect(page.locator(".cm-line", { hasText: "Last line" })).toBeVisible();
+        await playwrightExpect(tables).toHaveCount(before);
+        await page.evaluate((link) => window.noteHarness.placeCaret(link, link.length), link);
+        for (const key of keys) await page.keyboard.press(key === " " ? "Space" : key);
+        await playwrightExpect(tables).toHaveCount(after);
+        await page.locator(".cm-line", { hasText: "Last line" }).click();
+        await page.keyboard.type(" more");
+        await playwrightExpect(tables).toHaveCount(after);
+      } finally {
+        await close();
+      }
+    });
+
   test("tag actions on touch pick an existing tag, never apply a stale choice and honor lost write access", async () => {
     const doc = "Start\n\n#green #blue\n\nEnd";
     const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 }, colorScheme: "dark" } });
@@ -361,6 +410,37 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.press("ControlOrMeta+Shift+s");
       await waitForText(page, "| ~~Design~~ |");
       expect(await activeCell(page)).toBe("1,0");
+    } finally {
+      await close();
+    }
+  });
+
+  test("a selection keeps its colors in the text, a cell and the source of a table, without a rule for all below the focus", async () => {
+    const { page, close } = await open();
+    try {
+      const color = (selector: string) =>
+        page.evaluate((selector) => {
+          const probe = document.body.appendChild(document.createElement("div"));
+          probe.style.backgroundColor = "Highlight";
+          const highlight = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          const { backgroundColor } = getComputedStyle(document.querySelector(selector)!, "::selection");
+          return backgroundColor === highlight ? "Highlight" : backgroundColor;
+        }, selector);
+      await cell(page, 1, 0).click();
+      await settled(page);
+      expect(await color(".k2b-ste-cell:focus")).toBe("Highlight");
+      expect(await color(".cm-line")).toBe("rgba(0, 0, 0, 0)");
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
+      await page.locator(".k2b-ste-table-source .cm-focused").waitFor();
+      await settled(page);
+      expect(await color(".k2b-ste-table-source .cm-line")).toBe("Highlight");
+      // Such a rule makes the browser style the whole note again whenever the focus leaves the text.
+      const wide = await page.evaluate(() =>
+        [...document.querySelectorAll("style")].flatMap((style) => style.textContent!.match(/^.*:focus ::selection.*$/gm) ?? []),
+      );
+      expect(wide).toEqual([]);
     } finally {
       await close();
     }

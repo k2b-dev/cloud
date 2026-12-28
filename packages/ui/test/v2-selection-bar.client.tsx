@@ -24,6 +24,8 @@ declare global {
     __selStart?: { chosen: number; unsaved: boolean };
     __sel: {
       choose: (count: number) => void;
+      /** A number of its own for the bar, past the rows of this list. */
+      count: (count: number) => void;
       all: () => void;
       words: (long: boolean) => void;
       unsaved: (on: boolean) => void;
@@ -63,6 +65,7 @@ const start = window.__selStart;
 render(() => {
   const [chosen, setChosen] = createSignal<readonly string[]>(rows.slice(0, start?.chosen ?? 0).map((row) => row.id));
   const [everything, setEverything] = createSignal(false);
+  const [number, setNumber] = createSignal<number>();
   const [words, setWords] = createSignal(short);
   const [unsaved, setUnsaved] = createSignal(start?.unsaved ? 1 : 0);
   const [failed, setFailed] = createSignal(false);
@@ -70,7 +73,9 @@ render(() => {
   const [locked, setLocked] = createSignal<{ label?: string; reason?: string }>({});
   const did: string[] = [];
   window.__sel = {
+    count: setNumber,
     choose: (count) => {
+      setNumber(undefined);
       setEverything(false);
       setChosen(rows.slice(0, count).map((row) => row.id));
     },
@@ -155,7 +160,7 @@ render(() => {
       />
       <UnsavedBar changes={{ count: unsaved, discard: () => setUnsaved(0), save: async () => setUnsaved(0) }} />
       <SelectionBar
-        count={chosen().length}
+        count={number() ?? chosen().length}
         all={chosen().length === rows.length ? { total: 312, selected: everything(), onSelect: () => setEverything(true) } : undefined}
         actions={words().map((action, index) => ({
           ...action,

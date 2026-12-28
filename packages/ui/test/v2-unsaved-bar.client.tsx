@@ -10,6 +10,8 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __saveFails?: boolean;
+    /** What a failed save says, a lost connection unless set. */
+    __saveReason?: string;
     /** How long a save takes, 50 ms unless set. */
     __saveMs?: number;
     __saveStepsBack?: boolean;
@@ -69,7 +71,7 @@ render(() => {
             draft={draft}
             onSave={async (value) => {
               await new Promise((done) => setTimeout(done, window.__saveMs ?? 50));
-              if (window.__saveFails) throw new Error("Verbindung unterbrochen.");
+              if (window.__saveFails) throw new Error(window.__saveReason ?? "Verbindung unterbrochen.");
               if (window.__saveStepsBack) return false;
               window.__saves?.push(value);
             }}

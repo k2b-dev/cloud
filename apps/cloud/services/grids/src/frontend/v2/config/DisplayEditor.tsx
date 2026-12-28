@@ -46,8 +46,8 @@ const changesOf = (settings: DisplaySettings, stored: DisplaySettings) => {
  * The tab "Darstellung" of a real table: `DisplayScreen` with its changes saved. The display applies at once and is
  * no schema change; what a record is called is the table's own name for it and goes with a rename of the table.
  *
- * A save that fails keeps what the tab shows, typed words included: Cloud's `UnsavedBar` marks it as not saved, and
- * "Erneut versuchen" sends the newest settings. The next save that succeeds, the bar's or a later change's, takes the
+ * A save that fails keeps what the tab shows, typed words included: Cloud's `UnsavedBar` counts it as open, shows the
+ * reason, and "Erneut versuchen" sends the newest settings. The next save that succeeds, the bar's or a later change's, takes the
  * mark away; "Verwerfen" goes back to what is stored. Leaving the tab right after a change saves it first, and stays
  * here with the bar when that fails.
  */
@@ -62,8 +62,9 @@ export default function DisplayEditor(props: DisplayEditorProps) {
   // the newest settings the person gave, and what the tab shows (Verwerfen sets it back)
   const [latest, setLatest] = createSignal(props.settings);
   const [shown, setShown] = createSignal(props.settings);
-  // a save failed: until one succeeds, what differs from what is stored is marked as not saved
-  const [failed, setFailed] = createSignal(false);
+  // why the last save failed: until one succeeds, the bar counts what differs from what is stored and says why
+  const [failure, setFailure] = createSignal<string>();
+  const failed = () => failure() !== undefined;
 
   const save = async (settings: DisplaySettings) => {
     const display: V2Display = { title: settings.title || null, facts: settings.facts, tiles: settings.tiles, calendar: settings.calendar };
@@ -95,10 +96,13 @@ export default function DisplayEditor(props: DisplayEditorProps) {
     sending++;
     try {
       await saveLatest(latest());
+    } catch (error) {
+      setFailure((error instanceof Error && error.message) || words().saveFailed);
+      throw error;
     } finally {
       sending--;
     }
-    setFailed(false);
+    setFailure(undefined);
   };
   // a change that waits for its save, or is on its way, goes with nobody who leaves: the page changes once it is
   // stored. A failed one has the bar, which asks.
@@ -107,24 +111,23 @@ export default function DisplayEditor(props: DisplayEditorProps) {
     confirm: () =>
       send().then(
         () => true,
-        () => {
-          setFailed(true);
-          return false;
-        },
+        () => false,
       ),
   });
   const changes = {
     count: () => (failed() ? changesOf(latest(), stored()) : 0),
     discard: () => {
       clearTimeout(timer);
-      setFailed(false);
+      setFailure(undefined);
       const back = { ...stored() };
       setLatest(back);
       setShown(back);
       // a save on its way still lands: what is shown now is saved after it
-      if (sending) void send().catch(() => setFailed(true));
+      // the bar shows why, from `failure`
+      if (sending) void send().catch(() => {});
     },
     save: send,
+    failure,
   };
 
   return (
@@ -141,13 +144,13 @@ export default function DisplayEditor(props: DisplayEditorProps) {
               setLatest(settings);
               clearTimeout(timer);
               // a failure shows in the bar alone, which keeps it with the way back; a toast would only repeat it
-              timer = setTimeout(() => void send().catch(() => setFailed(true)), SETTLE_MS);
+              timer = setTimeout(() => void send().catch(() => {}), SETTLE_MS);
             }
           : undefined
       }
       unsaved={
         <Show when={props.editable}>
-          <UnsavedBar changes={changes} saveLabel={words().retry} />
+          <UnsavedBar changes={changes} />
         </Show>
       }
     />

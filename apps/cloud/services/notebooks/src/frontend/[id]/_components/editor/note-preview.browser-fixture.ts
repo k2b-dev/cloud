@@ -675,14 +675,45 @@ export const startNoteServer = async () => {
   return server;
 };
 
+// Shorter than the time of any test, so that the failure names what was missing.
+const SETTLE_LIMIT_MS = 10_000;
 // WebKit resolves `document.fonts.ready` only once the document has loaded, which
 // the held editor script prevents; the font set's status does not wait for it.
 export const settle = (page: Page) =>
-  page.evaluate(async () => {
-    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    while (document.fonts.status !== "loaded") await frame();
-    for (let index = 0; index < 5; index++) await frame();
-  });
+  page.evaluate(async (limit) => {
+    let drawn = 0;
+    const frame = () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => {
+          drawn++;
+          resolve();
+        }),
+      );
+    let over = false;
+    const settled = (async () => {
+      while (!over && document.fonts.status !== "loaded") await frame();
+      for (let index = 0; !over && index < 5; index++) await frame();
+    })();
+    let timer = 0;
+    const late = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => {
+        over = true;
+        // WebKit can keep the set loading without a face that says so: then every face that is not there is named.
+        const absent = [...document.fonts].filter((font) => font.status !== "loaded");
+        const busy = absent.filter((font) => font.status !== "unloaded");
+        const missing = (busy.length ? busy : absent).map((font) => `${font.family} ${font.style} ${font.weight} (${font.status})`);
+        const fonts =
+          document.fonts.status === "loaded" ? "the fonts are loaded" : `fonts still loading: ${missing.join(", ") || "none named"}`;
+        const frames = drawn ? `${drawn} frames drawn` : "the page draws no frames";
+        reject(new Error(`The page did not settle within ${limit} ms: ${fonts}; ${frames}; it is ${document.visibilityState}`));
+      }, limit);
+    });
+    try {
+      await Promise.race([settled, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }, SETTLE_LIMIT_MS);
 export const collectErrors = (page: Page) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
