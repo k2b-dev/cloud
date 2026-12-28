@@ -5,11 +5,37 @@ import { type CloudCliContext, type CloudCliText, cliText } from "@k2b/cloud/cli
 import { cloudRequestError, REQUEST_TIMEOUT_MS, readWithin } from "./cli-request";
 import { pause, retryAfter } from "./cli-wait";
 
+const reasonText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/**
+ * Control characters and those that change the direction of the text. A name may hold them, and a terminal would obey:
+ * break the line, cover what stands there, or hide everything that follows.
+ */
+const UNSEEN = /[\\\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+const WRITTEN: Record<string, string> = { "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+/** Any text as exactly one line that shows all of it. A real backslash is doubled, so it never looks like a written form. */
+export const readableLine = (text: string) =>
+  text.replace(UNSEEN, (character) => {
+    const code = character.charCodeAt(0);
+    return WRITTEN[character] ?? (code < 0x100 ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`);
+  });
+/**
+ * Runs a command whose text output is made of readable lines: whatever it prints or fails with, one call is one line.
+ * JSON escapes such characters itself.
+ */
+export async function inReadableLines(ctx: CloudCliContext, run: (ctx: CloudCliContext) => Promise<void>): Promise<void> {
+  if (ctx.options.output !== "text") return run(ctx);
+  try {
+    await run({ ...ctx, print: (line = "") => ctx.print(readableLine(line)), error: (line) => ctx.error(readableLine(line)) });
+  } catch (error) {
+    const line = readableLine(reasonText(error));
+    throw line === reasonText(error) ? error : new Error(line);
+  }
+}
 export const PARALLEL_TRANSFERS = 4;
 const RETRY_DELAYS_MS = [1_000, 3_000, 10_000] as const;
 
 /** The reason why Cloud refused something, without the status in front. */
-export const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^\d{3} /, "");
+export const reasonOf = (error: unknown) => reasonText(error).replace(/^\d{3} /, "");
 export const statusOf = (error: unknown) => Number(/^(\d{3}) /.exec(error instanceof Error ? error.message : "")?.[1] ?? 0);
 
 /** Every further request would fail the same way, so the command stops instead of naming each remaining file. */
@@ -120,7 +146,9 @@ export function treeProgress(ctx: Pick<CloudCliContext, "options" | "error">, li
   // runtime-timer: progress of one terminal command, cleared with done()
   const timer = setInterval(
     () => {
-      ctx.error(`${tty && shown ? "\x1b[1A\x1b[2K" : ""}${cliText(ctx, line())}`);
+      // The line before is replaced. Only this leaves out `ctx.error`, which shows such characters instead of sending them.
+      if (tty && shown) process.stderr.write("\x1b[1A\x1b[2K");
+      ctx.error(cliText(ctx, line()));
       shown = true;
     },
     tty ? 1_000 : 30_000,

@@ -96,6 +96,10 @@ const texts = {
     en: "the file server does not find it under this name, probably because the name is not UTF-8",
     de: "der Dateiserver findet den Eintrag unter diesem Namen nicht, vermutlich weil der Name nicht UTF-8 ist",
   },
+  notListed: {
+    en: "the file server cannot list it, for example because of a socket, a pipe or a device in it, or because of more than 100,000 entries",
+    de: "der Dateiserver kann den Ordner nicht auflisten, zum Beispiel wegen eines Sockets, einer Pipe oder eines Geräts darin oder wegen mehr als 100.000 Einträgen",
+  },
   several: (entries: number): CloudCliText => ({
     en: `${entries} entries of the storage arrive under this name, probably because names are not UTF-8; only an administrator of the file server can tell them apart`,
     de: `${entries} Einträge der Ablage kommen unter diesem Namen an, vermutlich weil Namen nicht UTF-8 sind; nur wer den Dateiserver verwaltet, kann sie unterscheiden`,
@@ -362,6 +366,10 @@ class TreeSave {
   #reasonFor(path: string, error: unknown): CloudCliText | string {
     return statusOf(error) === 404 && path.slice(path.lastIndexOf("/") + 1).includes(UNREADABLE) ? texts.notUtf8 : reasonOf(error);
   }
+  /** The rest of the storage answers, so an error of the server means this folder and not an outage. */
+  #folderReason(folder: string, error: unknown): CloudCliText | string {
+    return statusOf(error) >= 500 ? texts.notListed : this.#reasonFor(folder, error);
+  }
 
   /** Every folder above an entry is a real one, so a link that lies there never leads out of the target. */
   #inside(path: string): boolean {
@@ -393,7 +401,7 @@ class TreeSave {
         await this.#concernsOnlyOne(broken.error);
         if (folder === "") this.#topUnread = true;
         const extent = broken.begun ? texts.partly : texts.withContent;
-        this.#missingFolder(folder, this.#reasonFor(folder, broken.error), extent, { unread: 1 });
+        this.#missingFolder(folder, this.#folderReason(folder, broken.error), extent, { unread: 1 });
       }
       for (const { item, path, entries } of this.store.listing()) {
         if (entries > 1) {
@@ -600,7 +608,7 @@ class TreeSave {
           this.#missing(path, texts.changed);
         }
       }
-      if (broken) this.#missingFolder(folder, reasonOf(broken.error), texts.notCompared, { unread: 1 });
+      if (broken) this.#missingFolder(folder, this.#folderReason(folder, broken.error), texts.notCompared, { unread: 1 });
       else this.store.looked();
     }
   }

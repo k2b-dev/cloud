@@ -48,7 +48,7 @@ suiteFor(
     await sql`DELETE FROM auth.users WHERE id=${left.user.id}::uuid`;
     const target = newFolder("all");
     const saved = await cloud.script(saveFiles, "work", target);
-    expect(saved.stdout).toEndWith("== Not saved, or not completely:\nSwitched off: freeipa\n");
+    expect(saved.stdout).toEndWith("== Not saved, or not completely:\nSwitched off: freeipa\nThe save is complete.\n");
     expect(saved.exitCode).toBe(0);
     const storages = (await readFile(join(target, "storages.txt"), "utf8")).trimEnd().split("\n");
     expect(storages.map((address) => address.replace(/archive\/.*/, "archive"))).toEqual([
@@ -60,18 +60,24 @@ suiteFor(
     // The later check agrees, until something in the folder is different.
     const crew = join(target, "cloud/groups/crew");
     for (const address of storages)
-      expect(await cloud.script(checkSave, join(target, address))).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+      expect(await cloud.script(checkSave, join(target, address))).toEqual({
+        exitCode: 0,
+        stdout: "The save is complete and unchanged.\n",
+        stderr: "",
+      });
     await writeFile(join(crew, "files/plan.txt"), "anders");
     await writeFile(join(crew, "files/fremd.txt"), "fremd");
     await rm(join(crew, "files/x/y.txt"));
     const check = await cloud.script(checkSave, crew);
     expect(check.exitCode).toBe(1);
+    expect(check.stdout).toEndWith("\nThe save is incomplete, or somebody changed it.\n");
     for (const path of ["./plan.txt", "./fremd.txt", "./x/y.txt"]) expect(check.stdout).toContain(path);
 
     // Without its archive, nothing holds what this account kept.
     await sql`UPDATE filesv2.operations SET state='deleted' WHERE action='archive' AND name='quiet'`;
     const lost = await cloud.script(saveFiles, "work", newFolder("lost"));
     expect(lost.stdout).toContain("Cannot be opened: cloud/users/quiet (retired)\n");
+    expect(lost.stdout).toEndWith("\nThe save is incomplete.\n");
     expect(lost.exitCode).toBe(1);
     await sql`UPDATE filesv2.operations SET state='complete' WHERE action='archive' AND name='quiet'`;
   }, 60_000);
@@ -107,26 +113,15 @@ suiteFor(
     };
     const { fetch: fetchCloud } = cloud;
     const folder = newFolder("busy");
-    let writing = true;
+    // Somebody writes the whole time, so that listings of both folders break off in both looks. The pages set the pace and
+    // not a clock: a folder here has at most eight pages, and one listing in a few comes to its end on any machine.
     const saved = await cloud.intercepting(
-      // The first listing of each folder is certain to break off; the writes every 300 ms go on during the whole save.
-      smallPages(async (page) => (page === 1 || page === 4 ? write() : undefined)),
-      async () => {
-        const writer = (async () => {
-          while (writing) {
-            await write();
-            await Bun.sleep(300);
-          }
-        })();
-        const result = await get("cloud/users/busy:/", folder);
-        writing = false;
-        await writer;
-        return result;
-      },
+      smallPages(async (page) => (page === 1 || page % 9 === 0 ? write() : undefined)),
+      () => get("cloud/users/busy:/", folder),
     );
     expect(saved.stderr).toBe("");
     expect(saved.exitCode).toBe(0);
-    expect(writes).toBeGreaterThan(3);
+    expect(writes).toBeGreaterThan(2);
     expect(sorted(await localTree(join(folder, "files")))).toEqual(sorted(tree));
 
     // Somebody writes after every page: the listing never ends. The command says so, and so does the folder alone.

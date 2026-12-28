@@ -685,6 +685,12 @@ character � for each byte that it cannot read, so several names can arrive as 
 path. Such a problem also holds `entries`, the number of entries behind the path.
 Add these numbers when you count what is missing.
 
+A name with a control character is named, but not saved, because Cloud refuses it.
+The text output shows such characters in a written form, such as `\r`, and a real
+backslash as `\\`. JSON and the list hold the name itself. A socket, a pipe or a
+device makes the file server refuse its whole folder. The page "Save files before an
+update" has the commands that find all of these on the file server.
+
 The file server never lists symbolic links, names with a backslash, names that
 begin with `.fg-` and the name `.filegate`. The command can neither save nor name
 them, also when it exits zero. Say this when you report a save. A file server with

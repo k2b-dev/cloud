@@ -3,8 +3,8 @@ import { FilesError } from "./errors";
 
 export function relativePath(value: string, allowEmpty = true): string {
   if (value === "" && allowEmpty) return "";
-  if (!value || value.includes("\\") || /[\x00-\x1f\x7f]/.test(value) || value.startsWith("/") || value.endsWith("/"))
-    throw new FilesError("invalid_path");
+  if (/[\x00-\x1f\x7f]/.test(value)) throw new FilesError("invalid_path", 400, { text: "control_character" });
+  if (!value || value.includes("\\") || value.startsWith("/") || value.endsWith("/")) throw new FilesError("invalid_path");
   if (value.split("/").some((part) => !part || part === "." || part === ".." || part === ".filegate")) throw new FilesError("invalid_path");
   return value;
 }

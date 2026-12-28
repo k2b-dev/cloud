@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
@@ -7,7 +7,7 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { filesService as service } from "../src/service";
 import { ownFilegate } from "./activity-filegate";
-import { fillStore, pageCommands, pageScript, type SavedCloud, savedCloud } from "./storage-save-fixture";
+import { contentHash, fillStore, pageCommands, pageScript, type SavedCloud, savedCloud } from "./storage-save-fixture";
 
 suiteFor(
   "database",
@@ -53,6 +53,28 @@ suiteFor(
     await cloud?.stop();
     setSystemTime();
   }, 30_000);
+
+  // First, because the script saves every storage that exists by then.
+  test("the script of the page names a storage whose own name Cloud cannot use", async () => {
+    await cloud.newStorage("unindexed");
+    const person = await cloud.person("named");
+    await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
+    const homes = `/data/freeipa/${cloud.prefix}/users`;
+    const script = await pageScript("save-files.sh");
+    await onDisk(`cd ${homes}; mkdir $'alt\\344' $'zz\\nThe save is complete.' gut; printf x > gut/x.txt`);
+    const target = newFolder();
+    const saved = await cloud.script(script, "work", target);
+    expect(saved.exitCode).toBe(1);
+    expect(saved.stdout).toContain("Cannot be opened: cloud/users/alt\uFFFD (missing)\n");
+    expect(saved.stdout).toContain("Cannot be opened: cloud/users/zz\\nThe save is complete. (orphaned)\n");
+    expect(saved.stdout).toEndWith("\nThe save is incomplete.\n");
+    expect(await readFile(join(target, "cloud/users/gut/files/x.txt"), "utf8")).toBe("x");
+    // One of two folders really has this name, so Cloud would open the same one twice.
+    await onDisk(`mkdir ${homes}/$'alt\\357\\277\\275'`);
+    const twice = await cloud.script(script, "work", newFolder());
+    expect(twice.stdout).toContain("Several folders have this name: cloud/users/alt\uFFFD\n");
+    expect(twice.exitCode).toBe(1);
+  }, 60_000);
 
   test("names that are not UTF-8 are counted one by one, and the command of the page finds them", async () => {
     const find = (await pageCommands()).find((command) => command.includes("grep -zavx"))!;
@@ -122,5 +144,83 @@ suiteFor(
       expect(next.exitCode).toBe(1);
       expect(await header(folder)).toMatchObject({ files: 40, missing: 0, extra: 2 });
     });
+  }, 60_000);
+
+  test("no name changes what the terminal shows, and the page tells how to find and rename those that Cloud refuses", async () => {
+    const find = (await pageCommands()).find((command) => command.includes("[[:cntrl:]]"))!;
+    const check = await pageScript("check-save.sh");
+    await onBothRoots("control", async ({ source, place, disk, indexed }) => {
+      const store = storeOf(indexed);
+      await fillStore(store, place, { "a.txt": "a" });
+      await onDisk(`cd ${disk}
+        printf x > $'Icon\\r'; printf x > $'zz\\nThe save is complete.\\n\\x1bP'; printf x > $'\\x1b[32mgrün.txt'; mkdir $'M\\r'
+        chown -R --reference=. ${disk}; chmod -R u+rwX ${disk}`);
+      if (indexed) await store.rebuild();
+      const folder = newFolder();
+      const saved = await get(source, folder);
+      const refused = "The name contains a control character.";
+      const lines = (more: string[]) => [
+        `\\x1b[32mgrün.txt: ${refused}`,
+        `Icon\\r: ${refused}`,
+        `M\\r: ${refused} (the folder with everything in it)`,
+        ...more,
+        `zz\\nThe save is complete.\\n\\x1bP: ${refused}`,
+      ];
+      const output = (named: string[]) =>
+        [
+          `Not as in the storage (${named.length}):`,
+          ...named.map((line) => `  ${line}`),
+          `The save is incomplete. Entries that are not as in the storage: ${named.length}.`,
+          "",
+        ].join("\n");
+      expect(saved.stderr).toBe(output(lines([])));
+      expect(saved.stdout).not.toContain("The save is complete.");
+      expect(saved.exitCode).toBe(1);
+      expect(await header(folder)).toMatchObject({ files: 1, missing: 4, extra: 0 });
+
+      // Local names can hold even more, and the reason of a problem can quote one.
+      await writeFile(join(folder, "files", "fremd-\u202Egpj.exe"), "x");
+      await writeFile(join(folder, "files", "mit\\r.txt"), "x");
+      const more = ["fremd-\\u202egpj.exe", "mit\\\\r.txt"];
+      const named = lines(more.map((name) => `${name}: it lies in the folder, but not in the storage`));
+      const again = await get(source, folder);
+      expect(again.stderr).toBe(output(named));
+      const checked = await cloud.script(check, folder);
+      const shown = checked.stdout.split("\n");
+      expect(shown.slice(0, named.length)).toEqual(named);
+      expect(shown.slice(named.length, -2)).toEqual([
+        `> ${contentHash("x")}  ./${more[0]}`,
+        `> ${contentHash("x")}  ./${more[1]}`,
+        "> folder  ./M\\r",
+      ]);
+      expect(shown.slice(-2)).toEqual(["The save is incomplete, or somebody changed it.", ""]);
+      expect(checked.exitCode).toBe(1);
+
+      // The command of the page prints each one as Bash reads it. Renamed, all of them are saved.
+      const paths = (await onDisk(find.replace("/path/to/storage", disk))).split("\n");
+      expect(paths).toHaveLength(4);
+      await onDisk(paths.map((path, index) => `mv ${path} ${disk}/${index}`).join("\n"));
+      if (indexed) await store.rebuild();
+      const renamed = newFolder();
+      expect(await get(source, renamed)).toMatchObject({ exitCode: 0, stderr: "" });
+      expect(await cloud.script(check, renamed)).toMatchObject({ exitCode: 0, stdout: "The save is complete and unchanged.\n" });
+    });
+  }, 60_000);
+
+  test("a folder that the file server cannot list is named with its cause, and the page finds it", async () => {
+    const find = (await pageCommands()).find((command) => command.includes("-type p"))!;
+    await cloud.newStorage("unindexed");
+    const person = await cloud.person("special");
+    await service.provision(cloud.call(), { area: "cloud", kind: "users", identityId: person.user.id });
+    const place = `${cloud.prefix}/users/special`;
+    await fillStore(cloud.stores.unindexed, place, { "a.txt": "a", "Pipe/b.txt": "b", "Links/c.txt": "c" });
+    await onDisk(`cd /data/freeipa/${place}; mkfifo Pipe/pipe; ln -s nirgends Links/link`);
+    const saved = await get("cloud/users/special:/", newFolder());
+    expect(saved.stderr).toBe(`Not as in the storage (1):
+  Pipe: the file server cannot list it, for example because of a socket, a pipe or a device in it, or because of more than 100,000 entries (the folder with everything in it)
+The save is incomplete. Entries that are not as in the storage: 1.
+`);
+    expect(saved.exitCode).toBe(1);
+    expect(await onDisk(find.replace("/path/to/storage", `/data/freeipa/${place}`))).toBe(`/data/freeipa/${place}/Pipe/pipe`);
   }, 60_000);
 });

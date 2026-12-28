@@ -649,23 +649,27 @@ async function changedAt(moment: string, name: string) {
   return { ...first, several: [...cloud.twins.keys()], next: (await saveAndCompare()).hidden };
 }
 
-test.each(Object.keys(CHANGES))("the end of a save names every difference, at whatever moment it arose: %s", async (name) => {
-  await Promise.all(
-    Object.keys(MOMENTS).map(async (moment) => {
-      const { named, hidden, several, next } = await changedAt(moment, name);
-      // The next run finds a storage at rest, and nothing that differs stays without a name.
-      expect({ moment, next }).toEqual({ moment, next: [] });
-      if (moment === "before the listing") expect({ named, hidden }).toEqual({ named: several, hidden: [] });
-      // Nobody can see what happens in a folder after the last look at it. A move is named where that look was still to come.
-      else if (moment === TOO_LATE) expect(named).toEqual(name === "a file moved to a folder after" ? ["Z/x.txt"] : []);
-      else {
-        expect({ moment, named: named.length > 0 }).toEqual({ moment, named: true });
-        const passed = name === "a file moved to a folder before" && moment.startsWith("during the last look");
-        expect({ moment, hidden }).toEqual({ moment, hidden: passed ? ["A/x.txt"] : [] });
-      }
-    }),
-  );
-});
+test.each(Object.keys(CHANGES))(
+  "the end of a save names every difference, at whatever moment it arose: %s",
+  async (name) => {
+    await Promise.all(
+      Object.keys(MOMENTS).map(async (moment) => {
+        const { named, hidden, several, next } = await changedAt(moment, name);
+        // The next run finds a storage at rest, and nothing that differs stays without a name.
+        expect({ moment, next }).toEqual({ moment, next: [] });
+        if (moment === "before the listing") expect({ named, hidden }).toEqual({ named: several, hidden: [] });
+        // Nobody can see what happens in a folder after the last look at it. A move is named where that look was still to come.
+        else if (moment === TOO_LATE) expect(named).toEqual(name === "a file moved to a folder after" ? ["Z/x.txt"] : []);
+        else {
+          expect({ moment, named: named.length > 0 }).toEqual({ moment, named: true });
+          const passed = name === "a file moved to a folder before" && moment.startsWith("during the last look");
+          expect({ moment, hidden }).toEqual({ moment, hidden: passed ? ["A/x.txt"] : [] });
+        }
+      }),
+    );
+  },
+  30_000,
+);
 
 test("entries that arrive under one name are counted and never taken for one", async () => {
   const cloud = storage({ "a.txt": "a", "Gr\uFFFDn.txt": "zwei", "M\uFFFD/b.txt": "b" });

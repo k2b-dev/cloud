@@ -14,6 +14,7 @@ import { z } from "zod";
 import type { ApiType } from "./api";
 import { CliAddressError, parseAdminAddress } from "./cli-address";
 import { downloadFile } from "./cli-download";
+import { inReadableLines } from "./cli-tree-common";
 import { saveTree } from "./cli-tree-get";
 import {
   type AdminBrowseResult,
@@ -590,8 +591,8 @@ export function adminCommands(locale?: string) {
         de: "Eine Datei oder mit --recursive eine ganze Ablage sichern",
       }),
       description: t({
-        en: "With --recursive the folder receives the tree in files/ and list.jsonl with path, size and SHA-256 of every file and with every folder. Nothing is overwritten. Everything in which the folder differs from the storage is named at the end, and the command then ends with an error. Run it again to save only what is missing. Files and folders keep their dates. Earlier versions, trash, shares, public links, permissions, favorites and tags are not saved. The file server never lists symbolic links, names with a backslash, names that begin with .fg- and the name .filegate. With an index it does not list files that were put there without Cloud after the index was built. The command cannot save or name any of these. A name that is not UTF-8 is named, but not saved. Several such names can look the same; the command then says how many entries share the name.",
-        de: "Mit --recursive erhält der Ordner den Baum in files/ und list.jsonl mit Pfad, Größe und SHA-256 jeder Datei und mit jedem Ordner. Nichts wird überschrieben. Jede Abweichung des Ordners von der Ablage wird am Ende genannt, und der Befehl endet dann mit einem Fehler. Ein neuer Lauf sichert nur, was fehlt. Dateien und Ordner behalten ihr Datum. Frühere Versionen, Papierkorb, Freigaben, öffentliche Links, Berechtigungen, Favoriten und Tags werden nicht gesichert. Der Dateiserver listet symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang und den Namen .filegate nie auf. Mit Index listet er auch Dateien nicht auf, die nach dessen Aufbau ohne Cloud dort abgelegt wurden. All das kann der Befehl weder sichern noch nennen. Ein Name, der nicht UTF-8 ist, wird genannt, aber nicht gesichert. Mehrere solche Namen können gleich aussehen; der Befehl sagt dann, wie viele Einträge sich den Namen teilen.",
+        en: "With --recursive the folder receives the tree in files/ and list.jsonl with path, size and SHA-256 of every file and with every folder. Nothing is overwritten. Everything in which the folder differs from the storage is named at the end, and the command then ends with an error. Run it again to save only what is missing. Files and folders keep their dates. Earlier versions, trash, shares, public links, permissions, favorites and tags are not saved. The file server never lists symbolic links, names with a backslash, names that begin with .fg- and the name .filegate. With an index it does not list files that were put there without Cloud after the index was built. The command cannot save or name any of these. A name that is not UTF-8 is named, but not saved. Several such names can look the same; the command then says how many entries share the name. A name with a control character is named too, but not saved. The text output shows such characters in a written form, such as \\r.",
+        de: "Mit --recursive erhält der Ordner den Baum in files/ und list.jsonl mit Pfad, Größe und SHA-256 jeder Datei und mit jedem Ordner. Nichts wird überschrieben. Jede Abweichung des Ordners von der Ablage wird am Ende genannt, und der Befehl endet dann mit einem Fehler. Ein neuer Lauf sichert nur, was fehlt. Dateien und Ordner behalten ihr Datum. Frühere Versionen, Papierkorb, Freigaben, öffentliche Links, Berechtigungen, Favoriten und Tags werden nicht gesichert. Der Dateiserver listet symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang und den Namen .filegate nie auf. Mit Index listet er auch Dateien nicht auf, die nach dessen Aufbau ohne Cloud dort abgelegt wurden. All das kann der Befehl weder sichern noch nennen. Ein Name, der nicht UTF-8 ist, wird genannt, aber nicht gesichert. Mehrere solche Namen können gleich aussehen; der Befehl sagt dann, wie viele Einträge sich den Namen teilen. Auch ein Name mit einem Steuerzeichen wird genannt, aber nicht gesichert. Die Textausgabe zeigt solche Zeichen ausgeschrieben, etwa als \\r.",
       }),
       args: {
         file: entry,
@@ -615,53 +616,57 @@ export function adminCommands(locale?: string) {
         "cld filesv2 admin files get cloud/machines/<account-id>:/ ./save/scanner --recursive",
         "cld filesv2 admin files get cloud/archive/<archive-id>:/ ./save/archive --recursive",
       ],
-      async run({ ctx, args, flags }) {
-        const { locator, path } = address(args.file);
-        if (!flags.recursive) {
-          const value = await downloadFile(ctx, args.local, async (signal) =>
-            ctx.readJson<DownloadLease>(await api(ctx).admin.download.$post({ json: { ...locator, path } }, { init: { signal } })),
-          );
-          if (!printStructured(ctx, value)) ctx.print(`${t({ en: "Saved", de: "Gespeichert" })}: ${value.path} (${value.bytes} bytes)`);
-          return;
-        }
-        const source = `${args.file.replace(/:.*$/s, "")}:/${path}`;
-        const saved = await saveTree(ctx, { locator, path, source, output: args.local });
-        const different = saved.problems.reduce((sum, problem) => sum + (problem.entries ?? 1), 0);
-        if (!printStructured(ctx, saved)) {
-          if (different) {
-            ctx.error(`${t({ en: "Not as in the storage", de: "Nicht wie in der Ablage" })} (${different}):`);
-            for (const problem of saved.problems) ctx.error(`  ${problem.path}: ${problem.reason}`);
+      run: ({ ctx: raw, args, flags }) =>
+        inReadableLines(raw, async (ctx) => {
+          const { locator, path } = address(args.file);
+          if (!flags.recursive) {
+            const value = await downloadFile(ctx, args.local, async (signal) =>
+              ctx.readJson<DownloadLease>(await api(ctx).admin.download.$post({ json: { ...locator, path } }, { init: { signal } })),
+            );
+            if (!printStructured(ctx, value)) ctx.print(`${t({ en: "Saved", de: "Gespeichert" })}: ${value.path} (${value.bytes} bytes)`);
+            return;
           }
-          const size = `${(saved.bytes / 1024 ** 2).toFixed(1)} MiB`;
-          ctx.print(
-            t({
-              en: `Saved in ${saved.folder}\nFiles: ${saved.files} (${size}), complete before this run: ${saved.kept}\nFolders: ${saved.folders}\nList: ${saved.list}`,
-              de: `Gesichert in ${saved.folder}\nDateien: ${saved.files} (${size}), schon vor diesem Lauf vollständig: ${saved.kept}\nOrdner: ${saved.folders}\nListe: ${saved.list}`,
-            }),
-          );
-          if (saved.trashLeftOut)
+          const source = `${args.file.replace(/:.*$/s, "")}:/${path}`;
+          const saved = await saveTree(ctx, { locator, path, source, output: args.local });
+          const different = saved.problems.reduce((sum, problem) => sum + (problem.entries ?? 1), 0);
+          if (!printStructured(ctx, saved)) {
+            if (different) {
+              ctx.error(`${t({ en: "Not as in the storage", de: "Nicht wie in der Ablage" })} (${different}):`);
+              for (const problem of saved.problems) ctx.error(`  ${problem.path}: ${problem.reason}`);
+            }
+            const files = `${saved.files} (${(saved.bytes / 1024 ** 2).toFixed(1)} MiB)`;
+            ctx.print(`${t({ en: "Saved in", de: "Gesichert in" })} ${saved.folder}`);
             ctx.print(
               t({
-                en: "The trash of this storage is not part of the save.",
-                de: "Der Papierkorb dieser Ablage gehört nicht zur Sicherung.",
+                en: `Files: ${files}, complete before this run: ${saved.kept}`,
+                de: `Dateien: ${files}, schon vor diesem Lauf vollständig: ${saved.kept}`,
               }),
             );
-          ctx.print(
-            t({
-              en: "Never saved and never named, because the file server does not list them: symbolic links, names with a backslash, names that begin with .fg-, the name .filegate and, with an index, files that were put there without Cloud after the index was built.",
-              de: "Nie gesichert und nie genannt, weil der Dateiserver sie nicht auflistet: symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang, der Name .filegate und, mit Index, Dateien, die nach dessen Aufbau ohne Cloud dort abgelegt wurden.",
-            }),
-          );
-        }
-        if (different)
-          throw new Error(
-            t({
-              en: `The save is incomplete. Entries that are not as in the storage: ${different}.`,
-              de: `Die Sicherung ist unvollständig. Einträge, die nicht wie in der Ablage sind: ${different}.`,
-            }),
-          );
-        if (ctx.options.output === "text") ctx.print(t({ en: "The save is complete.", de: "Die Sicherung ist vollständig." }));
-      },
+            ctx.print(`${t({ en: "Folders", de: "Ordner" })}: ${saved.folders}`);
+            ctx.print(`${t({ en: "List", de: "Liste" })}: ${saved.list}`);
+            if (saved.trashLeftOut)
+              ctx.print(
+                t({
+                  en: "The trash of this storage is not part of the save.",
+                  de: "Der Papierkorb dieser Ablage gehört nicht zur Sicherung.",
+                }),
+              );
+            ctx.print(
+              t({
+                en: "Never saved and never named, because the file server does not list them: symbolic links, names with a backslash, names that begin with .fg-, the name .filegate and, with an index, files that were put there without Cloud after the index was built.",
+                de: "Nie gesichert und nie genannt, weil der Dateiserver sie nicht auflistet: symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang, der Name .filegate und, mit Index, Dateien, die nach dessen Aufbau ohne Cloud dort abgelegt wurden.",
+              }),
+            );
+          }
+          if (different)
+            throw new Error(
+              t({
+                en: `The save is incomplete. Entries that are not as in the storage: ${different}.`,
+                de: `Die Sicherung ist unvollständig. Einträge, die nicht wie in der Ablage sind: ${different}.`,
+              }),
+            );
+          if (ctx.options.output === "text") ctx.print(t({ en: "The save is complete.", de: "Die Sicherung ist vollständig." }));
+        }),
     }),
     command("admin files rm", {
       summary: t({ en: "Permanently delete a file or folder", de: "Eine Datei oder einen Ordner endgültig löschen" }),

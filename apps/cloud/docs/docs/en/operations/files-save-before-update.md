@@ -61,6 +61,10 @@ For the last kind, rebuild the index before the save. The new index has these fi
 cld --profile work filesv2 admin root rebuild --storage cloud --yes
 ```
 
+If the rebuild fails, look for the files in
+[Folders that the file server cannot list](#folders-that-the-file-server-cannot-list).
+One of them anywhere on the file server stops it.
+
 With `managed: false` in the configuration of the file server, a change that keeps
 both the size and the date of a file is invisible too. Ordinary programs give a
 changed file a new date.
@@ -75,11 +79,56 @@ administrator of the file server can tell them apart. To find them, run this
 command **on the file server**:
 
 ```bash
-find /path/to/storage -print0 | LC_ALL=C.UTF-8 grep -zavx '.*' | tr '\0' '\n'
+find /path/to/storage -print0 | LC_ALL=C.UTF-8 grep -zavx '.*' \
+  | xargs -0 -r ls -1d --quoting-style=shell-escape
 ```
 
-Rename these entries on the file server and run the save again, or copy them
-yourself into a folder of their own beside the save.
+It prints each path as Bash reads it, so you can copy it into the next command:
+
+```bash
+mv '/path/to/storage/Gr'$'\374''n.txt' /path/to/storage/Grün.txt
+```
+
+Rename these entries and run the save again. It then ends without an error. If you
+cannot rename them, copy them yourself into a folder of their own beside the save.
+
+### Names with control characters
+
+A name can hold a character that no one sees, such as a line break. A folder from
+macOS with its own icon holds a file named `Icon` with a carriage return at the end.
+Cloud refuses such names, so the command names the entry with the reason "The name
+contains a control character", but cannot save it.
+
+The command shows these characters in a written form: `\r` and `\n` for the ends of
+a line, `\x1b` for the escape character. A real backslash is shown as `\\`. The list
+and `--json` hold the name itself.
+
+To find these entries, run this command **on the file server**:
+
+```bash
+LC_ALL=C find /path/to/storage -name '*[[:cntrl:]]*' -print0 \
+  | xargs -0 -r ls -1d --quoting-style=shell-escape
+```
+
+Rename them as above and run the save again. It then ends without an error. An
+`Icon` file only holds the picture of its folder. You can also delete it.
+
+### Folders that the file server cannot list
+
+A socket, a pipe or a device makes its whole folder unreadable for Cloud. Programs
+leave such files in home directories. On a file server without an index, a folder
+with more than 100,000 entries cannot be listed either. The command names the
+folder and saves nothing from it. If it is the top folder of the storage, the
+command stops with "Storage is currently unavailable" and saves nothing.
+
+To find the files, run this command **on the file server**:
+
+```bash
+find /path/to/storage \( -type s -o -type p -o -type b -o -type c \)
+```
+
+They hold no content that a save could keep. Stop the program that uses them, delete
+them, and run the save again. Split a folder that is too large.
 
 ## Before you start
 
@@ -158,6 +207,18 @@ profile=$1
 target=$2
 mkdir -p "$target"
 : > "$target/not-saved.txt"
+# The last line always says how it ended, also when the script stops early.
+result="The save is incomplete. The script stopped early."
+trap 'echo "$result"' EXIT
+# Shows control characters in a written form, so no name can change what the terminal shows.
+readable='def hex($n): . as $code | reduce range($n) as $_ ({rest: $code, text: ""};
+    (.rest % 16) as $digit
+    | {rest: ((.rest - $digit) / 16), text: ("0123456789abcdef"[$digit:$digit + 1] + .text)}) | .text;
+  def readable: explode | map(
+    if . == 92 then "\\\\" elif . == 10 then "\\n" elif . == 13 then "\\r" elif . == 9 then "\\t"
+    elif . < 32 or (. >= 127 and . <= 159) then "\\x" + hex(2)
+    elif . == 1564 or . == 8206 or . == 8207 or (. >= 8232 and . <= 8238) or (. >= 8294 and . <= 8297)
+    then "\\u" + hex(4) else [.] | implode end) | join("");'
 
 listing() {
   local page next=""
@@ -193,18 +254,21 @@ for storage in cloud freeipa; do
   jq -r --arg place "$storage/archive" '"\($place)/\(.id)"' <<<"$archives"
   for kind in users groups; do
     items=$(pages inventory --storage "$storage" --kind "$kind")
-    jq -r --arg place "$storage/$kind" \
-      'select(.actions.browse) | "\($place)/\(.name)"' <<<"$items"
+    jq -r --arg place "$storage/$kind" "$readable"'
+      select(.actions.browse and .name == (.name | readable)) | "\($place)/\(.name)"' <<<"$items"
     # An archived storage leaves its name behind with nothing in it. Its archive is saved instead.
     jq -r --arg place "$storage/$kind" --arg kind "$kind" --slurpfile archives <(echo "$archives") \
-      'select((.actions.browse | not) and .status != "missing") | .name as $name
+      "$readable"'select((.actions.browse and .name == (.name | readable)) | not)
+       # Without an account, the row is a folder on the file server, also if Cloud does not find it by its name.
+       | select(.status != "missing" or .identityId == null) | .name as $name
        | select((.status == "retired" and .uid == null
            and any($archives[]; .kind == $kind and .name == $name)) | not)
-       | "Cannot be opened: \($place)/\($name) (\(.status))"' <<<"$items" >> "$target/not-saved.txt"
+       | "Cannot be opened: \($place)/\($name | readable) (\(.status))"' <<<"$items" >> "$target/not-saved.txt"
   done
 done > "$target/storages.txt"
 items=$(pages inventory --kind machines)
 jq -r '.address' <<<"$items" >> "$target/storages.txt"
+sort "$target/storages.txt" | uniq -d | sed 's/^/Several folders have this name: /' >> "$target/not-saved.txt"
 
 failed=0
 while read -r address; do
@@ -212,9 +276,10 @@ while read -r address; do
   cld --profile "$profile" filesv2 admin files get "$address:/" "$target/$address" \
     --recursive < /dev/null || { echo "Incomplete: $address" >> "$target/not-saved.txt"; failed=1; }
 done < "$target/storages.txt"
-if grep -q "^Cannot be opened" "$target/not-saved.txt"; then failed=1; fi
+if grep -q "^Cannot be opened\|^Several folders" "$target/not-saved.txt"; then failed=1; fi
 echo "== Not saved, or not completely:"
 cat "$target/not-saved.txt"
+if [ "$failed" = 0 ]; then result="The save is complete."; else result="The save is incomplete."; fi
 exit "$failed"
 ```
 
@@ -224,13 +289,20 @@ that somebody creates later.
 If the script ends before it saves the first storage, a listing failed. Correct
 the reason it prints and start again.
 
-At the end the script prints `not-saved.txt`:
+At the end the script prints `not-saved.txt` and, as its last line, whether the save is
+complete:
 
 - `Incomplete`: `cld` named entries of this storage above. See
   [When an entry is named](#when-an-entry-is-named).
 - `Cannot be opened`: Cloud knows the storage, but cannot open it. Look at it in
   the Files administration. With `retired`, the storage has neither a folder nor an
-  archive. That is right only if somebody deleted it on purpose.
+  archive. That is right only if somebody deleted it on purpose. With `missing` or
+  `orphaned`, a folder without an account lies on the file server, and its name is
+  [not UTF-8](#names-that-are-not-utf-8) or holds a
+  [control character](#names-with-control-characters). Rename it there.
+- `Several folders have this name`: their names are
+  [not UTF-8](#names-that-are-not-utf-8) and look the same. Rename them on the file
+  server.
 - `Switched off`: this area is off in the settings of Files, so nothing of it is
   saved. For `freeipa` that is right if your Cloud never used it. If it did, its
   files can still lie on the file server. Switch the area on to save them.
@@ -255,25 +327,46 @@ list itself names as missing.
 #!/usr/bin/env bash
 # Usage: ./check-save.sh <folder of one save>
 set -euo pipefail
+# The last line always says how it ended, also when the script stops early.
+result="The save could not be checked."
+trap 'echo "$result"' EXIT
+# Shows control characters in a written form, so no name can change what the terminal shows.
+readable='def hex($n): . as $code | reduce range($n) as $_ ({rest: $code, text: ""};
+    (.rest % 16) as $digit
+    | {rest: ((.rest - $digit) / 16), text: ("0123456789abcdef"[$digit:$digit + 1] + .text)}) | .text;
+  def readable: explode | map(
+    if . == 92 then "\\\\" elif . == 10 then "\\n" elif . == 13 then "\\r" elif . == 9 then "\\t"
+    elif . < 32 or (. >= 127 and . <= 159) then "\\x" + hex(2)
+    elif . == 1564 or . == 8206 or . == 8207 or (. >= 8232 and . <= 8238) or (. >= 8294 and . <= 8297)
+    then "\\u" + hex(4) else [.] | implode end) | join("");'
 cd "$1/files"
-problems=$(jq -r 'select(.type == "missing" or .type == "extra") | "\(.path): \(.reason)"' ../list.jsonl)
-[ -z "$problems" ] || echo "$problems"
-# One line for each entry: "folder" or the SHA-256, and the path.
+export LC_ALL=C
+problems=$(jq -r "$readable"'select(.type == "missing" or .type == "extra")
+  | "\(.path): \(.reason)" | readable' ../list.jsonl)
+# One entry each: "folder" or the SHA-256, and the path. A NUL ends it, because a name can hold a line break.
 listed() {
   jq -j 'select(.type == "file" or .type == "folder")
-    | "\(.sha256 // "folder")  ./\(.path)\u0000"' ../list.jsonl | sort -z | tr '\0' '\n'
+    | "\(.sha256 // "folder")  ./\(.path)\u0000"' ../list.jsonl | sort -z
 }
 found() {
   { find . -mindepth 1 -type d -printf 'folder  %p\0'
-    find . ! -type d -print0 | xargs -0 -r sha256sum --zero; } | sort -z | tr '\0' '\n'
+    find . ! -type d -print0 | xargs -0 -r sha256sum --zero; } | sort -z
 }
-diff <(listed) <(found)
-[ -z "$problems" ]
+differences=$(comm -z -3 --output-delimiter='>' <(listed) <(found) | jq -Rrs "$readable"'
+  split("\u0000")[] | select(. != "")
+  | if startswith(">") then "> " + .[1:] else "< " + . end | readable')
+[ -z "$problems" ] || printf '%s\n' "$problems"
+[ -z "$differences" ] || printf '%s\n' "$differences"
+if [ -n "$problems$differences" ]; then
+  result="The save is incomplete, or somebody changed it."
+  exit 1
+fi
+result="The save is complete and unchanged."
 ```
 
-It prints nothing and ends with exit code 0 if the save is complete and unchanged.
-Otherwise a line with `<` is an entry from the list, and a line with `>` is one in
-the folder. It needs Bash, `jq` and the usual tools of a Linux computer.
+Its last line says whether the save is complete and unchanged. Only then the exit code
+is 0. Above it, a line with `<` is an entry from the list, and a line with `>` is one
+in the folder. It needs Bash, `jq` and the usual tools of a Linux computer.
 
 In the Files administration, the history shows every downloaded file with your
 name.
@@ -291,9 +384,11 @@ again in every run, so run it again after you removed the cause.
 | The folder already holds a different file | The file changed in the storage after an earlier save. The local file stays as it is. Save into a new folder, or move the local file away and run the command again. |
 | It is no longer in the storage, but still in the folder | It was deleted or moved in the storage after it was saved, in this run or an earlier one. The local file stays, because it can be the last copy. Save into a new folder if you need the current state. |
 | Several entries arrive under this name, or the file server does not find it under this name | See [Names that are not UTF-8](#names-that-are-not-utf-8). |
+| The name contains a control character | See [Names with control characters](#names-with-control-characters). |
+| The file server cannot list it, or "Storage is currently unavailable" for one storage only | See [Folders that the file server cannot list](#folders-that-the-file-server-cannot-list). |
 | It lies in the folder, but not in the storage | Somebody put it there. Move it away. |
 | This computer takes the name for the same as another one | Save to a Linux disk, or rename one of the two in the storage. |
-| This computer cannot store the name | Save to a Linux disk, or shorten the name in the storage. |
+| This computer cannot store the name | Save to a Linux disk, or shorten the name in the storage. A whole path can have at most 4,096 bytes on a Linux disk, together with the folder of the save. For a longer one, save a folder deeper in the storage by itself. |
 | Something else already lies at this place | Save into a new folder. |
 | The file server broke off the listing again and again | People changed files the whole time. Run the command again when they are done. [Maintenance mode](/en/docs/operations/maintenance-mode) does not help here, because it also stops `cld`. |
 | The folder was saved, but not compared with the storage again | Run the same command again. |
