@@ -324,6 +324,8 @@ test("a failed Linux filter read replaces the previous source until retry succee
     release = async () => {};
     await failed.waitFor({ state: "detached" });
     await page.locator("table tbody tr").first().waitFor();
+    // A loading row counts as a row. A page left while it reads sends one more read, which the next test would count.
+    await page.waitForFunction(() => document.querySelector('table[aria-busy="true"]') === null);
     expect(reads).toBe(2);
   } finally {
     await release();
