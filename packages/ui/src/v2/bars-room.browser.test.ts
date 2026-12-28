@@ -152,6 +152,7 @@ test("a press shows on the main action, darker than under the pointer", async ()
     const save = page.locator(".k2-unsaved").getByRole("button", { name: "Speichern" });
     const ground = async () => {
       await page.waitForTimeout(400);
+      // settled: the wait above outlasts the ground's transition
       return save.evaluate((element) => getComputedStyle(element).backgroundColor);
     };
     await save.hover();
