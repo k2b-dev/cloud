@@ -359,16 +359,17 @@ const markdownOf = async (page: Page) => {
   return (await editorLines(page)).join("\n");
 };
 /** What the note says after a person did something in it before it took input, while another person saved `saved`. */
-const written = async (moment: (typeof MOMENTS)[number], act: (page: Page) => Promise<void>, saved = WARE) => {
+const written = async (moment: (typeof MOMENTS)[number], act: (page: Page) => Promise<void>, saved?: string, given = WARE) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
   const errors = collectErrors(page);
   try {
-    serverState.given = WARE;
+    serverState.given = given;
     const { takeOver, read } = await openHeld(page, "given&parity");
-    serverState.snapshot = snapshot(saved);
+    serverState.snapshot = snapshot(saved ?? given);
     if (moment !== MOMENTS[0]) await takeOver();
     await settle(page);
     await act(page);
+    expect(await page.locator(FIELD).count()).toBe(1);
     if (moment === MOMENTS[0]) await takeOver();
     read();
     await page.locator(WRITABLE).waitFor();
@@ -578,6 +579,171 @@ for (const [what, act, expected, saved] of CASES)
     expect(editor).toBe(expected());
   }, 30_000);
 
+/** Copies a text on another page and pastes it here, with the browser's own keys. */
+const paste = async (page: Page, text: string) => {
+  const other = await browser.newPage();
+  try {
+    await other.setContent("<textarea></textarea>");
+    await other.locator("textarea").fill(text);
+    await press(other, "ControlOrMeta+a", "ControlOrMeta+c");
+  } finally {
+    await other.close();
+  }
+  await page.keyboard.press("ControlOrMeta+v");
+};
+const NOTICE = ":::info\nIm Kasten steht etwas.\n:::";
+const DATA = ":::data\nbudget: 5000\n\nlimit: 3\n:::";
+const CODE = "```js\nconst a = 1;\n\nconst b = 2;\n```";
+const inNotice = (before: string, after: string, text: string) => async (page: Page) => {
+  await clickBefore(page, before, after);
+  await page.keyboard.type(text);
+};
+const note = (...blocks: string[]) => ["# Kopf Wort", "Eingang der Ware am Montag.", ...blocks, "Letzte Zeile."].join("\n\n");
+const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void>, expected: string, saved?: string][] = [
+  ...(
+    [
+      ["a data block with an empty line", DATA],
+      ["a code block with an empty line", CODE],
+      ["a named data block", `@zahlen\n${DATA}`],
+      ["a list", "- Eins\n\n- Zwei"],
+    ] as const
+  ).flatMap(([what, block]) =>
+    (["\n", "\n\n"] as const).map((gap): (typeof IN_BLOCKS)[number] => [
+      `a notice ${gap === "\n" ? "directly " : ""}before ${what}`,
+      note(`${NOTICE}${gap}${block}`),
+      inNotice("Im Kasten ", "steht", "Hallo du"),
+      note(NOTICE, "Hallo du", block),
+    ]),
+  ),
+  [
+    "a data block at the end of the note",
+    `# Kopf\n\n${NOTICE}\n\n${DATA}`,
+    inNotice("B", "udget", "Hallo du"),
+    `# Kopf\n\n${NOTICE}\n\n${DATA}\n\nHallo du`,
+  ],
+  [
+    "the name of a table",
+    note(NOTICE, "@preise", "| A | B |\n| --- | --- |\n| 1 | 2 |"),
+    inNotice("pre", "ise", "Hallo du"),
+    note(NOTICE, "@preise", "| A | B |\n| --- | --- |\n| 1 | 2 |", "Hallo du"),
+  ],
+  [
+    "a line of code that is gone",
+    note(NOTICE, "```js\nconst a = 1;\nconst c = 3;\n\nconst b = 2;\n```"),
+    inNotice("const ", "c = 3", "Hallo du"),
+    note(NOTICE, CODE, "Hallo du"),
+    note(NOTICE, CODE),
+  ],
+  [
+    "two clicks into one notice",
+    note(NOTICE),
+    async (page) => {
+      await inNotice("Im Kasten ", "steht", "Hallo")(page);
+      await inNotice("Im ", "Kasten", "Welt")(page);
+    },
+    note(NOTICE, "Hallo", "Welt"),
+  ],
+  [
+    "two clicks into one notice, and one into a line between them",
+    note(NOTICE, DATA),
+    async (page) => {
+      await inNotice("Im Kasten ", "steht", "Hallo")(page);
+      await inNotice("Eingang der ", "Ware", "neuen ")(page);
+      await inNotice("Im ", "Kasten", "Welt")(page);
+    },
+    note(NOTICE, "Hallo", "Welt", DATA).replace("der Ware", "der neuen Ware"),
+  ],
+  [
+    "two rows of a table that are gone, and the end of the line above it",
+    note(NOTICE, "| A | B |\n| --- | --- |\n| eins | 1 |\n| zwei | 2 |\n| drei | 3 |"),
+    async (page) => {
+      await inNotice("zw", "ei", "Hallo")(page);
+      await inNotice("ei", "ns", "Welt")(page);
+      await clickBehind(page, "Letzte Zeile", ".");
+      await page.keyboard.type(" Ja.");
+    },
+    note(NOTICE, "| A | B |\n| --- | --- |\n| drei | 3 |", "Hallo", "Welt").replace("Letzte Zeile.", "Letzte Zeile. Ja."),
+    note(NOTICE, "| A | B |\n| --- | --- |\n| drei | 3 |"),
+  ],
+  [
+    "the last line, and the notice before it that is gone",
+    `# Kopf\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins\n- Zwei`,
+    async (page) => {
+      await inNotice("Zw", "ei", "Hallo")(page);
+      await clickBehind(page, "Ein", "s");
+      await page.keyboard.type(" Ja");
+    },
+    `# Kopf\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins Ja\n\nHallo`,
+    `# Kopf\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins`,
+  ],
+  [
+    "a second Enter in the last row of a table",
+    note(NOTICE, "| A | B |\n| --- | --- |\n| eins | 1 |\n# Kapitel"),
+    async (page) => {
+      await clickBehind(page, "ein", "s");
+      await press(page, "Enter", "Enter");
+      await page.keyboard.type("Hallo du");
+    },
+    note(NOTICE, "| A | B |\n| --- | --- |\n| eins | 1 |\n|  |  |", "Hallo du", "# Kapitel"),
+  ],
+];
+for (const [what, given, act, expected, saved] of IN_BLOCKS)
+  test(`a paragraph of its own stands behind the block, and the next block stays whole: ${what}`, async () => {
+    expect(await Promise.all(MOMENTS.map((moment) => written(moment, act, saved, given)))).toEqual([expected, expected]);
+  }, 30_000);
+
+const COPIED: [what: string, text: string][] = [
+  ["a list", "- eins\n- zwei\n- drei"],
+  ["a numbered list", "1. eins\n2. zwei"],
+  ["indented code", "```js\nif (a) {\n    b();\n    c();\n}\n```"],
+  ["a table", "| A | B |\n| --- | --- |\n| 1 | 2 |"],
+  ["signs that the editor closes", 'f("a", [b, {'],
+];
+for (const [what, text] of COPIED)
+  test(`pasted text is there exactly as copied, as in the finished editor: ${what}`, async () => {
+    const { early, editor, late } = await typedEarlyAndLate(
+      async (page) => {
+        await clickBehind(page, "Nachher steht der Text unter der Tabelle", ".");
+        await press(page, "Enter", "Enter");
+        await paste(page, text);
+        await press(page, "Enter");
+        await page.keyboard.type("Danach");
+      },
+      async (page) => {
+        await page.evaluate((type) => window.dispatchEvent(new CustomEvent(type)), TOGGLE_RICH_MODE_EVENT);
+        await page.locator(".cm-line").filter({ hasText: ":::" }).first().waitFor();
+        await settle(page);
+        return (await editorLines(page)).join("\n");
+      },
+    );
+    expect(late).toContain(`Nachher steht der Text unter der Tabelle.\n\n${text}\n`);
+    expect(early).toBe(late);
+    expect(editor).toBe(late);
+  }, 60_000);
+
+test("only what is pasted is taken as copied, also when it is changed afterwards", async () => {
+  const act = async (page: Page) => {
+    await clickBehind(page, "Zweite Arbei", "t");
+    await press(page, "Enter");
+    await page.keyboard.type("Drei");
+    await press(page, "Enter");
+    await paste(page, "vier\n  fünf");
+    await press(page, "Backspace", "ArrowUp", "End");
+    await page.keyboard.type("!");
+  };
+  const expected = swap("- Zweite Arbeit\n", "- Zweite Arbeit\n- Drei\n- vier!\n  fün\n");
+  expect(await Promise.all(MOMENTS.map((moment) => written(moment, act)))).toEqual([expected, expected]);
+}, 30_000);
+
+test("text pasted into a table cell stays in the cell", async () => {
+  const act = async (page: Page) => {
+    await clickBehind(page, "Dübe", "l");
+    await paste(page, " eins\nzwei | drei");
+  };
+  const expected = swap("Dübel", "Dübel eins zwei \\| drei");
+  expect(await Promise.all(MOMENTS.map((moment) => written(moment, act)))).toEqual([expected, expected]);
+}, 30_000);
+
 for (const [from, to] of [
   [844, 390],
   [390, 844],
@@ -622,7 +788,12 @@ const chance = (seed: number) => () => {
   return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
 };
 // The note has only small letters, so every typed sign can be found again.
-const SMALL = WARE.toLowerCase().replaceAll(/[0-9]/g, "z");
+const BLOCKS = [":::data\nbudget: zzzz\n\nab: z\n:::", "```js\nlet ab = z;\n\nlet bc = z;\n```"];
+const SMALL = WARE.replace(":::\n\n:::data\nbudget: 5000\n:::", [":::", ...BLOCKS].join("\n"))
+  .toLowerCase()
+  .replaceAll(/[0-9]/g, "z");
+/** The words of the notice: nothing can be typed there, so each text gets a paragraph behind it. */
+const NOTICE_WORDS = ["kasten", "steht", "etwas"];
 const WORDS = [...new Set(SMALL.match(/[a-zäöü]{4,}/g))].filter(
   (word) => SMALL.split(word).length === 2 && !["info", "data", "budget"].includes(word),
 );
@@ -645,6 +816,24 @@ const round = async (seed: number) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
   const errors = pageErrors(page);
   const problems: string[] = [];
+  // What the same keys leave in a plain text field of the browser: the page itself is not asked what was typed.
+  const plain = await browser.newPage();
+  await plain.setContent("<body></body>");
+  const texts: { word: string; text: string }[] = [];
+  const newText = async (word: string) => {
+    await endText();
+    texts.push({ word, text: "" });
+    await plain.evaluate(() => {
+      const field = document.createElement("textarea");
+      field.wrap = "off";
+      document.body.replaceChildren(field);
+      field.focus();
+    });
+  };
+  const endText = async () => {
+    const last = texts.at(-1);
+    if (last) last.text = await plain.locator("textarea").inputValue();
+  };
   // The rounds run side by side, and each has its own other person.
   await page.routeWebSocket(/\/ws/, () => {});
   let selected = "";
@@ -660,6 +849,7 @@ const round = async (seed: number) => {
         steps.push(`${step === "select" ? step : "click"} "${word}" at ${inside}`);
         if (step === "select") await page.mouse.dblclick(x, y);
         else await page.mouse.click(x, y);
+        await newText(word);
         if (step === "click") continue;
         // The editor shows the sign of a heading once it is clicked, and WebKit then selects that sign.
         if (step === "select") selected = await page.evaluate(() => document.getSelection()!.toString().trim());
@@ -669,10 +859,12 @@ const round = async (seed: number) => {
         const key = step === "Enter" ? step : one(keys);
         steps.push(key);
         await page.keyboard.press(key);
+        await plain.keyboard.press(key);
       } else {
         const text = signs.splice(0, 1 + Math.floor(random() * 4)).join("") + one(["", " "]);
         steps.push(`type "${text}"`);
         await page.keyboard.type(text);
+        await plain.keyboard.type(text);
       }
     }
   };
@@ -689,10 +881,8 @@ const round = async (seed: number) => {
     await settle(page);
     steps.push("the editor stands there");
     if (random() < 0.6) await act();
-    held = await page.evaluate(() => {
-      const typing = window.notebookEarlyInput?.typing;
-      return typing ? [...typing.places.map(({ text }) => text), typing.field.value] : [];
-    });
+    await endText();
+    held = texts.map(({ text }) => text);
     read();
     await page.locator(WRITABLE).waitFor();
     await page.locator(FIELD).waitFor({ state: "detached", timeout: 5_000 });
@@ -702,6 +892,9 @@ const round = async (seed: number) => {
     const typed = [...held.join("").replaceAll(/\s/g, "")].sort().join("");
     if ([...now.replaceAll(/[^A-Z0-9]/g, "")].sort().join("") !== typed) problems.push("letters are lost or doubled");
     for (const line of held.join("\n").split("\n")) if (!now.includes(line.trim())) problems.push(`not together: "${line}"`);
+    for (const block of BLOCKS) if (!now.includes(block)) problems.push(`not whole any more: "${block}"`);
+    const behind = texts.filter(({ word, text }) => NOTICE_WORDS.includes(word) && text.trim()).map(({ text }) => now.indexOf(text.trim()));
+    if (behind.some((at, index) => at < (behind[index - 1] ?? 0))) problems.push("two texts for one notice are in another order");
     const small = (text: string) => text.replaceAll(/[^a-zäöü#]/g, "");
     const all = small(saved.join("\n"));
     if (small(now) !== all && !(selected && small(now) === all.replace(selected, ""))) problems.push("text of the note is gone");
@@ -713,7 +906,7 @@ const round = async (seed: number) => {
   } catch (error) {
     problems.push(String(error));
   } finally {
-    await page.close();
+    await Promise.all([page.close(), plain.close()]);
   }
   return problems.length ? [{ seed, steps, held, problems, now }] : [];
 };

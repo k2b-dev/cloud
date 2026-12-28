@@ -1730,6 +1730,7 @@ function EditorInstance(
         role="textbox"
         tabIndex={-1}
         aria-label={props.readOnly || syncEnded.ended() ? t().readonlySurface : t().editorSurface}
+        data-label={t().editorSurface}
       >
         {/* The note's symbol and cover stand above its text, outside the document; they scroll away with it. */}
         {props.lookHead?.()}

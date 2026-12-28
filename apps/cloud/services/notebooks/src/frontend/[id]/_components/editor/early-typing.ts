@@ -4,10 +4,13 @@
  * text. Then the final text of the hidden field goes in once, through the editor's own input. It never removes or joins
  * what somebody else wrote: where the place is not certain, it gets a paragraph of its own.
  */
+import { ensureSyntaxTree } from "@codemirror/language";
 import type { ChangeDesc, EditorSelection, Text, Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
 import { renameTableColumn } from "@k2b/editor/formula-references";
+import { literalMarkdownLines, notebookDirectiveLength } from "@k2b/editor/markdown/lib/markdown-context";
+import { extractNamedBlocks } from "@k2b/editor/markdown/lib/named-blocks";
 import { cellDisplayMap, displayCell, escapeCell, gridLine, insertRow, rowCount, type Table } from "@k2b/ui/text-editor/model";
 import {
   dropEarlyTyping,
@@ -23,6 +26,11 @@ import { drawnAt, keepReadingPosition } from "./reading-position";
 import { sameLine } from "./same-line";
 
 type Range = { from: number; to: number };
+
+/** Marks a new paragraph behind a block. */
+const BEHIND = "input.behind";
+/** The longest a whole note may take to parse. Without its blocks, a new paragraph goes to the end. */
+const PARSE_MS = 500;
 
 /** The place in the text of a cell of the table that begins at a line. */
 const inCell = ({ state }: EditorView, lineFrom: number, { row, column, text, offset }: EarlyCell): number | null => {
@@ -87,6 +95,53 @@ const typeText = (view: EditorView, text: string) => {
   }
 };
 
+/** The end of the block around a place, as the parser knows it, or the place itself between two blocks. Never above the title. */
+const endOfBlock = (view: EditorView, pos: number): number => {
+  const { state } = view;
+  const { doc } = state;
+  const text = doc.toString();
+  const tree = ensureSyntaxTree(state, doc.length, PARSE_MS);
+  if (!tree) return doc.length;
+  const literal = literalMarkdownLines(text);
+  const named = extractNamedBlocks(text);
+  let at = Math.max(pos, doc.line(1).to);
+  for (;;) {
+    // The parser takes a block between `:::` for paragraphs. It begins at the next line above that is not inside a block.
+    let first = doc.lineAt(at);
+    while (first.number > 1 && literal.has(first.number - 1)) first = doc.line(first.number - 1);
+    const block = text.slice(first.from);
+    const end = first.from + block.slice(0, notebookDirectiveLength(block) ?? 0).trimEnd().length;
+    if (first.from < at && at <= end) return end;
+    // A formula with empty lines is one block only as it is drawn, and the line with a name belongs to the block below it.
+    const drawn = view.lineBlockAt(at);
+    const name = named.find(({ handleStart, blockStart }) => handleStart < at && at <= blockStart);
+    const next = Math.max(
+      at,
+      drawn.from < at ? drawn.to : at,
+      tree.topNode.childBefore(at)?.to ?? at,
+      name ? doc.lineAt(name.blockStart).to : at,
+    );
+    if (next === at) return at;
+    at = next;
+  }
+};
+
+/** Puts the caret into a new paragraph behind the block around a place, with an empty line on both sides. */
+const ownParagraph = (view: EditorView, pos: number) => {
+  const at = endOfBlock(view, pos);
+  // What was typed later for the same block comes behind this.
+  for (const { place } of window.notebookEarlyInput?.typing?.places ?? [])
+    if ("pos" in place && place.apart && endOfBlock(view, place.pos) === at) place.pos = at;
+  const text = view.state.doc.toString();
+  const above = text.trim() ? "\n".repeat(2 - /\n{0,2}$/.exec(text.slice(0, at))![0].length) : "";
+  const below = text.slice(at).trim() ? "\n".repeat(2 - /^\n{0,2}/.exec(text.slice(at))![0].length) : "";
+  view.dispatch({
+    changes: { from: at, insert: above + below },
+    selection: { anchor: at + above.length },
+    userEvent: above ? BEHIND : "input",
+  });
+};
+
 /** Enter in a cell, without the focus there. False once the caret has left the table. */
 const nextCell = (view: EditorView): boolean => {
   const at = view.state.selection.main.head;
@@ -96,12 +151,7 @@ const nextCell = (view: EditorView): boolean => {
   const last = rowCount(table) - 1;
   if (cell.row === last && last > 1 && gridLine(table, last)?.cells.every(({ text }) => !text)) {
     // As a list, a table ends with a second Enter.
-    const end = table.to === view.state.doc.length;
-    view.dispatch({
-      changes: end ? { from: table.to, insert: "\n\n" } : undefined,
-      selection: { anchor: table.to + (end ? 2 : 1) },
-      userEvent: "input",
-    });
+    ownParagraph(view, table.to);
     return false;
   }
   if (cell.row === last) view.dispatch({ changes: insertRow(table, last), userEvent: "input.table.structure" });
@@ -109,22 +159,6 @@ const nextCell = (view: EditorView): boolean => {
   const there = inCell(view, line, { row: cell.row + 1, column: cell.column, text: "", offset: -1 });
   if (there !== null) view.dispatch({ selection: { anchor: there } });
   return true;
-};
-
-/** Puts the caret into a new paragraph in the next gap: behind a whole list, table or notice, and never above the title. */
-const ownParagraph = (view: EditorView, pos: number) => {
-  const { doc } = view.state;
-  const block = view.lineBlockAt(pos);
-  let number = doc.lineAt(block.to).number + 1;
-  if (pos === block.from && pos > 0) number = doc.lineAt(pos).number;
-  while (number <= doc.lines && (/^\s|^$/.test(doc.line(number).text) || doc.line(number - 1).text.trim())) number++;
-  const at = number > doc.lines ? doc.length : doc.line(number).from;
-  const above = at === 0 ? 0 : 2 - /\n*$/.exec(doc.sliceString(Math.max(0, at - 2), at))![0].length;
-  view.dispatch({
-    changes: { from: at, insert: "\n".repeat(above) + (at < doc.length ? "\n\n" : "") },
-    selection: { anchor: at + above },
-    userEvent: "input",
-  });
 };
 
 /** Whether a change deletes the text around a place, or the whole line it stands in. */
@@ -243,7 +277,14 @@ export const followEarlyTyping = (options: {
       view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: "input.type" });
   };
 
-  const type = (view: EditorView, text: string) => {
+  /** As the finished editor pastes it: at once, and exactly as it was copied. A cell holds one line. */
+  const paste = (view: EditorView, text: string) => {
+    if (cell) return replace(view, view.state.selection.main, text.replace(/\s*\n\s*/g, " "));
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    view.contentDOM.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  };
+  const typeKeys = (view: EditorView, text: string) => {
     for (const [index, line] of text.split("\n").entries()) {
       if (index && cell) {
         closeTitle(view);
@@ -253,6 +294,10 @@ export const followEarlyTyping = (options: {
       if (line && cell) replace(view, view.state.selection.main, line);
       else if (line) typeText(view, line);
     }
+  };
+  const type = (view: EditorView, text: string, kinds: string) => {
+    for (const { 0: kind, index } of kinds.padEnd(text.length).matchAll(/v+| +/g))
+      (kind[0] === "v" ? paste : typeKeys)(view, text.slice(index, index + kind.length));
   };
 
   const onScreen = (view: EditorView) => {
@@ -265,7 +310,7 @@ export const followEarlyTyping = (options: {
     const early = typing();
     const port = options.port();
     if (!early || !port || !options.writable()) return;
-    const { field, busy, places } = early;
+    const { field, busy, places, kinds } = early;
     const { value, selectionEnd } = field;
     // A dead key alone replaces nothing yet.
     if (busy && !value && !shown) return;
@@ -280,11 +325,11 @@ export const followEarlyTyping = (options: {
     let seen = !!shown && onScreen(view);
     // One after the other, because the places still ahead move with the letters written before them.
     for (let typed = places.shift(); typed; typed = places.shift()) {
-      const { place, text } = typed;
+      const { place, text, kinds } = typed;
       if (!("pos" in place)) continue;
       goTo(view, place, !!text || (!places.length && !!value));
       seen = onScreen(view);
-      type(view, text);
+      type(view, text, kinds);
     }
     if (busy) {
       shown ??= view.state.selection.main;
@@ -295,11 +340,11 @@ export const followEarlyTyping = (options: {
     } else {
       if (shown) replace(view, shown, "");
       shown = null;
-      const [before, after] = [value.slice(0, selectionEnd), value.slice(selectionEnd)];
-      type(view, before);
+      const after = value.slice(selectionEnd);
+      type(view, value.slice(0, selectionEnd), kinds.slice(0, selectionEnd));
       const inside = cell;
       caret = view.state.selection.main.head;
-      type(view, after);
+      type(view, after, kinds.slice(selectionEnd));
       closeTitle(view);
       if (after) {
         cell = inside;
@@ -391,8 +436,8 @@ export const followEarlyTyping = (options: {
     moved: (tr: Transaction, compared: boolean) => {
       const { changes, newDoc: after } = tr;
       const before = tr.startState.doc;
-      // Letters written at the same place before stand before these.
-      const side = tr.isUserEvent("input") ? 1 : -1;
+      // Letters written at the same place before stand before these. A new paragraph behind a line leaves its end alone.
+      const side = (place: EarlyPos) => (tr.isUserEvent("input") && (place.apart || !tr.isUserEvent(BEHIND)) ? 1 : -1);
       const move = (pos: number, side: 1 | -1) => {
         const line = before.lineAt(pos);
         const same = compared ? sameLine(before.toString(), after.toString(), line.number) : null;
@@ -405,7 +450,7 @@ export const followEarlyTyping = (options: {
       for (const { place } of typing()?.places ?? []) {
         if (!("pos" in place)) continue;
         const { selected } = place;
-        const now = move(place.pos, selected ? -1 : side);
+        const now = move(place.pos, selected ? -1 : side(place));
         place.pos = now.pos;
         if (now.gone) Object.assign(place, { apart: true, cell: false, selected: undefined });
         // What comes to the edge of a selection is not selected.

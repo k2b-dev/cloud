@@ -37,8 +37,10 @@ export type EarlyPlace = { click: EarlyClick } | { selection: EarlySelection } |
 export type EarlyTyping = {
   note: string;
   /** Where the person typed, in order. The text for the last place still stands in the field. */
-  places: { place: EarlyPlace; text: string }[];
+  places: { place: EarlyPlace; text: string; kinds: string }[];
   field: HTMLTextAreaElement;
+  /** For each letter in the field, `v` when it was pasted and a blank when it was typed. */
+  kinds: string;
   /** An input method is composing in the field, or a dead key waits for its letter: the focus has to stay. */
   busy: boolean;
   /** Where the field stands for the Tab key. */
@@ -99,13 +101,15 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
   /** A plain text field: input methods, arrow keys, Enter and erasing work in it as everywhere, and only in its own text. */
   const openField = (note: string, near: EarlyTyping["near"]): EarlyTyping => {
     const field = document.createElement("textarea");
-    const typing: EarlyTyping = { note, places: [], field, busy: false, near };
+    const typing: EarlyTyping = { note, places: [], field, kinds: "", busy: false, near };
     let composing = false;
+    /** Where the next letters go in. */
+    let from = 0;
     const busy = (dead = false) => {
       typing.busy = composing || dead;
       tell();
     };
-    field.ariaLabel = document.getElementById(viewId)?.dataset.label ?? "";
+    field.ariaLabel = near()?.closest<HTMLElement>("[data-label]")?.dataset.label ?? "";
     // As in the editor, a phone changes nothing by itself.
     for (const name of ["autocapitalize", "autocomplete", "autocorrect"]) field.setAttribute(name, "off");
     field.spellcheck = false;
@@ -138,7 +142,21 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       composing = false;
       busy();
     });
-    field.oninput = () => busy();
+    field.addEventListener("beforeinput", () => {
+      from = field.selectionStart;
+    });
+    field.addEventListener("input", (event) => {
+      const { value, selectionStart, selectionEnd } = field;
+      from = Math.min(from, selectionStart);
+      const added = value.slice(from, selectionEnd);
+      const { kinds } = typing;
+      // Several lines at once come from no key either, whatever the browser calls it.
+      const pasted =
+        (event instanceof InputEvent && /Paste|Drop|Dictation/.test(event.inputType)) || (added.length > 1 && added.includes("\n"));
+      const after = kinds.slice(Math.max(from, kinds.length - value.length + selectionEnd));
+      typing.kinds = kinds.slice(0, from).padEnd(from) + (pasted ? "v" : " ").repeat(added.length) + after;
+      busy();
+    });
     field.onkeyup = tell;
     field.onblur = () => {
       composing = false;
@@ -246,10 +264,10 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       field.blur();
       // What was typed until now belongs to the place before.
       const last = places.pop();
-      if (last && field.value) places.push({ ...last, text: field.value });
-      field.value = "";
+      if (last && field.value) places.push({ ...last, text: field.value, kinds: typing.kinds });
+      field.value = typing.kinds = "";
       typing.near = near;
-      places.push({ place, text: "" });
+      places.push({ place, text: "", kinds: "" });
       input.selected = null;
       field.style.left = `${left}px`;
       field.style.top = `${top}px`;
